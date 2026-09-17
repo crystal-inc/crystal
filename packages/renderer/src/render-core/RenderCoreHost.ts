@@ -5,6 +5,12 @@ import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics
 import type { GpuTimingProbe } from './gpu';
 import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
 
+/** A far-side receipt that a scene generation was actually shown on screen. */
+export type RenderCorePresentedScene = Readonly<{
+  hostInstance: string;
+  sceneGeneration: string;
+}>;
+
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
  * backend. It is the structural subset of the concrete backend
@@ -25,6 +31,10 @@ import type { ExportTransport, RenderCoreExportExports } from './readback/Export
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
+  awaitPresentedScene?(
+    signal: AbortSignal,
+  ): Promise<RenderCorePresentedScene | null>;
   /**
    * GPU timing, where the host can offer it. Absent on a host that cannot
    * measure the GPU at all — which is not the same as a GPU that costs nothing,

@@ -116,6 +116,18 @@ pub fn present_drawable(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
 ) -> bool {
+    present_drawable_observed(queue, drawable, None)
+}
+
+/// Present, and when `presented` is given, call it ONLY once Metal reports the
+/// drawable on screen. A skipped present (device pressure, a drawable Metal
+/// never showed) drops the callback uncalled, so a caller holding it can never
+/// mistake a submitted frame for a visible one.
+fn present_drawable_observed(
+    queue: &ProtocolObject<dyn MTLCommandQueue>,
+    drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
+    presented: Option<crate::native_api::PresentedFrameCallback>,
+) -> bool {
     // Under device pressure `commandBuffer()` can return nil. Skip this present
     // (drop the drawable unpresented) rather than `.expect`-panicking — one
     // skipped present beats a dead render thread.
@@ -123,6 +135,23 @@ pub fn present_drawable(
         return false;
     };
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
+    if let Some(presented) = presented {
+        let callback = std::sync::Mutex::new(Some(presented));
+        let block = block2::RcBlock::new(
+            move |drawable: std::ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                // Metal supplies a live drawable for the callback; zero means skipped.
+                if unsafe { drawable.as_ref() }.presentedTime() > 0.0 {
+                    if let Some(callback) =
+                        callback.lock().unwrap_or_else(|e| e.into_inner()).take()
+                    {
+                        callback();
+                    }
+                }
+            },
+        );
+        // Metal copies the valid block before this retained local is released.
+        unsafe { drawable.addPresentedHandler(block2::RcBlock::as_ptr(&block)) };
+    }
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
     true
@@ -582,10 +611,41 @@ impl crate::native_api::FrameTarget for LayerTarget {
         &mut self,
         ctx: &mut gpu::DirectContext,
     ) -> crate::native_api::FramePresentOutcome {
+        self.finish_frame(ctx, None)
+    }
+
+    fn end_frame_observed(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        presented: crate::native_api::PresentedFrameCallback,
+    ) -> crate::native_api::FramePresentOutcome {
+        self.finish_frame(ctx, Some(presented))
+    }
+    fn supports_gpu_timing(&self) -> bool {
+        true
+    }
+
+    fn set_gpu_timing_enabled(&mut self, enabled: bool) {
+        self.timer.set_enabled(enabled);
+    }
+
+    fn drain_gpu_timing(&mut self) -> GpuTimingDrain {
+        self.timer.drain()
+    }
+}
+
+impl LayerTarget {
+    /// The one frame-finishing path: flush, present (observed or not), and
+    /// close or abort the GPU bracket on the same evidence.
+    fn finish_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        observer: Option<crate::native_api::PresentedFrameCallback>,
+    ) -> crate::native_api::FramePresentOutcome {
         ctx.flush_and_submit();
         let presented = if let Some(drawable) = self.pending.take() {
             // The present's command buffer is autoreleased — drain it here.
-            autoreleasepool(|_| present_drawable(&self.queue, drawable))
+            autoreleasepool(|_| present_drawable_observed(&self.queue, drawable, observer))
         } else {
             false
         };
@@ -598,17 +658,5 @@ impl crate::native_api::FrameTarget for LayerTarget {
             self.timer.abort_frame();
             crate::native_api::FramePresentOutcome::Failed
         }
-    }
-
-    fn supports_gpu_timing(&self) -> bool {
-        true
-    }
-
-    fn set_gpu_timing_enabled(&mut self, enabled: bool) {
-        self.timer.set_enabled(enabled);
-    }
-
-    fn drain_gpu_timing(&mut self) -> GpuTimingDrain {
-        self.timer.drain()
     }
 }

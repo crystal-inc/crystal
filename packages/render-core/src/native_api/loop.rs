@@ -30,6 +30,7 @@ use super::host::{
 };
 use super::messages::{Msg, PdfExportOutcome, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
+use super::presentation::PresentationTracker;
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -571,6 +572,17 @@ trait FrameCycle {
 
     fn end_frame(&mut self) -> FramePresentOutcome;
 
+    /// End a FULL frame under observation: `presented` runs only once the
+    /// target has actually shown it. A target that cannot prove that drops the
+    /// callback uncalled and ends the frame as usual.
+    fn end_frame_observed(
+        &mut self,
+        presented: super::PresentedFrameCallback,
+    ) -> FramePresentOutcome {
+        drop(presented);
+        self.end_frame()
+    }
+
     fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
         super::gpu_metrics::GpuTimingDrain::default()
     }
@@ -603,6 +615,13 @@ impl FrameCycle for RenderFrameCycle<'_> {
         self.target.end_frame(self.ctx)
     }
 
+    fn end_frame_observed(
+        &mut self,
+        presented: super::PresentedFrameCallback,
+    ) -> FramePresentOutcome {
+        self.target.end_frame_observed(self.ctx, presented)
+    }
+
     fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
         self.target.drain_gpu_timing()
     }
@@ -616,6 +635,7 @@ fn drive_frame_cycle(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> PresentAttempt {
     let started_ms = clock.now_ms();
@@ -629,7 +649,15 @@ fn drive_frame_cycle(
     recorder.drawable_acquired(clock.now_ms());
     let frame_type = cycle.render(budget_ms, clock);
     recorder.render_returned(clock.now_ms());
-    if cycle.end_frame() == FramePresentOutcome::Failed {
+    // A Full frame is the only one a presentation can be claimed for; a partial
+    // frame leaves the scene generation unproven however it is shown.
+    let outcome = match presentation {
+        Some(presentation) if frame_type == FrameType::Full => {
+            cycle.end_frame_observed(presentation.completion())
+        }
+        _ => cycle.end_frame(),
+    };
+    if outcome == FramePresentOutcome::Failed {
         if let Some(presentations) = presentations {
             presentations.failed();
         }
@@ -659,6 +687,7 @@ fn drive_frame_cycle(
     PresentAttempt::Presented(frame_type)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn present_one_frame(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,
@@ -668,6 +697,7 @@ fn present_one_frame(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> PresentAttempt {
     drive_frame_cycle(
@@ -677,11 +707,13 @@ fn present_one_frame(
         recorder,
         gpu,
         presentations,
+        presentation,
         #[cfg(debug_assertions)]
         trace,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_thread(
     mut state: RenderState,
     mut ctx: DirectContext,
@@ -701,6 +733,7 @@ pub(crate) fn run_thread(
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut presentations = PendingPresentations::default();
+    let mut presentation = PresentationTracker::new();
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
 
@@ -729,6 +762,22 @@ pub(crate) fn run_thread(
 
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::ReadPresentationState { reply }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let snapshot = presentation.snapshot();
+                // A drawable/command buffer may have been unavailable at the
+                // previous attempt. Re-arm painting; the read is never itself proof.
+                if state.has_background()
+                    && snapshot.scene_generation > 0
+                    && snapshot.presented_scene_generation != Some(snapshot.scene_generation)
+                {
+                    dirty = true;
+                }
+                let _ = reply.send(snapshot);
+            }
             Some(Msg::WaitUntilFull {
                 max_frames,
                 max_wall_time_ms,
@@ -750,6 +799,7 @@ pub(crate) fn run_thread(
                     &mut present,
                     &mut gpu,
                     Some(&mut presentations),
+                    Some(&presentation),
                     &control,
                     render_drive,
                     #[cfg(debug_assertions)]
@@ -783,6 +833,7 @@ pub(crate) fn run_thread(
                         &mut present,
                         &mut gpu,
                         Some(&mut presentations),
+                        Some(&presentation),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     )
@@ -802,6 +853,7 @@ pub(crate) fn run_thread(
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
                 ) {
+                    presentation.advance();
                     dirty = true;
                 }
                 export_replies.publish_ready(&mut state);
@@ -818,6 +870,7 @@ pub(crate) fn run_thread(
                         &mut present,
                         &mut gpu,
                         Some(&mut presentations),
+                        Some(&presentation),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     ) {
@@ -901,6 +954,7 @@ pub(crate) fn render_until_full(
         recorder,
         gpu,
         None,
+        None,
         #[cfg(debug_assertions)]
         None,
     )
@@ -916,6 +970,7 @@ fn render_until_full_internal(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     mut presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
 ) -> bool {
     loop {
@@ -928,6 +983,7 @@ fn render_until_full_internal(
             recorder,
             gpu,
             presentations.as_deref_mut(),
+            presentation,
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -953,6 +1009,7 @@ fn handle(
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
+        Msg::ReadPresentationState { .. } => unreachable!("loop-owned presentation observation"),
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
@@ -1308,6 +1365,7 @@ fn wait_explicit_until_full(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     mut presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
@@ -1360,6 +1418,7 @@ fn wait_explicit_until_full(
             recorder,
             gpu,
             presentations.as_deref_mut(),
+            presentation,
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -1464,6 +1523,7 @@ mod trace_tests {
                 &mut recorder,
                 &mut gpu,
                 Some(&mut presentations),
+                None,
                 Some(&mut trace),
             ),
             PresentAttempt::Presented(FrameType::Full),
@@ -1509,6 +1569,7 @@ mod trace_tests {
                 &mut gpu,
                 Some(&mut presentations),
                 None,
+                None,
             ),
             PresentAttempt::MissingDrawable,
         );
@@ -1543,6 +1604,7 @@ mod trace_tests {
                 &mut recorder,
                 &mut gpu,
                 Some(&mut presentations),
+                None,
                 Some(&mut trace),
             ),
             PresentAttempt::SubmitFailed,

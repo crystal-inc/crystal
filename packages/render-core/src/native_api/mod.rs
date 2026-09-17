@@ -8,6 +8,7 @@ mod host;
 mod r#loop;
 mod messages;
 mod present_metrics;
+mod presentation;
 
 pub use frame_target::{FramePresentOutcome, FrameTarget, OffscreenTarget};
 pub use frame_commit::{
@@ -30,6 +31,7 @@ pub use host::{
 #[cfg(feature = "test-seams")]
 pub use host::RegistrationAckGate;
 pub use messages::{PdfExport, PdfExportOutcome};
+pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply,
     PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_MAGIC,

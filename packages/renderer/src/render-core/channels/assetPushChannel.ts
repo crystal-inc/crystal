@@ -41,6 +41,7 @@ export interface AssetPushChannelDeps {
 }
 
 export interface AssetPushChannel {
+  awaitPending(): Promise<void>;
   /** Push every currently-registered asset under the live serializer's ids. */
   pushAll(): void;
   /**
@@ -68,9 +69,12 @@ export interface AssetPushChannel {
  * its placeholder. A non-`createImageBitmap` environment / a handle without
  * `registerAssetRgba` falls back to the synchronous encoded push.
  */
-export function createAssetPushChannel(deps: AssetPushChannelDeps): AssetPushChannel {
+export function createAssetPushChannel(
+  deps: AssetPushChannelDeps,
+): AssetPushChannel {
   /** Decodes whose main-thread tail is currently in flight (≤ the cap above). */
   let decodeInFlight = 0;
+  const pending = new Set<Promise<void>>();
   /** Parked acquirers waiting for a decode slot; resolved FIFO as slots free. */
   const decodeWaiters: Array<() => void> = [];
 
@@ -105,7 +109,12 @@ export function createAssetPushChannel(deps: AssetPushChannelDeps): AssetPushCha
       const decoded = await decodeToRgba(bytes);
       reportImageDecodeComplete(performance.now() - decodeStart);
       // The engine may have been torn down while the decode ran.
-      if (deps.isDestroyed() || !deps.getCore()) return;
+      if (
+        deps.isDestroyed() ||
+        !deps.getCore() ||
+        deps.getSerializer() !== serializer
+      )
+        return;
       if (decoded) {
         // `getImageData` yields a `Uint8ClampedArray`; the wasm heap copy takes a
         // plain `Uint8Array` view over the SAME bytes (no copy — same buffer).
@@ -145,7 +154,12 @@ export function createAssetPushChannel(deps: AssetPushChannelDeps): AssetPushCha
     if (decodeInFlight >= MAX_CONCURRENT_IMAGE_DECODES) {
       await new Promise<void>((resolve) => decodeWaiters.push(resolve));
     }
-    if (deps.isDestroyed() || !deps.getCore()) return;
+    if (
+      deps.isDestroyed() ||
+      !deps.getCore() ||
+      deps.getSerializer() !== serializer
+    )
+      return;
     decodeInFlight++;
     try {
       await pushAsset(serializer, src, bytes);
@@ -156,14 +170,30 @@ export function createAssetPushChannel(deps: AssetPushChannelDeps): AssetPushCha
     }
   };
 
+  const enqueue = (
+    serializer: DeltaSerializerV2,
+    src: string,
+    bytes: Uint8Array,
+  ): void => {
+    const task = pushAssetThrottled(serializer, src, bytes).finally(() =>
+      pending.delete(task),
+    );
+    pending.add(task);
+    // The drain reports a rejected push; avoid an unhandled fire-and-forget rejection.
+    void task.catch(() => undefined);
+  };
+
   /** Push every asset currently in the asset registry under `serializer`'s ids. */
   const pushAllAssets = (serializer: DeltaSerializerV2): void => {
     for (const entry of getAllRegisteredAssets()) {
-      void pushAssetThrottled(serializer, entry.src, entry.bytes);
+      enqueue(serializer, entry.src, entry.bytes);
     }
   };
 
   return {
+    async awaitPending(): Promise<void> {
+      while (pending.size > 0) await Promise.all([...pending]);
+    },
     pushAll(): void {
       const serializer = deps.getSerializer();
       if (!serializer) return;
@@ -179,7 +209,7 @@ export function createAssetPushChannel(deps: AssetPushChannelDeps): AssetPushCha
         // late-loading images doesn't stall the main thread (see LoAF note above).
         const live = deps.getSerializer();
         if (!live) return;
-        void pushAssetThrottled(live, entry.src, entry.bytes);
+        enqueue(live, entry.src, entry.bytes);
       });
     },
     releaseWaiters(): void {

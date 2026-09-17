@@ -5,7 +5,7 @@
   "identifier": "com.crystal.design",
   "build": {
     "frontendDist": "../dist",
-    "devUrl": "http://127.0.0.1:5172"
+    "devUrl": "http://localhost:5172"
   },
   "app": {
     "macOSPrivateApi": true,

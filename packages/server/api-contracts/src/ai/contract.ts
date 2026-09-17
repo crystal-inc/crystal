@@ -6,6 +6,7 @@ export const AgentModelSummarySchema = z
   .object({
     id: z.string().min(1),
     displayName: z.string().min(1),
+    continuationFamily: z.string().min(1).optional(),
   })
   .strict()
 

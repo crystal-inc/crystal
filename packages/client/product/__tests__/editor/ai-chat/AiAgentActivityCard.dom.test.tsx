@@ -7,10 +7,9 @@ import { renderWithDoc } from '../../_test-utils';
 afterEach(cleanup);
 
 describe('AiAgentActivityCard', () => {
-  it('shows one truncated progress line without changing navigation or targeted Stop', async () => {
+  it('shows one truncated progress line with navigation and no duplicate Stop', async () => {
     const user = userEvent.setup();
     const onOpenAgent = vi.fn();
-    const onStopAgent = vi.fn();
 
     await renderWithDoc(
       <AiAgentActivityCard
@@ -26,8 +25,6 @@ describe('AiAgentActivityCard', () => {
           ],
         }}
         onOpenAgent={onOpenAgent}
-        canStopAgent={() => true}
-        onStopAgent={onStopAgent}
       />,
     );
 
@@ -37,14 +34,11 @@ describe('AiAgentActivityCard', () => {
     expect(detail.classList).toContain('text-app-label-muted');
     expect(screen.getByText('Working')).toBeTruthy();
 
-    await user.click(
-      screen.getByRole('button', { name: 'Open Canvas child' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Open Canvas child' }));
     expect(onOpenAgent).toHaveBeenCalledWith('canvas-child');
 
-    await user.click(
-      screen.getByRole('button', { name: 'Stop Canvas child' }),
-    );
-    expect(onStopAgent).toHaveBeenCalledWith('canvas-child');
+    expect(
+      screen.queryByRole('button', { name: 'Stop Canvas child' }),
+    ).toBeNull();
   });
 });

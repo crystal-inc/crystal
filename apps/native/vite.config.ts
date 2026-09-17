@@ -12,13 +12,47 @@ import {
 
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export const nativeDevServer = {
-  host: '127.0.0.1',
+  host: 'localhost',
   port: 5172,
   strictPort: true,
 } as const;
+const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 
 export default defineConfig({
-  server: nativeDevServer,
+  server: {
+    ...nativeDevServer,
+    // Keep auth on the app origin, including the callback's relative redirect.
+    proxy: {
+      '/auth': {
+        target: 'http://localhost:3011',
+        configure(proxy) {
+          proxy.on('proxyReq', (proxyRequest, request) => {
+            // Same-origin GET fetches omit Origin. Supply it only with the browser's
+            // same-origin fetch metadata; keep missing/cross-site origins untrusted.
+            if (
+              request.headers.host === nativeDevAuthority &&
+              !request.headers.origin &&
+              request.headers['sec-fetch-site'] === 'same-origin'
+            ) {
+              proxyRequest.setHeader('Origin', `http://${nativeDevAuthority}`);
+            }
+          });
+          proxy.on('proxyRes', (response, request) => {
+            // Older macOS WebKit rejects Secure cookies on HTTP localhost. This
+            // loopback-only dev proxy keeps HttpOnly/SameSite; the API stays Secure.
+            const cookies = response.headers['set-cookie'];
+            if (request.headers.host === nativeDevAuthority && cookies) {
+              response.headers['set-cookie'] = cookies.map((cookie) =>
+                cookie.replace(/;\s*Secure(?=;|$)/gi, ''),
+              );
+            }
+          });
+        },
+      },
+      '/rpc': { target: 'http://localhost:3011' },
+      '/realtime': { target: 'http://localhost:3011', ws: true },
+    },
+  },
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {

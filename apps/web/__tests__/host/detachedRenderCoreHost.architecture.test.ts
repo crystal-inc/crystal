@@ -28,33 +28,40 @@ const encodedExport = read(
 );
 
 describe('detached render-core host architecture', () => {
-  it('atomically stamps the bytes produced by the completed WASM build', () => {
+  it('stamps the artifact only after the completed WASM build with the fingerprint it was built from', () => {
+    const fingerprint = buildScript.indexOf(
+      'fingerprint=$(bash scripts/wasm-input-fingerprint.sh)',
+    );
+    const buildId = buildScript.indexOf('export RENDER_CORE_BUILD_ID="$fingerprint"');
     const cargoBuild = buildScript.indexOf('cargo build --release');
     const copyArtifacts = buildScript.indexOf(
       'cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/',
-    );
-    const fingerprint = buildScript.indexOf(
-      'fingerprint=$(bash scripts/wasm-input-fingerprint.sh)',
     );
     const stampWrite = buildScript.indexOf(
       'printf \'%s\\n\' "$fingerprint" > "$stamp_tmp"',
     );
 
-    expect(cargoBuild).toBeGreaterThan(-1);
+    // The fingerprint is computed once, BEFORE the build, so the compiled module
+    // carries the identity of the exact inputs it was built from …
+    expect(fingerprint).toBeGreaterThan(-1);
+    expect(buildId).toBeGreaterThan(fingerprint);
+    expect(cargoBuild).toBeGreaterThan(buildId);
+    // … and the stamp lands only after the artifacts of that build were copied.
     expect(copyArtifacts).toBeGreaterThan(cargoBuild);
-    expect(fingerprint).toBeGreaterThan(copyArtifacts);
-    expect(stampWrite).toBeGreaterThan(fingerprint);
-    expect(buildScript.match(/wasm-input-fingerprint\.sh/g)).toHaveLength(1);
+    expect(stampWrite).toBeGreaterThan(copyArtifacts);
+    expect(buildScript.split('fingerprint=$(bash scripts/wasm-input-fingerprint.sh)')).toHaveLength(2);
   });
 
   it('captures input RUSTFLAGS before adding the Emscripten-only flag', () => {
-    const capture = buildScript.indexOf(
-      'export RENDER_CORE_WASM_INPUT_RUSTFLAGS=${RENDER_CORE_WASM_INPUT_RUSTFLAGS:-${RUSTFLAGS:-}}',
+    const capture = buildScript.indexOf('export RENDER_CORE_WASM_INPUT_RUSTFLAGS="${RUSTFLAGS:-}"');
+    const explicitCapture = buildScript.indexOf(
+      'if [ "${RENDER_CORE_WASM_INPUT_RUSTFLAGS+x}" = x ]; then',
     );
     const emscriptenFlag = buildScript.indexOf(
       'export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"',
     );
-    expect(capture).toBeGreaterThan(-1);
+    expect(explicitCapture).toBeGreaterThan(-1);
+    expect(capture).toBeGreaterThan(explicitCapture);
     expect(emscriptenFlag).toBeGreaterThan(capture);
   });
 
@@ -84,7 +91,10 @@ describe('detached render-core host architecture', () => {
 
   it('routes encoded export through the shared scale-aware geometry method', () => {
     expect(encodedExport).toContain(
-      'compute_node_export_geometry(pool, modifiers, id, scale, contents_only)',
+      'compute_node_export_geometry(&self.pool, &self.modifiers, id, scale, contents_only)',
+    );
+    expect(encodedExport).toContain(
+      'compute_node_export_geometry(pool, modifiers, id, scale, contents_only)?',
     );
     expect(encodedExport).not.toContain(
       'export_bounds(&self.pool, &self.modifiers, id, contents_only)',

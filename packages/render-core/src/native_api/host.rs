@@ -138,9 +138,7 @@ pub(crate) struct RenderHostControl {
     pub(crate) work_finished: Condvar,
 }
 
-pub(crate) fn control_state(
-    control: &RenderHostControl,
-) -> MutexGuard<'_, RenderHostControlState> {
+pub(crate) fn control_state(control: &RenderHostControl) -> MutexGuard<'_, RenderHostControlState> {
     control
         .state
         .lock()
@@ -400,6 +398,10 @@ impl RenderHost {
 
     pub fn apply_deltas(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
         self.request(|reply| Msg::ApplyDeltas { buf, reply })
+    }
+
+    pub fn read_presentation_state(&self) -> Result<super::PresentationSnapshot, HostDead> {
+        self.request(|reply| Msg::ReadPresentationState { reply })
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {

@@ -13,9 +13,17 @@
       "cache": false
     },
     "build": {
-      "dependsOn": ["^build", "//#ensure:links"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "dependsOn": [
+        "^build",
+        "//#ensure:links"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "landing#build": {
       "dependsOn": ["^build", "//#ensure:links"],
@@ -24,8 +32,12 @@
     },
     "build:wasm": {
       "cache": false,
-      "dependsOn": ["//#ensure:links"],
-      "env": ["RUSTFLAGS"],
+      "dependsOn": [
+        "//#ensure:links"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ],
       "inputs": [
         "src/**",
         "Cargo.toml",
@@ -35,12 +47,19 @@
         "scripts/ensure-wasm.sh",
         "scripts/wasm-input-fingerprint.sh"
       ],
-      "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
+      "outputs": [
+        "dist/**",
+        "dist/.wasm-build-fingerprint"
+      ]
     },
     "ensure:wasm": {
       "cache": false,
-      "dependsOn": ["//#ensure:links"],
-      "env": ["RUSTFLAGS"],
+      "dependsOn": [
+        "//#ensure:links"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ],
       "inputs": [
         "src/**",
         "Cargo.toml",
@@ -50,57 +69,110 @@
         "scripts/ensure-wasm.sh",
         "scripts/wasm-input-fingerprint.sh"
       ],
-      "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
+      "outputs": [
+        "dist/**",
+        "dist/.wasm-build-fingerprint"
+      ]
     },
     "lint": {
-      "dependsOn": ["^lint", "//#ensure:links"]
+      "dependsOn": [
+        "^lint",
+        "//#ensure:links"
+      ]
     },
     "check-types": {
-      "dependsOn": ["^check-types", "//#ensure:links"]
+      "dependsOn": [
+        "^check-types",
+        "//#ensure:links"
+      ]
     },
     "test": {
-      "dependsOn": ["^build", "//#ensure:links"]
+      "env": [
+        "TEST_DATABASE_URL",
+        "DESIGN_AGENT_POSTGRES_TEST_IMAGE",
+        "DESIGN_AGENT_REDIS_TEST_IMAGE"
+      ],
+      "dependsOn": [
+        "^build",
+        "//#ensure:links"
+      ]
     },
     "dev": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links"]
+      "dependsOn": [
+        "//#ensure:links"
+      ]
     },
     "dev:native": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links"]
+      "dependsOn": [
+        "//#ensure:links"
+      ]
     },
     "dev:macos": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
-      "env": ["RUSTFLAGS"]
+      "dependsOn": [
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ]
     },
     "dev:ios": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
-      "env": ["RUSTFLAGS"]
+      "dependsOn": [
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ]
     },
     "build:macos": {
       "cache": false,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
-      "env": ["RUSTFLAGS"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "dependsOn": [
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "build:ios": {
       "cache": false,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
-      "env": ["RUSTFLAGS"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "dependsOn": [
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "dev:ios:tauri": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links"]
+      "dependsOn": [
+        "//#ensure:links"
+      ]
     },
     "native#build": {
       "cache": false,
@@ -109,20 +181,35 @@
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
       ],
-      "env": ["RUSTFLAGS"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "env": [
+        "RUSTFLAGS"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "native#dev": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
-      "env": ["RUSTFLAGS"]
+      "dependsOn": [
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
+      "env": [
+        "RUSTFLAGS"
+      ]
     },
     "web#dev": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
+      "dependsOn": [
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ]
     },
     "web#build": {
       "cache": false,
@@ -131,9 +218,16 @@
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
       ],
-      "env": ["RUSTFLAGS"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "env": [
+        "RUSTFLAGS"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     },
     "web#build:e2e": {
       "cache": false,
@@ -142,9 +236,16 @@
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
       ],
-      "env": ["RUSTFLAGS"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
-      "outputs": ["dist/**"]
+      "env": [
+        "RUSTFLAGS"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env*"
+      ],
+      "outputs": [
+        "dist/**"
+      ]
     }
   }
 }

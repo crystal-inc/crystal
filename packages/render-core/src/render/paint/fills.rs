@@ -5,7 +5,7 @@
 use skia_safe::Canvas;
 
 use crate::render::geometry::silhouette_lod;
-use crate::render::images::{draw_image_fill, ImageProvider};
+use crate::render::images::{draw_image_fill, ImageDraw, ImageProvider};
 use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::{Kind, Shape};
@@ -78,11 +78,13 @@ pub(super) fn draw_shape_fills(
         if let crate::scene::paint_data::Paint::Image { image } = &fill.paint {
             draw_image_fill(
                 canvas,
-                eff,
-                images.image(image.asset_id),
-                image,
-                s.corner_smoothing,
-                fill.opacity * world_opacity,
+                ImageDraw {
+                    eff,
+                    image: images.image(image.asset_id),
+                    image_ref: image,
+                    smoothing: s.corner_smoothing,
+                    opacity: fill.opacity * world_opacity,
+                },
                 &path,
                 fill.blend_mode,
             );

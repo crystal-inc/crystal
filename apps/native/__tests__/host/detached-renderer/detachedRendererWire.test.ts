@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
+import { solidFill } from '@repo/paint';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
@@ -102,6 +107,16 @@ const bytes = (value: string): Uint8Array =>
   );
 
 describe('detached renderer wire v1', () => {
+  it('pins the shared native fixture to the current production delta encoder', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(createNode('rect', {
+      id: 'shared-wire-rect',
+      transform: { x: 10, y: 10, width: 80, height: 60, rotation: 0 },
+      fills: { fills: [solidFill({ r: 245 / 255, g: 166 / 255, b: 35 / 255, a: 1 })] },
+    }));
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+    expect(hex(new Uint8Array(serializer.serializeBulk()))).toBe(fixture.binary.applyDeltas.bodyHex);
+  });
   it('pins all command names and parses the canonical u64 without number coercion', () => {
     expect(Object.values(DETACHED_RENDERER_COMMANDS)).toEqual(fixture.commands);
     const session = parseDetachedSessionId(fixture.session.decimal);

@@ -252,14 +252,14 @@ fn host_export_parity_smoke() {
     host.set_phantom_check(true).unwrap();
     host.set_phantom_check(false).unwrap();
     host.set_modifier(1, 5.0, 5.0).unwrap();
-    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0, 0.0, false).unwrap();
+    host.set_modifier_box(1, 0.0, 0.0, 40.0, 40.0, 0.0, 0.0, false)
+        .unwrap();
     host.set_modifier_corner(1, [2.0, 2.0, 2.0, 2.0]).unwrap();
     host.clean_modifiers().unwrap();
 
     // ── font channel: garbage TTF bytes are TOLERATED (the decode fails and is
     // dropped — never a panic), mirroring the wasm path. The host must stay live. ─
-    host.register_font(7, 7, vec![0xAB; 32], 400, 0, 0)
-        .unwrap();
+    host.register_font(7, 7, vec![0xAB; 32], 400, 0, 0).unwrap();
     assert!(
         host.is_alive(),
         "a bad-font register must not kill the host"
@@ -401,4 +401,90 @@ fn dead_host_returns_host_dead() {
     // A second shutdown is a harmless no-op.
     host.shutdown();
     assert!(!host.is_alive());
+}
+
+struct DeferredPresentedTarget {
+    callbacks: std::sync::mpsc::Sender<render_core::native_api::PresentedFrameCallback>,
+}
+impl render_core::native_api::FrameTarget for DeferredPresentedTarget {
+    fn begin_frame(
+        &mut self,
+        _ctx: &mut skia_safe::gpu::DirectContext,
+        _state: &mut RenderState,
+    ) -> bool {
+        true
+    }
+    fn end_frame(
+        &mut self,
+        ctx: &mut skia_safe::gpu::DirectContext,
+    ) -> render_core::native_api::FramePresentOutcome {
+        ctx.flush_and_submit();
+        render_core::native_api::FramePresentOutcome::Presented
+    }
+    fn end_frame_observed(
+        &mut self,
+        ctx: &mut skia_safe::gpu::DirectContext,
+        callback: render_core::native_api::PresentedFrameCallback,
+    ) -> render_core::native_api::FramePresentOutcome {
+        ctx.flush_and_submit();
+        let _ = self.callbacks.send(callback);
+        render_core::native_api::FramePresentOutcome::Presented
+    }
+}
+
+#[test]
+fn presentation_receipt_waits_for_the_full_frame_targets_actual_completion() {
+    let (callbacks, receiver) = std::sync::mpsc::channel();
+    let Ok(host) = RenderHost::spawn(
+        move || {
+            let mut target = OffscreenTarget::build_metal(SIZE, SIZE)?;
+            target.target = Box::new(DeferredPresentedTarget { callbacks });
+            Some(target)
+        },
+        HostConfig {
+            viewport: viewport(SIZE as f32, SIZE as f32),
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    ) else {
+        eprintln!("no Metal device; skipping presentation loop test");
+        return;
+    };
+    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
+    let callback = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("loop schedules a Full frame");
+    let before = host.read_presentation_state().unwrap();
+    assert!(before.scene_generation > 0);
+    assert_eq!(
+        before.presented_scene_generation, None,
+        "decoder ACK and submitted GPU work are not presentation"
+    );
+    callback();
+    let after = host.read_presentation_state().unwrap();
+    assert_eq!(after.host_instance, before.host_instance);
+    assert_eq!(
+        after.presented_scene_generation,
+        Some(before.scene_generation)
+    );
+    host.shutdown();
+}
+
+#[test]
+fn offscreen_rendering_never_claims_an_on_screen_receipt() {
+    let Some(host) = spawn_offscreen_host() else {
+        return;
+    };
+    assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
+    assert!(!host.sample_pixels(0, 0, 1, 1).unwrap().is_empty());
+    assert_eq!(
+        host.read_presentation_state()
+            .unwrap()
+            .presented_scene_generation,
+        None
+    );
+    host.shutdown();
 }
