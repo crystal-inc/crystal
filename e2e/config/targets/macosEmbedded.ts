@@ -13,6 +13,7 @@ import {
   createTargetExecutionProfile,
 } from '../executionProfile.ts';
 import { CrystalNativeRuntimeService } from '../../services/nativeRuntime/CrystalNativeRuntimeService.ts';
+import { EmbeddedLocatorService } from '../../services/embeddedWebdriver/EmbeddedLocatorService.ts';
 import { parseProfileScope } from '../profileScope.ts';
 import {
   assertPackagedNativeBundle,
@@ -73,6 +74,7 @@ export const config: WebdriverIO.Config = {
         driverProvider: 'embedded',
       },
     ],
+    [EmbeddedLocatorService, {}],
     [
       CrystalNativeRuntimeService,
       { applicationPath: NATIVE_E2E_APP_BUNDLE_PATH },
