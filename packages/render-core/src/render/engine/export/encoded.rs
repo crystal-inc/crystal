@@ -753,26 +753,28 @@ impl RenderState {
                         // Preserve the completion work charge and deadline below;
                         // only the duplicate auxiliary admission is omitted.
                         if !occurrence.uses_base_text_layout(pool, modifiers) {
+                            let text_occurrence = crate::render::engine::text_overrides::EffectiveOverrideTextOccurrence {
+                                node: nid,
+                                text,
+                                box_size: text_box,
+                                source: occurrence.text_source,
+                                stroke: text_stroke,
+                            };
                             if let Some(occurrence_key) =
                                 crate::render::engine::text_overrides::effective_override_text_key(
                                     pool,
-                                    text,
-                                    text_box,
-                                    occurrence.text_source,
-                                    text_stroke,
+                                    &text_occurrence,
                                 )
                             {
                                 let key = (nid, occurrence_key);
                                 if !job.effective_override_text_keys.contains(&key) {
                                     let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job_with_working_bytes(
                                         pool,
-                                        nid,
-                                        text,
-                                        text_box,
-                                        occurrence.text_source,
-                                        working_bytes,
-                                        occurrence.component_text_bytes(),
-                                        text_stroke,
+                                        &text_occurrence,
+                                        crate::render::engine::text_overrides::EffectiveOverrideTextWorkingBytes {
+                                            base: working_bytes,
+                                            component_text: occurrence.component_text_bytes(),
+                                        },
                                     ) else {
                                         continue;
                                     };

@@ -231,7 +231,7 @@ export class InteractionLayer extends EngineLayer {
     // One clock read per event, and only while a profiler asked for it. The
     // counters inside the dispatched work are what answer "why", so this
     // bracket is the cheap half of the measurement.
-    const measuring = import.meta.env.DEV && isInteractionCostRecording();
+    const measuring = isInteractionCostRecording();
     if (measuring) beginInteractionOps();
     const started = measuring ? performance.now() : 0;
     let dispatched: InteractionDispatchResult;

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use super::resource_occurrence::ResourceOccurrenceCursor;
 use super::text_overrides::{
     effective_override_text_job_with_working_bytes, effective_override_text_key,
-    ExportOverrideTextJob,
+    EffectiveOverrideTextOccurrence, EffectiveOverrideTextWorkingBytes, ExportOverrideTextJob,
 };
 use super::OverrideTextLayoutCache;
 use crate::render::text::{effective_layout_box, OccurrenceTextLayoutKey};
@@ -149,10 +149,13 @@ impl EffectiveTextNeeds {
         };
         let Some(key) = effective_override_text_key(
             pool,
-            text,
-            cursor.text_box(modifiers),
-            cursor.text_source,
-            cursor.text_stroke(),
+            &EffectiveOverrideTextOccurrence {
+                node: cursor.source_id,
+                text,
+                box_size: cursor.text_box(modifiers),
+                source: cursor.text_source,
+                stroke: cursor.text_stroke(),
+            },
         )
         .map(|key| (cursor.source_id, key)) else {
             return false;
@@ -180,13 +183,17 @@ impl EffectiveTextNeeds {
         };
         let Some(job) = effective_override_text_job_with_working_bytes(
             pool,
-            cursor.source_id,
-            text,
-            cursor.text_box(modifiers),
-            cursor.text_source,
-            working_bytes,
-            cursor.component_text_bytes(),
-            cursor.text_stroke(),
+            &EffectiveOverrideTextOccurrence {
+                node: cursor.source_id,
+                text,
+                box_size: cursor.text_box(modifiers),
+                source: cursor.text_source,
+                stroke: cursor.text_stroke(),
+            },
+            EffectiveOverrideTextWorkingBytes {
+                base: working_bytes,
+                component_text: cursor.component_text_bytes(),
+            },
         ) else {
             self.fail(root, TextFailure::PayloadOverflow);
             return;

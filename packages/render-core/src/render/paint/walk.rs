@@ -11,7 +11,7 @@ use crate::render::effects::{
     draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
 use crate::render::geometry::silhouette;
-use crate::render::images::draw_image;
+use crate::render::images::{draw_image, ImageDraw};
 use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
@@ -437,11 +437,13 @@ pub(super) fn paint_subtree(
                 if let Some(image) = &s.image {
                     draw_image(
                         canvas,
-                        &eff,
-                        pass.images.image(image.asset_id),
-                        image,
-                        s.corner_smoothing,
-                        body_opacity,
+                        ImageDraw {
+                            eff: &eff,
+                            image: pass.images.image(image.asset_id),
+                            image_ref: image,
+                            smoothing: s.corner_smoothing,
+                            opacity: body_opacity,
+                        },
                     );
                     crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
                 }

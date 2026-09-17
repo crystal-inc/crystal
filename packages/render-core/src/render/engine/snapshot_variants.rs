@@ -28,9 +28,6 @@ type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
 /// Per-instance `props_hash` map the walk reads back so its lookup key matches
 /// the bake key: `instance_id → props_hash`.
 type InstancePropsHashes = std::sync::Arc<std::collections::HashMap<u32, u64>>;
-/// One instance's component-property override VALUES (B.1a).
-
-
 /// What one variant subtree tells the passes that read it. Every fact comes from
 /// a SINGLE walk: the subtree is the expensive part, and asking it three
 /// questions costs no more than asking it one.

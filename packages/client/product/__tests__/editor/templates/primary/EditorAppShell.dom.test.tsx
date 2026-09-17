@@ -46,12 +46,6 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({
-    data: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
-  }),
-}));
-
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.
@@ -77,6 +71,7 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   // workspace's identity to scope per-document preferences (the canvas
   // column's module heights). Its id is all any of them needs.
   useWorkspaceDoc: () => ({ id: 'workspace-1' }),
+  useOptionalWorkspaceDoc: () => null,
 }));
 
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({

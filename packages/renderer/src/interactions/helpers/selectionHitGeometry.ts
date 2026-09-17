@@ -1,6 +1,6 @@
 /**
  * Build the screen-space `SelectionHitGeometry` (8 resize handles + 4 rotate
- * corners PER SCOPE BOX) for the current selection — render-AGNOSTICALLY. This
+ * corners for the shared selection frame) for the current selection — render-AGNOSTICALLY. This
  * is the geometry `hitTestHandles` (in `chromeHitTest.ts`) consumes to pick a
  * resize/rotate gesture.
  *
@@ -95,13 +95,10 @@ function cornersFrom(
 }
 
 /**
- * Compute the selection's screen-space handle + rotate-corner geometry — ONE set
- * per SCOPE, on the very boxes `collectSelectionChrome` draws
- * (`selectionScopeBoxes` is the single derivation both call).
- *
- * A selection that reaches into two frames therefore advertises two grabbable
- * boxes, and each handle and rotate corner reports which one it belongs to, so
- * the gesture can turn the scope whose control was grabbed about ITS centre.
+ * Compute one set of screen-space handles and rotate corners on the shared
+ * selection frame that `collectSelectionChrome` draws. Parent scopes remain
+ * available for transforming each member in its own coordinate system; the
+ * shared controls identify scope zero.
  *
  * The single-selection gates are the node's, and stay: a zero-dimension node
  * advertises nothing, the node visibility profile can suppress a specific

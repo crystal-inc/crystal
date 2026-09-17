@@ -304,6 +304,15 @@ fn blank_caption_boxes_after_settling(instances: u32, component_at: f32) {
 /// exclusion would only mean a slower path for the same picture.
 #[test]
 fn a_promoted_component_shows_the_string_its_instances_override() {
+    assert_promoted_override_caption(false);
+}
+
+#[test]
+fn a_promoted_component_shows_the_normalized_text_its_instances_override() {
+    assert_promoted_override_caption(true);
+}
+
+fn assert_promoted_override_caption(normalized: bool) {
     const CAPTION_PROP: u32 = 77;
     let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
         eprintln!("instance text: no Metal device; skipping");
@@ -334,10 +343,22 @@ fn a_promoted_component_shows_the_string_its_instances_override() {
         let mut inst = frame(1000 + i, 0, 40.0, 40.0 + f32::from(i as u16) * 120.0, 180.0, 60.0);
         inst.kind = Kind::Instance;
         inst.instance_variant = Some(VARIANT);
-        inst.component_props = Some(vec![(
-            CAPTION_PROP,
-            crate::scene::shape::PropValue::Text("Hello".into()),
-        )]);
+        if normalized {
+            inst.instance_overrides = Some(crate::scene::shape::InstanceOverrides {
+                hash: 42,
+                records: vec![crate::scene::shape::InstanceNodeOverride {
+                    source_id: LABEL,
+                    section_mask: crate::delta::generated_layout_v2::SECTION_BIT_TEXT,
+                    text: label_saying(LABEL, VARIANT, 6.0, 6.0, 160.0, 40.0, 28.0, "Hello").text,
+                    ..Default::default()
+                }],
+            });
+        } else {
+            inst.component_props = Some(vec![(
+                CAPTION_PROP,
+                crate::scene::shape::PropValue::Text("Hello".into()),
+            )]);
+        }
         state.pool.upsert(inst);
     }
     let ids: Vec<u32> = state.pool.ids().collect();

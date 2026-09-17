@@ -22,6 +22,7 @@ const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const TOKEN_SPECS_DIR = "specs/editor/tokens";
+const DESIGN_AGENT_SPECS_DIR = "specs/design-agent";
 const RENDERER_SPECS_DIR = "specs/renderer";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const HELD_FRAME_CAPTURE_SPEC =
@@ -45,7 +46,7 @@ export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName = "editor" | "renderer";
+export type PrimarySuiteName = "editor" | "design-agent" | "renderer";
 export type ComposedSuiteName =
   | "full"
   | "components"
@@ -75,6 +76,14 @@ export const PRIMARY_SUITES = {
     expectedRed: false,
     execution: "resettable",
   },
+  "design-agent": {
+    dir: DESIGN_AGENT_SPECS_DIR,
+    platforms: ["web"],
+    requires: ["webPageExecution"],
+    cost: "expensive",
+    expectedRed: false,
+    execution: "isolated",
+  },
   renderer: {
     dir: RENDERER_SPECS_DIR,
     platforms: ["web"],
@@ -87,6 +96,7 @@ export const PRIMARY_SUITES = {
 
 export const PRIMARY_SUITE_NAMES = [
   "editor",
+  "design-agent",
   "renderer",
 ] as const satisfies readonly PrimarySuiteName[];
 
@@ -106,11 +116,13 @@ export const SUITE_NAMES = [
   "creation",
   "smoke",
   "tokens",
+  "design-agent",
   "renderer",
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
   "editor",
+  "design-agent",
   "renderer",
 ] as const satisfies readonly PrimarySuiteName[];
 
@@ -139,6 +151,12 @@ export const SPEC_PROFILE_DOMAINS = [
   {
     dir: "specs/editor/creation/text",
     automationProfiles: ["web-chromium", "macos-mac2"],
+  },
+  // Transform handles need the document's precise bounds. Embedded supplies
+  // those bounds while driving real native pointer and modifier events.
+  {
+    dir: "specs/editor/transforms",
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
   // Token application clicks a chip a few tens of pixels wide and then a menu
   // item inside it, and samples the canvas afterwards. Both want a profile that
@@ -177,15 +195,18 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,
   },
+  "specs/editor/design-agent/live-prompt-to-commit.e2e.ts": {
+    platforms: ["macos"],
+    automationProfiles: ["macos-embedded"],
+    explicitOnly: true,
+  },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
-  },
-  'specs/editor/transforms/selection-transforms.e2e.ts': {
-    platforms: ['web'],
   },
 };
 
 export const ISOLATED_SPECS: readonly string[] = [
+  "specs/editor/design-agent/live-prompt-to-commit.e2e.ts",
   'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
 ];
 export const QUARANTINE: readonly string[] = [];
@@ -514,10 +535,12 @@ export function wdioSuitesForTarget(
 ): Record<string, WdioSuiteSpecs> {
   const editor =
     primarySuitePatterns("editor", target, automationProfile) ?? [];
+  const designAgent =
+    primarySuitePatterns("design-agent", target, automationProfile) ?? [];
   const renderer =
     primarySuitePatterns("renderer", target, automationProfile) ?? [];
   return {
-    full: [...editor, ...renderer],
+    full: [...editor, ...designAgent, ...renderer],
     editor,
     components: domainSuitePatterns(
       COMPONENT_SPECS_DIR,
@@ -531,6 +554,7 @@ export function wdioSuitesForTarget(
     ),
     smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
     tokens: domainSuitePatterns(TOKEN_SPECS_DIR, target, automationProfile),
+    "design-agent": designAgent,
     renderer,
   };
 }

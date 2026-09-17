@@ -1,0 +1,854 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { DesignAgentCommitReceiptV1, WorkspaceDoc } from '@repo/workspace';
+import { sha256 } from '@repo/shared';
+import * as Y from 'yjs';
+import {
+  WorkspaceRealtimeProtocolError,
+  createWorkspaceRealtimeClient,
+  type WorkspaceRealtimeSocket,
+} from '@/features/editor/core/workspace/workspaceRealtimeClient';
+import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+
+const documentId = 'document-1';
+const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
+
+class FakeSocket implements WorkspaceRealtimeSocket {
+  readyState = 0;
+  readonly sent: string[] = [];
+  readonly closeCalls: Array<
+    readonly [number | undefined, string | undefined]
+  > = [];
+  private readonly listeners = new Map<string, Set<(event: never) => void>>();
+
+  addEventListener(type: string, listener: (event: never) => void): void {
+    const listeners = this.listeners.get(type) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  removeEventListener(type: string, listener: (event: never) => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(code?: number, reason?: string): void {
+    this.closeCalls.push([code, reason]);
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.emit('open', {});
+  }
+
+  message(value: unknown): void {
+    this.emit('message', { data: JSON.stringify(value) });
+  }
+
+  serverClose(code = 1006, reason = ''): void {
+    this.readyState = 3;
+    this.emit('close', { code, reason });
+  }
+
+  listenerCount(type: string): number {
+    return this.listeners.get(type)?.size ?? 0;
+  }
+
+  private emit(type: string, event: unknown): void {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) {
+      listener(event as never);
+    }
+  }
+}
+
+const docs: WorkspaceDoc[] = [];
+
+async function openDoc(id = documentId): Promise<WorkspaceDoc> {
+  const doc = await WorkspaceTesting.open({ workspaceId: id });
+  docs.push(doc);
+  return doc;
+}
+
+afterEach(async () => {
+  await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
+});
+
+function accepted(
+  doc: WorkspaceDoc,
+  overrides: Readonly<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  const full = Y.encodeStateAsUpdate(doc.ydoc);
+  const stateVector = Y.encodeStateVector(doc.ydoc);
+  return {
+    kind: 'accepted',
+    documentId: doc.id,
+    access: 'editor',
+    generation: 3,
+    currentServerSeq: 5,
+    stateHash: digest('a'),
+    snapshotUpdateDigest: `sha256:${sha256(full)}`,
+    stateVector: toBase64(stateVector),
+    sync: toBase64(Y.encodeStateAsUpdate(doc.ydoc, stateVector)),
+    ...overrides,
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('base64');
+}
+
+function captureUpdate(doc: Y.Doc, mutate: () => void): Uint8Array {
+  let captured: Uint8Array | null = null;
+  const listener = (update: Uint8Array) => {
+    captured = update.slice();
+  };
+  doc.on('update', listener);
+  doc.transact(mutate, 'server-test');
+  doc.off('update', listener);
+  if (!captured) throw new Error('test mutation did not emit an update');
+  return captured;
+}
+
+function nextStateHash(previous: string, update: Uint8Array): string {
+  return `sha256:${sha256(`${previous}\0sha256:${sha256(update)}`)}`;
+}
+
+async function startConnected(input: {
+  doc: WorkspaceDoc;
+  socket?: FakeSocket;
+  readLatestReceipt?: (doc: WorkspaceDoc) => DesignAgentCommitReceiptV1 | null;
+  onAuthenticationRevoked?: () => void;
+}) {
+  const socket = input.socket ?? new FakeSocket();
+  const head = createWorkspaceHeadController(input.doc.id);
+  const factory = vi.fn(() => socket);
+  const client = createWorkspaceRealtimeClient({
+    document: input.doc,
+    roomId: input.doc.id,
+    endpoint: 'wss://crystal.test/realtime/workspace',
+    webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+    head,
+    webSocketFactory: factory,
+    createUpdateId: vi.fn(() => 'update-local-1'),
+    scheduleReconnect: () => () => undefined,
+    readLatestReceipt: input.readLatestReceipt,
+    onAuthenticationRevoked: input.onAuthenticationRevoked,
+  });
+  const started = client.start();
+  socket.open();
+  socket.message(accepted(input.doc));
+  await started;
+  return { client, factory, head, socket };
+}
+
+describe('authenticated WorkspaceDoc realtime client', () => {
+  it('reconnects a socket rejected for an old credential without revoking the refreshed session', async () => {
+    const doc = await openDoc();
+    let proof = 'initial';
+    const sockets: FakeSocket[] = [];
+    const revoked = vi.fn();
+    const factory = vi.fn(() => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    });
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: async () => ['crystal-workspace-v1', proof],
+      webSocketFactory: factory,
+      head: createWorkspaceHeadController(doc.id),
+      onAuthenticationRevoked: revoked,
+    });
+    const started = client.start();
+    await Promise.resolve();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    proof = 'rotated';
+    sockets[0]!.serverClose(4401);
+    await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(2));
+    expect(revoked).not.toHaveBeenCalled();
+    sockets[1]!.open();
+    sockets[1]!.message(accepted(doc));
+    sockets[1]!.serverClose(4401);
+    await vi.waitFor(() => expect(revoked).toHaveBeenCalledOnce());
+    expect(factory).toHaveBeenCalledTimes(2);
+    await client.dispose();
+  });
+
+  it('waits for session readiness and resolves fresh protocols on every reconnect', async () => {
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    let release!: (protocols: readonly [string, string]) => void;
+    const protocols = vi.fn(
+      () =>
+        new Promise<readonly [string, string]>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const factory = vi.fn(() => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    });
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: protocols,
+      webSocketFactory: factory,
+      head: createWorkspaceHeadController(doc.id),
+    });
+    for (const proof of ['initial', 'rotated']) {
+      const pending = client.retryConnection();
+      const before = sockets.length;
+      expect(protocols).toHaveBeenCalledTimes(before + 1);
+      release(['crystal-workspace-v1', proof]);
+      await Promise.resolve();
+      expect(factory).toHaveBeenLastCalledWith(
+        'wss://crystal.test/realtime/workspace',
+        ['crystal-workspace-v1', proof],
+      );
+      const socket = sockets[before]!;
+      socket.open();
+      socket.message(accepted(doc));
+      await pending;
+    }
+    await client.dispose();
+  });
+
+  it('does not open a socket if disposed while waiting for session readiness', async () => {
+    const doc = await openDoc();
+    let release!: (protocols: readonly [string, string]) => void;
+    const factory = vi.fn(() => new FakeSocket());
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      webSocketFactory: factory,
+      head: createWorkspaceHeadController(doc.id),
+    });
+    const pending = expect(client.start()).rejects.toThrow(
+      'REALTIME_CLIENT_DISPOSED',
+    );
+    await client.dispose();
+    release(['crystal-workspace-v1', 'late-proof']);
+    await pending;
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it('revokes the browser session when an established socket later closes as unauthenticated', async () => {
+    const doc = await openDoc();
+    const onAuthenticationRevoked = vi.fn();
+    const { client, socket } = await startConnected({
+      doc,
+      onAuthenticationRevoked,
+    });
+
+    socket.serverClose(4401, 'session expired');
+
+    expect(onAuthenticationRevoked).toHaveBeenCalledOnce();
+    await client.dispose();
+  });
+
+  it('does not erase a valid browser session when only document access is forbidden', async () => {
+    const doc = await openDoc();
+    const onAuthenticationRevoked = vi.fn();
+    const { client, socket } = await startConnected({
+      doc,
+      onAuthenticationRevoked,
+    });
+
+    socket.serverClose(4403, 'document forbidden');
+
+    expect(onAuthenticationRevoked).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('authenticates with cookie-bearing WebSocket protocols and never derives authority from IDB', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const factory = vi.fn(() => socket);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: factory,
+      scheduleReconnect: () => () => undefined,
+    });
+
+    const started = client.start();
+    expect(head.store.getSnapshot().serverSequence).toBeNull();
+    expect(factory).toHaveBeenCalledWith(
+      'wss://crystal.test/realtime/workspace',
+      ['crystal-workspace-v1', 'csrf-proof'],
+    );
+    socket.open();
+    expect(JSON.parse(socket.sent[0]!)).toMatchObject({
+      kind: 'hello',
+      documentId,
+      roomId: documentId,
+      lastSeenServerSeq: 0,
+    });
+    socket.message(accepted(doc));
+
+    await expect(started).resolves.toBeUndefined();
+    expect(head.store.getSnapshot()).toMatchObject({
+      documentId,
+      generation: 3,
+      serverSequence: 5,
+      stateHash: digest('a'),
+      connectivity: 'online',
+    });
+    await client.dispose();
+  });
+
+  it('keeps authority unavailable when bootstrap sync does not cover the declared server state vector', async () => {
+    const doc = await openDoc();
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const partialSync = captureUpdate(server, () => {
+      server.getMap('meta').set('partial-server-bootstrap', true);
+    });
+    server.getMap('meta').set('server-only-bootstrap', true);
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(
+      accepted(doc, {
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(server))}`,
+        sync: toBase64(partialSync),
+      }),
+    );
+
+    await expect(started).rejects.toMatchObject({
+      message: 'SERVER_STATE_VECTOR_NOT_APPLIED',
+    });
+    expect(doc.ydoc.getMap('meta').has('partial-server-bootstrap')).toBe(false);
+    expect(doc.ydoc.getMap('meta').has('server-only-bootstrap')).toBe(false);
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: null,
+      stateHash: null,
+      connectivity: 'failed',
+    });
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('uploads a permitted edit that existed in the IndexedDB cache before the realtime client attached', async () => {
+    const doc = await openDoc();
+    doc.ydoc.getMap('meta').set('cached-offline-edit', 'preserve-me');
+    const server = new Y.Doc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      createUpdateId: vi.fn(() => 'cached-offline-update'),
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    const serverSnapshot = Y.encodeStateAsUpdate(server);
+    socket.message(
+      accepted(doc, {
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        snapshotUpdateDigest: `sha256:${sha256(serverSnapshot)}`,
+        sync: toBase64(serverSnapshot),
+      }),
+    );
+    await started;
+
+    const updateFrame = socket.sent
+      .map((frame) => JSON.parse(frame))
+      .find((frame) => frame.kind === 'update');
+    expect(updateFrame).toMatchObject({
+      documentId,
+      generation: 3,
+      updateId: 'cached-offline-update',
+    });
+    Y.applyUpdate(
+      server,
+      Uint8Array.from(Buffer.from(updateFrame.update, 'base64')),
+    );
+    expect(server.getMap('meta').get('cached-offline-edit')).toBe(
+      'preserve-me',
+    );
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('removes listeners from superseded and disposed sockets', async () => {
+    const doc = await openDoc();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    const sockets = [first, second];
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => sockets.shift()!,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    first.open();
+    first.message(accepted(doc));
+    await started;
+    expect(first.listenerCount('message')).toBe(1);
+
+    const reconnected = client.retryConnection();
+    expect(first.listenerCount('open')).toBe(0);
+    expect(first.listenerCount('message')).toBe(0);
+    expect(first.listenerCount('close')).toBe(0);
+    second.open();
+    second.message(accepted(doc));
+    await reconnected;
+
+    await client.dispose();
+    expect(second.listenerCount('open')).toBe(0);
+    expect(second.listenerCount('message')).toBe(0);
+    expect(second.listenerCount('close')).toBe(0);
+  });
+
+  it('applies a gap-free remote update before publishing its verified hash and receipt', async () => {
+    const doc = await openDoc();
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const update = captureUpdate(server, () => {
+      server.getMap('meta').set('server-marker', 'applied');
+    });
+    const observedReceipt = {
+      runId: 'run-1',
+      transactionId: 'transaction-1',
+      committedRevision: 'yjs-state:revision-1',
+      receiptHash: digest('c'),
+    } as unknown as DesignAgentCommitReceiptV1;
+    const readLatestReceipt = vi.fn((current: WorkspaceDoc) => {
+      return current.ydoc.getMap('meta').get('server-marker') === 'applied'
+        ? observedReceipt
+        : null;
+    });
+    const { client, head, socket } = await startConnected({
+      doc,
+      readLatestReceipt,
+    });
+    readLatestReceipt.mockClear();
+    const stateHash = nextStateHash(digest('a'), update);
+
+    socket.message({
+      kind: 'remoteUpdate',
+      documentId,
+      generation: 3,
+      updateId: 'update-server-1',
+      update: toBase64(update),
+      serverSeq: 6,
+      stateHash,
+    });
+
+    expect(readLatestReceipt).toHaveBeenCalledTimes(1);
+    expect(doc.ydoc.getMap('meta').get('server-marker')).toBe('applied');
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 6,
+      stateHash,
+      lastDesignAgentReceipt: observedReceipt,
+    });
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('rejects bootstrap and live frames missing document/generation/update identity fences', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    const missingDocument = accepted(doc);
+    delete missingDocument.documentId;
+    socket.message(missingDocument);
+
+    await expect(started).rejects.toBeInstanceOf(
+      WorkspaceRealtimeProtocolError,
+    );
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: null,
+      connectivity: 'failed',
+    });
+
+    const secondDoc = await openDoc();
+    const connected = await startConnected({ doc: secondDoc });
+    connected.socket.message({
+      kind: 'remoteUpdate',
+      documentId,
+      generation: 3,
+      update: toBase64(new Uint8Array([0, 0])),
+      serverSeq: 6,
+      stateHash: digest('b'),
+    });
+    expect(connected.head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'failed',
+    });
+    await connected.client.dispose();
+  });
+
+  it('rejects cross-document, cross-generation, gap, and invalid hash frames before apply', async () => {
+    const cases = [
+      { documentId: 'other-document', generation: 3, serverSeq: 6 },
+      { documentId, generation: 4, serverSeq: 6 },
+      { documentId, generation: 3, serverSeq: 7 },
+    ];
+    for (const [index, fences] of cases.entries()) {
+      const doc = await openDoc();
+      const connected = await startConnected({ doc });
+      const server = new Y.Doc();
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const update = captureUpdate(server, () => {
+        server.getMap('meta').set('forbidden-marker', index);
+      });
+      connected.socket.message({
+        kind: 'remoteUpdate',
+        updateId: `server-${index}`,
+        update: toBase64(update),
+        stateHash: nextStateHash(digest('a'), update),
+        ...fences,
+      });
+      expect(doc.ydoc.getMap('meta').has('forbidden-marker')).toBe(false);
+      expect(connected.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 5,
+        connectivity: 'failed',
+      });
+      await connected.client.dispose();
+      server.destroy();
+    }
+
+    const doc = await openDoc();
+    const connected = await startConnected({ doc });
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const update = captureUpdate(server, () => {
+      server.getMap('meta').set('invalid-hash-marker', true);
+    });
+    connected.socket.message({
+      kind: 'remoteUpdate',
+      documentId,
+      generation: 3,
+      updateId: 'server-invalid-hash',
+      update: toBase64(update),
+      serverSeq: 6,
+      stateHash: digest('f'),
+    });
+    expect(doc.ydoc.getMap('meta').has('invalid-hash-marker')).toBe(false);
+    expect(connected.head.store.getSnapshot().connectivity).toBe('failed');
+    await connected.client.dispose();
+    server.destroy();
+  });
+
+  it('deduplicates exact update identity and quarantines an identity conflict', async () => {
+    const doc = await openDoc();
+    const connected = await startConnected({ doc });
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const update = captureUpdate(server, () => {
+      server.getMap('meta').set('once', 1);
+    });
+    const frame = {
+      kind: 'remoteUpdate',
+      documentId,
+      generation: 3,
+      updateId: 'stable-server-id',
+      update: toBase64(update),
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), update),
+    };
+
+    connected.socket.message(frame);
+    connected.socket.message(frame);
+    expect(connected.head.store.getSnapshot()).toMatchObject({
+      serverSequence: 6,
+      connectivity: 'online',
+    });
+
+    connected.socket.message({
+      ...frame,
+      update: toBase64(new Uint8Array([0, 0])),
+    });
+    expect(connected.head.store.getSnapshot().connectivity).toBe('failed');
+    await connected.client.dispose();
+    server.destroy();
+  });
+
+  it('queues permitted offline edits and reuses the stable update identity after reconnect', async () => {
+    const doc = await openDoc();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    const sockets = [first, second];
+    const head = createWorkspaceHeadController(documentId);
+    const createUpdateId = vi.fn(() => 'stable-local-id');
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => sockets.shift()!,
+      createUpdateId,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    first.open();
+    first.message(accepted(doc));
+    await started;
+    first.serverClose();
+    doc.ydoc.transact(() => {
+      doc.ydoc.getMap('meta').set('offline-human-edit', true);
+    }, doc);
+    expect(
+      first.sent.filter((frame) => JSON.parse(frame).kind === 'update'),
+    ).toHaveLength(0);
+
+    const reconnected = client.retryConnection();
+    second.open();
+    const hello = JSON.parse(second.sent[0]!);
+    expect(hello.lastSeenServerSeq).toBe(5);
+    second.message(accepted(doc));
+    await reconnected;
+    const updateFrame = second.sent
+      .map((frame) => JSON.parse(frame))
+      .find((frame) => frame.kind === 'update');
+    expect(updateFrame).toMatchObject({
+      documentId,
+      generation: 3,
+      updateId: 'stable-local-id',
+    });
+    expect(createUpdateId).toHaveBeenCalledTimes(1);
+    await client.dispose();
+  });
+
+  it('advances authority only after the server accepts the exact queued local update', async () => {
+    const doc = await openDoc();
+    const connected = await startConnected({ doc });
+    connected.socket.sent.length = 0;
+    doc.ydoc.transact(() => {
+      doc.ydoc.getMap('meta').set('accepted-human-edit', true);
+    }, doc);
+    const updateFrame = connected.socket.sent
+      .map((frame) => JSON.parse(frame))
+      .find((frame) => frame.kind === 'update');
+    const update = Uint8Array.from(Buffer.from(updateFrame.update, 'base64'));
+    const acceptedStateHash = nextStateHash(digest('a'), update);
+    expect(connected.head.store.getSnapshot().serverSequence).toBe(5);
+
+    const acceptance = {
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 6,
+      stateHash: acceptedStateHash,
+    };
+    connected.socket.message(acceptance);
+    connected.socket.message(acceptance);
+
+    expect(connected.head.store.getSnapshot()).toMatchObject({
+      serverSequence: 6,
+      stateHash: acceptedStateHash,
+      connectivity: 'online',
+    });
+    await connected.client.dispose();
+  });
+
+  it('replays ordered missing updates and proves clients on different sockets converge', async () => {
+    const firstDoc = await openDoc();
+    const secondDoc = await openDoc();
+    const first = await startConnected({ doc: firstDoc });
+    const second = await startConnected({ doc: secondDoc });
+    const server = new Y.Doc();
+    const firstUpdate = captureUpdate(server, () => {
+      server.getMap('meta').set('cross-instance-a', 1);
+    });
+    const secondUpdate = captureUpdate(server, () => {
+      server.getMap('meta').set('cross-instance-b', 2);
+    });
+    const firstHash = nextStateHash(digest('a'), firstUpdate);
+    const secondHash = nextStateHash(firstHash, secondUpdate);
+    const reconnectFrame = {
+      kind: 'missingUpdates',
+      documentId,
+      generation: 3,
+      currentServerSeq: 7,
+      stateHash: secondHash,
+      updates: [
+        {
+          documentId,
+          generation: 3,
+          updateId: 'cross-instance-1',
+          update: toBase64(firstUpdate),
+          serverSeq: 6,
+          stateHash: firstHash,
+        },
+        {
+          documentId,
+          generation: 3,
+          updateId: 'cross-instance-2',
+          update: toBase64(secondUpdate),
+          serverSeq: 7,
+          stateHash: secondHash,
+        },
+      ],
+    };
+
+    first.socket.message(reconnectFrame);
+    second.socket.message(reconnectFrame);
+
+    expect(firstDoc.ydoc.getMap('meta').get('cross-instance-b')).toBe(2);
+    expect(secondDoc.ydoc.getMap('meta').get('cross-instance-b')).toBe(2);
+    expect(first.head.store.getSnapshot()).toMatchObject({
+      serverSequence: 7,
+      stateHash: secondHash,
+    });
+    expect(second.head.store.getSnapshot()).toMatchObject({
+      serverSequence: 7,
+      stateHash: secondHash,
+    });
+    await Promise.all([first.client.dispose(), second.client.dispose()]);
+    server.destroy();
+  });
+
+  it('never publishes a client mutation of a protected WorkspaceDoc root', async () => {
+    const doc = await openDoc();
+    const connected = await startConnected({ doc });
+    connected.socket.sent.length = 0;
+
+    doc.ydoc.transact(() => {
+      doc.ydoc.getMap('designAgentCommits').set('forged', 'client-write');
+    }, doc);
+
+    expect(connected.socket.sent).toEqual([]);
+    expect(connected.head.store.getSnapshot().connectivity).toBe('failed');
+    await connected.client.dispose();
+  });
+
+  it('verifies a full-snapshot compaction fallback before applying it', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    server.getMap('meta').set('from-full-snapshot', true);
+    const snapshot = Y.encodeStateAsUpdate(server);
+    const started = client.start();
+    socket.open();
+    socket.message({
+      kind: 'needsFullSnapshot',
+      documentId,
+      generation: 8,
+      currentServerSeq: 44,
+      stateHash: digest('e'),
+      snapshotUpdateDigest: `sha256:${sha256(snapshot)}`,
+      stateVector: toBase64(Y.encodeStateVector(server)),
+      snapshot: toBase64(snapshot),
+    });
+
+    await started;
+    expect(doc.ydoc.getMap('meta').get('from-full-snapshot')).toBe(true);
+    expect(head.store.getSnapshot()).toMatchObject({
+      generation: 8,
+      serverSequence: 44,
+      stateHash: digest('e'),
+    });
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('rejects a compaction snapshot whose bytes do not match its digest', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message({
+      kind: 'needsFullSnapshot',
+      documentId,
+      generation: 8,
+      currentServerSeq: 44,
+      stateHash: digest('e'),
+      snapshotUpdateDigest: digest('f'),
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      snapshot: toBase64(Y.encodeStateAsUpdate(doc.ydoc)),
+    });
+
+    await expect(started).rejects.toBeInstanceOf(
+      WorkspaceRealtimeProtocolError,
+    );
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: null,
+      connectivity: 'failed',
+    });
+    await client.dispose();
+  });
+
+  it('marks a revoked or expired authenticated session unavailable without reconnecting', async () => {
+    const doc = await openDoc();
+    const connected = await startConnected({ doc });
+
+    connected.socket.message({
+      kind: 'kicked',
+      documentId,
+      generation: 3,
+      reason: 'unauthenticated',
+    });
+
+    expect(connected.head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'revoked',
+    });
+    await connected.client.dispose();
+  });
+});

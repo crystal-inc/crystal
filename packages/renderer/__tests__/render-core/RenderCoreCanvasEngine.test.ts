@@ -41,6 +41,7 @@ import type {
 } from '../../src/core/PresenceProvider';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
+import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
 
 /**
  * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
@@ -1610,6 +1611,22 @@ describe('RenderCoreCanvasEngine', () => {
       };
       return { core, reads };
     }
+
+    it.each([false, true])('only enables interaction counts from a development metrics sink (DEV=%s)', (development) => {
+      vi.stubEnv('DEV', development);
+      const { core } = metricsCore();
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      try {
+        engine.setFrameMetricsSink(() => {});
+        expect(isInteractionCostRecording()).toBe(development);
+        engine.setFrameMetricsSink(null);
+        expect(isInteractionCostRecording()).toBe(false);
+      } finally {
+        engine.setFrameMetricsSink(null);
+        engine.destroy();
+        vi.unstubAllEnvs();
+      }
+    });
 
     it('emits one sample per rendered frame to a registered sink', () => {
       const { core } = metricsCore();

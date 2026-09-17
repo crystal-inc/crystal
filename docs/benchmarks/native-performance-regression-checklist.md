@@ -1,6 +1,6 @@
 # Checklista regresji — prace nad wydajnością Crystal
 
-Zakres: zmiany gałęzi `codex/native-performance` od `0e9caea99` do `333c23f4d`, włącznie z pierwszym zbiorczym commitem `32d9e4423`. Lista obejmuje cały ten etap, nie tylko ostatnią poprawkę etykiet. Powstała z historii commitów i zmienionych plików.
+Zakres: zmiany gałęzi `codex/native-performance` od `0e9caea99`, włącznie z pierwszym zbiorczym commitem `32d9e4423`, poprawką szerokości konturów `3826b6b63` i integracją z mainem `e7e7d6664`. Lista obejmuje cały ten etap, nie tylko ostatnią poprawkę etykiet. Powstała z historii commitów i zmienionych plików.
 
 Pola są celowo nieodhaczone: to lista do ręcznej weryfikacji, a nie deklaracja wykonania wszystkich poniższych prób. Testy automatyczne i wcześniejsze pomiary nie zastępują tego przeglądu. Część przypadków sprawdza funkcje zależne od zmienionego wspólnego mechanizmu, choć ich własnego UI nie przebudowywaliśmy.
 
@@ -45,6 +45,7 @@ Dotykaliśmy: wyszukiwania trafień ramką, odrzucania potomków zaznaczonego pr
 Dotykaliśmy: wspólnej ramki multiselectu, zbiorczego rysowania konturów, trafiania w uchwyty i ich odwzorowania dla dostępności.
 
 - [ ] Multiselect ma jedną wspólną ramkę z uchwytami; osobne zaznaczone elementy mają kontury bez własnych kompletów białych uchwytów.
+- [ ] Kontury zaznaczonych elementów mają szerokość zaznaczenia (1 CSS px), a hover zachowuje swoją szerokość (1,5 CSS px), także po zoomie i przy różnym DPR.
 - [ ] Potomkowie zaznaczonego rodzica nie dostają dodatkowych obrysów zaznaczenia.
 - [ ] Komponenty i instancje zachowują fiolet przy hoverze i zaznaczeniu; sprawdź także dzieci komponentu.
 - [ ] Sprawdź kontury obróconych figur, ścieżek, zaokrągleń i elementów przyciętych przez ramkę.
@@ -68,6 +69,7 @@ Dotykaliśmy: wspólnego ustalania dostępności właściwości, ponownego użyc
 - [ ] Porównaj panel dla pojedynczego elementu, jednorodnego multiselectu i mieszanki typów.
 - [ ] Sprawdź widoczność i dostępność transformacji, wypełnień, obrysu, efektów, narożników oraz appearance; niedostępna właściwość nie powinna stawać się edytowalna.
 - [ ] Edytuj wspólną właściwość wielu elementów; sprawdź wartości mieszane i wynik na wszystkich celach.
+- [ ] Wejdź w pole wartości kliknięciem i Tabem, wpisz szybko `24` i zatwierdź. Pierwsza cyfra nie może znikać. Przejdź od razu do innego pola/przycisku — poprzednie pole nie może odzyskiwać fokusu.
 - [ ] Sprawdź właściwości zwykłego elementu, mastera, instancji i jej dziecka.
 - [ ] Ustaw styl tworzenia, zmień zaznaczenie/usuwaj lub przepinaj elementy, a następnie utwórz nowy element. Pamiętane ustawienia nie powinny przypadkowo się zerować ani pochodzić z niewłaściwego celu.
 - [ ] Undo/redo zaznaczenia i edycji nie powinno niezamierzenie nadpisywać ustawień tworzenia.
@@ -111,6 +113,7 @@ Dotykaliśmy: wykrywania potrzebnych obrazów, zachowywania ich zależności pod
 - [ ] Ten sam obraz użyty w wielu miejscach, także w instancjach, powinien być spójny i nie znikać wybiórczo.
 - [ ] Podmień obraz i zmień jego sposób dopasowania/przycięcia; sprawdź master, instancje i undo/redo.
 - [ ] Sprawdź obrazy w zagnieżdżonych komponentach i elementach z clippingiem/efektami.
+- [ ] Przełącz stronę podczas ładowania wielu obrazów. Obrazy nowej strony muszą dokończyć ładowanie; kolejka nie może zatrzymać się na anulowanych zasobach poprzedniej strony.
 - [ ] Na ciężkiej scenie wracaj do wcześniejszych obszarów; nie powinno być trwałych pustych pól ani ciągłego migania po zatrzymaniu.
 
 ## 11. Podglądy zmian — wspólny LocalScene
@@ -123,7 +126,7 @@ Dotykaliśmy: odczytów nakładek podglądu, ich priorytetu, zbiorczego odczytu 
 - [ ] Po zakończeniu/anulowaniu kolejnych gestów nie powinny zostawać stare przesunięcia ani nadpisania.
 - [ ] Zmień stronę dokumentu i wróć: podglądy z poprzedniej strony nie mogą przeciekać do następnej.
 
-## 12. Etykiety ramek i komponentów — ostatnia poprawka
+## 12. Etykiety ramek i komponentów
 
 Dotykaliśmy: oddzielenia przygotowania geometrii w świecie od zależnego od zoomu układu tekstu oraz wspólnego wyniku dla rysowania i hit-testu.
 

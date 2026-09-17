@@ -57,10 +57,11 @@ let recording = false;
 
 /**
  * Start or stop counting. Off by default; the engine turns it on with the
- * profiler sink, exactly like every other probe here.
+ * development profiler sink. Shared geometry callers do not require a bundler
+ * environment; the engine owns whether that recording capability is available.
  */
 export function setInteractionCostRecording(on: boolean): void {
-  recording = import.meta.env.DEV && on;
+  recording = on;
   if (!recording) {
     scopes.length = 0;
     events = [];

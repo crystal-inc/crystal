@@ -61,6 +61,19 @@ test("automatic ownership prefers Embedded for ordinary creation", () => {
   assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
 });
 
+test("automatic ownership assigns selection transforms to Embedded exactly once", () => {
+  const spec = "specs/editor/transforms/selection-transforms.e2e.ts";
+  const plan = automaticPlan({ kind: "spec", path: spec });
+  assert.deepEqual(partition(plan, MACOS_EMBEDDED_PROFILE.id).concreteSpecs, [spec]);
+  assert.deepEqual(partition(plan, MACOS_MAC2_PROFILE.id).concreteSpecs, []);
+  const editor = automaticPlan({ kind: "suites", names: ["editor"] });
+  assert.equal(
+    editor.partitions.flatMap((entry) => entry.concreteSpecs)
+      .filter((candidate) => candidate === spec).length,
+    1,
+  );
+});
+
 test("automatic ownership assigns keyboard-driven text creation to Mac2", () => {
   const spec = "specs/editor/creation/text/text-creation.e2e.ts";
   const plan = automaticPlan({ kind: "spec", path: spec });

@@ -227,12 +227,16 @@ describe('WorkspaceCatalogProvider', () => {
       />,
     );
 
-    // The dashboard names no team, so the proof that the team query resolved
-    // is the collection it gates: these sections mount only once
-    // `useCurrentTeam` settles against the injected catalog.
+    // Recents reaches its empty state only after the injected team's collection
+    // resolves. Its loading section has the same heading, so assert the result.
     expect(
-      await screen.findByRole('region', { name: 'Projects' }),
+      await screen.findByText('Workspaces you open will appear here.'),
     ).not.toBeNull();
+    expect(fake.catalog.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'recent',
+      teamId,
+      userId,
+    });
     expect(createWorkspaceCatalog).toHaveBeenCalledOnce();
     expect(fake.catalog.getLocalIdentity).toHaveBeenCalledOnce();
     expect(fake.catalog.getCurrentTeam).toHaveBeenCalledOnce();

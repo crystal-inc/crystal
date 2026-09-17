@@ -74,6 +74,31 @@ test("web smoke becomes one exact Frame-only internal plan", () => {
   );
 });
 
+test("web design-agent becomes the three exact isolated U7 specs", () => {
+  const options: E2ECliOptions = {
+    target: "web",
+    selection: { kind: "suites", names: ["design-agent"] },
+    build: false,
+    profile: { mode: "auto" },
+  };
+  const runner = compileE2EOrchestrationPlan(options, runtime).runners[0];
+  assert.ok(runner);
+
+  const serialized = runner.env?.[WDIO_SPEC_PLAN_ENV];
+  assert.ok(serialized);
+  assert.deepEqual(
+    parseWdioSpecPlan(serialized, {
+      target: WEB_TARGET,
+      automationProfile: WEB_CHROMIUM_PROFILE,
+    }),
+    [
+      e2eSpec("specs/design-agent/commit-rollback.e2e.ts"),
+      e2eSpec("specs/design-agent/prompt-to-design.e2e.ts"),
+      e2eSpec("specs/design-agent/reconnect-control.e2e.ts"),
+    ],
+  );
+});
+
 test("each non-empty macOS runner receives its exact owned partition", () => {
   const options: E2ECliOptions = {
     target: "macos",

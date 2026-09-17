@@ -63,12 +63,17 @@ describe('canonical SVG serializer route', () => {
     expect(typeof serializeNodeToSvg).toBe('function');
   });
 
-  it('is the ONLY SVG-document emitter in the app + library source', () => {
+  it('keeps SVG markup in the document serializer and the UI cursor glyph', () => {
     const emitters = SCANNED_SRC_DIRS.flatMap(sourceFiles)
       .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
       .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
 
-    expect(emitters).toEqual(['packages/engine/src/svg-export/serialize.ts']);
+    // A CSS cursor is UI artwork, not an exported scene document. Keep the
+    // complete emitter list explicit so any new SVG route still trips this guard.
+    expect(emitters).toEqual([
+      'packages/engine/src/svg-export/serialize.ts',
+      'packages/renderer/src/interactions/cursors/arrowPairGlyph.ts',
+    ]);
   });
 
   it('has no second `*ToSvg` serializer function defined anywhere', () => {

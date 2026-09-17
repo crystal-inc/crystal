@@ -163,11 +163,8 @@ export function createConversationApplication(
       input,
       existing.continuationReference,
     );
-    if (
-      existing.workspaceId !== validated.workspaceId ||
-      existing.selectedModel !== validated.selectedModel
-    ) {
-      throw new Error('Conversation workspace and model cannot be changed');
+    if (existing.workspaceId !== validated.workspaceId) {
+      throw new Error('Conversation workspace cannot be changed');
     }
     if (conversationHasNonterminalTurn(existing)) {
       throw new Error('Conversation already has a nonterminal turn');
@@ -179,6 +176,7 @@ export function createConversationApplication(
     const acceptedAt = now();
     const accepted: Conversation = {
       ...existing,
+      selectedModel: validated.selectedModel,
       lastActivityAt: acceptedAt,
       turns: [
         ...existing.turns,

@@ -166,6 +166,7 @@ import {
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { NativeInvokeQueue, type NativeInvoke } from './render-core/NativeInvokeQueue';
 import { nativeInvokeDiagnostics } from './render-core/nativeInvokeDiagnostics';
+import { createNativePresentationReader } from './render-core/nativePresentation';
 import {
   NativeReadCache,
   type NativeFrameMetricsSnapshot,
@@ -523,6 +524,10 @@ export function createTauriRenderCoreHost(
   }
 
   host = {
+    // Only the render thread's presented-drawable callback can complete a
+    // capture; a decoder ACK is never a visible-frame receipt.
+    awaitPresentedScene: createNativePresentationReader(orderedInvoke, isHostAlive),
+
     // ── what this host's frame metrics mean ─────────────────────────────────
     // `render` here posts a frame and returns (see the header): the render
     // thread paints on its own schedule. So `readFrameMetrics` answers from a

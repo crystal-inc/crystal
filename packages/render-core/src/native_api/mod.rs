@@ -10,6 +10,7 @@ mod host;
 mod r#loop;
 mod messages;
 mod present_metrics;
+mod presentation;
 
 pub use crate::trace::{
     decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity,
@@ -36,6 +37,7 @@ pub use messages::{PdfExport, PdfExportOutcome};
 pub use present_metrics::{
     NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
 };
+pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};

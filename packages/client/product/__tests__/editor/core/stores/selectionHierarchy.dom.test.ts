@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import { nodeSceneTargets, sceneTargetKey } from '@repo/engine/scene';
 import { selectedNodeIdsEligibility } from '@repo/renderer/selection';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
@@ -33,6 +33,23 @@ it('the canvas provider and command projection read the same normalized targets'
     eligible: true,
     values: ['outer', 'sibling'],
   });
+});
+
+it('history restoration normalizes ancestors before the canvas reads them, while preserving deep siblings', () => {
+  const graph = hierarchy();
+  graph.addNode({ ...createTestNode('rect'), id: 'other-child' }, 'outer');
+  const provider = createStateProvider();
+  const restore = (ids: string[]) => {
+    const targets = nodeSceneTargets(ids);
+    // Undo/redo use this same history-owned selection restoration boundary.
+    useSelectionStore.getState().restoreSelection({
+      targets, primaryKey: sceneTargetKey(targets[0]!),
+    });
+    return [...provider.getSelection().targets.values()];
+  };
+  expect(restore(['child', 'outer'])).toEqual(nodeSceneTargets(['outer']));
+  expect(restore(['child', 'other-child'])).toEqual(nodeSceneTargets(['child', 'other-child']));
+  expect(restore(['child', 'outer'])).toEqual(nodeSceneTargets(['outer']));
 });
 
 it('moving the normalized selection reparents the ancestor once and preserves its child hierarchy', async () => {
