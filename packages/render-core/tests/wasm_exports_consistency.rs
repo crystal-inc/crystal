@@ -182,7 +182,7 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
         "RenderCoreModule",
         &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
     ),
-    // The canonical text-metrics channel (CRY-165). Pinned for the same reason
+    // The canonical text-metrics channel. Pinned for the same reason
     // as the two above: it is the geometry path's only source of truth for how
     // big a text node is, and a rename that reached only Rust would leave the
     // editor sizing every text node off an `undefined` call, in the browser,

@@ -1,4 +1,4 @@
-//! CRY-165 — WHERE A TEXT NODE ACTUALLY PAINTS, in its own space.
+//! Text paint bounds in node-local space.
 //!
 //! Two different questions live here, and keeping them apart is the point of
 //! the module:
@@ -14,10 +14,8 @@
 //!
 //! ## Why four directions, and why not a line-box extent
 //!
-//! The predecessor of `text_paint_extent` expanded ONE direction (down) by ONE
-//! quantity (the stacked LINE-BOX height). That covered the case it was written
-//! for — a fixed box shorter than its content — and nothing else. Measured on
-//! the reference corpus at 100 px, with the node's own logical box:
+//! A down-only line-box extent misses ink on the other three sides. Reference
+//! measurements at 100 px, relative to the node's logical box:
 //!
 //! | payload | short by |
 //! | --- | --- |
@@ -25,10 +23,9 @@
 //! | Inter, synthesized oblique | **right 15.9** |
 //! | 100 px glyphs in a 50 px line box | **top 40**, bottom 34 |
 //!
-//! Every one of those is ink the node legitimately draws, outside the rect the
-//! tile index, the tile cull and the export framing were asked to cover — so it
-//! was invalidated late, culled early, or cut by the export edge. A line-box
-//! extent cannot see any of it: a swash's tail, a slant and a negative left side
+//! Every one of those is ink the node legitimately draws outside its logical
+//! box, so tile indexing, culling, and export framing must include it. A
+//! line-box extent cannot see a swash's tail, a slant, or a negative left side
 //! bearing are all INK facts, and the top overflow is above an origin the
 //! down-only rule never looked past.
 //!
@@ -42,8 +39,8 @@
 //!
 //! A run that authors NEITHER field is left to the line box: Skia then places
 //! the line from the font's own metrics, inside the descent the line box
-//! already covers, and inventing a fallback reach for it would be exactly the
-//! constant padding this work exists to delete.
+//! already covers; inventing a fallback reach would add padding unrelated to
+//! what the node paints.
 //!
 //! ## What is deliberately NOT here
 //!

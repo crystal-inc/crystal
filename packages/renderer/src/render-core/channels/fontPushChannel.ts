@@ -7,7 +7,7 @@
 // so a page-switch that re-points the serializer keeps pushing under the current
 // interned-id space.
 //
-// This is also the ONLY call site of `core.registerFont` (CRY-165 fix round 2)
+// This is also the only call site of `core.registerFont`.
 // — nothing else in the package pushes font bytes into render-core. That makes
 // `pushFont` the single choke point at which render-core's answer to "what does
 // this face measure?" can change, which is exactly the moment a consumer that

@@ -1,11 +1,6 @@
 /**
- * The cleanup contract of the text-auto-box-metrics spec, asserted as
- * BEHAVIOUR at the interfaces rather than by grepping for deleted names.
- *
- * Each test below states one thing the intrinsic-geometry path must be true of
- * now that the duplicate authorities are gone. They are deliberately blind to
- * how the path is implemented — none of them names a helper — so a future
- * refactor that keeps the properties keeps the tests.
+ * Intrinsic text-geometry contracts asserted at public seams rather than
+ * against implementation helpers.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';

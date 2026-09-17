@@ -13,25 +13,10 @@ import type { GeometryProjectionEnvironment } from '../geometry-projection/envir
  * Where a text node's FIRST BASELINE sits below the top of its own box —
  * the one number `crossAxisAlign: 'baseline'` positions a row from.
  *
- * It comes from the SAME measurement that sizes the node and paints its
- * glyphs: `TextLayoutMetrics.firstLine.baselineFromTop` is the first line
- * box's own baseline, reported by the SkParagraph layout, and the offset of
- * that line box inside the node's box is the vertical-align slack the metrics'
- * content height already determines. Nothing here measures a font.
- *
- * Two things this deliberately no longer does, both of which it did before
- * CRY-165 and both of which were the defect rather than a safety net:
- *
- * - **It does not read the layout-snapshot read-back.** That seam answers from
- *   render-core's last RENDERED frame, so a node whose text changed this frame
- *   would be baseline-aligned from its previous content — the one-frame-late
- *   sizing this issue removed for the box itself.
- * - **It does not fall back to an in-thread `layoutTextDoc`.** That path
- *   measures with Canvas 2D (or, with no canvas at all, an estimate), which is
- *   a different authority from the one painting the glyphs. With no canonical
- *   provider the answer is `null` — auto-layout then aligns the row without a
- *   baseline, which is visibly a fallback, rather than aligning it to a
- *   baseline no font agreed to.
+ * It comes from the same current-payload metrics that size the node. The
+ * layout-snapshot cache may describe an earlier frame, while the in-thread
+ * layout uses a different measurement implementation, so neither is a valid
+ * fallback here.
  *
  * `emptyParagraphStyle` must be the SAME one the sizing stage passes for this
  * node, and for the same reason it exists there: a click-created node's

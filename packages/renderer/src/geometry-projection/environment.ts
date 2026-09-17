@@ -13,16 +13,8 @@ export interface TextMeasureContext {
 /** Deterministic layout profile used by explicit scene-geometry projection. */
 export interface GeometryProjectionEnvironment {
   /**
-   * The in-thread `layoutTextDoc` pipeline's text measurer.
-   *
-   * **Narrowed by CRY-165.** No text is SIZED through this any more — the
-   * projection receives that canonical render-core authority separately. This
-   * survives because an environment may name an in-thread baseline oracle
-   * (`resolveTextFirstLineBaseline`), and that oracle lays the document out;
-   * the one production caller doing so is the offline candidate scorer, which
-   * has font tables and neither a DOM nor a render-core. Its measurement
-   * profile is hashed into the environment identity, so what measured a stored
-   * result travels with it.
+   * Text measurer for the in-thread position pipeline. Text sizing uses the
+   * separately supplied canonical metrics provider.
    */
   readonly createMeasureContext: () => TextMeasureContext;
   /** Font-coverage split for the in-thread pipeline; same standing as above. */

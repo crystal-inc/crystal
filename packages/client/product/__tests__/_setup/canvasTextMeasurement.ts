@@ -1,33 +1,7 @@
 /**
- * A Canvas 2D **text measurement** stand-in for jsdom, which ships no canvas
- * implementation at all.
- *
- * This is a test double for a missing browser API, and that is the whole of
- * what it is. It used to live in production source as the estimated measure
- * context — a 0.6-em-per-character guess that `getMeasureContext()` returned
- * when it could not acquire a real context — where it was reachable by anything
- * that measured text and indistinguishable from a real measurement at the call
- * site.
- * CRY-165 deleted it from there; the arithmetic is reproduced here, unchanged,
- * so the in-thread wrap / truncate / caret suites keep measuring the same
- * deterministic widths they always have.
- *
- * It is installed ONLY when the environment offers no working 2D context, so a
- * real browser (the product's Playwright suites) keeps its real measurements.
- *
- * It installs itself as a global `OffscreenCanvas` rather than by patching
- * `HTMLCanvasElement.prototype.getContext`, and that choice is load-bearing:
- * `getMeasureContext()` prefers `OffscreenCanvas`, while other canvas consumers
- * (the renderer's container-label measurer, image decode paths) reach for a DOM
- * canvas and take a documented no-canvas path in jsdom today. A text-measurement
- * stand-in must not change what those suites are testing.
- *
- * A near-identical copy lives at
- * `packages/renderer/__tests__/_setup/canvasTextMeasurement.ts`, for that
- * package's jsdom suite. Deliberately a copy: sharing it would mean either a
- * setup file reaching into another workspace's `__tests__`, or publishing a
- * side-effecting jsdom shim out of `@repo/renderer`'s `src/` — more machinery
- * than sixty lines of stand-in for a missing browser API is worth.
+ * Deterministic Canvas 2D text measurement for jsdom. It installs only when no
+ * working 2D context exists and uses `OffscreenCanvas` so unrelated DOM-canvas
+ * consumers keep their normal no-canvas behavior.
  */
 
 const DEFAULT_AVERAGE_CHAR_WIDTH = 8;

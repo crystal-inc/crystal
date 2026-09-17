@@ -1,6 +1,6 @@
 /**
- * Register the CANONICAL text-sizing authority for Scene Geometry, against a
- * serializer's font-id space (CRY-165, ruling R10).
+ * Register Scene Geometry's text-sizing provider against a serializer's
+ * font-id space.
  *
  * Same lifecycle and same owner as {@link installTextLayoutSource}: the
  * render-core graph binding calls this whenever it binds a graph — a fresh
@@ -14,10 +14,8 @@
  * ids the receiving core's ids; a provider built with any other numbering would
  * measure the wrong faces while looking perfectly healthy.
  *
- * A host with no synchronous measurement (an IPC host, or one built before this
- * export existed) leaves the seam CLEARED rather than installing something that
- * answers late. Scene Geometry then writes no text box at all — see
- * `activeTextLayoutMetricsProvider`.
+ * A host with no synchronous measurement leaves the seam cleared rather than
+ * installing an asynchronous substitute.
  */
 import {
   setActiveTextLayoutMetricsProvider,

@@ -1,13 +1,7 @@
 /**
- * How big a text node's box is, according to the ONE authority that also
- * paints it (CRY-165).
- *
- * Scene Geometry owns exactly two things here and nothing else: the RESIZE-MODE
- * policy (which of the measured numbers a mode is allowed to take) and the
- * logical→physical mapping. The measurement itself belongs to the
- * {@link TextLayoutMetricsProvider} — render-core's SkParagraph layout in
- * production, a deterministic fixture in tests. There is no second measurement
- * path and no estimate: a stage with no provider skips the node.
+ * Maps canonical text-layout metrics to a node box. Production providers use
+ * render-core's SkParagraph implementation; tests install deterministic
+ * fixtures. Without a provider, the geometry stage skips the node.
  */
 import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
 import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
@@ -21,12 +15,7 @@ import type {
   TextLayoutMetricsRequest,
 } from '../../text-metrics/types';
 
-/**
- * The only writing mode the text pipeline implements today (see
- * `logicalToPhysical`, and `ReadbackChannel`'s identical constant). Named
- * rather than inlined so the future vertical/RTL work has one place to change
- * here as well.
- */
+/** The only writing mode currently implemented by the text pipeline. */
 const WRITING_MODE: WritingMode = 'horizontal-tb';
 
 /**
@@ -138,15 +127,11 @@ export function clearTextIntrinsicMetricsCache(
  * occupy exactly this many device pixels, and a box that stores less than
  * that clips its own content. Ceil rather than round or floor.
  *
- * Ceiling here — in the measurement→box mapping — rather than at the scene
- * graph's write boundary does two things at once, which is why it replaces
- * both "no rounding anywhere" and a separate convergence fix:
+ * Ceiling here — in the measurement→box mapping — has two effects:
  *
- * - It restores the lower-bound guarantee the stage this file replaced had
- *   (`Math.ceil` on every content-owned axis), which plain `Math.round`
- *   silently gave up: a measured `129.25` used to store as `129`, a box a
- *   quarter-pixel narrower than the text it holds.
- * - It makes the RESULT an integer before the scene graph's own write policy
+ * - It preserves the lower-bound guarantee: `129.25` must become `130`, not a
+ *   box narrower than its content.
+ * - It makes the result an integer before the scene graph's write policy
  *   (`normalizeTransformForWrite` → `roundTransform`) ever sees it, so that
  *   policy's `Math.round` is a no-op here. That is what makes a SECOND
  *   projection over an unchanged node converge: the freshly recomputed
@@ -155,10 +140,7 @@ export function clearTextIntrinsicMetricsCache(
  *   unequal forever — a node that never changes re-emitting a transform write
  *   and a delta upsert on every pass that touches it.
  *
- * This is deliberately the ONLY quantization the measurement receives, so it
- * is also the LAST: `normalizeTransformForWrite`'s own rounding keeps running
- * exactly as it does for every other node and axis, and simply has nothing
- * left to do for one that already arrived as a whole pixel.
+ * This is the only quantization applied to measured extents.
  */
 function ceilContentExtent(extent: number): number {
   return Math.ceil(extent);
@@ -242,8 +224,8 @@ export function textBoxFromMetrics(
  * the seam. `measure_text_layout` re-lays-out on EVERY call (`revision` is a
  * cache VERSION field on the render-core side, not a lookup key), and the
  * projection is a fixpoint that visits each affected node once per pass. An
- * ungated call would run SkParagraph several times a frame for every text node
- * on screen, against the same layout paint is already doing.
+ * ungated call would repeat the same SkParagraph work several times a frame for
+ * every text node on screen.
  *
  * `revision` is per node and monotonic: each genuinely new payload gets the
  * next number, and the provider must echo it back. A provider that answers

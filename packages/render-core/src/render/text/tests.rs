@@ -1348,8 +1348,7 @@ fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
         "bottom {b} vs ink {ink:?}, block {}",
         cached.total_height,
     );
-    // …and this payload really does escape on more than the one direction the
-    // predecessor (`box_h.max(total_height)`) could ever have covered.
+    // The reference payload overflows on more than one side.
     assert!(r > 40.0, "the reference payload must overflow to the RIGHT: {r}");
 }
 
@@ -1453,8 +1452,7 @@ fn authored_decorations_are_part_of_the_painted_ink() {
     );
 
     // A run that authors NEITHER field is left to the line box — Skia places the
-    // line from the font's own metrics, and inventing a reach for it would be the
-    // constant padding this work exists to delete.
+    // line from the font's own metrics, so no extra reach is added.
     let mut default_span = span("Underlined", "inter-400-normal", 100.0, 0x000000FF);
     default_span.decoration = TextDecoration::Underline;
     let defaulted = TextData {
@@ -1651,7 +1649,7 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
     );
 }
 
-// ───────────────────────────── CANONICAL METRICS (CRY-165) ──────────────────
+// ───────────────────────────── CANONICAL METRICS ─────────────────────────────
 //
 // The behaviour contract of `render::text::metrics` — the ONE answer to "how
 // big is this text", taken from the same layout that paints it.
@@ -1776,7 +1774,7 @@ mod canonical_metrics {
             width("T") + width("o"),
         );
         // `fi` is asserted only as "never WIDER than apart": the crate-bundled
-        // Inter applies no ligature narrowing here (spike finding D3), while a
+        // Inter applies no ligature narrowing here, while a
         // face that does would make it strictly narrower. Both are correct
         // shaping; a per-grapheme sum that came out wider is not.
         assert!(
@@ -1893,7 +1891,7 @@ mod canonical_metrics {
         );
     }
 
-    // ── letter spacing: the D2 defect and its fix ───────────────────────────
+    // ── letter-spacing contract ─────────────────────────────────────────────
     //
     // These three are the measured evidence. SkParagraph widens an N-cluster
     // line by N full spacings (half before and half after every cluster); the
@@ -2232,11 +2230,8 @@ mod canonical_metrics {
 
     #[test]
     fn a_blank_line_between_two_paragraphs_keeps_its_full_height() {
-        // The same defect, in a payload that is not empty at all: a blank line
-        // used to collapse to Skia's 17 px default while the lines around it
-        // measured 121. Geometry and PAINT stack the same heights here, because
-        // the fix is in the shared paragraph construction rather than in the
-        // metrics extraction.
+        // Geometry and paint must give the blank paragraph the same styled line
+        // height as its neighbours.
         let fonts = FontStore::with_bundled();
         let mut doc = payload("A
 
@@ -2257,8 +2252,7 @@ B", AUTO, 0.0);
     #[test]
     fn a_paragraph_with_no_run_at_all_reports_no_line_rather_than_a_guess() {
         // Zero spans carries no style, so there is nothing to measure a line box
-        // in — and inventing one would be exactly the estimate this whole change
-        // exists to remove. The caller synthesizes a zero-length run carrying the
+        // in. The caller synthesizes a zero-length run carrying the
         // caret's resolved style; until it does, the honest answer is "no line".
         let fonts = FontStore::with_bundled();
         let mut styleless = payload("", AUTO, 0.0);

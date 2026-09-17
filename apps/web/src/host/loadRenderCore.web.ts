@@ -168,7 +168,7 @@ export interface RenderCoreModule {
   _text_layout_snapshot: (id: number) => number;
   _text_layout_snapshot_len: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
-  // Canonical text SIZING (CRY-165). Unlike the read-backs above, this takes the
+  // Current-payload text sizing. Unlike the read-backs above, this takes the
   // payload rather than a node id, so it answers for scene state that has not
   // been rendered — which is the whole point. Returns a byte pointer to a static
   // `_text_layout_metrics_len`-byte record, or 0 when the payload was rejected.
@@ -410,7 +410,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    */
   layoutSnapshot: (nodeId: number) => Uint8Array | null;
   /**
-   * CANONICAL TEXT SIZING (CRY-165) — measure an encoded TEXT delta section
+   * Measure an encoded TEXT delta section
    * against a box, in this call, with nothing rendered. The payload travels IN,
    * so unlike `layoutSnapshot` it can answer for scene state the
    * renderer has never painted, which is what lets a text box be correct on the

@@ -1,6 +1,6 @@
 // packages/renderer/src/render-core/readback/installTextLayoutSource.ts
 //
-// Registers the SYNCHRONOUS text-layout READ-BACK source (Task 9d.2) against a
+// Registers the synchronous text-layout read-back source against a
 // serializer's interned-id space, extracted from `RenderCoreCanvasEngine`. Same
 // lifecycle as the push channels — the engine calls this on init + every page
 // switch (fresh serializer → fresh ids) and clears the module-level source in
@@ -22,10 +22,9 @@ import { decodeCanonicalLayoutSnapshot } from './ReadbackChannel';
  * cache miss or revision mismatch; consumers defer custom geometry until the
  * exact current payload has been laid out.
  *
- * This is the POSITIONS seam and nothing else. Auto-resize box fitting used to
- * read it and no longer does: how big a text node is comes from the SIZING seam
- * (`installTextLayoutMetricsProvider`), measured against the current payload in
- * the frame the change lands. See `activeTextLayoutSource.ts` for the split.
+ * This is the positions seam only. Text-box sizing uses
+ * `installTextLayoutMetricsProvider` against the current payload. See
+ * `activeTextLayoutSource.ts` for the split.
  *
  * No-op only when there is no core yet (the source stays cleared and surface
  * consumers defer custom positions). `layoutSnapshot` is a REQUIRED host

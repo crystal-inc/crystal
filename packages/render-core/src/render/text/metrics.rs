@@ -1,5 +1,5 @@
-//! CRY-165 — the CANONICAL text-layout metrics: the one answer to "how big is
-//! this text", taken from the SAME `SkParagraph` layout that paints the glyphs.
+//! Canonical text-layout metrics produced by the same SkParagraph
+//! implementation used for painting.
 //!
 //! This module is the render-core half of the `TextLayoutMetricsProvider` seam.
 //! It is a PURE function of a text payload plus a font store: no `RenderState`,
@@ -41,7 +41,7 @@
 //! the reference tool — puts spacing only at the N−1 INTERNAL boundaries, with
 //! no leading and no trailing gap.
 //!
-//! Measured three ways by the Task-1 spike, at 100 px Inter:
+//! Reference measurements at 100 px Inter:
 //!
 //! | payload | Skia delta | reference delta |
 //! | --- | ---: | ---: |

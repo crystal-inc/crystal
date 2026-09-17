@@ -1,66 +1,27 @@
-//! MEASUREMENT-ONLY text sizing — the exports a host uses when it needs to know
-//! how big text is but does not paint through this module.
+//! Synchronous text measurement exports that do not require a paint surface.
 //!
-//! The native (Tauri/Metal) shell is the reason these exist. It paints on a
-//! render thread the webview can only reach asynchronously, while Scene Geometry
-//! must be told a text node's size INSIDE the frame that changed it. So the
-//! webview loads this wasm module a second time, purely to answer that question
-//! synchronously, and never asks it to paint.
-//!
-//! These are therefore deliberately NOT the `init_gl` + `register_font` +
-//! `text_layout_metrics` trio a painting host uses. Those reach state through
-//! `with_state`, and that state cannot exist without a WebGL context, a Skia
-//! `DirectContext` and a wrapped surface — every one of which a measurement
-//! needs none of, and the first of which can be LOST, which would take text
-//! sizing down with it for a reason having nothing to do with measuring text.
-//!
-//! What backs these instead is `TextMeasurementStore`: a font store and the
-//! shared `measure_text_layout_payload`, which is the same entrypoint the
-//! painting instance uses. Same Rust, same font bytes, same record — pinned by
-//! `tests/text_layout_metrics.rs`.
+//! Native loads these exports in a second, surfaceless WASM instance. The paint
+//! and measurement instances use the same render-core implementation and are
+//! kept consistent by registering the same font bytes in both stores.
 
 use std::cell::RefCell;
 
 use render_core::render::text::{TextMeasurementStore, TEXT_LAYOUT_METRICS_BYTES};
 
 thread_local! {
-    /// Built eagerly on first touch: unlike `RenderState` there is nothing here
-    /// that can fail to construct, so there is no init call and no `Option`.
-    ///
-    /// Fed ONLY by `measure_register_font` — see the trap note below.
+    /// Surfaceless font store populated by `measure_register_font`.
     static MEASURE: RefCell<TextMeasurementStore> =
         RefCell::new(TextMeasurementStore::new());
 }
 
-// ── A TRAP, for whoever reads this next ─────────────────────────────────────
-//
-// These exports exist in EVERY build of this module, including the one the WEB
-// host loads: one wasm artifact serves both hosts. But this store is fed only
-// by `measure_register_font`, and on web nothing calls it — the browser's font
-// push channel targets `register_font`, which feeds the `RenderState` store
-// that also paints.
-//
-// So on web this store holds the BUNDLED faces and nothing else. It would
-// answer finitely and plausibly, using Inter for every family — precisely the
-// silent-wrong-answer shape this work exists to remove. **Web must keep using
-// `text_layout_metrics`, which reads the store its own fonts land in.** Wiring
-// web to `measure_text_layout_metrics` would look like it worked and be wrong
-// for every non-bundled family.
-//
-// This cannot be made unrepresentable from inside Rust: the exports must be
-// present for native, and they cannot see which host called them. So it is
-// stated at the thing itself.
+// Web fonts are registered in RenderState, not MEASURE. Web must therefore use
+// `text_layout_metrics`; this path would fall back for non-bundled families.
 
 static mut MEASURE_METRICS_BUF: [u8; TEXT_LAYOUT_METRICS_BYTES] = [0; TEXT_LAYOUT_METRICS_BYTES];
 static mut MEASURE_METRICS_LEN: usize = 0;
 static mut MEASURE_SNAPSHOT_BUF: Vec<u8> = Vec::new();
 
-/// Register one physical font face into the MEASUREMENT store.
-///
-/// Takes the identical argument list to `register_font`, because both are fed
-/// by the same push from the same call site in the shell — a host that pushes a
-/// face to the painting core and not to this one would measure against a
-/// fallback face while painting the real one.
+/// Register one physical font face in the measurement store.
 #[no_mangle]
 pub extern "C" fn measure_register_font(
     family_id: u32,
@@ -82,11 +43,10 @@ pub extern "C" fn measure_register_font(
     });
 }
 
-/// The measurement-only twin of `text_layout_metrics`: same payload in, same
-/// encoded record out, no `RenderState` and no surface anywhere on the path.
-/// Returns null when the payload could not be decoded, in which case
-/// `measure_text_layout_metrics_len()` is 0 and the caller must report "no
-/// measurement" rather than substitute an estimate.
+/// Measure without `RenderState` or a paint surface.
+///
+/// On failure this returns null and resets `measure_text_layout_metrics_len()`
+/// to zero.
 #[no_mangle]
 pub extern "C" fn measure_text_layout_metrics(
     ptr: *const u8,
@@ -111,16 +71,13 @@ pub extern "C" fn measure_text_layout_metrics(
     }
 }
 
-/// Byte length of the LAST `measure_text_layout_metrics` result — 0 when that
-/// call could not measure. Read it AFTER the call, never before.
+/// Byte length of the last measurement result; read after measuring.
 #[no_mangle]
 pub extern "C" fn measure_text_layout_metrics_len() -> usize {
     unsafe { MEASURE_METRICS_LEN }
 }
 
-/// Measurement-store twin returning glyph-complete positions for the supplied
-/// current payload. Native uses this surfaceless path so positions and sizing
-/// see exactly the same registered faces.
+/// Return glyph positions from the surfaceless measurement store.
 #[no_mangle]
 pub extern "C" fn measure_text_layout_snapshot(
     ptr: *const u8,
@@ -146,7 +103,7 @@ pub extern "C" fn measure_text_layout_snapshot(
     unsafe { (*(&raw const MEASURE_SNAPSHOT_BUF)).as_ptr() }
 }
 
-/// Byte length of the LAST measurement-store layout snapshot.
+/// Byte length of the last measurement-store layout snapshot.
 #[no_mangle]
 pub extern "C" fn measure_text_layout_snapshot_len() -> usize {
     unsafe { (*&raw const MEASURE_SNAPSHOT_BUF).len() }

@@ -80,7 +80,7 @@ pub struct AppliedDelta {
 /// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
 /// UPSERT record carries — into a `TextData`.
 ///
-/// This exists so the canonical text-layout measurement (CRY-165) can be handed
+/// This exists so canonical text-layout measurement can be handed
 /// a text payload directly, without a delta record, a node id, or a scene to
 /// apply it to. It deliberately reuses `parse_text` rather than restating the
 /// wire: there is exactly ONE decoder for the text section, so a measurement

@@ -41,9 +41,7 @@ describe('applyTextCase', () => {
 
 describe('getMeasureContext', () => {
   it('never substitutes an estimate for a missing 2D context', () => {
-    // The 0.6-em-per-character estimated measure context this used to return
-    // is deleted (CRY-165). With no canvas anywhere, the seam FAILS rather
-    // than fabricating an advance no font produced.
+    // With no canvas, the seam fails rather than fabricating an advance.
     vi.stubGlobal('OffscreenCanvas', undefined);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     vi.resetModules();

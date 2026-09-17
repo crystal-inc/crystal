@@ -1,11 +1,7 @@
-//! TEXT MEASUREMENT WITHOUT A RENDERER (CRY-165, Task 4).
+//! Surfaceless text measurement.
 //!
-//! `RenderState::text_layout_metrics` already answers "how big is this text",
-//! and its own doc comment states the reason this module can exist: *the only
-//! thing it borrows from `RenderState` is the font store*. It reads no shape, no
-//! layout cache and no painted surface. Everything else a `RenderState` owns —
-//! a GPU context, a Skia surface, a tile grid, a shape pool — is, for a
-//! measurement, weight that has to be constructed and can fail.
+//! Text metrics depend on the font store, not on a GPU context, surface, scene,
+//! or retained layout cache.
 //!
 //! Native render-core paints through Metal on its own thread, while the webview
 //! needs a synchronous answer during scene-geometry evaluation. It therefore
