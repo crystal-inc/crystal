@@ -224,4 +224,8 @@ jobs:
           echo "✓ server resolved at $(pnpm ls --filter server --depth -1 --json | jq -r '.[0].path')"
 
       - name: Typecheck the pinned server against these contracts
+        # The source-first server graph exceeds Node's ~2 GiB runner default.
+        # Keep the complete check and leave headroom for the compiler's heap.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types
