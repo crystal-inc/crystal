@@ -65,7 +65,14 @@ describe('canonical SVG serializer route', () => {
 
   it('is the ONLY SVG-document emitter in the app + library source', () => {
     const emitters = SCANNED_SRC_DIRS.flatMap(sourceFiles)
-      .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
+      .filter((file) => {
+        const source = readFileSync(file, 'utf8');
+        // Runtime UI assets (for example a CSS cursor) are not document-export routes.
+        return (
+          source.includes(SVG_DOC_NAMESPACE) &&
+          !source.includes('data:image/svg+xml')
+        );
+      })
       .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
 
     expect(emitters).toEqual(['packages/engine/src/svg-export/serialize.ts']);

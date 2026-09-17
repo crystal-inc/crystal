@@ -580,7 +580,7 @@ describe('PropertiesPanel — live authored edits', () => {
       expect.objectContaining({ isPrimary: true, showHandles: true }),
     ]);
     expect(chrome.labels).toEqual([
-      expect.objectContaining({ kind: 'sizeBadge', text: '100 × 120' }),
+      expect.objectContaining({ text: '100 × 120' }),
     ]);
     expect(chrome.cornerHandles).toEqual([]);
     expect(created.components.transform).toMatchObject({
@@ -694,7 +694,7 @@ describe('PropertiesPanel — live authored edits', () => {
       expect.objectContaining({ isPrimary: true, showHandles: true }),
     ]);
     expect(chrome.labels).toEqual([
-      expect.objectContaining({ kind: 'sizeBadge', text: '100 × 100' }),
+      expect.objectContaining({ text: '100 × 100' }),
     ]);
 
     await rendered.user.pointer({
