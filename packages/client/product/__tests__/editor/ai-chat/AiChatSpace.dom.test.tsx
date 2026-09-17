@@ -37,9 +37,21 @@ const INITIAL_TASK: AiTask = {
 };
 
 const AVAILABLE_MODELS = [
-  { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
-  { id: 'claude-opus', displayName: 'Claude Opus' },
-  { id: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
+  {
+    id: 'claude-sonnet',
+    displayName: 'Claude Sonnet',
+    continuationFamily: 'claude',
+  },
+  {
+    id: 'claude-opus',
+    displayName: 'Claude Opus',
+    continuationFamily: 'claude',
+  },
+  {
+    id: 'gpt-5.6-terra',
+    displayName: 'GPT-5.6 Terra',
+    continuationFamily: 'codex',
+  },
 ] as const;
 
 function reopenedTask(input: {
@@ -494,7 +506,11 @@ describe('AiChatSpace', () => {
     });
     const send = within(composer).getByRole('button', { name: 'Send' });
 
-    expect(Array.from(actions.children)).toEqual([modelSelect, send]);
+    expect(Array.from(actions.children)).toEqual([
+      modelSelect.parentElement,
+      send,
+    ]);
+    expect(modelSelect.parentElement?.textContent).toContain('Model');
     expect(modelSelect.style.background).toBe('transparent');
     expect(modelSelect.classList.contains('rounded-md')).toBe(false);
     expect(modelSelect.classList.contains('text-app-label-muted')).toBe(true);
@@ -512,8 +528,8 @@ describe('AiChatSpace', () => {
     const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
     expect(modelSelect.getAttribute('aria-disabled')).toBeNull();
     await user.click(modelSelect);
-    await user.click(screen.getByRole('option', { name: 'GPT-5.6 Terra' }));
-    expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
+    await user.click(screen.getByRole('option', { name: 'Claude Opus' }));
+    expect(modelSelect.textContent).toContain('Claude Opus');
   });
 
   it('keeps a reopened nonterminal turn uncertain and disables another send', async () => {

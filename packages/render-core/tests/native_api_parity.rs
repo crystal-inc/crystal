@@ -219,6 +219,9 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
             // doc comments in messages.rs.
             continue;
         }
+        if variant == "ReadPresentationState" {
+            continue; // native drawable presentation receipt; wasm renders in-process
+        }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside
             // the caller's own tick, so it has nothing to drain. See the

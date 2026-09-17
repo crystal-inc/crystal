@@ -211,11 +211,14 @@ export function encodeRecords(
         ctx,
         plan.record.sourcePageId,
       );
-      const end = encodeNodeSections(
-        view,
-        bodyOff + UPSERT_CORE_SIZE,
-        plan.sections,
-        ctx.registry,
+      const sections = plan.sections;
+      const end = ctx.registry.recordNodeAssets(plan.record.node.id, () =>
+        encodeNodeSections(
+          view,
+          bodyOff + UPSERT_CORE_SIZE,
+          sections,
+          ctx.registry,
+        ),
       );
       // Measure/write drift assertion (kept in production): a measure* twin
       // disagreeing with its encode* would silently desync every subsequent

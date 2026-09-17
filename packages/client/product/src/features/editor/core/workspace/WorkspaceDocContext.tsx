@@ -4,16 +4,26 @@
  * subscriptions go through the scene-store shim (`useSceneNode`, etc.) —
  * the shim handles page switches automatically.
  *
- * Bootstrap lives in `PrimaryLayout` via `useBootstrapWorkspace`: open the
- * doc, await IDB sync, then render `<WorkspaceDocProvider value={doc}>`
- * around the editor tree.
+ * The editor route publishes the authenticated realtime document. Primary
+ * layout attaches renderer state to that exact instance; isolated layout tests
+ * may still publish a standalone document through the same provider.
  */
 
-import { createContext, use, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import type { TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type {
+  WorkspaceHeadSnapshotV1,
+  WorkspaceHeadStore,
+} from './workspaceHead';
 
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
+const WorkspaceHeadCtx = createContext<WorkspaceHeadStore | null>(null);
 
 export function WorkspaceDocProvider({
   value,
@@ -39,4 +49,29 @@ export function useOptionalWorkspaceDoc(): WorkspaceDoc | null {
 
 export function useTokenStore(): TokenStore {
   return useWorkspaceDoc().tokenStore;
+}
+
+export function WorkspaceHeadProvider({
+  value,
+  children,
+}: {
+  value: WorkspaceHeadStore;
+  children: ReactNode;
+}) {
+  return <WorkspaceHeadCtx value={value}>{children}</WorkspaceHeadCtx>;
+}
+
+export function useWorkspaceHeadStore(): WorkspaceHeadStore {
+  const store = use(WorkspaceHeadCtx);
+  if (!store) throw new Error('WorkspaceHeadProvider missing in the tree');
+  return store;
+}
+
+export function useWorkspaceHeadSnapshot(): WorkspaceHeadSnapshotV1 {
+  const store = useWorkspaceHeadStore();
+  return useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+  );
 }

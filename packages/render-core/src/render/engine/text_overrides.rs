@@ -50,20 +50,42 @@ pub(super) struct ExportOverrideTextJob {
     pub(super) working_bytes: usize,
 }
 
+/// ONE text occurrence to lay out: which node carries the text, the text
+/// itself, the box it flows in, where its content comes from, and the stroke
+/// that participates in its layout.
+///
+/// The layout key and the retained job are two answers about the SAME
+/// occurrence, so they take the same description rather than restating its five
+/// fields in two argument lists a caller could pass in two different orders.
+pub(super) struct EffectiveOverrideTextOccurrence<'a> {
+    pub(super) node: u32,
+    pub(super) text: &'a TextData,
+    pub(super) box_size: (f32, f32),
+    pub(super) source: OccurrenceTextSource,
+    pub(super) stroke: Option<TextStroke>,
+}
+
+/// The two halves of an occurrence's working-byte demand, kept separate because
+/// they are admitted at different moments: `base` is the payload the caller has
+/// ALREADY charged incrementally, while `component_text` is still borrowed from
+/// the pinned scene and only its length participates before any clone.
+pub(super) struct EffectiveOverrideTextWorkingBytes {
+    pub(super) base: usize,
+    pub(super) component_text: usize,
+}
+
 pub(super) fn effective_override_text_key(
     pool: &dyn ShapeSource,
-    text: &TextData,
-    box_size: (f32, f32),
-    source: OccurrenceTextSource,
-    stroke: Option<TextStroke>,
+    occurrence: &EffectiveOverrideTextOccurrence<'_>,
 ) -> Option<OccurrenceTextLayoutKey> {
-    let (box_w, box_h) = effective_layout_box(text.auto_resize, box_size, None);
+    let (box_w, box_h) =
+        effective_layout_box(occurrence.text.auto_resize, occurrence.box_size, None);
     Some(OccurrenceTextLayoutKey::new(
         pool.scene_revision(),
-        source,
+        occurrence.source,
         box_w,
         box_h,
-        stroke,
+        occurrence.stroke,
     ))
 }
 
@@ -73,24 +95,22 @@ pub(super) fn effective_override_text_key(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn effective_override_text_job_with_working_bytes(
     pool: &dyn ShapeSource,
-    node: u32,
-    text: &TextData,
-    box_size: (f32, f32),
-    source: OccurrenceTextSource,
-    base_working_bytes: usize,
-    component_text_bytes: usize,
-    stroke: Option<TextStroke>,
+    occurrence: &EffectiveOverrideTextOccurrence<'_>,
+    working_bytes: EffectiveOverrideTextWorkingBytes,
 ) -> Option<ExportOverrideTextJob> {
-    let (box_w, box_h) = effective_layout_box(text.auto_resize, box_size, None);
-    let working_bytes = base_working_bytes.checked_add(component_text_bytes.checked_mul(768)?)?;
+    let (box_w, box_h) =
+        effective_layout_box(occurrence.text.auto_resize, occurrence.box_size, None);
+    let working_bytes = working_bytes
+        .base
+        .checked_add(working_bytes.component_text.checked_mul(768)?)?;
     Some(ExportOverrideTextJob {
-        node,
-        key: effective_override_text_key(pool, text, box_size, source, stroke)?,
-        source,
+        node: occurrence.node,
+        key: effective_override_text_key(pool, occurrence)?,
+        source: occurrence.source,
         box_w,
         box_h,
-        version: pool.text_version(node),
-        stroke,
+        version: pool.text_version(occurrence.node),
+        stroke: occurrence.stroke,
         working_bytes,
     })
 }

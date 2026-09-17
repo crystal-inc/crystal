@@ -246,6 +246,15 @@ mod metal_golden {
         let png = image
             .encode(Some(&mut ctx), EncodedImageFormat::PNG, None)
             .expect("encode png");
+        // Optional inspection copy; this never changes an approved baseline.
+        if let Some(directory) = std::env::var_os("GOLDEN_ACTUAL_DIR") {
+            let directory = PathBuf::from(directory);
+            std::fs::create_dir_all(&directory).expect("create actual golden directory");
+            let thread = std::thread::current();
+            let name = thread.name().unwrap_or("render").replace("::", "_");
+            std::fs::write(directory.join(format!("{name}.png")), png.as_bytes())
+                .expect("write actual golden");
+        }
         Some(png.as_bytes().to_vec())
     }
 
@@ -599,7 +608,8 @@ mod metal_golden {
     /// container label, a remote cursor) via `paint_chrome` at dpr 2 and compares
     /// against the committed golden. EXPECT: a crisp blue selection box with
     /// constant-px white handles, a red vertical snap line, the marquee + hover
-    /// outlines, the "Frame 1" label text, and the "Ann" cursor arrow + name.
+    /// outlines, the "Frame 1" label at the shared 6 CSS-px bottom gap, and the
+    /// "Ann" cursor arrow + name. Hover is 1.5 CSS px; selection remains 1 CSS px.
     #[test]
     fn golden_chrome_selection() {
         let Some(png) = render_offscreen(render_core::testing::draw_chrome_selection) else {
@@ -627,7 +637,7 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
-    /// 7b.2: the HOVER chrome pass — a 1px selection-color outline around a
+    /// 7b.2: the HOVER chrome pass — a 1.5 CSS-px selection-color outline around a
     /// hovered (unselected) node, both axis-aligned and rotated. Renders via the
     /// production `paint_chrome` at dpr 2 and compares against the committed
     /// golden. Proves: the hover outline is a thin blue rect with no handles, and

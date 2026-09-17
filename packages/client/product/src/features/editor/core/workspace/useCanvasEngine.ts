@@ -65,6 +65,8 @@ interface LiveEngine {
   beginReset(): Promise<void>;
   endReset(): void;
   settleToFullApplied(): Promise<boolean>;
+  awaitPresentedScene(signal: AbortSignal): Promise<boolean>;
+  subscribePresentationInvalidation(listener: () => void): () => void;
   destroy(): void;
 }
 
@@ -237,6 +239,9 @@ export function useCanvasEngine(
         endReset: () => live.endReset(),
         resync: () => live.markDirty(),
         settleApplied: () => live.settleToFullApplied(),
+        awaitPresentedScene: (signal) => live.awaitPresentedScene(signal),
+        subscribePresentationInvalidation: (listener) =>
+          live.subscribePresentationInvalidation(listener),
       };
       resetPort = port;
       publishCurrentCanvasEngine(port);

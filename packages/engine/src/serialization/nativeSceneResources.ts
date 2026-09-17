@@ -580,6 +580,11 @@ function compareCanonicalStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+// Only this codec can certify an owner, after defensive cloning, complete
+// validation and recursive freezing. Weak keys keep the lifetime tied to callers.
+const verifiedResourceBundles = new WeakSet<object>();
+const verifiedResourceHashes = new WeakMap<object, string>();
+
 export function decodeNativeSceneResourceBundle(
   candidate: unknown,
   options: NativeSceneResourceDecodeOptions = {},
@@ -606,6 +611,16 @@ export function decodeNativeSceneResourceBundle(
     typeof options.onLimitExceeded !== 'function'
   ) {
     throw new Error('onLimitExceeded must be a function');
+  }
+  // Additional caller limits must still be enforced even for a certified owner.
+  if (
+    maxBinaryResourceCount === undefined &&
+    maxBinaryResourceBytes === undefined &&
+    candidate !== null &&
+    typeof candidate === 'object' &&
+    verifiedResourceBundles.has(candidate)
+  ) {
+    return candidate as NativeSceneResourceBundleV2;
   }
   const throwDecodeLimit = (
     limit: NativeSceneResourceDecodeLimitDetails['limit'],
@@ -1033,7 +1048,9 @@ export function decodeNativeSceneResourceBundle(
     );
   }
 
-  return deepFreeze(input as unknown as NativeSceneResourceBundleV2);
+  const bundle = deepFreeze(input as unknown as NativeSceneResourceBundleV2);
+  verifiedResourceBundles.add(bundle);
+  return bundle;
 }
 
 /** Validate the canonical logical-resource graph without manufacturing binary entries. */
@@ -1067,5 +1084,10 @@ export function canonicalizeNativeSceneResourceBundle(input: unknown): string {
 }
 
 export function hashNativeSceneResourceBundle(input: unknown): string {
-  return hashCanonicalJsonValue(decodeNativeSceneResourceBundle(input));
+  const bundle = decodeNativeSceneResourceBundle(input);
+  const retained = verifiedResourceHashes.get(bundle);
+  if (retained !== undefined) return retained;
+  const digest = hashCanonicalJsonValue(bundle);
+  verifiedResourceHashes.set(bundle, digest);
+  return digest;
 }

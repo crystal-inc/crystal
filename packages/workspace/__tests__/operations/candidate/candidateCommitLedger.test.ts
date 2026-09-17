@@ -102,6 +102,12 @@ describe('candidate commit ledger', () => {
       const page = workspace.getPages()[0]!;
       const ledger = candidateCommitLedgerFor(workspace);
       const storedReceipt = receipt();
+      // Consume the page-local onboarding marker before measuring the commit.
+      // The production candidate writer performs this cleanup inside its own
+      // outer transaction; this ledger unit test isolates only scene+receipt.
+      const existing = createNode('rect');
+      existing.id = 'existing-root';
+      page.sceneGraph.addNode(existing);
       let updates = 0;
       const onUpdate = (_update: Uint8Array, origin: unknown) => {
         if (origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;

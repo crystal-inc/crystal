@@ -246,6 +246,12 @@ export class RenderCoreGraphBinding {
     this.assetPushChannel.releaseWaiters();
   }
 
+  async awaitPendingResourcePushes(): Promise<void> {
+    if (!(await this.serializer?.awaitReferencedAssets()))
+      throw new Error('PRESENTED_SCENE_ASSET_UNAVAILABLE');
+    await this.assetPushChannel.awaitPending();
+  }
+
   async awaitPendingDeltaApplications(): Promise<void> {
     while (this.pendingDeltaApplications.size > 0) {
       await Promise.allSettled([...this.pendingDeltaApplications]);

@@ -9,6 +9,12 @@ import type {
   TextLayoutSnapshotTransport,
 } from './readback/TextLayoutMetricsChannel';
 
+/** A far-side receipt that a scene generation was actually shown on screen. */
+export type RenderCorePresentedScene = Readonly<{
+  hostInstance: string;
+  sceneGeneration: string;
+}>;
+
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
  * backend. It is the structural subset of the concrete backend
@@ -29,6 +35,10 @@ import type {
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
+  awaitPresentedScene?(
+    signal: AbortSignal,
+  ): Promise<RenderCorePresentedScene | null>;
   /**
    * When canonical layout-snapshot availability can change. An in-process host
    * completes layout inside `render`, which is the default. An IPC host warms a

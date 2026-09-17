@@ -92,7 +92,16 @@ fn paint_ref_to_surface(
     let image = image.map(|(img, mip)| {
         (img, mip, (img.width() as u32, img.height() as u32))
     });
-    draw_image(surface.canvas(), eff, image, image_ref, smoothing, world_opacity);
+    draw_image(
+        surface.canvas(),
+        ImageDraw {
+            eff,
+            image,
+            image_ref,
+            smoothing,
+            opacity: world_opacity,
+        },
+    );
     surface
 }
 
