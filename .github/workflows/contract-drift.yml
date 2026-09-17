@@ -224,10 +224,6 @@ jobs:
           echo "✓ server resolved at $(pnpm ls --filter server --depth -1 --json | jq -r '.[0].path')"
 
       - name: Typecheck the pinned server against these contracts
-        # The pinned server's program now crosses enough source-first workspace
-        # packages to exceed Node's ~2 GiB default heap before tsc can report a
-        # result. Keep the guard meaningful instead of treating runner OOM as
-        # contract drift.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types
