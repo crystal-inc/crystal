@@ -62,12 +62,25 @@ export interface OwnedLocalScene {
 export interface LocalSceneView {
   forOwner(owner: OverlayOwner): OwnedLocalScene;
   releaseOwner(owner: OverlayOwner): void;
+  /** Stream the effective committed nodes and preview ghosts, once per ID. */
+  getEffectiveNodes(): IterableIterator<BaseNode>;
   getEffectiveNode(id: NodeId): BaseNode | undefined;
-  getEffectiveNodeExcluding(id: NodeId, owner: OverlayOwner): BaseNode | undefined;
+  getEffectiveNodeExcluding(
+    id: NodeId,
+    owner: OverlayOwner,
+  ): BaseNode | undefined;
   getEffectiveParent(id: NodeId): NodeId | null | undefined;
-  getEffectiveParentExcluding(id: NodeId, owner: OverlayOwner): NodeId | null | undefined;
-  getEffectiveChildEntries(parentId: NodeId | null): readonly LocalSceneChildEntry[];
-  getEffectiveChildrenExcluding(parentId: NodeId | null, owner: OverlayOwner): readonly NodeId[];
+  getEffectiveParentExcluding(
+    id: NodeId,
+    owner: OverlayOwner,
+  ): NodeId | null | undefined;
+  getEffectiveChildEntries(
+    parentId: NodeId | null,
+  ): readonly LocalSceneChildEntry[];
+  getEffectiveChildrenExcluding(
+    parentId: NodeId | null,
+    owner: OverlayOwner,
+  ): readonly NodeId[];
   isEmpty(): boolean;
   size(): LocalSceneSize;
   subscribe(listener: (change: LocalSceneChange) => void): () => void;

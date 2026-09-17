@@ -1,3 +1,4 @@
+import { ContainerLabelPreparation } from './ContainerLabelPreparation';
 import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import type { SnapLine } from '@repo/engine/snapping';
@@ -187,6 +188,10 @@ export class ChromeProducer {
    * full `getAllNodes()` walk + per-label `measureText`.
    */
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
+  private readonly labelPreparation: ContainerLabelPreparation;
+  private cachedLabelSource: ReturnType<
+    ContainerLabelPreparation['read']
+  > | null = null;
   /**
    * The viewport scale the cached labels were laid out at. A SCALE change re-runs
    * the layout (ellipsis truncation + the fits-an-ellipsis gate + collision all scale
@@ -211,6 +216,7 @@ export class ChromeProducer {
     measure?: (text: string, fontSize: number) => LabelMeasure,
   ) {
     this.context = context;
+    this.labelPreparation = new ContainerLabelPreparation(context);
     // The base measurer: an injected one (tests), else canvas-backed when a DOM is
     // available (production), else a font-size box (headless) so collision AABBs
     // still have a second axis. Wrap it in a (fontSize, text) cache — the family is
@@ -535,8 +541,22 @@ export class ChromeProducer {
     // Recompute the label layout only on a label-relevant change; reuse the cache
     // otherwise. A pure pan keeps the cache (labels are pan-invariant world boxes);
     // a scale change re-runs it (ellipsis + the fits-an-ellipsis gate + collision).
+    if (
+      dirty === undefined ||
+      dirty.presence ||
+      dirty.tokens ||
+      dirty.nodes.size > 0
+    ) {
+      this.labelPreparation.invalidate();
+    }
+    const labelSource = ctx.lodFlags.showContainerLabels
+      ? this.labelPreparation.read()
+      : null;
     const scaleChanged = viewport.scale !== this.lastScale;
-    let rebuildLabels = this.cachedLabels === null || scaleChanged;
+    let rebuildLabels =
+      this.cachedLabels === null ||
+      scaleChanged ||
+      labelSource !== this.cachedLabelSource;
     if (!rebuildLabels) {
       rebuildLabels =
         dirty === undefined ||
@@ -546,7 +566,11 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, LABEL_RELEVANT_KEYS);
     }
     if (rebuildLabels) {
-      this.cachedLabels = collectContainerLabelsChrome(this.labelInputs());
+      this.cachedLabels = collectContainerLabelsChrome(
+        this.labelInputs(labelSource?.graph),
+        labelSource?.labels,
+      );
+      this.cachedLabelSource = labelSource;
       this.lastScale = viewport.scale;
     }
 
@@ -572,17 +596,21 @@ export class ChromeProducer {
    * Shared by the per-frame draw (`build`) and the click-to-select hit test
    * (`hitTestLabel`) so both lay the labels out identically.
    */
-  private labelInputs(): CollectContainerLabelsChromeInputs {
+  private labelInputs(
+    preparedGraph?: CollectContainerLabelsChromeInputs['graph'],
+  ): CollectContainerLabelsChromeInputs {
     const ctx = this.context;
     const selection = ctx.state.getSelection();
     const selectedIds = new Set(selectedNodeIds(selection));
     const hoveredId = hoveredNodeId(selection);
     const { theme, selectionColor } = ctx.state.getTheme();
-    const graph = effectiveInstanceRootGraph({
-      pageId: ctx.state.getActivePageId(),
-      graph: effectiveSceneGraph(ctx.state.getGraph(), ctx.localScene),
-      components: ctx.state.getComponentIndex(),
-    });
+    const graph =
+      preparedGraph ??
+      effectiveInstanceRootGraph({
+        pageId: ctx.state.getActivePageId(),
+        graph: effectiveSceneGraph(ctx.state.getGraph(), ctx.localScene),
+        components: ctx.state.getComponentIndex(),
+      });
     return {
       graph,
       presence: ctx.presence,
@@ -609,7 +637,13 @@ export class ChromeProducer {
    * Returns the node id under the point, or null.
    */
   hitTestLabel(screenX: number, screenY: number): string | null {
-    const laid = laidOutContainerLabels(this.labelInputs());
+    const source = this.context.lodFlags.showContainerLabels
+      ? this.labelPreparation.read()
+      : null;
+    const laid = laidOutContainerLabels(
+      this.labelInputs(source?.graph),
+      source?.labels,
+    );
     // `layoutContainerLabels` returns largest-node-area first (paint order); the
     // topmost (last-drawn) label wins a hit, so present the quads front-to-back.
     const quads: LabelHitInfo[] = [];
@@ -631,6 +665,7 @@ export class ChromeProducer {
    * the engine.
    */
   dispose(): void {
+    this.labelPreparation.dispose();
     this.disposeFontListener?.();
     this.disposeFontListener = null;
   }

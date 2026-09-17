@@ -417,7 +417,9 @@ export class LocalScene implements LocalSceneView {
       : this.statesWithoutOwner(excluded);
   }
 
-  private *statesWithoutOwner(excluded: OverlayOwner): IterableIterator<OwnerState> {
+  private *statesWithoutOwner(
+    excluded: OverlayOwner,
+  ): IterableIterator<OwnerState> {
     for (const [owner, state] of this.owners) {
       if (owner !== excluded) yield state;
     }
@@ -438,6 +440,19 @@ export class LocalScene implements LocalSceneView {
       if (state.hidden.has(id)) return true;
     }
     return false;
+  }
+
+  *getEffectiveNodes(): IterableIterator<BaseNode> {
+    const committed = this.mainScene.getAllNodes();
+    for (const id of committed.keys()) {
+      const node = this.getEffectiveNode(id);
+      if (node) yield node;
+    }
+    for (const id of this.ghostIds()) {
+      if (committed.has(id)) continue;
+      const node = this.getEffectiveNode(id);
+      if (node) yield node;
+    }
   }
 
   getEffectiveNode(id: NodeId): BaseNode | undefined {
