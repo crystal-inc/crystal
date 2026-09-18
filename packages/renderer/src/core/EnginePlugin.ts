@@ -97,11 +97,9 @@ export interface SharedEngineContext {
   /** Generation + drain boundary for async work started by input handlers. */
   interactionTasks: InteractionTaskScope;
   /**
-   * Current level-of-detail flags, derived from a quantized viewport zoom by
-   * `LodSystem` (with hysteresis). Mutated IN PLACE by `LodSystem` on a zoom
-   * step change — shapes + renderers read it at redraw time, so they always see
-   * the live flags. Constructed all-on (`FULL_DETAIL`) at scale 1. A step
-   * change triggers `dirtyTracker.markAll()` so dependent work re-runs.
+   * Current viewport LOD flags, held across threshold hysteresis by `LodSystem`.
+   * Mutated in place before chrome is collected in the same camera frame.
+   * These derived flags do not invalidate document geometry or tokens.
    */
   lodFlags: LodFlags;
 }

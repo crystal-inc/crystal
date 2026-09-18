@@ -17,6 +17,8 @@ import { useViewportActions } from '@/features/editor/core/hooks/useViewport';
 import { FrameSampler, type BenchResult, type FrameSummary } from './metrics';
 import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from './buildBenchScene';
 import { panPosition, zoomScale, dispatchDragFrame } from './scenarios';
+import { isModernBenchScene } from './modern/catalog';
+import { ModernBenchScreen } from './modern/ModernBenchScreen';
 
 const IDLE_MS = 5_000;
 const PAN_MS = 10_000;
@@ -94,6 +96,12 @@ async function runScenario(
  * itself only uses the never-re-rendering `useViewportActions`).
  */
 export function BenchScreen({ sceneId }: { sceneId: string }) {
+  if (isModernBenchScene(sceneId))
+    return <ModernBenchScreen key={sceneId} sceneId={sceneId} />;
+  return <RendererBenchScreen sceneId={sceneId} />;
+}
+
+function RendererBenchScreen({ sceneId }: { sceneId: string }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openTimeMs, setOpenTimeMs] = useState(0);

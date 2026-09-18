@@ -8,9 +8,9 @@ use super::compose::{paint_one_tile, time_compose_passes};
 use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
-use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
+use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
-use super::text_overrides::layout_override_text_nodes;
+use super::resource_needs::layout_resource_text;
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
@@ -81,39 +81,19 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
 
-/// Dirty + drop cached textures of every text node whose run uses `family_alias`,
-/// so the next frame re-bakes with the real font. Mirrors
-/// `invalidate_stale_textures`: gather each affected node's painted world region,
-/// dirty its subtree grid tiles, then evict every cached tile texture (at any
-/// baked factor) whose footprint overlaps a region.
-/// PER-FRAME LOD UPDATE (8c.1). Recompute the held LOD flags from the live
-/// viewport scale WITH hysteresis (`next_lod_flags`), and — when a flag actually
-/// FLIPPED — drop every cached tile texture so the next bake reflects the new
-/// detail level (shadows on/off, gradients↔solid, glyphs↔greek bar). The
-/// container-label flag rides the same flip but is consumed screen-space in
-/// `paint_chrome` (no tile re-bake needed for it; it's re-evaluated every frame).
-///
-/// Mirrors TS `LodSystem.update`: cheap on pan (a pure pan keeps the scale, so
-/// the flags come out identical and this no-ops), and a real threshold crossing
-/// is rare thanks to the hysteresis dead-band, so the full invalidation is
-/// infrequent in practice (and only at far zoom-out, where the scene is small on
-/// screen → few visible tiles to re-bake).
+/// Update every held LOD flag, but invalidate scene tiles only when their
+/// content inputs changed. Labels are composed in screen space; the text flag
+/// is a compatibility mirror and does not affect glyph painting.
 fn update_lod_flags(state: &mut RenderState) {
     let next = next_lod_flags(state.lod_flags, state.viewport.scale);
-    if next == state.lod_flags {
-        return; // no flag changed → nothing to invalidate (the common case)
-    }
+    let previous_content = state.lod_flags.tile_content();
     state.lod_flags = next;
+    if next.tile_content() == previous_content {
+        return;
+    }
 
-    // A content-affecting flag flipped (shadows / gradients / greeking). The cached
-    // tiles now show the WRONG detail level, so they must re-bake — but B2
-    // (no-flicker): a VISIBLE tile is NOT dropped (dropping ALL textures here was the
-    // worst flicker offender — a whole-screen blank on a LOD-flag flip mid-zoom).
-    // Instead a visible cached tile is KEPT (drawn at the old detail) and
-    // `mark_tile_dirty`'d so the schedule re-bakes it IN PLACE this frame; the stale
-    // pixels are overwritten, never blanked. An OFF-SCREEN tile is dropped
-    // immediately (re-bakes uncached when it scrolls back in — the "overwrite
-    // visible, drop off-screen" rule).
+    // Keep visible pixels until their detail is refreshed in place. Offscreen
+    // tiles with obsolete shadow/path detail can be dropped immediately.
     let vp = state.viewport;
     let cached: Vec<(Tile, f32)> = state
         .bake_factors
@@ -189,6 +169,10 @@ impl RenderState {
         // order (paint reads decoded/laid-out/baked state) — the shared deadline is
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
+
+        // All modifier setters share one reverse-use closure before providers and
+        // tile scheduling can consume cached variant pixels.
+        state.invalidate_pending_modifiers();
 
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
         // snapshot pre-passes below fill it with ids the bake budget pushed past this
@@ -354,17 +338,10 @@ impl RenderState {
         crate::metrics::with_metrics(|m| {
             m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
         });
-        // CP-D — lay out any characters OVERRIDE string (in the node's base style)
-        // referenced by an instance, keyed `(node, override_text_hash)`. Cheap in the
-        // common no-override doc (O(1) instance/text short-circuit); the paint walk
-        // then blits it inside the instance's override lens instead of the base text.
-        //
-        // TIMED SEPARATELY from `layout_text_nodes` above: this pass walks each
-        // instance's variant subtree with no viewport cull and no budget, so its cost
-        // scales with the instance count rather than with layout work actually done.
-        // Folded into `text_layout_us` that was indistinguishable from real layout.
+        // The current ResourceNeeds generation supplies exact effective jobs;
+        // layout drains under the shared frame deadline and invalidates users.
         let override_text_start = crate::metrics::now();
-        layout_override_text_nodes(state);
+        layout_resource_text(state, clock, layout_deadline_ms);
         crate::metrics::with_metrics(|m| {
             m.override_text_us = crate::metrics::elapsed_us(override_text_start)
         });
@@ -432,6 +409,8 @@ impl RenderState {
         // must not wait behind the old queue's remainder for a Full drain.
         // Nothing double-paints: a tile baked earlier in the drain left the
         // queue, is cached at the current factor, and isn't grid-dirty.
+        #[cfg(debug_assertions)]
+        let _schedule_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileSchedule);
         let carried: Vec<Tile> = match state.pending.take() {
             Some(p) => p.collect(),
             None => Vec::new(),
@@ -538,6 +517,9 @@ impl RenderState {
             }
         };
 
+        #[cfg(debug_assertions)]
+        drop(_schedule_scope);
+
         // Paint scheduled tiles under the budget. The closure acquires/reuses each
         // tile's GPU Surface from the pool and rasterizes the scene into it.
         //
@@ -548,6 +530,9 @@ impl RenderState {
         // PER-PASS TIMING: the per-tile paint loop — the BIG pass. Brackets the
         // whole `run_frame` (scheduling iterator pull + per-tile Skia raster).
         let tile_paint_start = crate::metrics::now();
+        #[cfg(debug_assertions)]
+        let _tile_phase_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TilePhase);
+
         let frame_type = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -560,6 +545,8 @@ impl RenderState {
             let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
             let tile_content_versions = &mut state.tile_content_versions;
+            let content_hash_cache = &mut state.content_hash_cache;
+            let content_epoch = state.content_epoch;
             // A3a: split out the 768² margin-bleed scratch surface as a disjoint
             // &mut field (distinct from `textures`/`ctx`/`pool`), so the closure
             // can hand it to `paint_one_tile`. Inert until A3b routes the bake.
@@ -578,7 +565,6 @@ impl RenderState {
             let instances = RenderedInstances(&instance_images, &instance_hashes);
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
-            let fonts = &state.fonts;
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
@@ -598,8 +584,11 @@ impl RenderState {
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
             let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
+                #[cfg(debug_assertions)]
+                let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileWork);
+
                 paint_one_tile(
-                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
+                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances,
                     &text_layouts, bleed_scratches, lod, fast_mode, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
@@ -617,8 +606,18 @@ impl RenderState {
                 // tile so the blit can detect if it later goes stale (a node moved
                 // away but the tile wasn't re-baked → a trail).
                 tile_content_versions
-                    .insert(tile, tile_content_hash(grid, pool, modifiers, tile, bake_factor));
+                    .insert(tile, content_hash_cache.record(tile, content_epoch, grid, pool, modifiers, bake_factor));
+                // Execute deferred Skia preparation before run_frame checks its
+                // deadline. Backend flushes may submit internally; final compose
+                // still performs the existing flush-and-submit.
+                {
+                    #[cfg(debug_assertions)]
+                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileFlush);
+                    let _ = ctx.flush(None);
+                }
             });
+            #[cfg(debug_assertions)]
+            drop(_tile_phase_scope);
             // Stamp the tile-paint cost NOW — `run_frame` (the actual tile
             // rasterization) ONLY. The phantom probe below is real main-thread work
             // but is timed into its own `phantom_us` pass, so enabling the probe
@@ -650,7 +649,6 @@ impl RenderState {
                     viewport,
                     &images,
                     &instances,
-                    fonts,
                     &text_layouts,
                     lod,
                 );
@@ -715,9 +713,14 @@ impl RenderState {
                 textures,
                 bake_factors,
                 tile_content_versions,
+                content_hash_cache,
                 ..
             } = state;
-            bake_factors.retain(|tile, _| textures.contains(*tile));
+            bake_factors.retain(|tile, _| {
+                let live = textures.contains(*tile);
+                if !live { content_hash_cache.remove(*tile); }
+                live
+            });
             tile_content_versions.retain(|tile, _| textures.contains(*tile));
         }
 
@@ -839,7 +842,19 @@ impl RenderState {
         // `retile_needed` false → sleep.
         let retile_owed =
             retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
-        let effective_type = if deferred_bakes || upgraded_assets || retile_owed {
+        // The automatic motion detector settles on render ticks. A Full reply
+        // lets both hosts sleep, so keep them awake until the falling edge above
+        // has scheduled full-fidelity tiles. An explicit override is owned by
+        // its caller and must not create an endless render loop.
+        let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
+        let effective_type = if deferred_bakes
+            || upgraded_assets
+            || retile_owed
+            || fidelity_restore_owed
+            || state.resource_needs.uploads_pending
+            || state.resource_needs.text.pending()
+            || (!state.resource_needs.complete && !state.resource_needs.failed)
+        {
             FrameType::Partial
         } else {
             frame_type
@@ -951,3 +966,7 @@ mod frame_budget_tests {
         assert_eq!(16.0 * DECODE_BUDGET_FRACTION, 8.0);
     }
 }
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "frame_lod_tests.rs"]
+mod lod_invalidation_tests;

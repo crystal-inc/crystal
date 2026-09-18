@@ -12,7 +12,7 @@
 //! correctness thresholds or production constants.
 //!
 //! Run (release is mandatory):
-//! `cargo test --release --features metal --test preview_export_cost_metal -- --nocapture`
+//! `cargo test --release --features metal --test preview_export_cost_metal -- --ignored --nocapture`
 //!
 //! Optional controls:
 //! - `PREVIEW_EXPORT_BENCH_LABEL` identifies the binary/candidate in output;
@@ -295,7 +295,12 @@ fn report(build: &str, label: &str, scene: SceneFixture, samples: &[Sample]) {
 }
 
 #[test]
+#[ignore = "manual release-only export measurement; requires generated benchmark fixtures"]
 fn preview_export_cost_on_a_cold_detached_host() {
+    assert!(
+        !cfg!(debug_assertions),
+        "run this measurement with --release -- --ignored --nocapture",
+    );
     let samples_per_label = env_count("PREVIEW_EXPORT_BENCH_SAMPLES", DEFAULT_SAMPLES);
     let warmups = env_count("PREVIEW_EXPORT_BENCH_WARMUPS", DEFAULT_WARMUPS);
     let build = std::env::var("PREVIEW_EXPORT_BENCH_LABEL").unwrap_or_else(|_| "baseline".into());

@@ -21,7 +21,7 @@ mod walk;
 pub use affine::{local_affine, Aabb, Affine};
 pub use pinned::PinnedShapes;
 pub(crate) use walk::{
-    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions, SceneWalkState,
+    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,
     SCENE_WALK_VISIT_LIMIT,
 };
 
@@ -33,6 +33,10 @@ pub const ROOT_PARENT: u32 = 0;
 pub trait ShapeSource {
     fn get(&self, id: u32) -> Option<&Shape>;
     fn children_of(&self, parent: u32) -> &[u32];
+    /// Revision of layout-bearing inputs (content/style and override payloads),
+    /// stamped from ONE monotonic clock shared by this source's nodes. A change
+    /// must exceed every prior stamp, including removed identities. Immutable
+    /// projections may return their fixed snapshot revision for every node.
     fn text_version(&self, id: u32) -> u64;
     fn scene_revision(&self) -> u64 {
         0
@@ -74,12 +78,15 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
-    // Per-node TEXT content version (phase 5, B.1). Bumped on EVERY upsert of a
-    // `Kind::Text` node, so the render-side text-layout cache can detect "this
-    // node's text changed → re-lay-out, only this node" with a cheap u64 compare
-    // (`version_of`). Non-text nodes never get an entry. `clear()` (a BULK reset)
-    // drops the map — the new scene's text nodes start fresh from version 1.
+    // Parent and position in the authoritative sibling list, for sparse traversal.
+    child_orders: HashMap<u32, (u32, usize)>,
+    // Revisions of authored text inputs (base style, property values and normalized
+    // overrides), stamped on the shared monotonic scene clock. Placement and
+    // compositing do not change them. Shared clock stamps let an occurrence take
+    // the max of its dependencies without hashing payloads or conflating scenes.
     text_versions: HashMap<u32, u64>,
+    // Writer-visible revision counts wire UPSERTs, independently of cache inputs.
+    text_readback_revisions: HashMap<u32, u64>,
     // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
     // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
     // for a node category the scene LACKS short-circuits in O(1) instead of scanning
@@ -153,7 +160,9 @@ impl ShapesPool {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
             by_parent: HashMap::new(),
+            child_orders: HashMap::new(),
             text_versions: HashMap::new(),
+            text_readback_revisions: HashMap::new(),
             text_count: 0,
             image_count: 0,
             instance_count: 0,
@@ -195,7 +204,9 @@ impl ShapesPool {
         self.shapes.clear();
         self.id_to_idx.clear();
         self.by_parent.clear();
+        self.child_orders.clear();
         self.text_versions.clear();
+        self.text_readback_revisions.clear();
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
@@ -226,24 +237,24 @@ impl ShapesPool {
         self.id_to_idx.keys().copied()
     }
 
-    /// The per-node TEXT content version (B.1). Bumped on each accepted text
-    /// UPSERT, including an equivalent wire UPSERT acknowledged without a
-    /// storage rewrite; 0 for a node that has never been upserted as text. The
-    /// render-side text-layout cache compares this against the version it last
-    /// laid out at, re-laying-out only when they diverge.
+    /// Last change to this node's text inputs. Zero when no inputs are known.
+    /// Stamps never repeat across removal, reinsertion or a bulk scene replacement.
     pub fn version_of(&self, id: u32) -> u64 {
         self.text_versions.get(&id).copied().unwrap_or(0)
     }
 
-    /// Acknowledge a wire UPSERT whose decoded text shape is equivalent to the
-    /// retained shape. The logical scene is unchanged, but the writer's
-    /// accepted text-layout revision still advanced.
-    pub(crate) fn advance_unchanged_text_version(&mut self, id: u32) {
-        debug_assert!(matches!(
-            self.get(id).map(|shape| &shape.kind),
-            Some(Kind::Text)
-        ));
-        *self.text_versions.entry(id).or_insert(0) += 1;
+    /// Acknowledge every validated wire UPSERT, including identical payloads.
+    /// This is an external readback identity, never a paragraph cache key.
+    pub(crate) fn acknowledge_text_upsert(&mut self, id: u32, is_text: bool) {
+        if is_text {
+            *self.text_readback_revisions.entry(id).or_insert(0) += 1;
+        } else {
+            self.text_readback_revisions.remove(&id);
+        }
+    }
+
+    pub(crate) fn text_readback_revision(&self, id: u32) -> u64 {
+        self.text_readback_revisions.get(&id).copied().unwrap_or(0)
     }
 
     /// Ordered child ids of `parent` (0 = root). Empty slice if none.
@@ -252,6 +263,17 @@ impl ShapesPool {
             .get(&parent)
             .map(|v| v.as_slice())
             .unwrap_or(&[])
+    }
+
+    /// Current parent and sibling order key for a live node.
+    pub(crate) fn child_order(&self, id: u32) -> Option<(u32, usize)> {
+        self.child_orders.get(&id).copied()
+    }
+
+    fn append_child(&mut self, parent: u32, id: u32) {
+        let children = self.by_parent.entry(parent).or_default();
+        self.child_orders.insert(id, (parent, children.len()));
+        children.push(id);
     }
 
     /// Convenience accessor for the top-level child ids.
@@ -349,19 +371,29 @@ impl ShapesPool {
             _ => {}
         }
 
-        // TEXT version bump (B.1): every upsert of a text node advances its
-        // content version, so the render-side layout cache re-lays-out exactly
-        // this node (and no other) on the next pre-pass. Done before the storage
-        // write so it covers both the insert and the in-place update branch.
-        if matches!(shape.kind, Kind::Text) {
-            *self.text_versions.entry(id).or_insert(0) += 1;
+        let carries_text_inputs = matches!(shape.kind, Kind::Text)
+            || shape.text.is_some()
+            || shape.component_props.is_some()
+            || shape.instance_overrides.is_some()
+            || self.text_versions.contains_key(&id);
+        let text_inputs_changed = carries_text_inputs
+            && self.get(id).is_none_or(|old| {
+                old.kind != shape.kind
+                    || old.text != shape.text
+                    || old.strokes != shape.strokes
+                    || old.component_prop_refs != shape.component_prop_refs
+                    || old.component_props != shape.component_props
+                    || old.instance_overrides != shape.instance_overrides
+            });
+        if text_inputs_changed {
+            self.text_versions.insert(id, self.pin_registry.revision());
         }
 
         if let Some(&idx) = self.id_to_idx.get(&id) {
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
                 self.unlink_from_parent(old_parent, id);
-                self.by_parent.entry(new_parent).or_default().push(id);
+                self.append_child(new_parent, id);
             }
             // In-place update: drop the OLD shape's count contribution before the
             // overwrite, then add the NEW one's — so a kind / effect change is
@@ -394,7 +426,7 @@ impl ShapesPool {
             let idx = self.shapes.len();
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
-            self.by_parent.entry(new_parent).or_default().push(id);
+            self.append_child(new_parent, id);
         }
     }
 
@@ -462,9 +494,10 @@ impl ShapesPool {
     /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
     /// swap-remove (the moved tail element gets its index rewritten).
     fn remove_one_from_storage(&mut self, id: u32) {
-        // Drop any text version so a recycled id starts fresh (it will be
-        // re-bumped to 1 on the next text upsert). Non-text ids have no entry.
+        // The next insertion receives a new clock stamp, never this old identity.
         self.text_versions.remove(&id);
+        self.text_readback_revisions.remove(&id);
+        self.child_orders.remove(&id);
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
         };
@@ -495,6 +528,9 @@ impl ShapesPool {
         if let Some(children) = self.by_parent.get_mut(&parent) {
             if let Some(pos) = children.iter().position(|&c| c == id) {
                 children.remove(pos);
+                for (offset, &child) in children[pos..].iter().enumerate() {
+                    self.child_orders.insert(child, (parent, pos + offset));
+                }
             }
         }
     }

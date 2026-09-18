@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 
 const rendererKind = vi.hoisted(() => ({ value: 'wasm' as 'wasm' | 'native' }));
@@ -20,6 +20,21 @@ vi.mock('@/features/editor/ui/editor/hooks/useImageDragDetection', () => ({
 }));
 
 describe('EditorCanvasRoot', () => {
+  beforeAll(async () => {
+    // Transform and initialize the real bridge dependencies as test setup.
+    // Rendering below still crosses CanvasRoot's lazy/Suspense boundary, but
+    // its DOM assertion does not also time the cold editor module graph.
+    vi.stubEnv('VITE_E2E', 'true');
+    try {
+      await Promise.all([
+        import('@/features/e2e-fixtures/E2EBridge'),
+        import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge'),
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   afterEach(() => {
     // `vi.resetModules()` re-evaluates the preference store, so there is no
     // persisted state to clear between cases. (This environment has no
@@ -40,14 +55,7 @@ describe('EditorCanvasRoot', () => {
       </EditorCanvasRoot>,
     );
 
-    // The bridge sits behind `lazy()`, and its first evaluation pulls the whole
-    // editor store graph through the transform pipeline — comfortably past the
-    // 1s default. Wait on the boundary explicitly rather than on module timing.
-    const diagnostic = await screen.findByLabelText(
-      'Canvas renderer: Loading',
-      {},
-      { timeout: 5_000 },
-    );
+    const diagnostic = await screen.findByLabelText('Canvas renderer: Loading');
     expect(document.querySelector('[data-canvas-accessibility-root]')).not.toBeNull();
     expect(diagnostic.closest('[data-canvas-accessibility-root]')).toBeNull();
   });

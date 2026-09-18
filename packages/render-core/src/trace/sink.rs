@@ -340,6 +340,19 @@ impl Default for NativeTraceControl {
 }
 
 impl NativeTraceControl {
+    /// DEV probes may collect only during an explicitly active recording.
+    #[cfg(debug_assertions)]
+    pub fn is_recording_active(&self) -> bool {
+        self.recording_generation() != 0
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn recording_generation(&self) -> u64 {
+        self.watchdog
+            .active_session_generation
+            .load(Ordering::Acquire)
+    }
+
     fn with_watchdog(sink: Arc<dyn TraceSink>, clock: Arc<dyn TraceClock>) -> Self {
         Self {
             state: Arc::new(ControlState::default()),

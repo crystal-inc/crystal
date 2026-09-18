@@ -348,7 +348,9 @@ describe('PropertiesPanel — live authored edits', () => {
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
     // Corner radius reads from inside Appearance, which opens closed.
-    await rendered.user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'Appearance' }),
+    );
 
     act(() => {
       publishAuthoredEdit({
@@ -580,8 +582,17 @@ describe('PropertiesPanel — live authored edits', () => {
       expect.objectContaining({ isPrimary: true, showHandles: true }),
     ]);
     expect(chrome.labels).toEqual([
-      expect.objectContaining({ text: '100 × 120' }),
+      expect.objectContaining({
+        text: '100 × 120',
+        anchorX: 60,
+        anchorY: 130,
+        tangentX: 1,
+        normalX: 0,
+        normalY: 1,
+      }),
     ]);
+    // Both signed zeros represent the same exactly horizontal tangent.
+    expect(chrome.labels[0]?.tangentY === 0).toBe(true);
     expect(chrome.cornerHandles).toEqual([]);
     expect(created.components.transform).toMatchObject({
       x: 10,
@@ -694,8 +705,17 @@ describe('PropertiesPanel — live authored edits', () => {
       expect.objectContaining({ isPrimary: true, showHandles: true }),
     ]);
     expect(chrome.labels).toEqual([
-      expect.objectContaining({ text: '100 × 100' }),
+      expect.objectContaining({
+        text: '100 × 100',
+        anchorX: 50,
+        anchorY: 100,
+        tangentX: 1,
+        normalX: 0,
+        normalY: 1,
+      }),
     ]);
+
+    expect(chrome.labels[0]?.tangentY === 0).toBe(true);
 
     await rendered.user.pointer({
       keys: '[/MouseLeft]',

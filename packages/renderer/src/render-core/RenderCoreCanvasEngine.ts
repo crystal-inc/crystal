@@ -91,14 +91,6 @@ export {
 } from './readback/renderCoreFrameMetrics';
 
 /**
- * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,
- * `./RenderCoreHost`). This alias keeps existing imports (tests, setupEngine)
- * compiling. Prefer `RenderCoreHost` in new code — the host boundary is
- * transport-agnostic (WASM in-process OR Tauri IPC), no longer "a handle".
- */
-export type RenderCoreHandle = RenderCoreHost;
-
-/**
  * Surfaced via {@link RenderCoreCanvasEngine.setReloadRequiredSink} when the
  * render-core-audit P0 #19 recovery ladder determines the wasm binary and the
  * JS bundle disagree on the scene-delta wire format (a deployment skew — a
@@ -244,7 +236,7 @@ export class RenderCoreCanvasEngine {
   private wireTeardown: (() => void) | null = null;
 
   private canvas: HTMLCanvasElement | null = null;
-  private core: RenderCoreHandle | null = null;
+  private core: RenderCoreHost | null = null;
   /**
    * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
    * boundaries — a frame boundary says the renderer finished, which is a
@@ -333,7 +325,7 @@ export class RenderCoreCanvasEngine {
    * @param canvas the GL canvas render-core's WebGL surface is bound to. The host
    *               sizes it (device pixels) + runs `init_gl` before calling `init`.
    */
-  constructor(core: RenderCoreHandle, canvas: HTMLCanvasElement) {
+  constructor(core: RenderCoreHost, canvas: HTMLCanvasElement) {
     this.core = core;
     this.canvas = canvas;
   }
@@ -399,9 +391,8 @@ export class RenderCoreCanvasEngine {
     // upscaling the whole frame: uniform blur on every node kind).
     this.densityWatcher = installCanvasDensityWatcher(container, applyDensity);
 
-    // The reporter routes every whole-scene resync — including `LodSystem`'s,
-    // which reaches the tracker directly from inside the systems pass and never
-    // touches `markDirty` — into the frame's wake attribution.
+    // Attribute every whole-scene resync, including direct tracker requests
+    // that do not pass through markDirty.
     this.dirtyTracker = new DirtyTracker(stateProvider, presence, (source) =>
       this.frameDriver.noteFullResync(source),
     );
@@ -744,11 +735,13 @@ export class RenderCoreCanvasEngine {
     // The latency probe follows the sink: it reads the drawing buffer, which is
     // real work, so it runs while somebody is watching and not otherwise.
     const core = this.core;
+    // Build policy belongs to the profiler owner, not to shared operation
+    // counters also imported by server-side geometry consumers.
+    setInteractionCostRecording(import.meta.env.DEV && sink !== null && core !== null);
     if (sink && core) {
       if (getInputLatencyHostPixelReadbackCapability(core) !== 'sync') {
         this.latencyProbe.setPixelSampler(null);
         this.latencyProbe.setEnabled(true);
-        setInteractionCostRecording(true);
         return;
       }
       // `samplePixel` may be async on an IPC host; the probe needs the answer
@@ -761,11 +754,9 @@ export class RenderCoreCanvasEngine {
         return pixel instanceof Promise ? null : pixel;
       });
       this.latencyProbe.setEnabled(true);
-      setInteractionCostRecording(true);
     } else {
       this.latencyProbe.setEnabled(false);
       this.latencyProbe.setPixelSampler(null);
-      setInteractionCostRecording(false);
     }
   }
 

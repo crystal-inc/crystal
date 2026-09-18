@@ -65,8 +65,15 @@ mod fonts;
 mod input;
 mod providers;
 mod raster;
+mod resource_needs;
+mod resource_occurrence;
+mod resource_text;
+mod resource_walk;
+mod retained_text;
 mod snapshot_variants;
 mod text_nodes;
+#[cfg(all(test, feature = "metal"))]
+mod text_read_tests_metal;
 mod text_overrides;
 mod tile_space;
 mod tiles;
@@ -164,7 +171,7 @@ const FAST_MODE_IDLE_FRAMES: u32 = 4;
 
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
 /// node's `TextData` laid out ONCE by `layout_text` in the `render()` pre-pass
-/// (`layout_text_nodes`), cached until the node's text version or layout box
+/// (`layout_text_nodes`), cached until the node's text-input stamp or layout box
 /// width changes. Holds Skia `Paragraph` handles — render-side ONLY (the scene
 /// mirror stays Skia-free, the twin invariant). The PAINT walk reads it
 /// read-only via `TextLayouts` and never lays out (the speed mechanism).
@@ -197,6 +204,7 @@ struct RetainedTile {
 }
 
 pub struct RenderState {
+    coverage: crate::render::coverage::CoverageRasterizer,
     ctx: gpu::DirectContext,
     /// The on-screen surface (wraps the default framebuffer on web, an offscreen
     /// render target on a native bench).
@@ -204,6 +212,10 @@ pub struct RenderState {
     pool: ShapesPool,
     grid: TileGrid,
     modifiers: Modifiers,
+    /// Overlay changes whose reverse instance consumers need one batched invalidation.
+    pending_modifier_ids: std::collections::HashSet<u32>,
+    #[cfg(test)]
+    variant_invalidation_counts_for_test: (u64, u64),
     /// Per-tile GPU textures (each slot is its own offscreen Surface).
     textures: TexturePool<Surface>,
     /// The device factor (`scale × dpr`) each cached tile was BAKED at. A tile's
@@ -302,16 +314,15 @@ pub struct RenderState {
     fonts: FontResourceStore,
     /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
     /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
-    /// by node id, re-laying-out only when the node's text version (`version_of`)
+    /// by node id, re-laying-out only when the node's text-input stamp (`version_of`)
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
-    /// CP-D — PER-(NODE, OVERRIDE-STRING) TEXT-OVERRIDE LAYOUT CACHE. The `render()`
-    /// pre-pass `layout_override_text_nodes` walks each instance's variant subtree for
-    /// text nodes bound to a `characters` def and lays out the instance's override
-    /// string ONCE (in the node's base style), keyed `(node_id, override_text_hash)`;
-    /// the per-tile paint walk blits it (inside the instance's override lens) instead
-    /// of the node's own base text. Empty for docs with no characters overrides.
+    /// Bounded reuse outside the active paint working set; see retained_text.
+    retained_text_layout: retained_text::RetainedTextLayouts,
+    /// Effective occurrence paragraphs prepared by the current ResourceNeeds
+    /// generation. Exact source/revision/geometry/stroke keys are shared with
+    /// paint and pinned export; live ownership and readiness stay in the plan.
     text_override_layout: OverrideTextLayoutCache,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
@@ -362,26 +373,22 @@ pub struct RenderState {
     /// node finally lays out, its tile range is re-dirtied. Pruned with the
     /// visible working set alongside `text_layout`.
     deferred_text_ids: std::collections::HashSet<u32>,
-    /// BLOK 3.3: CONTENT EPOCH — bumped by every scene-content mutation (delta
-    /// apply, presence modifier set/clean). The per-tile content-hash cache
-    /// below is valid only within one epoch: within it a tile's hash cannot
-    /// change, so the per-frame staleness scan recomputes each visible tile's
-    /// hash AT MOST ONCE per epoch instead of every frame (the old O(visible ×
-    /// nodes-per-tile) per-frame scan).
+    /// Authored content/geometry epoch, advanced by deltas and modifiers.
+    /// Resource-driven grid changes and bake scale are separate hash inputs.
     content_epoch: u64,
-    /// Per-tile content-hash memo for the CURRENT `content_epoch`:
-    /// `tile → (epoch, hash)`. Stale-epoch entries are overwritten lazily.
-    content_hash_cache: std::collections::HashMap<crate::tiles::grid::Tile, (u64, u64)>,
+    /// Diagnostic memo owned by the same lifetime as a cached tile. Its owner
+    /// validates content epoch, grid membership and the tile's actual factor.
+    content_hash_cache: staleness::ContentHashCache,
     /// TEST-ONLY observability for the 3.3 gate: content hashes actually
     /// recomputed (cache misses) during the LAST `count_content_staleness` run.
     pub(super) content_hash_recomputes_last: u32,
     /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
     /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
     /// chrome label pass read STABLE flags — a scale jittering at a threshold
-    /// holds the prior flag instead of flipping every frame (the glyphs↔bar /
-    /// shadow on↔off / label show↔hide thrash). When a flag actually changes,
-    /// `render()` drops the cached tile textures so the next bake reflects the new
-    /// LOD (no stale tiles showing the old detail). Seeded `lod_flags_for` at
+    /// holds the prior flag instead of flipping every frame. Tile textures are
+    /// invalidated only when tile content changes (currently shadow detail);
+    /// label visibility is composed in chrome and text glyphs have no LOD cull.
+    /// Seeded `lod_flags_for` at
     /// construction (no hysteresis on the first read), as `LodSystem` does in TS.
     lod_flags: LodFlags,
     /// INTERACTION FAST-MODE — PRESENCE latch (B1). Set TRUE by `set_modifier*` (a
@@ -467,6 +474,8 @@ pub struct RenderState {
     /// pre-pass recomputes it lazily gated on `variant_refs_dirty`, so a continuous
     /// zoom sweep (no deltas) reuses it and pays ZERO per-variant subtree walks on
     /// the interaction-hot path (was O(Σ variant-subtree) EVERY frame).
+    resource_needs: resource_needs::ResourceNeeds,
+    instance_groups: Option<std::sync::Arc<snapshot_variants::InstanceGroups>>,
     variant_facts: std::collections::HashMap<u32, snapshot_variants::VariantFacts>,
     /// Set TRUE by `apply_deltas` (any scene mutation may change a variant subtree's
     /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
@@ -526,11 +535,15 @@ impl RenderState {
         crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
 
         RenderState {
+            coverage: crate::render::coverage::CoverageRasterizer::default(),
             ctx,
             screen,
             pool: ShapesPool::with_pin_registry(pin_registry.clone()),
             grid: TileGrid::new(),
             modifiers: Modifiers::new(),
+            pending_modifier_ids: std::collections::HashSet::new(),
+            #[cfg(test)]
+            variant_invalidation_counts_for_test: (0, 0),
             // The tile pool's byte sub-budget is DERIVED from the global cap
             // (≤50%, ≤ the tuned 128 MiB, ≤ 64 MiB on mobile) rather than a fixed
             // 128 MiB independent of it. Keeps the existing farthest-from-view
@@ -555,6 +568,7 @@ impl RenderState {
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
+            retained_text_layout: Default::default(),
             text_override_layout: OverrideTextLayoutCache::new(),
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),
@@ -563,7 +577,7 @@ impl RenderState {
             deferred_bake_ids: Vec::new(),
             deferred_text_ids: std::collections::HashSet::new(),
             content_epoch: 0,
-            content_hash_cache: std::collections::HashMap::new(),
+            content_hash_cache: staleness::ContentHashCache::default(),
             content_hash_recomputes_last: 0,
             last_eviction: EvictionReport::default(),
             // Seed from the initial viewport with NO hysteresis (the first read),
@@ -583,6 +597,8 @@ impl RenderState {
             bleed_scratches: BleedScratches::default(),
             phantom_check: false,
             phantom_temp: None,
+            resource_needs: resource_needs::ResourceNeeds::default(),
+            instance_groups: None,
             variant_facts: std::collections::HashMap::new(),
             variant_refs_dirty: true,
             export_queue: export::queue::ExportQueue::new(),
@@ -629,6 +645,9 @@ impl BleedScratches {
 /// has already split `ctx` off `self`, so a method would re-borrow the rest of
 /// `self` and collide with the live `snapshot_pool` borrow.
 pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::SurfaceAllocate);
+
     #[cfg(test)]
     RENDER_TARGET_ALLOCATION_COUNT.with(|count| count.set(count.get() + 1));
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
@@ -644,6 +663,16 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
     )
 }
 
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod modifier_invalidation_tests;
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+#[path = "image_needs_metal.rs"]
+mod image_needs_metal;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "resource_text_tests/mod.rs"]
+mod resource_text_tests;
 #[cfg(test)]
 thread_local! {
     static RENDER_TARGET_ALLOCATION_COUNT: std::cell::Cell<usize> =
@@ -659,3 +688,6 @@ pub(crate) fn reset_render_target_allocation_count() {
 pub(crate) fn render_target_allocation_count() -> usize {
     RENDER_TARGET_ALLOCATION_COUNT.with(std::cell::Cell::get)
 }
+
+#[cfg(all(test, debug_assertions, target_os = "macos", feature = "metal"))]
+mod tile_diagnostics_tests;

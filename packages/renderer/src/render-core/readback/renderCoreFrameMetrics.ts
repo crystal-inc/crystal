@@ -195,13 +195,6 @@ export type WakeSource =
    * not the ids of the text nodes that use it.
    */
   | 'fonts'
-  /**
-   * `LodSystem` crossing a level-of-detail threshold, from INSIDE the systems
-   * pass. Requests a whole-scene resync without signalling, so it shows up as a
-   * full resync with no matching signal — the frame it causes runs on pending
-   * dirty work rather than on a wake.
-   */
-  | 'lod-flags'
   /** A caller that passed no source. A non-zero count here is a missing literal. */
   | 'unattributed';
 
@@ -223,7 +216,6 @@ export const WAKE_SOURCES: readonly WakeSource[] = Object.freeze([
   'debug-toggle',
   'local-scene',
   'fonts',
-  'lod-flags',
   'unattributed',
 ] as const);
 

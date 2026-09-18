@@ -75,6 +75,7 @@ function setup() {
   } as unknown as CanvasStateProvider;
 
   const ctx = {
+    requestRender: vi.fn(),
     state,
     spatialIndex,
     getPlugin: () => undefined,

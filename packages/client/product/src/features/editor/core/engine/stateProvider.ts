@@ -253,7 +253,8 @@ export function createStateProvider(): AppCanvasStateProvider {
     },
 
     // Selection mutations
-    select: (targets) => useSelectionStore.getState().setSelection(targets),
+    select: (targets, preferredPrimaryKey) =>
+      useSelectionStore.getState().setSelection(targets, preferredPrimaryKey),
     deselect: (target) => useSelectionStore.getState().deselect(target),
     toggleSelect: (target) => useSelectionStore.getState().toggleSelect(target),
     clearSelection: () => useSelectionStore.getState().clearSelection(),

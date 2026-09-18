@@ -274,7 +274,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   const routes = (
-    <RouterProvider>
+    <>
       <ReactProfilerBoundary id='route'>
         <AppRoutes
           screens={composition.screens}
@@ -284,11 +284,10 @@ function ProductRuntime({ composition }: ProductAppProps) {
       </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
-    </RouterProvider>
+    </>
   );
 
-  // Both providers are non-blocking and sit ABOVE the router, because both
-  // capabilities are read from both sides of it: the dashboard lists and renames
+  // Both providers are non-blocking and cover every route: the dashboard lists and renames
   // workspaces, and the editor names the open one, records its visit and drives
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
@@ -316,7 +315,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   return (
-    <>
+    <RouterProvider>
       {auth ? (
         <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
           {product}
@@ -327,7 +326,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
       {import.meta.env.DEV ? <EditorDevtools /> : null}
-    </>
+    </RouterProvider>
   );
 }
 

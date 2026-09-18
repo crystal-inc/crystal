@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';

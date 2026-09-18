@@ -94,7 +94,33 @@ pub enum OccurrenceTextSource {
     },
 }
 
-/// Collision-safe identity of one effective text layout. The scene revision and
+impl OccurrenceTextSource {
+    fn owner(self) -> u32 {
+        match self {
+            Self::Base { node } => node,
+            Self::Normalized { owner, .. } => owner,
+            Self::Component {
+                values:
+                    OccurrenceComponentValuesSource::Shape { owner }
+                    | OccurrenceComponentValuesSource::Record { owner, .. },
+                ..
+            } => owner,
+        }
+    }
+
+    /// Both stamps share a monotonic source clock. Any relevant mutation is newer
+    /// than BOTH prior stamps, so max is an exact dependency revision, not a hash.
+    /// A pinned export uses its immutable pin for both dependencies.
+    pub(crate) fn revision(
+        self,
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        node: u32,
+    ) -> u64 {
+        pool.text_version(node).max(pool.text_version(self.owner()))
+    }
+}
+
+/// Collision-safe identity of one effective text layout. The input revision and
 /// source location identify the exact authored payload; geometry and stroke are
 /// represented by their wire bits rather than a digest.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -107,6 +133,16 @@ pub struct OccurrenceTextLayoutKey {
 }
 
 impl OccurrenceTextLayoutKey {
+    pub(crate) fn inputs_current(
+        &self,
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        node: u32,
+    ) -> bool {
+        pool.get(node).is_some()
+            && pool.get(self.source.owner()).is_some()
+            && self.revision == self.source.revision(pool, node)
+    }
+
     pub fn new(
         revision: u64,
         source: OccurrenceTextSource,
@@ -238,24 +274,13 @@ pub struct TextStroke {
     pub position: StrokePosition,
 }
 
-/// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
-/// B.1 always leaves it `None` (no list rendering yet). The marker is laid out +
-/// painted as its own tiny throwaway paragraph in `paint_text` (1–3 glyphs, only
-/// for list paragraphs — the BODY text is still blitted from the cache). All
-/// geometry is PARAGRAPH-LOCAL: `x` is the marker's inline origin inside the
-/// indent gutter (left of the body text), `baseline_y` the body's first-line
-/// baseline so the marker sits on the same baseline as the text it precedes.
+/// A list marker prepared with its body paragraph. Paint only replays this
+/// paragraph; both handles share the same input validity and retention budget.
 pub struct ListPrefix {
-    pub glyph: String,
-    /// Inline (x) origin of the marker, paragraph-local (sits in the gutter).
+    pub paragraph: Paragraph,
+    /// Paragraph-local origin inside the indent gutter, aligned to the body baseline.
     pub x: f32,
-    /// First-line baseline of the body paragraph (paragraph-local y) — the
-    /// marker is painted to land on the same baseline as the body's first line.
-    pub baseline_y: f32,
-    pub font_size: f32,
-    /// Marker color (the paragraph's first-span color), captured at layout time
-    /// so `paint_text` never reaches back into the scene `TextData`.
-    pub color: u32,
+    pub y: f32,
 }
 
 /// One self-painted underline segment for decision D5 — a run that carries an
@@ -334,7 +359,7 @@ pub struct ParagraphPmRange {
 /// Holds Skia `Paragraph` handles → lives render-side (the scene mirror stays
 /// Skia-free, per the twin invariant).
 pub struct CachedText {
-    /// Matches the node's text-upsert version (`ShapesPool::version_of`). The
+    /// Matches the node's text-input change stamp (`ShapesPool::version_of`). The
     /// pre-pass re-lays out when the live version diverges from this.
     pub version: u64,
     /// The constraint width the paragraphs were laid out at. A change to the

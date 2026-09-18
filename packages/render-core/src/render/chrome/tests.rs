@@ -130,6 +130,7 @@ fn drop_target_outline_is_solid() {
     let v = vp(1.0, 1.0);
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
+            contour: Vec::new(),
             bbox: ChromeBox {
                 x: 8.0,
                 y: 8.0,
@@ -190,6 +191,7 @@ fn component_accent_selection_uses_the_transported_color_instead_of_the_ordinary
     surface.canvas().clear(Color::WHITE);
 
     let selection = |x: f32, uses_component_accent: bool| ChromeSelection {
+        contour: Vec::new(),
         bbox: ChromeBox {
             x,
             y: 5.0,
@@ -332,6 +334,7 @@ fn hover_outline_is_one_and_a_half_css_pixels_wide_without_thickening_selection(
     let chrome = ChromeState {
         hover: crate::testing::hover_box_contour(8.0, 16.0, 24.0, 16.0, 0.0),
         selection: vec![ChromeSelection {
+            contour: Vec::new(),
             bbox: box_at(48.0),
             uses_component_accent: false,
             is_primary: true,
@@ -392,6 +395,7 @@ fn component_set_wrapper_is_rounded_dashed_and_uses_the_component_accent() {
 
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
+            contour: Vec::new(),
             bbox: ChromeBox {
                 x: 40.0,
                 y: 16.0,
@@ -1738,4 +1742,250 @@ fn hover_outline_joins_the_ring_at_its_seam_rather_than_capping_it() {
     assert!(painted_at(&image, 19, 19), "the seam corner is joined");
     // A control: an ordinary corner, which was never in doubt.
     assert!(painted_at(&image, 80, 19), "and so is an ordinary corner");
+}
+
+#[test]
+fn selected_member_contour_matches_selection_width_without_handles() {
+    use crate::scene::chrome_state::ChromeSelection;
+    for dpr in [1.0, 2.0] {
+        for scale in [0.5, 1.0, 2.0] {
+            for component in [false, true] {
+                let contour = crate::testing::hover_box_contour(10.0, 10.0, 30.0, 30.0, 0.0);
+                let member = ChromeSelection {
+                    bbox: ChromeBox { x: 10.0, y: 10.0, w: 30.0, h: 30.0, ..ChromeBox::default() },
+                    contour: contour.clone(),
+                    uses_component_accent: component,
+                    is_primary: false,
+                    show_handles: false,
+                    is_drop_target: false,
+                    handle_mask: 0,
+                };
+                let palette = ChromeState {
+                    selection_color: 0x0000FFFF,
+                    component_selection_color: 0x9747FFFF,
+                    ..ChromeState::default()
+                };
+                let draw = |state: ChromeState| {
+                    let mut surface = skia_safe::surfaces::raster_n32_premul((200, 200)).unwrap();
+                    surface.canvas().clear(Color::TRANSPARENT);
+                    paint_chrome(surface.canvas(), &state, &vp(scale, dpr), &FontStore::default(), false);
+                    let info = skia_safe::ImageInfo::new(
+                        (200, 200), skia_safe::ColorType::RGBA8888,
+                        skia_safe::AlphaType::Unpremul, None,
+                    );
+                    let mut pixels = vec![0u8; 200 * 200 * 4];
+                    assert!(surface.image_snapshot().read_pixels(
+                        &info, &mut pixels, 200 * 4, (0, 0), skia_safe::image::CachingHint::Allow,
+                    ));
+                    pixels
+                };
+                let selected = draw(ChromeState { selection: vec![member.clone()], ..palette.clone() });
+                // A regular selection frame with handles disabled is the visual oracle.
+                let frame = draw(ChromeState {
+                    selection: vec![ChromeSelection { contour: Vec::new(), is_primary: true, ..member }],
+                    ..palette.clone()
+                });
+                let edges = [10.0 * scale * dpr, 40.0 * scale * dpr];
+                for (index, (actual, expected)) in selected.chunks_exact(4).zip(frame.chunks_exact(4)).enumerate() {
+                    let x = (index % 200) as f32 + 0.5;
+                    let y = (index / 200) as f32 + 0.5;
+                    // Contours have joined corners; frames are four butt-capped
+                    // lines. Compare the edge width and all other pixels, including
+                    // where handles would protrude, without changing either join.
+                    let at_corner = edges.iter().any(|edge| (x - edge).abs() <= dpr)
+                        && edges.iter().any(|edge| (y - edge).abs() <= dpr);
+                    if !at_corner {
+                        // Skia rounds half-covered lines to 127 and filled
+                        // outlines to 128; allow only that 1/255 AA rounding.
+                        assert!(actual.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 1),
+                            "pixel {x},{y}: {actual:?} != {expected:?}, dpr={dpr}, scale={scale}, component={component}");
+                    }
+                }
+                let hover = draw(ChromeState { hover: contour, hover_uses_component_accent: component, ..palette });
+                let coverage = |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u64::from(p[3])).sum::<u64>();
+                assert!(coverage(&hover) > coverage(&selected), "hover retains its thicker stroke");
+            }
+        }
+    }
+}
+
+/// Observable mixed-selection contract, independent of how the backend batches
+/// geometry: transported member colors, component-over-ordinary overlap,
+/// selection over hover, one ordinary control frame and white handle interiors.
+#[test]
+fn mixed_member_palette_and_overlap_survive_input_order_and_dpr() {
+    use crate::scene::chrome_state::ChromeSelection;
+    for dpr in [1.0, 2.0] {
+        for reverse in [false, true] {
+            for (ordinary, component) in [(0x0000FFFFu32, 0x9747FFFFu32), (0xFF0000FF, 0x00FF00FF)]
+            {
+                let member = |x: f32, accent: bool| ChromeSelection {
+                    bbox: ChromeBox {
+                        x,
+                        y: 10.5,
+                        w: 40.0,
+                        h: 40.0,
+                        ..ChromeBox::default()
+                    },
+                    contour: crate::testing::hover_box_contour(x, 10.5, 40.0, 40.0, 0.0),
+                    uses_component_accent: accent,
+                    is_primary: false,
+                    show_handles: false,
+                    is_drop_target: false,
+                    handle_mask: 0,
+                };
+                let mut selection = vec![member(10.0, false), member(30.0, true)];
+                if reverse {
+                    selection.reverse();
+                }
+                selection.push(ChromeSelection {
+                    bbox: ChromeBox {
+                        x: 5.0,
+                        y: 5.0,
+                        w: 70.0,
+                        h: 55.0,
+                        ..ChromeBox::default()
+                    },
+                    contour: Vec::new(),
+                    uses_component_accent: false,
+                    is_primary: true,
+                    show_handles: true,
+                    is_drop_target: false,
+                    handle_mask: 0xff,
+                });
+                let chrome = ChromeState {
+                    selection,
+                    selection_color: ordinary,
+                    component_selection_color: component,
+                    hover: crate::testing::hover_box_contour(30.0, 10.5, 40.0, 40.0, 0.0),
+                    hover_uses_component_accent: false,
+                    ..ChromeState::default()
+                };
+                let mut surface = skia_safe::surfaces::raster_n32_premul((
+                    (90.0 * dpr) as i32,
+                    (70.0 * dpr) as i32,
+                ))
+                .unwrap();
+                surface.canvas().clear(Color::WHITE);
+                paint_chrome(
+                    surface.canvas(),
+                    &chrome,
+                    &vp(1.0, dpr),
+                    &FontStore::default(),
+                    false,
+                );
+                let image = surface.image_snapshot();
+                let info = skia_safe::ImageInfo::new(
+                    (1, 1),
+                    skia_safe::ColorType::RGBA8888,
+                    skia_safe::AlphaType::Unpremul,
+                    None,
+                );
+                let read = |x: f32, y: f32| {
+                    let mut pixel = [0u8; 4];
+                    assert!(image.read_pixels(
+                        &info,
+                        &mut pixel,
+                        4,
+                        ((x * dpr) as i32, (y * dpr) as i32),
+                        skia_safe::image::CachingHint::Allow
+                    ));
+                    pixel
+                };
+                let rgba = |c: u32| [(c >> 24) as u8, (c >> 16) as u8, (c >> 8) as u8, c as u8];
+                assert_eq!(read(20.0, 10.5), rgba(ordinary), "ordinary member");
+                assert_eq!(
+                    read(45.0, 10.5),
+                    rgba(component),
+                    "component wins overlap and hover, reverse={reverse}, dpr={dpr}"
+                );
+                assert_eq!(read(60.0, 10.5), rgba(component), "component member");
+                // Pixel-centered 1px control border can be partially covered at DPR1.
+                let border = read(25.0, 5.0);
+                let color = rgba(ordinary);
+                for channel in 0..3 {
+                    if color[channel] == 255 {
+                        assert_eq!(border[channel], 255);
+                    }
+                }
+                let zero_channels: Vec<_> = (0..3).filter(|&i| color[i] == 0).collect();
+                assert_eq!(
+                    border[zero_channels[0]], border[zero_channels[1]],
+                    "shared frame uses ordinary palette"
+                );
+                assert!(
+                    border[..3].iter().any(|&value| value < 255),
+                    "shared frame remains visible"
+                );
+                assert_eq!(read(5.0, 5.0), [255; 4], "handle interior stays white");
+                assert_eq!(
+                    read(20.0, 25.0),
+                    [255; 4],
+                    "member contours do not fill interiors"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn coincident_members_do_not_double_blend_the_same_translucent_accent() {
+    use crate::scene::chrome_state::ChromeSelection;
+    for component in [false, true] {
+        let draw = |copies: usize| {
+            let member = ChromeSelection {
+                bbox: ChromeBox {
+                    x: 10.0,
+                    y: 10.5,
+                    w: 40.0,
+                    h: 40.0,
+                    ..ChromeBox::default()
+                },
+                contour: crate::testing::hover_box_contour(10.0, 10.5, 40.0, 40.0, 0.0),
+                uses_component_accent: component,
+                is_primary: false,
+                show_handles: false,
+                is_drop_target: false,
+                handle_mask: 0,
+            };
+            let state = ChromeState {
+                selection: vec![member; copies],
+                selection_color: 0x3366FF80,
+                component_selection_color: 0x9747FF80,
+                ..ChromeState::default()
+            };
+            let mut surface = skia_safe::surfaces::raster_n32_premul((70, 70)).unwrap();
+            surface.canvas().clear(Color::WHITE);
+            paint_chrome(
+                surface.canvas(),
+                &state,
+                &vp(1.0, 1.0),
+                &FontStore::default(),
+                false,
+            );
+            let image = surface.image_snapshot();
+            let info = skia_safe::ImageInfo::new(
+                (1, 1),
+                skia_safe::ColorType::RGBA8888,
+                skia_safe::AlphaType::Unpremul,
+                None,
+            );
+            let mut pixel = [0u8; 4];
+            assert!(image.read_pixels(
+                &info,
+                &mut pixel,
+                4,
+                (25, 10),
+                skia_safe::image::CachingHint::Allow
+            ));
+            pixel
+        };
+        let one = draw(1);
+        assert_ne!(one, [255; 4]);
+        assert_eq!(
+            draw(2),
+            one,
+            "coincident member coverage must not accumulate opacity, component={component}"
+        );
+    }
 }

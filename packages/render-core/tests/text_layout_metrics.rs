@@ -133,7 +133,6 @@ fn rastered_ink(fonts: &FontStore, text: &TextData) -> Option<InkBounds> {
     surface.canvas().clear(Color::WHITE);
     paint_text(
         surface.canvas(),
-        fonts,
         &cached,
         INK_PAD as f32,
         INK_PAD as f32,

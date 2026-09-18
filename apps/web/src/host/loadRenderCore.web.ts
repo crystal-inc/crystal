@@ -258,7 +258,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
    * Identical to `module` (which satisfies `RenderCoreExportExports` via
    * `_export_node` / `_export_step` / `_export_take` / `HEAPU8`); exposed under the typed name
-   * the engine's `RenderCoreHandle.rasterExport` expects.
+   * the engine's `RenderCoreHost.rasterExport` expects.
    */
   rasterExport: RenderCoreModule;
   /**

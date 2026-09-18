@@ -36,6 +36,12 @@ export type EditDecision =
         | 'mixed-selection';
     };
 
+/** Support is independent of restrictions such as locks or instance ownership. */
+export interface PropertyAvailability {
+  readonly supported: boolean;
+  readonly decision: EditDecision;
+}
+
 export interface EditTargetContext {
   readonly target: SceneTarget;
   readonly node: BaseNode;

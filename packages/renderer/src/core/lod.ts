@@ -15,12 +15,8 @@
 //      zoom step (a ladder band), and the step itself is chosen with HYSTERESIS
 //      so panning/jittering exactly at a boundary keeps the prior step.
 //
-// NOTE: a flag flip triggers a full `markAll()` resync (O(N)); the hysteresis
-// below is what keeps those flips rare (only on a real threshold crossing, never
-// mid-band jitter). A debounced gesture-freeze (skip LOD recompute mid-zoom-
-// gesture, apply once on settle) could be layered on top later if huge pages
-// make the per-crossing resync noticeable — not implemented for now since
-// crossings are infrequent and only happen at far zoom-out.
+// LOD flags are derived viewport state. A flag transition is consumed in the
+// current camera frame; it must not invalidate document geometry or tokens.
 
 import {
   LOD_SHADOWS,

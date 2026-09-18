@@ -155,6 +155,19 @@ impl VramBudget {
         self.cap_bytes
     }
 
+    /// Admit transient GPU work against the same context-wide cap as eviction.
+    /// Reclaimable Skia scratch is excluded; in-flight and externally retained
+    /// resources remain charged. Preserve the existing headroom for buffers and
+    /// backend allocation rounding. Unlike the cache limit, tiny caps are NOT
+    /// floored to a tile: an optional allocation may simply be refused.
+    pub(crate) fn admits_gpu_allocation(
+        &self, resident: usize, purgeable: usize, additional: usize,
+    ) -> bool {
+        let pinned = resident.saturating_sub(purgeable);
+        pinned.checked_add(additional).is_some_and(|total|
+            total <= self.skia_cache_limit_bytes().min(self.cap_bytes))
+    }
+
     /// The Skia resource-cache limit (`set_resource_cache_limit`): the cap minus
     /// the headroom margin, so Skia's LRU purges BEFORE the hard ceiling. Floored
     /// at one tile so a pathological tiny cap never yields a zero limit.
@@ -318,5 +331,21 @@ mod tests {
         // Even a sub-tile cap holds at least the one tile being acquired.
         let b = VramBudget::with_cap_bytes(1);
         assert_eq!(b.tile_pool_bytes(), TILE_BYTES);
+    }
+}
+
+#[cfg(test)]
+mod gpu_admission_tests {
+    use super::*;
+
+    #[test]
+    fn transient_work_counts_pinned_bytes_and_preserves_headroom() {
+        let budget = VramBudget::with_cap_bytes(16 * 1024 * 1024);
+        let limit = budget.skia_cache_limit_bytes();
+        assert!(budget.admits_gpu_allocation(limit, 1024, 1024));
+        assert!(!budget.admits_gpu_allocation(limit, 1024, 1025));
+        assert!(!budget.admits_gpu_allocation(limit, 0, 1));
+        assert!(!budget.admits_gpu_allocation(usize::MAX, 0, 1));
+        assert!(!VramBudget::with_cap_bytes(1).admits_gpu_allocation(0, 0, 2));
     }
 }

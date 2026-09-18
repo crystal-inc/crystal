@@ -87,11 +87,12 @@ const FLIP_BASELINE = {
   'Scoped Flip B Large': { x: 120, y: 80 },
 } as const;
 
+// Shared world hull x=510..970. Reflect each member, then return to its parent.
 const FLIP_HORIZONTAL = {
-  'Scoped Flip A Small': { x: 110, y: 20 },
-  'Scoped Flip A Large': { x: 10, y: 110 },
-  'Scoped Flip B Small': { x: 140, y: 40 },
-  'Scoped Flip B Large': { x: 20, y: 80 },
+  'Scoped Flip A Small': { x: 450, y: 20 },
+  'Scoped Flip A Large': { x: 350, y: 110 },
+  'Scoped Flip B Small': { x: -170, y: 40 },
+  'Scoped Flip B Large': { x: -290, y: 80 },
 } as const;
 
 const REMOVED_TRANSFORM_FIXTURE_NAMES = [
@@ -479,24 +480,29 @@ describe('scenarioCatalog', () => {
     );
     expect(actualFlipUnions).toEqual(expectedFlipUnions);
 
+    const flipFixtures = TRANSFORM_E2E_FIXTURES.filter(
+      (fixture) => fixture.name in FLIP_BASELINE,
+    );
+    const worldRect = (fixture: (typeof flipFixtures)[number]) => {
+      const parent = TRANSFORM_E2E_FIXTURES.find(
+        (candidate) => candidate.name === fixture.parentName,
+      );
+      if (!parent) throw new Error(`Missing parent for ${fixture.name}`);
+      return {
+        ...fixture.transform,
+        x: fixture.transform.x + parent.transform.x,
+        y: fixture.transform.y + parent.transform.y,
+      };
+    };
+    const worldUnion = localRectUnion(flipFixtures.map(worldRect));
     const expectedHorizontalFlip = Object.fromEntries(
-      Object.entries(FLIP_BASELINE).map(([name, position]) => {
-        const fixture = TRANSFORM_E2E_FIXTURES.find(
-          (candidate) => candidate.name === name,
-        );
-        expect(fixture).toBeDefined();
-        const union = expectedFlipUnions[fixture!.parentName!];
-        return [
-          name,
-          {
-            x:
-              union.x +
-              union.width -
-              (position.x - union.x) -
-              fixture!.transform.width,
-            y: position.y,
-          },
-        ];
+      flipFixtures.map((fixture) => {
+        const world = worldRect(fixture);
+        const parentX = world.x - fixture.transform.x;
+        return [fixture.name, {
+          x: 2 * worldUnion.x + worldUnion.width - world.x - world.width - parentX,
+          y: fixture.transform.y,
+        }];
       }),
     );
     expect(expectedHorizontalFlip).toEqual(FLIP_HORIZONTAL);

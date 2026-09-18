@@ -45,6 +45,10 @@ interface Schema {
   priorityIds: IdMap;
   compatibility: Record<string, IdMap>;
   sites: Site[];
+  diagnosticMetrics?: Record<
+    string,
+    { id: number; name: string; unit: string }[]
+  >;
 }
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -178,6 +182,32 @@ function validateSchema(): void {
         schema.subjectIds[subject] !== undefined,
         `site ${site.key} subject ${subject} is unknown`,
       );
+  }
+  for (const [site, metrics] of Object.entries(
+    schema.diagnosticMetrics ?? {},
+  )) {
+    assert(
+      siteKeys.has(site),
+      `diagnostic metrics reference unknown site ${site}`,
+    );
+    const ids = new Set<number>();
+    const names = new Set<string>();
+    for (const metric of metrics) {
+      assert(
+        Number.isSafeInteger(metric.id) && metric.id > 0 && !ids.has(metric.id),
+        `invalid diagnostic metric ID in ${site}`,
+      );
+      assert(
+        metric.name.length > 0 && !names.has(metric.name),
+        `duplicate diagnostic metric name in ${site}`,
+      );
+      assert(
+        ['us', 'count', 'milli', 'bytes'].includes(metric.unit),
+        `unknown diagnostic unit in ${site}`,
+      );
+      ids.add(metric.id);
+      names.add(metric.name);
+    }
   }
   const currentCompatibility = compatibilityIds();
   assert(

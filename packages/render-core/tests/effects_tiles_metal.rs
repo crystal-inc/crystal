@@ -599,7 +599,7 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
 /// BLOK 3.3: the per-frame content-staleness scan memoizes tile fingerprints
 /// per CONTENT EPOCH. A rendered frame with NO content change (same epoch —
 /// pure re-render / pan) must recompute ZERO hashes for already-visible tiles;
-/// a delta (epoch bump) re-hashes; a pan re-hashes only newly-visible tiles.
+/// a delta repaints and records fresh hashes; unchanged memo inputs are reused.
 #[test]
 fn content_staleness_scan_memoizes_within_an_epoch() {
     let Some((ctx, screen)) = make_metal() else {
@@ -617,11 +617,12 @@ fn content_staleness_scan_memoizes_within_an_epoch() {
     render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&effects_scene());
 
-    // Cold: the first frame's scan hashes the freshly-baked visible tiles.
+    // Cold: painting records the hash; finalization must reuse it.
     render_once(&mut state);
-    assert!(
-        state.content_hash_recomputes_for_test() > 0,
-        "the first scan hashes the visible tiles"
+    assert!(render_core::metrics::frame_metrics().tiles_painted > 0);
+    assert_eq!(
+        state.content_hash_recomputes_for_test(), 0,
+        "the first scan reuses freshly baked fingerprints"
     );
     for _ in 0..3 {
         render_once(&mut state);
@@ -639,9 +640,10 @@ fn content_staleness_scan_memoizes_within_an_epoch() {
     state.apply_deltas(&touch_leaf_1());
     render_once(&mut state);
     assert!(
-        state.content_hash_recomputes_for_test() > 0,
-        "a content change must invalidate the memo"
+        render_core::metrics::frame_metrics().tiles_painted > 0,
+        "a content change must repaint affected tiles and record fresh hashes"
     );
+    assert_eq!(render_core::metrics::frame_metrics().stale_content_tiles, 0);
 }
 
 /// BLOK-4 precondition (Penpot's `EFFECT_BLEED_PX` model): a layer blur whose

@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
+  APP_SHELL_BAR_HEIGHT,
+  DASHBOARD_BAR_HEIGHT,
   APP_SHELL_STORAGE_KEYS,
   NAVIGATION_PANEL_DEFAULT_WIDTH,
   appShellStorage,
@@ -120,6 +122,18 @@ afterEach(() => {
 });
 
 describe('AppShell geometry', () => {
+  it('uses the shared bar height by default and honors the dashboard height', () => {
+    const view = render(<AppShell.TopBar aria-label='Top bar' />);
+    expect(screen.getByRole('banner', { name: 'Top bar' }).style.height).toBe(
+      `${APP_SHELL_BAR_HEIGHT}px`,
+    );
+    view.rerender(
+      <AppShell.TopBar aria-label='Top bar' height={DASHBOARD_BAR_HEIGHT} />,
+    );
+    expect(screen.getByRole('banner', { name: 'Top bar' }).style.height).toBe(
+      `${DASHBOARD_BAR_HEIGHT}px`,
+    );
+  });
   it('renders right-track content only while the panel is expanded', () => {
     const shell = (rightCollapsed: boolean) => (
       <ShellProvider rightCollapsed={rightCollapsed}>

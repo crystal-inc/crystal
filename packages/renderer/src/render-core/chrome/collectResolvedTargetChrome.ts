@@ -2,7 +2,7 @@ import type { ResolvedSceneTarget } from '@repo/engine/scene';
 import { resolvedTargetCornerGeometry } from '../../selection/cornerGeometry';
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import { cornerGeometryToChrome } from './collectCornerHandlesChrome';
-import { hoverContourVertices } from './hoverContour';
+import { hoverContourVertices, type HoverContourCache } from './hoverContour';
 import {
   type FlatChromeBox,
   type FlatCornerHandles,
@@ -40,6 +40,9 @@ export function resolvedTargetSelectionChrome(
 ): FlatChromeSelection {
   return {
     bbox: resolvedTargetBox(target),
+    ...(!isPrimary
+      ? { contour: resolvedTargetHoverChrome(target)?.contour }
+      : {}),
     usesComponentAccent: true,
     isPrimary,
     showHandles: false,
@@ -62,8 +65,12 @@ export function resolvedTargetSelectionChrome(
  */
 export function resolvedTargetHoverChrome(
   target: ResolvedSceneTarget,
+  cache?: HoverContourCache,
+  revision = 0,
 ): FlatChromeHover | null {
   if (!target.node.components.appearance.visible) return null;
-  const contour = hoverContourVertices(target.node, target.worldAffine);
+  const contour = cache
+    ? cache.get(target.node, target.worldAffine, revision)
+    : hoverContourVertices(target.node, target.worldAffine);
   return contour === null ? null : { contour, usesComponentAccent: true };
 }

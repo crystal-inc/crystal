@@ -845,3 +845,25 @@ fn decode_clamps_negative_marquee_dimensions_to_zero() {
     let m = chrome.marquee.expect("marquee present");
     assert_eq!((m.w, m.h), (0.0, 0.0));
 }
+
+#[test]
+fn selection_contour_uses_hover_vertex_layout_without_shifting_later_records() {
+    let mut bytes=build_chrome_buffer();
+    let count_at=CHROME_HEADER_SIZE+CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
+    bytes[count_at..count_at+2].copy_from_slice(&1u16.to_le_bytes());
+    let mut vertex=vec![0;CHROME_HOVER_VERTEX_RECORD_SIZE];
+    vertex[CHROME_HOVER_VERTEX_OFFSET_AX..CHROME_HOVER_VERTEX_OFFSET_AX+4].copy_from_slice(&17f32.to_le_bytes());
+    vertex[CHROME_HOVER_VERTEX_OFFSET_FLAGS]=CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH;
+    let at=CHROME_HEADER_SIZE+CHROME_SELECTION_RECORD_SIZE;
+    bytes.splice(at..at,vertex);
+    let expected=decode_chrome(&build_chrome_buffer()).unwrap();
+    let mut actual=decode_chrome(&bytes).unwrap();
+    assert_eq!(actual.selection[0].contour[0].ax,17.0);
+    assert!(actual.selection[0].contour[0].starts_sub_path);
+    actual.selection[0].contour.clear();
+    assert_eq!(actual,expected);
+    bytes[at..at+4].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert_eq!(decode_chrome(&bytes).unwrap(),expected);
+    bytes.truncate(at+CHROME_HOVER_VERTEX_RECORD_SIZE-1);
+    assert_eq!(decode_chrome(&bytes),Err(DeltaError::Truncated));
+}

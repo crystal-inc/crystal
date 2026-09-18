@@ -1,3 +1,4 @@
+import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useMemo } from 'react';
 import { Panel } from '@/shared/panel';
 import {
@@ -183,7 +184,11 @@ function SelectionInspector() {
         )}
       {singleTarget && <NodeNameInput selection={selection} />}
       {singleTarget && <ComponentSection selection={selection} />}
-      {has('transform') && <TransformInputs selection={selection} />}
+      {has('transform') && (
+        <ReactProfilerBoundary id='inspector-transform'>
+          <TransformInputs selection={selection} />
+        </ReactProfilerBoundary>
+      )}
       {has('layoutGrid') && (
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.layoutGrids)}
@@ -213,14 +218,18 @@ function SelectionInspector() {
         <PropertyDecisionBoundary
           availability={fillSelection.property(PROPERTY_TARGET.fills)}
         >
-          <FillInputs selection={fillSelection} />
+          <ReactProfilerBoundary id='inspector-fill'>
+            <FillInputs selection={fillSelection} />
+          </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
       {strokeSelection.property(PROPERTY_TARGET.strokes).supported && (
         <PropertyDecisionBoundary
           availability={strokeSelection.property(PROPERTY_TARGET.strokes)}
         >
-          <StrokeInputs selection={strokeSelection} />
+          <ReactProfilerBoundary id='inspector-stroke'>
+            <StrokeInputs selection={strokeSelection} />
+          </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
       {cornerRadiusSelection.property(PROPERTY_TARGET.cornerRadius)
@@ -230,7 +239,9 @@ function SelectionInspector() {
             PROPERTY_TARGET.cornerRadius,
           )}
         >
-          <CornerRadiusInputs selection={cornerRadiusSelection} />
+          <ReactProfilerBoundary id='inspector-corners'>
+            <CornerRadiusInputs selection={cornerRadiusSelection} />
+          </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
       {has('text') && <TextInputs selection={selection} />}
@@ -238,7 +249,9 @@ function SelectionInspector() {
         <PropertyDecisionBoundary
           availability={effectSelection.property(PROPERTY_TARGET.effects)}
         >
-          <EffectsInputs selection={effectSelection} />
+          <ReactProfilerBoundary id='inspector-effects'>
+            <EffectsInputs selection={effectSelection} />
+          </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
       {has('appearance') && (
@@ -253,15 +266,17 @@ function SelectionInspector() {
            *  single node that can hold children and for nothing else. Passing
            *  the id rather than the condition keeps Appearance from having to
            *  re-derive a decision this file has already made. */}
-          <AppearanceInputs
-            selection={selection}
-            themeOverrideNodeId={
-              singleTarget?.target.kind === 'node' &&
-              hasComponent(singleTarget.node, 'children')
-                ? singleTarget.target.nodeId
-                : undefined
-            }
-          />
+          <ReactProfilerBoundary id='inspector-appearance'>
+            <AppearanceInputs
+              selection={selection}
+              themeOverrideNodeId={
+                singleTarget?.target.kind === 'node' &&
+                hasComponent(singleTarget.node, 'children')
+                  ? singleTarget.target.nodeId
+                  : undefined
+              }
+            />
+          </ReactProfilerBoundary>
         </PropertyDecisionBoundary>
       )}
       {has('arrowheads') && (

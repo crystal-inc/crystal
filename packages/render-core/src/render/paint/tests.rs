@@ -181,7 +181,6 @@ fn paint_to_surface(pool: &ShapesPool, modifiers: &Modifiers, vp: &Viewport) -> 
         vp,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         // Seed flags from the test viewport scale (no hysteresis) so the held
         // flags match the old raw `scale </>= threshold` checks exactly.
@@ -211,7 +210,6 @@ fn paint_to_surface_fast(
         vp,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         fast_mode,
@@ -267,7 +265,6 @@ fn paint_to_surface_with_images(
         vp,
         images,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         false,
@@ -455,7 +452,6 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
         &low,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(low.scale),
         false, // fast_mode off — full fidelity
@@ -526,7 +522,6 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
         &low,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(low.scale),
         false, // fast_mode off — full fidelity
@@ -2675,7 +2670,6 @@ fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
         &vp,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         false, // fast_mode off — full fidelity
@@ -2728,7 +2722,6 @@ fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
         &test_viewport(),
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(test_viewport().scale),
         false, // fast_mode off — full fidelity
@@ -3820,4 +3813,66 @@ fn polygon_fills_its_radial_contour() {
         3,
         "polygon clipped corner",
     );
+}
+
+#[test]
+fn ordered_tile_tree_preserves_pixels_after_reorder_reparent_and_remove() {
+    fn pixels(mut surface: Surface) -> Vec<u8> {
+        let info = skia_safe::ImageInfo::new(
+            (512, 512),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let mut bytes = vec![0; 512 * 512 * 4];
+        assert!(surface.image_snapshot().read_pixels(
+            &info,
+            &mut bytes,
+            512 * 4,
+            (0, 0),
+            skia_safe::image::CachingHint::Allow
+        ));
+        bytes
+    }
+    let (mut pool, vp) = build_scene();
+    let check = |pool: &ShapesPool| {
+        let full = paint_to_surface(pool, &Modifiers::new(), &vp);
+        let relevant = relevant_ids_for_tile(&pool.ids().collect(), pool);
+        let mut pruned = surfaces::raster_n32_premul((512, 512)).unwrap();
+        paint_tile(
+            pruned.canvas(),
+            (0, 0),
+            0,
+            pool,
+            &Modifiers::new(),
+            &vp,
+            &crate::render::images::EmptyImageProvider,
+            &crate::render::instances::EmptyInstanceProvider,
+            &crate::render::text::EmptyTextLayoutProvider,
+            crate::render::lod::lod_flags_for(vp.scale),
+            false,
+            Some(&relevant),
+        );
+        assert_eq!(pixels(full), pixels(pruned));
+    };
+    check(&pool);
+    let mut roots = pool.roots().to_vec();
+    roots.reverse();
+    pool.reorder_children(ROOT_PARENT, &roots).unwrap();
+    for root in roots.iter().copied() {
+        let mut children = pool.children_of(root).to_vec();
+        children.reverse();
+        pool.reorder_children(root, &children).unwrap();
+    }
+    check(&pool);
+    let child = pool
+        .ids()
+        .find(|&id| pool.get(id).unwrap().parent != ROOT_PARENT)
+        .unwrap();
+    let mut moved = pool.get(child).unwrap().clone();
+    moved.parent = ROOT_PARENT;
+    pool.upsert(moved);
+    check(&pool);
+    pool.remove(child);
+    check(&pool);
 }

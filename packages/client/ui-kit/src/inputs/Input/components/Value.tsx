@@ -40,9 +40,13 @@ export function Value(props: ValueProps) {
   }, []);
   // Focus + select on mount via a callback ref instead of an effect: the editing
   // <input> only renders once editing starts, so attaching the ref IS "entered
-  // editing". rAF defers past the commit so the element is laid out.
+  // editing". The attached element already supports focus and text selection;
+  // deferring them to a frame could overwrite subsequent typing or focus.
   const focusEditingInput = useCallback((el: HTMLInputElement | null) => {
-    if (el) requestAnimationFrame(() => { el.focus(); el.select(); });
+    if (el) {
+      el.focus();
+      el.select();
+    }
   }, []);
   // Mirror the draft + commit fn into refs SYNCHRONOUSLY (in render), so the
   // unmount-only cleanup below reads the CURRENT draft. This must be a render

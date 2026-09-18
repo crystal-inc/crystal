@@ -1,3 +1,4 @@
+import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useRef, useState } from 'react';
 import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
@@ -298,6 +299,14 @@ function AiFlowTaskStatus({
  * instead of introducing a second type scale and a second grey in one column.
  */
 export function SidebarHomeView() {
+  return (
+    <ReactProfilerBoundary id='sidebar'>
+      <SidebarHomeViewContent />
+    </ReactProfilerBoundary>
+  );
+}
+
+function SidebarHomeViewContent() {
   const workSpace = useWorkSpace();
   const tasksWidth = useAppShellLeftPanelController({
     defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,

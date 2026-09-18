@@ -1,6 +1,6 @@
 import {
   RenderCoreCanvasEngine,
-  type RenderCoreHandle,
+  type RenderCoreHost,
   ViewportManager,
   CursorManager,
   SnapGuideStore,
@@ -36,7 +36,7 @@ export function createRenderCoreEngine(
   // (Tauri native) host. `EyedropperHandler`'s `PixelSampler` already accepts a
   // `Promise<RGBA | null>`, so the sync WASM host and the async native host both
   // fit; no per-handle narrowing needed.
-  core: RenderCoreHandle,
+  core: RenderCoreHost,
   canvas: HTMLCanvasElement,
 ): RenderCoreCanvasEngine {
   setAssetByteResolver((key) => getCurrentDoc()?.getImage(key) ?? null);

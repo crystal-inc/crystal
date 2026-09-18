@@ -100,6 +100,10 @@ fn busy_scene_delta() -> Vec<u8> {
 /// Build a live host whose target keeps its command queue, so GPU bracketing is
 /// available. `None` on a headless box.
 fn spawn_timed_host() -> Option<RenderHost> {
+    spawn_timed_host_with_drive(RenderDrivePolicy::Autonomous)
+}
+
+fn spawn_timed_host_with_drive(render_drive: RenderDrivePolicy) -> Option<RenderHost> {
     metal::offscreen_pair(64, 64)?;
     RenderHost::spawn(
         || {
@@ -115,7 +119,7 @@ fn spawn_timed_host() -> Option<RenderHost> {
             viewport: viewport(SIZE as f32, SIZE as f32),
             budget: None,
             frame_budget_ms: 16.0,
-            render_drive: RenderDrivePolicy::Autonomous,
+            render_drive,
         },
     )
     .ok()
@@ -298,7 +302,8 @@ fn a_target_without_a_queue_reports_unsupported_rather_than_a_free_gpu() {
 /// such number" — and those want different responses.
 #[test]
 fn the_first_reply_already_carries_the_block_in_its_warming_up_state() {
-    let Some(host) = spawn_timed_host() else {
+    // No frame may race the first read: target capability is known at creation.
+    let Some(host) = spawn_timed_host_with_drive(RenderDrivePolicy::Explicit) else {
         eprintln!(
             "the_first_reply_already_carries_the_block_in_its_warming_up_state: \
              no Metal device; skipping"

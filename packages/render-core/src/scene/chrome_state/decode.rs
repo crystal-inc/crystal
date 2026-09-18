@@ -1,3 +1,4 @@
+use crate::delta::generated_layout_v2::CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT;
 use crate::delta::generated_layout_v2::{
     CHROME_COMPONENT_SET_OUTLINE_OFFSET_H, CHROME_COMPONENT_SET_OUTLINE_OFFSET_W,
     CHROME_COMPONENT_SET_OUTLINE_OFFSET_X, CHROME_COMPONENT_SET_OUTLINE_OFFSET_Y,
@@ -26,14 +27,13 @@ use crate::delta::generated_layout_v2::{
     CHROME_HOVER_VERTEX_OFFSET_OUTX, CHROME_HOVER_VERTEX_OFFSET_OUTY,
     CHROME_HOVER_VERTEX_RECORD_SIZE, CHROME_LABEL_ALIGN_CENTER, CHROME_LABEL_ALIGN_END,
     CHROME_LABEL_OFFSET_ALIGN, CHROME_LABEL_OFFSET_ANCHORX, CHROME_LABEL_OFFSET_ANCHORY,
-    CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FONTSIZEPX,
-    CHROME_LABEL_OFFSET_GAPPX, CHROME_LABEL_OFFSET_NORMALX,
-    CHROME_LABEL_OFFSET_NORMALY, CHROME_LABEL_OFFSET_TANGENTX, CHROME_LABEL_OFFSET_TANGENTY,
-    CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_RECORD_SIZE, CHROME_LAYOUT_GRID_OFFSET_COLOR,
-    CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X,
-    CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE, CHROME_MARQUEE_OFFSET_H,
-    CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X, CHROME_MARQUEE_OFFSET_Y,
-    CHROME_MARQUEE_RECT_SIZE, CHROME_MEASURE_LINE_FLAG_END_TICK,
+    CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FONTSIZEPX, CHROME_LABEL_OFFSET_GAPPX,
+    CHROME_LABEL_OFFSET_NORMALX, CHROME_LABEL_OFFSET_NORMALY, CHROME_LABEL_OFFSET_TANGENTX,
+    CHROME_LABEL_OFFSET_TANGENTY, CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_RECORD_SIZE,
+    CHROME_LAYOUT_GRID_OFFSET_COLOR, CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W,
+    CHROME_LAYOUT_GRID_OFFSET_X, CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE,
+    CHROME_MARQUEE_OFFSET_H, CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X,
+    CHROME_MARQUEE_OFFSET_Y, CHROME_MARQUEE_RECT_SIZE, CHROME_MEASURE_LINE_FLAG_END_TICK,
     CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
     CHROME_MEASURE_LINE_OFFSET_FLAGS, CHROME_MEASURE_LINE_OFFSET_X1, CHROME_MEASURE_LINE_OFFSET_X2,
     CHROME_MEASURE_LINE_OFFSET_Y1, CHROME_MEASURE_LINE_OFFSET_Y2, CHROME_MEASURE_LINE_RECORD_SIZE,
@@ -115,6 +115,29 @@ fn read_box(
 /// `hoverContour.ts` guards the vertices once an affine has placed them. Both
 /// run in the producer, which this side does not get to trust — a decoder
 /// checks the bytes it is handed, whatever was true where they were written.
+fn read_contour(c: &mut Cursor<'_>, count: usize) -> Result<Vec<ChromeContourVertex>, DeltaError> {
+    let mut hover = Vec::with_capacity(count);
+    for _ in 0..count {
+        let rec = c.take(CHROME_HOVER_VERTEX_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_HOVER_VERTEX_OFFSET_FLAGS];
+        hover.push(ChromeContourVertex {
+            ax: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_AX),
+            ay: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_AY),
+            in_x: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_INX),
+            in_y: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_INY),
+            out_x: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_OUTX),
+            out_y: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_OUTY),
+            has_in: rec_flags & CHROME_HOVER_VERTEX_FLAG_HAS_IN != 0,
+            has_out: rec_flags & CHROME_HOVER_VERTEX_FLAG_HAS_OUT != 0,
+            starts_sub_path: rec_flags & CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH != 0,
+        });
+    }
+    if !hover.iter().all(hover_vertex_is_finite) {
+        hover.clear();
+    }
+    Ok(hover)
+}
+
 fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
     [v.ax, v.ay, v.in_x, v.in_y, v.out_x, v.out_y]
         .iter()
@@ -235,7 +258,12 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     for _ in 0..selection_count {
         let rec = c.take(CHROME_SELECTION_RECORD_SIZE)?;
         let rec_flags = rec[CHROME_SELECTION_OFFSET_FLAGS];
+        let contour = read_contour(
+            &mut c,
+            u16_at(rec, CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT) as usize,
+        )?;
         state.selection.push(ChromeSelection {
+            contour,
             bbox: read_box(
                 rec,
                 0,
@@ -286,22 +314,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     // kept. A buffer carrying vertices without the flag therefore draws nothing
     // rather than drawing an outline nobody asked for, and still leaves the
     // cursor in the right place.
-    let mut hover: Vec<ChromeContourVertex> = Vec::with_capacity(hover_vertex_count);
-    for _ in 0..hover_vertex_count {
-        let rec = c.take(CHROME_HOVER_VERTEX_RECORD_SIZE)?;
-        let rec_flags = rec[CHROME_HOVER_VERTEX_OFFSET_FLAGS];
-        hover.push(ChromeContourVertex {
-            ax: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_AX),
-            ay: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_AY),
-            in_x: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_INX),
-            in_y: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_INY),
-            out_x: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_OUTX),
-            out_y: f32_at(rec, CHROME_HOVER_VERTEX_OFFSET_OUTY),
-            has_in: rec_flags & CHROME_HOVER_VERTEX_FLAG_HAS_IN != 0,
-            has_out: rec_flags & CHROME_HOVER_VERTEX_FLAG_HAS_OUT != 0,
-            starts_sub_path: rec_flags & CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH != 0,
-        });
-    }
+    let hover = read_contour(&mut c, hover_vertex_count)?;
     // The wire-boundary guard `read_box` gives every box: a corrupted or fuzzed
     // non-finite coordinate never reaches the path builder. One bad vertex
     // discards the whole outline — a contour with a hole punched in it is not a

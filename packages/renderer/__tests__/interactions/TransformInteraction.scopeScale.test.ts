@@ -24,7 +24,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { LocalScene } from '@repo/engine/scene';
+import { filterToTopLevel, LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
   getNodeWorldCorners,
@@ -360,14 +360,15 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     });
   });
 
-  it('commits a selected child once and carries its grandchild once', async () => {
+  it('normalizes ancestor and child selection, then carries every descendant once', async () => {
     const graph = nestedScene();
-    // Descendant first makes the final geometry discriminate merge precedence:
-    // if the ancestor also carries this branch, its later patch wins.
-    const selectedIds = new Set(['f', 'g']);
+    // The product normalizes selection at writes through this engine helper.
+    // A selected ancestor owns the gesture even if the child was selected first.
+    const selectedIds = new Set(filterToTopLevel(graph, ['f', 'g']));
+    expect([...selectedIds]).toEqual(['g']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
     const grab = handlePoint(graph, ctx, selectedIds, 'e');
-    expect(grab).toEqual({ x: 150, y: 85 });
+    expect(grab).toEqual({ x: 200, y: 90 });
     const updateComponent = vi.spyOn(graph, 'updateComponent');
 
     const interaction = new TransformInteraction(ctx);
@@ -389,6 +390,8 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       .sort();
     expect(transformWriteIds).toEqual(['f', 'g', 'r']);
 
+    // Shared width 100 grows by 40: all levels take the same 1.4 factor.
+    // Explicitly selecting the child must not scale its subtree a second time.
     expect(getNodeWorldCorners(graph, 'g')).toEqual([
       { x: 100, y: 34 },
       { x: 240, y: 34 },
@@ -396,16 +399,16 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       { x: 100, y: 146 },
     ]);
     expect(getNodeWorldCorners(graph, 'f')).toEqual([
-      { x: 110, y: 39 },
-      { x: 190, y: 39 },
-      { x: 190, y: 99 },
-      { x: 110, y: 99 },
+      { x: 114, y: 62 },
+      { x: 170, y: 62 },
+      { x: 170, y: 104 },
+      { x: 114, y: 104 },
     ]);
     expect(getNodeWorldCorners(graph, 'r')).toEqual([
-      { x: 120, y: 49 },
-      { x: 160, y: 49 },
-      { x: 160, y: 69 },
-      { x: 120, y: 69 },
+      { x: 121, y: 69 },
+      { x: 149, y: 69 },
+      { x: 149, y: 83 },
+      { x: 121, y: 83 },
     ]);
   });
 

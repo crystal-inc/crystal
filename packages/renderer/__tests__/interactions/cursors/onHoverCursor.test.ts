@@ -2,11 +2,9 @@
  * The wiring, rather than the pieces.
  *
  * `resizeCursorFor` and the glyph are unit-tested next door, but nothing there
- * proves the gesture reaches them, that a MULTI-SCOPE selection picks the box
- * belonging to the handle actually under the pointer — which is the whole reason
- * `scopeIndex` is threaded through — or that the non-null assertion on that
- * index holds. This drives `onHover` the way a pointer does and reads what the
- * cursor manager was handed.
+ * proves the gesture reaches them and uses the shared selection frame when
+ * selected nodes live under different parents. This drives `onHover` the way
+ * a pointer does and reads what the cursor manager was handed.
  */
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -181,32 +179,19 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     expect(turned.lastCursor()).not.toBe(flat);
   });
 
-  it('resolves a handle on the second scope without falling over', () => {
-    // A scope is a group of selected nodes SHARING A PARENT, so two rects at the
-    // root are one scope; two rects in different frames are two, each with its
-    // own box and its own handles. Hovering the SECOND one's handle is what puts
-    // a non-zero `scopeIndex` through the lookup and the non-null assertion.
-    //
-    // What this deliberately does NOT claim is that the value proves the right
-    // scope was picked. It cannot: from two elements upward every scope box is
-    // axis-aligned (MEASURED — scope 1 here is the 139.3 × 139.3 AABB of a rect
-    // turned 35°, reported at rotation 0), and the cursor depends only on
-    // orientation, so both scopes yield the same string. The index is real and
-    // load-bearing for the lookup; it is simply not observable through this
-    // output today.
+  it('exposes the shared frame handle and no obsolete member-box handle', () => {
     const { interaction, lastCursor } = setupScopes();
-
-    // Scope 1's `e` handle, on its axis-aligned box: centre (650, 450), half
-    // width 100·√2/2 ≈ 69.6.
-    interaction.onHover(hoverAt(719.6, 450), RECT);
-
-    expect(lastCursor()).toBe(
-      resizeCursorForWorldBox(
-        'e',
-        { x: 580.4, y: 380.4, width: 139.3, height: 139.3, rotation: 0, skew: 0 },
-        VIEWPORT,
-      ),
-    );
+    // A is (0,0)..(100,100). B is a rotated square centred at (650,450).
+    const halfExtent = 50 * (Math.cos(35 * Math.PI / 180) + Math.sin(35 * Math.PI / 180));
+    const box = {
+      x: 0, y: 0, width: 650 + halfExtent, height: 450 + halfExtent,
+      rotation: 0, skew: 0,
+    };
+    // The old B-only east control sits inside the shared frame's edge.
+    interaction.onHover(hoverAt(box.width, 450), RECT);
+    expect(lastCursor()).toBeUndefined();
+    interaction.onHover(hoverAt(box.width, box.height / 2), RECT);
+    expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
   });
 
   it('releases the cursor once the pointer leaves the handle', () => {

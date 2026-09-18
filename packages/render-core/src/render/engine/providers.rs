@@ -100,7 +100,7 @@ impl TextLayoutProvider for TextLayouts<'_> {
     }
 
     /// CP-D — the occurrence layout for `(node_id, text_hash)`, baked by
-    /// `layout_override_text_nodes`. `None` (a miss) makes the walk fall back to the
+    /// the current ResourceNeeds generation. `None` (a miss) makes the walk fall back to the
     /// node's own base text — so an un-overridden node paints exactly as before.
     fn layout_override(
         &self,

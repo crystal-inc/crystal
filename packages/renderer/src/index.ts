@@ -60,7 +60,6 @@ export {
 // loaded render-core handle.
 export {
   RenderCoreCanvasEngine,
-  type RenderCoreHandle,
   type FrameMetricsSink,
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
@@ -139,7 +138,7 @@ export {
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
-// via `RenderCoreHandle.rasterExport`.
+// via `RenderCoreHost.rasterExport`.
 export {
   createRenderCoreExportChannel,
   createStubExportChannel,
