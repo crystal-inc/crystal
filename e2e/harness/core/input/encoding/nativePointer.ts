@@ -1,9 +1,9 @@
-import type { InputAction, InputProgram, PointerButton } from "../program.ts";
+import type { InputAction, InputProgram, PointerButton } from '../program.ts';
 import {
   createHeldInputProgramPrefix,
   createInputProgram,
   requiredCapabilities,
-} from "../program.ts";
+} from '../program.ts';
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   parseNativeHeldPointerProgramRequest,
@@ -11,27 +11,28 @@ import {
   type NativePointerAction,
   type NativePointerButton,
   type NativePointerCoordinateSpace,
+  type NativePointerKey,
   type NativePointerModifier,
   type NativePointerProgramRequest,
-} from "../../../../services/nativeRuntime/pointerProtocol.ts";
+} from '../../../../services/nativeRuntime/pointerProtocol.ts';
 
 function encodeButton(button: PointerButton): NativePointerButton {
   switch (button) {
-    case "left":
-      return "primary";
-    case "middle":
-      return "auxiliary";
-    case "right":
-      return "secondary";
+    case 'left':
+      return 'primary';
+    case 'middle':
+      return 'auxiliary';
+    case 'right':
+      return 'secondary';
   }
 }
 
 function encodePointerAction(
-  action: Extract<InputAction, Readonly<{ device: "pointer" }>>,
+  action: Extract<InputAction, Readonly<{ device: 'pointer' }>>,
 ): NativePointerAction {
-  if (action.type === "pointerMove") {
+  if (action.type === 'pointerMove') {
     return {
-      type: "pointerMove",
+      type: 'pointerMove',
       x: action.x,
       y: action.y,
     };
@@ -42,26 +43,32 @@ function encodePointerAction(
   };
 }
 
-function encodeModifier(key: string): NativePointerModifier {
+function tryEncodeModifier(key: string): NativePointerModifier | undefined {
   switch (key) {
-    case "Shift":
-      return "shift";
-    case "Control":
-      return "control";
-    case "Alt":
-      return "alt";
-    case "Meta":
-      return "meta";
+    case 'Shift':
+      return 'shift';
+    case 'Control':
+      return 'control';
+    case 'Alt':
+      return 'alt';
+    case 'Meta':
+      return 'meta';
     default:
-      throw new Error(
-        `Native pointer input has unsupported capabilities: keyboard; ${JSON.stringify(key)} is not a supported physical modifier-state key`,
-      );
+      return undefined;
   }
+}
+
+function encodePhysicalKey(key: string): NativePointerKey {
+  if (key === 'Escape') return 'escape';
+  if (key === 'c' || key === 'v' || key === 'x') return key;
+  throw new Error(
+    `Native pointer input has unsupported capabilities: keyboard; ${JSON.stringify(key)} is not a supported physical key`,
+  );
 }
 
 export function encodeNativePointerProgram(
   program: InputProgram,
-  coordinateSpace: NativePointerCoordinateSpace = "viewport-css-pixels",
+  coordinateSpace: NativePointerCoordinateSpace = 'viewport-css-pixels',
 ): NativePointerProgramRequest {
   return encodeValidatedNativePointerProgram(
     createInputProgram(program.id, program.ticks),
@@ -72,7 +79,7 @@ export function encodeNativePointerProgram(
 
 export function encodeNativeHeldPointerProgram(
   program: InputProgram,
-  coordinateSpace: NativePointerCoordinateSpace = "viewport-css-pixels",
+  coordinateSpace: NativePointerCoordinateSpace = 'viewport-css-pixels',
 ): NativePointerProgramRequest {
   return encodeValidatedNativePointerProgram(
     createHeldInputProgramPrefix(program.id, program.ticks),
@@ -87,19 +94,13 @@ function encodeValidatedNativePointerProgram(
   parse: (value: unknown) => NativePointerProgramRequest,
 ): NativePointerProgramRequest {
   const unsupported = requiredCapabilities(validated).filter(
-    (capability) => capability !== "pointer" && capability !== "keyboard",
+    (capability) => capability !== 'pointer' && capability !== 'keyboard',
   );
   if (unsupported.length > 0) {
     throw new Error(
-      `Native pointer input has unsupported capabilities: ${unsupported.join(", ")}`,
+      `Native pointer input has unsupported capabilities: ${unsupported.join(', ')}`,
     );
   }
-  if (!requiredCapabilities(validated).includes("pointer")) {
-    throw new Error(
-      "Native pointer input has unsupported capabilities: keyboard",
-    );
-  }
-
   const request = {
     protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
     coordinateSpace,
@@ -107,16 +108,23 @@ function encodeValidatedNativePointerProgram(
     ticks: validated.ticks.map((tick) => ({
       durationMs: tick.durationMs,
       actions: tick.actions.map((action) => {
-        if (action.device === "pointer") {
+        if (action.device === 'pointer') {
           return encodePointerAction(action);
         }
-        if (action.device === "key" && action.kind === "physicalKey") {
+        if (action.device === 'key' && action.kind === 'physicalKey') {
+          const modifier = tryEncodeModifier(action.key);
+          if (modifier === undefined) {
+            return {
+              type: action.type,
+              key: encodePhysicalKey(action.key),
+            };
+          }
           return {
             type:
-              action.type === "keyDown"
-                ? ("modifierDown" as const)
-                : ("modifierUp" as const),
-            modifier: encodeModifier(action.key),
+              action.type === 'keyDown'
+                ? ('modifierDown' as const)
+                : ('modifierUp' as const),
+            modifier,
           };
         }
         throw new Error(
@@ -128,12 +136,13 @@ function encodeValidatedNativePointerProgram(
   return parse(request);
 }
 
-export function isNativePointerModifierProgram(program: InputProgram): boolean {
+export function isNativeEmbeddedInputProgram(program: InputProgram): boolean {
   const capabilities = requiredCapabilities(program);
   if (
-    capabilities.length !== 2 ||
-    !capabilities.includes("pointer") ||
-    !capabilities.includes("keyboard")
+    !capabilities.includes('keyboard') ||
+    capabilities.some(
+      (capability) => capability !== 'pointer' && capability !== 'keyboard',
+    )
   ) {
     return false;
   }

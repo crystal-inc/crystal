@@ -7,6 +7,7 @@ import { createTextEditor } from '../../../harness/editor/text.ts';
 import type { BoundsDragOptions } from '../../../harness/core/input/input.ts';
 import type { Keyboard } from '../../../harness/core/input/keyboard.ts';
 import {
+  MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from '../../../harness/core/runtime/automationProfile.ts';
@@ -89,6 +90,44 @@ test('active text access waits for the real editor before typing', async () => {
     webNameSelector('Text editor'),
     webNameSelector('Text editor'),
   ]);
+});
+
+test('embedded macOS sends typed text to the focused contenteditable element', async () => {
+  const added: string[] = [];
+  _setGlobal(
+    'browser',
+    {
+      async $$() {
+        return [
+          {
+            elementId: 'text-editor',
+            async isFocused() {
+              return true;
+            },
+            async addValue(value: string) {
+              added.push(value);
+            },
+          },
+        ];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const { calls, keyboard } = recordingKeyboard();
+  const text = createTextEditor(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    textInput(keyboard),
+  );
+
+  await text.type('Hello');
+
+  assert.deepEqual(added, ['Hello']);
+  assert.deepEqual(calls, []);
 });
 
 test('active text access waits for the editor to own keyboard focus', async () => {

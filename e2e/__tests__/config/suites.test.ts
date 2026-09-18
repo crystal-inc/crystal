@@ -149,6 +149,7 @@ test("creation profile metadata and explicit native gates are registered", () =>
     LIVE_AI_SPEC,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
     ...TRANSFORM_SPECS,
+    "specs/editor/auto-layout/auto-layout.conformance.e2e.ts",
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);

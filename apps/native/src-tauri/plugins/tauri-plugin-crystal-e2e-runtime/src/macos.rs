@@ -14,18 +14,21 @@ use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSScreen, NSView, NSWindow,
 };
 use objc2_core_graphics::{CGEvent, CGEventFlags};
-use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSProcessInfo};
+use objc2_foundation::{NSObjectNSDelayedPerforming, NSPoint, NSProcessInfo, NSString};
 use tauri::{
     async_runtime::{channel, Mutex as AsyncMutex},
     Runtime, Webview,
 };
 
 use crate::{
-    executor::{Clock, EventSink, NativePointerEvent, NativePointerPhase, SequenceExecutor},
+    executor::{
+        Clock, EventSink, NativeKeyEvent, NativeKeyPhase, NativePointerEvent, NativePointerPhase,
+        SequenceExecutor,
+    },
     protocol::{
         CoordinateSpace, InputCommand, InputError, InputErrorCode, Modifier, PerformSuccess,
-        PointerButton, PointerPosition, PointerProgramRequest, PointerState, ReleaseSuccess,
-        PROTOCOL_VERSION,
+        PhysicalKey, PointerButton, PointerPosition, PointerProgramRequest, PointerState,
+        ReleaseSuccess, PROTOCOL_VERSION,
     },
 };
 
@@ -251,6 +254,44 @@ impl<R: Runtime> EventSink for MacosEventSink<R> {
         // WKWebView may project an AppKit event into DOM pointer events on the
         // next main-loop turn. Keep the synthetic pressed-button mask stable
         // until that projection has had one display frame to settle.
+        tokio::time::sleep(APPKIT_EVENT_SETTLE_INTERVAL).await;
+        Ok(())
+    }
+
+    async fn emit_key(&self, event: NativeKeyEvent) -> Result<(), InputError> {
+        self.wait_until_appkit_ready().await?;
+        let (sender, mut receiver) = channel(1);
+        self.webview
+            .with_webview(move |platform_webview| {
+                let result = dispatch_key_event(&platform_webview, &event);
+                let _ = sender.try_send(result);
+            })
+            .map_err(|error| {
+                dispatch_error(
+                    InputErrorCode::MissingWebview,
+                    "invoking WKWebView is unavailable",
+                    error.to_string(),
+                )
+            })?;
+
+        let dispatched = receiver.recv().await.ok_or_else(|| {
+            dispatch_error(
+                InputErrorCode::NativeDispatchFailed,
+                "native key dispatch did not complete",
+                "AppKit main-thread completion channel closed".to_owned(),
+            )
+        })?;
+        let diagnostic = dispatched.map_err(|error| *error)?;
+        self.diagnostics
+            .lock()
+            .map_err(|error| {
+                dispatch_error(
+                    InputErrorCode::NativeDispatchFailed,
+                    "native dispatch diagnostics are unavailable",
+                    error.to_string(),
+                )
+            })?
+            .push(diagnostic);
         tokio::time::sleep(APPKIT_EVENT_SETTLE_INTERVAL).await;
         Ok(())
     }
@@ -755,6 +796,80 @@ fn dispatch_event(
         native_event.CGEvent().is_some(),
     );
     Ok(diagnostic)
+}
+
+fn dispatch_key_event(
+    platform_webview: &tauri::webview::PlatformWebview,
+    event: &NativeKeyEvent,
+) -> Result<String, Box<InputError>> {
+    let main_thread = MainThreadMarker::new().ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit key dispatch is not on the main thread",
+            "Webview::with_webview did not execute on AppKit main thread".to_owned(),
+        ))
+    })?;
+    let webview = unsafe { &*platform_webview.inner().cast::<NSView>() };
+    let window = unsafe { &*platform_webview.ns_window().cast::<NSWindow>() };
+    let application = NSApplication::sharedApplication(main_thread);
+    let activation_requested = ensure_appkit_activation(&application, window);
+    let native_type = match event.phase {
+        NativeKeyPhase::Down => NSEventType::KeyDown,
+        NativeKeyPhase::Up => NSEventType::KeyUp,
+    };
+    let (characters, key_code) = match event.key {
+        PhysicalKey::Escape => ("\u{1b}", 53),
+        PhysicalKey::C => ("c", 8),
+        PhysicalKey::V => ("v", 9),
+        PhysicalKey::X => ("x", 7),
+    };
+    let characters = NSString::from_str(characters);
+    let modifiers = modifier_flags(&event.pressed_modifiers);
+    let timestamp = event_timestamp();
+    let native_event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        native_type,
+        NSPoint { x: 0.0, y: 0.0 },
+        modifiers,
+        timestamp,
+        window.windowNumber(),
+        None,
+        &characters,
+        &characters,
+        false,
+        key_code,
+    )
+    .ok_or_else(|| {
+        Box::new(dispatch_error(
+            InputErrorCode::NativeDispatchFailed,
+            "AppKit refused to construct a key event",
+            format!("nativeType={native_type:?}; key={:?}", event.key),
+        ))
+    })?;
+    let first_responder_set = window.makeFirstResponder(Some(webview));
+    let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
+    set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
+    // Keyboard events belong to the application event route: AppKit resolves
+    // the key window's active responder and WebKit turns that delivery into
+    // the trusted DOM KeyboardEvent stream. Calling `keyDown:` directly on the
+    // outer WKWebView only invokes an NSResponder method; it does not traverse
+    // WebKit's normal keyboard dispatch path.
+    unsafe {
+        application.performSelector_withObject_afterDelay(
+            sel!(sendEvent:),
+            Some(&native_event),
+            0.0,
+        );
+    }
+    Ok(format!(
+        "delivery=application-key-event-run-loop phase={:?} eventType={:?} key={:?} keyCode={key_code} timestamp={timestamp:.6} activationRequested={activation_requested} appActive={} windowNumber={} windowKey={} firstResponderSet={first_responder_set} pressedButtonsMask={pressed_buttons_mask} modifierFlags={}",
+        event.phase,
+        native_type,
+        event.key,
+        application.isActive(),
+        window.windowNumber(),
+        window.isKeyWindow(),
+        modifiers.0,
+    ))
 }
 
 fn dispatch_error(code: InputErrorCode, message: &str, platform_reason: String) -> InputError {

@@ -34,8 +34,12 @@ function recordingInput(calls: string[] = []): PropertyControlInput {
       async pressSequence(chords, options) {
         calls.push(`sequence:${chords.join('|')}@${options.intervalMs}`);
       },
-      async type(value) {
-        calls.push(`type:${value}`);
+      async type(value, options) {
+        calls.push(
+          options === undefined
+            ? `type:${value}`
+            : `type:${value}@${options.intervalMs}`,
+        );
       },
     },
   };
@@ -53,8 +57,12 @@ function editableInput(calls: string[], initialValue: string) {
       selectedAll = false;
     }
   };
-  input.keyboard.type = async (value) => {
-    calls.push(`type:${value}`);
+  input.keyboard.type = async (value, options) => {
+    calls.push(
+      options === undefined
+        ? `type:${value}`
+        : `type:${value}@${options.intervalMs}`,
+    );
     visibleValue = selectedAll ? value : `${visibleValue}${value}`;
     selectedAll = false;
   };
@@ -96,6 +104,76 @@ test('property reads the visible value through its accessible name', async () =>
     webNameSelector('Opacity'),
     webNameSelector('Opacity'),
   ]);
+});
+
+test('property reads a checkbox through its selected state, not its constant value', async () => {
+  let selected = true;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        return [
+          {
+            async getAttribute(name: string) {
+              return name === 'type' ? 'checkbox' : null;
+            },
+            async getValue() {
+              return 'on';
+            },
+            async isSelected() {
+              return selected;
+            },
+          },
+        ];
+      },
+    },
+    false,
+  );
+
+  const clip = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'Clip content',
+  );
+  assert.equal(await clip.value(), 'true');
+  selected = false;
+  assert.equal(await clip.value(), 'false');
+});
+
+test('property reads a toggle button through aria-pressed', async () => {
+  let pressed = false;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        return [
+          {
+            async getAttribute(name: string) {
+              if (name === 'aria-pressed') return String(pressed);
+              return null;
+            },
+            async getValue() {
+              return '';
+            },
+          },
+        ];
+      },
+    },
+    false,
+  );
+
+  const absolute = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(),
+    'Toggle absolute position',
+  );
+  assert.equal(await absolute.value(), 'false');
+  pressed = true;
+  assert.equal(await absolute.value(), 'true');
 });
 
 test('property exposes the semantic enabled state of its accessible control', async () => {
@@ -371,6 +449,53 @@ test('a property edit asks to hold focus; opening a chooser does not', async () 
     // the option itself: portalled out of the Inspector, so no container
     undefined,
   ]);
+});
+
+test('chooseOption selects a native select by value without opening a popup', async () => {
+  let visibleValue = 'true';
+  const selected: string[] = [];
+  const control = {
+    elementId: 'visibility-value',
+    async getTagName() {
+      return 'select';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? null : null;
+    },
+    async getValue() {
+      return visibleValue;
+    },
+    async selectByAttribute(attribute: string, value: string) {
+      assert.equal(attribute, 'value');
+      selected.push(value);
+      visibleValue = value;
+    },
+  } as unknown as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Value')) return [control];
+        return [];
+      },
+    },
+    false,
+  );
+
+  const calls: string[] = [];
+  const value = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingInput(calls),
+    'Value',
+  );
+
+  await value.chooseOption('false');
+
+  assert.deepEqual(selected, ['false']);
+  assert.deepEqual(calls, []);
+  assert.equal(await value.value(), 'false');
 });
 
 test('chooses the semantic option when its name also exists in the scene and Layers', async () => {
@@ -749,7 +874,7 @@ test('setNumber edits the visible property through ordinary input actions', asyn
   assert.deepEqual(calls, [
     'click',
     'press:Meta+a',
-    'type:30',
+    'type:30@24',
     'press:Enter',
   ]);
 });
@@ -792,7 +917,7 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
   assert.deepEqual(calls, [
     'click',
     'press:Meta+a',
-    'type:100%',
+    'type:100%@24',
     'press:Enter',
   ]);
 });
@@ -845,7 +970,7 @@ test('a property edit reactivates the control when the first click loses focus',
     'click',
     'click',
     'press:Meta+a',
-    'type:8',
+    'type:8@24',
     'press:Enter',
   ]);
 });
@@ -899,7 +1024,7 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
     'click',
     'press:Meta+a',
     'press:Backspace',
-    'type:5',
+    'type:5@24',
     'press:Enter',
   ]);
 });
@@ -949,7 +1074,7 @@ test('Embedded waits for native pointer focus before replacing a DOM value', asy
     'click',
     'press:Meta+a',
     'press:Backspace',
-    'type:Pinned Content',
+    'type:Pinned Content@24',
     'press:Enter',
   ]);
 });
@@ -992,8 +1117,12 @@ test('value replacement clears the visible remainder when select-all is ignored'
       if (chord === 'Backspace') visible = visible.slice(0, -1);
     }
   };
-  input.keyboard.type = async (value) => {
-    calls.push(`type:${value}`);
+  input.keyboard.type = async (value, options) => {
+    calls.push(
+      options === undefined
+        ? `type:${value}`
+        : `type:${value}@${options.intervalMs}`,
+    );
     visible += value;
   };
 
@@ -1011,7 +1140,7 @@ test('value replacement clears the visible remainder when select-all is ignored'
     'press:Meta+a',
     'press:Backspace',
     'sequence:ArrowRight|ArrowRight|ArrowRight|ArrowRight|ArrowRight|ArrowRight|Backspace|Backspace|Backspace|Backspace|Backspace|Backspace@24',
-    'type:Pinned Content',
+    'type:Pinned Content@24',
     'press:Enter',
   ]);
 });

@@ -25,7 +25,11 @@ import {
 import { createCreationActions, type CreationActions } from './creation.ts';
 import { createDialog, type DialogHarness } from './dialog.ts';
 import { createEditorHandle, type EditorHandle } from './handles.ts';
-import { createLayerActions, type LayerPath } from './layers.ts';
+import {
+  createLayerActions,
+  type LayerDropPlacement,
+  type LayerPath,
+} from './layers.ts';
 import {
   createAppearanceCollectionControl,
   type AppearanceCollectionControl,
@@ -58,6 +62,13 @@ export interface EditorHarness extends CreationActions {
   dialog(title: string): DialogHarness;
   appearance(kind: AppearanceCollectionKind): AppearanceCollectionControl;
   selectLayerPath(path: LayerPath): Promise<void>;
+  addLayerPathToSelection(path: LayerPath): Promise<void>;
+  dragLayerPath(
+    source: LayerPath,
+    target: LayerPath,
+    placement: LayerDropPlacement,
+  ): Promise<void>;
+  layerTreeOrder(paths: readonly LayerPath[]): Promise<readonly string[]>;
   renameSelectedLayer(name: string): Promise<void>;
   selectPage(name: string): Promise<void>;
   selectedNames(): Promise<readonly string[]>;
