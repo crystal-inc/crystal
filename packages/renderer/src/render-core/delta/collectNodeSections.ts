@@ -25,6 +25,7 @@ import {
 } from './instanceOverrideWire';
 import { borderContourFor } from './geometryWire';
 import { instanceComponentPropsSection } from './componentPropsWire';
+import type { InstanceTextLayoutProjection } from './instanceTextLayoutProjection';
 
 /** The token sections present on one node, plus their sectionMask. */
 export interface NodeSections {
@@ -60,6 +61,7 @@ export function sectionsOf(
   graph: SceneGraph,
   registry: DeltaWireRegistry,
   instanceResolution?: InstanceOverrideResolutionContext,
+  textProjection?: InstanceTextLayoutProjection,
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
@@ -102,6 +104,7 @@ export function sectionsOf(
       graph,
       registry,
       instanceResolution,
+      textProjection,
     );
     if (overrides !== undefined) {
       sections.instanceOverrides = overrides;

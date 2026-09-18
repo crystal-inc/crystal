@@ -1,5 +1,5 @@
 import { createTestNode as createNode } from '@repo/engine/testing';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
@@ -7,6 +7,7 @@ import {
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { afterEach, expect, it, vi } from 'vitest';
+import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import {
   SceneGeometryProjection,
   type GeometryStage,
@@ -100,6 +101,26 @@ it('returns typed readiness failure instead of retaining authored Auto geometry'
   });
 });
 
+it('classifies intrinsic admission rejection as unavailable text measurement', () => {
+  const { graph, node } = autoTextGraph();
+  setPlainTextOnYFragment(
+    graph.getNode(node.id)!.components.text!.doc,
+    'x'.repeat(4_097),
+  );
+  const provider = constantMetrics(50, 30);
+
+  const result = prepareCandidateRenderGeometryWithMetrics(graph, provider);
+
+  expect(provider.calls).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    ok: false,
+    failure: {
+      kind: 'text-measurement-unavailable',
+      reason: 'measurement-limit-exceeded',
+    },
+  });
+});
+
 it('uses the candidate pass ledger for baseline measurements instead of opening a second budget', () => {
   const graph = createStandaloneSceneGraph();
   const frame = createNode('frame', {
@@ -108,12 +129,11 @@ it('uses the candidate pass ledger for baseline measurements instead of opening 
   frame.id = 'baseline-frame';
   graph.addNode(frame);
   graph.updateComponent(frame.id, 'children', {
-    layout: {
-      ...DEFAULT_LAYOUT_CONFIG,
-      mode: 'horizontal',
-      crossAxisAlign: 'baseline',
-      widthSizing: 'fixed',
-      heightSizing: 'fixed',
+    flexLayout: {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'horizontal',
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      alignment: { horizontal: 'start', vertical: 'baseline' },
     },
   });
   for (let index = 0; index < 52; index += 1) {
@@ -174,7 +194,7 @@ function oscillatingRequest() {
   };
 }
 
-it('converges geometry before host creation and refuses the final oscillating patch at the 8-pass cap', async () => {
+it('converges geometry before host creation and refuses a detected periodic patch', async () => {
   const oscillating: GeometryStage = {
     name: 'oscillating-stage',
     project({ read }) {
@@ -223,13 +243,13 @@ it('converges geometry before host creation and refuses the final oscillating pa
     failures: [
       {
         kind: 'layout-unsettled',
-        passes: 8,
+        passes: 3,
         stages: ['oscillating-stage'],
       },
     ],
   });
   expect(createSession).not.toHaveBeenCalled();
-  expect(observedBaseWidths).toEqual(new Array(8).fill(10));
+  expect(observedBaseWidths).toEqual(new Array(3).fill(10));
 });
 
 it('gives the global deadline precedence over non-convergence reported during projection', async () => {
@@ -282,7 +302,12 @@ it('projects a real auto-layout graph, commits the converged plan once, and leav
   const frame = createNode('frame', {
     transform: { x: 0, y: 0, width: 100, height: 40 },
     children: {
-      layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal', gap: 20 },
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal',
+        distribution: { mode: 'packed', gap: 20 },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
     },
   });
   frame.id = 'frame';
@@ -313,7 +338,12 @@ it('projects a real auto-layout graph, commits the converged plan once, and leav
   const decodedFrame = createNode('frame', {
     transform: { x: 0, y: 0, width: 100, height: 40 },
     children: {
-      layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal', gap: 20 },
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal',
+        distribution: { mode: 'packed', gap: 20 },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
     },
   });
   decodedFrame.id = 'frame';
@@ -426,7 +456,7 @@ it('owns a frozen code-unit-sorted unique stage list and performs no non-converg
     ok: false,
     failure: {
       kind: 'layout-unsettled',
-      passes: 8,
+      passes: 3,
       stages: ['a-stage', 'z-stage'],
     },
   });

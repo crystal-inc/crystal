@@ -291,6 +291,7 @@ export class RenderCoreCanvasEngine {
     // They share this single dep, so splitting them further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
+    markNodesDirty: (nodeIds) => this.markNodesDirty(nodeIds, 'fonts'),
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
@@ -1136,6 +1137,16 @@ export class RenderCoreCanvasEngine {
     this.dirtyTracker?.markAll(source);
     // markAll already queues tracker work (hasPending → true), but signal the
     // poll too so the diff runs and clears the latch consistently (7f.2).
+    this.frameDriver.signalStateChange(source);
+  }
+
+  /** Queue an exact node dependency set, preserving targeted geometry reflow. */
+  public markNodesDirty(
+    nodeIds: readonly string[],
+    source: WakeSource = 'unattributed',
+  ): void {
+    if (!this.dirtyTracker || nodeIds.length === 0) return;
+    for (const nodeId of nodeIds) this.dirtyTracker.markNode(nodeId);
     this.frameDriver.signalStateChange(source);
   }
 

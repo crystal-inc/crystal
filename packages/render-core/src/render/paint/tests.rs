@@ -3222,9 +3222,10 @@ fn normalized_descendant_overrides_are_isolated_per_instance_lens() {
 }
 
 #[test]
-fn normalized_descendant_size_override_changes_effective_geometry() {
+fn normalized_descendant_transform_override_changes_effective_geometry() {
     use crate::delta::generated_layout_v2::{
         INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_WIDTH,
+        INSTANCE_OVERRIDE_CORE_FLAG_X, INSTANCE_OVERRIDE_CORE_FLAG_Y,
     };
 
     let instance = Shape {
@@ -3234,9 +3235,14 @@ fn normalized_descendant_size_override_changes_effective_geometry() {
             hash: 123,
             records: vec![InstanceNodeOverride {
                 source_id: 42,
-                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH | INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT,
+                core_mask: INSTANCE_OVERRIDE_CORE_FLAG_WIDTH
+                    | INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT
+                    | INSTANCE_OVERRIDE_CORE_FLAG_X
+                    | INSTANCE_OVERRIDE_CORE_FLAG_Y,
                 width: 240.0,
                 height: 120.0,
+                x: 12.0,
+                y: 18.0,
                 ..InstanceNodeOverride::default()
             }],
         }),
@@ -3253,8 +3259,54 @@ fn normalized_descendant_size_override_changes_effective_geometry() {
         .and_then(|lens| lens.apply_shape(source.id, &source))
         .expect("instance carries a normalized size override");
 
-    assert_eq!((effective.w, effective.h), (240.0, 120.0));
-    assert_eq!((source.w, source.h), (100.0, 50.0));
+    assert_eq!(
+        (effective.x, effective.y, effective.w, effective.h),
+        (12.0, 18.0, 240.0, 120.0)
+    );
+    assert_eq!(
+        (source.x, source.y, source.w, source.h),
+        (0.0, 0.0, 100.0, 50.0)
+    );
+}
+
+#[test]
+fn normalized_override_paint_lookup_scales_with_occurrences_not_record_product() {
+    use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_OPACITY;
+
+    const COUNT: u32 = 4_096;
+    let records = (1..=COUNT)
+        .map(|source_id| InstanceNodeOverride {
+            source_id,
+            core_mask: INSTANCE_OVERRIDE_CORE_FLAG_OPACITY,
+            opacity: source_id as f32 / COUNT as f32,
+            ..InstanceNodeOverride::default()
+        })
+        .collect();
+    let instance = Shape {
+        kind: Kind::Instance,
+        instance_variant: Some(COUNT + 1),
+        instance_overrides: Some(InstanceOverrides { hash: 321, records }),
+        ..Shape::default()
+    };
+    let lens = OverrideContext::for_instance(&instance, COUNT + 1).expect("override lens");
+
+    for source_id in 1..=COUNT {
+        let source = Shape {
+            id: source_id,
+            opacity: 1.0,
+            ..Shape::default()
+        };
+        let effective = lens
+            .apply_shape(source_id, &source)
+            .expect("indexed override");
+        assert_eq!(effective.opacity, source_id as f32 / COUNT as f32);
+    }
+
+    assert_eq!(
+        lens.normalized_lookup_count(),
+        COUNT as usize,
+        "each occurrence must perform one keyed lookup, never scan all records",
+    );
 }
 
 #[test]
