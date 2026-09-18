@@ -13,12 +13,37 @@ import {
   expandShorthandToSides,
 } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
-import type { LayoutConfig } from '@repo/engine/layout';
+import type { FlexLayout } from '@repo/engine/layout';
 import { useBaseFontSize } from '@/features/editor/core/tokens';
+import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
+
+type PaddingSelection = {
+  readonly paddingTop: WithMixed<number>;
+  readonly paddingRight: WithMixed<number>;
+  readonly paddingBottom: WithMixed<number>;
+  readonly paddingLeft: WithMixed<number>;
+};
+type ConcretePadding = {
+  readonly paddingTop: number;
+  readonly paddingRight: number;
+  readonly paddingBottom: number;
+  readonly paddingLeft: number;
+};
+
+function isConcretePadding(
+  padding: PaddingSelection,
+): padding is ConcretePadding {
+  return (
+    !isMixed(padding.paddingTop) &&
+    !isMixed(padding.paddingRight) &&
+    !isMixed(padding.paddingBottom) &&
+    !isMixed(padding.paddingLeft)
+  );
+}
 
 interface PaddingShorthandInputProps {
-  layout: LayoutConfig;
-  onCommit: (partial: Partial<LayoutConfig>) => void;
+  layout: PaddingSelection;
+  onCommit: (partial: Partial<FlexLayout['padding']>) => void;
 }
 
 interface Sides {
@@ -31,22 +56,39 @@ interface Sides {
 /** Compact preview of the 4 paddings as a CSS-style shorthand. Collapses
  *  to "T", "T R", or "T R B" when sides are symmetric — same shape the
  *  parser accepts on commit, so what the user sees is what they can type back. */
-export function paddingsToShorthand(layout: LayoutConfig): string {
-  const { paddingTop: t, paddingRight: r, paddingBottom: b, paddingLeft: l } = layout;
+export function paddingsToShorthand(layout: ConcretePadding): string {
+  const {
+    paddingTop: t,
+    paddingRight: r,
+    paddingBottom: b,
+    paddingLeft: l,
+  } = layout;
   if (t === r && r === b && b === l) return String(t);
   if (t === b && l === r) return `${t} ${r}`;
   if (l === r) return `${t} ${r} ${b}`;
   return `${t} ${r} ${b} ${l}`;
 }
 
-export function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInputProps) {
+export function PaddingShorthandInput({
+  layout,
+  onCommit,
+}: PaddingShorthandInputProps) {
   const [baseFontSize] = useBaseFontSize();
+  const mixed =
+    isMixed(layout.paddingTop) ||
+    isMixed(layout.paddingRight) ||
+    isMixed(layout.paddingBottom) ||
+    isMixed(layout.paddingLeft);
 
-  const { error, bindings } = useDraftEditor<LayoutConfig, Sides>({
+  const { error, bindings } = useDraftEditor<PaddingSelection, Sides>({
     external: layout,
-    format: paddingsToShorthand,
+    format: (next) =>
+      isConcretePadding(next) ? paddingsToShorthand(next) : '',
     parse: (input): ParseResult<Sides> => {
-      const result = parseCssShorthand(input, { baseFontSize });
+      const result = parseCssShorthand(input, {
+        baseFontSize,
+        allowNegative: true,
+      });
       if ('values' in result) {
         return { ok: true, value: expandShorthandToSides(result.values) };
       }
@@ -54,20 +96,23 @@ export function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInpu
     },
     onCommit: (sides) =>
       onCommit({
-        paddingTop: sides.top,
-        paddingRight: sides.right,
-        paddingBottom: sides.bottom,
-        paddingLeft: sides.left,
+        top: sides.top,
+        right: sides.right,
+        bottom: sides.bottom,
+        left: sides.left,
       }),
   });
 
   return (
     <input
-      type="text"
-      aria-label="Padding shorthand"
-      title={error ?? 'Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'}
+      type='text'
+      aria-label='Padding shorthand'
+      title={
+        error ?? 'Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'
+      }
       aria-invalid={error !== null || undefined}
       {...bindings}
+      placeholder={mixed ? 'Mixed' : undefined}
       className={`flex items-center h-7 rounded-md px-2 text-label text-foreground w-full focus:outline-none ${
         error
           ? 'ring-1 ring-red-400/60 focus:ring-red-400'

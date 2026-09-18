@@ -1,106 +1,87 @@
-import {
-  isDistributedAlign,
-  type PrimaryAxisAlign,
-  type CrossAxisAlign,
-  type LayoutMode,
-} from '@repo/engine/layout';
+import type { FlexAlignment, FlexDirection } from '@repo/engine/layout';
+import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 
-type Pos = 'min' | 'center' | 'max';
-const POSITIONS: Pos[] = ['min', 'center', 'max'];
+type Position = 'start' | 'center' | 'end';
+const POSITIONS: Position[] = ['start', 'center', 'end'];
+const HORIZONTAL_LABELS = ['Left', 'Center', 'Right'] as const;
+const VERTICAL_LABELS = ['Top', 'Center', 'Bottom'] as const;
 
-/**
- * 9-point alignment grid. Each cell maps to a `(primary, cross)`
- * alignment pair; clicking a cell sets both at once.
- *
- * For horizontal layout, columns map to primary, rows to cross.
- * For vertical layout, columns map to cross, rows to primary.
- *
- * When `primary` is a distribution mode (`space-between`/`space-around`/
- * `space-evenly`) the items are distributed along the primary axis — the grid
- * still lets the user adjust the cross alignment without leaving that mode.
- */
+/** Nine-point editor for the current physical alignment pair. */
 export function AlignmentGrid({
-  primary,
-  cross,
-  mode,
+  horizontal,
+  vertical,
+  direction,
   onChange,
 }: {
-  primary: PrimaryAxisAlign;
-  cross: CrossAxisAlign;
-  mode: LayoutMode;
-  onChange: (primary: PrimaryAxisAlign, cross: CrossAxisAlign) => void;
+  horizontal: WithMixed<FlexAlignment>;
+  vertical: WithMixed<FlexAlignment>;
+  direction: WithMixed<FlexDirection>;
+  onChange: (horizontal: FlexAlignment, vertical: FlexAlignment) => void;
 }) {
-  const isHorizontal = mode === 'horizontal';
-  const distributing = isDistributedAlign(primary);
-  const isBaseline = cross === 'baseline';
-
+  const mixedDirection = isMixed(direction);
+  const isBaseline = vertical === 'baseline';
   return (
     <div className='flex flex-col gap-0.5 shrink-0'>
-    <div
-      className='grid grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
-      style={{
-        background: 'var(--panel-input-bg)',
-        width: 96,
-        height: 88,
-        padding: 3,
-      }}
-    >
-      {POSITIONS.map((rowVal) =>
-        POSITIONS.map((colVal) => {
-          const cellPrimary: Pos = isHorizontal ? colVal : rowVal;
-          const cellCross: Pos = isHorizontal ? rowVal : colVal;
-
-          // While distributing, all cells in the row (horizontal) or column
-          // (vertical) matching the current cross alignment are active —
-          // the column-cell highlight visualizes "items spread across this row".
-          const isActive = distributing
-            ? isHorizontal
-              ? rowVal === cross
-              : colVal === cross
-            : primary === cellPrimary && cross === cellCross;
-
-          return (
-            <button
-              key={`${rowVal}-${colVal}`}
-              type='button'
-              // Preserve the active distribution mode — clicking only re-targets
-              // the cross axis instead of dropping the user back to a single
-              // positional alignment.
-              onClick={() =>
-                distributing
-                  ? onChange(primary, cellCross)
-                  : onChange(cellPrimary, cellCross)
-              }
-              className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/10'
-            >
-              <span
-                className={`block rounded-full transition-all ${
-                  isActive
-                    ? 'w-[7px] h-[7px] bg-primary'
-                    : 'w-[5px] h-[5px] bg-foreground-muted/25 group-hover:bg-foreground-muted'
-                }`}
-              />
-            </button>
-          );
-        }),
-      )}
-    </div>
-      {/* Baseline cross-align — HORIZONTAL rows only (the host baseline gating).
-          Baseline doesn't fit the positional 3×3, so it's a separate toggle;
-          clicking any grid cell above switches the cross axis back to min/center/max. */}
-      {isHorizontal && (
+      <div
+        role='group'
+        aria-label={
+          mixedDirection || isMixed(horizontal) || isMixed(vertical)
+            ? 'Mixed alignment'
+            : 'Alignment'
+        }
+        className='grid grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
+        style={{
+          background: 'var(--panel-input-bg)',
+          width: 96,
+          height: 88,
+          padding: 3,
+        }}
+      >
+        {POSITIONS.map((row) =>
+          POSITIONS.map((column) => {
+            const active = horizontal === column && vertical === row;
+            return (
+              <button
+                key={`${row}-${column}`}
+                type='button'
+                aria-label={`${VERTICAL_LABELS[POSITIONS.indexOf(row)]} ${HORIZONTAL_LABELS[POSITIONS.indexOf(column)]} alignment`}
+                aria-pressed={active}
+                disabled={mixedDirection}
+                onClick={() => onChange(column, row)}
+                className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/10 disabled:cursor-not-allowed disabled:opacity-40'
+              >
+                <span
+                  className={`block rounded-full transition-all ${
+                    active
+                      ? 'w-[7px] h-[7px] bg-primary'
+                      : 'w-[5px] h-[5px] bg-foreground-muted/25 group-hover:bg-foreground-muted'
+                  }`}
+                />
+              </button>
+            );
+          }),
+        )}
+      </div>
+      {direction === 'horizontal' && (
         <button
           type='button'
           aria-label='Baseline'
           aria-pressed={isBaseline}
+          disabled={isMixed(horizontal)}
           title='Align on text baseline'
-          onClick={() => onChange(primary, 'baseline')}
+          onClick={() => {
+            if (!isMixed(horizontal)) onChange(horizontal, 'baseline');
+          }}
           className={`flex items-center justify-center rounded-md text-caption leading-none transition-colors cursor-pointer ${
             isBaseline
               ? 'bg-primary text-primary-foreground'
               : 'text-foreground-muted hover:text-foreground hover:bg-foreground/10'
           }`}
-          style={{ width: 96, height: 18, background: isBaseline ? undefined : 'var(--panel-input-bg)' }}
+          style={{
+            width: 96,
+            height: 18,
+            background: isBaseline ? undefined : 'var(--panel-input-bg)',
+          }}
         >
           Baseline
         </button>

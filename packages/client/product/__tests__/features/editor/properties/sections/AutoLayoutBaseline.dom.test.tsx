@@ -4,25 +4,19 @@ import { screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
-import type { LayoutConfig } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
 import { createTestNode } from '@repo/engine/testing';
 
-function makeLayout(mode: 'horizontal' | 'vertical'): LayoutConfig {
+function makeLayout(direction: 'horizontal' | 'vertical'): FlexLayout {
   return {
-    mode,
-    gap: 8,
-    paddingTop: 8,
-    paddingRight: 8,
-    paddingBottom: 8,
-    paddingLeft: 8,
-    primaryAxisAlign: 'min',
-    crossAxisAlign: 'min',
-    itemReverseZIndex: false,
-    widthSizing: 'fixed',
-    heightSizing: 'fixed',
+    ...DEFAULT_FLEX_LAYOUT,
+    direction,
+    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    distribution: { mode: 'packed', gap: 8 },
+    padding: { top: 8, right: 8, bottom: 8, left: 8 },
   };
 }
 
@@ -36,7 +30,7 @@ async function renderDetails(mode: 'horizontal' | 'vertical') {
         setCurrentLocalScene(new LocalScene(page.sceneGraph));
         page.sceneGraph.addNode({
           ...createTestNode('frame', {
-            children: { clipContent: true, layout: makeLayout(mode) },
+            children: { clipContent: true, flexLayout: makeLayout(mode) },
           }),
           id: 'a',
         });
@@ -45,7 +39,8 @@ async function renderDetails(mode: 'horizontal' | 'vertical') {
   );
   const page = utils.doc.getPages()[0];
   const readCross = () =>
-    page.sceneGraph.getNode('a')?.components.children?.layout?.crossAxisAlign;
+    page.sceneGraph.getNode('a')?.components.children?.flexLayout?.alignment
+      .vertical;
   return { ...utils, readCross };
 }
 
@@ -55,7 +50,7 @@ afterEach(() => {
 });
 
 describe('AutoLayout baseline cross-align cell', () => {
-  it('shows the Baseline cell for a HORIZONTAL layout and writes crossAxisAlign', async () => {
+  it('shows the Baseline cell for a HORIZONTAL layout and writes vertical alignment', async () => {
     const { user, readCross } = await renderDetails('horizontal');
 
     const baseline = screen.getByRole('button', { name: 'Baseline' });

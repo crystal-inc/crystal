@@ -1,9 +1,12 @@
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef } from 'react';
 import {
   ChevronDown,
   Component,
   Diamond,
+  Eye,
+  EyeOff,
   Square,
   type IconComponent,
   type IconProps,
@@ -20,6 +23,9 @@ import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { PROPERTY_TARGET } from '../../properties/propertyTargets';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 
 interface NodeIcon {
   icon: IconComponent;
@@ -189,23 +195,44 @@ export function LayersRow({
         )}
       </span>
 
-      {/* Disclosure sits on the far edge only when there are children. A leaf
-       * carries no inert trailing control or the space one would reserve. */}
-      {hasChildren ? (
+      <span className='flex shrink-0 items-center gap-0.5'>
         <span
-          className='flex h-4 w-4 shrink-0 items-center justify-center'
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-          onClick={(e: React.MouseEvent) => {
-            e.stopPropagation();
-            toggleCollapse(key);
-          }}
+          onClick={(e: React.MouseEvent) => e.stopPropagation()}
         >
-          <ChevronDown
+          <IconButton
+            icon={isVisible ? Eye : EyeOff}
+            variant='compact'
             size={12}
-            className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
+            ariaLabel={`${isVisible ? 'Hide' : 'Show'} layer ${nodeName}`}
+            onClick={() => {
+              void commitEditIntents(`${isVisible ? 'Hide' : 'Show'} layer`, [
+                createSetPropertyIntent(
+                  target,
+                  PROPERTY_TARGET.appearance.visible,
+                  !isVisible,
+                ),
+              ]);
+            }}
           />
         </span>
-      ) : null}
+        {/* Disclosure sits on the far edge only when there are children. */}
+        {hasChildren ? (
+          <span
+            className='flex h-4 w-4 shrink-0 items-center justify-center'
+            onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+            onClick={(e: React.MouseEvent) => {
+              e.stopPropagation();
+              toggleCollapse(key);
+            }}
+          >
+            <ChevronDown
+              size={12}
+              className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
+            />
+          </span>
+        ) : null}
+      </span>
     </div>
   );
 }

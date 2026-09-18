@@ -2,9 +2,13 @@ import { type InputHTMLAttributes, type JSX } from 'react';
 import { Check } from '../icons';
 import { cn } from '../utils/cn';
 
-interface ToggleProps
-  extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'checked' | 'onChange'> {
+interface ToggleProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'checked' | 'onChange'
+> {
   checked: boolean;
+  /** Selected values disagree. The next activation resolves the batch to on. */
+  mixed?: boolean;
   onChange: (checked: boolean) => void;
   className?: string;
 }
@@ -20,6 +24,7 @@ interface ToggleProps
  */
 export function Toggle({
   checked,
+  mixed = false,
   onChange,
   className,
   disabled,
@@ -38,14 +43,24 @@ export function Toggle({
       style={checked ? undefined : { background: 'var(--panel-input-bg)' }}
     >
       <input
-        type="checkbox"
-        checked={checked}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.checked)}
-        className="absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed"
         {...rest}
+        ref={(input) => {
+          if (input) input.indeterminate = mixed;
+        }}
+        type='checkbox'
+        checked={checked}
+        aria-checked={mixed ? 'mixed' : checked}
+        disabled={disabled}
+        onChange={(e) => onChange(mixed || e.target.checked)}
+        className='absolute inset-0 m-0 cursor-pointer opacity-0 disabled:cursor-not-allowed'
       />
-      {checked && <Check size={11} strokeWidth={3} className="pointer-events-none" />}
+      {mixed ? (
+        <span className='pointer-events-none h-0.5 w-2 rounded bg-foreground-muted' />
+      ) : (
+        checked && (
+          <Check size={11} strokeWidth={3} className='pointer-events-none' />
+        )
+      )}
     </label>
   );
 }
