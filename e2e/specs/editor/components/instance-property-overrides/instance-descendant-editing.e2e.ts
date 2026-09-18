@@ -67,6 +67,8 @@ describe('editor component instances — descendant editing', () => {
         'cmp-edit-001-descendant-selection',
       );
 
+      // What the SOURCE owns stays the source's: where a descendant sits, how
+      // big it is, which way its layout runs, and how that layout distributes.
       for (const property of [
         'X',
         'Y',
@@ -75,10 +77,16 @@ describe('editor component instances — descendant editing', () => {
         'Rotation',
         'Flip horizontal',
         'Horizontal layout',
-        'Gap',
         'Distribution',
       ]) {
         await expectPropertyEnabled(harness, property, false);
+      }
+      // The spacing scalars belong to the OCCURRENCE, at any depth inside it —
+      // the same pair Figma leaves editable on an instance. They are values in
+      // a layout the source already decided, so overriding one cannot change
+      // the structure the source owns.
+      for (const property of ['Gap', 'Padding shorthand']) {
+        await expectPropertyEnabled(harness, property, true);
       }
       await expectPropertyEnabled(harness, 'Clip content', true);
 

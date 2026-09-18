@@ -600,18 +600,28 @@ async function actionableMenuItem(
               name,
               browser,
             );
-        const buttons = (
-          await Promise.all(
-            namedItems.map(async (item) => ({
-              item,
-              text: isWeb ? await item.getText() : name,
-              elementKind: isWeb
-                ? await item.getTagName()
-                : await item.getAttribute('elementType'),
-              bounds: isWeb ? undefined : await elementBounds(item),
-            })),
-          )
-        )
+        // One item at a time: a WebDriver session runs one command at a time
+        // (W3C WebDriver §8 request queue, §15.6 note), WebKit's remote end
+        // does not enforce it — https://bugs.webkit.org/show_bug.cgi?id=323444
+        // — and this suite has measured two concurrent lookups coming back
+        // crossed. A crossed menu item here activates the wrong action.
+        const described: {
+          item: (typeof namedItems)[number];
+          text: string;
+          elementKind: string | null | undefined;
+          bounds: Awaited<ReturnType<typeof elementBounds>> | undefined;
+        }[] = [];
+        for (const item of namedItems) {
+          described.push({
+            item,
+            text: isWeb ? await item.getText() : name,
+            elementKind: isWeb
+              ? await item.getTagName()
+              : await item.getAttribute('elementType'),
+            bounds: isWeb ? undefined : await elementBounds(item),
+          });
+        }
+        const buttons = described
           .filter(
             ({ text, elementKind, bounds }) =>
               text === name &&
