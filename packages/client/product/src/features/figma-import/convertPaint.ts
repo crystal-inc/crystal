@@ -1,11 +1,12 @@
-import { uniformValue } from '@repo/shared';
-import type { FigmaPaint, FigmaMatrix } from './parseFigFile';
+import { perSideValue, uniformValue } from '@repo/shared';
+import type { FigmaPaint, FigmaMatrix, FigmaNodeChange } from './parseFigFile';
 import {
   createColorStop,
   solidFill,
   type Fill,
   type Stroke,
   type StrokeCap,
+  type StrokeWeight,
   type Paint,
   type RGBA,
   type ColorStop,
@@ -20,6 +21,50 @@ import {
   angularGeometryFromTransform,
 } from './gradientGeometry';
 
+/** Decode both raw Kiwi/Plugin scalar sides and REST's grouped spelling. */
+export function resolveFigmaStrokeWeight(
+  source: Pick<
+    FigmaNodeChange,
+    | 'strokeWeight'
+    | 'strokeTopWeight'
+    | 'strokeRightWeight'
+    | 'strokeBottomWeight'
+    | 'strokeLeftWeight'
+    | 'borderStrokeWeightsIndependent'
+    | 'borderTopWeight'
+    | 'borderRightWeight'
+    | 'borderBottomWeight'
+    | 'borderLeftWeight'
+    | 'individualStrokeWeights'
+  >,
+): StrokeWeight {
+  const uniform = source.strokeWeight ?? 1;
+  const grouped = source.individualStrokeWeights;
+  const kiwi = source.borderStrokeWeightsIndependent
+    ? {
+        top: source.borderTopWeight,
+        right: source.borderRightWeight,
+        bottom: source.borderBottomWeight,
+        left: source.borderLeftWeight,
+      }
+    : undefined;
+  const hasIndividual =
+    grouped !== undefined ||
+    kiwi !== undefined ||
+    source.strokeTopWeight !== undefined ||
+    source.strokeRightWeight !== undefined ||
+    source.strokeBottomWeight !== undefined ||
+    source.strokeLeftWeight !== undefined;
+  if (!hasIndividual) return uniformValue(uniform);
+  return perSideValue({
+    top: source.strokeTopWeight ?? grouped?.top ?? kiwi?.top ?? uniform,
+    right: source.strokeRightWeight ?? grouped?.right ?? kiwi?.right ?? uniform,
+    bottom:
+      source.strokeBottomWeight ?? grouped?.bottom ?? kiwi?.bottom ?? uniform,
+    left: source.strokeLeftWeight ?? grouped?.left ?? kiwi?.left ?? uniform,
+  });
+}
+
 /**
  * Figma's `gradientTransform` is a 2×3 affine mapping the node's normalized
  * [0,1]² box space INTO the gradient's parametric unit space — EXACTLY the
@@ -32,15 +77,27 @@ function toGradientTransform(t: FigmaMatrix): GradientTransform {
   return [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12];
 }
 
-function convertColor(color: { r: number; g: number; b: number; a: number }): RGBA {
+function convertColor(color: {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}): RGBA {
   return { r: color.r, g: color.g, b: color.b, a: color.a };
 }
 
-function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a: number }; position: number }>): ColorStop[] {
-  return stops.map((s) => createColorStop({
-    position: s.position,
-    color: convertColor(s.color),
-  }));
+function convertStops(
+  stops: Array<{
+    color: { r: number; g: number; b: number; a: number };
+    position: number;
+  }>,
+): ColorStop[] {
+  return stops.map((s) =>
+    createColorStop({
+      position: s.position,
+      color: convertColor(s.color),
+    }),
+  );
 }
 
 // Figma encodes a gradient's orientation / position / scale in `paint.transform`
@@ -79,7 +136,13 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     const { center, radius } = t
       ? radialGeometryFromTransform(t)
       : { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } };
-    return { type: 'radial-gradient', stops: convertStops(paint.stops), center, radius, ...transform };
+    return {
+      type: 'radial-gradient',
+      stops: convertStops(paint.stops),
+      center,
+      radius,
+      ...transform,
+    };
   }
 
   if (type === 'GRADIENT_ANGULAR') {
@@ -87,7 +150,13 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     const { center, angle } = t
       ? angularGeometryFromTransform(t)
       : { center: { x: 0.5, y: 0.5 }, angle: paint.rotation ?? 0 };
-    return { type: 'angular-gradient', stops: convertStops(paint.stops), center, angle, ...transform };
+    return {
+      type: 'angular-gradient',
+      stops: convertStops(paint.stops),
+      center,
+      angle,
+      ...transform,
+    };
   }
 
   if (type === 'GRADIENT_DIAMOND') {
@@ -95,13 +164,22 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     const { center, radius } = t
       ? radialGeometryFromTransform(t)
       : { center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 } };
-    return { type: 'diamond-gradient', stops: convertStops(paint.stops), center, radius, ...transform };
+    return {
+      type: 'diamond-gradient',
+      stops: convertStops(paint.stops),
+      center,
+      radius,
+      ...transform,
+    };
   }
 
   return undefined;
 }
 
-export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarning): Fill[] {
+export function convertFills(
+  paints: FigmaPaint[] | undefined,
+  push?: PushWarning,
+): Fill[] {
   if (!paints) return [];
 
   const fills: Fill[] = [];
@@ -111,7 +189,10 @@ export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarnin
     if (p.type === 'IMAGE') continue;
     // Emoji-sticker paints have no engine equivalent — surface the drop.
     if (p.type === 'EMOJI') {
-      push?.('Emoji fill', "An emoji sticker fill isn't supported and was dropped");
+      push?.(
+        'Emoji fill',
+        "An emoji sticker fill isn't supported and was dropped",
+      );
       continue;
     }
 
@@ -154,13 +235,18 @@ function convertStrokeCap(cap: string | undefined): StrokeCap {
 
 export function convertStrokes(
   paints: FigmaPaint[] | undefined,
-  strokeWeight: number | undefined,
+  strokeWeight: StrokeWeight | number | undefined,
   strokeAlign: string | undefined,
   push?: PushWarning,
   dashPattern?: number[],
   strokeCap?: string,
 ): Stroke[] {
   if (!paints) return [];
+
+  const weight =
+    typeof strokeWeight === 'number' || strokeWeight === undefined
+      ? uniformValue(strokeWeight ?? 1)
+      : strokeWeight;
 
   const positionMap: Record<string, 'inside' | 'outside' | 'center'> = {
     INSIDE: 'inside',
@@ -169,7 +255,8 @@ export function convertStrokes(
   };
 
   // Node-level dash + cap apply to every stroke paint of the node.
-  const dash = dashPattern && dashPattern.length > 0 ? [...dashPattern] : undefined;
+  const dash =
+    dashPattern && dashPattern.length > 0 ? [...dashPattern] : undefined;
   const cap = convertStrokeCap(strokeCap);
 
   const strokes: Stroke[] = [];
@@ -177,19 +264,25 @@ export function convertStrokes(
     // Unlike fills, an image/emoji STROKE isn't representable at all (no node
     // promotion applies to strokes) — surface it rather than dropping silently.
     if (p.type === 'IMAGE' || p.type === 'EMOJI') {
-      push?.('Stroke', `A ${p.type === 'IMAGE' ? 'image' : 'emoji'} stroke isn't supported and was dropped`);
+      push?.(
+        'Stroke',
+        `A ${p.type === 'IMAGE' ? 'image' : 'emoji'} stroke isn't supported and was dropped`,
+      );
       continue;
     }
 
     const paint = convertPaintType(p);
     if (!paint) {
-      push?.('Stroke', `An unsupported ${p.type ?? 'unknown'} stroke was dropped`);
+      push?.(
+        'Stroke',
+        `An unsupported ${p.type ?? 'unknown'} stroke was dropped`,
+      );
       continue;
     }
 
     strokes.push({
       paint,
-      weight: uniformValue(strokeWeight ?? 1),
+      weight,
       opacity: p.opacity ?? 1,
       position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
       visible: p.visible !== false,
@@ -253,7 +346,10 @@ export function convertImageCropTile(
     }
     // A CROP scale mode with no crop transform — the sub-rect is lost, so the
     // image falls back to a plain crop-fit with no offset. Surface the drop.
-    push?.('Image', 'A cropped image had no crop transform — its crop region was dropped');
+    push?.(
+      'Image',
+      'A cropped image had no crop transform — its crop region was dropped',
+    );
   }
   if (fit === 'tile') {
     if (typeof paint.scale === 'number' && paint.scale > 0) {
@@ -261,12 +357,17 @@ export function convertImageCropTile(
     }
     // A TILE scale mode with a missing / non-positive scale — the repetition
     // can't be derived, so the tiling is dropped. Surface it.
-    push?.('Image', 'A tiled image had no positive tile scale — its tiling was dropped');
+    push?.(
+      'Image',
+      'A tiled image had no positive tile scale — its tiling was dropped',
+    );
   }
   return {};
 }
 
-export function hasImageFill(paints: FigmaPaint[] | undefined): FigmaPaint | undefined {
+export function hasImageFill(
+  paints: FigmaPaint[] | undefined,
+): FigmaPaint | undefined {
   if (!paints) return undefined;
   return paints.find((p) => p.type === 'IMAGE');
 }
