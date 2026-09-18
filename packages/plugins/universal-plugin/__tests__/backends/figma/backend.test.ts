@@ -3,15 +3,26 @@ import { describe, it, expect, vi } from 'vitest';
 import { createFigmaBackend } from '../../../src/backends/figma';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
-import { solid, linearGradient, radialGradient, imageFill } from '../../../src/paint';
+import {
+  solid,
+  linearGradient,
+  radialGradient,
+  imageFill,
+} from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import { createFakeFigma, type FakeNode } from './_fakeFigma';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
-import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
+import {
+  colorVariable,
+  numberVariable,
+  variableRef,
+  variableSetRef,
+} from '../../../src/variable';
 
-const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
+const rectsOf = (page: { children: FakeNode[] }) =>
+  page.children.filter((c) => c.type === 'RECTANGLE');
 
 describe('createFigmaBackend — op stream → figma.*', () => {
   it('writes private and shared plugin data through distinct native methods', async () => {
@@ -65,8 +76,18 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       const fake = createFakeFigma();
       const backend = createFigmaBackend(fake.figma);
       await backend.commit('variable', [
-        { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
-        { kind: 'create-variable', ref: variableRef('variable'), set: variableSetRef('set'), name: 'brand.primary', value },
+        {
+          kind: 'create-variable-set',
+          ref: variableSetRef('set'),
+          name: 'Core',
+        },
+        {
+          kind: 'create-variable',
+          ref: variableRef('variable'),
+          set: variableSetRef('set'),
+          name: 'brand.primary',
+          value,
+        },
       ]);
 
       expect(fake.variableCollections).toHaveLength(1);
@@ -76,8 +97,14 @@ describe('createFigmaBackend — op stream → figma.*', () => {
         name: 'brand.primary',
         resolvedType: value.type === 'number' ? 'FLOAT' : 'COLOR',
       });
-      expect(fake.variables[0]!.valuesByMode[fake.variableCollections[0]!.defaultModeId]).toEqual(
-        value.type === 'number' ? 8 : { r: 1, g: 0, b: 128 / 255, a: 128 / 255 },
+      expect(
+        fake.variables[0]!.valuesByMode[
+          fake.variableCollections[0]!.defaultModeId
+        ],
+      ).toEqual(
+        value.type === 'number'
+          ? 8
+          : { r: 1, g: 0, b: 128 / 255, a: 128 / 255 },
       );
     },
   );
@@ -88,58 +115,184 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
       { kind: 'create', ref: nodeId('child'), nodeKind: 'text', config: {} },
       { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
-      { kind: 'set-flex-layout', ref: nodeId('frame'), value: flexLayout({
-        mode: 'horizontal', primaryAxisAlign: 'space-between', crossAxisAlign: 'center',
-        paddingTop: 1, paddingRight: 2, paddingBottom: 3, paddingLeft: 4, gap: 5,
-        itemReverseZIndex: true, widthSizing: 'fixed', heightSizing: 'hug',
-      }) },
-      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value: flexChildLayout({
-        sizingAlongPrimary: 'fill', sizingAlongCross: 'hug', primaryGrow: 1,
-        isAbsolute: false, minWidth: 20, maxHeight: 80,
-      }) },
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId('frame'),
+        value: flexLayout({
+          direction: 'horizontal',
+          alignment: { horizontal: 'start', vertical: 'center' },
+          distribution: { mode: 'between', gap: 5 },
+          padding: { top: 1, right: 2, bottom: 3, left: 4 },
+          stacking: 'first-on-top',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+        }),
+      },
+      {
+        kind: 'set-flex-child',
+        ref: nodeId('child'),
+        parent: nodeId('frame'),
+        value: flexChildLayout({
+          sizing: { horizontal: 'fill', vertical: 'hug' },
+          participation: 'flow',
+          bounds: { horizontal: { min: 20 }, vertical: { max: 80 } },
+        }),
+      },
     ]);
 
     const frame = page.children[0]!;
     const child = frame.children![0]!;
     expect(frame).toMatchObject({
-      layoutMode: 'HORIZONTAL', primaryAxisAlignItems: 'SPACE_BETWEEN', counterAxisAlignItems: 'CENTER',
-      paddingTop: 1, paddingRight: 2, paddingBottom: 3, paddingLeft: 4,
-      itemSpacing: 5, itemReverseZIndex: true,
-      layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'HUG',
+      layoutMode: 'HORIZONTAL',
+      primaryAxisAlignItems: 'SPACE_BETWEEN',
+      counterAxisAlignItems: 'CENTER',
+      paddingTop: 1,
+      paddingRight: 2,
+      paddingBottom: 3,
+      paddingLeft: 4,
+      itemSpacing: 5,
+      itemReverseZIndex: true,
+      layoutSizingHorizontal: 'FIXED',
+      layoutSizingVertical: 'HUG',
     });
     expect(child).toMatchObject({
-      layoutSizingHorizontal: 'FILL', layoutSizingVertical: 'HUG', layoutPositioning: 'AUTO',
-      minWidth: 20, maxWidth: null, minHeight: null, maxHeight: 80,
+      layoutSizingHorizontal: 'FILL',
+      layoutSizingVertical: 'HUG',
+      layoutPositioning: 'AUTO',
+      minWidth: 20,
+      maxWidth: null,
+      minHeight: null,
+      maxHeight: 80,
     });
   });
 
   it.each([
-    flexLayout({ primaryAxisAlign: 'space-evenly' }),
-    flexChildLayout({ sizingAlongPrimary: 'fill', primaryGrow: 2 }),
-  ])('rejects flex values that Figma cannot represent exactly', async (value) => {
-    const { figma } = createFakeFigma();
+    ['around', 'SPACE_AROUND'],
+    ['evenly', 'SPACE_EVENLY'],
+  ] as const)(
+    '[AL-PROBE-029] writes the current Figma primary-axis %s distribution',
+    async (mode, expected) => {
+      const { figma, page } = createFakeFigma();
+      const backend = createFigmaBackend(figma);
+      await backend.commit('current figma distribution', [
+        {
+          kind: 'create',
+          ref: nodeId('frame'),
+          nodeKind: 'frame',
+          config: {},
+        },
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId('frame'),
+          value: flexLayout({ distribution: { mode, gap: 0 } }),
+        },
+      ]);
+
+      expect(page.children[0]).toMatchObject({
+        primaryAxisAlignItems: expected,
+      });
+    },
+  );
+
+  it('rejects a negative wrapped-track gap before creating or mutating any Figma node', async () => {
+    const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
-    const operation: Operation = 'mode' in value
-      ? { kind: 'set-flex-layout', ref: nodeId('frame'), value }
-      : { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value };
-    await expect(backend.commit('unsupported flex', [
-      { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
-      { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
-      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
-      operation,
-    ])).rejects.toThrow(Unavailable);
+
+    await expect(
+      backend.commit('invalid figma counter gap', [
+        {
+          kind: 'create',
+          ref: nodeId('frame'),
+          nodeKind: 'frame',
+          config: {},
+        },
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId('frame'),
+          value: flexLayout({
+            direction: 'horizontal',
+            wrap: true,
+            counterAxis: { mode: 'auto', gap: -1 },
+          }),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
+
+    expect(page.children).toEqual([]);
+  });
+
+  it('does not touch horizontal wrap-only setters for a vertical layout', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    for (const key of [
+      'layoutWrap',
+      'counterAxisSpacing',
+      'counterAxisAlignContent',
+    ] as const) {
+      Object.defineProperty(frame, key, {
+        configurable: true,
+        get: () => (key === 'layoutWrap' ? 'NO_WRAP' : null),
+        set: () => {
+          throw new Error(`${key} is unavailable for vertical Auto Layout`);
+        },
+      });
+    }
+
+    await createFigmaBackend(figma).commit('vertical flex', [
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId(frame.id),
+        value: flexLayout({ direction: 'vertical', wrap: false }),
+      },
+    ]);
+
+    expect(frame.layoutMode).toBe('VERTICAL');
+  });
+
+  it('rejects vertical wrapping during preflight', async () => {
+    const { figma, page } = createFakeFigma();
+    const invalidVerticalWrap = {
+      ...flexLayout({ direction: 'vertical' }),
+      wrap: true,
+    };
+
+    await expect(
+      createFigmaBackend(figma).commit('invalid vertical wrap', [
+        {
+          kind: 'create',
+          ref: nodeId('frame'),
+          nodeKind: 'frame',
+          config: {},
+        },
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId('frame'),
+          value: invalidVerticalWrap,
+        },
+      ]),
+    ).rejects.toThrow('wrap is supported only for horizontal layout');
+
+    expect(page.children).toEqual([]);
   });
 
   it('rejects HUG child sizing on a node without intrinsic or auto-layout content', async () => {
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
-    await expect(backend.commit('invalid hug target', [
-      { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
-      { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
-      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
-      { kind: 'set-flex-layout', ref: nodeId('frame'), value: flexLayout() },
-      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value: flexChildLayout({ sizingAlongCross: 'hug' }) },
-    ])).rejects.toThrow(Unavailable);
+    await expect(
+      backend.commit('invalid hug target', [
+        { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
+        { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
+        { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
+        { kind: 'set-flex-layout', ref: nodeId('frame'), value: flexLayout() },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId('child'),
+          parent: nodeId('frame'),
+          value: flexChildLayout({
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+          }),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
     expect(page.children).toEqual([]);
   });
 
@@ -150,15 +303,125 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const wrongChild = makeNode('RECTANGLE');
     frame.appendChild!(descendant);
     const originalWidth = descendant.width;
+    frame.strokesIncludedInLayout = false;
+    frame.layoutWrap = 'NO_WRAP';
+    frame.counterAxisSpacing = null;
+    frame.counterAxisAlignContent = 'AUTO';
     const backend = createFigmaBackend(figma);
 
-    await expect(backend.commit('rollback flex side effects', [
-      { kind: 'set-flex-layout', ref: nodeId(frame.id), value: flexLayout({ mode: 'horizontal' }) },
-      { kind: 'set-flex-child', ref: nodeId(wrongChild.id), parent: nodeId(frame.id), value: flexChildLayout() },
-    ])).rejects.toThrow(Unavailable);
+    await expect(
+      backend.commit('rollback flex side effects', [
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId(frame.id),
+          value: flexLayout({
+            direction: 'horizontal',
+            wrap: true,
+            counterAxis: { mode: 'space-between', gap: 17 },
+            strokesIncludedInLayout: true,
+          }),
+        },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId(wrongChild.id),
+          parent: nodeId(frame.id),
+          value: flexChildLayout(),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
 
     expect(frame.layoutMode).toBe('NONE');
+    expect(frame.strokesIncludedInLayout).toBe(false);
+    expect(frame.layoutWrap).toBe('NO_WRAP');
+    expect(frame.counterAxisSpacing).toBeNull();
+    expect(frame.counterAxisAlignContent).toBe('AUTO');
     expect(descendant.width).toBe(originalWidth);
+  });
+
+  it('restores a vertical layout without writing wrap-only properties after the direction', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    const wrongChild = makeNode('RECTANGLE');
+    frame.layoutMode = 'VERTICAL';
+    let wrap: 'NO_WRAP' | 'WRAP' = 'NO_WRAP';
+    Object.defineProperty(frame, 'layoutWrap', {
+      configurable: true,
+      get: () => wrap,
+      set: (value: 'NO_WRAP' | 'WRAP') => {
+        if (frame.layoutMode !== 'HORIZONTAL') {
+          throw new Error(
+            'layoutWrap is unavailable outside horizontal Auto Layout',
+          );
+        }
+        wrap = value;
+      },
+    });
+
+    await expect(
+      createFigmaBackend(figma).commit('rollback vertical flex', [
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId(frame.id),
+          value: flexLayout({
+            direction: 'horizontal',
+            wrap: true,
+            counterAxis: { mode: 'space-between', gap: 12 },
+          }),
+        },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId(wrongChild.id),
+          parent: nodeId(frame.id),
+          value: flexChildLayout(),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
+
+    expect(frame.layoutMode).toBe('VERTICAL');
+    expect(frame.layoutWrap).toBe('NO_WRAP');
+  });
+
+  it('restores Auto Layout-only fields before returning a plain frame to NONE', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    const wrongChild = makeNode('RECTANGLE');
+    frame.layoutMode = 'NONE';
+    let primaryAxisAlignItems: NonNullable<typeof frame.primaryAxisAlignItems> =
+      'MAX';
+    Object.defineProperty(frame, 'primaryAxisAlignItems', {
+      configurable: true,
+      get: () => primaryAxisAlignItems,
+      set: (value: typeof primaryAxisAlignItems) => {
+        if (frame.layoutMode === 'NONE') {
+          throw new Error(
+            'primaryAxisAlignItems is unavailable outside Auto Layout',
+          );
+        }
+        primaryAxisAlignItems = value;
+      },
+    });
+
+    await expect(
+      createFigmaBackend(figma).commit('rollback plain frame', [
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId(frame.id),
+          value: flexLayout({
+            direction: 'horizontal',
+            alignment: { horizontal: 'start', vertical: 'start' },
+          }),
+        },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId(wrongChild.id),
+          parent: nodeId(frame.id),
+          value: flexChildLayout(),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
+
+    expect(frame.layoutMode).toBe('NONE');
+    expect(frame.primaryAxisAlignItems).toBe('MAX');
   });
   it('materializes a rectangle with position, resize, corner + a linear-gradient fill', async () => {
     const { figma, page } = createFakeFigma();
@@ -188,7 +451,8 @@ describe('createFigmaBackend — op stream → figma.*', () => {
 
     const fill = node.fills[0]!;
     expect(fill.type).toBe('GRADIENT_LINEAR');
-    if (fill.type !== 'GRADIENT_LINEAR') throw new Error('expected GRADIENT_LINEAR');
+    if (fill.type !== 'GRADIENT_LINEAR')
+      throw new Error('expected GRADIENT_LINEAR');
     expect(fill.gradientStops.length).toBe(2);
     expect(fill.gradientStops[0]!.color.r).toBeGreaterThan(0.9); // stop 0 red-ish
     expect(fill.gradientStops[0]!.color.b).toBeLessThan(0.1);
@@ -215,12 +479,22 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
     await universal.createRectangle({
-      fills: [imageFill({
-        imageHash: 'image-hash',
-        scaleMode: 'crop',
-        cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
-        adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
-      })],
+      fills: [
+        imageFill({
+          imageHash: 'image-hash',
+          scaleMode: 'crop',
+          cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+          adjustments: {
+            exposure: 0.2,
+            contrast: 0,
+            saturation: 0,
+            temperature: 0,
+            tint: 0,
+            highlights: 0,
+            shadows: 0,
+          },
+        }),
+      ],
     });
 
     expect(rectsOf(page)[0]!.fills[0]).toMatchObject({
@@ -228,7 +502,10 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       imageHash: 'image-hash',
       scaleMode: 'CROP',
       filters: { exposure: 0.2 },
-      imageTransform: [[0.5, 0, 0.25], [0, 0.5, 0.1]],
+      imageTransform: [
+        [0.5, 0, 0.25],
+        [0, 0.5, 0.1],
+      ],
     });
   });
 
@@ -236,13 +513,26 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
     await backend.commit('image patch', [
-      { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
+      {
+        kind: 'create',
+        ref: nodeId('image'),
+        nodeKind: 'rect',
+        config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] },
+      },
       {
         kind: 'set-image-properties',
         ref: nodeId('image'),
         value: {
           fit: 'cover',
-          adjustments: { exposure: 0.4, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+          adjustments: {
+            exposure: 0.4,
+            contrast: 0,
+            saturation: 0,
+            temperature: 0,
+            tint: 0,
+            highlights: 0,
+            shadows: 0,
+          },
         },
       },
     ]);
@@ -257,20 +547,26 @@ describe('createFigmaBackend — op stream → figma.*', () => {
   it('rejects an ambiguous image-node patch when a Figma node has multiple image paints', async () => {
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
-    await expect(backend.commit('ambiguous image patch', [
-      {
-        kind: 'create',
-        ref: nodeId('image'),
-        nodeKind: 'rect',
-        config: {
-          fills: [
-            imageFill({ imageHash: 'first', scaleMode: 'fit' }),
-            imageFill({ imageHash: 'second', scaleMode: 'fit' }),
-          ],
+    await expect(
+      backend.commit('ambiguous image patch', [
+        {
+          kind: 'create',
+          ref: nodeId('image'),
+          nodeKind: 'rect',
+          config: {
+            fills: [
+              imageFill({ imageHash: 'first', scaleMode: 'fit' }),
+              imageFill({ imageHash: 'second', scaleMode: 'fit' }),
+            ],
+          },
         },
-      },
-      { kind: 'set-image-properties', ref: nodeId('image'), value: { fit: 'cover' } },
-    ])).rejects.toThrow(Unavailable);
+        {
+          kind: 'set-image-properties',
+          ref: nodeId('image'),
+          value: { fit: 'cover' },
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
     expect(page.children).toHaveLength(0);
   });
 
@@ -279,7 +575,9 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const universal = createUniversal(createFigmaBackend(figma));
 
     await expect(
-      universal.createRectangle({ fills: [radialGradient({ stops: [{ color: '#f00', position: 0 }] })] }),
+      universal.createRectangle({
+        fills: [radialGradient({ stops: [{ color: '#f00', position: 0 }] })],
+      }),
     ).rejects.toThrow(Unavailable);
   });
 
@@ -314,7 +612,9 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const universal = createUniversal(createFigmaBackend(figma));
 
     await expect(
-      universal.createRectangle({ fills: [radialGradient({ stops: [{ color: '#f00', position: 0 }] })] }),
+      universal.createRectangle({
+        fills: [radialGradient({ stops: [{ color: '#f00', position: 0 }] })],
+      }),
     ).rejects.toThrow(Unavailable);
     // The whole op stream is validated BEFORE the first figma.* mutation, so the
     // rejected commit never materialized (or appended) the rectangle.
@@ -330,7 +630,14 @@ describe('createFigmaBackend — op stream → figma.*', () => {
 
     await expect(
       universal.createRectangle({
-        strokes: [stroke({ color: '#000000', width: 2, dashPattern: [4, 2], dashPhase: 3 })],
+        strokes: [
+          stroke({
+            color: '#000000',
+            width: 2,
+            dashPattern: [4, 2],
+            dashPhase: 3,
+          }),
+        ],
       }),
     ).rejects.toThrow(Unavailable);
     expect(page.children.length).toBe(0);
@@ -398,7 +705,11 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const ref = nodeId('tmp-1');
     const ops: Operation[] = [
       { kind: 'create', ref, nodeKind: 'rect', config: {} },
-      { kind: 'set-strokes', ref, value: [stroke({ color: '#000000', width: 1 })] },
+      {
+        kind: 'set-strokes',
+        ref,
+        value: [stroke({ color: '#000000', width: 1 })],
+      },
     ];
     await backend.commit('Strokes', ops);
     const node = rectsOf(page)[0]!;
@@ -415,7 +726,11 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const backend = createFigmaBackend(figma);
 
     await backend.commit('replace dashed stroke', [
-      { kind: 'set-strokes', ref: nodeId(node.id), value: [stroke({ color: '#000000', width: 2 })] },
+      {
+        kind: 'set-strokes',
+        ref: nodeId(node.id),
+        value: [stroke({ color: '#000000', width: 2 })],
+      },
     ]);
 
     expect(node.dashPattern).toEqual([]);
@@ -452,10 +767,15 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       {
         kind: 'set-strokes',
         ref,
-        value: [stroke({ color: '#000000', width: 1 }), stroke({ color: '#ff0000', width: 4 })],
+        value: [
+          stroke({ color: '#000000', width: 1 }),
+          stroke({ color: '#ff0000', width: 4 }),
+        ],
       },
     ];
-    await expect(backend.commit('Divergent strokes', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('Divergent strokes', ops)).rejects.toThrow(
+      Unavailable,
+    );
     expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
   });
 
@@ -467,7 +787,13 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const universal = createUniversal(createFigmaBackend(figma));
 
     await universal.createRectangle({
-      strokes: [stroke({ color: '#000000', width: 1, perSideWidth: { top: 12, right: 4, bottom: 4, left: 4 } })],
+      strokes: [
+        stroke({
+          color: '#000000',
+          width: 1,
+          perSideWidth: { top: 12, right: 4, bottom: 4, left: 4 },
+        }),
+      ],
     });
 
     const node = rectsOf(page)[0]!;
@@ -489,7 +815,11 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const backend = createFigmaBackend(figma);
 
     await backend.commit('replace per-side stroke', [
-      { kind: 'set-strokes', ref: nodeId(node.id), value: [stroke({ color: '#000000', width: 2 })] },
+      {
+        kind: 'set-strokes',
+        ref: nodeId(node.id),
+        value: [stroke({ color: '#000000', width: 2 })],
+      },
     ]);
 
     expect(node.strokeTopWeight).toBe(2);
@@ -511,12 +841,22 @@ describe('createFigmaBackend — op stream → figma.*', () => {
         kind: 'set-strokes',
         ref,
         value: [
-          stroke({ color: '#000000', width: 4, perSideWidth: { top: 12, right: 4, bottom: 4, left: 4 } }),
-          stroke({ color: '#ff0000', width: 4, perSideWidth: { top: 4, right: 4, bottom: 4, left: 4 } }),
+          stroke({
+            color: '#000000',
+            width: 4,
+            perSideWidth: { top: 12, right: 4, bottom: 4, left: 4 },
+          }),
+          stroke({
+            color: '#ff0000',
+            width: 4,
+            perSideWidth: { top: 4, right: 4, bottom: 4, left: 4 },
+          }),
         ],
       },
     ];
-    await expect(backend.commit('Divergent per-side strokes', ops)).rejects.toThrow(Unavailable);
+    await expect(
+      backend.commit('Divergent per-side strokes', ops),
+    ).rejects.toThrow(Unavailable);
     expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
   });
 
@@ -526,8 +866,16 @@ describe('createFigmaBackend — op stream → figma.*', () => {
 
     await universal.createRectangle({
       strokes: [
-        stroke({ color: '#000000', width: 4, perSideWidth: { top: 8, right: 2, bottom: 8, left: 2 } }),
-        stroke({ color: '#ff0000', width: 4, perSideWidth: { top: 8, right: 2, bottom: 8, left: 2 } }),
+        stroke({
+          color: '#000000',
+          width: 4,
+          perSideWidth: { top: 8, right: 2, bottom: 8, left: 2 },
+        }),
+        stroke({
+          color: '#ff0000',
+          width: 4,
+          perSideWidth: { top: 8, right: 2, bottom: 8, left: 2 },
+        }),
       ],
     });
 
@@ -544,7 +892,15 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const universal = createUniversal(createFigmaBackend(figma));
 
     await universal.createRectangle({
-      effects: [effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } })],
+      effects: [
+        effect({
+          type: 'dropShadow',
+          visible: true,
+          radius: 8,
+          color: '#00000040',
+          offset: { x: 2, y: 4 },
+        }),
+      ],
     });
 
     const node = rectsOf(page)[0]!;
@@ -562,14 +918,28 @@ describe('createFigmaBackend — op stream → figma.*', () => {
 
     await universal.createRectangle({
       effects: [
-        effect({ type: 'dropShadow', visible: true, radius: 1, color: '#000000' }),
-        effect({ type: 'innerShadow', visible: true, radius: 2, color: '#000000' }),
+        effect({
+          type: 'dropShadow',
+          visible: true,
+          radius: 1,
+          color: '#000000',
+        }),
+        effect({
+          type: 'innerShadow',
+          visible: true,
+          radius: 2,
+          color: '#000000',
+        }),
         effect({ type: 'blur', visible: true, radius: 3 }),
       ],
     });
 
     const node = rectsOf(page)[0]!;
-    expect(node.effects.map((e) => e.type)).toEqual(['DROP_SHADOW', 'INNER_SHADOW', 'LAYER_BLUR']);
+    expect(node.effects.map((e) => e.type)).toEqual([
+      'DROP_SHADOW',
+      'INNER_SHADOW',
+      'LAYER_BLUR',
+    ]);
   });
 
   it('treats an EMPTY effects array as a clear (node.effects stays [])', async () => {
@@ -601,11 +971,18 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const rect = nodeId('r-1');
     const ops: Operation[] = [
       { kind: 'create', ref: rect, nodeKind: 'rect', config: {} },
-      { kind: 'set-component-property', ref: rect, defId: 'Size', value: 'Large' },
+      {
+        kind: 'set-component-property',
+        ref: rect,
+        defId: 'Size',
+        value: 'Large',
+      },
     ];
     // set-component-property is handle-FREE in pre-flight, so it only throws at
     // apply — AFTER the rect materialized. The engine's rollback removes the orphan.
-    await expect(backend.commit('Set prop on a rect', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('Set prop on a rect', ops)).rejects.toThrow(
+      Unavailable,
+    );
     expect(page.children.length).toBe(0);
   });
 
@@ -613,13 +990,27 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const { figma, makeNode } = createFakeFigma();
     const instance = makeNode('INSTANCE');
     const failing = makeNode('RECTANGLE');
-    failing.resize = () => { throw new Error('resize failed'); };
+    failing.resize = () => {
+      throw new Error('resize failed');
+    };
     const backend = createFigmaBackend(figma);
 
-    await expect(backend.commit('component then fail', [
-      { kind: 'set-component-property', ref: nodeId(instance.id), defId: 'Label', value: 'New' },
-      { kind: 'set-scalar', ref: nodeId(failing.id), prop: 'width', value: 20 },
-    ])).rejects.toThrow('resize failed');
+    await expect(
+      backend.commit('component then fail', [
+        {
+          kind: 'set-component-property',
+          ref: nodeId(instance.id),
+          defId: 'Label',
+          value: 'New',
+        },
+        {
+          kind: 'set-scalar',
+          ref: nodeId(failing.id),
+          prop: 'width',
+          value: 20,
+        },
+      ]),
+    ).rejects.toThrow('resize failed');
 
     expect(instance.componentProperties?.Label?.value).toBe('Old');
   });
@@ -637,12 +1028,21 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       { kind: 'create', ref: first, nodeKind: 'rect', config: {} },
       { kind: 'create', ref: second, nodeKind: 'rect', config: {} },
       { kind: 'place-node', ref: first, parent: frame },
-      { kind: 'group', ref: group, nodes: [first, second], parent: null, index: 0 },
+      {
+        kind: 'group',
+        ref: group,
+        nodes: [first, second],
+        parent: null,
+        index: 0,
+      },
     ]);
 
     const grouped = page.children[0]!;
     expect(grouped.type).toBe('GROUP');
-    expect(grouped.children?.map((node) => node.type)).toEqual(['RECTANGLE', 'RECTANGLE']);
+    expect(grouped.children?.map((node) => node.type)).toEqual([
+      'RECTANGLE',
+      'RECTANGLE',
+    ]);
   });
 
   it('loads every current font before replacing Figma text characters', async () => {
@@ -662,11 +1062,22 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     const backend = createFigmaBackend(figma);
 
     await backend.commit('Text', [
-      { kind: 'create', ref: nodeId('text'), nodeKind: 'text', config: { characters: 'New' } },
+      {
+        kind: 'create',
+        ref: nodeId('text'),
+        nodeKind: 'text',
+        config: { characters: 'New' },
+      },
     ]);
 
     expect(loadFontAsync).toHaveBeenCalledTimes(2);
-    expect(loadFontAsync).toHaveBeenNthCalledWith(1, { family: 'Inter', style: 'Regular' });
-    expect(loadFontAsync).toHaveBeenNthCalledWith(2, { family: 'Inter', style: 'Bold' });
+    expect(loadFontAsync).toHaveBeenNthCalledWith(1, {
+      family: 'Inter',
+      style: 'Regular',
+    });
+    expect(loadFontAsync).toHaveBeenNthCalledWith(2, {
+      family: 'Inter',
+      style: 'Bold',
+    });
   });
 });
