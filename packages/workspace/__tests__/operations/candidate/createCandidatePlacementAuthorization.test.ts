@@ -1,5 +1,5 @@
 import { createTestNode as createNode } from "@repo/engine/testing";
-import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { DEFAULT_FLEX_LAYOUT } from "@repo/engine/layout";
 import { hashCanonicalJsonValue } from "@repo/shared";
 import { describe, expect, it } from "vitest";
 import { WorkspaceTesting } from "../../../src/testing";
@@ -106,11 +106,11 @@ describe("createCandidatePlacementAuthorization", () => {
   it("authors direct child before, after, and append slots with the parent's layout kind", async () => {
     await withPage("placement-authorizer-child-slots", (page) => {
       const horizontal = createNode("frame", {
-        children: { layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "horizontal" } },
+        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: "horizontal" } },
       });
       horizontal.id = "horizontal";
       const vertical = createNode("frame", {
-        children: { layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "vertical" } },
+        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: "vertical" } },
       });
       vertical.id = "vertical";
       const overlay = createNode("frame");

@@ -8,13 +8,22 @@
 
 import { describe, it, expect } from 'vitest';
 import * as Y from 'yjs';
-import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import {
+  yXmlFragmentToProsemirrorJSON,
+  prosemirrorJSONToYXmlFragment,
+} from 'y-prosemirror';
 import { WorkspaceTesting } from '../../src/testing';
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
-import { textSchema, type BaseNode } from '@repo/engine/nodes';
+import {
+  cloneNode,
+  createNode,
+  textSchema,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { parseTokenId, type Token } from '@repo/engine/tokens';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 function setToken(
   doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>,
@@ -40,7 +49,12 @@ function rect(id: string): BaseNode {
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -65,26 +79,35 @@ async function propagate(
 function seedTextRun(graph: SceneGraph, nodeId: string): void {
   const tmpDoc = new Y.Doc();
   const tmpFragment = tmpDoc.get('f', Y.XmlFragment);
-  prosemirrorJSONToYXmlFragment(textSchema, {
-    type: 'doc',
-    content: [
-      {
-        type: 'paragraph',
-        attrs: { textAlign: 'left', paragraphSpacing: 0 },
-        content: [{ type: 'text', text: 'Hello' }],
-      },
-    ],
-  }, tmpFragment);
+  prosemirrorJSONToYXmlFragment(
+    textSchema,
+    {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'left', paragraphSpacing: 0 },
+          content: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
+    },
+    tmpFragment,
+  );
   graph.updateComponent(nodeId, 'text', { doc: tmpFragment });
 }
 
-function readTextMarkValue(graph: SceneGraph, nodeId: string, markType: string): unknown {
+function readTextMarkValue(
+  graph: SceneGraph,
+  nodeId: string,
+  markType: string,
+): unknown {
   const node = graph.getNode(nodeId);
   if (!node || !node.components.text) throw new Error('text not present');
   const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
   const textRun = json.content?.[0]?.content?.[0];
   return textRun?.marks?.find(
-    (m: { type: string; attrs?: Record<string, unknown> }) => m.type === markType,
+    (m: { type: string; attrs?: Record<string, unknown> }) =>
+      m.type === markType,
   )?.attrs?.value;
 }
 
@@ -96,7 +119,9 @@ describe('propagateValueSources', () => {
 
     doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
     setToken(doc, 's', 'spacing.base', {
-      name: 'base', type: 'number', value: { type: 'number', source: '8' },
+      name: 'base',
+      type: 'number',
+      value: { type: 'number', source: '8' },
     });
 
     graph.addNode(rect('n1'));
@@ -112,7 +137,9 @@ describe('propagateValueSources', () => {
 
     // Change the token → propagate → 10 * 2 = 20.
     setToken(doc, 's', 'spacing.base', {
-      name: 'base', type: 'number', value: { type: 'number', source: '10' },
+      name: 'base',
+      type: 'number',
+      value: { type: 'number', source: '10' },
     });
     await propagate(doc, new Set(['spacing.base']));
     expect(graph.getNode('n1')?.components.transform.width).toBe(20);
@@ -158,7 +185,9 @@ describe('propagateValueSources', () => {
 
     doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
     setToken(doc, 's', 'spacing.base', {
-      name: 'base', type: 'number', value: { type: 'number', source: '8' },
+      name: 'base',
+      type: 'number',
+      value: { type: 'number', source: '8' },
     });
 
     graph.addNode(rect('n1'));
@@ -189,7 +218,9 @@ describe('propagateValueSources', () => {
 
     doc.tokenStore.addSet({ id: 's', name: 'S', tokens: {} });
     setToken(doc, 's', 'lh.tight', {
-      name: 'tight', type: 'dimension', value: { type: 'dimension', source: '120%' },
+      name: 'tight',
+      type: 'dimension',
+      value: { type: 'dimension', source: '120%' },
     });
 
     const text: BaseNode = {
@@ -199,7 +230,12 @@ describe('propagateValueSources', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     };
     graph.addNode(text);
@@ -215,7 +251,10 @@ describe('propagateValueSources', () => {
 
     // The mark stays { unit: 'percent', value: 120 } — NOT the lossy 1.2px the
     // old resolved-value roundtrip produced.
-    expect(readTextMarkValue(graph, 't1', 'lineHeight')).toEqual({ unit: 'percent', value: 120 });
+    expect(readTextMarkValue(graph, 't1', 'lineHeight')).toEqual({
+      unit: 'percent',
+      value: 120,
+    });
 
     await doc.destroy();
   });
@@ -275,7 +314,12 @@ describe('propagateValueSources', () => {
       parentId: null,
       components: {
         transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
       },
     };
     graph.addNode(text);
@@ -283,7 +327,9 @@ describe('propagateValueSources', () => {
 
     await doc.atomic('Bind', () => {
       graph.updateComponent('t1', 'valueSources', {
-        sources: { 'text:fontSize': { source: '{type.body}', subField: 'fontSize' } },
+        sources: {
+          'text:fontSize': { source: '{type.body}', subField: 'fontSize' },
+        },
       });
     });
 
@@ -296,5 +342,104 @@ describe('propagateValueSources', () => {
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(24);
 
     await doc.destroy();
+  });
+
+  it('[AL-PROBE-054] preserves a copied gap binding across same, missing, and swapped token libraries', async () => {
+    const sourceLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'horizontal' as const,
+      distribution: { mode: 'packed' as const, gap: 12 },
+      padding: { ...DEFAULT_FLEX_LAYOUT.padding, left: 3 },
+    };
+    const source = createNode('frame', {
+      children: {
+        flexLayout: sourceLayout,
+      },
+      valueSources: {
+        sources: {
+          'layout:gap': { source: '{layout.shared-gap}' },
+          'layout:paddingLeft': { source: '{layout.shared-padding}' },
+        },
+      },
+    });
+    source.id = 'source-frame';
+
+    const scenarios = [
+      {
+        name: 'same',
+        gap: 20,
+        padding: 9,
+        expectedGap: 20,
+        expectedPadding: 9,
+      },
+      {
+        name: 'missing',
+        gap: null,
+        padding: null,
+        expectedGap: 12,
+        expectedPadding: 3,
+      },
+      {
+        name: 'swapped',
+        gap: 40,
+        padding: 17,
+        expectedGap: 40,
+        expectedPadding: 17,
+      },
+    ] as const;
+
+    for (const scenario of scenarios) {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `copy-layout-binding-${scenario.name}`,
+      });
+      try {
+        const graph = doc.getPages()[0]!.sceneGraph;
+        const copy = cloneNode(source, 'independent');
+        copy.id = `copy-${scenario.name}`;
+        await doc.atomic('Paste copied frame', () => graph.addNode(copy));
+
+        if (scenario.gap !== null && scenario.padding !== null) {
+          const setId = `${scenario.name}-library`;
+          doc.tokenStore.addSet({ id: setId, name: setId, tokens: {} });
+          setToken(doc, setId, 'layout.shared-gap', {
+            name: 'shared-gap',
+            type: 'spacing',
+            value: {
+              type: 'spacing',
+              source: String(scenario.gap),
+            },
+          });
+          setToken(doc, setId, 'layout.shared-padding', {
+            name: 'shared-padding',
+            type: 'spacing',
+            value: {
+              type: 'spacing',
+              source: String(scenario.padding),
+            },
+          });
+        }
+
+        await propagate(
+          doc,
+          new Set(['layout.shared-gap', 'layout.shared-padding']),
+        );
+
+        const copied = graph.getNode(copy.id)!;
+        expect(copied.components.children?.flexLayout?.distribution.gap).toBe(
+          scenario.expectedGap,
+        );
+        expect(copied.components.children?.flexLayout?.padding.left).toBe(
+          scenario.expectedPadding,
+        );
+        expect(copied.components.valueSources?.sources['layout:gap']).toEqual({
+          source: '{layout.shared-gap}',
+        });
+        expect(
+          copied.components.valueSources?.sources['layout:paddingLeft'],
+        ).toEqual({ source: '{layout.shared-padding}' });
+      } finally {
+        await doc.destroy();
+      }
+    }
   });
 });

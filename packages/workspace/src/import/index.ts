@@ -7,3 +7,8 @@ export {
   type FinalizeSourceImportOptions,
   type FinalizeSourceImportResult,
 } from './finalizeSourceImport';
+export {
+  withTransientSourceImportScene,
+  type TransientSourceImportResources,
+  type TransientSourceImportScene,
+} from './withTransientSourceImportScene';

@@ -451,7 +451,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         index,
       );
     }
-    createdNodeHasLayout.set(node.id, node.components.children?.layout != null);
+    createdNodeHasLayout.set(node.id, node.components.children?.flexLayout != null);
     hydratedGraphTargets.add(node.id);
   };
 
@@ -649,7 +649,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         validateNodeResourceReferences(operation.node, resources, index);
         createdNodeHasLayout.set(
           id,
-          operation.node.components.children?.layout != null,
+          operation.node.components.children?.flexLayout != null,
         );
         candidateToNativeId[id] = id;
         if (parentId === null) rootIds.push(id);
@@ -673,7 +673,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         if (operation.patch.component === "children") {
           createdNodeHasLayout.set(
             operation.nodeId,
-            operation.patch.value.layout != null,
+            operation.patch.value.flexLayout != null,
           );
         }
         if (operation.patch.component === "image") {
