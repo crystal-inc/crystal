@@ -629,6 +629,8 @@ impl BleedScratches {
 /// has already split `ctx` off `self`, so a method would re-borrow the rest of
 /// `self` and collide with the live `snapshot_pool` borrow.
 pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
+    #[cfg(test)]
+    RENDER_TARGET_ALLOCATION_COUNT.with(|count| count.set(count.get() + 1));
     let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Premul, None);
     gpu::surfaces::render_target(
         ctx,
@@ -640,4 +642,20 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
         false,
         None,
     )
+}
+
+#[cfg(test)]
+thread_local! {
+    static RENDER_TARGET_ALLOCATION_COUNT: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
+}
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+pub(crate) fn reset_render_target_allocation_count() {
+    RENDER_TARGET_ALLOCATION_COUNT.with(|count| count.set(0));
+}
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+pub(crate) fn render_target_allocation_count() -> usize {
+    RENDER_TARGET_ALLOCATION_COUNT.with(std::cell::Cell::get)
 }

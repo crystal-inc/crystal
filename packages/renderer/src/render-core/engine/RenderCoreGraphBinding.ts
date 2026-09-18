@@ -14,6 +14,12 @@ import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge'
 import { effectiveBodyParentOffset } from '../preview/effectiveBodyParentOffset';
 import { setActiveTextLayoutSource } from '../readback/activeTextLayoutSource';
 import { installTextLayoutSource } from '../readback/installTextLayoutSource';
+import { installTextLayoutMetricsProvider } from '../readback/installTextLayoutMetricsProvider';
+import {
+  getActiveTextLayoutMetricsProvider,
+  setActiveTextLayoutMetricsProvider,
+} from '../../text-metrics/activeTextLayoutMetricsProvider';
+import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
 
 export interface RenderCoreGraphBindingHost {
@@ -49,6 +55,12 @@ export class RenderCoreGraphBinding {
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
     markDirty: () => this.host.markDirty(),
+    // A measurement taken before this face landed may have been against a
+    // fallback, so every cached one is now stale.
+    onFontPushed: () => {
+      const provider = getActiveTextLayoutMetricsProvider();
+      if (provider) clearTextIntrinsicMetricsCache(provider);
+    },
   });
 
   private readonly assetPushChannel = createAssetPushChannel({
@@ -122,6 +134,10 @@ export class RenderCoreGraphBinding {
     this.disposeAssetPush?.();
     this.disposeAssetPush = this.assetPushChannel.install();
     installTextLayoutSource(this.host.getCore(), serializer);
+    // Scene Geometry's text authority. Rebuilt with the serializer because the
+    // font-id space is the serializer's; cleared in `destroy` beside the
+    // read-back source, so the two seams have one lifecycle between them.
+    installTextLayoutMetricsProvider(this.host.getCore(), serializer);
 
     const core = this.host.getCore();
     this.bridge = core
@@ -248,6 +264,7 @@ export class RenderCoreGraphBinding {
     this.disposeAssetPush?.();
     this.disposeAssetPush = null;
     setActiveTextLayoutSource(null);
+    setActiveTextLayoutMetricsProvider(null);
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge = null;

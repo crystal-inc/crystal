@@ -36,6 +36,7 @@ type RequiredFontContract = {
   readonly family: string;
   readonly weight: number;
   readonly style: 'normal' | 'italic';
+  readonly isFallback?: boolean;
 };
 type RequiredImageContract = {
   readonly kind: 'image';
@@ -84,6 +85,15 @@ type UnsupportedFontFailureContract = {
   readonly resourceId: string;
   readonly reason: string;
 };
+type TextMeasurementUnavailableFailureContract = {
+  readonly kind: 'text-measurement-unavailable';
+  readonly reason:
+    | 'provider-unavailable'
+    | 'resource-unavailable'
+    | 'measurement-unavailable'
+    | 'measurement-limit-exceeded';
+  readonly message: string;
+};
 type InvalidAcknowledgementFailureContract = {
   readonly kind: 'invalid-resource-acknowledgement';
   readonly issue:
@@ -118,6 +128,7 @@ type ResourceLimitFailureContract = {
 type ReadinessFailureContract =
   | LayoutUnsettledFailureContract
   | MissingFontFailureContract
+  | TextMeasurementUnavailableFailureContract
   | UnsupportedFontFailureContract
   | InvalidAcknowledgementFailureContract
   | RenderIncompleteFailureContract
@@ -127,6 +138,7 @@ type OperationFailureContract = {
   readonly operation:
     | 'create-session'
     | 'register-resources'
+    | 'prepare-geometry'
     | 'apply-snapshot'
     | 'settle-render'
     | 'export-root'
@@ -265,6 +277,7 @@ describe('candidate render public contracts', () => {
     expectTypeOf<CandidateRenderReadinessFailureV1['kind']>().toEqualTypeOf<
       | 'layout-unsettled'
       | 'missing-font'
+      | 'text-measurement-unavailable'
       | 'unsupported-font'
       | 'invalid-resource-acknowledgement'
       | 'render-incomplete'
@@ -331,6 +344,7 @@ describe('candidate render public contracts', () => {
     expectTypeOf<CandidateRasterizerFailureV1['kind']>().toEqualTypeOf<
       | 'layout-unsettled'
       | 'missing-font'
+      | 'text-measurement-unavailable'
       | 'unsupported-font'
       | 'invalid-resource-acknowledgement'
       | 'render-incomplete'

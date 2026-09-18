@@ -130,14 +130,22 @@ const markAttrs = (defaultValue: unknown) => ({
  * (font shorthand inputs, letter-spacing, line-height, text-transform) need
  * to round-trip through CSS.
  *
- * Values map to CSS exactly the way `shapes/text/wrap.ts` and
- * `shapes/text/measure.ts` consume them, so `coordsAtPos` for the caret +
- * `Range.getClientRects()` for the selection band land on the same pixels
- * as the painted glyphs.
+ * These are the DOM shim's own metrics, not the document's. The size of a text
+ * node, and the line height its Auto setting resolves to, come from the
+ * renderer's canonical layout (render-core's SkParagraph, reached through
+ * `TextLayoutMetricsProvider`); nothing here is consulted for either. What this
+ * has to do is keep the invisible editable's own `coordsAtPos` and
+ * `Range.getClientRects()` close enough to the painted glyphs that the IME and
+ * native selection land in the right place.
  *
  *   - `letterSpacing.percent → em` so it tracks the run's resolved fontSize
  *      without us needing to know it here (CSS does the arithmetic).
- *   - `lineHeight.auto → 1.2`  matches `AUTO_LINE_HEIGHT_MULTIPLIER`.
+ *   - `lineHeight.auto → 1.2` is CSS's own rough stand-in for `normal`, and is
+ *      APPROXIMATE by nature: real Auto line height is a property of the face
+ *      (Skia measures Inter at 100 px as 121, where 1.2 gives 120), so the shim
+ *      drifts from the canvas by that difference on tall documents. Correcting
+ *      it needs the resolved per-font value, which is not knowable in this
+ *      package.
  *   - `lineHeight.percent`     emits a unitless multiplier (CSS spec: `<number>`).
  *   - `textCase` maps the engine's `upper/lower/title` to CSS
  *      `uppercase/lowercase/capitalize`. `small-caps` has no metric-faithful

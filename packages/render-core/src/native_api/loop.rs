@@ -900,6 +900,9 @@ pub(crate) fn run_thread(
     drop(ctx);
 }
 
+/// Answer the read-backs that CANNOT be answered before the host has a
+/// background (and therefore a paintable surface) with their documented empty
+/// value, and let everything else through to the state handler.
 pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
     match message {
         Msg::SavedLayerCount { reply } => {
@@ -923,9 +926,6 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
         }
         Msg::PmPosAtPoint { reply, .. } => {
             let _ = reply.send(0);
-        }
-        Msg::TextExtents { reply, .. } => {
-            let _ = reply.send([0.0; 2]);
         }
         Msg::MeasureLabel { reply, .. } => {
             let _ = reply.send(0.0);
@@ -1259,10 +1259,6 @@ fn handle(
         }
         Msg::TextLayoutSnapshot { id, reply } => {
             let _ = reply.send(state.text_layout_snapshot(id));
-            false
-        }
-        Msg::TextExtents { id, reply } => {
-            let _ = reply.send(state.text_extents(id));
             false
         }
         Msg::SamplePixels { x, y, w, h, reply } => {

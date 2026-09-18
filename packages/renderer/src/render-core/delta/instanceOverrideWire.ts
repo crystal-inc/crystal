@@ -16,7 +16,7 @@ import {
   KINDS_V2,
   SECTION_BITS,
 } from '../generated/deltaLayoutV2';
-import { flattenTextDoc } from '../readback/flattenTextDoc';
+import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { NodeSections } from './collectNodeSections';
 import { borderContourFor, cornerRadiusToWireTuple } from './geometryWire';
@@ -213,8 +213,8 @@ function overrideSections(
     sections.mask |= SECTION_BITS.image;
   }
   if (domains.has('text') && effective.components.text !== undefined) {
-    sections.text = flattenTextDoc(
-      effective.components.text,
+    sections.text = flattenTextNode(
+      effective,
       (family, weight, italic) => registry.fontIdFor(family, weight, italic),
     );
     sections.mask |= SECTION_BITS.text;

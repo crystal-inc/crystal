@@ -186,14 +186,14 @@ export function applyListKindToYFragment(
 
   // Selection that spans the affected paragraph range; wrapInList /
   // liftListItem both operate on the current selection.
-  const selectionAnchor =
-    options.range === undefined
-      ? TextSelection.create(
-          initialDoc,
-          Math.min(1, initialDoc.content.size),
-          Math.max(1, initialDoc.content.size - 1),
-        )
-      : TextSelection.create(initialDoc, range.from, range.to);
+  const selectionAnchor = TextSelection.between(
+    initialDoc.resolve(
+      Math.max(0, Math.min(range.from, initialDoc.content.size)),
+    ),
+    initialDoc.resolve(
+      Math.max(0, Math.min(range.to, initialDoc.content.size)),
+    ),
+  );
   let state = EditorState.create({ schema: textSchema, doc: initialDoc, selection: selectionAnchor });
 
   /** Run a PM command on the current state, swap state with the result if

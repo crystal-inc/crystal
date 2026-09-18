@@ -3,6 +3,14 @@ import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import { inertTextMeasurement } from './_inertTextMeasurement';
+
+const createHost = (invoke: TauriInvoke) =>
+  createTauriRenderCoreHost({
+    invoke,
+    textMeasurement: inertTextMeasurement(),
+  });
+
 const snapshot = (presented: string | null, hostInstance = '10') => ({
   hostInstance,
   sceneGeneration: '7',
@@ -15,7 +23,7 @@ describe('native presented scene receipt', () => {
     const invoke = vi.fn(async (command: string) =>
       command === 'read_presentation_state' ? snapshot(presented) : 0,
     ) as TauriInvoke;
-    const host = createTauriRenderCoreHost({ invoke });
+    const host = createHost(invoke);
     host.setBackground(0, 0, 0);
     host.render(0, 16);
     let done = false;
@@ -41,7 +49,7 @@ describe('native presented scene receipt', () => {
       const invoke = vi.fn(async () =>
         ++calls === 1 ? snapshot(null) : next,
       ) as TauriInvoke;
-      const host = createTauriRenderCoreHost({ invoke });
+      const host = createHost(invoke);
       expect(
         await host.awaitPresentedScene!(new AbortController().signal),
       ).toBeNull();
@@ -56,7 +64,7 @@ describe('native presented scene receipt', () => {
           resolve = done;
         }),
     ) as TauriInvoke;
-    const host = createTauriRenderCoreHost({ invoke });
+    const host = createHost(invoke);
     const abort = new AbortController();
     const pending = host.awaitPresentedScene!(abort.signal);
     abort.abort();

@@ -3,7 +3,8 @@
 //! list-marker prefix. NO layout here.
 
 use skia_safe::{
-    canvas::SaveLayerRec, image_filters,
+    canvas::SaveLayerRec,
+    image_filters,
     textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
     BlendMode, Canvas, Paint, Rect,
 };
@@ -60,7 +61,10 @@ pub fn paint_text(
             crate::metrics::with_paint(|p| p.glyph_runs = p.glyph_runs.saturating_add(1));
             para.paint(
                 canvas,
-                (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+                (
+                    x + cached.x_origins[i],
+                    y + v_offset + cached.block_offsets[i],
+                ),
             );
         }
     };
@@ -78,7 +82,10 @@ pub fn paint_text(
         for (i, para) in paras.iter().enumerate() {
             para.paint(
                 canvas,
-                (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+                (
+                    x + cached.x_origins[i],
+                    y + v_offset + cached.block_offsets[i],
+                ),
             );
         }
     };
@@ -183,14 +190,9 @@ pub fn paint_text_shadows(
         let sigma = effect.radius * 0.5;
         // Straight-alpha 0xRRGGBBAA → Skia (a, r, g, b), then fold world opacity.
         let color = rgba_color(effect.rgba);
-        let Some(filter) = image_filters::drop_shadow_only(
-            effect.offset,
-            (sigma, sigma),
-            color,
-            None,
-            None,
-            None,
-        ) else {
+        let Some(filter) =
+            image_filters::drop_shadow_only(effect.offset, (sigma, sigma), color, None, None, None)
+        else {
             continue;
         };
         let mut layer_paint = Paint::default();
@@ -200,7 +202,10 @@ pub fn paint_text_shadows(
         for (i, para) in cached.paragraphs.iter().enumerate() {
             para.paint(
                 canvas,
-                (x + cached.x_origins[i], y + v_offset + cached.block_offsets[i]),
+                (
+                    x + cached.x_origins[i],
+                    y + v_offset + cached.block_offsets[i],
+                ),
             );
         }
         canvas.restore();

@@ -1,6 +1,6 @@
-use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
+use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, snapshot_text_layout_payload, text_paint_extent, text_vertical_offset};
 use crate::scene::modifiers::Modifiers;
-use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
+use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::{FontStore, measure_label_width};
 use crate::tiles::grid::{Bounds, tile_baked_world_rect};
@@ -128,7 +128,9 @@ pub(super) struct TextLayoutBatchResult {
     /// or non-text id in the tail is not here (it needs no work), which is exactly
     /// what the render pre-pass records as "tiles may hold a TEXTLESS bake".
     pub deferred: Vec<u32>,
-    /// Ids laid out whose glyphs overflow their box (`total_height > box_h`).
+    /// Ids laid out whose painted marks escape their box in ANY direction — a
+    /// swash past the right edge, a slant, a negative left side bearing, ink
+    /// above the origin, a block or an authored underline below it.
     pub overflowed: Vec<u32>,
     /// How many candidates this batch actually laid out (cache misses that got
     /// through the budget gates).
@@ -217,13 +219,25 @@ pub(super) fn layout_text_batch(
             continue;
         }
         // (Re)lay-out: EXPENSIVE, paid here ONCE, never per tile.
-        let Some(text) = pool.get(nid).and_then(|s| s.text.as_ref()) else {
+        let Some(shape) = pool.get(nid) else {
+            consumed = i + 1;
+            continue;
+        };
+        let Some(text) = shape.text.as_ref() else {
             consumed = i + 1;
             continue;
         };
         laid_out += 1;
         let cached = layout_text(fonts, text, box_w, box_h, version, stroke);
-        if cached.total_height > box_h {
+        // Did the layout put anything OUTSIDE the node's box, in any direction?
+        // `update_subtree_tiles` had only the box to index this node by (the
+        // layout did not exist yet), so anything outside it needs the range
+        // re-derived or it is culled in the tiles it escapes into. Measured
+        // against the node's OWN box, not the layout constraint `box_w`, which is
+        // unbounded for the auto-width modes.
+        let node_box = modifiers.effective_local(shape);
+        let [l, t, r, b] = text_paint_extent(Some(text), node_box.w, node_box.h, Some(&cached));
+        if l < 0.0 || t < 0.0 || r > node_box.w || b > node_box.h {
             overflowed.push(nid);
         }
         batch.destination.insert(nid, cached);
@@ -420,7 +434,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     }
     state.text_layout.extend(fresh);
     // Re-derive the grid range for any overflowing text NOW (layout is cached, so
-    // `update_subtree_tiles` reads the glyph extent via `text_extent_height`), before
+    // `update_subtree_tiles` reads the painted region via `text_paint_extent`), before
     // the schedule is built — so the overflow tiles are scheduled + painted this frame.
     for id in reindex_overflow {
         update_subtree_tiles(state, id);
@@ -428,23 +442,18 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
 }
 
 
-/// The node's vertical-align shift in node-local paint space — identical to the
-/// paint walk's `v_offset` (only a FIXED-box node distributes slack; auto modes
-/// hug content so it's a no-op). Reads the cached `total_height`, no layout.
+/// The node's vertical-align shift in node-local paint space — the SAME
+/// `text_vertical_offset` the paint walk positions the glyphs by and
+/// `text_paint_extent` covers them at, so a caret cannot land in a different
+/// place from the text it sits in. Reads the cached `total_height`, no layout.
+///
+/// Measured against the COMMITTED `shape.h` rather than a modifier box: a
+/// read-back answers about the committed document.
 fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
     let Some(shape) = state.pool.get(id) else {
         return 0.0;
     };
-    match shape.text.as_ref().map(|t| t.auto_resize) {
-        Some(AutoResize::Fixed) => {
-            match shape.text.as_ref().map(|t| t.vertical_align).unwrap_or_default() {
-                VerticalAlign::Top => 0.0,
-                VerticalAlign::Middle => ((shape.h - cached.total_height) / 2.0).max(0.0),
-                VerticalAlign::Bottom => (shape.h - cached.total_height).max(0.0),
-            }
-        }
-        _ => 0.0,
-    }
+    text_vertical_offset(shape.text.as_ref(), shape.h, cached.total_height)
 }
 
 
@@ -502,22 +511,10 @@ impl RenderState {
     pub fn text_layout_snapshot(&self, id: u32) -> Vec<u8> {
         match (self.text_layout.get(&id), self.pool.get(id)) {
             (Some(cached), Some(shape)) => match shape.text.as_ref() {
-                Some(text) => serialize_layout_snapshot(cached, text),
+                Some(text) => serialize_layout_snapshot(cached, text, text_v_offset(self, id, cached)),
                 None => Vec::new(),
             },
             _ => Vec::new(),
-        }
-    }
-
-    /// Laid-out extents (packed `[content_width, total_height]`) for text node
-    /// `id`'s cached layout. A cache miss returns `[0, 0]`.
-    pub fn text_extents(&self, id: u32) -> [f32; 2] {
-        match self.text_layout.get(&id) {
-            Some(cached) => {
-                let (w, h) = text_extents_query(cached);
-                [w, h]
-            }
-            None => [0.0, 0.0],
         }
     }
 
@@ -532,6 +529,37 @@ impl RenderState {
             .unwrap_or(0.0)
     }
 
+    /// Canonical text-layout metrics for the payload the caller is
+    /// holding, encoded for the cross-host wire. `None` when the payload cannot
+    /// be decoded — never an estimate.
+    ///
+    /// The ONLY thing this borrows from `RenderState` is the font store: the
+    /// registered faces and the fallback chain that decide what the text shapes
+    /// as. It reads no shape, no layout cache and no painted surface, which is
+    /// exactly why it can answer for a payload that has never been rendered.
+    /// Both WASM instances route through the same `measure_text_layout_payload`,
+    /// so painting and measurement cannot answer differently.
+    pub fn text_layout_metrics(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Option<[u8; TEXT_LAYOUT_METRICS_BYTES]> {
+        measure_text_layout_payload(&self.fonts, document, box_w, box_h, revision).ok()
+    }
+
+    /// Canonical payload-in/positions-out twin of `text_layout_metrics` for a
+    /// materialized occurrence that has no physical retained node id.
+    pub fn text_layout_payload_snapshot(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Option<Vec<u8>> {
+        snapshot_text_layout_payload(&self.fonts, document, box_w, box_h, revision).ok()
+    }
 }
 
 

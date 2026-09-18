@@ -633,10 +633,6 @@ impl RenderHost {
         self.request(|reply| Msg::TextLayoutSnapshot { id, reply })
     }
 
-    pub fn text_extents(&self, id: u32) -> Result<[f32; 2], HostDead> {
-        self.request(|reply| Msg::TextExtents { id, reply })
-    }
-
     pub fn sample_pixels(&self, x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, HostDead> {
         self.request(|reply| Msg::SamplePixels { x, y, w, h, reply })
     }

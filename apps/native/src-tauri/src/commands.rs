@@ -26,7 +26,6 @@
 //!   are unaffected.
 //! - Buffer read-backs (`text_layout_snapshot`, `read_frame_metrics`,
 //!   `sample_pixels`) reply with `tauri::ipc::Response::new(bytes)`;
-//!   `text_extents` replies with a JSON `[w, h]` array.
 //!
 //! ## Liveness contract
 //! Every host-forwarding command maps a missing host (`None`) or a dead render
@@ -569,18 +568,6 @@ pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Resu
 // All four read-backs are request/reply round-trips that block until the render
 // thread answers (a snapshot/metrics read renders until `Full` first), so each
 // runs on the blocking pool via `spawn_blocking` rather than Tauri's main thread.
-
-/// `text_extents` — `{ id }` → JSON `[w, h]`.
-#[tauri::command]
-pub async fn text_extents(state: State<'_, AppState>, id: u32) -> Result<[f32; 2], String> {
-    log_first_command("text_extents");
-    let host = clone_host(state.inner())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        host.text_extents(id).map_err(|_| "host dead".to_string())
-    })
-    .await
-    .map_err(|_| "host dead".to_string())?
-}
 
 /// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
 #[tauri::command]

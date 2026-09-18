@@ -7,7 +7,12 @@ import type {
   LineHeightValue,
   TextAlign,
 } from './types';
-import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE, resolveLineHeight } from './measure';
+import {
+  APPROXIMATE_BASELINE_RATIO,
+  APPROXIMATE_LINE_HEIGHT_RATIO,
+  DEFAULT_FONT_SIZE,
+  resolveLineHeight,
+} from './measure';
 import { wrapRunsIntoLines } from './wrap';
 import { computeAlignmentOffset, computeJustifySlack } from './align';
 import { applyTruncation } from './truncate';
@@ -63,8 +68,8 @@ export function layoutTextDoc(
     // font (Inter same weight+italic for most cases; Noto Sans JP/SC/KR
     // for CJK). Cluster-aware (combining marks, ZWJ emoji, variation
     // selectors stay together). Cold-start (harfbuzzjs not loaded yet)
-    // passes runs through unchanged; FOUT mitigation in TextShape handles
-    // render.
+    // passes runs through unchanged; font registration invalidates geometry
+    // so the next projection can split the runs with complete coverage data.
     const unwrappedRuns = splitRunsByCoverage(
       extractRuns(block, pmContentStart),
       environment,
@@ -148,7 +153,7 @@ export function layoutTextDoc(
 
       lines.push({
         runs: wrappedLine.runs,
-        baseline: lineBlockSize * 0.8,
+        baseline: lineBlockSize * APPROXIMATE_BASELINE_RATIO,
         paragraphIndex,
         isFirstLineOfParagraph: isFirst,
         isLastLineOfParagraph: isLast,
@@ -208,8 +213,7 @@ export function layoutTextDoc(
   lines = truncationResult.lines;
   lines = applyVerticalAlign(lines, options);
 
-  // Final bounding metrics for the caller (TextShape may use these for
-  // auto-* mode size syncing).
+  // Final bounding metrics for callers that project text geometry.
   const totalBlockSize =
     lines.length === 0
       ? 0
@@ -233,7 +237,7 @@ function defaultEmptyLineHeight(
   emptyDocumentStyle?: LayoutOptions['emptyDocumentStyle'],
 ): number {
   // An empty paragraph still needs a caret-tall line. Honour the first run's
-  // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER.
+  // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * APPROXIMATE_LINE_HEIGHT_RATIO.
   const first = (paragraph.content ?? [])[0];
   if (first && first.type === 'text') {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
@@ -246,7 +250,7 @@ function defaultEmptyLineHeight(
       emptyDocumentStyle.fontSize,
     );
   }
-  return DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER;
+  return DEFAULT_FONT_SIZE * APPROXIMATE_LINE_HEIGHT_RATIO;
 }
 
 /**

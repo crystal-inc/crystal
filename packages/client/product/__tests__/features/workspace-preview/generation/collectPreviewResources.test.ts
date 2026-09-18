@@ -186,6 +186,73 @@ describe('collectPreviewResources', () => {
     ]);
   });
 
+  it('includes the source-marked text fallback even when no span authors it', async () => {
+    const fonts = {
+      ensureResident: vi.fn(async () => undefined),
+      findAll: () => [{ bytes: new Uint8Array([9]) }],
+      findFallbacks: () => [
+        {
+          family: 'Inter',
+          weight: 400,
+          italic: false,
+          bytes: new Uint8Array([1, 2]),
+          isFallback: true as const,
+        },
+      ],
+    } satisfies PreviewFontSource;
+
+    const result = await collectPreviewResources(
+      { getImage: () => null, getFonts: () => [] },
+      pageWithText(ROBOTO),
+      fonts,
+    );
+
+    expect(result.fonts).toEqual([
+      { ...ROBOTO, bytes: new Uint8Array([9]) },
+      {
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([1, 2]),
+        isFallback: true,
+      },
+    ]);
+  });
+
+  it.each([
+    ['the same bytes', new Uint8Array([4, 5, 6])],
+    ['different resident bytes', new Uint8Array([9, 9, 9])],
+  ])(
+    'merges the fallback marker onto document-owned bytes when the source has %s',
+    async (_case, fallbackBytes) => {
+      const embedded = new Uint8Array([4, 5, 6]);
+      const fonts = {
+        ensureResident: vi.fn(async () => undefined),
+        findAll: () => [],
+        findFallbacks: () => [
+          {
+            ...INTER,
+            bytes: fallbackBytes,
+            isFallback: true as const,
+          },
+        ],
+      } satisfies PreviewFontSource;
+
+      const result = await collectPreviewResources(
+        {
+          getImage: () => null,
+          getFonts: () => [{ id: 'font-1', ...INTER, bytes: embedded }],
+        },
+        pageWithText(INTER),
+        fonts,
+      );
+
+      expect(result.fonts).toEqual([
+        { ...INTER, bytes: embedded, isFallback: true },
+      ]);
+    },
+  );
+
   it('keeps a preview renderable when an optional face cannot be made resident', async () => {
     // Render-core falls back to a bundled face, so a missing font degrades the
     // output rather than failing the bake.

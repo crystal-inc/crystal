@@ -79,6 +79,7 @@ function adaptDependencies(
                     decodedHeight: resource.declaredHeight,
                   },
             ),
+          prepareGeometry: () => ({ ok: true }),
           applySnapshot: (input) => {
             const ownFacts = (facts: TestApplyFacts) => ({
               rootBounds: facts.rootBounds,
@@ -298,6 +299,8 @@ function concreteSession(
           })),
           diagnostics: [],
         })),
+      prepareGeometry:
+        overrides.prepareGeometry ?? (() => ({ ok: true })),
       settleRender:
         overrides.settleRender ??
         (() => ({ status: 'full', frames: 1, elapsedMs: 0 })),
@@ -436,6 +439,11 @@ describe('createSceneRasterizer', () => {
         diagnostics: [],
       };
     });
+    const prepareGeometry = vi.fn(function (this: unknown) {
+      expect(this).toBe(session.readiness);
+      events.push('prepare-geometry');
+      return { ok: true as const };
+    });
     const settleRender = vi.fn(function (this: unknown) {
       expect(this).toBe(session.readiness);
       events.push('full');
@@ -448,7 +456,12 @@ describe('createSceneRasterizer', () => {
         backend: 'fake',
         colorProfile: 'srgb',
       },
-      readiness: { registerResources, applySnapshot, settleRender },
+      readiness: {
+        registerResources,
+        prepareGeometry,
+        applySnapshot,
+        settleRender,
+      },
       capture: {
         exportChannel: { exportNode },
         composePng: () => {
@@ -480,12 +493,14 @@ describe('createSceneRasterizer', () => {
     expect(events).toEqual([
       'create',
       'register',
+      'prepare-geometry',
       'apply',
       'full',
       'export',
       'compose',
     ]);
     expect(registerResources).toHaveBeenCalledTimes(1);
+    expect(prepareGeometry).toHaveBeenCalledTimes(1);
     expect(applySnapshot).toHaveBeenCalledTimes(1);
     expect(settleRender).toHaveBeenCalledTimes(1);
   });
@@ -503,6 +518,7 @@ describe('createSceneRasterizer', () => {
       SceneRasterizerHostReadinessV1['registerResources']
     >((registration) => {
       events.push('register');
+      appliedGraph = registration.graph;
       expect(Object.isFrozen(registration)).toBe(true);
       expect(Object.isFrozen(registration.requiredResources)).toBe(true);
       expect(Object.isFrozen(registration.source)).toBe(true);
@@ -512,7 +528,7 @@ describe('createSceneRasterizer', () => {
       ]);
       expect(registration.source.listFonts()).toHaveLength(1);
       expect(registration.source.listImages()).toHaveLength(1);
-      expect(registration.remainingMs).toBe(93);
+      expect(registration.remainingMs).toBe(94);
       expect(registration.signal).toBe(lifecycleSignal);
       return registration.requiredResources.map((resource) =>
         resource.kind === 'font'
@@ -541,18 +557,26 @@ describe('createSceneRasterizer', () => {
       expect(Object.isFrozen(application.selection)).toBe(true);
       expect(Object.isFrozen(application.viewport)).toBe(true);
       expect(application.signal).toBe(lifecycleSignal);
-      expect(application.remainingMs).toBe(90);
+      expect(application.remainingMs).toBe(89);
       appliedSnapshot = JSON.stringify(
         encodeNativeSceneSnapshot(
-          application.graph,
+          appliedGraph!,
           application.selection.rootIds,
         ),
       );
-      appliedGraph = application.graph;
       return {
         rootBounds: [{ rootId: 'root', bounds: { width: 10, height: 20 } }],
         diagnostics: [],
       };
+    });
+    const prepareGeometry = vi.fn<
+      SceneRasterizerHostReadinessV1['prepareGeometry']
+    >((preparation) => {
+      events.push('prepare-geometry');
+      expect(Object.isFrozen(preparation)).toBe(true);
+      expect(preparation.signal).toBe(lifecycleSignal);
+      expect(preparation.remainingMs).toBe(91);
+      return { ok: true };
     });
     const settleRender = vi.fn<SceneRasterizerHostReadinessV1['settleRender']>(
       (settle) => {
@@ -560,7 +584,7 @@ describe('createSceneRasterizer', () => {
         expect(Object.isFrozen(settle)).toBe(true);
         expect(Object.isFrozen(settle.budget)).toBe(true);
         expect(settle.signal).toBe(lifecycleSignal);
-        expect(settle.budget).toEqual({ maxFrames: 240, maxWallTimeMs: 87 });
+        expect(settle.budget).toEqual({ maxFrames: 240, maxWallTimeMs: 86 });
         expect(
           JSON.stringify(encodeNativeSceneSnapshot(appliedGraph!, ['root'])),
         ).toBe(appliedSnapshot);
@@ -571,7 +595,7 @@ describe('createSceneRasterizer', () => {
       (_rootId, options) => {
         events.push('export');
         expect(options.signal).toBe(lifecycleSignal);
-        expect(options.limits?.maxMs).toBe(84);
+        expect(options.limits?.maxMs).toBe(83);
         expect(
           JSON.stringify(encodeNativeSceneSnapshot(appliedGraph!, ['root'])),
         ).toBe(appliedSnapshot);
@@ -600,7 +624,7 @@ describe('createSceneRasterizer', () => {
         events.push('create');
         lifecycleSignal = signal;
         return concreteSession(
-          { registerResources, applySnapshot, settleRender },
+          { registerResources, prepareGeometry, applySnapshot, settleRender },
           { exportNode, composePng, dispose },
         );
       },
@@ -615,6 +639,7 @@ describe('createSceneRasterizer', () => {
     expect(events).toEqual([
       'create',
       'register',
+      'prepare-geometry',
       'apply',
       'full',
       'export',
@@ -629,6 +654,7 @@ describe('createSceneRasterizer', () => {
     ]);
     expect(appliedSnapshot).not.toBe('');
     expect(registerResources).toHaveBeenCalledTimes(1);
+    expect(prepareGeometry).toHaveBeenCalledTimes(1);
     expect(applySnapshot).toHaveBeenCalledTimes(1);
     expect(settleRender).toHaveBeenCalledTimes(1);
     expect(settleRender.mock.calls[0]).toHaveLength(1);
@@ -740,8 +766,11 @@ describe('createSceneRasterizer', () => {
         createSession: () =>
           concreteSession(
             {
-              applySnapshot: ({ graph, selection }) => {
+              registerResources: ({ graph }) => {
                 retainedGraph = graph;
+                return [];
+              },
+              applySnapshot: ({ selection }) => {
                 const facts = {
                   rootBounds: selection.rootIds.map((rootId) => ({
                     rootId,
@@ -750,11 +779,11 @@ describe('createSceneRasterizer', () => {
                   diagnostics: [],
                 };
                 if (mode === 'apply-sync') {
-                  graph.updateComponent('root', 'transform', { x: 1 });
+                  retainedGraph!.updateComponent('root', 'transform', { x: 1 });
                 }
                 if (mode === 'apply-async') {
                   return Promise.resolve().then(() => {
-                    graph.updateComponent('root', 'transform', { x: 2 });
+                    retainedGraph!.updateComponent('root', 'transform', { x: 2 });
                     return facts;
                   });
                 }
@@ -845,8 +874,11 @@ describe('createSceneRasterizer', () => {
         createSession: () =>
           concreteSession(
             {
-              applySnapshot: ({ graph, selection }) => {
+              registerResources: ({ graph }) => {
                 retainedGraph = graph;
+                return [];
+              },
+              applySnapshot: ({ selection }) => {
                 const fact = {
                   rootBounds: selection.rootIds.map((rootId) => ({
                     rootId,
@@ -1827,6 +1859,7 @@ describe('createSceneRasterizer', () => {
         },
         readiness: {
           registerResources: () => [],
+          prepareGeometry: () => ({ ok: true }),
           applySnapshot: () => ({
             rootBounds: [{ rootId: 'root', bounds: { width: 1, height: 1 } }],
             diagnostics: [],
@@ -1883,6 +1916,7 @@ describe('createSceneRasterizer', () => {
           },
           readiness: {
             registerResources: () => [],
+            prepareGeometry: () => ({ ok: true }),
             applySnapshot,
             settleRender: () => ({
               status: 'full' as const,
@@ -2957,6 +2991,7 @@ describe('createSceneRasterizer', () => {
               },
               readiness: {
                 registerResources: () => [],
+                prepareGeometry: () => ({ ok: true }),
                 applySnapshot: () =>
                   failDuringSnapshot('readiness', {
                     rootBounds: [

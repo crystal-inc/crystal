@@ -32,6 +32,7 @@ const ordinaryCreationSources = [
   'text/_textPropertiesTestKit.ts',
   'text/font-family-paint.e2e.ts',
   "text/text-creation.e2e.ts",
+  'text/text-live-editing.e2e.ts',
   'text/text-properties.bindings.e2e.ts',
   'text/text-properties.capture.e2e.ts',
   'text/text-properties.contexts.e2e.ts',

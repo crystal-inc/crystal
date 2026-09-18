@@ -20,10 +20,12 @@ use skia_safe::{EncodedImageFormat, Matrix};
 
 use crate::export::framing::ExportFraming;
 use crate::render::instances::resolved_painted_outset;
+use crate::render::text::{text_paint_extent, TextLayoutProvider};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{
-    SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
+    local_affine, SceneWalk, SceneWalkEvent, SceneWalkOptions, ShapeSource, ROOT_PARENT,
 };
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
@@ -127,13 +129,21 @@ pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
 /// world transform box inflated by `painted_outset` (max stroke outset + effect
 /// padding + arrowhead reach), so a thick outside stroke or a drop shadow is not
 /// clipped by the export edge. v1 clips to the node's own box (`contentsOnly =
-/// true`): `world_aabb` is the node's transform box, so a child that overflows is
+/// true`): the framing is the node's transform box, so a child that overflows is
 /// cut by the surface edge. With `contents_only = false`, the visual bounds of
 /// every descendant are unioned iteratively. `None` when the id is unknown or
 /// the resulting box is degenerate (≤ 0 in either axis).
+///
+/// A TEXT node contributes `text_paint_extent` rather than its transform box:
+/// the marks it draws outside that box are painted by the export bake exactly as
+/// they are on screen, so framing to the box alone would cut a swash, a slant or
+/// an authored underline at the surface edge. `text_layout` supplies the laid-out
+/// text; an empty provider degrades each text node to its box rather than
+/// estimating paint bounds.
 pub(super) fn export_bounds(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
+    text_layout: &dyn TextLayoutProvider,
     id: u32,
     contents_only: bool,
 ) -> Option<(f32, f32, f32, f32)> {
@@ -153,10 +163,19 @@ pub(super) fn export_bounds(
             continue;
         };
         let Some(shape) = pool.get(nid) else { continue };
-        if let Some(aabb) = pool
-            .world_aabb(nid, modifiers)
-            .map(|b| b.outset(resolved_painted_outset(pool, shape)))
-        {
+        let node_aabb = pool.parent_world_affine(nid, modifiers).map(|parent| {
+            let eff = modifiers.effective_local(shape);
+            let [l, t, r, b] = if matches!(shape.kind, Kind::Text) {
+                text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
+            } else {
+                [0.0, 0.0, eff.w, eff.h]
+            };
+            // The LOCAL rect is mapped by the node's own world affine, so a
+            // rotated / skewed / mirrored text node frames around where its marks
+            // actually land rather than around an upright rectangle beside them.
+            parent.concat(&local_affine(&eff)).map_rect_aabb_ltrb(l, t, r, b)
+        });
+        if let Some(aabb) = node_aabb.map(|b| b.outset(resolved_painted_outset(pool, shape))) {
             if aabb.w > 0.0 && aabb.h > 0.0 {
                 union = Some(match union {
                     None => (aabb.x, aabb.y, aabb.x + aabb.w, aabb.y + aabb.h),
@@ -234,11 +253,12 @@ fn outward_device_geometry(
 pub(super) fn compute_node_export_geometry(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,
+    text_layout: &dyn TextLayoutProvider,
     id: u32,
     scale: f32,
     contents_only: bool,
 ) -> Option<(i32, i32, i32, i32)> {
-    let (x, y, w, h) = export_bounds(pool, modifiers, id, contents_only)?;
+    let (x, y, w, h) = export_bounds(pool, modifiers, text_layout, id, contents_only)?;
     outward_device_geometry(x, y, w, h, scale)
 }
 

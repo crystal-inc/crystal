@@ -18,6 +18,10 @@ import {
 } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 import {
+  createRenderCoreTextLayoutMetricsTransport,
+  createRenderCoreTextLayoutSnapshotTransport,
+} from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import {
   createGpuTimingChannel,
   readGpuTimingOptIn,
   type GpuTimingProbe,
@@ -157,15 +161,33 @@ export interface RenderCoreModule {
   _sample_pixels: (x: number, y: number, w: number, h: number) => number;
   _sample_pixels_len: () => number;
   // Text-layout READ-BACK channel (9b.8 / C.2) — the editor caret/selection
-  // geometry + auto-resize box-fit read these after the flip. `_text_layout_snapshot`
+  // geometry read these after the flip. `_text_layout_snapshot`
   // returns a byte pointer to a static glyph-complete snapshot buffer of
-  // `_text_layout_snapshot_len` bytes; `_text_extents` returns a byte pointer to
-  // 2×LE-f32 [content_width, total_height]; `_measure_label` returns a one-line
+  // `_text_layout_snapshot_len` bytes; `_measure_label` returns a one-line
   // advance width. A cache miss yields len 0 / a zero pointer.
   _text_layout_snapshot: (id: number) => number;
   _text_layout_snapshot_len: (id: number) => number;
-  _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
+  // Current-payload text sizing. Unlike the read-backs above, this takes the
+  // payload rather than a node id, so it answers for scene state that has not
+  // been rendered — which is the whole point. Returns a byte pointer to a static
+  // `_text_layout_metrics_len`-byte record, or 0 when the payload was rejected.
+  _text_layout_metrics: (
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ) => number;
+  _text_layout_metrics_len: () => number;
+  _text_layout_payload_snapshot: (
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ) => number;
+  _text_layout_payload_snapshot_len: () => number;
   // Addressed, resumable raster-export channel.
   _export_node: (
     id: number,
@@ -381,20 +403,25 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
     y: number,
   ) => { r: number; g: number; b: number; a: number } | null;
   /**
-   * Host-owned text extents read-back. Rendered `{ width, height }`
-   * of a text node BY ITS INTERNED numeric id, decoded from the `_text_extents`
-   * static buffer. `null` on a cache miss (unknown / not-yet-laid-out id, or a
-   * zero-size read on a non-empty node) so the auto-resize system falls back to
-   * an in-thread measurement rather than collapsing the box.
-   */
-  textExtents: (nodeId: number) => { width: number; height: number } | null;
-  /**
    * Host-owned glyph-complete layout snapshot bytes of a text node
    * BY ITS INTERNED numeric id — the wire the engine decodes via
    * `decodeLayoutSnapshot` for the editor caret/selection geometry. A COPY off
    * the live heap; `null` on a cache miss (len 0 / zero pointer).
    */
   layoutSnapshot: (nodeId: number) => Uint8Array | null;
+  /**
+   * Measure an encoded TEXT delta section
+   * against a box, in this call, with nothing rendered. The payload travels IN,
+   * so unlike `layoutSnapshot` it can answer for scene state the
+   * renderer has never painted, which is what lets a text box be correct on the
+   * frame the edit lands rather than the one after it.
+   */
+  textLayoutMetrics: (
+    document: Uint8Array,
+    boxWidth: number,
+    boxHeight: number,
+    revision: number,
+  ) => Uint8Array | null;
   /**
    * FULL-FRAME READ-BACK (9c.1 shadow-SSIM harness). Read the ENTIRE painted
    * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
@@ -827,20 +854,6 @@ export async function loadRenderCore(
     // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against
     // the raw wasm `_text_*` exports — the engine now interns the string node id
     // and calls these, keeping the byte→LayoutResult parse engine-side.
-    textExtents: (nodeId: number) => {
-      const ptr = module._text_extents(nodeId);
-      if (ptr === 0) return null;
-      // Copy off the heap before reading — `HEAPU8.buffer` DETACHES on wasm
-      // memory growth, so a view onto it is only valid until the next wasm call.
-      const view = new DataView(module.HEAPU8.slice(ptr, ptr + 8).buffer);
-      const width = view.getFloat32(0, true);
-      const height = view.getFloat32(4, true);
-      // A zero-size read on a non-empty node means the layout cache hasn't been
-      // populated for it this frame — treat it as a miss so the caller falls
-      // back to an in-thread measurement rather than collapsing the box.
-      if (width === 0 && height === 0) return null;
-      return { width, height };
-    },
     layoutSnapshot: (nodeId: number) => {
       // ORDER CONTRACT (`wasm_api.rs`): `_text_layout_snapshot(id)` SERIALIZES
       // into the static buffer and returns its pointer; `_len` returns the
@@ -854,6 +867,19 @@ export async function loadRenderCore(
       // overwritten by the next snapshot call.
       return module.HEAPU8.slice(ptr, ptr + len);
     },
+    // Canonical text sizing. The heap dance and the `_len`-after-call ORDER
+    // CONTRACT are the module's, so the shared channel owns both: this host
+    // only names which module they run against.
+    //
+    // KEEP THIS ON `_text_layout_metrics`. The same wasm artifact also exports a
+    // `_measure_*` trio — the surfaceless store the NATIVE shell measures with,
+    // because its painting core sits behind an async IPC boundary. Those read a
+    // SEPARATE font store that this host never feeds (`registerFont` above
+    // targets `_register_font`), so they would answer with the bundled Inter for
+    // every family: plausible, finite and wrong. Web measures through the store
+    // its own fonts land in — the one that also paints.
+    textLayoutMetrics: createRenderCoreTextLayoutMetricsTransport(module),
+    textLayoutSnapshot: createRenderCoreTextLayoutSnapshotTransport(module),
     sampleFrame: (width: number, height: number) => {
       if (width <= 0 || height <= 0) return null;
       const ptr = module._sample_pixels(0, 0, width, height);

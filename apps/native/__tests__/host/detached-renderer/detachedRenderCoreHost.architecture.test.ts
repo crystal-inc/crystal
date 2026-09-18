@@ -9,7 +9,7 @@ const read = (path: string): string =>
 describe('native detached render-core architecture', () => {
   it('registers exactly the twelve detached commands and keeps them off the visible host', () => {
     const fixture = JSON.parse(
-      read('apps/native/fixtures/detached-renderer-wire-v1.json'),
+      read('apps/native/fixtures/detached-renderer-wire-v2.json'),
     ) as { commands: string[] };
     const lib = read('apps/native/src-tauri/src/lib.rs');
     const commands = read(

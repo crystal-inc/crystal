@@ -54,6 +54,11 @@ pub struct AppliedDelta {
     pub bulk: bool,
     /// Ids UPSERTed by this buffer (inserted or updated), in record order.
     pub upserted: Vec<u32>,
+    /// Text ids carried by an accepted UPSERT whose decoded `Shape` was exactly
+    /// equal to the retained one. These advance the writer-visible layout
+    /// revision without changing pixels; render orchestration may reuse and
+    /// retag an existing layout cache instead of scheduling a repaint.
+    pub revision_only_text_upserted: Vec<u32>,
     /// Ids removed by this buffer — each REMOVE record's id PLUS the cascaded
     /// descendants the pool dropped with it.
     pub removed: Vec<u32>,
@@ -70,6 +75,26 @@ pub struct AppliedDelta {
     /// `remove(id)`, while the chain is intact. The engine drops these variants'
     /// snapshots and repaints their instances (the upserted side walks up live).
     pub dirty_variants: Vec<u32>,
+}
+
+/// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
+/// UPSERT record carries — into a `TextData`.
+///
+/// This exists so canonical text-layout measurement can be handed
+/// a text payload directly, without a delta record, a node id, or a scene to
+/// apply it to. It deliberately reuses `parse_text` rather than restating the
+/// wire: there is exactly ONE decoder for the text section, so a measurement
+/// and a paint can never disagree about what the bytes meant. Every read stays
+/// bounds-checked, so a malformed or hostile buffer returns `Err`, never a
+/// panic.
+///
+/// The section must be the WHOLE buffer: trailing bytes are not an error here
+/// (the section is self-describing and `parse_text` stops at its own end), but
+/// a caller passing anything other than one encoded section gets whatever that
+/// prefix decodes to, exactly as the record path would.
+pub fn parse_text_section(buf: &[u8]) -> Result<crate::text::doc::TextData, DeltaError> {
+    let mut cursor = Cursor::new(buf, 0, buf.len());
+    text::parse_text(&mut cursor)
 }
 
 /// Validate the header, then apply every record to `pool`. A BULK header
@@ -138,6 +163,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 if pool.get(shape.id) != Some(&shape) {
                     applied.upserted.push(shape.id);
                     pool.upsert(shape);
+                } else if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+                    applied.revision_only_text_upserted.push(shape.id);
+                    pool.advance_unchanged_text_version(shape.id);
                 }
             }
             OP_REMOVE => {

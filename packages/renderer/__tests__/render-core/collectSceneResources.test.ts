@@ -229,6 +229,7 @@ function fontImageFixture() {
         family: 'Custom',
         weight: 700,
         style: 'italic',
+        subsetTag: 'cyrillic',
         bytes: [7, 8, 9, 10],
       },
       {
@@ -1179,6 +1180,9 @@ describe('collectSceneResources', () => {
           family: font.family,
           weight: font.weight,
           style: font.style,
+          ...(font.subsetTag === undefined
+            ? {}
+            : { subsetTag: font.subsetTag }),
         };
       }),
       ...selectedImageIds.map((id) => {

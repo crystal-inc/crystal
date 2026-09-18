@@ -13,12 +13,20 @@ export type LetterSpacingValue =
   | { unit: 'px'; value: number }
   | { unit: 'percent'; value: number };
 
-export type AutoResizeMode = 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+export type AutoResizeMode =
+  | 'fixed'
+  | 'auto-height'
+  | 'auto-width'
+  | 'auto-both';
 export type VerticalAlign = 'top' | 'middle' | 'bottom';
 export type TextTruncation = 'none' | 'ending';
 export type TextAlign = 'left' | 'center' | 'right' | 'justify';
 export type TextCase = 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
-export type TextDecoration = 'none' | 'underline' | 'strike' | 'underline-strike';
+export type TextDecoration =
+  | 'none'
+  | 'underline'
+  | 'strike'
+  | 'underline-strike';
 export type FontStyle = 'normal' | 'italic';
 
 /**
@@ -67,6 +75,13 @@ export interface LayoutRun {
    * positions back into the source PM range.
    */
   pmEnd: number;
+  /**
+   * Resolved run origin relative to the visual line origin. Canonical
+   * render-core snapshots set this from SkParagraph placement so alignment,
+   * inter-run gaps and glyph bearings are not reconstructed from tight widths.
+   * In-thread layouts may omit it and retain contiguous-flow behavior.
+   */
+  inlineOffset?: number;
   /**
    * Measured advance size in the inline axis (px), including letter-spacing
    * between glyphs but NOT including any justify-slack the line distributes
@@ -144,8 +159,8 @@ export interface LayoutResult {
 }
 
 /**
- * Inputs to the layout pipeline. The caller (TextShape) reads them from the
- * scene-graph TextComponent and the node transform.
+ * Inputs to the layout pipeline, derived from the scene-graph TextComponent
+ * and the node transform.
  */
 export interface LayoutOptions {
   /** Transform box width. Used for wrap + alignment in fixed/auto-height modes. */

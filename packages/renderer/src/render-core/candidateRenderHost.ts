@@ -12,6 +12,7 @@ import type {
 import type { RasterExportNodeOptions } from './readback/ExportChannel';
 import type { FrozenSceneResourceSourceV1 } from './SceneResourceSource';
 import type { SceneRasterizerViewportV1 } from './SceneRasterizer';
+import type { CandidateRenderGeometryResultV1 } from './candidateRenderGeometry';
 
 export interface SceneRasterizerRootBoundsV1 {
   readonly rootId: string;
@@ -19,14 +20,19 @@ export interface SceneRasterizerRootBoundsV1 {
 }
 
 export interface SceneRasterizerRegisterResourcesInputV1 {
+  readonly graph: SceneGraph;
   readonly requiredResources: readonly CandidateRenderRequiredResourceV1[];
   readonly source: FrozenSceneResourceSourceV1;
   readonly signal: AbortSignal;
   readonly remainingMs: number;
 }
 
+export interface SceneRasterizerPrepareGeometryInputV1 {
+  readonly signal: AbortSignal;
+  readonly remainingMs: number;
+}
+
 export interface SceneRasterizerApplySnapshotInputV1 {
-  readonly graph: SceneGraph;
   readonly selection: CandidateRenderRootSelectionV1;
   readonly viewport: SceneRasterizerViewportV1;
   readonly signal: AbortSignal;
@@ -49,6 +55,9 @@ export interface SceneRasterizerHostReadinessV1 {
   ):
     | readonly CandidateRenderResourceAcknowledgementV1[]
     | Promise<readonly CandidateRenderResourceAcknowledgementV1[]>;
+  prepareGeometry(
+    input: SceneRasterizerPrepareGeometryInputV1,
+  ): CandidateRenderGeometryResultV1 | Promise<CandidateRenderGeometryResultV1>;
   applySnapshot(
     input: SceneRasterizerApplySnapshotInputV1,
   ):

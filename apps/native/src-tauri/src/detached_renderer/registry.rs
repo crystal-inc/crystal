@@ -36,7 +36,8 @@ pub(crate) trait DetachedHost: Send + 'static {
     fn cancellation_handle(&self) -> Self::Cancellation;
     fn register_font(
         &self,
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: Vec<u8>,
         weight: u32,
         style: u8,
@@ -118,14 +119,15 @@ impl DetachedHost for RenderHost {
 
     fn register_font(
         &self,
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: Vec<u8>,
         weight: u32,
         style: u8,
         flags: u8,
     ) -> Result<(), String> {
         host_dead(RenderHost::register_font(
-            self, id, id, bytes, weight, style, flags,
+            self, family_id, face_id, bytes, weight, style, flags,
         ))
     }
 
@@ -295,7 +297,8 @@ pub(crate) struct PreparedApply<H: DetachedHost> {
 #[derive(Clone, Copy)]
 enum PreparedResourceMetadata {
     Font {
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         weight: u32,
         style: u8,
         flags: u8,
@@ -1004,7 +1007,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
     fn admit_font(
         &self,
         session_id: u64,
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         byte_len: usize,
         weight: u32,
         style: u8,
@@ -1017,7 +1021,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         let token = Self::reserve_resource(
             &session,
             PendingResource::Font {
-                id,
+                id: face_id,
                 bytes: byte_len,
             },
         )?;
@@ -1025,7 +1029,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
             session,
             token,
             metadata: PreparedResourceMetadata::Font {
-                id,
+                family_id,
+                face_id,
                 weight,
                 style,
                 flags,
@@ -1039,14 +1044,23 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
     fn prepare_font_with(
         &self,
         session_id: u64,
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: &[u8],
         weight: u32,
         style: u8,
         flags: u8,
         prepare: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
     ) -> Result<(PreparedResourceRegistration<H>, Vec<u8>), String> {
-        let prepared = self.admit_font(session_id, id, bytes.len(), weight, style, flags)?;
+        let prepared = self.admit_font(
+            session_id,
+            family_id,
+            face_id,
+            bytes.len(),
+            weight,
+            style,
+            flags,
+        )?;
         let bytes = match prepare(bytes) {
             Ok(bytes) => bytes,
             Err(error) => {
@@ -1061,7 +1075,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
     pub(crate) fn prepare_font_registration(
         &self,
         session_id: u64,
-        id: u32,
+        family_id: u32,
+        face_id: u32,
         bytes: &[u8],
         weight: u32,
         style: u8,
@@ -1069,7 +1084,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
     ) -> Result<(PreparedResourceRegistration<H>, Vec<u8>), String> {
         self.prepare_font_with(
             session_id,
-            id,
+            family_id,
+            face_id,
             bytes,
             weight,
             style,
@@ -1085,7 +1101,8 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         bytes: Vec<u8>,
     ) -> Result<(), String> {
         let PreparedResourceMetadata::Font {
-            id,
+            family_id,
+            face_id,
             weight,
             style,
             flags,
@@ -1095,7 +1112,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         };
         prepared.mark_host_attempted();
         let result = Self::with_host(&prepared.session, |host| {
-            host.register_font(id, bytes, weight, style, flags)
+            host.register_font(family_id, face_id, bytes, weight, style, flags)
         });
         let result = Self::finish_resource(&prepared.session, prepared.token, result);
         prepared.disarm();
@@ -1112,7 +1129,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         style: u8,
         flags: u8,
     ) -> Result<(), String> {
-        let prepared = self.admit_font(session_id, id, bytes.len(), weight, style, flags)?;
+        let prepared = self.admit_font(session_id, id, id, bytes.len(), weight, style, flags)?;
         self.finish_font_registration(prepared, bytes)
     }
 
@@ -1141,7 +1158,7 @@ impl<H: DetachedHost> DetachedRenderSessionRegistry<H> {
         prepare: impl FnOnce(&[u8]) -> Result<Vec<u8>, String>,
     ) -> Result<(), String> {
         let (prepared, bytes) =
-            self.prepare_font_with(session_id, id, bytes, weight, style, flags, prepare)?;
+            self.prepare_font_with(session_id, id, id, bytes, weight, style, flags, prepare)?;
         self.finish_font_registration(prepared, bytes)
     }
 

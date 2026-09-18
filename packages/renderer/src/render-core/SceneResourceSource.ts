@@ -78,6 +78,10 @@ export function createFrozenSceneResourceSource(
         family: font.family,
         weight: font.weight,
         style: font.style,
+        ...(font.subsetTag === undefined
+          ? {}
+          : { subsetTag: font.subsetTag }),
+        ...(font.isFallback ? { isFallback: true } : {}),
         bytes: new Uint8Array(font.bytes),
       }),
     )

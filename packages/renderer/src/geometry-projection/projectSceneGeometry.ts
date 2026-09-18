@@ -13,6 +13,7 @@ import type {
   SceneGeometryPlan,
 } from "../systems/sceneGeometry/types";
 import type { GeometryProjectionEnvironment } from "./environment";
+import type { TextLayoutMetricsProvider } from "../text-metrics/types";
 
 const MAX_PUBLIC_DIAGNOSTIC_IDS = 1_024;
 const MAX_PUBLIC_DIAGNOSTIC_STAGES = 64;
@@ -55,6 +56,8 @@ export interface ProjectSceneGeometryResult {
 
 export interface ProjectSceneGeometryOptions {
   readonly environment: GeometryProjectionEnvironment;
+  /** Canonical sizing authority; omission leaves intrinsic text boxes unchanged. */
+  readonly textLayoutMetrics?: TextLayoutMetricsProvider;
   readonly allowedNodeIds: readonly string[];
   readonly maxPasses: number;
 }
@@ -95,6 +98,16 @@ function assertOptions(options: ProjectSceneGeometryOptions): void {
     if (typeof environment[key] !== "function") {
       throw new TypeError(`geometry projection environment is missing ${key}`);
     }
+  }
+  const textLayoutMetrics = options.textLayoutMetrics;
+  if (
+    textLayoutMetrics !== undefined &&
+    (typeof textLayoutMetrics !== "object" ||
+      textLayoutMetrics === null ||
+      typeof textLayoutMetrics.internFont !== "function" ||
+      typeof textLayoutMetrics.measureText !== "function")
+  ) {
+    throw new TypeError("geometry projection options have invalid textLayoutMetrics");
   }
 }
 
@@ -438,6 +451,7 @@ export function projectSceneGeometry(
   );
   const projection = new SceneGeometryProjection({
     environment: options.environment,
+    textLayoutMetrics: options.textLayoutMetrics ?? null,
     stages,
     maxPasses: options.maxPasses,
   });

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "commands": [
     "detached_renderer_create_session",
     "detached_renderer_destroy_session",
@@ -18,24 +18,18 @@
     "hex": "0102030405060708",
     "decimal": "72623859790382856",
     "littleEndianHex": "0807060504030201",
-    "invalidDecimal": [
-      "",
-      "0",
-      "01",
-      "-1",
-      "1.0",
-      "18446744073709551616"
-    ]
+    "invalidDecimal": ["", "0", "01", "-1", "1.0", "18446744073709551616"]
   },
   "binary": {
     "registerFont": {
-      "headerBytes": 24,
-      "id": 287454020,
+      "headerBytes": 28,
+      "familyId": 287454020,
+      "faceId": 1432778632,
       "weight": 700,
       "style": 1,
       "flags": 0,
       "bodyHex": "aabbcc",
-      "payloadHex": "080706050403020144332211bc0200000100000000000000aabbcc"
+      "payloadHex": "08070605040302014433221188776655bc0200000100000000000000aabbcc"
     },
     "registerAssetRgba": {
       "headerBytes": 20,
@@ -58,19 +52,15 @@
         "truncatedTag": "474c5a44090001000000010001000000530000",
         "truncatedBody": "474c5a440900010000000100010000005300000001000000000000000101010000002041000020410000a0420000704200000000000000000000803f000000000000000000000000000000000000000001000000000000000100010100000000803f01ff23a6",
         "trailingByte": "474c5a440900010000000100010000005300000001000000000000000101010000002041000020410000a0420000704200000000000000000000803f000000000000000000000000000000000000000001000000000000000100010100000000803f01ff23a6f500",
-        "zeroRecords": "474c5a440700000000000100"
+        "zeroRecords": "474c5a440900000000000100"
       }
     }
   },
   "json": {
     "requests": {
       "createSession": {},
-      "destroySession": {
-        "sessionId": "72623859790382856"
-      },
-      "sealResources": {
-        "sessionId": "72623859790382856"
-      },
+      "destroySession": { "sessionId": "72623859790382856" },
+      "sealResources": { "sessionId": "72623859790382856" },
       "resizeSurface": {
         "sessionId": "72623859790382856",
         "width": 2,
@@ -121,9 +111,7 @@
           "colorProfile": "srgb"
         }
       },
-      "destroySession": {
-        "destroyed": true
-      },
+      "destroySession": { "destroyed": true },
       "unit": null,
       "applyDeltas": 0,
       "geometry": {
@@ -133,11 +121,7 @@
         "deviceHeight": 20
       },
       "geometryMissing": null,
-      "settleFull": {
-        "status": "full",
-        "frames": 2,
-        "elapsedMs": 4.5
-      },
+      "settleFull": { "status": "full", "frames": 2, "elapsedMs": 4.5 },
       "settleExhausted": {
         "status": "exhausted",
         "frames": 240,
@@ -147,84 +131,22 @@
     }
   },
   "limits": {
-    "combinedResourceEntries": {
-      "accepted": 512,
-      "rejected": 513
-    },
-    "aggregateFontBytes": {
-      "accepted": 67108864,
-      "rejected": 67108865
-    },
-    "aggregateRgbaPixels": {
-      "accepted": 64000000,
-      "rejected": 64000001
-    },
-    "deltaRecords": {
-      "accepted": [
-        1,
-        10000
-      ],
-      "rejected": [
-        0,
-        10001
-      ]
-    },
-    "maxFrames": {
-      "accepted": [
-        1,
-        240
-      ],
-      "rejected": [
-        0,
-        241
-      ]
-    },
+    "combinedResourceEntries": { "accepted": 512, "rejected": 513 },
+    "aggregateFontBytes": { "accepted": 67108864, "rejected": 67108865 },
+    "aggregateRgbaPixels": { "accepted": 64000000, "rejected": 64000001 },
+    "deltaRecords": { "accepted": [1, 10000], "rejected": [0, 10001] },
+    "maxFrames": { "accepted": [1, 240], "rejected": [0, 241] },
     "maxWallTimeMs": {
-      "accepted": [
-        1e-06,
-        30000
-      ],
-      "rejected": [
-        -1,
-        0,
-        30000.000001
-      ]
+      "accepted": [0.000001, 30000],
+      "rejected": [-1, 0, 30000.000001]
     },
-    "surfaceDimension": {
-      "accepted": [
-        1,
-        8192
-      ],
-      "rejected": [
-        0,
-        8193
-      ]
-    },
-    "surfacePixels": {
-      "accepted": 64000000,
-      "rejected": 64000001
-    },
+    "surfaceDimension": { "accepted": [1, 8192], "rejected": [0, 8193] },
+    "surfacePixels": { "accepted": 64000000, "rejected": 64000001 },
     "viewportScale": {
-      "accepted": [
-        1e-06,
-        8
-      ],
-      "rejected": [
-        -1,
-        0,
-        8.000001
-      ]
+      "accepted": [0.000001, 8],
+      "rejected": [-1, 0, 8.000001]
     },
-    "exportQuality": {
-      "accepted": [
-        1,
-        100
-      ],
-      "rejected": [
-        0,
-        101
-      ]
-    }
+    "exportQuality": { "accepted": [1, 100], "rejected": [0, 101] }
   },
   "errors": {
     "invalidPayload": "detached-renderer: invalid-payload",

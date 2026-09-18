@@ -24,6 +24,10 @@ export function fontAlias(id: number, weight: number, italic: boolean): string {
   return `${id}-${weight}-${italic ? 'italic' : 'normal'}`;
 }
 
+export function encodeTextFallbackFontFlag(opts: { isFallback?: boolean }): number {
+  return opts.isFallback ? 0b01 : 0;
+}
+
 export function registerFont(
   mod: RenderCoreFontExports,
   familyId: number,
@@ -33,7 +37,7 @@ export function registerFont(
 ): void {
   const ptr = mod._malloc(bytes.length);
   mod.HEAPU8.set(bytes, ptr);
-  const flags = (opts.isFallback ? 1 : 0) | (opts.isEmoji ? 2 : 0);
+  const flags = encodeTextFallbackFontFlag(opts) | (opts.isEmoji ? 0b10 : 0);
   mod._register_font(
     familyId,
     faceId,

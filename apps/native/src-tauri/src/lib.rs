@@ -484,7 +484,6 @@ pub fn run() {
             commands::register_font,
             commands::register_asset,
             commands::register_asset_rgba,
-            commands::text_extents,
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,

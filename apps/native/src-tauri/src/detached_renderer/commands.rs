@@ -187,7 +187,8 @@ pub(crate) async fn detached_renderer_register_font(
     let registry = crate::detached_sessions_for_app_state(state.inner());
     let (prepared, bytes) = registry.prepare_font_registration(
         parsed.session_id,
-        parsed.id,
+        parsed.family_id,
+        parsed.face_id,
         parsed.bytes,
         parsed.weight,
         parsed.style,
@@ -371,7 +372,7 @@ pub(crate) async fn detached_renderer_export_node(
 mod tests {
     use super::*;
 
-    const WIRE_FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v1.json");
+    const WIRE_FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v2.json");
 
     fn fixture_request(name: &str) -> serde_json::Value {
         serde_json::from_str::<serde_json::Value>(WIRE_FIXTURE).unwrap()["json"]["requests"][name]

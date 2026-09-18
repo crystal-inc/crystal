@@ -4,7 +4,7 @@ use super::style::span_to_text_style;
 use super::*;
 use crate::scene::paint_data::{
     AutoResize, BlendMode, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, Stroke, StrokeCap,
-    StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation,
+    StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation, VerticalAlign,
 };
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::FontStore;
@@ -241,27 +241,6 @@ fn empty_text_lays_out_to_zero_paragraphs() {
 }
 
 #[test]
-fn text_extents_returns_content_width_and_total_height() {
-    let fonts = FontStore::with_bundled();
-    let text = TextData {
-        paragraphs: vec![paragraph(vec![span(
-            "The quick brown fox",
-            "inter-400-normal",
-            24.0,
-            0x000000FF,
-        )])],
-        ..Default::default()
-    };
-    let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let (w, h) = text_extents(&cached);
-    assert_eq!(w, cached.content_width);
-    assert_eq!(h, cached.total_height);
-    // A laid-out non-empty single line has positive extents.
-    assert!(w > 0.0);
-    assert!(h > 0.0);
-}
-
-#[test]
 fn narrower_box_wraps_to_a_taller_layout() {
     // The layout box width drives wrapping — a narrow box is taller. This
     // is exactly why a box-width change must invalidate the cache.
@@ -372,7 +351,7 @@ fn fallback_chain_is_appended_to_run_families() {
         },
     );
     assert!(
-        !fonts.fallback_chain().is_empty(),
+        fonts.fallback_for(400, false).is_some(),
         "registering a fallback must populate the chain"
     );
 
@@ -389,12 +368,82 @@ fn fallback_chain_is_appended_to_run_families() {
 }
 
 #[test]
+fn bundled_arabic_fallback_shapes_the_figma_reference_without_tofu_metrics() {
+    use crate::text::fonts::FontFlags;
+
+    let mut fonts = FontStore::with_bundled();
+    let node = |text| TextData {
+        auto_resize: AutoResize::AutoBoth,
+        paragraphs: vec![paragraph(vec![span(
+            text,
+            "inter-400-normal",
+            100.0,
+            0x000000FF,
+        )])],
+        ..Default::default()
+    };
+    let latin_before_fallback = measure_text_layout(&fonts, &node("A"), 0.0, f32::MAX, 1);
+
+    let noto_arabic = include_bytes!(
+        "../../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf"
+    );
+    assert!(fonts.register(
+        noto_arabic,
+        "noto-arabic-400-normal",
+        FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        },
+    ));
+
+    let measured = measure_text_layout(&fonts, &node("سلام"), 0.0, f32::MAX, 1);
+    let latin_measured = measure_text_layout(&fonts, &node("A"), 0.0, f32::MAX, 1);
+    let mixed_measured = measure_text_layout(&fonts, &node("Aسلام"), 0.0, f32::MAX, 1);
+
+    assert!(
+        (186.0..=188.0).contains(&measured.logical_width),
+        "Noto Sans Arabic 2.013 should match Figma's 187 px reference, got {}",
+        measured.logical_width,
+    );
+    assert!(
+        (measured.logical_height - 121.0).abs() < 0.01,
+        "fallback glyphs must keep the authored Inter auto line box, got {}",
+        measured.logical_height,
+    );
+    assert!(
+        (measured.first_line.unwrap().baseline_from_top
+            - latin_measured.first_line.unwrap().baseline_from_top)
+            .abs()
+            < 0.01,
+        "fallback glyphs must keep the authored Inter baseline: Arabic {:?}, Latin {:?}",
+        measured.first_line,
+        latin_measured.first_line,
+    );
+    assert_eq!(
+        latin_measured, latin_before_fallback,
+        "registering a fallback must not change Inter-only geometry",
+    );
+    assert!(
+        measured
+            .ink_bounds
+            .is_some_and(|ink| ink.y + ink.height > measured.logical_height),
+        "Arabic ink should retain its natural overflow below the authored line box: {:?}",
+        measured.ink_bounds,
+    );
+    assert!(
+        (mixed_measured.logical_height - 121.0).abs() < 0.01,
+        "mixed-script fallback must not combine Inter and Noto metrics into a taller box, got {}",
+        mixed_measured.logical_height,
+    );
+}
+
+#[test]
 fn empty_fallback_chain_leaves_only_the_run_family() {
     // With the default bundled store (Inter only), the chain is empty, so the
     // family list is just the run alias — byte-identical to pre-B.10 (this is
     // why existing goldens don't shift: an empty-chain append is a no-op).
     let fonts = FontStore::with_bundled();
-    assert!(fonts.fallback_chain().is_empty());
+    assert!(fonts.fallback_for(400, false).is_none());
     let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
     let style = span_to_text_style(&fonts, &s);
     let fams = style.font_families();
@@ -622,14 +671,18 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     let fonts = FontStore::with_bundled();
     let text = two_paragraph_node();
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text);
-    // Header: version byte then line_count == 2.
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+    // Header: version byte, the exact cached-content revision, then line_count.
     assert_eq!(buf[0], LAYOUT_SNAPSHOT_VERSION);
-    let line_count = u32::from_le_bytes(buf[1..5].try_into().unwrap());
+    assert_eq!(
+        u64::from_le_bytes(buf[1..9].try_into().unwrap()),
+        cached.version
+    );
+    let line_count = u32::from_le_bytes(buf[9..13].try_into().unwrap());
     assert_eq!(line_count, 2);
     // First line: read block_start, baseline, height, x_origin, pm_start,
     // pm_end, run_count (offset starts after the version byte).
-    let mut off = 5usize;
+    let mut off = 13usize;
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let block_start = read_f32(&buf, off);
@@ -639,7 +692,11 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     let pm_start = read_u32(&buf, off + 16);
     let pm_end = read_u32(&buf, off + 20);
     let run_count = read_u32(&buf, off + 24);
-    assert_eq!(block_start, 0.0, "first paragraph at the top");
+    let first_metrics = cached.paragraphs[0].get_line_metrics_at(0).unwrap();
+    assert!(
+        (block_start - (first_metrics.baseline - first_metrics.ascent) as f32).abs() < 0.01,
+        "first visual line starts at its painted top"
+    );
     assert!(baseline > 0.0 && height > 0.0);
     assert_eq!(pm_start, 1);
     assert_eq!(pm_end, 6);
@@ -660,6 +717,10 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     assert_eq!(src_len, 5);
     assert_eq!(&buf[off..off + src_len], b"Hello");
     off += src_len;
+    let painted_len = read_u32(&buf, off) as usize;
+    off += 4;
+    assert_eq!(&buf[off..off + painted_len], b"Hello");
+    off += painted_len;
     // step_count == source code units == 5; advances strictly increasing,
     // run-local (relative to the run's own left edge, first ~ width of 'H').
     let step_count = read_u32(&buf, off) as usize;
@@ -682,6 +743,124 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
 }
 
 #[test]
+fn snapshot_keeps_authored_text_and_exposes_the_exact_textcase_paint() {
+    let fonts = FontStore::with_bundled();
+    for (source, text_case, expected_paint) in [
+        ("aßb", TextCase::Upper, "ASSB"),
+        ("HeLLo", TextCase::Lower, "hello"),
+        ("hello world", TextCase::Title, "Hello World"),
+        ("abc", TextCase::SmallCaps, "abc"),
+    ] {
+        let mut s = span(source, "inter-400-normal", 24.0, 0x000000FF);
+        s.pm_start = 1;
+        s.text_case = text_case;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 17, None);
+        let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+        let read_u32 = |offset: usize| {
+            u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize
+        };
+        let mut offset = 13 + 28 + 16;
+        let source_len = read_u32(offset);
+        offset += 4;
+        assert_eq!(
+            &buf[offset..offset + source_len],
+            source.as_bytes(),
+            "authored source remains unchanged for {text_case:?}",
+        );
+        offset += source_len;
+        let painted_len = read_u32(offset);
+        offset += 4;
+        assert_eq!(
+            &buf[offset..offset + painted_len],
+            expected_paint.as_bytes(),
+            "snapshot exposes exact painted text for {text_case:?}",
+        );
+    }
+}
+
+#[test]
+fn snapshot_serializes_wrapped_visual_lines_in_painted_coordinates() {
+    let fonts = FontStore::with_bundled();
+    let mut s = span(
+        "The quick brown fox jumps over the lazy dog",
+        "inter-400-normal",
+        24.0,
+        0x000000FF,
+    );
+    s.pm_start = 1;
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![s])],
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 150.0, 300.0, 91, None);
+    let visual_lines = cached.paragraphs[0].get_line_metrics();
+    assert!(visual_lines.len() > 1, "fixture must wrap");
+
+    let v_offset = 37.0;
+    let buf = serialize_layout_snapshot(&cached, &text, v_offset);
+    let line_count = u32::from_le_bytes(buf[9..13].try_into().unwrap()) as usize;
+    assert_eq!(line_count, visual_lines.len());
+
+    let first_block_start = f32::from_le_bytes(buf[13..17].try_into().unwrap());
+    let first_baseline = f32::from_le_bytes(buf[17..21].try_into().unwrap());
+    let metrics = &visual_lines[0];
+    assert!(
+        (first_block_start
+            - (v_offset + cached.block_offsets[0] + metrics.baseline as f32
+                - metrics.ascent as f32))
+            .abs()
+            < 0.01
+    );
+    assert!(
+        (first_baseline - (v_offset + cached.block_offsets[0] + metrics.baseline as f32)).abs()
+            < 0.01
+    );
+}
+
+#[test]
+fn snapshot_preserves_center_and_right_alignment_with_vertical_paint_offsets() {
+    let fonts = FontStore::with_bundled();
+    for align in [TextAlign::Center, TextAlign::Right] {
+        let mut first = span("AV ", "inter-400-normal", 24.0, 0x000000FF);
+        first.pm_start = 1;
+        let mut second = span("To", "inter-700-normal", 24.0, 0x000000FF);
+        second.pm_start = 4;
+        second.font_weight = 700;
+        let mut para = paragraph(vec![first, second]);
+        para.align = align;
+        let text = TextData {
+            paragraphs: vec![para],
+            auto_resize: AutoResize::Fixed,
+            vertical_align: VerticalAlign::Bottom,
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 300.0, 180.0, 92, None);
+        let metrics = cached.paragraphs[0].get_line_metrics_at(0).unwrap();
+        assert!(metrics.left > 0.0, "fixture must carry horizontal alignment");
+
+        let v_offset = 180.0 - cached.total_height;
+        let buf = serialize_layout_snapshot(&cached, &text, v_offset);
+        let block_start = f32::from_le_bytes(buf[13..17].try_into().unwrap());
+        let x_origin = f32::from_le_bytes(buf[25..29].try_into().unwrap());
+        assert!(
+            (block_start
+                - (v_offset + cached.block_offsets[0] + metrics.baseline as f32
+                    - metrics.ascent as f32))
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (x_origin - (cached.x_origins[0] + metrics.left as f32)).abs() < 0.01,
+            "{align:?} line origin must remain in painted coordinates"
+        );
+    }
+}
+
+#[test]
 fn snapshot_advances_position_caret_mid_word() {
     // The glyph-complete snapshot must let a caret land BETWEEN glyphs of a
     // word — the precision the editor needs after the flip. We decode the
@@ -696,16 +875,18 @@ fn snapshot_advances_position_caret_mid_word() {
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text);
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
 
     // Walk to the run's advances (header + line header + run header + source).
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
-    let mut off = 5usize + 24 + 4; // version+count, line geom, run_count
+    let mut off = 13usize + 24 + 4; // version+revision+count, line geom, run_count
     off += 16; // run pm_start/pm_end/x_offset/width
     let x_offset = read_f32(&buf, off - 8);
     let src_len = read_u32(&buf, off) as usize;
     off += 4 + src_len;
+    let painted_len = read_u32(&buf, off) as usize;
+    off += 4 + painted_len;
     let step_count = read_u32(&buf, off) as usize;
     off += 4;
     let mut advances = Vec::with_capacity(step_count);
@@ -741,12 +922,12 @@ fn snapshot_advances_track_multi_run_line() {
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text);
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
 
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     // Skip version + line_count + line geom (24) → run_count.
-    let mut off = 5usize + 24;
+    let mut off = 13usize + 24;
     let run_count = read_u32(&buf, off);
     off += 4;
     assert_eq!(run_count, 2);
@@ -756,6 +937,8 @@ fn snapshot_advances_track_multi_run_line() {
     off += 16;
     let r0_src_len = read_u32(&buf, off) as usize;
     off += 4 + r0_src_len;
+    let r0_painted_len = read_u32(&buf, off) as usize;
+    off += 4 + r0_painted_len;
     let r0_steps = read_u32(&buf, off) as usize;
     off += 4 + r0_steps * 8;
     assert!(r0_x_offset.abs() < 0.5, "first run starts at the line left");
@@ -765,6 +948,8 @@ fn snapshot_advances_track_multi_run_line() {
     let r1_src_len = read_u32(&buf, off) as usize;
     assert_eq!(&buf[off + 4..off + 4 + r1_src_len], b"World");
     off += 4 + r1_src_len;
+    let r1_painted_len = read_u32(&buf, off) as usize;
+    off += 4 + r1_painted_len;
     let r1_steps = read_u32(&buf, off) as usize;
     off += 4;
     let first_advance = read_f32(&buf, off + 4);
@@ -877,7 +1062,7 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
         ..Default::default()
     };
     let cached = layout_text(&pushed, &text, 1000.0, f32::MAX, 1, None);
-    let (w, _h) = text_extents(&cached);
+    let w = cached.content_width;
     assert!(w > 0.0, "numeric-id Inter must shape glyphs");
 
     // CROSS-CHECK: the numeric-aliased face IS Inter — its content width
@@ -895,7 +1080,7 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
         ..Default::default()
     };
     let bundled_cached = layout_text(&bundled, &bundled_text, 1000.0, f32::MAX, 1, None);
-    let (bw, _bh) = text_extents(&bundled_cached);
+    let bw = bundled_cached.content_width;
     assert!(
         (w - bw).abs() < 0.5,
         "numeric-id face must be Inter (width {w} vs bundled Inter {bw})"
@@ -936,9 +1121,9 @@ fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
     };
     let inter_layout = layout_text(&pushed, &inter_text, 2000.0, f32::MAX, 1, None);
 
-    let (lobster_width, _) = text_extents(&lobster_layout);
-    let (fallback_width, _) = text_extents(&fallback_layout);
-    let (inter_width, _) = text_extents(&inter_layout);
+    let lobster_width = lobster_layout.content_width;
+    let fallback_width = fallback_layout.content_width;
+    let inter_width = inter_layout.content_width;
     assert!(lobster_width > 0.0);
     assert!(
         (lobster_width - fallback_width).abs() > 1.0,
@@ -1007,8 +1192,8 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
         None,
     );
 
-    let (actual_width, _) = text_extents(&actual_layout);
-    let (expected_width, _) = text_extents(&expected_layout);
+    let actual_width = actual_layout.content_width;
+    let expected_width = expected_layout.content_width;
     assert!(
         (actual_width - expected_width).abs() < 0.5,
         "a later subset face must not replace the canonical face: {actual_width} vs {expected_width}",
@@ -1074,8 +1259,8 @@ fn logical_font_family_uses_secondary_face_for_a_missing_script() {
         None,
     );
 
-    let (actual_width, _) = text_extents(&actual_layout);
-    let (expected_width, _) = text_extents(&expected_layout);
+    let actual_width = actual_layout.content_width;
+    let expected_width = expected_layout.content_width;
     assert!(
         (actual_width - expected_width).abs() < 0.5,
         "a glyph absent from the canonical face must resolve through the family's secondary face: {actual_width} vs {expected_width}",
@@ -1121,19 +1306,161 @@ fn span_weight_and_style_select_the_matching_numeric_face() {
     assert_eq!(families.first(), Some(&"4-700-italic"));
 }
 
-/// A text node whose glyphs overflow its box must be indexed / culled by the GLYPH
-/// extent (`total_height`), not the box height, so the tiles BELOW the box still
-/// include it — the fix for the "bottom half of a line ragged-cut, worse at higher
-/// zoom" bug (the paint walk was pruning the overflow in those tiles).
+/// The rect the tile index, the tile cull and the export framing cover for a text
+/// node. It NEVER shrinks below the box, it grows to the laid-out block, and it
+/// grows to the ink in all FOUR directions — a text node that is indexed only for
+/// the tiles its box touches is pruned by the paint walk in every tile its marks
+/// escape into, which is the "ragged cut" bug, in whichever direction it happens.
 #[test]
-fn text_extent_height_covers_glyph_overflow() {
-    // No cached layout yet (first frame before the pre-pass) → the box height.
-    assert_eq!(text_extent_height(80.0, None), 80.0);
-    // Content SHORTER than the box → the box height (the node still owns its box).
-    assert_eq!(text_extent_height(80.0, Some(60.0)), 80.0);
-    // Content TALLER than the box (e.g. 3-4 lines in an 80px box) → the glyph
-    // extent, so the overflow tiles cover the node instead of pruning it.
-    assert_eq!(text_extent_height(80.0, Some(126.0)), 126.0);
+fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
+    let fonts = FontStore::with_bundled();
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![span(
+            "Overflow",
+            "inter-400-normal",
+            100.0,
+            0x000000FF,
+        )])],
+        auto_resize: AutoResize::Fixed,
+        ..Default::default()
+    };
+
+    // No cached layout yet (first frame, before the pre-pass) → the box alone. The
+    // pre-pass re-derives this node's range the moment it lays out.
+    assert_eq!(
+        text_paint_extent(Some(&text), 40.0, 80.0, None),
+        [0.0, 0.0, 40.0, 80.0],
+    );
+
+    // 100 px glyphs in a 40 × 80 box: the block is taller than the box AND the ink
+    // reaches left of the origin and right of the box.
+    let cached = layout_text(&fonts, &text, 40.0, 80.0, 1, None);
+    let ink = cached.paint_ink.expect("the payload paints ink");
+    let [l, t, r, b] = text_paint_extent(Some(&text), 40.0, 80.0, Some(&cached));
+    assert!(l <= ink.x && l <= 0.0, "left {l} vs ink {ink:?}");
+    assert!(t <= ink.y && t <= 0.0, "top {t} vs ink {ink:?}");
+    assert!(
+        r >= ink.x + ink.width && r >= 40.0,
+        "right {r} vs ink {ink:?}",
+    );
+    assert!(
+        b >= ink.y + ink.height && b >= cached.total_height.max(80.0),
+        "bottom {b} vs ink {ink:?}, block {}",
+        cached.total_height,
+    );
+    // The reference payload overflows on more than one side.
+    assert!(r > 40.0, "the reference payload must overflow to the RIGHT: {r}");
+}
+
+/// A FIXED box with slack distributes it as a vertical-align shift, and the
+/// extent has to describe where the glyphs were actually drawn — the same shift
+/// `paint_text` applies. The auto modes hug their content, so there is no slack
+/// and no shift.
+#[test]
+fn text_paint_extent_follows_the_vertical_align_shift() {
+    let fonts = FontStore::with_bundled();
+    let mut text = TextData {
+        paragraphs: vec![paragraph(vec![span("Ag", "inter-400-normal", 20.0, 0x000000FF)])],
+        auto_resize: AutoResize::Fixed,
+        vertical_align: VerticalAlign::Bottom,
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 400.0, 400.0, 1, None);
+    assert!(
+        cached.total_height < 400.0,
+        "the fixture must leave slack to distribute: {}",
+        cached.total_height,
+    );
+
+    let bottom_aligned = text_paint_extent(Some(&text), 400.0, 400.0, Some(&cached));
+    text.vertical_align = VerticalAlign::Top;
+    let top_aligned = text_paint_extent(Some(&text), 400.0, 400.0, Some(&cached));
+
+    // Top-aligned, the block fits inside the box, so the extent IS the box.
+    assert_eq!(top_aligned[3], 400.0);
+    // Bottom-aligned, the whole block is pushed to the foot of the box, and
+    // whatever the ink hangs below its own block now hangs below the BOX. The
+    // amount is the ink's own overhang, not a pad.
+    let ink = cached.paint_ink.expect("glyphs");
+    let ink_below_block = (ink.y + ink.height - cached.total_height).max(0.0);
+    assert!(ink_below_block > 0.0, "the fixture must have a descender: {ink:?}");
+    assert_eq!(bottom_aligned[3], 400.0 + ink_below_block);
+    assert!(
+        bottom_aligned[1] >= top_aligned[1],
+        "bottom-aligned ink starts lower: {bottom_aligned:?} vs {top_aligned:?}",
+    );
+
+    // An AUTO mode has no slack to distribute, so the shift is zero whatever the
+    // alignment says.
+    text.auto_resize = AutoResize::AutoBoth;
+    text.vertical_align = VerticalAlign::Bottom;
+    assert_eq!(
+        text_paint_extent(Some(&text), 400.0, 400.0, Some(&cached)),
+        top_aligned,
+    );
+}
+
+/// An authored underline is not a glyph, so glyph bounds cannot see it — and
+/// `decoration_offset` / `decoration_thickness` are per-run with no ceiling, so
+/// no constant can stand in for them. The node paints that band, so the ink and
+/// the extent both have to reach it.
+#[test]
+fn authored_decorations_are_part_of_the_painted_ink() {
+    let fonts = FontStore::with_bundled();
+    let plain_span = span("Underlined", "inter-400-normal", 100.0, 0x000000FF);
+    let plain = TextData {
+        paragraphs: vec![paragraph(vec![plain_span.clone()])],
+        ..Default::default()
+    };
+    let mut underlined_span = plain_span;
+    underlined_span.decoration = TextDecoration::Underline;
+    underlined_span.decoration_offset = 90.0;
+    underlined_span.decoration_thickness = 12.0;
+    let underlined = TextData {
+        paragraphs: vec![paragraph(vec![underlined_span])],
+        ..Default::default()
+    };
+
+    let plain_cached = layout_text(&fonts, &plain, f32::MAX, f32::MAX, 1, None);
+    let underlined_cached = layout_text(&fonts, &underlined, f32::MAX, f32::MAX, 1, None);
+    let plain_ink = plain_cached.paint_ink.expect("glyphs");
+    let underlined_ink = underlined_cached.paint_ink.expect("glyphs + the band");
+
+    // The band's own geometry: it hangs off the line box's bottom by the authored
+    // offset and then by its own thickness. Sized from those two fields — not from
+    // any constant — so doubling either moves this number.
+    let line_bottom = plain_cached.total_height;
+    assert!(
+        underlined_ink.y + underlined_ink.height >= line_bottom + 90.0 + 12.0,
+        "the underline band must be inside the ink: {underlined_ink:?}, line bottom {line_bottom}",
+    );
+    assert!(
+        underlined_ink.y + underlined_ink.height > plain_ink.y + plain_ink.height,
+        "an underlined run paints lower than the same run without one",
+    );
+
+    // …and the extent every clipping consumer reads covers it.
+    let [_, _, _, bottom] = text_paint_extent(
+        Some(&underlined),
+        underlined_cached.content_width,
+        underlined_cached.total_height,
+        Some(&underlined_cached),
+    );
+    assert!(
+        bottom >= underlined_ink.y + underlined_ink.height,
+        "extent bottom {bottom} vs ink {underlined_ink:?}",
+    );
+
+    // A run that authors NEITHER field is left to the line box — Skia places the
+    // line from the font's own metrics, so no extra reach is added.
+    let mut default_span = span("Underlined", "inter-400-normal", 100.0, 0x000000FF);
+    default_span.decoration = TextDecoration::Underline;
+    let defaulted = TextData {
+        paragraphs: vec![paragraph(vec![default_span])],
+        ..Default::default()
+    };
+    let defaulted_cached = layout_text(&fonts, &defaulted, f32::MAX, f32::MAX, 1, None);
+    assert_eq!(defaulted_cached.paint_ink, plain_ink.into());
 }
 
 /// P0 #2: `paint_text` must apply the text node's OWN opacity — before the
@@ -1200,6 +1527,44 @@ fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
         invisible, blank,
         "opacity 0.0 must paint nothing — identical to an untouched blank canvas"
     );
+}
+
+#[test]
+fn auto_width_raster_keeps_single_cluster_ink_at_its_natural_x() {
+    let fonts = FontStore::with_bundled();
+    let render_left_edge = |spacing: f32| -> i32 {
+        let mut run = span("\u{00e9}", "inter-400-normal", 100.0, 0x000000FF);
+        run.letter_spacing = spacing;
+        run.letter_spacing_unit = LetterSpacingUnit::Px;
+        let text = TextData {
+            auto_resize: AutoResize::AutoBoth,
+            paragraphs: vec![paragraph(vec![run])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+        const W: i32 = 160;
+        const H: i32 = 140;
+        let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
+        let canvas = surface.canvas();
+        canvas.clear(skia_safe::Color::WHITE);
+        paint_text(canvas, &fonts, &cached, 32.0, 4.0, 0.0, 1.0);
+
+        let info = skia_safe::ImageInfo::new_n32_premul((W, H), None);
+        let row_bytes = (W * 4) as usize;
+        let mut pixels = vec![0u8; row_bytes * H as usize];
+        assert!(canvas.read_pixels(&info, &mut pixels, row_bytes, (0, 0)));
+        pixels
+            .chunks_exact(4)
+            .enumerate()
+            .find_map(|(index, pixel)| {
+                (pixel[0] < 250 || pixel[1] < 250 || pixel[2] < 250).then_some(index as i32 % W)
+            })
+            .expect("glyph paints pixels")
+    };
+
+    let natural = render_left_edge(0.0);
+    assert_eq!(render_left_edge(20.0), natural);
+    assert_eq!(render_left_edge(-10.0), natural);
 }
 
 // ── CP-D — TEXT (characters) override helpers ────────────────────────────
@@ -1282,4 +1647,980 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
         same_layout.content_width,
         base_layout.content_width,
     );
+}
+
+// ───────────────────────────── CANONICAL METRICS ─────────────────────────────
+//
+// The behaviour contract of `render::text::metrics` — the ONE answer to "how
+// big is this text", taken from the same layout that paints it.
+//
+// Fixture numbers are asserted with a small epsilon where the font binary is
+// fixed (Inter is crate-bundled, so its advances cannot drift under us), and as
+// RELATIONSHIPS wherever a font version legitimately could move the number.
+// The letter-spacing rows are the exception that must be exact: they encode a
+// measured product defect (SkParagraph emits one trailing gap the reference
+// tool does not) and a fix that stops being a fix the moment it is approximate.
+mod canonical_metrics {
+    use super::super::{
+        caret_rect_for, encode_text_layout_metrics, layout_text, measure_text_layout,
+        measure_text_layout_payload, selection_rects_for, serialize_layout_snapshot,
+        snapshot_text_layout_payload, TextLayoutMeasurementError, TextLayoutMetrics,
+        LAYOUT_SNAPSHOT_VERSION,
+        MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+    };
+    use crate::scene::paint_data::{
+        AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
+        TextDecoration,
+    };
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+    use crate::text::fonts::FontStore;
+
+    /// The Figma capture's reference string. THIRTEEN grapheme clusters, so
+    /// letter spacing must land on TWELVE internal boundaries.
+    const REFERENCE: &str = "AV To fj Żółć";
+    const CLUSTERS: f32 = 13.0;
+    const SIZE: f32 = 100.0;
+
+    /// Auto line height for the bundled Inter at 100 px, measured. The reference
+    /// tool reports the same 121. Heights are already exact and MUST NOT move.
+    const INTER_AUTO_LINE_HEIGHT: f32 = 121.0;
+
+    fn styled(text: &str, line_height: (f32, LineHeightUnit), spacing_percent: f32) -> TextSpan {
+        TextSpan {
+            font_id: 0,
+            font_alias: "inter-400-normal".to_string(),
+            pm_start: 0,
+            text: text.to_string(),
+            font_size: SIZE,
+            font_weight: 400,
+            color: 0x000000FF,
+            letter_spacing: spacing_percent,
+            letter_spacing_unit: LetterSpacingUnit::Percent,
+            line_height: line_height.0,
+            line_height_unit: line_height.1,
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        }
+    }
+
+    /// One Auto-box payload. An explicit `\n` becomes its own paragraph, which
+    /// is exactly what the engine's ProseMirror document produces.
+    fn payload(text: &str, line_height: (f32, LineHeightUnit), spacing_percent: f32) -> TextData {
+        TextData {
+            auto_resize: AutoResize::AutoBoth,
+            paragraphs: text
+                .split('\n')
+                .map(|line| TextParagraph {
+                    align: TextAlign::Left,
+                    list_style: ListStyle::default(),
+                    paragraph_spacing: 0.0,
+                    paragraph_indent: 0.0,
+                    list_level: 0,
+                    spans: vec![styled(line, line_height, spacing_percent)],
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    const AUTO: (f32, LineHeightUnit) = (0.0, LineHeightUnit::Auto);
+
+    fn measure(text: &str) -> TextLayoutMetrics {
+        measure_text_layout(
+            &FontStore::with_bundled(),
+            &payload(text, AUTO, 0.0),
+            0.0,
+            f32::MAX,
+            1,
+        )
+    }
+
+    fn measure_spaced(text: &str, spacing_percent: f32) -> TextLayoutMetrics {
+        measure_text_layout(
+            &FontStore::with_bundled(),
+            &payload(text, AUTO, spacing_percent),
+            0.0,
+            f32::MAX,
+            1,
+        )
+    }
+
+    fn width(text: &str) -> f32 {
+        measure(text).logical_width
+    }
+
+    // ── shaping is contextual ───────────────────────────────────────────────
+
+    #[test]
+    fn shaped_width_is_not_a_sum_of_separately_measured_characters() {
+        // Kerning: the pair is TIGHTER than the two glyphs measured apart. A
+        // per-grapheme measurement cannot produce this, so the test fails the
+        // moment shaped advances are replaced by a sum.
+        assert!(
+            width("AV") < width("A") + width("V"),
+            "AV must kern tighter than A + V: {} vs {}",
+            width("AV"),
+            width("A") + width("V"),
+        );
+        assert!(
+            width("To") < width("T") + width("o"),
+            "To must kern tighter than T + o: {} vs {}",
+            width("To"),
+            width("T") + width("o"),
+        );
+        // `fi` is asserted only as "never WIDER than apart": the crate-bundled
+        // Inter applies no ligature narrowing here, while a
+        // face that does would make it strictly narrower. Both are correct
+        // shaping; a per-grapheme sum that came out wider is not.
+        assert!(
+            width("fi") <= width("f") + width("i") + 1e-3,
+            "fi must not be WIDER than f + i: {} vs {}",
+            width("fi"),
+            width("f") + width("i"),
+        );
+    }
+
+    // ── whitespace and explicit newlines stay significant ───────────────────
+
+    #[test]
+    fn leading_and_trailing_spaces_widen_the_logical_box() {
+        assert!(
+            width("A ") > width("A"),
+            "a trailing space must widen the box: {} vs {}",
+            width("A "),
+            width("A"),
+        );
+        assert!(
+            width(" A") > width("A"),
+            "a leading space must widen the box: {} vs {}",
+            width(" A"),
+            width("A"),
+        );
+        assert!(
+            width("A  ") > width("A "),
+            "a second trailing space must widen it again: {} vs {}",
+            width("A  "),
+            width("A "),
+        );
+        // Both edges together add both spaces.
+        assert!(
+            (width(" A ") - width("A  ")).abs() < 0.01,
+            "one space on each side occupies the same width as two on one: {} vs {}",
+            width(" A "),
+            width("A  "),
+        );
+    }
+
+    #[test]
+    fn an_explicit_newline_takes_the_widest_line_and_two_line_boxes() {
+        let two_lines = measure("A\nVV");
+        assert!(
+            (two_lines.logical_width - width("VV")).abs() < 0.01,
+            "the widest explicit line owns the width: {} vs VV {}",
+            two_lines.logical_width,
+            width("VV"),
+        );
+        assert!(
+            (two_lines.logical_height - INTER_AUTO_LINE_HEIGHT * 2.0).abs() < 0.01,
+            "two explicit lines stack two line boxes: {}",
+            two_lines.logical_height,
+        );
+    }
+
+    // ── per-font Auto height and explicit line height ───────────────────────
+
+    #[test]
+    fn auto_line_height_comes_from_font_metrics_and_explicit_px_is_honoured() {
+        // Auto for the bundled Inter at 100 px is exactly 121 — NOT the 120 a
+        // 1.2 multiplier would produce. The multiplier is measurably wrong.
+        for text in ["A", "x", "H", "\u{00c5}g"] {
+            assert!(
+                (measure(text).logical_height - INTER_AUTO_LINE_HEIGHT).abs() < 0.01,
+                "Auto line height for {text:?} must be {INTER_AUTO_LINE_HEIGHT}, got {}",
+                measure(text).logical_height,
+            );
+        }
+
+        let explicit = measure_text_layout(
+            &FontStore::with_bundled(),
+            &payload("\u{00c5}g", (150.0, LineHeightUnit::Px), 0.0),
+            0.0,
+            f32::MAX,
+            1,
+        );
+        assert!(
+            (explicit.logical_height - 150.0).abs() < 0.01,
+            "an explicit 150 px line height must produce a 150 px block: {}",
+            explicit.logical_height,
+        );
+        let first = explicit.first_line.expect("a one-line payload has a line");
+        assert!(
+            (first.block_size - 150.0).abs() < 0.01,
+            "the first line box is the explicit line height: {}",
+            first.block_size,
+        );
+        // Half-leading: the baseline sits BELOW where it would at Auto, because
+        // the extra 29 px is split above and below the glyph band.
+        let auto_first = measure("\u{00c5}g").first_line.expect("line");
+        assert!(
+            first.baseline_from_top > auto_first.baseline_from_top,
+            "explicit line height adds half-leading above the baseline: {} vs {}",
+            first.baseline_from_top,
+            auto_first.baseline_from_top,
+        );
+    }
+
+    #[test]
+    fn the_first_line_baseline_sits_inside_its_own_line_box() {
+        let first = measure("A").first_line.expect("a one-line payload has a line");
+        assert!(
+            (first.block_size - INTER_AUTO_LINE_HEIGHT).abs() < 0.01,
+            "first-line block size: {}",
+            first.block_size,
+        );
+        assert!(
+            first.baseline_from_top > 0.0 && first.baseline_from_top < first.block_size,
+            "baseline {} must lie within the line box {}",
+            first.baseline_from_top,
+            first.block_size,
+        );
+    }
+
+    // ── letter-spacing contract ─────────────────────────────────────────────
+    //
+    // These three are the measured evidence. SkParagraph widens an N-cluster
+    // line by N full spacings (half before and half after every cluster); the
+    // product contract puts spacing on the N−1 INTERNAL boundaries only.
+
+    #[test]
+    fn positive_letter_spacing_lands_on_internal_boundaries_only() {
+        let base = width(REFERENCE);
+        let spaced = measure_spaced(REFERENCE, 20.0).logical_width;
+        let unit = SIZE * 0.20;
+        let expected = unit * (CLUSTERS - 1.0);
+        assert!(
+            (spaced - base - expected).abs() < 0.01,
+            "+20% over 13 clusters must add 12 boundaries ({expected}), not 13 ({}): \
+             base {base}, spaced {spaced}, delta {}",
+            unit * CLUSTERS,
+            spaced - base,
+        );
+    }
+
+    #[test]
+    fn negative_letter_spacing_lands_on_internal_boundaries_only() {
+        let base = width(REFERENCE);
+        let spaced = measure_spaced(REFERENCE, -10.0).logical_width;
+        let unit = SIZE * -0.10;
+        let expected = unit * (CLUSTERS - 1.0);
+        assert!(
+            (spaced - base - expected).abs() < 0.01,
+            "-10% over 13 clusters must remove 12 boundaries ({expected}), not 13 ({}): \
+             base {base}, spaced {spaced}, delta {}",
+            unit * CLUSTERS,
+            spaced - base,
+        );
+    }
+
+    #[test]
+    fn a_single_grapheme_cluster_gets_no_letter_spacing_at_all() {
+        // Zero internal boundaries → zero added width, precomposed or decomposed.
+        for text in ["\u{00e9}", "e\u{0301}"] {
+            let base = width(text);
+            let spaced = measure_spaced(text, 20.0).logical_width;
+            assert!(
+                (spaced - base).abs() < 0.01,
+                "one cluster has no internal boundary, so +20% must add nothing to \
+                 {text:?}: base {base}, spaced {spaced}",
+            );
+        }
+    }
+
+    #[test]
+    fn auto_width_cache_and_metrics_share_the_corrected_logical_width() {
+        let fonts = FontStore::with_bundled();
+        let text = payload(REFERENCE, AUTO, 20.0);
+        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+        let measured = measure_text_layout(&fonts, &text, 0.0, f32::MAX, 1);
+
+        assert!(
+            (cached.content_width - measured.logical_width).abs() < 0.01,
+            "the canonical cache and metrics must expose one logical width: cache {}, metrics {}",
+            cached.content_width,
+            measured.logical_width,
+        );
+    }
+
+    #[test]
+    fn auto_width_spacing_preserves_a_single_clusters_natural_left_ink_inset() {
+        let fonts = FontStore::with_bundled();
+        for text in ["\u{00e9}", "e\u{0301}"] {
+            let base = layout_text(
+                &fonts,
+                &payload(text, AUTO, 0.0),
+                f32::MAX,
+                f32::MAX,
+                1,
+                None,
+            );
+            let base_x = base.paint_ink.expect("base glyph ink").x;
+            for spacing in [20.0, -10.0] {
+                let spaced = layout_text(
+                    &fonts,
+                    &payload(text, AUTO, spacing),
+                    f32::MAX,
+                    f32::MAX,
+                    1,
+                    None,
+                );
+                let spaced_x = spaced.paint_ink.expect("spaced glyph ink").x;
+                assert!(
+                    (spaced_x - base_x).abs() < 0.01,
+                    "{text:?} at {spacing}% must preserve its natural left ink inset: \
+                     base {base_x}, spaced {spaced_x}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn auto_width_caret_selection_and_snapshot_share_the_corrected_origin() {
+        let fonts = FontStore::with_bundled();
+        for spacing in [20.0, -10.0] {
+            let text = payload("A", AUTO, spacing);
+            let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+            let expected_origin = -(SIZE * spacing / 100.0) / 2.0;
+
+            assert!((cached.x_origins[0] - expected_origin).abs() < 0.01);
+
+            let (caret_x, _, _) = caret_rect_for(&cached, 0);
+            let selection_x = selection_rects_for(&cached, 0, 1)[0].0;
+            assert!(
+                (caret_x - selection_x).abs() < 0.01,
+                "caret and selection must share the painted leading edge: {caret_x} vs {selection_x}",
+            );
+
+            let snapshot = serialize_layout_snapshot(&cached, &text, 0.0);
+            assert_eq!(snapshot[0], LAYOUT_SNAPSHOT_VERSION);
+            let header_bytes = 1 + std::mem::size_of::<u64>() + std::mem::size_of::<u32>();
+            let x_origin_offset = header_bytes + 3 * std::mem::size_of::<f32>();
+            let snapshot_origin = f32::from_le_bytes(
+                snapshot[x_origin_offset..x_origin_offset + std::mem::size_of::<f32>()]
+                    .try_into()
+                    .unwrap(),
+            );
+            let first_run_x_offset = header_bytes
+                + 4 * std::mem::size_of::<f32>()
+                + 3 * std::mem::size_of::<u32>()
+                + 2 * std::mem::size_of::<u32>();
+            let run_x = f32::from_le_bytes(
+                snapshot[first_run_x_offset..first_run_x_offset + std::mem::size_of::<f32>()]
+                    .try_into()
+                    .unwrap(),
+            );
+            assert!(
+                (snapshot_origin + run_x - selection_x).abs() < 0.01,
+                "snapshot line+run origin {} must equal painted selection {selection_x}",
+                snapshot_origin + run_x,
+            );
+        }
+    }
+
+    #[test]
+    fn hard_newline_paragraphs_each_remove_their_own_spacing_edges() {
+        let fonts = FontStore::with_bundled();
+        let text = payload("A\nVV", AUTO, 20.0);
+        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+        let expected = measure_spaced("VV", 20.0).logical_width;
+
+        assert_eq!(cached.paragraphs.len(), 2);
+        assert!(cached.x_origins.iter().all(|x| (*x + 10.0).abs() < 0.01));
+        assert!(
+            (cached.content_width - expected).abs() < 0.01,
+            "the widest corrected hard-newline paragraph owns the node width: {} vs {expected}",
+            cached.content_width,
+        );
+    }
+
+    #[test]
+    fn letter_spacing_does_not_move_the_height() {
+        for spacing in [20.0, -10.0] {
+            assert!(
+                (measure_spaced(REFERENCE, spacing).logical_height - INTER_AUTO_LINE_HEIGHT).abs()
+                    < 0.01,
+                "letter spacing is an inline concern; the block height must not move",
+            );
+        }
+    }
+
+    #[test]
+    fn letter_spacing_in_px_is_corrected_the_same_way_as_percent() {
+        let base = width(REFERENCE);
+        let mut data = payload(REFERENCE, AUTO, 0.0);
+        for para in data.paragraphs.iter_mut() {
+            for span in para.spans.iter_mut() {
+                span.letter_spacing = 20.0;
+                span.letter_spacing_unit = LetterSpacingUnit::Px;
+            }
+        }
+        let spaced =
+            measure_text_layout(&FontStore::with_bundled(), &data, 0.0, f32::MAX, 1).logical_width;
+        assert!(
+            (spaced - base - 20.0 * (CLUSTERS - 1.0)).abs() < 0.01,
+            "px spacing must also land on 12 boundaries: base {base}, spaced {spaced}",
+        );
+    }
+
+    #[test]
+    fn mixed_span_letter_spacing_removes_only_the_two_ends() {
+        // THE CONVENTION, pinned. Skia puts S/2 on each side of every cluster,
+        // so a boundary between two runs gets the AVERAGE of their rates and the
+        // two ENDS get half of the first and half of the last. "ABCD" split as
+        // ["AB" at +40%, "CD" at 0%] therefore wants:
+        //     A|B  (40 + 40)/2 = 40
+        //     B|C  (40 +  0)/2 = 20
+        //     C|D  ( 0 +  0)/2 =  0
+        //   internal total ......... 60
+        // Skia's own total is 2×40 + 2×0 = 80, of which the ends are
+        // (40 + 0)/2 = 20. Removing only the LAST run's rate would remove 0 and
+        // leave the width 20 px wide — which is exactly the case that
+        // distinguishes the two conventions.
+        let fonts = FontStore::with_bundled();
+        let base = width("ABCD");
+
+        let mut mixed = payload("ABCD", AUTO, 0.0);
+        mixed.paragraphs[0].spans = vec![
+            styled("AB", AUTO, 40.0),
+            TextSpan {
+                pm_start: 2,
+                ..styled("CD", AUTO, 0.0)
+            },
+        ];
+        let measured = measure_text_layout(&fonts, &mixed, 0.0, f32::MAX, 1).logical_width;
+        let cached = layout_text(&fonts, &mixed, f32::MAX, f32::MAX, 1, None);
+
+        assert!(
+            (measured - base - 60.0).abs() < 0.01,
+            "mixed +40%/0% over 4 clusters must add the three INTERNAL boundaries \
+             (40 + 20 + 0 = 60), not Skia's 80 and not the 80 that removing only the \
+             last run's rate would leave: base {base}, measured {measured}, \
+             delta {}",
+            measured - base,
+        );
+        assert!((cached.x_origins[0] + 20.0).abs() < 0.01);
+        assert!((cached.content_width - measured).abs() < 0.01);
+
+        // Reversing the two rates is the mirror image, and pins that the rule
+        // reads BOTH ends rather than one of them by luck:
+        //     A|B (0+0)/2=0, B|C (0+40)/2=20, C|D (40+40)/2=40 → 60 again.
+        let mut reversed = payload("ABCD", AUTO, 0.0);
+        reversed.paragraphs[0].spans = vec![
+            styled("AB", AUTO, 0.0),
+            TextSpan {
+                pm_start: 2,
+                ..styled("CD", AUTO, 40.0)
+            },
+        ];
+        let mirrored = measure_text_layout(&fonts, &reversed, 0.0, f32::MAX, 1).logical_width;
+        assert!(
+            (mirrored - measured).abs() < 0.01,
+            "the rule is symmetric in the two ends: {measured} vs {mirrored}",
+        );
+    }
+
+    #[test]
+    fn wrapped_mixed_spacing_retains_skias_visual_line_edges() {
+        // Characterization: the cache has one origin per logical paragraph, not
+        // per visual line. Until that model changes, fixed/auto-height wrapping
+        // must retain Skia's outer half-gaps instead of applying a paragraph-wide
+        // shift that would only be correct for the first visual line.
+        let fonts = FontStore::with_bundled();
+        let mut text = payload("AAAA BBBB", AUTO, 0.0);
+        text.auto_resize = AutoResize::Fixed;
+        text.paragraphs[0].spans = vec![
+            styled("AAAA ", AUTO, 40.0),
+            TextSpan {
+                pm_start: 5,
+                ..styled("BBBB", AUTO, -10.0)
+            },
+        ];
+        let cached = layout_text(&fonts, &text, 260.0, f32::MAX, 1, None);
+
+        assert!(cached.paragraphs[0].get_line_metrics().len() > 1);
+        assert_eq!(cached.x_origins[0], 0.0);
+        assert!(
+            (cached.content_width - cached.paragraphs[0].max_intrinsic_width()).abs() < 0.01,
+            "wrapped modes retain Skia's uncorrected paragraph-wide intrinsic extent",
+        );
+    }
+
+    // ── the empty document: a click-created node's FIRST frame ──────────────
+
+    #[test]
+    fn an_empty_paragraph_measures_the_line_box_its_style_implies() {
+        // A click-created Auto-box node has an empty document, and its first
+        // visible frame must already be the right size. Skia sizes a paragraph
+        // with no text from the ParagraphStyle DEFAULT (≈14 px → a 17 px line,
+        // whatever the run declared) and emits no line metrics at all; both are
+        // corrected, so a zero-length run carrying a real style measures exactly
+        // the line box that same style produces with text in it.
+        let fonts = FontStore::with_bundled();
+        for (label, line_height, reference) in [
+            ("100px Auto", AUTO, "A"),
+            ("100px / 150px", (150.0, LineHeightUnit::Px), "A"),
+        ] {
+            let mut empty = payload("", line_height, 0.0);
+            empty.paragraphs[0].spans = vec![styled("", line_height, 0.0)];
+            let measured = measure_text_layout(&fonts, &empty, 0.0, f32::MAX, 1);
+
+            let mut with_text = payload(reference, line_height, 0.0);
+            with_text.paragraphs[0].spans = vec![styled(reference, line_height, 0.0)];
+            let expected = measure_text_layout(&fonts, &with_text, 0.0, f32::MAX, 1);
+
+            assert_eq!(
+                measured.logical_width, 0.0,
+                "{label}: an empty document occupies no width",
+            );
+            assert!(
+                (measured.logical_height - expected.logical_height).abs() < 0.01,
+                "{label}: the empty block height must be the styled line height \
+                 ({}), not Skia's default: {}",
+                expected.logical_height,
+                measured.logical_height,
+            );
+            let first = measured
+                .first_line
+                .unwrap_or_else(|| panic!("{label}: an empty document still has a line to type on"));
+            let reference_first = expected.first_line.expect("reference line");
+            assert!(
+                (first.block_size - reference_first.block_size).abs() < 0.01
+                    && (first.baseline_from_top - reference_first.baseline_from_top).abs() < 0.01,
+                "{label}: the caret's line box must match the one text lands in: \
+                 {first:?} vs {reference_first:?}",
+            );
+            assert!(
+                measured.ink_bounds.is_none(),
+                "{label}: an empty document paints nothing",
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_paragraph_scales_with_its_font_size() {
+        // Two sizes, so the answer cannot be a constant that happens to fit one.
+        let fonts = FontStore::with_bundled();
+        let measure_empty = |size: f32| {
+            let mut empty = payload("", AUTO, 0.0);
+            empty.paragraphs[0].spans = vec![TextSpan {
+                font_size: size,
+                ..styled("", AUTO, 0.0)
+            }];
+            measure_text_layout(&fonts, &empty, 0.0, f32::MAX, 1)
+        };
+        let large = measure_empty(100.0);
+        let small = measure_empty(24.0);
+        assert!((large.logical_height - 121.0).abs() < 0.01, "{}", large.logical_height);
+        assert!((small.logical_height - 29.0).abs() < 0.01, "{}", small.logical_height);
+    }
+
+    #[test]
+    fn a_blank_line_between_two_paragraphs_keeps_its_full_height() {
+        // Geometry and paint must give the blank paragraph the same styled line
+        // height as its neighbours.
+        let fonts = FontStore::with_bundled();
+        let mut doc = payload("A
+
+B", AUTO, 0.0);
+        for para in doc.paragraphs.iter_mut() {
+            if para.spans.first().is_some_and(|span| span.text.is_empty()) {
+                para.spans = vec![styled("", AUTO, 0.0)];
+            }
+        }
+        let metrics = measure_text_layout(&fonts, &doc, 0.0, f32::MAX, 1);
+        assert!(
+            (metrics.logical_height - INTER_AUTO_LINE_HEIGHT * 3.0).abs() < 0.01,
+            "three line boxes, one of them blank: {}",
+            metrics.logical_height,
+        );
+    }
+
+    #[test]
+    fn a_paragraph_with_no_run_at_all_reports_no_line_rather_than_a_guess() {
+        // Zero spans carries no style, so there is nothing to measure a line box
+        // in. The caller synthesizes a zero-length run carrying the
+        // caret's resolved style; until it does, the honest answer is "no line".
+        let fonts = FontStore::with_bundled();
+        let mut styleless = payload("", AUTO, 0.0);
+        styleless.paragraphs[0].spans = Vec::new();
+        let metrics = measure_text_layout(&fonts, &styleless, 0.0, f32::MAX, 1);
+        assert!(metrics.first_line.is_none());
+        assert_eq!(metrics.logical_width, 0.0);
+    }
+
+    // ── ink bounds: legal overhang, raster-free ─────────────────────────────
+
+    #[test]
+    fn ink_stays_inside_the_logical_box_for_ordinary_latin() {
+        let metrics = measure("A");
+        let ink = metrics.ink_bounds.expect("A paints ink");
+        assert!(ink.x >= 0.0 && ink.y >= 0.0, "no overhang for A: {ink:?}");
+        assert!(
+            ink.x + ink.width <= metrics.logical_width + 0.01
+                && ink.y + ink.height <= metrics.logical_height + 0.01,
+            "A's ink fits its own box: ink {ink:?} box {}x{}",
+            metrics.logical_width,
+            metrics.logical_height,
+        );
+    }
+
+    #[test]
+    fn a_line_height_smaller_than_the_glyph_band_overflows_without_growing_the_box() {
+        // The in-repo stand-in for the reference tool's Arabic bottom-overflow
+        // row (no Arabic face exists here): a 100 px glyph band inside a 50 px
+        // line box must overflow ABOVE and BELOW while the box stays 50.
+        let metrics = measure_text_layout(
+            &FontStore::with_bundled(),
+            &payload("\u{00c5}g", (50.0, LineHeightUnit::Px), 0.0),
+            0.0,
+            f32::MAX,
+            1,
+        );
+        assert!(
+            (metrics.logical_height - 50.0).abs() < 0.01,
+            "legal overhang must NOT enlarge the logical node: {}",
+            metrics.logical_height,
+        );
+        let ink = metrics.ink_bounds.expect("Åg paints ink");
+        assert!(
+            ink.y < 0.0,
+            "the ring accent must reach above the line box: {ink:?}",
+        );
+        assert!(
+            ink.y + ink.height > metrics.logical_height,
+            "the descender must reach below the line box: {ink:?} box height {}",
+            metrics.logical_height,
+        );
+    }
+
+    #[test]
+    fn whitespace_only_text_paints_no_ink() {
+        let metrics = measure("   ");
+        assert!(
+            metrics.logical_width > 0.0,
+            "spaces still occupy width: {}",
+            metrics.logical_width,
+        );
+        assert!(
+            metrics.ink_bounds.is_none(),
+            "spaces paint nothing, so there is no ink box: {:?}",
+            metrics.ink_bounds,
+        );
+    }
+
+    #[test]
+    fn ink_spans_every_paragraph_of_a_multi_line_payload() {
+        let metrics = measure("A\nVV");
+        let ink = metrics.ink_bounds.expect("two lines paint ink");
+        assert!(
+            ink.y + ink.height > INTER_AUTO_LINE_HEIGHT,
+            "the ink box must reach into the SECOND line box: {ink:?}",
+        );
+    }
+
+    // ── history independence (spec invariant 13) ────────────────────────────
+
+    #[test]
+    fn measuring_the_same_payload_twice_gives_the_same_answer() {
+        let fonts = FontStore::with_bundled();
+        let series = [("A", 0.0), (REFERENCE, 0.0), (REFERENCE, 20.0), ("A", 0.0)];
+        let geometry = |metrics: &TextLayoutMetrics| {
+            (
+                metrics.logical_width.to_bits(),
+                metrics.logical_height.to_bits(),
+            )
+        };
+        let forward: Vec<_> = series
+            .iter()
+            .enumerate()
+            .map(|(index, (text, spacing))| {
+                geometry(&measure_text_layout(
+                    &fonts,
+                    &payload(text, AUTO, *spacing),
+                    0.0,
+                    f32::MAX,
+                    index as u32 + 1,
+                ))
+            })
+            .collect();
+        // Same payload, later in the series and at a different revision: an
+        // undo/redo must reproduce geometry exactly, bit for bit.
+        assert_eq!(forward[0], forward[3], "undo must reproduce geometry");
+        // And replaying backwards must not depend on what was measured before.
+        for (index, (text, spacing)) in series.iter().enumerate().rev() {
+            let replay = geometry(&measure_text_layout(
+                &fonts,
+                &payload(text, AUTO, *spacing),
+                0.0,
+                f32::MAX,
+                1000 + index as u32,
+            ));
+            assert_eq!(replay, forward[index], "replay must match, index {index}");
+        }
+    }
+
+    #[test]
+    fn the_measurement_echoes_the_requested_revision() {
+        for revision in [0u32, 1, 7, u32::MAX] {
+            let metrics = measure_text_layout(
+                &FontStore::with_bundled(),
+                &payload("A", AUTO, 0.0),
+                0.0,
+                f32::MAX,
+                revision,
+            );
+            assert_eq!(metrics.revision, revision);
+        }
+    }
+
+    // ── the wire ────────────────────────────────────────────────────────────
+
+    #[test]
+    fn the_encoded_record_is_the_documented_little_endian_layout() {
+        let metrics = measure("A");
+        let bytes = encode_text_layout_metrics(&metrics);
+        assert_eq!(bytes.len(), TEXT_LAYOUT_METRICS_BYTES);
+        let u32_at = |off: usize| u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
+        let f32_at = |off: usize| f32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
+        assert_eq!(u32_at(0), TEXT_LAYOUT_METRICS_VERSION);
+        assert_eq!(u32_at(4), metrics.revision);
+        assert_eq!(f32_at(8), metrics.logical_width);
+        assert_eq!(f32_at(12), metrics.logical_height);
+        assert_eq!(u32_at(16), 1);
+        let first = metrics.first_line.expect("line");
+        assert_eq!(f32_at(20), first.block_size);
+        assert_eq!(f32_at(24), first.baseline_from_top);
+    }
+
+    /// The exact bytes the delta encoder writes for a TEXT section, built here
+    /// by hand so the payload entrypoint is exercised over the real wire rather
+    /// than over a `TextData` the test constructed.
+    fn text_section_bytes(text: &str, font_id: u32) -> Vec<u8> {
+        use crate::delta::generated_layout_v2::{
+            AUTO_RESIZE_AUTO_BOTH, LIST_STYLE_NONE, TEXT_ALIGN_LEFT, TEXT_SPAN_OFFSET_BYTELEN,
+            TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE,
+            TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
+            TEXT_SPAN_OFFSET_LINEHEIGHT, TEXT_SPAN_OFFSET_PMSTART, TEXT_SPAN_RECORD_SIZE,
+            TEXT_TRUNCATION_NONE, VERTICAL_ALIGN_TOP,
+        };
+        let blob = text.as_bytes();
+        let mut out = vec![
+            AUTO_RESIZE_AUTO_BOTH,
+            VERTICAL_ALIGN_TOP,
+            TEXT_TRUNCATION_NONE,
+            0,
+        ];
+        out.extend_from_slice(&(-1i32).to_le_bytes()); // maxLines
+        out.extend_from_slice(&1u16.to_le_bytes()); // paragraphCount
+        out.extend_from_slice(&[0u8; 2]);
+        out.extend_from_slice(&1u16.to_le_bytes()); // spanCount
+        out.push(TEXT_ALIGN_LEFT);
+        out.push(LIST_STYLE_NONE);
+        out.extend_from_slice(&0f32.to_le_bytes()); // paragraphSpacing
+        out.extend_from_slice(&0f32.to_le_bytes()); // paragraphIndent
+        out.extend_from_slice(&0u16.to_le_bytes()); // listLevel
+        out.extend_from_slice(&[0u8; 2]);
+        let mut span = vec![0u8; TEXT_SPAN_RECORD_SIZE];
+        span[TEXT_SPAN_OFFSET_FONTID..TEXT_SPAN_OFFSET_FONTID + 4]
+            .copy_from_slice(&font_id.to_le_bytes());
+        span[TEXT_SPAN_OFFSET_PMSTART..TEXT_SPAN_OFFSET_PMSTART + 4]
+            .copy_from_slice(&0u32.to_le_bytes());
+        span[TEXT_SPAN_OFFSET_BYTELEN..TEXT_SPAN_OFFSET_BYTELEN + 4]
+            .copy_from_slice(&(blob.len() as u32).to_le_bytes());
+        span[TEXT_SPAN_OFFSET_FONTSIZE..TEXT_SPAN_OFFSET_FONTSIZE + 4]
+            .copy_from_slice(&SIZE.to_le_bytes());
+        span[TEXT_SPAN_OFFSET_FONTWEIGHT..TEXT_SPAN_OFFSET_FONTWEIGHT + 4]
+            .copy_from_slice(&400i32.to_le_bytes());
+        span[TEXT_SPAN_OFFSET_COLOR..TEXT_SPAN_OFFSET_COLOR + 4]
+            .copy_from_slice(&0x000000FFu32.to_le_bytes());
+        span[TEXT_SPAN_OFFSET_LETTERSPACING..TEXT_SPAN_OFFSET_LETTERSPACING + 4]
+            .copy_from_slice(&0f32.to_le_bytes());
+        span[TEXT_SPAN_OFFSET_LINEHEIGHT..TEXT_SPAN_OFFSET_LINEHEIGHT + 4]
+            .copy_from_slice(&0f32.to_le_bytes());
+        out.extend_from_slice(&span);
+        out.extend_from_slice(blob);
+        out
+    }
+
+    fn empty_text_structure(paragraphs: usize, spans_per_paragraph: usize) -> Vec<u8> {
+        use crate::delta::generated_layout_v2::{
+            AUTO_RESIZE_FIXED, LIST_STYLE_NONE, TEXT_ALIGN_LEFT, TEXT_SPAN_OFFSET_COLOR,
+            TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_RECORD_SIZE,
+            TEXT_TRUNCATION_NONE, VERTICAL_ALIGN_TOP,
+        };
+        let mut out = vec![
+            AUTO_RESIZE_FIXED,
+            VERTICAL_ALIGN_TOP,
+            TEXT_TRUNCATION_NONE,
+            0,
+        ];
+        out.extend_from_slice(&(-1i32).to_le_bytes());
+        out.extend_from_slice(&(paragraphs as u16).to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
+        for _ in 0..paragraphs {
+            out.extend_from_slice(&(spans_per_paragraph as u16).to_le_bytes());
+            out.push(TEXT_ALIGN_LEFT);
+            out.push(LIST_STYLE_NONE);
+            out.extend_from_slice(&[0u8; 12]);
+            for _ in 0..spans_per_paragraph {
+                let mut record = vec![0u8; TEXT_SPAN_RECORD_SIZE];
+                record[TEXT_SPAN_OFFSET_FONTSIZE..TEXT_SPAN_OFFSET_FONTSIZE + 4]
+                    .copy_from_slice(&SIZE.to_le_bytes());
+                record[TEXT_SPAN_OFFSET_FONTWEIGHT..TEXT_SPAN_OFFSET_FONTWEIGHT + 4]
+                    .copy_from_slice(&400i32.to_le_bytes());
+                record[TEXT_SPAN_OFFSET_COLOR..TEXT_SPAN_OFFSET_COLOR + 4]
+                    .copy_from_slice(&0x000000FFu32.to_le_bytes());
+                out.extend_from_slice(&record);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_payload_entrypoint_decodes_the_real_text_section_wire() {
+        let fonts = FontStore::with_bundled();
+        // fontId 0 + weight 400 + normal → the alias `0-400-normal`, which is not
+        // registered, so Skia style-matches. Register the tuple explicitly so the
+        // row is measured against the bundled Inter rather than a fallback.
+        let bytes = measure_text_layout_payload(
+            &fonts,
+            &text_section_bytes("A", 0),
+            0.0,
+            f32::MAX,
+            42,
+        )
+        .expect("a well-formed TEXT section measures");
+        assert_eq!(bytes.len(), TEXT_LAYOUT_METRICS_BYTES);
+        assert_eq!(
+            u32::from_le_bytes(bytes[0..4].try_into().unwrap()),
+            TEXT_LAYOUT_METRICS_VERSION,
+        );
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 42);
+        assert!(
+            f32::from_le_bytes(bytes[8..12].try_into().unwrap()) > 0.0,
+            "a decoded payload measures to a positive width",
+        );
+    }
+
+    #[test]
+    fn payload_snapshot_echoes_revision_and_shares_the_sync_admission_limit() {
+        let fonts = FontStore::with_bundled();
+        let payload = text_section_bytes("SAME SAME SAME SAME", 0);
+        let bytes = snapshot_text_layout_payload(&fonts, &payload, 32.0, 180.0, 73)
+            .expect("an admitted current payload has canonical positions");
+        assert_eq!(bytes[0], LAYOUT_SNAPSHOT_VERSION);
+        assert_eq!(u64::from_le_bytes(bytes[1..9].try_into().unwrap()), 73);
+        assert!(u32::from_le_bytes(bytes[9..13].try_into().unwrap()) > 0);
+
+        let over = vec![0u8; MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1];
+        assert_eq!(
+            snapshot_text_layout_payload(&fonts, &over, 32.0, 180.0, 73),
+            Err(TextLayoutMeasurementError::LimitExceeded {
+                actual_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1,
+                max_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+            }),
+        );
+    }
+
+    #[test]
+    fn a_malformed_payload_measures_nothing_rather_than_guessing() {
+        let fonts = FontStore::with_bundled();
+        let good = text_section_bytes("A", 0);
+        // Every strict prefix of a valid section is truncated somewhere.
+        for cut in [0usize, 1, 4, 11, 12, 20, good.len() - 1] {
+            assert!(
+                matches!(
+                    measure_text_layout_payload(&fonts, &good[..cut], 0.0, f32::MAX, 1),
+                    Err(TextLayoutMeasurementError::InvalidInput)
+                ),
+                "a section truncated at {cut} must not produce metrics",
+            );
+        }
+        // A non-finite constraint is not a measurement either.
+        assert!(
+            matches!(
+                measure_text_layout_payload(&fonts, &good, f32::NAN, f32::MAX, 1),
+                Err(TextLayoutMeasurementError::InvalidInput)
+            ),
+            "a NaN box width must not produce metrics",
+        );
+    }
+
+    #[test]
+    fn synchronous_measurement_admits_below_and_at_the_byte_limit_then_rejects_above_it() {
+        let fonts = FontStore::with_bundled();
+        // One paragraph + one span has 80 bytes of structural wire overhead.
+        for total in [
+            MAX_SYNC_TEXT_MEASUREMENT_BYTES - 1,
+            MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+        ] {
+            let text = "a".repeat(total - 80);
+            let payload = text_section_bytes(&text, 0);
+            assert_eq!(payload.len(), total);
+            assert!(
+                measure_text_layout_payload(&fonts, &payload, 600.0, f32::MAX, 1).is_ok(),
+                "{total} bytes is inside the synchronous admission boundary",
+            );
+        }
+
+        let text = "a".repeat(MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1 - 80);
+        let payload = text_section_bytes(&text, 0);
+        assert_eq!(payload.len(), MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1);
+        assert_eq!(
+            measure_text_layout_payload(&fonts, &payload, 600.0, f32::MAX, 1),
+            Err(TextLayoutMeasurementError::LimitExceeded {
+                actual_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1,
+                max_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+            }),
+        );
+    }
+
+    #[test]
+    fn impossible_declared_counts_fail_before_the_text_parser_allocates_for_them() {
+        let fonts = FontStore::with_bundled();
+        let mut paragraph_bomb = vec![0u8; 12];
+        paragraph_bomb[8..10].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert!(matches!(
+            measure_text_layout_payload(&fonts, &paragraph_bomb, 600.0, f32::MAX, 1),
+            Err(TextLayoutMeasurementError::InvalidInput)
+        ));
+
+        let mut span_bomb = vec![0u8; 28];
+        span_bomb[8..10].copy_from_slice(&1u16.to_le_bytes());
+        span_bomb[12..14].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert!(matches!(
+            measure_text_layout_payload(&fonts, &span_bomb, 600.0, f32::MAX, 1),
+            Err(TextLayoutMeasurementError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn the_byte_boundary_also_admits_pathological_empty_paragraph_and_span_shapes() {
+        let fonts = FontStore::with_bundled();
+        for (label, payload) in [
+            ("255 paragraphs", empty_text_structure(255, 0)),
+            ("78 spans", empty_text_structure(1, 78)),
+            ("60 one-span paragraphs", empty_text_structure(60, 1)),
+        ] {
+            assert!(payload.len() <= MAX_SYNC_TEXT_MEASUREMENT_BYTES, "{label}");
+            assert!(
+                measure_text_layout_payload(&fonts, &payload, 600.0, f32::MAX, 1).is_ok(),
+                "{label} is fully charged by its encoded bytes and remains admissible",
+            );
+        }
+    }
 }

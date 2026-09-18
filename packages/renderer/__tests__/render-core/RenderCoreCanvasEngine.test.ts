@@ -12,6 +12,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
+import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
@@ -27,6 +28,7 @@ import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
   GesturePresence,
@@ -117,7 +119,6 @@ function recordingCore(
       return codes.length > 0 ? codes.shift()! : 0; // default Full
     },
     isContextLost: () => lost.value,
-    textExtents: () => null,
     layoutSnapshot: () => null,
     samplePixel: () => null,
     teardown: () => {},
@@ -422,6 +423,49 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 });
 
 describe('RenderCoreCanvasEngine', () => {
+  it('routes wheel input from a canvas-local DOM overlay through navigation', () => {
+    const { core } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const canvas = makeCanvas();
+    const container = document.createElement('div');
+    const textEditorOverlay = document.createElement('div');
+    container.append(canvas, textEditorOverlay);
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 50,
+      left: 100,
+      top: 50,
+      right: 900,
+      bottom: 650,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.interactions.register(new NavigationHandler());
+    engine.init(container, provider, makePresence());
+
+    const wheel = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      clientX: 110,
+      clientY: 70,
+      deltaY: -25,
+    });
+    textEditorOverlay.dispatchEvent(wheel);
+
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(provider.getViewport()).toEqual({
+      x: expect.closeTo(-4.142_136),
+      y: expect.closeTo(-8.284_271),
+      scale: expect.closeTo(1.414_214),
+    });
+
+    engine.destroy();
+  });
+
   it('registers the shared systems + interaction handlers (no rendering layer)', () => {
     const { core } = recordingCore();
     const graph = seedGraph();
@@ -476,6 +520,29 @@ describe('RenderCoreCanvasEngine', () => {
     expect(applyIdx).toBeLessThan(renderIdx);
     expect(backgroundIdx).toBeLessThan(renderIdx);
 
+    engine.destroy();
+  });
+
+  it('does not publish false snapshot readiness at an async-cache frame boundary', () => {
+    const { core } = recordingCore();
+    const asyncCore: RenderCoreHandle = {
+      ...core,
+      textLayoutSnapshotAvailability: 'async-cache',
+    };
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(asyncCore, makeCanvas());
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+
+    engine.init(document.createElement('div'), provider, makePresence());
+    const beforeFrame = seen.length;
+    flushFrames(1);
+
+    expect(seen).toHaveLength(beforeFrame);
+    unsubscribe();
     engine.destroy();
   });
 
@@ -1033,7 +1100,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0, // always Full
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1150,7 +1216,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1254,7 +1319,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1483,7 +1547,6 @@ describe('RenderCoreCanvasEngine', () => {
         render: () => 0,
         isContextLost: () => false,
         readFrameMetrics: () => snapshotWith({ tilePaintUs: ++reads.n }),
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -2087,7 +2150,6 @@ describe('RenderCoreCanvasEngine', () => {
           return 0;
         },
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},

@@ -15,6 +15,7 @@ import {
   buildTextDocFragment,
   createInstanceNode,
   createNode,
+  setPlainTextOnYFragment,
 } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -87,6 +88,48 @@ function recordAt(
 }
 
 describe('DeltaSerializerV2', () => {
+  it('exposes only the revision of the exact effective text payload last emitted', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+      text: {
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          { runs: [{ text: 'AV fi To', marks: [] }] },
+        ]),
+      },
+    });
+    g.addNode(text);
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g));
+
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBeNull();
+    serializer.serializeBulk();
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+
+    const liveText = g.getNode(text.id)?.components.text;
+    expect(liveText).toBeDefined();
+    setPlainTextOnYFragment(liveText!.doc, 'Привет AV To fi');
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBeNull();
+
+    serializer.serializeIncremental();
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(2);
+
+    g.updateComponent(text.id, 'transform', { width: 120 });
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBeNull();
+
+    serializer.serializeIncremental();
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(3);
+
+    serializer.serializeBulk();
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+  });
+
   it('serializes an image fill through the existing image-reference payload', () => {
     const g = createStandaloneSceneGraph();
     const rect = createNode('rect', {
@@ -408,6 +451,109 @@ describe('DeltaSerializerV2', () => {
     // A touched text node re-serializes on the incremental path.
     g.updateComponent(text.id, 'transform', { x: 9 });
     expect(new DataView(s.serializeIncremental()).getUint32(6, true)).toBe(1);
+  });
+
+  it('uses the first visible solid node fill as the effective text color', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      fills: {
+        fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })],
+      },
+      text: {
+        autoResize: 'auto-both',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'Text',
+                marks: [
+                  { type: 'color', attrs: { value: '#0000ff' } },
+                ],
+              },
+            ],
+          },
+        ]),
+      },
+    });
+    g.addNode(text);
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g));
+    const pool = new DecodedPoolV2();
+
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+
+    const decoded = pool.get(serializer.internedId(text.id)!);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0xff0000ff);
+  });
+
+  it('keeps each text run color when no visible solid node fill exists', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      text: {
+        autoResize: 'auto-both',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          {
+            runs: [
+              {
+                text: 'Text',
+                marks: [
+                  { type: 'color', attrs: { value: '#0000ff' } },
+                ],
+              },
+            ],
+          },
+        ]),
+      },
+    });
+    g.addNode(text);
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g));
+    const pool = new DecodedPoolV2();
+
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+
+    const decoded = pool.get(serializer.internedId(text.id)!);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0x0000ffff);
+  });
+
+  it('skips hidden fills and composes the selected fill alpha with its opacity', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      fills: {
+        fills: [
+          solidFill({ r: 1, g: 0, b: 0, a: 1 }, { visible: false }),
+          solidFill({ r: 0, g: 1, b: 0, a: 0.5 }, { opacity: 0.5 }),
+        ],
+      },
+      text: {
+        autoResize: 'auto-both',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([{ runs: [{ text: 'Text', marks: [] }] }]),
+      },
+    });
+    g.addNode(text);
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g));
+    const pool = new DecodedPoolV2();
+
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+
+    const decoded = pool.get(serializer.internedId(text.id)!);
+    expect(decoded?.text?.paragraphs[0]?.spans[0]?.color).toBe(0x00ff0040);
   });
 
   it('remove of a container retires interned ids of its emitted descendants (no leak)', () => {
@@ -2410,6 +2556,47 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     const settled = s.serializeIncremental();
     expect(bulkFlag(settled)).toBe(0);
     expect(count(settled)).toBe(0);
+  });
+
+  it('does not re-emit an unchanged text override on every active-overlay frame', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+      text: {
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          { runs: [{ text: 'Still editing', marks: [] }] },
+        ]),
+      },
+    });
+    g.addNode(text);
+    const overlay = new LocalScene(g);
+    overlay.forOwner('text-edit').overrideNode(text.id, {
+      transform: { x: 12 },
+    });
+    const serializer = new DeltaSerializerV2(g, overlay);
+
+    serializer.serializeBulk();
+    const firstSteadyFrame = serializer.serializeIncremental();
+    expect(readRecords(new DataView(firstSteadyFrame))).toHaveLength(0);
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+
+    const secondSteadyFrame = serializer.serializeIncremental();
+    expect(readRecords(new DataView(secondSteadyFrame))).toHaveLength(0);
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+
+    const liveText = g.getNode(text.id)?.components.text;
+    expect(liveText).toBeDefined();
+    setPlainTextOnYFragment(liveText!.doc, 'Actually changed');
+    const edited = serializer.serializeIncremental();
+    expect(readRecords(new DataView(edited))).toHaveLength(1);
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(2);
   });
 });
 

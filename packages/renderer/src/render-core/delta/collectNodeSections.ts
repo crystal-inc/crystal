@@ -16,7 +16,7 @@ import {
   type RadialWireData,
   type StrokeWireItem,
 } from './encodeSections';
-import { flattenTextDoc } from '../readback/flattenTextDoc';
+import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import {
   collectInstanceOverrideWire,
@@ -128,11 +128,11 @@ export function sectionsOf(
     sections.image = image;
     sections.mask |= SECTION_BITS.image;
   }
-  const text = node.components.text;
+  const text = flattenTextNode(node, (family, weight, italic) =>
+    registry.fontIdFor(family, weight, italic),
+  );
   if (text !== undefined) {
-    sections.text = flattenTextDoc(text, (family, weight, italic) =>
-      registry.fontIdFor(family, weight, italic),
-    );
+    sections.text = text;
     sections.mask |= SECTION_BITS.text;
   }
   // B.1a — a variant-child that binds its visibility / text / nested-instance to

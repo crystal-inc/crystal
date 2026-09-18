@@ -8,8 +8,7 @@ import type { LayoutResult } from './types';
  * the first glyph run's baseline sits relative to the text node's box.
  *
  * Single source of truth for "where does this text's first baseline sit" —
- * consumed by auto-layout's `baseline` cross-align projection and
- * exposed on `TextShape.getFirstBaselineOffset()`.
+ * consumed by auto-layout's `baseline` cross-align projection.
  */
 export function firstLineBaselineOffset(layout: LayoutResult): number | undefined {
   const first = layout.lines[0];
