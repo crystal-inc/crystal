@@ -21,7 +21,10 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { uniformValue } from '@repo/shared';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -792,7 +795,7 @@ describe('CreationHandler — authored viewport-box creation', () => {
     const autoLayout = {
       ...createNode('frame', {
         transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
-        children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+        children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
       }),
       id: 'auto-layout-parent',
     };
@@ -819,12 +822,148 @@ describe('CreationHandler — authored viewport-box creation', () => {
 
     await h.handler.onPointerUp(up(100, 100), canvas);
 
+    // Pointer-down was before the first child's midpoint, so the new child is
+    // inserted at the spatial slot rather than appended.
     expect(h.graph.getChildIds(autoLayout.id)).toEqual([
-      sibling.id,
       created.id,
+      sibling.id,
     ]);
     expect(h.graph.getNode(sibling.id)?.parentId).toBe(autoLayout.id);
     expect(h.graph.getChildren(created.id)).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: 'before',
+      pointerX: 10,
+      expected: [
+        'absolute-before',
+        'created',
+        'flow-a',
+        'hidden-between',
+        'flow-b',
+        'absolute-after',
+      ],
+    },
+    {
+      name: 'between',
+      pointerX: 90,
+      expected: [
+        'absolute-before',
+        'flow-a',
+        'hidden-between',
+        'created',
+        'flow-b',
+        'absolute-after',
+      ],
+    },
+    {
+      name: 'after',
+      pointerX: 220,
+      expected: [
+        'absolute-before',
+        'flow-a',
+        'hidden-between',
+        'flow-b',
+        'created',
+        'absolute-after',
+      ],
+    },
+  ])(
+    'maps a $name visible-flow creation slot into the full structural order',
+    async ({ pointerX, expected }) => {
+      const parent = {
+        ...createNode('frame', {
+          transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+          children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+        }),
+        id: 'auto-layout-parent',
+      };
+      const child = (
+        id: string,
+        x: number,
+        options: { absolute?: boolean; visible?: boolean } = {},
+      ) => ({
+        ...createNode('rect', {
+          transform: { x, y: 20, width: 40, height: 40, rotation: 0 },
+          layoutChild: options.absolute
+            ? {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                participation: 'absolute' as const,
+              }
+            : DEFAULT_FLEX_ITEM_LAYOUT,
+          appearance: { visible: options.visible ?? true },
+        }),
+        id,
+      });
+      h.graph.addNode(parent);
+      h.graph.addNode(child('absolute-before', 240, { absolute: true }), parent.id);
+      h.graph.addNode(child('flow-a', 20), parent.id);
+      h.graph.addNode(child('hidden-between', 70, { visible: false }), parent.id);
+      h.graph.addNode(child('flow-b', 120), parent.id);
+      h.graph.addNode(child('absolute-after', 260, { absolute: true }), parent.id);
+      h.setTool('frame');
+
+      h.handler.onPointerDown(down(pointerX, 100), canvas);
+      h.handler.onPointerMove(move(pointerX + 20, 120), canvas);
+
+      const created = h.graph
+        .getChildren(parent.id)
+        .find((node) => !expected.includes(node.id))!;
+      expect(created).toBeDefined();
+      await h.handler.onPointerUp(up(pointerX + 20, 120), canvas);
+      expect(h.graph.getChildIds(parent.id)).toEqual(
+        expected.map((id) => (id === 'created' ? created.id : id)),
+      );
+    },
+  );
+
+  it('appends creation after excluded children when no visible flow child exists', async () => {
+    const parent = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
+        children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+      id: 'auto-layout-parent',
+    };
+    h.graph.addNode(parent);
+    h.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 20, y: 20, width: 40, height: 40, rotation: 0 },
+          appearance: { visible: false },
+        }),
+        id: 'hidden-only',
+      },
+      parent.id,
+    );
+    h.graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 80, y: 20, width: 40, height: 40, rotation: 0 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          },
+        }),
+        id: 'absolute-only',
+      },
+      parent.id,
+    );
+    h.setTool('frame');
+
+    h.handler.onPointerDown(down(10, 100), canvas);
+    h.handler.onPointerMove(move(30, 120), canvas);
+    const created = h.graph
+      .getChildren(parent.id)
+      .find((node) => !['hidden-only', 'absolute-only'].includes(node.id))!;
+    await h.handler.onPointerUp(up(30, 120), canvas);
+
+    expect(h.graph.getChildIds(parent.id)).toEqual([
+      'hidden-only',
+      'absolute-only',
+      created.id,
+    ]);
   });
 
   it('settles into the graph captured at threshold when active context changes', async () => {
@@ -1439,6 +1578,53 @@ describe('CreationHandler — text tool', () => {
 });
 
 describe('CreationHandler — shape click creation', () => {
+  it('settles a current-only Hug parent inside the discrete create receipt', async () => {
+    const h = makeHarness();
+    const parent = {
+      ...createNode('frame', {
+        transform: {
+          x: 250,
+          y: 200,
+          width: 300,
+          height: 200,
+          rotation: 0,
+        },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            mode: 'flex',
+            direction: 'horizontal',
+            sizing: { horizontal: 'hug', vertical: 'hug' },
+            alignment: { horizontal: 'start', vertical: 'start' },
+            distribution: { mode: 'packed', gap: 0 },
+            wrap: false,
+            counterAxis: { mode: 'auto' },
+            stacking: 'last-on-top',
+            padding: { top: 10, right: 10, bottom: 10, left: 10 },
+            strokesIncludedInLayout: true,
+          },
+        },
+      }),
+      id: 'current-only-parent',
+    };
+    h.graph.addNode(parent);
+    h.setTool('shapes', 'rect');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(400, 300), canvas);
+    await h.handler.onPointerUp(up(400, 300), canvas);
+
+    const created = h.graph
+      .getChildren(parent.id)
+      .find((node) => node.id !== parent.id);
+    expect(created).toBeDefined();
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.graph.getNode(parent.id)?.components.transform).toMatchObject({
+      width: 120,
+      height: 120,
+    });
+  });
+
   it.each([
     ['frame', undefined],
     ['section', 'section'],

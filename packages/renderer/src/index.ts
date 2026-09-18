@@ -226,6 +226,7 @@ export {
   SceneGeometryProjection,
   SceneGeometrySystem,
   LayoutLiveEditSession,
+  materializeSceneGeometry,
   type GeometryProjectionDiagnostic,
   type GeometryProjectionOptions,
   type GeometryProjectionResult,

@@ -25,7 +25,7 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
-import { DEFAULT_LAYOUT_CONFIG, resolveConstraints } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT, resolveConstraints } from '@repo/engine/layout';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -399,7 +399,9 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
       id: 'af',
     };
     graph.addNode(frame);
-    graph.updateComponent('af', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
+    graph.updateComponent('af', 'children', {
+      flexLayout: DEFAULT_FLEX_LAYOUT,
+    });
     addChild(
       graph,
       'ac',

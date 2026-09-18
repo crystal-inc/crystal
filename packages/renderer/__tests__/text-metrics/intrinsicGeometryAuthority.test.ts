@@ -3,8 +3,11 @@
  * against implementation helpers.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
-import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from '@repo/engine/layout';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import { SceneGeometryProjection } from '../../src/systems/SceneGeometryProjection';
 import {
   graphGeometryRead,
@@ -29,7 +32,9 @@ afterEach(() => {
 /** A provider that answers with fixed numbers and records what it was asked. */
 function recordingProvider(
   metrics: Omit<TextLayoutMetrics, 'revision'>,
-): TextLayoutMetricsProvider & { readonly requests: TextLayoutMetricsRequest[] } {
+): TextLayoutMetricsProvider & {
+  readonly requests: TextLayoutMetricsRequest[];
+} {
   const requests: TextLayoutMetricsRequest[] = [];
   return {
     requests,
@@ -131,9 +136,12 @@ describe('intrinsic text geometry — one authority', () => {
     const forbidden = vi.fn(() => {
       throw new Error('ambient text measurement reached');
     });
-    vi.stubGlobal('OffscreenCanvas', class {
-      getContext = forbidden;
-    });
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext = forbidden;
+      },
+    );
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
       forbidden as never,
     );
@@ -197,12 +205,12 @@ describe('small caps are a font feature, not a measured transform', () => {
 });
 
 describe('auto-layout baseline alignment', () => {
-  const BASELINE_LAYOUT: LayoutConfig = {
-    ...DEFAULT_LAYOUT_CONFIG,
-    mode: 'horizontal',
-    crossAxisAlign: 'baseline',
-    widthSizing: 'fixed',
-    heightSizing: 'fixed',
+  const BASELINE_LAYOUT: FlexLayout = {
+    ...DEFAULT_FLEX_LAYOUT,
+    direction: 'horizontal',
+    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    alignment: { horizontal: 'start', vertical: 'baseline' },
+    padding: { top: 0, right: 0, bottom: 0, left: 0 },
   };
 
   it("uses the canonical first line's own baseline, not a fraction of the line box", () => {
@@ -211,7 +219,9 @@ describe('auto-layout baseline alignment', () => {
       transform: { x: 0, y: 0, width: 400, height: 200, rotation: 0 },
     });
     graph.addNode(frame);
-    graph.updateComponent(frame.id, 'children', { layout: BASELINE_LAYOUT });
+    graph.updateComponent(frame.id, 'children', {
+      flexLayout: BASELINE_LAYOUT,
+    });
 
     const text = createTestNode('text', {
       transform: { x: 0, y: 0, width: 60, height: 40, rotation: 0 },
@@ -237,18 +247,21 @@ describe('auto-layout baseline alignment', () => {
       new SceneGeometryProjection().project(graphGeometryRead(graph)).patches,
     );
 
-    // maxBaseline = max(text 36, rect 90) = 90 → text y = 90 - 36.
-    expect(graph.getNode(text.id)?.components.transform.y).toBe(54);
+    // Current Flex uses an 80%-height synthetic baseline for non-text items:
+    // maxBaseline = max(text 36, rect 72) = 72 → text y = 72 - 36.
+    expect(graph.getNode(text.id)?.components.transform.y).toBe(36);
     expect(graph.getNode(rect.id)?.components.transform.y).toBe(0);
   });
 
-  it("adds the vertical-align slack a fixed box distributes above its content", () => {
+  it('adds the vertical-align slack a fixed box distributes above its content', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
     });
     graph.addNode(frame);
-    graph.updateComponent(frame.id, 'children', { layout: BASELINE_LAYOUT });
+    graph.updateComponent(frame.id, 'children', {
+      flexLayout: BASELINE_LAYOUT,
+    });
 
     // A fixed 100-tall box holding 40 of content, bottom-aligned: the first
     // line starts 60 down, so its baseline sits at 60 + 36.
@@ -277,7 +290,8 @@ describe('auto-layout baseline alignment', () => {
       new SceneGeometryProjection().project(graphGeometryRead(graph)).patches,
     );
 
-    // maxBaseline = max(text 96, rect 150) = 150 → text y = 150 - 96.
-    expect(graph.getNode(text.id)?.components.transform.y).toBe(54);
+    // Current Flex gives the 150px rectangle a 120px synthetic baseline, so
+    // the text moves by 120 - 96.
+    expect(graph.getNode(text.id)?.components.transform.y).toBe(24);
   });
 });
