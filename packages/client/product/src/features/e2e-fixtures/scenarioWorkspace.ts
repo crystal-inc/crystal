@@ -2,13 +2,10 @@ import {
   hasComponent,
   textFragmentToPmJson,
   type BaseNode,
-} from "@repo/engine/nodes";
-import type {
-  WorkspaceDoc,
-  WorkspaceMutationContext,
-} from "@repo/workspace";
-import type { SceneGraphLike } from "@repo/engine/scene";
-import type { E2EScenarioEntry } from "./scenarioCatalog";
+} from '@repo/engine/nodes';
+import type { WorkspaceDoc, WorkspaceMutationContext } from '@repo/workspace';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { E2EScenarioEntry } from './scenarioCatalog';
 
 export interface RebuiltE2EScenario {
   readonly pageIds: ReadonlyMap<string, string>;
@@ -23,7 +20,10 @@ export interface RebuiltE2EScenario {
  *  named where it happened rather than misread as a broken apply five tests
  *  later. */
 interface TokenDomainReads {
-  getSets(): ReadonlyMap<string, { readonly id: string; readonly name: string }>;
+  getSets(): ReadonlyMap<
+    string,
+    { readonly id: string; readonly name: string }
+  >;
   getTokenThemes(): ReadonlyMap<
     string,
     { readonly id: string; readonly name: string }
@@ -54,7 +54,26 @@ export function tokenDomainFingerprint(tokens: TokenDomainReads): string {
 
 function serializeNode(node: BaseNode): unknown {
   const components: Record<string, unknown> = { ...node.components };
-  if (hasComponent(node, "text")) {
+  if (hasComponent(node, 'text')) {
+    const transform: Record<string, unknown> = {
+      ...node.components.transform,
+    };
+    // Auto-resize text is projected after the scenario transaction commits.
+    // Font metrics may resolve one pixel differently across browser and native
+    // renderers, so renderer-owned axes are not authored fixture state.
+    if (
+      node.components.text.autoResize === 'auto-width' ||
+      node.components.text.autoResize === 'auto-both'
+    ) {
+      delete transform.width;
+    }
+    if (
+      node.components.text.autoResize === 'auto-height' ||
+      node.components.text.autoResize === 'auto-both'
+    ) {
+      delete transform.height;
+    }
+    components.transform = transform;
     components.text = {
       ...node.components.text,
       doc: textFragmentToPmJson(node.components.text.doc),

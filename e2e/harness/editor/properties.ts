@@ -291,6 +291,15 @@ async function observeValue(
       const result = await browser.crystalReadAccessibleControlValue(name);
       return observedValue(result.value);
     }
+    if (typeof control.getAttribute === 'function') {
+      if ((await control.getAttribute('type')) === 'checkbox') {
+        return observedValue(String(await control.isSelected()));
+      }
+      const pressed = await control.getAttribute('aria-pressed');
+      if (pressed === 'true' || pressed === 'false') {
+        return observedValue(pressed);
+      }
+    }
     return observedValue(await control.getValue());
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
@@ -557,7 +566,9 @@ export async function createPropertyControl(
         );
       }
     }
-    await input.keyboard.type(value);
+    await input.keyboard.type(value, {
+      intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS,
+    });
     await input.keyboard.press('Enter');
   };
 
@@ -590,6 +601,16 @@ export async function createPropertyControl(
     ): Promise<void> {
       if (value.trim().length === 0) {
         throw new Error('Property option name cannot be empty');
+      }
+      const control = await requireUniqueControl(
+        target,
+        automationProfile,
+        name,
+        scope,
+      );
+      if ((await control.getTagName()).toLowerCase() === 'select') {
+        await selectOptionByValue(control, value);
+        return;
       }
       // Opening a chooser only activates it. The trigger is a button, and a
       // click never leaves a button holding focus on either route — what

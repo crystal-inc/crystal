@@ -183,7 +183,16 @@ export function createTextEditor(
       'Text editor',
     );
     if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
-      return editor.getText();
+      // WebDriver's `getText()` concatenates adjacent ProseMirror block nodes
+      // in WebKit (three real `<p>` elements become one line). Read the public
+      // contenteditable surface and serialize its top-level blocks explicitly.
+      return browser.execute(
+        (element: HTMLElement) =>
+          Array.from(element.children)
+            .map((child) => child.textContent ?? '')
+            .join('\n'),
+        editor as unknown as HTMLElement,
+      );
     }
     const value = await editor.getAttribute('value');
     if (value === null) return '';
@@ -285,6 +294,15 @@ export function createTextEditor(
         throw new Error('Text typing requires non-empty text');
       }
       await waitForActive();
+      if (automationProfile.id === 'macos-embedded') {
+        const editor = await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          'Text editor',
+        );
+        await editor.addValue(text);
+        return;
+      }
       await input.keyboard.type(text);
     },
     placeCursor,

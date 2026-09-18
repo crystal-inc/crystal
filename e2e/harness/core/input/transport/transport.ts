@@ -2,39 +2,39 @@ import {
   INPUT_PROGRAM_ADAPTER_CAPABILITIES,
   inputAdapterKey,
   type InputAdapterKey,
-} from "../../runtime/adapters.ts";
+} from '../../runtime/adapters.ts';
 import {
   actionFailure,
   recordAction,
   type PhysicalGestureName,
-} from "../actionTrace.ts";
+} from '../actionTrace.ts';
 import {
   encodeW3cHeldInputProgram,
   encodeW3cInputProgram,
   type W3cInputSource,
-} from "../encoding/w3c.ts";
-import { isNativePointerModifierProgram } from "../encoding/nativePointer.ts";
+} from '../encoding/w3c.ts';
+import { isNativeEmbeddedInputProgram } from '../encoding/nativePointer.ts';
 import {
   requiredCapabilities,
   type InputProgram,
   type InputAction,
-} from "../program.ts";
+} from '../program.ts';
 import {
   createInputReleaseFailureAttempt,
   type HeldInputProgram,
   type InputReleaseFailureAttempt,
   type InputProgramTransport,
-} from "./lifecycle.ts";
-import { createMacosEmbeddedInputTransport } from "./macosEmbedded.ts";
-import { createMacosInputTransport } from "./macos.ts";
-import { createMac2InputTransport } from "./mac2.ts";
-import type { E2ETarget } from "../../runtime/target.ts";
-import type { AutomationProfile } from "../../runtime/automationProfile.ts";
-import { createWebInputTransport } from "./web.ts";
+} from './lifecycle.ts';
+import { createMacosEmbeddedInputTransport } from './macosEmbedded.ts';
+import { createMacosInputTransport } from './macos.ts';
+import { createMac2InputTransport } from './mac2.ts';
+import type { E2ETarget } from '../../runtime/target.ts';
+import type { AutomationProfile } from '../../runtime/automationProfile.ts';
+import { createWebInputTransport } from './web.ts';
 
 type ProgramInputAdapterKey = Extract<
   InputAdapterKey,
-  "web-bidi" | "macos-native-pointer" | "macos-w3c"
+  'web-bidi' | 'macos-native-pointer' | 'macos-w3c'
 >;
 
 type InputProgramTransportFactory = (
@@ -48,15 +48,15 @@ export class UnsupportedMixedInputTransportError extends Error {
     super(
       `Unsupported mixed embedded input transport for program ${JSON.stringify(programId)}: native pointer input cannot be combined with W3C keyboard or wheel actions`,
     );
-    this.name = "UnsupportedMixedInputTransportError";
+    this.name = 'UnsupportedMixedInputTransportError';
     this.programId = programId;
   }
 }
 
 const PROGRAM_TRANSPORTS = Object.freeze({
-  "web-bidi": createWebInputTransport,
-  "macos-native-pointer": createMacosEmbeddedInputTransport,
-  "macos-w3c": createMacosInputTransport,
+  'web-bidi': createWebInputTransport,
+  'macos-native-pointer': createMacosEmbeddedInputTransport,
+  'macos-w3c': createMacosInputTransport,
 } satisfies Record<ProgramInputAdapterKey, InputProgramTransportFactory>);
 
 function isProgramInputAdapterKey(
@@ -79,15 +79,15 @@ export function createInputProgramTransport(
   }
 
   if (
-    (automationProfile.id === "macos-embedded" ||
-      automationProfile.id === "macos-mac2") &&
-    isNativePointerModifierProgram(program)
+    (automationProfile.id === 'macos-embedded' ||
+      automationProfile.id === 'macos-mac2') &&
+    isNativeEmbeddedInputProgram(program)
   ) {
     return createMacosEmbeddedInputTransport(
       driver,
-      automationProfile.id === "macos-mac2"
-        ? "screen-points"
-        : "viewport-css-pixels",
+      automationProfile.id === 'macos-mac2'
+        ? 'screen-points'
+        : 'viewport-css-pixels',
     );
   }
   const adapterKeys = new Set<InputAdapterKey>();
@@ -103,9 +103,9 @@ export function createInputProgramTransport(
 
   if (adapterKeys.size !== 1) {
     if (
-      automationProfile.id === "macos-embedded" &&
-      adapterKeys.has("macos-native-pointer") &&
-      adapterKeys.has("macos-w3c")
+      automationProfile.id === 'macos-embedded' &&
+      adapterKeys.has('macos-native-pointer') &&
+      adapterKeys.has('macos-w3c')
     ) {
       throw new UnsupportedMixedInputTransportError(program.id);
     }
@@ -115,14 +115,14 @@ export function createInputProgramTransport(
   }
 
   const key = adapterKeys.values().next().value;
-  if (key === undefined) throw new Error("Unreachable empty adapter key set");
+  if (key === undefined) throw new Error('Unreachable empty adapter key set');
   if (!isProgramInputAdapterKey(key)) {
     throw new Error(
       `Input adapter ${JSON.stringify(key)} has no program transport for input program ${JSON.stringify(program.id)}`,
     );
   }
 
-  if (key === "macos-w3c" && automationProfile.id === "macos-mac2") {
+  if (key === 'macos-w3c' && automationProfile.id === 'macos-mac2') {
     return createMac2InputTransport(driver);
   }
   return PROGRAM_TRANSPORTS[key](driver);
@@ -152,20 +152,20 @@ export function beginInputProgram(
 
 const PHYSICAL_GESTURES: Readonly<Record<string, PhysicalGestureName>> =
   Object.freeze({
-    "move-pointer": "movePointer",
-    click: "click",
-    "double-click": "doubleClick",
-    "right-click": "rightClick",
-    "long-press": "longPress",
-    drag: "drag",
-    "drag-through": "drag",
-    "drag-and-cancel": "drag",
-    "held-drag": "drag",
-    wheel: "wheel",
+    'move-pointer': 'movePointer',
+    click: 'click',
+    'double-click': 'doubleClick',
+    'right-click': 'rightClick',
+    'long-press': 'longPress',
+    drag: 'drag',
+    'drag-through': 'drag',
+    'drag-and-cancel': 'drag',
+    'held-drag': 'drag',
+    wheel: 'wheel',
   });
 
-function physicalGesture(id: string): PhysicalGestureName | "sequence" {
-  return PHYSICAL_GESTURES[id] ?? "sequence";
+function physicalGesture(id: string): PhysicalGestureName | 'sequence' {
+  return PHYSICAL_GESTURES[id] ?? 'sequence';
 }
 
 function programDuration(program: InputProgram): number {
@@ -180,8 +180,8 @@ function programGeometry(program: InputProgram) {
   for (const tick of program.ticks) {
     for (const action of tick.actions) {
       if (
-        (action.device === "pointer" && action.type === "pointerMove") ||
-        action.device === "wheel"
+        (action.device === 'pointer' && action.type === 'pointerMove') ||
+        action.device === 'wheel'
       ) {
         geometry.push({ x: action.x, y: action.y });
       }
@@ -191,9 +191,9 @@ function programGeometry(program: InputProgram) {
 }
 
 function keyLabel(
-  action: Extract<InputAction, Readonly<{ device: "key" }>>,
+  action: Extract<InputAction, Readonly<{ device: 'key' }>>,
 ): string {
-  return action.kind === "physicalKey" ? action.key : action.character;
+  return action.kind === 'physicalKey' ? action.key : action.character;
 }
 
 function programHeldKeys(program: InputProgram) {
@@ -201,7 +201,7 @@ function programHeldKeys(program: InputProgram) {
   const seen = new Set<string>();
   for (const tick of program.ticks) {
     for (const action of tick.actions) {
-      if (action.device !== "key" || action.type !== "keyDown") continue;
+      if (action.device !== 'key' || action.type !== 'keyDown') continue;
       const label = keyLabel(action);
       if (!seen.has(label)) {
         seen.add(label);
@@ -238,7 +238,7 @@ function recordInputProgramFailure(
     const releaseEvidence = attempt.consume(error);
     recordAction({
       ...trace,
-      outcome: "failed",
+      outcome: 'failed',
       ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
       error: actionFailure(releaseEvidence?.performFailure ?? error),
       ...(releaseEvidence === undefined
@@ -267,7 +267,7 @@ export async function performInputProgram(
     const nativeDispatchLog = attempt.consumeNativeDispatchLog();
     recordAction({
       ...trace,
-      outcome: "succeeded",
+      outcome: 'succeeded',
       ...(nativeDispatchLog === undefined ? {} : { nativeDispatchLog }),
     });
   } catch (error: unknown) {

@@ -28,6 +28,7 @@ const CHIP = Object.freeze({ elementId: 'token-chip' });
 
 interface FakeRowSpec {
   readonly label: string;
+  readonly renderedText?: string;
   /** The panel this row opens — present only on a submenu trigger. */
   readonly opens?: string;
 }
@@ -124,10 +125,14 @@ function rowElement(menu: FakeMenu, panelId: string, row: FakeRowSpec) {
     row.opens !== undefined && menu.isOpen(row.opens);
   return {
     elementId: `${panelId}::${row.label}`,
+    accessibleLabel: row.label,
     // Padded on purpose: a row's label is read off its rendered text, so the
     // harness owns the trimming.
     async getText(): Promise<string> {
-      return `  ${row.label} `;
+      return `  ${row.renderedText ?? row.label} `;
+    },
+    async getComputedLabel(): Promise<string> {
+      return row.label;
     },
     async getAttribute(name: string): Promise<string | null> {
       if (name === 'aria-haspopup') {
@@ -172,7 +177,9 @@ function installFakeMenuBrowser(menu: FakeMenu, maxAttempts = 4): void {
             .openPanels()
             .flatMap((spec) =>
               spec.rows
-                .filter((row) => row.opens !== undefined && menu.isOpen(row.opens))
+                .filter(
+                  (row) => row.opens !== undefined && menu.isOpen(row.opens),
+                )
                 .map((row) => rowElement(menu, spec.id, row)),
             );
         }
@@ -190,6 +197,12 @@ function installFakeMenuBrowser(menu: FakeMenu, maxAttempts = 4): void {
           if (await condition()) return true;
         }
         throw new Error(options.timeoutMsg);
+      },
+      async execute(
+        _script: (element: Element) => string,
+        element: { readonly accessibleLabel: string },
+      ) {
+        return element.accessibleLabel;
       },
     },
     false,
@@ -268,6 +281,29 @@ test('a flat path activates the named row and waits for the menu to close', asyn
   assert.deepEqual(menu.openPanels(), []);
 });
 
+test('menu lookup ignores an aria-hidden keyboard shortcut in rendered text', async () => {
+  const { contextMenu, calls } = fixture([
+    {
+      id: ROOT_PANEL_ID,
+      rows: [
+        {
+          label: 'Detach instance',
+          renderedText: 'Detach instance⌘⌥B',
+        },
+      ],
+    },
+  ]);
+  await contextMenu.openOn(CHIP);
+
+  assert.deepEqual(await contextMenu.itemLabels(), ['Detach instance']);
+  await contextMenu.select(['Detach instance']);
+
+  assert.deepEqual(calls, [
+    'rightClick:token-chip',
+    'click:root-menu::Detach instance',
+  ]);
+});
+
 test('a nested path opens each submenu before activating the leaf', async () => {
   const { contextMenu, calls, menu } = fixture();
   await contextMenu.openOn(CHIP);
@@ -316,15 +352,18 @@ test('a missing item reports the offer the menu actually made', async () => {
   const { contextMenu } = fixture();
   await contextMenu.openOn(CHIP);
 
-  await assert.rejects(contextMenu.select(['Apply to Widht']), (error: unknown) => {
-    assert.ok(error instanceof Error);
-    assert.match(error.message, /context menu item "Apply to Widht"/i);
-    assert.match(
-      error.message,
-      /Context menu offers \["Sizing","Spacing","Apply to Stroke width","Edit"\], not "Apply to Widht"/,
-    );
-    return true;
-  });
+  await assert.rejects(
+    contextMenu.select(['Apply to Widht']),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /context menu item "Apply to Widht"/i);
+      assert.match(
+        error.message,
+        /Context menu offers \["Sizing","Spacing","Apply to Stroke width","Edit"\], not "Apply to Widht"/,
+      );
+      return true;
+    },
+  );
 });
 
 test('a missing item inside a submenu reports that submenu offer', async () => {
