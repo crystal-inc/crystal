@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createTestNode } from '@repo/engine/testing';
+import { createTestComponentIndex, createTestNode } from '@repo/engine/testing';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { resolveSceneTarget } from '@repo/engine/scene';
+import {
+  decodeNativeSceneSnapshot,
+  encodeNativeSceneSnapshot,
+} from '@repo/engine/serialization';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
@@ -174,6 +179,96 @@ describe('switchInstanceVariant', () => {
         ? widthOverride.value.valueSource
         : undefined,
     ).toEqual({ source: '{card.width}' });
+  });
+
+  it('keeps local spacing while inheriting structural layout on a variant switch', async () => {
+    const { doc, graph, smallVariantId, largeVariantId, instanceId } =
+      await componentWithTwoSizes();
+    const smallLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'horizontal' as const,
+      distribution: { mode: 'packed' as const, gap: 10 },
+      padding: { ...DEFAULT_FLEX_LAYOUT.padding, left: 5 },
+    };
+    const largeLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'vertical' as const,
+      distribution: { mode: 'packed' as const, gap: 4 },
+      padding: { ...DEFAULT_FLEX_LAYOUT.padding, left: 2 },
+    };
+    await doc.atomic('lay out variants', () => {
+      graph.updateComponent(smallVariantId, 'children', {
+        ...graph.getNode(smallVariantId)!.components.children!,
+        flexLayout: smallLayout,
+      });
+      graph.updateComponent(largeVariantId, 'children', {
+        ...graph.getNode(largeVariantId)!.components.children!,
+        flexLayout: largeLayout,
+      });
+    });
+    await commitEditIntents(
+      'Override instance spacing',
+      [
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'distribution', 'gap'],
+          },
+          20,
+        ),
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: instanceId },
+          {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'padding', 'left'],
+          },
+          10,
+        ),
+      ],
+      graph,
+    );
+
+    await switchInstanceVariant({ instanceId, variantId: largeVariantId });
+
+    const expectResolvedLayout = (direction: 'horizontal' | 'vertical') => {
+      const resolved = resolveSceneTarget({
+        pageId: doc.getPages()[0]!.id,
+        graph,
+        components: doc.componentIndex,
+        target: { kind: 'node', nodeId: instanceId },
+      })!;
+      expect(resolved.node.components.children?.flexLayout).toMatchObject({
+        direction,
+        distribution: { gap: 20 },
+        padding: { left: 10 },
+      });
+    };
+
+    expectResolvedLayout('vertical');
+    await doc.undo.undoAsync();
+    expectResolvedLayout('horizontal');
+    await doc.undo.redoAsync();
+    expectResolvedLayout('vertical');
+
+    const reloaded = decodeNativeSceneSnapshot(
+      encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+    );
+    const reloadedResolved = resolveSceneTarget({
+      pageId: doc.getPages()[0]!.id,
+      graph: reloaded,
+      components: createTestComponentIndex(reloaded, doc.getPages()[0]!.id),
+      target: { kind: 'node', nodeId: instanceId },
+    })!;
+    expect(reloadedResolved.node.components.children?.flexLayout).toMatchObject(
+      {
+        direction: 'vertical',
+        distribution: { gap: 20 },
+        padding: { left: 10 },
+      },
+    );
   });
 
   it('reports a node that is not an instance', async () => {

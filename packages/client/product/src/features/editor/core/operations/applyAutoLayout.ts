@@ -1,62 +1,162 @@
-import type { ApplyAutoLayoutInput, OperationResult } from '@repo/workspace/operations';
+import type {
+  ApplyAutoLayoutInput,
+  OperationResult,
+} from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { filterToTopLevel, type SceneGraphLike } from '@repo/engine/scene';
 import {
-  DEFAULT_LAYOUT_CONFIG,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
   hasAutoLayout,
-  inferLayoutFromBounds,
+  inferCurrentLayoutFromBounds,
   sortByPrimaryAxis,
-  type LayoutConfig,
+  type FlexLayout,
 } from '@repo/engine/layout';
-import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
+import { convertNodeType } from '@repo/engine/operations';
+import {
+  requireGraph,
+  useSceneStore,
+} from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { materializeSceneGeometry } from '@repo/renderer';
 import { _wrapInContainer } from './wrapInContainer';
 
 /**
  * Internal logic for applyAutoLayout — pure work, no atomic boundary.
  * Use `applyAutoLayout` (without underscore) from external callers.
  */
-export async function _applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>> {
-  try {
-    const graph = requireGraph();
-    const topLevel = filterToTopLevel(graph, input.nodeIds);
-    if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
+export async function _applyAutoLayout(
+  input: ApplyAutoLayoutInput,
+): Promise<OperationResult<{ frameIds: NodeId[] }>> {
+  const graph = requireGraph();
+  const topLevel = filterToTopLevel(graph, input.nodeIds);
+  if (topLevel.length === 0) return { ok: true, data: { frameIds: [] } };
+  if (
+    topLevel.some((id) => {
+      const node = graph.getNode(id);
+      return node !== undefined && hasComponent(node, 'instance');
+    })
+  ) {
+    return {
+      ok: false,
+      error: {
+        code: 'restricted-by-instance',
+        message: 'Instance layout structure is owned by its component source',
+      },
+    };
+  }
 
-    // Single-node branching: idempotent ADD on framed-layout, in-place ADD on
-    // bare frame, wrap primitive, skip instance.
-    if (topLevel.length === 1) {
-      const onlyId = topLevel[0]!;
-      const node = graph.getNode(onlyId);
-      if (!node || hasComponent(node, 'instance')) return { ok: true, data: { frameIds: [] } };
-      if (getAutoLayoutConfig(node).hosts) {
-        if (hasAutoLayout(node)) {
-          // Idempotent: already auto-layouted.
-          return { ok: true, data: { frameIds: [onlyId] } };
-        }
-        writeLayout(onlyId, input.config);
+  // Single-node branching: idempotent ADD on framed-layout, in-place ADD on
+  // bare frame, convert group, wrap primitive. Instances were rejected above.
+  if (topLevel.length === 1) {
+    const onlyId = topLevel[0]!;
+    let node = graph.getNode(onlyId);
+    if (!node) return { ok: true, data: { frameIds: [] } };
+    const conversionTarget = getAutoLayoutConfig(node).hostConversionTarget;
+    if (conversionTarget !== null) {
+      if (!convertNodeType(graph, onlyId, conversionTarget)) {
+        return {
+          ok: false,
+          error: {
+            code: 'convert-failed',
+            message: `could not convert ${node.type} to an auto-layout host`,
+          },
+        };
+      }
+      node = graph.getNode(onlyId);
+      if (!node) {
+        return {
+          ok: false,
+          error: { code: 'not-found', message: 'converted group not found' },
+        };
+      }
+    }
+    if (getAutoLayoutConfig(node).hosts) {
+      if (hasAutoLayout(node)) {
+        // Idempotent: already auto-layouted.
         return { ok: true, data: { frameIds: [onlyId] } };
       }
-      // single non-host (primitive, or container like section) → fall through to wrap branch
+      const layoutChildIds = hasComponent(node, 'componentSet')
+        ? preserveOverlappingVariants(graph, onlyId)
+        : graph.getChildIds(onlyId);
+      const childBounds = layoutChildIds.map((childId) =>
+        getNodeWorldBounds(graph, childId),
+      );
+      writeLayout(
+        onlyId,
+        input.config,
+        inferCurrentLayoutFromBounds(
+          childBounds,
+          getNodeWorldBounds(graph, onlyId),
+          input.config?.direction,
+        ),
+      );
+      materializeSceneGeometry(graph, [onlyId]);
+      return { ok: true, data: { frameIds: [onlyId] } };
     }
-
-    // Multi (or single primitive): wrap ALL top-level non-instances in one frame.
-    const wrappable = topLevel.filter((id) => {
-      const node = graph.getNode(id);
-      return node != null && !hasComponent(node, 'instance');
-    });
-    if (wrappable.length === 0) return { ok: true, data: { frameIds: [] } };
-
-    const { ids, layout } = sortAndInfer(graph, wrappable);
-    const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' });
-    if (!wrap.ok) return { ok: false, error: wrap.error! };
-    writeLayout(wrap.data!.containerId, (input.config as Partial<LayoutConfig> | undefined) ?? layout);
-    return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
-  } catch (e) {
-    return { ok: false, error: { code: 'apply-auto-layout-failed', message: e instanceof Error ? e.message : String(e) } };
+    // single non-host (primitive, or container like section) → fall through to wrap branch
   }
+
+  // Multi (or single primitive): wrap all top-level nodes in one frame.
+  const wrappable = topLevel.filter((id) => {
+    const node = graph.getNode(id);
+    return node != null && !hasComponent(node, 'instance');
+  });
+  if (wrappable.length === 0) return { ok: true, data: { frameIds: [] } };
+
+  const { ids, layout } = sortAndInfer(
+    graph,
+    wrappable,
+    input.config?.direction,
+  );
+  const wrap = await _wrapInContainer({ nodeIds: ids, type: 'frame' });
+  if (!wrap.ok) return { ok: false, error: wrap.error! };
+  writeLayout(wrap.data!.containerId, input.config, layout);
+  materializeSceneGeometry(graph, [wrap.data!.containerId]);
+  return { ok: true, data: { frameIds: [wrap.data!.containerId] } };
+}
+
+function boxesOverlap(
+  left: ReturnType<typeof getNodeWorldBounds>,
+  right: ReturnType<typeof getNodeWorldBounds>,
+): boolean {
+  return (
+    left.x < right.x + right.width &&
+    right.x < left.x + left.width &&
+    left.y < right.y + right.height &&
+    right.y < left.y + left.height
+  );
+}
+
+/** Keep the first variant in each overlap cluster in flow; preserve the rest. */
+function preserveOverlappingVariants(
+  graph: SceneGraphLike,
+  componentSetId: NodeId,
+): NodeId[] {
+  const flow: Array<{
+    readonly id: NodeId;
+    readonly bounds: ReturnType<typeof getNodeWorldBounds>;
+  }> = [];
+  for (const id of graph.getChildIds(componentSetId)) {
+    const node = graph.getNode(id);
+    if (node === undefined) continue;
+    const bounds = getNodeWorldBounds(graph, id);
+    const isAbsolute = flow.some((candidate) =>
+      boxesOverlap(candidate.bounds, bounds),
+    );
+    if (isAbsolute) {
+      useSceneStore.getState().updateComponent(id, 'layoutChild', {
+        ...(node.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT),
+        participation: 'absolute',
+      });
+    } else {
+      flow.push({ id, bounds });
+    }
+  }
+  return flow.map(({ id }) => id);
 }
 
 /**
@@ -64,11 +164,11 @@ export async function _applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Ope
  * participate in an auto-layout frame. NEVER removes layout.
  *
  * - empty nodeIds                 → no-op
- * - any instance in the set       → skipped (read-only)
+ * - any instance in the set       → rejects the whole operation pre-write
  * - single frame WITH layout      → no-op (idempotent — already applied)
  * - single frame WITHOUT layout   → adds layout in place
  * - single primitive              → wraps in new auto-layout frame
- * - multi-selection               → wraps ALL top-level non-instances in ONE
+ * - multi-selection               → wraps ALL top-level nodes in ONE
  *                                   new auto-layout frame; layout direction +
  *                                   gap inferred from spatial arrangement
  *
@@ -79,25 +179,67 @@ export async function _applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Ope
  * semantic (add ↔ remove based on current state), use `toggleAutoLayout`.
  * For multi REMOVE, use `removeAutoLayout`.
  */
-export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<OperationResult<{ frameIds: NodeId[] }>> {
+export async function applyAutoLayout(
+  input: ApplyAutoLayoutInput,
+): Promise<OperationResult<{ frameIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+    return {
+      ok: false,
+      error: { code: 'no-doc', message: 'No active workspace document' },
+    };
   }
-  return runWorkspaceAction(doc, 'Apply auto-layout', () => _applyAutoLayout(input));
+  try {
+    return await runWorkspaceAction(doc, 'Apply auto-layout', () =>
+      _applyAutoLayout(input),
+    );
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'apply-auto-layout-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
 }
 
-/** Write a `LayoutConfig` (defaults + overrides) onto a frame's `children` component. */
-function writeLayout(frameId: string, overrides?: Partial<LayoutConfig>): void {
+/** Write the sole current Flex contract onto a frame's children component. */
+function writeLayout(
+  frameId: string,
+  overrides?: Partial<FlexLayout>,
+  inferred: FlexLayout = DEFAULT_FLEX_LAYOUT,
+): void {
+  const layout: FlexLayout = {
+    ...inferred,
+    ...overrides,
+    sizing: overrides?.sizing ?? inferred.sizing,
+    alignment: overrides?.alignment ?? inferred.alignment,
+    distribution: overrides?.distribution ?? inferred.distribution,
+    counterAxis: overrides?.counterAxis ?? inferred.counterAxis,
+    padding: overrides?.padding ?? inferred.padding,
+  };
   useSceneStore.getState().updateComponent(frameId, 'children', {
-    layout: { ...DEFAULT_LAYOUT_CONFIG, ...overrides },
+    flexLayout: layout,
   });
 }
 
 /** Sort ids along the inferred primary axis and return the matching layout. */
-function sortAndInfer(graph: SceneGraphLike, ids: NodeId[]) {
+function sortAndInfer(
+  graph: SceneGraphLike,
+  ids: NodeId[],
+  preferredDirection?: FlexLayout['direction'],
+) {
   const bounds = ids.map((id) => getNodeWorldBounds(graph, id));
-  const layout = inferLayoutFromBounds(bounds);
-  const sorted = sortByPrimaryAxis(ids, (id) => getNodeWorldBounds(graph, id), layout.mode);
+  const layout = inferCurrentLayoutFromBounds(
+    bounds,
+    undefined,
+    preferredDirection,
+  );
+  const sorted = sortByPrimaryAxis(
+    ids,
+    (id) => getNodeWorldBounds(graph, id),
+    layout.direction,
+  );
   return { ids: sorted as NodeId[], layout };
 }
