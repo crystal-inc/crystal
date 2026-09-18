@@ -15,7 +15,7 @@
 // reused scratch dimension — one tile plus a bleed margin on each of the two
 // opposing sides (so `tile + 2 × bleed`).
 
-use crate::tiles::grid::{Tile, TILE_SIZE};
+use crate::tiles::grid::TILE_SIZE;
 use skia_safe::{
     canvas::SrcRectConstraint, BlendMode, Canvas, Color, FilterMode, Paint, Rect, SamplingOptions,
     Surface,
@@ -100,21 +100,17 @@ pub fn bleed_surface_px(bucket: i32) -> i32 {
 /// `set_matrix`). So the net CTM the closure draws under is
 /// `T(+bleed) ∘ T(-col·TILE_SIZE, -row·TILE_SIZE) ∘ S(factor)` — the bleed-shifted
 /// twin of a direct tile bake — without the helper double-applying the tile
-/// transform. `tile` / `factor` are unused by the helper now (kept on the signature
-/// so the call site reads as "bake THIS tile at THIS factor"); the `_` bindings make
-/// that explicit.
+/// transform.
 pub fn bake_tile_with_bleed(
     scratch: &mut Surface,
     tile_surface: &mut Surface,
-    tile: Tile,
-    factor: f32,
     margin_px: i32,
     paint_into: impl FnOnce(&Canvas),
 ) {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileBleed);
-
-    let _ = (tile, factor); // owned by `paint_into` (the tile transform), see doc above.
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TileBleed,
+    );
 
     {
         let canvas = scratch.canvas();
@@ -157,6 +153,7 @@ pub fn bake_tile_with_bleed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tiles::grid::Tile;
     use skia_safe::surfaces;
 
     #[test]
@@ -221,7 +218,7 @@ mod tests {
             surfaces::raster_n32_premul((BLEED_SURFACE_PX, BLEED_SURFACE_PX)).expect("scratch");
         let mut tile_surface =
             surfaces::raster_n32_premul((size, size)).expect("bleed tile surface");
-        bake_tile_with_bleed(&mut scratch, &mut tile_surface, tile, factor, EFFECT_BLEED_PX, |canvas| {
+        bake_tile_with_bleed(&mut scratch, &mut tile_surface, EFFECT_BLEED_PX, |canvas| {
             canvas.save();
             canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
             canvas.scale((factor, factor));
@@ -266,7 +263,7 @@ mod tests {
             .expect("tile surface");
 
         // Bake 1: fill the whole tile RED (a node fully covering this tile).
-        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, EFFECT_BLEED_PX, |canvas| {
+        bake_tile_with_bleed(&mut scratch, &mut tile, EFFECT_BLEED_PX, |canvas| {
             let mut p = Paint::default();
             p.set_color(Color::RED);
             canvas.draw_rect(Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE), &p);
@@ -275,7 +272,7 @@ mod tests {
 
         // Bake 2 (in-place re-bake of the SAME surface): a SMALL blue rect in the
         // top-left only (the node moved away from (400,400)).
-        bake_tile_with_bleed(&mut scratch, &mut tile, (0, 0), 1.0, EFFECT_BLEED_PX, |canvas| {
+        bake_tile_with_bleed(&mut scratch, &mut tile, EFFECT_BLEED_PX, |canvas| {
             let mut p = Paint::default();
             p.set_color(Color::BLUE);
             canvas.draw_rect(Rect::from_xywh(0.0, 0.0, 80.0, 80.0), &p);

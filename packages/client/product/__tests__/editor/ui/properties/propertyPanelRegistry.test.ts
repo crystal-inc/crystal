@@ -10,12 +10,20 @@ import {
   createPropertyPanelSelection,
   PROPERTY_PANEL_SECTIONS,
   resolvePanelProperty,
-  resolvePropertyPanelSections,
 } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 
-function ordinary(node = createTestNode('frame')): EditTargetContext {
-  return { target: nodeSceneTarget(node.id), node };
+function ordinary(node = createTestNode('frame')): ResolvedSceneTarget {
+  return {
+    target: nodeSceneTarget(node.id),
+    node,
+    sourceNode: node,
+    rootInstance: undefined,
+    layerPath: [],
+    parentTarget: null,
+    clipChain: [],
+    worldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+  };
 }
 
 function instanceLayer(node = createTestNode('frame')): EditTargetContext {
@@ -40,16 +48,7 @@ describe('propertyPanelRegistry', () => {
         return components;
       },
     });
-    const target: ResolvedSceneTarget = {
-      target: nodeSceneTarget(node.id),
-      node,
-      sourceNode: node,
-      rootInstance: undefined,
-      layerPath: [],
-      parentTarget: null,
-      clipChain: [],
-      worldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
-    };
+    const target = ordinary(node);
     const selection = createPropertyPanelSelection([target]);
     expect(reads).toBe(0);
     const width = selection.property(PROPERTY_TARGET.transform.width);
@@ -92,9 +91,9 @@ describe('propertyPanelRegistry', () => {
       supported: true,
       decision: { enabled: true },
     });
-    expect(resolvePropertyPanelSections(targets).map(({ id }) => id)).toContain(
-      'fill',
-    );
+    expect(
+      createPropertyPanelSelection(targets).sections.map(({ id }) => id),
+    ).toContain('fill');
   });
 
   it('hides a property unsupported by any member of a mixed selection', () => {

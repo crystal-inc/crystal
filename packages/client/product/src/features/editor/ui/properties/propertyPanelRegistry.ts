@@ -122,12 +122,6 @@ export function resolvePanelProperty(
 }
 
 /** Hide unsupported sections; keep supported-but-restricted sections disabled. */
-export function resolvePropertyPanelSections(
-  targets: readonly EditTargetContext[],
-): readonly PropertyPanelSectionState[] {
-  return collectSections((property) => resolvePanelProperty(targets, property));
-}
-
 function collectSections(
   resolve: (property: PropertyTarget) => PanelPropertyAvailability,
 ): readonly PropertyPanelSectionState[] {

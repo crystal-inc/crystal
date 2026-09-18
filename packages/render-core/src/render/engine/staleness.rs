@@ -287,7 +287,7 @@ pub(super) fn count_phantom_pixels(
         };
         match (bucket > 0).then(|| bleed.get(ctx, bucket)).flatten() {
             Some(scratch) => {
-                bake_tile_with_bleed(scratch, temp, tile, viewport.factor(), bucket, paint_into);
+                bake_tile_with_bleed(scratch, temp, bucket, paint_into);
             }
             None => {
                 // Direct bake needs the explicit clear the scratch path's Src

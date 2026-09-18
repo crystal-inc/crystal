@@ -7,10 +7,10 @@ import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
-  type RenderCoreHandle,
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
+import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
 import {
@@ -46,7 +46,7 @@ import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
 
 /**
- * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
+ * A recording {@link RenderCoreHost}: every wasm-bound call is logged so the
  * test can assert the per-frame drive order (apply_deltas → set_viewport →
  * set_chrome → set_background → render) without a real render-core module.
  * `applyDeltas` records whether the buffer was a BULK (header flag) so the
@@ -88,7 +88,7 @@ function recordingCore(
   renderCodes?: number[],
   applyDeltaCodes?: number[],
 ): {
-  core: RenderCoreHandle;
+  core: RenderCoreHost;
   calls: CoreCall[];
   lost: { value: boolean };
 } {
@@ -100,7 +100,7 @@ function recordingCore(
   // `renderCodes`. Once exhausted (or omitted entirely) every call returns
   // `0` (success) — the pre-existing behavior every other test here assumes.
   const applyCodes = applyDeltaCodes ? [...applyDeltaCodes] : [];
-  const core: RenderCoreHandle = {
+  const core: RenderCoreHost = {
     applyDeltas: (buf) => {
       calls.push({
         kind: 'applyDeltas',
@@ -587,7 +587,7 @@ describe('RenderCoreCanvasEngine', () => {
 
   it('does not publish false snapshot readiness at an async-cache frame boundary', () => {
     const { core } = recordingCore();
-    const asyncCore: RenderCoreHandle = {
+    const asyncCore: RenderCoreHost = {
       ...core,
       textLayoutSnapshotAvailability: 'async-cache',
     };
@@ -847,7 +847,7 @@ describe('RenderCoreCanvasEngine', () => {
      * failure codes land on the frame the test actually drives.
      */
     function initPastBulk(
-      core: RenderCoreHandle,
+      core: RenderCoreHost,
       calls: CoreCall[],
       graph: SceneGraph,
     ) {
@@ -1208,11 +1208,11 @@ describe('RenderCoreCanvasEngine', () => {
      * above only logs the bulk bit / byteLength — this variant keeps the bytes.
      */
     function bufferRecordingCore(): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       deltas: ArrayBuffer[];
     } {
       const deltas: ArrayBuffer[] = [];
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buf) => {
           deltas.push(buf);
           return 0;
@@ -1320,7 +1320,7 @@ describe('RenderCoreCanvasEngine', () => {
   describe('asset push + re-register on context restore (A#1 / A#3)', () => {
     /** A core recording every registerFont / registerAsset id (the push channels). */
     function pushRecordingCore(): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       fonts: number[];
       assets: { id: number; len: number }[];
       deltas: ArrayBuffer[];
@@ -1328,7 +1328,7 @@ describe('RenderCoreCanvasEngine', () => {
       const fonts: number[] = [];
       const assets: { id: number; len: number }[] = [];
       const deltas: ArrayBuffer[] = [];
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buffer) => {
           deltas.push(buffer);
           return 0;
@@ -1421,7 +1421,7 @@ describe('RenderCoreCanvasEngine', () => {
      * separately so a test can assert which channel an asset took.
      */
     function rgbaRecordingCore(): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       encoded: { id: number; len: number }[];
       rgba: { id: number; len: number; w: number; h: number }[];
       deltas: ArrayBuffer[];
@@ -1429,7 +1429,7 @@ describe('RenderCoreCanvasEngine', () => {
       const encoded: { id: number; len: number }[] = [];
       const rgba: { id: number; len: number; w: number; h: number }[] = [];
       const deltas: ArrayBuffer[] = [];
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buffer) => {
           deltas.push(buffer);
           return 0;
@@ -1659,9 +1659,9 @@ describe('RenderCoreCanvasEngine', () => {
     }
 
     /** A recording core whose `readFrameMetrics` returns a per-frame counter. */
-    function metricsCore(): { core: RenderCoreHandle; reads: { n: number } } {
+    function metricsCore(): { core: RenderCoreHost; reads: { n: number } } {
       const reads = { n: 0 };
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: () => 0,
         setViewport: () => {},
         setChrome: () => {},
@@ -2201,7 +2201,7 @@ describe('RenderCoreCanvasEngine', () => {
       payload: number[],
       stepsToFull = 1,
     ): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       calls: { id: number; scale: number; format: number; quality: number }[];
       counts: { steps: number; renders: number };
       deltas: ArrayBuffer[];
@@ -2278,7 +2278,7 @@ describe('RenderCoreCanvasEngine', () => {
         _export_node_pdf_report_len: () => 0,
         HEAPU8: heap,
       };
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buffer) => {
           deltas.push(buffer);
           return 0;
@@ -2323,7 +2323,7 @@ describe('RenderCoreCanvasEngine', () => {
 
     const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
 
-    function initExportEngine(core: RenderCoreHandle): {
+    function initExportEngine(core: RenderCoreHost): {
       engine: RenderCoreCanvasEngine;
       graph: SceneGraph;
     } {

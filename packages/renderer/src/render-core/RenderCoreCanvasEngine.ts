@@ -91,14 +91,6 @@ export {
 } from './readback/renderCoreFrameMetrics';
 
 /**
- * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,
- * `./RenderCoreHost`). This alias keeps existing imports (tests, setupEngine)
- * compiling. Prefer `RenderCoreHost` in new code — the host boundary is
- * transport-agnostic (WASM in-process OR Tauri IPC), no longer "a handle".
- */
-export type RenderCoreHandle = RenderCoreHost;
-
-/**
  * Surfaced via {@link RenderCoreCanvasEngine.setReloadRequiredSink} when the
  * render-core-audit P0 #19 recovery ladder determines the wasm binary and the
  * JS bundle disagree on the scene-delta wire format (a deployment skew — a
@@ -244,7 +236,7 @@ export class RenderCoreCanvasEngine {
   private wireTeardown: (() => void) | null = null;
 
   private canvas: HTMLCanvasElement | null = null;
-  private core: RenderCoreHandle | null = null;
+  private core: RenderCoreHost | null = null;
   /**
    * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
    * boundaries — a frame boundary says the renderer finished, which is a
@@ -333,7 +325,7 @@ export class RenderCoreCanvasEngine {
    * @param canvas the GL canvas render-core's WebGL surface is bound to. The host
    *               sizes it (device pixels) + runs `init_gl` before calling `init`.
    */
-  constructor(core: RenderCoreHandle, canvas: HTMLCanvasElement) {
+  constructor(core: RenderCoreHost, canvas: HTMLCanvasElement) {
     this.core = core;
     this.canvas = canvas;
   }

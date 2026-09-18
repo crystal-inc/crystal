@@ -124,7 +124,7 @@ pub(super) fn paint_one_tile(
             // +margin base, so the center extract is byte-identical to a
             // direct bake for content that doesn't sample the margin.
             Some(scratch) => {
-                bake_tile_with_bleed(scratch, surface, tile, viewport.factor(), bucket, paint_into);
+                bake_tile_with_bleed(scratch, surface, bucket, paint_into);
             }
             // Direct bake (bucket 0, or a scratch alloc failure): `paint_tile`
             // clears the tile and owns the whole transform — the pre-A3b path.
