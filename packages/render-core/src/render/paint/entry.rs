@@ -67,6 +67,7 @@ pub fn paint_tile(
     canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
     canvas.scale((factor, factor));
 
+    let tree = relevant.map(|ids| super::tree::PaintTree::new(ids, pool));
     let pass = PaintPass {
         pool,
         modifiers,
@@ -98,7 +99,7 @@ pub fn paint_tile(
         paint_slice_guides: true,
         images,
         instances,
-        relevant,
+        relevant: tree.as_ref(),
         text_layout,
         // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
         // from the held `simplify_paths` flag + this frame's device factor. 0.0
@@ -117,14 +118,11 @@ pub fn paint_tile(
     };
 
     let identity = Matrix::new_identity();
-    for &root in pool.children_of(ROOT_PARENT) {
-        // TILE-LOCAL PRUNE (C.8): skip a root subtree with no candidate inside it
-        // (mirrors the per-child prune in `paint_subtree`). `None` walks all roots.
-        if let Some(relevant) = relevant {
-            if !relevant.contains(&root) {
-                continue;
-            }
-        }
+    let roots = tree.as_ref().map_or_else(
+        || pool.children_of(ROOT_PARENT),
+        |tree| tree.children_of(ROOT_PARENT),
+    );
+    for &root in roots {
         // SUB-PIXEL LEAF SKIP (8c.2) — mirrors the per-child prune in
         // `paint_subtree`: a root-level leaf below one device pixel is dropped
         // before it's visited.

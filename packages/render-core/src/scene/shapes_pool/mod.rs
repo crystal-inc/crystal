@@ -78,6 +78,8 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
+    // Parent and position in the authoritative sibling list, for sparse traversal.
+    child_orders: HashMap<u32, (u32, usize)>,
     // Revisions of authored text inputs (base style, property values and normalized
     // overrides), stamped on the shared monotonic scene clock. Placement and
     // compositing do not change them. Shared clock stamps let an occurrence take
@@ -158,6 +160,7 @@ impl ShapesPool {
             shapes: Vec::new(),
             id_to_idx: HashMap::new(),
             by_parent: HashMap::new(),
+            child_orders: HashMap::new(),
             text_versions: HashMap::new(),
             text_readback_revisions: HashMap::new(),
             text_count: 0,
@@ -201,6 +204,7 @@ impl ShapesPool {
         self.shapes.clear();
         self.id_to_idx.clear();
         self.by_parent.clear();
+        self.child_orders.clear();
         self.text_versions.clear();
         self.text_readback_revisions.clear();
         self.text_count = 0;
@@ -259,6 +263,17 @@ impl ShapesPool {
             .get(&parent)
             .map(|v| v.as_slice())
             .unwrap_or(&[])
+    }
+
+    /// Current parent and sibling order key for a live node.
+    pub(crate) fn child_order(&self, id: u32) -> Option<(u32, usize)> {
+        self.child_orders.get(&id).copied()
+    }
+
+    fn append_child(&mut self, parent: u32, id: u32) {
+        let children = self.by_parent.entry(parent).or_default();
+        self.child_orders.insert(id, (parent, children.len()));
+        children.push(id);
     }
 
     /// Convenience accessor for the top-level child ids.
@@ -378,7 +393,7 @@ impl ShapesPool {
             let old_parent = self.shapes[idx].parent;
             if old_parent != new_parent {
                 self.unlink_from_parent(old_parent, id);
-                self.by_parent.entry(new_parent).or_default().push(id);
+                self.append_child(new_parent, id);
             }
             // In-place update: drop the OLD shape's count contribution before the
             // overwrite, then add the NEW one's — so a kind / effect change is
@@ -411,7 +426,7 @@ impl ShapesPool {
             let idx = self.shapes.len();
             self.shapes.push(shape);
             self.id_to_idx.insert(id, idx);
-            self.by_parent.entry(new_parent).or_default().push(id);
+            self.append_child(new_parent, id);
         }
     }
 
@@ -482,6 +497,7 @@ impl ShapesPool {
         // The next insertion receives a new clock stamp, never this old identity.
         self.text_versions.remove(&id);
         self.text_readback_revisions.remove(&id);
+        self.child_orders.remove(&id);
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
         };
@@ -512,6 +528,9 @@ impl ShapesPool {
         if let Some(children) = self.by_parent.get_mut(&parent) {
             if let Some(pos) = children.iter().position(|&c| c == id) {
                 children.remove(pos);
+                for (offset, &child) in children[pos..].iter().enumerate() {
+                    self.child_orders.insert(child, (parent, pos + offset));
+                }
             }
         }
     }

@@ -684,18 +684,11 @@ pub(super) fn paint_subtree(
         }
     }
 
-    for &child in pass.pool.children_of(id) {
-        // TILE-LOCAL PRUNE (C.8): skip a child subtree that contains no candidate
-        // for this tile. `relevant` = candidates ∪ their ancestors, so a child in
-        // `relevant` is either a candidate (its own body may be in the tile) or an
-        // ancestor of one (must be walked so its clip/matrix reach the candidate).
-        // A child NOT in `relevant` has no descendant touching this tile — pruning
-        // it is exact, never a missed paint. `None` (snapshots / tests) walks all.
-        if let Some(relevant) = pass.relevant {
-            if !relevant.contains(&child) {
-                continue;
-            }
-        }
+    let children = pass.relevant.map_or_else(
+        || pass.pool.children_of(id),
+        |tree| tree.children_of(id),
+    );
+    for &child in children {
         // SUB-PIXEL LEAF SKIP (8c.2 — geometry LOD): drop a LEAF child whose
         // painted device footprint is below one device pixel at the current
         // scale·dpr. Skipped BEFORE descending, so the child is never visited

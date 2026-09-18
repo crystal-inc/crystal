@@ -51,10 +51,9 @@
 //
 //   TILE-LOCAL WALK (C.8 — formerly the O(pool)-per-tile gap): the recursion is
 //   PRUNED to the `relevant` set = `grid.ids_in(tile)` (the candidates whose AABB
-//   touches the tile) ∪ all their ANCESTORS. The DFS recurses into a child C iff
-//   `relevant.contains(C)` — so a subtree with no candidate inside it is never
-//   visited, and per-tile cost stops scaling with total scene size. The ancestor
-//   inclusion is REQUIRED for correctness: a candidate under a clipping frame
+//   touches the tile) ∪ all their ANCESTORS. PaintTree prepares only those
+//   branches in authored sibling order, so traversal never scans unrelated
+//   roots or children. Ancestor inclusion is REQUIRED for correctness: a candidate under a clipping frame
 //   whose body lives in another tile must still reach the frame so its clip +
 //   world-matrix accumulation apply. A node's own body still DRAWS only when its
 //   reach-inflated AABB intersects the tile (the unchanged per-node cull) — an
@@ -95,8 +94,6 @@
 // uses, so a stroke band / shadow / arrowhead overhang both schedules its
 // tiles AND paints into them.
 
-use std::collections::HashSet;
-
 use skia_safe::Rect;
 
 use crate::delta::generated_layout_v2::{
@@ -123,6 +120,7 @@ mod group;
 mod occurrence;
 mod slice;
 mod telemetry;
+mod tree;
 mod walk;
 
 #[cfg(test)]
@@ -983,14 +981,13 @@ struct PaintPass<'a> {
     /// The `wasm_api` layer owns the `InstanceCache` + snapshot pre-pass and
     /// passes a read-only provider in; tests pass an `EmptyInstanceProvider`.
     instances: &'a dyn InstanceProvider,
-    /// TILE-LOCAL RECURSION PRUNE (C.8): the `relevant` id set for this tile —
-    /// `grid.ids_in(tile)` ∪ their ancestors (see `relevant_ids_for_tile`). The
-    /// DFS recurses into a child C iff `relevant.contains(C)`, so a subtree with
-    /// no candidate inside it is never walked. `None` disables the prune (the
+    /// Ordered tile-local hierarchy of candidates and their ancestors.
+    /// DFS visits only the prepared child lists, in authored paint order.
+    /// `None` disables the prune (the
     /// full-subtree walk): instance snapshots want the whole variant, and the
     /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
     /// tile) is UNCHANGED regardless — pruning only skips recursion.
-    relevant: Option<&'a HashSet<u32>>,
+    relevant: Option<&'a tree::PaintTree>,
     /// PER-NODE LAID-OUT TEXT (B.1). A `Kind::Text` node resolves its CachedText
     /// here; a miss (not yet laid out / greeked) paints nothing. The layout
     /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER

@@ -18,7 +18,7 @@
 //   boundary belongs to the tile it opens. A degenerate (zero-size) box still
 //   covers the single tile containing its origin.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Tile edge length in device pixels. A shape's device-space AABB is divided by
 /// this to find the covered tiles.
@@ -158,7 +158,12 @@ pub fn world_to_tiles(bounds: &Bounds, scale: f32, dpr: f32) -> TileRange {
 /// real dpr/scale) yields a degenerate zero rect at the origin.
 pub fn tile_baked_world_rect(tile: Tile, bake_factor: f32) -> Bounds {
     if bake_factor <= 0.0 {
-        return Bounds { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+        return Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
     }
     let (col, row) = tile;
     let inv = 1.0 / bake_factor;
@@ -186,7 +191,8 @@ pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
 /// Dirty tiles accumulate across ops and are drained via `take_dirty`.
 pub struct TileGrid {
     membership_revision: u64,
-    tile_to_ids: HashMap<Tile, HashSet<u32>>,
+    // Ordered occupied columns/cells let every range query skip empty space.
+    tile_to_ids: BTreeMap<i32, BTreeMap<i32, HashSet<u32>>>,
     id_to_tiles: HashMap<u32, TileRange>,
     dirty: HashSet<Tile>,
 }
@@ -195,7 +201,8 @@ impl TileGrid {
     pub fn new() -> Self {
         Self {
             membership_revision: 0,
-            tile_to_ids: HashMap::new(),
+            // Ordered occupied columns/cells let every range query skip empty space.
+            tile_to_ids: BTreeMap::new(),
             id_to_tiles: HashMap::new(),
             dirty: HashSet::new(),
         }
@@ -268,7 +275,9 @@ impl TileGrid {
 
     /// Shape ids occupying `tile`. Empty set if none.
     pub fn ids_in(&self, tile: Tile) -> Option<&HashSet<u32>> {
-        self.tile_to_ids.get(&tile)
+        self.tile_to_ids
+            .get(&tile.0)
+            .and_then(|column| column.get(&tile.1))
     }
 
     /// Candidate ids for a WORLD-space rect against the CANONICALLY-indexed grid:
@@ -279,12 +288,17 @@ impl TileGrid {
     /// decouples the index scale from the bake scale: a zoom no longer re-keys the
     /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
     pub fn ids_in_world(&self, bounds: &Bounds) -> HashSet<u32> {
-    #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::GridQuery);
+        #[cfg(debug_assertions)]
+        let _function_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::GridQuery,
+        );
         let range = world_to_tiles(bounds, CANONICAL_INDEX_FACTOR, 1.0);
         let mut out = HashSet::new();
-        for tile in range.tiles() {
-            if let Some(ids) = self.tile_to_ids.get(&tile) {
+        if range.is_empty() {
+            return out;
+        }
+        for (_, column) in self.tile_to_ids.range(range.min_col..=range.max_col) {
+            for (_, ids) in column.range(range.min_row..=range.max_row) {
                 out.extend(ids.iter().copied());
             }
         }
@@ -298,16 +312,26 @@ impl TileGrid {
 
     fn add_to_tiles(&mut self, id: u32, range: TileRange) {
         for tile in range.tiles() {
-            self.tile_to_ids.entry(tile).or_default().insert(id);
+            self.tile_to_ids
+                .entry(tile.0)
+                .or_default()
+                .entry(tile.1)
+                .or_default()
+                .insert(id);
         }
     }
 
     fn remove_from_tiles(&mut self, id: u32, range: TileRange) {
         for tile in range.tiles() {
-            if let Some(ids) = self.tile_to_ids.get_mut(&tile) {
-                ids.remove(&id);
-                if ids.is_empty() {
-                    self.tile_to_ids.remove(&tile);
+            if let Some(column) = self.tile_to_ids.get_mut(&tile.0) {
+                if let Some(ids) = column.get_mut(&tile.1) {
+                    ids.remove(&id);
+                    if ids.is_empty() {
+                        column.remove(&tile.1);
+                    }
+                }
+                if column.is_empty() {
+                    self.tile_to_ids.remove(&tile.0);
                 }
             }
         }
@@ -329,6 +353,49 @@ impl Default for TileGrid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    proptest::proptest! {
+        #[test]
+        fn range_queries_match_membership_after_mutations(
+            ops in proptest::collection::vec((0u8..3, 0u32..40, -20i32..20, -20i32..20, 0i32..5, 0i32..5), 1..100),
+            queries in proptest::collection::vec((-25i32..25, -25i32..25, 0i32..35, 0i32..35), 1..20),
+        ) {
+            let mut grid = TileGrid::new();
+            for (op, id, x, y, w, h) in ops {
+                let range = TileRange { min_col: x, min_row: y, max_col: x+w, max_row: y+h };
+                match op { 0 => grid.insert(id, range), 1 => grid.update(id, range), _ => grid.remove(id) }
+                assert_invariant(&grid);
+                for &(x, y, w, h) in &queries {
+                    let bounds = Bounds { x: x as f32*512., y:y as f32*512., w:w as f32*512., h:h as f32*512. };
+                    let q = world_to_tiles(&bounds, 1., 1.);
+                    let expected: HashSet<_> = grid.id_to_tiles.iter().filter(|(_, r)| {
+                        !r.is_empty() && r.min_col <= q.max_col && r.max_col >= q.min_col
+                            && r.min_row <= q.max_row && r.max_row >= q.min_row
+                    }).map(|(&id, _)| id).collect();
+                    proptest::prop_assert_eq!(grid.ids_in_world(&bounds), expected);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sparse_queries_cover_negative_cells_extremes_and_empty_ranges() {
+        let mut grid = TileGrid::new();
+        grid.insert(1, one(-10, -20));
+        grid.insert(2, one(100, 200));
+        let all = Bounds {
+            x: -1e12,
+            y: -1e12,
+            w: 2e12,
+            h: 2e12,
+        };
+        assert_eq!(grid.ids_in_world(&all), [1, 2].into_iter().collect());
+        assert!(grid.ids_in_world(&Bounds { x: f32::NAN, ..all }).is_empty());
+        grid.remove(1);
+        grid.remove(2);
+        assert!(grid.ids_in_world(&all).is_empty());
+        assert_invariant(&grid);
+    }
 
     /// Convenience: a single-tile range.
     fn one(col: i32, row: i32) -> TileRange {
@@ -497,8 +564,7 @@ mod tests {
         for (id, range) in &grid.id_to_tiles {
             for tile in range.tiles() {
                 let ids = grid
-                    .tile_to_ids
-                    .get(&tile)
+                    .ids_in(tile)
                     .unwrap_or_else(|| panic!("tile {tile:?} missing for id {id}"));
                 assert!(
                     ids.contains(id),
@@ -508,7 +574,10 @@ mod tests {
         }
         // Reverse: every (tile, id) entry is backed by a covering range, and no
         // empty buckets linger.
-        for (tile, ids) in &grid.tile_to_ids {
+        for (tile, ids) in grid.tile_to_ids.iter().flat_map(|(&col, rows)| {
+            assert!(!rows.is_empty());
+            rows.iter().map(move |(&row, ids)| ((col, row), ids))
+        }) {
             assert!(!ids.is_empty(), "empty bucket left at {tile:?}");
             for id in ids {
                 let range = grid
@@ -516,7 +585,7 @@ mod tests {
                     .get(id)
                     .unwrap_or_else(|| panic!("id {id} listed in tile {tile:?} but untracked"));
                 assert!(
-                    range.contains(*tile),
+                    range.contains(tile),
                     "id {id} listed in tile {tile:?} but its range {range:?} doesn't cover it"
                 );
             }
@@ -614,8 +683,15 @@ mod tests {
                 h: 100.0,
             };
             let range = world_to_tiles(&bounds, 1.0, 1.0);
-            assert!(range.is_empty(), "non-finite bounds must yield an empty range");
-            assert_eq!(range.tiles().count(), 0, "empty range must yield zero tiles");
+            assert!(
+                range.is_empty(),
+                "non-finite bounds must yield an empty range"
+            );
+            assert_eq!(
+                range.tiles().count(),
+                0,
+                "empty range must yield zero tiles"
+            );
         }
 
         // A NaN in another field (w) is caught too.
@@ -631,7 +707,10 @@ mod tests {
         // Inserting an empty range adds the id to no tiles and dirties nothing.
         let mut grid = TileGrid::new();
         grid.insert(7, range);
-        assert!(grid.take_dirty().is_empty(), "empty range must dirty nothing");
+        assert!(
+            grid.take_dirty().is_empty(),
+            "empty range must dirty nothing"
+        );
         assert_invariant(&grid);
         // No tile bucket references the id — it occupies no tiles.
         assert_eq!(range.tiles().next(), None);
@@ -654,13 +733,42 @@ mod tests {
 
     #[test]
     fn bounds_overlap_detects_touch_and_disjoint() {
-        let a = Bounds { x: 0.0, y: 0.0, w: 100.0, h: 100.0 };
+        let a = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 100.0,
+        };
         // Overlapping.
-        assert!(bounds_overlap(&a, &Bounds { x: 50.0, y: 50.0, w: 100.0, h: 100.0 }));
+        assert!(bounds_overlap(
+            &a,
+            &Bounds {
+                x: 50.0,
+                y: 50.0,
+                w: 100.0,
+                h: 100.0
+            }
+        ));
         // Edge-touching counts as overlap (closed interval — deliberate superset).
-        assert!(bounds_overlap(&a, &Bounds { x: 100.0, y: 0.0, w: 10.0, h: 10.0 }));
+        assert!(bounds_overlap(
+            &a,
+            &Bounds {
+                x: 100.0,
+                y: 0.0,
+                w: 10.0,
+                h: 10.0
+            }
+        ));
         // Clearly disjoint.
-        assert!(!bounds_overlap(&a, &Bounds { x: 200.0, y: 200.0, w: 10.0, h: 10.0 }));
+        assert!(!bounds_overlap(
+            &a,
+            &Bounds {
+                x: 200.0,
+                y: 200.0,
+                w: 10.0,
+                h: 10.0
+            }
+        ));
     }
 
     #[test]
@@ -668,9 +776,20 @@ mod tests {
         // A node touched at world (560, 560) 50×50. A tile baked at factor 1 that
         // covers that region (tile (1,1) → world [512,1024)) overlaps and must be
         // invalidated; a far tile (tile (5,5) → world [2560,3072)) does not.
-        let node = Bounds { x: 560.0, y: 560.0, w: 50.0, h: 50.0 };
-        assert!(bounds_overlap(&tile_baked_world_rect((1, 1), 1.0), &node), "covering tile overlaps");
-        assert!(!bounds_overlap(&tile_baked_world_rect((5, 5), 1.0), &node), "far tile disjoint");
+        let node = Bounds {
+            x: 560.0,
+            y: 560.0,
+            w: 50.0,
+            h: 50.0,
+        };
+        assert!(
+            bounds_overlap(&tile_baked_world_rect((1, 1), 1.0), &node),
+            "covering tile overlaps"
+        );
+        assert!(
+            !bounds_overlap(&tile_baked_world_rect((5, 5), 1.0), &node),
+            "far tile disjoint"
+        );
     }
 
     #[test]
