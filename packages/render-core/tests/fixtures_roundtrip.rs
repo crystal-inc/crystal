@@ -185,8 +185,18 @@ fn v2_autolayout_resolved() {
             (10.0, 10.0, 60.0, 40.0),
             (80.0, 10.0, 50.0, 20.0),
             (10.0, 60.0, 70.0, 30.0),
-            (90.0, 80.0, 40.0, 10.0),
+            (90.0, 60.0, 40.0, 10.0),
         ]
+    );
+}
+
+#[test]
+fn v2_autolayout_transformed() {
+    // Current-Flex resolves the transformed reservation in TypeScript; Rust
+    // receives the exact fractional parent/child geometry without policy data.
+    assert_fixture_v2(
+        &["v2-autolayout-transformed.bin"],
+        "v2-autolayout-transformed",
     );
 }
 

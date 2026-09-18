@@ -18,7 +18,11 @@
 // counter some new call site has to remember to bump.
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { onFontRegistered, getAllRegistered } from '../../shapes/text/harfbuzzjs/fontRegistry';
+import {
+  onFontRegistered,
+  getAllRegistered,
+  type RegisteredFont,
+} from '../../shapes/text/harfbuzzjs/fontRegistry';
 
 /** The engine state the font push channel reads — all LIVE getters, no snapshots. */
 export interface FontPushChannelDeps {
@@ -26,8 +30,8 @@ export interface FontPushChannelDeps {
   getCore(): RenderCoreHost | null;
   /** The active page's delta serializer (or `null` before bind / after destroy). */
   getSerializer(): DeltaSerializerV2 | null;
-  /** Repaint text nodes that previously resolved this tuple to fallback. */
-  markDirty(): void;
+  /** Invalidate the exact text dependencies after the bytes land. */
+  fontReady?(entry: RegisteredFont): void;
   /**
    * Called every time a font's bytes are (re)pushed into render-core's font
    * table — i.e. every time `core.registerFont` runs. A caller that measured
@@ -53,7 +57,9 @@ export interface FontPushChannel {
  * to render-core's fallback face (the scheme is numeric — a span never resolves
  * to the bundled-Inter literal aliases).
  */
-export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChannel {
+export function createFontPushChannel(
+  deps: FontPushChannelDeps,
+): FontPushChannel {
   /** Push one font face's bytes under `serializer`'s wire fontId. */
   const pushFont = (
     serializer: DeltaSerializerV2,
@@ -68,7 +74,11 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
   ): void => {
     const core = deps.getCore();
     if (!core) return;
-    const familyId = serializer.resolveFontId(entry.family, entry.weight, entry.italic);
+    const familyId = serializer.resolveFontId(
+      entry.family,
+      entry.weight,
+      entry.italic,
+    );
     const faceId = serializer.resolveFontFaceId(
       entry.family,
       entry.weight,
@@ -105,9 +115,9 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
         pushFont(live, entry);
         // A scene delta may already have painted this span with the fallback
         // face. Font bytes arrive on a separate channel, so their registration
-        // does not dirty any scene node by itself. Wake a full diff/repaint only
-        // after the face is resident in render-core.
-        deps.markDirty();
+        // does not dirty any scene node by itself. Hand the exact ready tuple
+        // to the graph binding after it is resident in render-core.
+        deps.fontReady?.(entry);
       });
     },
   };

@@ -58,7 +58,7 @@ function selectionFixture(): {
         ],
       },
       valueSources: {
-        sources: { value: { source: `{theme.${suffix}}` } },
+        sources: { 'transform:width': { source: `{theme.${suffix}}` } },
       },
     });
     text.components.text!.doc = buildTextDocFragment([
@@ -162,7 +162,7 @@ function duplicateReferenceFixture(repeatCount: number) {
           }],
         },
         valueSources: {
-          sources: { repeated: { source: '{shared.value}' } },
+          sources: { 'transform:width': { source: '{shared.value}' } },
         },
       }),
       'duplicate-root',
