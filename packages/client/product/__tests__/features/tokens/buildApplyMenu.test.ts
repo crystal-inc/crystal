@@ -99,6 +99,24 @@ describe('buildApplyMenu', () => {
   });
 
   describe('dimension umbrella', () => {
+    it('exposes wrapped counter-axis spacing as Row gap beside Gap', () => {
+      const gap: BindingTarget = { kind: 'layout', field: 'gap' };
+      const rowGap: BindingTarget = {
+        kind: 'layout',
+        field: 'counterAxisSpacing',
+      };
+
+      const menu = buildApplyMenu('dimension', [gap, rowGap]);
+      expect(findByLabel(menu, 'Gap')).toMatchObject({ target: gap });
+      expect(findByLabel(menu, 'Row gap')).toMatchObject({ target: rowGap });
+      expect(projectedTargetKeys(menu)).toEqual(
+        new Set([bindingTargetKey(gap), bindingTargetKey(rowGap)]),
+      );
+      expect(buildApplyMenu('spacing', [rowGap])).toEqual([
+        { kind: 'item', label: 'Row gap', target: rowGap },
+      ]);
+    });
+
     it('groups paddings under a Spacing submenu with All / Horizontal / Vertical aggregates', () => {
       const top: BindingTarget = { kind: 'layout', field: 'paddingTop' };
       const right: BindingTarget = { kind: 'layout', field: 'paddingRight' };
@@ -215,13 +233,12 @@ describe('buildApplyMenu', () => {
           transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
         });
         node.components.layoutChild = {
-          sizingAlongPrimary: 'fixed',
-          sizingAlongCross: 'fixed',
-          isAbsolute: false,
-          minWidth: 0,
-          maxWidth: 200,
-          minHeight: 0,
-          maxHeight: 200,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          participation: 'flow',
+          bounds: {
+            horizontal: { min: 0, max: 200 },
+            vertical: { min: 0, max: 200 },
+          },
         };
         node.components.cornerRadius = {
           cornerRadius: uniformValue(4),

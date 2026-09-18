@@ -75,6 +75,7 @@ const LAYOUT_FIELD_LABEL: Record<string, string> = {
   paddingBottom: 'Padding Bottom',
   paddingLeft: 'Padding Left',
   gap: 'Gap',
+  counterAxisSpacing: 'Row gap',
 };
 
 const CORNER_FIELD_LABEL: Record<string, string> = {
@@ -178,9 +179,17 @@ function buildUmbrellaMenu(
       t,
     ): t is Extract<BindingTarget, { kind: 'layout' }> & {
       field: 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft';
-    } => t.kind === 'layout' && t.field !== 'gap',
+    } =>
+      t.kind === 'layout' &&
+      (t.field === 'paddingTop' ||
+        t.field === 'paddingRight' ||
+        t.field === 'paddingBottom' ||
+        t.field === 'paddingLeft'),
   );
   const gap = targets.find((t) => t.kind === 'layout' && t.field === 'gap');
+  const rowGap = targets.find(
+    (t) => t.kind === 'layout' && t.field === 'counterAxisSpacing',
+  );
   const corners = targets.filter((t) => t.kind === 'cornerRadius');
   const strokeWidths = targets.filter(
     (t): t is Extract<BindingTarget, { kind: 'stroke' }> & { field: 'width' } =>
@@ -209,7 +218,7 @@ function buildUmbrellaMenu(
     out.push({ kind: 'sub', label: 'Sizing', children });
   }
 
-  if (layoutPaddings.length > 0 || gap) {
+  if (layoutPaddings.length > 0 || gap || rowGap) {
     const children: ApplyMenuNode[] = [];
     if (layoutPaddings.length > 0) {
       children.push({
@@ -219,6 +228,8 @@ function buildUmbrellaMenu(
       });
     }
     if (gap) children.push({ kind: 'item', label: 'Gap', target: gap });
+    if (rowGap)
+      children.push({ kind: 'item', label: 'Row gap', target: rowGap });
     const left = layoutPaddings.find((t) => t.field === 'paddingLeft');
     const right = layoutPaddings.find((t) => t.field === 'paddingRight');
     const top = layoutPaddings.find((t) => t.field === 'paddingTop');
