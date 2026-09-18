@@ -32,6 +32,7 @@ import {
   type ContainedSiblingCaptureActivation,
   type ReversibleSiblingReparent,
 } from '@repo/engine/operations';
+import { hasAutoLayout, isCurrentFlexFlowChild } from '@repo/engine/layout';
 import type {
   CanvasHistoryReceipt,
   InteractionMode,
@@ -49,12 +50,17 @@ import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
+import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
 import {
   captureCreationPropertySession,
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
+import {
+  resolveAutoLayoutInsertionIndex,
+  resolveAutoLayoutStructuralIndex,
+} from '../gestures/NodeDragInteraction/autoLayoutInsertion';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -143,6 +149,36 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
     default:
       return null;
   }
+}
+
+/** Spatial insertion is determined by the pointer, never by selection state. */
+function autoLayoutInsertionIndex(
+  graph: SceneGraphLike,
+  parentId: string | null,
+  localX: number,
+  localY: number,
+): number | undefined {
+  if (parentId === null) return undefined;
+  const layout = graph.getNode(parentId)?.components.children?.flexLayout;
+  if (!layout) return undefined;
+  const structuralIds = graph.getChildIdsLive(parentId);
+  const candidates = structuralIds.flatMap((id) => {
+    const node = graph.getNode(id);
+    if (!node || !isCurrentFlexFlowChild(node)) return [];
+    return [{ id, ...node.components.transform }];
+  });
+  const flowSlot = resolveAutoLayoutInsertionIndex(
+    candidates,
+    localX,
+    localY,
+    layout.direction,
+    layout.wrap === true,
+  );
+  return resolveAutoLayoutStructuralIndex(
+    structuralIds,
+    candidates.map(({ id }) => id),
+    flowSlot,
+  );
 }
 
 /**
@@ -445,7 +481,16 @@ export class CreationHandler extends BaseInputHandler {
     const task = state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
-        mutationGraph.addNode(authoredNode, parentId ?? undefined);
+        mutationGraph.addNode(
+          authoredNode,
+          parentId ?? undefined,
+          autoLayoutInsertionIndex(
+            mutationGraph,
+            parentId,
+            this.startX - this.parentOffset.x,
+            this.startY - this.parentOffset.y,
+          ),
+        );
         if (containedSiblingCaptureActivation) {
           overlay.overrideNode(nodeId, { fills: { fills: [] } });
         }
@@ -866,9 +911,19 @@ export class CreationHandler extends BaseInputHandler {
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
-      graph.addNode(localNode, parentId ?? undefined, undefined, {
-        preserveFractionalPosition: options.preserveFractionalPosition,
-      });
+      graph.addNode(
+        localNode,
+        parentId ?? undefined,
+        autoLayoutInsertionIndex(
+          graph,
+          parentId,
+          localNode.components.transform.x,
+          localNode.components.transform.y,
+        ),
+        {
+          preserveFractionalPosition: options.preserveFractionalPosition,
+        },
+      );
       // Defensive cleanup for a degenerate (zero width/height) create; text is
       // legitimately content-driven so it's exempt.
       if (!textEditable && maybeCleanupNode(graph, localNode.id)) {
@@ -877,6 +932,10 @@ export class CreationHandler extends BaseInputHandler {
           nodeId: localNode.id,
         }));
         return;
+      }
+      const parent = graph.getParent(localNode.id);
+      if (parent && hasAutoLayout(parent)) {
+        materializeSceneGeometry(graph, [localNode.id]);
       }
     });
     const committedNode = state.getGraph().getNode(localNode.id);

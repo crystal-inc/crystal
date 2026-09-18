@@ -42,9 +42,23 @@ export function projectPlannedEditIntents(
     const component = property.component;
     const value = plan.effectiveNode.components[component];
     if (value === undefined) continue;
+    let projectedValue = value;
+    if (
+      property.kind === 'component-field' &&
+      plan.write.kind === 'node-property' &&
+      plan.write.value.kind === 'absent' &&
+      property.path.length === 1
+    ) {
+      const [field] = property.path;
+      projectedValue = { ...value, [field]: undefined } as typeof value;
+    }
     patches.set(plan.write.nodeId, {
       ...patches.get(plan.write.nodeId),
-      [component]: value,
+      // A top-level optional field needs an explicit absence marker because
+      // component patches merge shallowly. For nested fields, the complete
+      // canonical parent object already replaces the previous parent and must
+      // stay JSON-safe (without an own `undefined` leaf).
+      [component]: projectedValue,
     });
   }
   return patches;
