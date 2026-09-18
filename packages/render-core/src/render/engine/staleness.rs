@@ -41,6 +41,9 @@ impl ContentHashCache {
         &mut self, tile: Tile, epoch: u64, grid: &TileGrid,
         pool: &ShapesPool, modifiers: &Modifiers, factor: f32,
     ) -> u64 {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileFingerprint);
+
         let hash = tile_content_hash(grid, pool, modifiers, tile, factor);
         self.entries.insert(tile, (ContentHashInputs::new(epoch, grid, factor), hash));
         hash

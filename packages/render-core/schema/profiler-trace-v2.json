@@ -1526,6 +1526,326 @@
         "id": 179,
         "name": "function.dropped_scopes",
         "unit": "count"
+      },
+      {
+        "id": 180,
+        "name": "function.tile_phase.calls",
+        "unit": "count"
+      },
+      {
+        "id": 181,
+        "name": "function.tile_phase.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 182,
+        "name": "function.tile_phase.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 183,
+        "name": "function.tile_phase.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 184,
+        "name": "function.tile_batch.calls",
+        "unit": "count"
+      },
+      {
+        "id": 185,
+        "name": "function.tile_batch.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 186,
+        "name": "function.tile_batch.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 187,
+        "name": "function.tile_batch.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 188,
+        "name": "function.tile_work.calls",
+        "unit": "count"
+      },
+      {
+        "id": 189,
+        "name": "function.tile_work.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 190,
+        "name": "function.tile_work.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 191,
+        "name": "function.tile_work.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 192,
+        "name": "function.tile_surface_acquire.calls",
+        "unit": "count"
+      },
+      {
+        "id": 193,
+        "name": "function.tile_surface_acquire.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 194,
+        "name": "function.tile_surface_acquire.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 195,
+        "name": "function.tile_surface_acquire.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 196,
+        "name": "function.surface_allocate.calls",
+        "unit": "count"
+      },
+      {
+        "id": 197,
+        "name": "function.surface_allocate.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 198,
+        "name": "function.surface_allocate.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 199,
+        "name": "function.surface_allocate.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 200,
+        "name": "function.tile_raster.calls",
+        "unit": "count"
+      },
+      {
+        "id": 201,
+        "name": "function.tile_raster.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 202,
+        "name": "function.tile_raster.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 203,
+        "name": "function.tile_raster.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 204,
+        "name": "function.tile_fingerprint.calls",
+        "unit": "count"
+      },
+      {
+        "id": 205,
+        "name": "function.tile_fingerprint.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 206,
+        "name": "function.tile_fingerprint.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 207,
+        "name": "function.tile_fingerprint.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 208,
+        "name": "function.tile_flush.calls",
+        "unit": "count"
+      },
+      {
+        "id": 209,
+        "name": "function.tile_flush.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 210,
+        "name": "function.tile_flush.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 211,
+        "name": "function.tile_flush.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 212,
+        "name": "function.compose.calls",
+        "unit": "count"
+      },
+      {
+        "id": 213,
+        "name": "function.compose.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 214,
+        "name": "function.compose.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 215,
+        "name": "function.compose.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 216,
+        "name": "function.compose_visible.calls",
+        "unit": "count"
+      },
+      {
+        "id": 217,
+        "name": "function.compose_visible.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 218,
+        "name": "function.compose_visible.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 219,
+        "name": "function.compose_visible.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 220,
+        "name": "function.compose_chrome.calls",
+        "unit": "count"
+      },
+      {
+        "id": 221,
+        "name": "function.compose_chrome.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 222,
+        "name": "function.compose_chrome.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 223,
+        "name": "function.compose_chrome.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 224,
+        "name": "function.compose_submit.calls",
+        "unit": "count"
+      },
+      {
+        "id": 225,
+        "name": "function.compose_submit.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 226,
+        "name": "function.compose_submit.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 227,
+        "name": "function.compose_submit.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 228,
+        "name": "function.tile_schedule.calls",
+        "unit": "count"
+      },
+      {
+        "id": 229,
+        "name": "function.tile_schedule.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 230,
+        "name": "function.tile_schedule.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 231,
+        "name": "function.tile_schedule.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 232,
+        "name": "function.tile_retile.calls",
+        "unit": "count"
+      },
+      {
+        "id": 233,
+        "name": "function.tile_retile.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 234,
+        "name": "function.tile_retile.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 235,
+        "name": "function.tile_retile.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 236,
+        "name": "function.tile_bleed.calls",
+        "unit": "count"
+      },
+      {
+        "id": 237,
+        "name": "function.tile_bleed.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 238,
+        "name": "function.tile_bleed.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 239,
+        "name": "function.tile_bleed.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 240,
+        "name": "function.tile_eviction.calls",
+        "unit": "count"
+      },
+      {
+        "id": 241,
+        "name": "function.tile_eviction.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 242,
+        "name": "function.tile_eviction.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 243,
+        "name": "function.tile_eviction.max_us",
+        "unit": "us"
       }
     ]
   }

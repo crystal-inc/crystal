@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-pub const COUNT: usize = 16;
+pub const COUNT: usize = 32;
 const MAX_DEPTH: usize = 32;
 
 #[repr(usize)]
@@ -25,6 +25,22 @@ pub enum Function {
     InstancePrepare,
     InstanceGroups,
     Footprints,
+    TilePhase,
+    TileBatch,
+    TileWork,
+    TileSurfaceAcquire,
+    SurfaceAllocate,
+    TileRaster,
+    TileFingerprint,
+    TileFlush,
+    Compose,
+    ComposeVisible,
+    ComposeChrome,
+    ComposeSubmit,
+    TileSchedule,
+    TileRetile,
+    TileBleed,
+    TileEviction,
 }
 
 pub const NAMES: [&str; COUNT] = [
@@ -44,6 +60,22 @@ pub const NAMES: [&str; COUNT] = [
     "instance_prepare",
     "instance_groups",
     "footprints",
+    "tile_phase",
+    "tile_batch",
+    "tile_work",
+    "tile_surface_acquire",
+    "surface_allocate",
+    "tile_raster",
+    "tile_fingerprint",
+    "tile_flush",
+    "compose",
+    "compose_visible",
+    "compose_chrome",
+    "compose_submit",
+    "tile_schedule",
+    "tile_retile",
+    "tile_bleed",
+    "tile_eviction",
 ];
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]

@@ -8,6 +8,11 @@ use crate::trace::NumericSample;
 pub const SITE_ID: u16 = 19;
 pub const SCOPE_ID: u16 = 20;
 const BASE_METRIC_COUNT: usize = 114;
+// Published ID 179 remains dropped_scopes; new function metrics append after it.
+const DROPPED_SCOPES_INDEX: usize = 178;
+fn function_offset(index: usize) -> usize {
+    BASE_METRIC_COUNT + index * 4 + usize::from(index >= 16)
+}
 pub const METRIC_COUNT: usize = BASE_METRIC_COUNT + crate::diagnostics::functions::COUNT * 4 + 1;
 
 pub fn frame_diagnostic_samples(
@@ -135,7 +140,7 @@ pub fn frame_diagnostic_samples(
     let mut out = [sample(0, 0); METRIC_COUNT];
     out[..BASE_METRIC_COUNT].copy_from_slice(&base);
     for (index, measured) in text.functions.functions.iter().enumerate() {
-        let offset = BASE_METRIC_COUNT + index * 4;
+        let offset = function_offset(index);
         for (field, value) in [
             measured.calls,
             measured.inclusive_ns / 1000,
@@ -148,7 +153,7 @@ pub fn frame_diagnostic_samples(
             out[offset + field] = sample((offset + field + 1) as u64, value);
         }
     }
-    out[METRIC_COUNT - 1] = sample(METRIC_COUNT as u64, text.functions.dropped_scopes);
+    out[DROPPED_SCOPES_INDEX] = sample(179, text.functions.dropped_scopes);
     out
 }
 
@@ -189,7 +194,7 @@ mod tests {
                 .enumerate()
             {
                 assert_eq!(
-                    catalog[BASE_METRIC_COUNT + index * 4 + field]["name"],
+                    catalog[function_offset(index) + field]["name"],
                     format!("function.{name}.{suffix}")
                 );
             }
@@ -207,12 +212,21 @@ mod tests {
                 self_ns: 1_125_000,
                 max_ns: 2_000_000,
             };
+        text.functions.dropped_scopes = 17;
+        text.functions.functions[crate::diagnostics::functions::Function::TileEviction as usize] =
+            crate::diagnostics::functions::Measurement {
+                calls: 3,
+                inclusive_ns: 8000,
+                self_ns: 5000,
+                max_ns: 4000,
+            };
         let values = frame_diagnostic_samples(
             &FrameMetrics::default(),
             &text,
             &NativePresentMetrics::default(),
             42000,
         );
+        assert_eq!(values[178], sample(179, 17));
         let schema: serde_json::Value =
             serde_json::from_str(include_str!("../../schema/profiler-trace-v2.json")).unwrap();
         let catalog = schema["diagnosticMetrics"]["rust.render.diagnostics"]
@@ -222,6 +236,11 @@ mod tests {
             ("text.overrides.layout_us", 1125),
             ("text.overrides.instances_visited", 9_007_199_254_740_991),
             ("native.cycle_us", 42000),
+            ("function.dropped_scopes", 17),
+            ("function.tile_eviction.calls", 3),
+            ("function.tile_eviction.inclusive_us", 8),
+            ("function.tile_eviction.self_us", 5),
+            ("function.tile_eviction.max_us", 4),
             ("function.grid_query.calls", 7),
             ("function.grid_query.inclusive_us", 3250),
             ("function.grid_query.self_us", 1125),

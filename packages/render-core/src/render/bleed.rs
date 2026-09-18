@@ -111,6 +111,9 @@ pub fn bake_tile_with_bleed(
     margin_px: i32,
     paint_into: impl FnOnce(&Canvas),
 ) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileBleed);
+
     let _ = (tile, factor); // owned by `paint_into` (the tile transform), see doc above.
 
     {

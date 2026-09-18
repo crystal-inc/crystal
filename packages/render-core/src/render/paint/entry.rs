@@ -52,6 +52,9 @@ pub fn paint_tile(
     fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
 ) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileRaster);
+
     let factor = viewport.factor();
     let (col, row) = tile;
 

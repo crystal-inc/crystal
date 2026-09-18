@@ -48,6 +48,9 @@ fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usiz
 
 
 pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileEviction);
+
     // Optional raster scratch is cheaper to discard than document content when
     // the pinned working set crosses the hard ceiling. In-flight snapshots stay
     // charged until the existing pressure drain below completes.

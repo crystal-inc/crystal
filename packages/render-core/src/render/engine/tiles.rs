@@ -136,6 +136,9 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
 /// (This replaced the old O(scene) timesliced grid reindex — the 300–566 ms zoom
 /// stall — with a scalar bump + a fresh schedule.)
 pub(super) fn start_settle_retile(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileRetile);
+
     // RETAIN the OUTGOING band as a previous generation so the settle re-bake never
     // blanks (coverage-aware retain — Chromium `cc`'s model, one generation deep).
     // Snapshot each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps

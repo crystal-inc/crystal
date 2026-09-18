@@ -409,6 +409,8 @@ impl RenderState {
         // must not wait behind the old queue's remainder for a Full drain.
         // Nothing double-paints: a tile baked earlier in the drain left the
         // queue, is cached at the current factor, and isn't grid-dirty.
+        #[cfg(debug_assertions)]
+        let _schedule_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileSchedule);
         let carried: Vec<Tile> = match state.pending.take() {
             Some(p) => p.collect(),
             None => Vec::new(),
@@ -515,6 +517,9 @@ impl RenderState {
             }
         };
 
+        #[cfg(debug_assertions)]
+        drop(_schedule_scope);
+
         // Paint scheduled tiles under the budget. The closure acquires/reuses each
         // tile's GPU Surface from the pool and rasterizes the scene into it.
         //
@@ -525,6 +530,9 @@ impl RenderState {
         // PER-PASS TIMING: the per-tile paint loop — the BIG pass. Brackets the
         // whole `run_frame` (scheduling iterator pull + per-tile Skia raster).
         let tile_paint_start = crate::metrics::now();
+        #[cfg(debug_assertions)]
+        let _tile_phase_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TilePhase);
+
         let frame_type = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -576,6 +584,9 @@ impl RenderState {
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
             let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
+                #[cfg(debug_assertions)]
+                let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileWork);
+
                 paint_one_tile(
                     ctx, textures, pool, grid, modifiers, viewport, &images, &instances,
                     &text_layouts, bleed_scratches, lod, fast_mode, tile,
@@ -599,8 +610,14 @@ impl RenderState {
                 // Execute deferred Skia preparation before run_frame checks its
                 // deadline. Backend flushes may submit internally; final compose
                 // still performs the existing flush-and-submit.
-                let _ = ctx.flush(None);
+                {
+                    #[cfg(debug_assertions)]
+                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileFlush);
+                    let _ = ctx.flush(None);
+                }
             });
+            #[cfg(debug_assertions)]
+            drop(_tile_phase_scope);
             // Stamp the tile-paint cost NOW — `run_frame` (the actual tile
             // rasterization) ONLY. The phantom probe below is real main-thread work
             // but is timed into its own `phantom_us` pass, so enabling the probe

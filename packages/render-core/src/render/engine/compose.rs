@@ -60,6 +60,8 @@ pub(super) fn paint_one_tile(
     // We can't borrow `ctx` inside the FnOnce AND pass it mutably elsewhere, so
     // build the surface up-front only when absent.
     if !textures.contains(tile) {
+        #[cfg(debug_assertions)]
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileSurfaceAcquire);
         // RECYCLE the evicted tile's GPU surface instead of allocating a new render
         // target per new tile. Allocating a render target (FBO) at render time is an
         // implicit `glFinish` pipeline stall (Ganesh's `glCheckFramebufferStatus`),
@@ -266,6 +268,9 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
 
 
 pub(super) fn time_compose_passes(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::Compose);
+
     let t = crate::metrics::now();
     blit_visible(state);
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
@@ -288,7 +293,11 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
 
     let t = crate::metrics::now();
-    state.ctx.flush_and_submit();
+    {
+        #[cfg(debug_assertions)]
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeSubmit);
+        state.ctx.flush_and_submit();
+    }
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
 }
 
@@ -306,6 +315,9 @@ fn blit_pixel_grid_overlay(state: &mut RenderState) {
 
 
 fn blit_chrome(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeChrome);
+
     let size = (state.screen.width(), state.screen.height());
     paint_chrome_with_strokes(
         state.screen.canvas(), &state.chrome, &state.viewport, &state.fonts,
@@ -348,6 +360,9 @@ fn blit_chrome(state: &mut RenderState) {
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
 fn blit_visible(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeVisible);
+
     // The stale-blit composes ALL cached tiles (any bake factor), culled to the
     // screen rect below — a "visible tiles" range in the CURRENT space wouldn't
     // cover stale-factor tiles anyway.

@@ -383,11 +383,15 @@ impl RenderTraceState {
             }
             let _ = self.runtime.record(record);
         }
-        // Fixed bounded drain covers a complete diagnostic set plus causal/loss
-        // records. Backpressure keeps the existing recorder's exact loss ledger.
-        let _ = self
-            .runtime
-            .drain_point(TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES * 16);
+        // Derive the bounded drain from this catalog, with the same four-record
+        // causal/loss allowance. A fixed 16-record budget strands the last shard
+        // once diagnostics grow, especially on frames without a new commit.
+        let records = METRIC_COUNT
+            .div_ceil(crate::trace::generated_schema_v2::TRACE_V2_MAX_SUBJECT_SAMPLES)
+            + 4;
+        let _ = self.runtime.drain_point(
+            TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES * records,
+        );
     }
 
     fn presented(&mut self, native_frame_id: u64, duration_us: u32, frame_type: FrameType) {
