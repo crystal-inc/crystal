@@ -25,7 +25,10 @@ import {
   selectionDecorationPlugin,
   type EditingNodeSnapshot,
 } from '@/features/text-editor/selectionDecoration';
-import { layoutTextDoc, type LayoutResult } from '@repo/renderer/shapes/text/layout';
+import {
+  layoutTextDoc,
+  type LayoutResult,
+} from '@repo/renderer/shapes/text/layout';
 import { mapPMPosToLayout } from '@repo/renderer/shapes/text/caretPosition';
 
 interface StubSelection {
@@ -42,9 +45,13 @@ interface StubViewInputs {
    */
   snapshot?: EditingNodeSnapshot | null;
   /** Optional PM `storedMarks` for caret color / fontSize sampling. */
-  storedMarks?: readonly { type: { name: string }; attrs: Record<string, unknown> }[] | null;
+  storedMarks?:
+    | readonly { type: { name: string }; attrs: Record<string, unknown> }[]
+    | null;
   /** Effective-scene invalidation source used by LocalScene previews. */
   subscribeNodeChanges?: (listener: () => void) => () => void;
+  subscribeLayoutSnapshots?: (listener: () => void) => () => void;
+  getLayoutSnapshot?: () => LayoutResult | null;
 }
 
 /**
@@ -80,10 +87,13 @@ function makeMultiParagraphFragment(paragraphs: string[]): Y.XmlFragment {
   return fragment;
 }
 
-function makeSnapshot(text: string, overrides?: {
-  transform?: Partial<TransformComponent>;
-  text?: Partial<TextComponent>;
-}): EditingNodeSnapshot {
+function makeSnapshot(
+  text: string,
+  overrides?: {
+    transform?: Partial<TransformComponent>;
+    text?: Partial<TextComponent>;
+  },
+): EditingNodeSnapshot {
   const transform: TransformComponent = {
     x: 0,
     y: 0,
@@ -134,14 +144,24 @@ function makeStubView(inputs: StubViewInputs): {
     },
   } as unknown as EditorView;
 
-  // These tests cover the caret / selection-rect rendering path only —
-  // pointer hit-testing is exercised separately in `hitTest.dom.test.tsx`,
-  // so `getNodeId` can return null here without affecting the assertions
-  // (the render path doesn't read it).
+  const currentLayout = (): LayoutResult | null => {
+    if (snapshot === null) return null;
+    const { text, transform } = snapshot.components;
+    return layoutTextDoc(text.doc, {
+      boxWidth: transform.width,
+      boxHeight: transform.height,
+      autoResize: text.autoResize,
+      verticalAlign: text.verticalAlign,
+      textTruncation: text.textTruncation,
+      maxLines: text.maxLines,
+    });
+  };
   const plugin = selectionDecorationPlugin({
     getNode: () => snapshot,
-    getNodeId: () => null,
+    getNodeId: () => 'node-1',
+    getLayoutSnapshot: inputs.getLayoutSnapshot ?? currentLayout,
     subscribeNodeChanges: inputs.subscribeNodeChanges ?? (() => () => {}),
+    subscribeLayoutSnapshots: inputs.subscribeLayoutSnapshots,
   });
   // PluginSpec.view is the constructor that returns the lifecycle hooks.
   // We invoke it directly here; the real `EditorView` does the same.
@@ -183,6 +203,42 @@ afterEach(() => {
 });
 
 describe('selectionDecorationPlugin — caret', () => {
+  it('retries a failed-closed miss when a canonical snapshot generation becomes current and unsubscribes on destroy', () => {
+    const snapshot = makeSnapshot('hello');
+    const { text, transform } = snapshot.components;
+    const canonical = layoutTextDoc(text.doc, {
+      boxWidth: transform.width,
+      boxHeight: transform.height,
+      autoResize: text.autoResize,
+      verticalAlign: text.verticalAlign,
+      textTruncation: text.textTruncation,
+      maxLines: text.maxLines,
+    });
+    let current = false;
+    let publish: (() => void) | undefined;
+    let unsubscribeCount = 0;
+    const { view, cleanup } = makeStubView({
+      selection: { from: 1, to: 1, empty: true },
+      snapshot,
+      getLayoutSnapshot: () => (current ? canonical : null),
+      subscribeLayoutSnapshots: (listener) => {
+        publish = listener;
+        return () => {
+          unsubscribeCount += 1;
+          publish = undefined;
+        };
+      },
+    });
+
+    expect(overlayChildren(view)).toHaveLength(0);
+    current = true;
+    publish?.();
+    expect(overlayChildren(view)[0]?.className).toBe('crystal-caret');
+
+    cleanup();
+    expect(unsubscribeCount).toBe(1);
+  });
+
   it('rebuilds from the effective node when a LocalScene preview changes without a PM transaction', () => {
     let invalidate: (() => void) | undefined;
     const snapshot = makeSnapshot('hello', {
@@ -208,7 +264,9 @@ describe('selectionDecorationPlugin — caret', () => {
       tokenRef: null,
     });
     const marked = textSchema.nodes.doc!.create(null, [
-      textSchema.nodes.paragraph!.create(null, [textSchema.text('hello', [large])]),
+      textSchema.nodes.paragraph!.create(null, [
+        textSchema.text('hello', [large]),
+      ]),
     ]);
     const doc = new Y.Doc();
     const fragment = doc.get('preview', Y.XmlFragment);
@@ -217,9 +275,10 @@ describe('selectionDecorationPlugin — caret', () => {
     // The callback is the only event: selection and PM document stay unchanged.
     invalidate?.();
 
-    expect(pxNumber(overlayChildren(view)[0]!.style.left)).toBeGreaterThan(before);
+    expect(pxNumber(overlayChildren(view)[0]!.style.left)).toBeGreaterThan(
+      before,
+    );
   });
-
 
   it('renders a single .crystal-caret div when selection is collapsed', () => {
     const { view, cleanup } = makeStubView({
@@ -267,9 +326,10 @@ describe('selectionDecorationPlugin — caret', () => {
   });
 
   it('caret cleared when getNode returns null', () => {
-    const { view, setSnapshot, triggerUpdate, setSelection, cleanup } = makeStubView({
-      selection: { from: 1, to: 1, empty: true },
-    });
+    const { view, setSnapshot, triggerUpdate, setSelection, cleanup } =
+      makeStubView({
+        selection: { from: 1, to: 1, empty: true },
+      });
     activeCleanup = cleanup;
 
     expect(overlayChildren(view)).toHaveLength(1);
@@ -497,7 +557,9 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
       subscribeNodeChanges: () => () => {},
     });
     const pluginView = plugin.spec.view!(fakeView);
-    const overlay = host.querySelector('.crystal-selection-overlay') as HTMLElement;
+    const overlay = host.querySelector(
+      '.crystal-selection-overlay',
+    ) as HTMLElement;
     return {
       children: Array.from(overlay.children) as HTMLElement[],
       cleanup: () => {
@@ -529,10 +591,13 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
     expect(children).toHaveLength(1);
     expect(children[0]!.className).toBe('crystal-caret');
     // The caret left from the read-back path matches the in-thread oracle.
-    expect(pxNumber(children[0]!.style.left)).toBeCloseTo(oracleCaret.inlineStart, 1);
+    expect(pxNumber(children[0]!.style.left)).toBeCloseTo(
+      oracleCaret.inlineStart,
+      1,
+    );
   });
 
-  it('FALLS BACK to in-thread when the source MISSES — caret never missing (the gate)', () => {
+  it('suppresses the custom caret when the canonical source misses', () => {
     const snapshot = makeSnapshot('hello world');
     let snapshotCalls = 0;
     const { children, cleanup } = buildView({
@@ -549,13 +614,11 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
 
     // The read-back was consulted (proving read-back-FIRST) ...
     expect(snapshotCalls).toBeGreaterThan(0);
-    // ... and the caret is STILL present (in-thread fallback fired).
-    expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('crystal-caret');
-    expect(pxNumber(children[0]!.style.left)).toBeGreaterThan(0);
+    // ... and no approximate custom caret is fabricated.
+    expect(children).toHaveLength(0);
   });
 
-  it('selection rects fall back to in-thread on a source MISS', () => {
+  it('suppresses custom selection rects on a source miss', () => {
     const snapshot = makeSnapshot('hello');
     const { children, cleanup } = buildView({
       getLayoutSnapshot: () => null,
@@ -564,15 +627,12 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
     });
     activeCleanup = cleanup;
 
-    // The selection band is present despite the read-back miss.
-    expect(children).toHaveLength(1);
-    expect(children[0]!.className).toBe('crystal-text-selection');
-    expect(pxNumber(children[0]!.style.width)).toBeGreaterThan(0);
+    expect(children).toHaveLength(0);
   });
 });
 
-describe('selectionDecorationPlugin — layoutTextDoc error containment', () => {
-  it('layoutTextDoc throw is contained — overlay clears, no exception propagates', () => {
+describe('selectionDecorationPlugin — readback error containment', () => {
+  it('source throw is contained — overlay clears, no exception propagates', () => {
     // Pin existing render so the overlay starts populated.
     const { view, setSnapshot, setSelection, triggerUpdate, cleanup } =
       makeStubView({

@@ -1,6 +1,10 @@
 import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
+import type {
+  TextLayoutMetricsProvider,
+  TextMeasurementAdmission,
+} from '../../text-metrics/types';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
 export interface GeometryReadView {
@@ -36,12 +40,32 @@ export interface GeometryProjectionOptions {
   };
 }
 
-export interface GeometryProjectionDiagnostic {
+export interface GeometryNonConvergenceDiagnostic {
   readonly kind: 'non-convergence';
   readonly passes: number;
   readonly stages: readonly string[];
   readonly affectedIds: readonly string[];
 }
+
+export interface GeometryTextMeasurementLimitDiagnostic {
+  /**
+   * The deterministic ordered prefix whose documents fit may commit. The
+   * first rejected node and every later text node keep their existing boxes;
+   * this diagnostic makes that partial readiness explicit to callers.
+   */
+  readonly kind: 'text-measurement-limit';
+  readonly passes: number;
+  readonly stages: readonly string[];
+  readonly affectedIds: readonly string[];
+  readonly maxBytes: number;
+  readonly admittedBytes: number;
+  readonly firstRejectedNodeId: string;
+  readonly firstRejectedBytes: number;
+}
+
+export type GeometryProjectionDiagnostic =
+  | GeometryNonConvergenceDiagnostic
+  | GeometryTextMeasurementLimitDiagnostic;
 
 export interface GeometryProjectionResult {
   readonly patches: SceneGeometryPlan;
@@ -89,9 +113,15 @@ export interface GeometryStageContext {
   readonly affectedIds: ReadonlySet<string>;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;
+  /** Canonical sizing authority resolved once by the projection coordinator. */
+  readonly textLayoutMetrics: TextLayoutMetricsProvider | null;
   readonly activeTextCreationProperties:
     | GeometryProjectionOptions['activeTextCreationProperties']
     | undefined;
+  /** One ledger shared by every stage in this fixpoint pass. */
+  readonly textMeasurementAdmission: TextMeasurementAdmission;
+  /** Publish a typed diagnostic without making the stage itself stateful. */
+  readonly reportDiagnostic: (diagnostic: GeometryProjectionDiagnostic) => void;
 }
 
 /** Pure extension point. A stage returns desired component values and never writes. */

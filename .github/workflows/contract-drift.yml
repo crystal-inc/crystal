@@ -224,4 +224,6 @@ jobs:
           echo "✓ server resolved at $(pnpm ls --filter server --depth -1 --json | jq -r '.[0].path')"
 
       - name: Typecheck the pinned server against these contracts
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types

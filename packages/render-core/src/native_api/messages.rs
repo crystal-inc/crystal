@@ -227,10 +227,6 @@ pub(crate) enum Msg {
         id: u32,
         reply: Reply<Vec<u8>>,
     },
-    TextExtents {
-        id: u32,
-        reply: Reply<[f32; 2]>,
-    },
     SamplePixels {
         x: i32,
         y: i32,
@@ -300,6 +296,7 @@ impl Msg {
     /// that revision directly. Draining the on-screen schedule here would delay
     /// the short acceptance reply behind unrelated canvas work. Direct PDF still
     /// reads synchronous render caches and therefore retains the drain.
+    ///
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,
@@ -309,7 +306,6 @@ impl Msg {
                 | Msg::SelectionRectsFor { .. }
                 | Msg::PmPosAtPoint { .. }
                 | Msg::TextLayoutSnapshot { .. }
-                | Msg::TextExtents { .. }
                 | Msg::SamplePixels { .. }
                 | Msg::MeasureLabel { .. }
                 | Msg::ExportNodePdf { .. }

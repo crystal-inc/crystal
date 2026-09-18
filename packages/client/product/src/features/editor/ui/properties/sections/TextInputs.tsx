@@ -91,11 +91,6 @@ const CASE_OPTIONS: ToggleOption<string>[] = [
   },
 ];
 
-const TRIM_OPTIONS: ToggleOption<string>[] = [
-  { value: 'none', title: 'No trim', render: 'Off' },
-  { value: 'cap-height', title: 'Trim to cap-height', render: 'Cap' },
-];
-
 const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
   { value: 'none', title: 'No truncation', render: <Minus size={12} /> },
   { value: 'ending', title: 'Truncate with ellipsis', render: 'A…' },
@@ -338,7 +333,6 @@ export function TextInputs({
     paragraphSpacing,
     textDecoration,
     textCase,
-    leadingTrim,
     textTruncation,
     listStyle,
   } = result;
@@ -538,24 +532,6 @@ export function TextInputs({
               </Properties.Row>
             </Properties.Field>
             <Properties.Divider />
-            <Properties.Field>
-              <Properties.Row label='Vertical trim'>
-                <ToggleGroup
-                  label='Vertical trim'
-                  options={TRIM_OPTIONS}
-                  value={leadingTrim}
-                  onChange={(v) =>
-                    edit(EDIT_LABEL.leadingTrim, ({ target }) =>
-                      createSetPropertyIntent(
-                        target,
-                        PROPERTY_TARGET.text.leadingTrim,
-                        v as 'none' | 'cap-height',
-                      ),
-                    )
-                  }
-                />
-              </Properties.Row>
-            </Properties.Field>
             <Properties.Field>
               <Properties.Row label='List style'>
                 <ToggleGroup

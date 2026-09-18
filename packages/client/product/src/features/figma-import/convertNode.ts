@@ -679,9 +679,8 @@ function processNode(
     }
   }
 
-  // Strokes. Attach when Figma carries stroke paints even if this node type
-  // has no strokes component by default (e.g. text — TextShape renders node
-  // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
+  // Strokes. Preserve authored stroke paints even when this node type has no
+  // strokes component by default, so imports do not silently lose source data.
   // A box-less container (group) has no box to stroke — drop + warn if present.
   if (isBoxlessContainer) {
     if (nc.strokePaints?.length) {

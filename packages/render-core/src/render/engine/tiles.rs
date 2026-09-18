@@ -1,6 +1,6 @@
 use skia_safe::Surface;
 use crate::render::instances::{resolved_painted_outset, resolved_painted_outset_per_side};
-use crate::render::text::text_extent_height;
+use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{Affine, local_affine};
 use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect, world_to_tiles};
@@ -216,16 +216,18 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         };
         let eff = state.modifiers.effective_local(shape);
         let world = parent_affine.concat(&local_affine(&eff));
-        // A TEXT node's glyphs can extend BELOW its box (content taller than the fixed
-        // height): the AABB must cover the laid-out glyph extent (`total_height`), not
-        // just the box, or the tiles below the box exclude the node → the paint walk
-        // prunes it there → the overflow is ragged-cut. `text_extent_height` falls back
-        // to the box height when the layout isn't cached yet (first frame); the text
-        // pre-pass re-derives this node's range once it lays out (see `layout_text_nodes`).
-        let aabb_h = if matches!(shape.kind, Kind::Text) {
-            text_extent_height(eff.h, state.text_layout.get(&id).map(|c| c.total_height))
+        // A TEXT node paints OUTSIDE its box in every direction — a swash past
+        // the right edge, a slant, a negative left side bearing, ink above the
+        // origin at a small line height, an authored underline below the block —
+        // so the AABB covers `text_paint_extent`, not the box. A tile the node is
+        // not indexed for excludes it, the paint walk prunes it there, and the
+        // overhang is cut. `text_paint_extent` falls back to the box when the
+        // layout isn't cached yet (first frame); the pre-pass re-derives this
+        // node's range once it lays out (see `layout_text_nodes`).
+        let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
+            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, state.text_layout.get(&id))
         } else {
-            eff.h
+            [0.0, 0.0, eff.w, eff.h]
         };
         // PER-SIDE REACH (P3): inflate the LOCAL rect per side (the shadow
         // offset is local — it rotates with the node), THEN map to a world
@@ -236,10 +238,10 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         let [reach_l, reach_t, reach_r, reach_b] =
             resolved_painted_outset_per_side(&state.pool, shape);
         let aabb = world.map_rect_aabb_ltrb(
-            -reach_l,
-            -reach_t,
-            eff.w + reach_r,
-            aabb_h + reach_b,
+            body_l - reach_l,
+            body_t - reach_t,
+            body_r + reach_r,
+            body_b + reach_b,
         );
 
         for &child in state.pool.children_of(id) {

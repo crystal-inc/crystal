@@ -1,5 +1,5 @@
 import type { LayoutRun } from './types';
-import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
+import { applyTextCase, approximateGraphemeAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
 import { graphemeBoundaries } from './graphemeBoundaries';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
@@ -411,7 +411,7 @@ function buildRunsFromGlyphs(
     // Per-grapheme cumulative advances (shared with truncate.ts's rebuildRun
     // via the single source in measure.ts — the two must agree glyph-for-glyph).
     const { graphemeStarts, glyphAdvances, inlineSize: measuredWidth } =
-      computeGlyphAdvances(
+      approximateGraphemeAdvances(
         ctx,
         text,
         source.letterSpacing,

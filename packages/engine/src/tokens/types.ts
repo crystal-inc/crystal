@@ -63,8 +63,8 @@ export interface ResolvedTypographyValue {
   // Aligned with the text-mark schema (`packages/engine/src/nodes/text/schema.ts`).
   // The engine vocabulary is the source of truth: terse, covers `small-caps`
   // and `underline-strike` which CSS-style values can't cleanly express, and
-  // matches the renderer's `applyTextCase` / TextShape painter switch
-  // statements. DTCG round-tripping treats these as opaque strings — no
+  // matches the renderer's text-case and decoration switches. DTCG
+  // round-tripping treats these as opaque strings — no
   // translation needed at the serialization boundary.
   textCase?: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';
   textDecoration?: 'none' | 'underline' | 'strike' | 'underline-strike';

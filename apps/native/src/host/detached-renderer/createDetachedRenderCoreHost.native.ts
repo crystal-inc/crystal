@@ -6,6 +6,7 @@ import type {
   ExportResult,
 } from '@repo/engine/export';
 import {
+  type CandidateRenderGeometryResultV1,
   type ExportChannel,
   type ExportNodeIdResolver,
   type ExportNodeOptions,
@@ -13,10 +14,13 @@ import {
   type SceneRasterizerApplySnapshotResultV1,
   type SceneRasterizerHostFactoryV1,
   type SceneRasterizerHostSessionV1,
+  type SceneRasterizerPrepareGeometryInputV1,
   type SceneRasterizerRegisterResourcesInputV1,
   type SceneRasterizerSettleRenderInputV1,
   type SceneRasterizerViewportV1,
+  prepareCandidateRenderGeometryWithMetrics,
 } from '@repo/renderer';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
 import {
   createExportChannel,
   type ExportRequest,
@@ -32,6 +36,12 @@ import {
   type DetachedPngComposer,
 } from '@repo/renderer/render-core/browserCandidateRuntime';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
+import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import {
+  createNativeTextMeasurementCore,
+  type NativeTextMeasurementCore,
+} from '../render-core/textMeasurementCore';
 import { sha256Bytes } from '@repo/shared';
 import {
   buildBackgroundRequest,
@@ -59,6 +69,12 @@ import {
 interface DetachedSerializer {
   serializeBulk(): ArrayBuffer;
   resolveFontId(family: string, weight: number, italic: boolean): number;
+  resolveFontFaceId(
+    family: string,
+    weight: number,
+    italic: boolean,
+    subsetTag?: string,
+  ): number;
   resolveAssetId(id: string): number;
   internedId(id: string): number | undefined;
   dispose(): void;
@@ -141,6 +157,11 @@ export interface DetachedRenderCoreHostNativeDependencies {
     resolveId: ExportNodeIdResolver,
   ) => ExportChannel;
   readonly createPngComposer: () => DetachedPngComposer;
+  readonly createTextMeasurementCore: () => NativeTextMeasurementCore;
+  readonly prepareCandidateGeometry: (
+    graph: SceneGraph,
+    provider: TextLayoutMetricsProvider,
+  ) => CandidateRenderGeometryResultV1;
   readonly now: () => number;
 }
 
@@ -153,6 +174,8 @@ const defaultDependencies: DetachedRenderCoreHostNativeDependencies = {
     new DeltaSerializerV2(graph, localScene as LocalScene),
   createExportChannel: createDetachedRenderCoreExportChannel,
   createPngComposer: () => createDetachedPngComposer(),
+  createTextMeasurementCore: () => createNativeTextMeasurementCore(),
+  prepareCandidateGeometry: prepareCandidateRenderGeometryWithMetrics,
   now: () => performance.now(),
 };
 
@@ -345,9 +368,15 @@ export function createDetachedRenderCoreHostNative(
 
       let decoder: CandidateResourceDecoder | undefined;
       let pngComposer: DetachedPngComposer | undefined;
+      let measurementCore: NativeTextMeasurementCore | undefined;
       const cleanupPartialConstruction = async (): Promise<void> => {
         try {
           decoder?.dispose();
+        } catch {
+          // Construction/validation failure remains the first error.
+        }
+        try {
+          measurementCore?.teardown();
         } catch {
           // Construction/validation failure remains the first error.
         }
@@ -356,17 +385,19 @@ export function createDetachedRenderCoreHostNative(
       try {
         decoder = dependencies.createResourceDecoder();
         pngComposer = dependencies.createPngComposer();
+        measurementCore = dependencies.createTextMeasurementCore();
       } catch (error) {
         await cleanupPartialConstruction();
         throw error;
       }
-      if (!decoder || !pngComposer) {
+      if (!decoder || !pngComposer || !measurementCore) {
         const error = new Error(
           'Detached native session owners are unavailable.',
         );
         await cleanupPartialConstruction();
         throw error;
       }
+      const sessionMeasurementCore = measurementCore;
 
       const lifetime = new AbortController();
       let disposed = false;
@@ -378,6 +409,7 @@ export function createDetachedRenderCoreHostNative(
       let stage:
         | 'created'
         | 'resources-ready'
+        | 'geometry-ready'
         | 'snapshot-applied'
         | 'full'
         | 'exhausted'
@@ -387,6 +419,7 @@ export function createDetachedRenderCoreHostNative(
       let composeUsed = false;
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
+      let registeredGraph: SceneGraph | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
       const retainedGeometry = new Map<
@@ -416,6 +449,7 @@ export function createDetachedRenderCoreHostNative(
         selectedRootIds = Object.freeze([]);
         appliedViewport = null;
         resources = null;
+        registeredGraph = null;
       };
       const ensureOwnedCleanup = (): Promise<void> => {
         ownedCleanupPromise ??= (async () => {
@@ -424,6 +458,7 @@ export function createDetachedRenderCoreHostNative(
           for (const cleanup of [
             disposeDecoder,
             disposeSerializer,
+            () => sessionMeasurementCore.teardown(),
             clearOwnedFacts,
             () => initialSignal.removeEventListener('abort', onInitialAbort),
           ]) {
@@ -528,6 +563,9 @@ export function createDetachedRenderCoreHostNative(
         }
         beginOperation();
         try {
+          const start = finiteNow(dependencies.now);
+          const deadline = start + input.remainingMs;
+          if (!Number.isFinite(deadline)) throw deadlineError();
           resources = await awaitAbortable(
             Promise.resolve(decoder.decode(input)),
             [input.signal, lifetime.signal],
@@ -535,80 +573,71 @@ export function createDetachedRenderCoreHostNative(
           );
           assertLive();
           assertSignal(input.signal);
-          stage = 'resources-ready';
-          return resources.acknowledgements;
-        } catch (error) {
-          return await terminalize(error);
-        } finally {
-          operationActive = false;
-        }
-      };
-
-      const applySnapshot = async function (
-        this: unknown,
-        input: SceneRasterizerApplySnapshotInputV1,
-      ): Promise<SceneRasterizerApplySnapshotResultV1> {
-        assertReadinessReceiver(this);
-        assertLive();
-        assertSignal(input.signal);
-        if (stage !== 'resources-ready' || resources === null) {
-          throw new Error(
-            'applySnapshot requires one successful registerResources call.',
-          );
-        }
-        if (!Number.isFinite(input.remainingMs) || input.remainingMs <= 0) {
-          return await terminalize(deadlineError());
-        }
-        beginOperation();
-        try {
-          const start = finiteNow(dependencies.now);
-          const deadline = start + input.remainingMs;
-          if (!Number.isFinite(deadline)) throw deadlineError();
           const localScene = dependencies.createLocalScene(input.graph);
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
           );
           serializer = nextSerializer;
-          const bulk = new Uint8Array(nextSerializer.serializeBulk());
-
+          registeredGraph = input.graph;
           for (const font of resources.fonts) {
-            const id = nextSerializer.resolveFontId(
+            const familyId = nextSerializer.resolveFontId(
               font.family,
               font.weight,
               font.style === 'italic',
             );
-            const response = await invokeBounded(
-              DETACHED_RENDERER_COMMANDS.registerFont,
-              packRegisterFont({
-                sessionId,
-                id,
-                weight: font.weight,
-                style: font.style === 'italic' ? 1 : 0,
-                flags: 0,
-                bytes: font.bytes,
-              }),
-              input.signal,
-              deadline,
+            const faceId = nextSerializer.resolveFontFaceId(
+              font.family,
+              font.weight,
+              font.style === 'italic',
+              font.subsetTag,
             );
-            validateDetachedUnitResponse(response, 'font registration');
+            const fontOptions = {
+              weight: font.weight,
+              italic: font.style === 'italic',
+              ...(font.isFallback ? { isFallback: true } : {}),
+            };
+            sessionMeasurementCore.registerFont(
+              familyId,
+              faceId,
+              font.bytes,
+              fontOptions,
+            );
+            validateDetachedUnitResponse(
+              await invokeBounded(
+                DETACHED_RENDERER_COMMANDS.registerFont,
+                packRegisterFont({
+                  sessionId,
+                  familyId,
+                  faceId,
+                  weight: font.weight,
+                  style: font.style === 'italic' ? 1 : 0,
+                  flags: encodeTextFallbackFontFlag(font),
+                  bytes: font.bytes,
+                }),
+                input.signal,
+                deadline,
+              ),
+              'font registration',
+            );
           }
           for (const image of resources.images) {
-            const response = await invokeBounded(
-              DETACHED_RENDERER_COMMANDS.registerAssetRgba,
-              packRegisterAssetRgba({
-                sessionId,
-                id: nextSerializer.resolveAssetId(image.id),
-                width: image.width,
-                height: image.height,
-                rgba: image.rgba,
-              }),
-              input.signal,
-              deadline,
+            validateDetachedUnitResponse(
+              await invokeBounded(
+                DETACHED_RENDERER_COMMANDS.registerAssetRgba,
+                packRegisterAssetRgba({
+                  sessionId,
+                  id: nextSerializer.resolveAssetId(image.id),
+                  width: image.width,
+                  height: image.height,
+                  rgba: image.rgba,
+                }),
+                input.signal,
+                deadline,
+              ),
+              'RGBA registration',
             );
-            validateDetachedUnitResponse(response, 'RGBA registration');
           }
-
           validateDetachedUnitResponse(
             await invokeBounded(
               DETACHED_RENDERER_COMMANDS.sealResources,
@@ -618,6 +647,84 @@ export function createDetachedRenderCoreHostNative(
             ),
             'resource seal',
           );
+          await awaitAbortable(
+            sessionMeasurementCore.whenReady(),
+            [input.signal, lifetime.signal],
+            deadline - finiteNow(dependencies.now),
+          );
+          stage = 'resources-ready';
+          return resources.acknowledgements;
+        } catch (error) {
+          return await terminalize(error);
+        } finally {
+          operationActive = false;
+        }
+      };
+
+      const prepareGeometry = function (
+        this: unknown,
+        input: SceneRasterizerPrepareGeometryInputV1,
+      ) {
+        assertReadinessReceiver(this);
+        assertLive();
+        assertSignal(input.signal);
+        if (stage !== 'resources-ready' || serializer === null) {
+          throw new Error(
+            'prepareGeometry requires registered candidate resources.',
+          );
+        }
+        if (
+          'graph' in input &&
+          (input as SceneRasterizerPrepareGeometryInputV1 & { graph?: unknown })
+            .graph !== registeredGraph
+        ) {
+          throw new Error('prepareGeometry received a foreign graph.');
+        }
+        const result = dependencies.prepareCandidateGeometry(
+          registeredGraph!,
+          createTextLayoutMetricsChannel(
+            sessionMeasurementCore.textLayoutMetrics,
+            (family, weight, italic) =>
+              serializer!.resolveFontId(family, weight, italic),
+          ),
+        );
+        stage = 'geometry-ready';
+        return result;
+      };
+
+      const applySnapshot = async function (
+        this: unknown,
+        input: SceneRasterizerApplySnapshotInputV1,
+      ): Promise<SceneRasterizerApplySnapshotResultV1> {
+        assertReadinessReceiver(this);
+        assertLive();
+        assertSignal(input.signal);
+        if (
+          stage !== 'geometry-ready' ||
+          resources === null ||
+          serializer === null
+        ) {
+          throw new Error(
+            'applySnapshot requires prepared candidate geometry.',
+          );
+        }
+        if (
+          'graph' in input &&
+          (input as SceneRasterizerApplySnapshotInputV1 & { graph?: unknown })
+            .graph !== registeredGraph
+        ) {
+          throw new Error('applySnapshot received a foreign graph.');
+        }
+        if (!Number.isFinite(input.remainingMs) || input.remainingMs <= 0) {
+          return await terminalize(deadlineError());
+        }
+        beginOperation();
+        try {
+          const start = finiteNow(dependencies.now);
+          const deadline = start + input.remainingMs;
+          if (!Number.isFinite(deadline)) throw deadlineError();
+          const nextSerializer = serializer;
+          const bulk = new Uint8Array(nextSerializer.serializeBulk());
           const width = Math.ceil(input.viewport.width * input.viewport.scale);
           const height = Math.ceil(
             input.viewport.height * input.viewport.scale,
@@ -1019,6 +1126,7 @@ export function createDetachedRenderCoreHostNative(
       const readiness: SceneRasterizerHostSessionV1['readiness'] =
         Object.freeze({
           registerResources,
+          prepareGeometry,
           applySnapshot,
           settleRender,
         });

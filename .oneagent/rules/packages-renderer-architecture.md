@@ -52,6 +52,7 @@ src/
 ├── rendering/helpers/    pure geometry shared by chrome production and hit tests
 ├── shapes/text/          deterministic text layout, caret/selection geometry,
 │                         font registry, loading, persistence, and HarfBuzz access
+├── text-metrics/         canonical text-sizing request, result, provider, and binding contracts
 ├── shortcuts/            keyboard shortcut matching and dispatch
 ├── config.ts             renderer constants
 ├── types.ts              injected state and engine-facing types
@@ -148,7 +149,11 @@ This separation lets the renderer update previews without mutating the collabora
 
 `shapes/text/` owns deterministic layout and editor-facing geometry: wrapping, alignment, truncation, grapheme boundaries, caret positions, selections, and hit testing. It also owns font discovery, loading, persistence, and the HarfBuzz registry used to provide font data and layout information.
 
-Font bytes travel through `fontPushChannel`; text layout is installed through `installTextLayoutSource`. Render-core performs glyph rasterization and painting. DOM text-edit overlays consume the same layout geometry, so caret and selection placement stays aligned with the canvas.
+Font bytes travel through `fontPushChannel`; render-core performs canonical layout, glyph rasterization, and painting. Two seams expose different views of that one authority. The SIZING seam is a `TextLayoutMetricsProvider`, installed through `installTextLayoutMetricsProvider`, that synchronously measures the current encoded text payload for intrinsic boxes and first-line baselines. The POSITIONS seam is installed through `installTextLayoutSource` and reads the render-core layout snapshot for caret, selection, hit-testing, and export placement. The seams remain separate because they are queried at different times, but the graph binding pins both to the same `RenderCoreHost` and `DeltaSerializerV2` font/id namespace.
+
+Synchronous sizing is admitted under `MAX_SYNC_TEXT_MEASUREMENT_BYTES = 4096`. `TextLayoutMetricsChannel` rejects an oversized individual request with the typed `TextLayoutMetricsError` kind `measurement-limit-exceeded`; Scene Geometry uses the same ceiling as an aggregate per-fixpoint-pass byte ledger and publishes a `text-measurement-limit` diagnostic identifying the admitted bytes and first rejected node. Interactive geometry may commit the deterministic admitted prefix while rejected text keeps its existing box. Candidate rendering is stricter: the same typed failure becomes `text-measurement-unavailable` readiness evidence rather than a partially authoritative artifact.
+
+Detached candidate rendering never borrows the ambient editor provider. Each host session registers its candidate resources first, then `prepareGeometry` measures through a provider owned by that same session and font store: the web session uses its in-process render-core, while the native session uses its own surfaceless measurement core alongside Metal. Geometry, snapshot application, settling, capture, and disposal therefore share one candidate lifetime and resource namespace.
 
 ## Readback, export, and diagnostics
 
@@ -161,6 +166,9 @@ Font bytes travel through `fontPushChannel`; text layout is installed through `i
 ## Public API and dependencies
 
 Consumers should prefer `@repo/renderer` exports. Explicit subpath exports exist only for narrow integration and test seams. When moving an exported module, update `package.json` and every consumer in the same change.
+
+- `@repo/renderer/text-metrics` exposes the sizing request/result/provider contract, request builder, typed error, and active-provider binding used by Scene Geometry and host tests.
+- `@repo/renderer/render-core/readback/TextLayoutMetricsChannel` exposes the host transport adapter, metrics wire decoder, render-core-backed provider factory, and the shared 4096-byte synchronous limit.
 
 The package may depend on engine data types, paint value types, and shared utilities. It must not depend on app stores, React, a concrete WASM loader, or native desktop bindings.
 

@@ -6,14 +6,140 @@ import {
   hashNativeSceneSnapshot,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import {
   SceneGeometryProjection,
   type GeometryStage,
 } from '../../src/systems/SceneGeometryProjection';
-import { prepareCandidateRenderGeometry } from '../../src/render-core/candidateRenderGeometry';
+import {
+  prepareCandidateRenderGeometry,
+  prepareCandidateRenderGeometryWithMetrics,
+} from '../../src/render-core/candidateRenderGeometry';
 import { createSceneRasterizerForTesting } from '../../src/render-core/createSceneRasterizer';
 import type { SceneRasterizerHostFactoryV1 } from '../../src/render-core/candidateRenderHost';
+import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics/activeTextLayoutMetricsProvider';
+import {
+  TextLayoutMetricsError,
+  type TextLayoutMetricsProvider,
+} from '../../src/text-metrics';
+
+afterEach(() => setActiveTextLayoutMetricsProvider(null));
+
+function autoTextGraph() {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode('text', {
+    transform: { x: 0, y: 0, width: 3, height: 4, rotation: 0 },
+  });
+  node.id = 'candidate-text';
+  graph.addNode(node);
+  graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+  return { graph, node };
+}
+
+function constantMetrics(
+  width: number,
+  height: number,
+): TextLayoutMetricsProvider & { readonly calls: ReturnType<typeof vi.fn> } {
+  const calls = vi.fn();
+  return {
+    calls,
+    internFont: () => 17,
+    measureText: (request) => {
+      calls(request);
+      return {
+        revision: request.revision,
+        logicalSize: { width, height },
+        firstLine: { blockSize: height, baselineFromTop: height * 0.8 },
+      };
+    },
+  };
+}
+
+it('uses only the candidate provider even when the ambient canvas disagrees', () => {
+  const { graph, node } = autoTextGraph();
+  const ambient = constantMetrics(900, 800);
+  const candidate = constantMetrics(41.25, 17.5);
+  setActiveTextLayoutMetricsProvider(ambient);
+
+  const result = prepareCandidateRenderGeometryWithMetrics(graph, candidate);
+
+  expect(result).toEqual({ ok: true });
+  expect(candidate.calls).toHaveBeenCalled();
+  expect(ambient.calls).not.toHaveBeenCalled();
+  expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+    width: 42,
+    height: 18,
+  });
+});
+
+it('returns typed readiness failure instead of retaining authored Auto geometry', () => {
+  const { graph, node } = autoTextGraph();
+  const provider: TextLayoutMetricsProvider = {
+    internFont: () => 17,
+    measureText: () => {
+      throw new TextLayoutMetricsError(
+        'candidate resource is not ready',
+        'measurement-unavailable',
+      );
+    },
+  };
+
+  const result = prepareCandidateRenderGeometryWithMetrics(graph, provider);
+
+  expect(result).toEqual({
+    ok: false,
+    failure: {
+      kind: 'text-measurement-unavailable',
+      reason: 'measurement-unavailable',
+      message: 'text layout metrics: candidate resource is not ready',
+    },
+  });
+  expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+    width: 3,
+    height: 4,
+  });
+});
+
+it('uses the candidate pass ledger for baseline measurements instead of opening a second budget', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 4_000, height: 100, rotation: 0 },
+  });
+  frame.id = 'baseline-frame';
+  graph.addNode(frame);
+  graph.updateComponent(frame.id, 'children', {
+    layout: {
+      ...DEFAULT_LAYOUT_CONFIG,
+      mode: 'horizontal',
+      crossAxisAlign: 'baseline',
+      widthSizing: 'fixed',
+      heightSizing: 'fixed',
+    },
+  });
+  for (let index = 0; index < 52; index += 1) {
+    const text = createNode('text', {
+      transform: { x: index * 50, y: 0, width: 50, height: 30, rotation: 0 },
+    });
+    text.id = `baseline-text-${String(index).padStart(2, '0')}`;
+    graph.addNode(text, frame.id);
+    graph.updateComponent(text.id, 'text', { autoResize: 'fixed' });
+  }
+  const provider = constantMetrics(50, 30);
+
+  const result = prepareCandidateRenderGeometryWithMetrics(graph, provider);
+
+  // An empty paragraph is 80 encoded bytes. Fifty-one fit in the one shared
+  // 4,096-byte pass ledger (4,080); the 52nd baseline must not get a fresh
+  // candidate-only budget.
+  expect(provider.calls).toHaveBeenCalledTimes(51);
+  expect(result).toMatchObject({
+    ok: false,
+    failure: {
+      kind: 'text-measurement-unavailable',
+      reason: 'measurement-limit-exceeded',
+    },
+  });
+});
 
 function oscillatingRequest() {
   const graph = createStandaloneSceneGraph();
@@ -307,7 +433,9 @@ it('owns a frozen code-unit-sorted unique stage list and performs no non-converg
   expect(Object.isFrozen(result)).toBe(true);
   if (!result.ok) {
     expect(Object.isFrozen(result.failure)).toBe(true);
-    expect(Object.isFrozen(result.failure.stages)).toBe(true);
+    if (result.failure.kind === 'layout-unsettled') {
+      expect(Object.isFrozen(result.failure.stages)).toBe(true);
+    }
   }
   expect(updateComponent).not.toHaveBeenCalled();
   expect(graph.getNode(root.id)?.components.transform).toMatchObject({

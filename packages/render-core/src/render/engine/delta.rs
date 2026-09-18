@@ -1,8 +1,8 @@
-use super::RenderState;
+use super::{OverrideTextLayoutCache, RenderState, TextLayoutCache};
 use super::tile_space::clamped_bake_scale;
 use super::tiles::{invalidate_stale_textures, reindex_grid, update_subtree_tiles};
 use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
-use crate::scene::shapes_pool::ROOT_PARENT;
+use crate::scene::shapes_pool::{ROOT_PARENT, ShapesPool};
 use crate::tiles::grid::TileGrid;
 
 /// INSTANCE-SNAPSHOT INVALIDATION + INSTANCE REPAINT (C.7 + 8d.3 + #2/#3). A change
@@ -134,6 +134,60 @@ fn evict_stale_variant_facts(state: &mut RenderState, applied: &AppliedDelta) {
     // The precise answer replaces the blanket one the apply raised in case it
     // failed part-way; see `apply_deltas_inner`.
     state.variant_refs_dirty = false;
+}
+
+/// Keep canonical layout readbacks revision-aligned after wire-level text
+/// UPSERTs that decoded to the exact `Shape` already retained by render-core.
+/// Full shape equality proves the cached geometry remains valid, so only its
+/// revision stamp changes. An id that was really upserted or removed anywhere
+/// in the same buffer is deliberately excluded: its old cache may describe a
+/// different intermediate payload and must follow the normal invalidation and
+/// layout path instead.
+fn retag_revision_only_text_layouts(
+    pool: &ShapesPool,
+    applied: &AppliedDelta,
+    base: &mut TextLayoutCache,
+    occurrences: &mut OverrideTextLayoutCache,
+) {
+    if applied.revision_only_text_upserted.is_empty() {
+        return;
+    }
+    let invalidated: std::collections::HashSet<u32> = applied
+        .upserted
+        .iter()
+        .chain(&applied.removed)
+        .copied()
+        .collect();
+    let mut counts = std::collections::HashMap::<u32, u64>::new();
+    for &id in &applied.revision_only_text_upserted {
+        *counts.entry(id).or_default() += 1;
+    }
+    let eligible: std::collections::HashMap<u32, (u64, u64)> = counts
+        .into_iter()
+        .filter_map(|(id, count)| {
+            if invalidated.contains(&id) {
+                return None;
+            }
+            let final_version = pool.version_of(id);
+            let previous_version = final_version.checked_sub(count)?;
+            Some((id, (previous_version, final_version)))
+        })
+        .collect();
+
+    for (&id, &(previous_version, final_version)) in &eligible {
+        if let Some(cached) = base.get_mut(&id) {
+            if cached.version == previous_version {
+                cached.version = final_version;
+            }
+        }
+    }
+    for ((source_id, _), cached) in occurrences.iter_mut() {
+        if let Some(&(previous_version, final_version)) = eligible.get(source_id) {
+            if cached.version == previous_version {
+                cached.version = final_version;
+            }
+        }
+    }
 }
 
 impl RenderState {
@@ -282,6 +336,13 @@ impl RenderState {
             return Ok(true);
         }
 
+        retag_revision_only_text_layouts(
+            &self.pool,
+            &applied,
+            &mut self.text_layout,
+            &mut self.text_override_layout,
+        );
+
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
         // (parent 0) is bounded too — the REORDER apply reports only the moved
         // ids (9b.2), so even a full-list root reorder re-tiles O(moved).
@@ -328,6 +389,10 @@ impl RenderState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::text::{
+        CachedText, OccurrenceTextLayoutKey, OccurrenceTextSource,
+    };
+    use crate::scene::paint_data::StrokePosition;
     use crate::scene::shape::{Kind, Shape};
     use crate::scene::shapes_pool::ShapesPool;
 
@@ -344,6 +409,132 @@ mod tests {
 
     fn upserted(ids: &[u32]) -> AppliedDelta {
         AppliedDelta { upserted: ids.to_vec(), ..AppliedDelta::default() }
+    }
+
+    fn cached_text(version: u64) -> CachedText {
+        CachedText {
+            version,
+            box_w: 120.0,
+            box_h: 40.0,
+            paragraphs: Vec::new(),
+            stroke_paragraphs: None,
+            stroke_position: StrokePosition::Center,
+            block_offsets: Vec::new(),
+            x_origins: Vec::new(),
+            prefixes: Vec::new(),
+            total_height: 20.0,
+            content_width: 80.0,
+            decoration_overlays: Vec::new(),
+            paint_ink: None,
+            pm_ranges: Vec::new(),
+        }
+    }
+
+    fn retagged_layout_versions(
+        pool: &ShapesPool,
+        applied: &AppliedDelta,
+        id: u32,
+        cached_version: u64,
+    ) -> (u64, u64) {
+        let mut base = std::collections::HashMap::from([(id, cached_text(cached_version))]);
+        let key = OccurrenceTextLayoutKey::new(
+            1,
+            OccurrenceTextSource::Base { node: id },
+            120.0,
+            40.0,
+            None,
+        );
+        let mut occurrences =
+            std::collections::HashMap::from([((id, key), cached_text(cached_version))]);
+
+        retag_revision_only_text_layouts(pool, applied, &mut base, &mut occurrences);
+
+        (base[&id].version, occurrences[&(id, key)].version)
+    }
+
+    #[test]
+    fn revision_only_text_upserts_retag_base_and_occurrence_layouts() {
+        const TEXT: u32 = 7;
+        let mut pool = ShapesPool::new();
+        let mut shape = node(TEXT, ROOT_PARENT);
+        shape.kind = Kind::Text;
+        pool.upsert(shape);
+        pool.advance_unchanged_text_version(TEXT);
+        pool.advance_unchanged_text_version(TEXT);
+
+        let applied = AppliedDelta {
+            revision_only_text_upserted: vec![TEXT, TEXT],
+            ..AppliedDelta::default()
+        };
+
+        assert_eq!(retagged_layout_versions(&pool, &applied, TEXT, 1), (3, 3));
+    }
+
+    #[test]
+    fn revision_only_text_upsert_does_not_retag_an_already_stale_layout() {
+        const TEXT: u32 = 7;
+        let mut pool = ShapesPool::new();
+        let mut original = node(TEXT, ROOT_PARENT);
+        original.kind = Kind::Text;
+        pool.upsert(original);
+
+        // A real UPSERT from an earlier buffer advanced the pool to revision 2,
+        // but no render pre-pass has replaced the revision-1 layouts yet.
+        let mut changed = node(TEXT, ROOT_PARENT);
+        changed.kind = Kind::Text;
+        changed.w = 240.0;
+        pool.upsert(changed);
+        // The current buffer carries one equivalent UPSERT: final revision 3.
+        pool.advance_unchanged_text_version(TEXT);
+
+        let applied = AppliedDelta {
+            revision_only_text_upserted: vec![TEXT],
+            ..AppliedDelta::default()
+        };
+
+        assert_eq!(retagged_layout_versions(&pool, &applied, TEXT, 1), (1, 1));
+    }
+
+    #[test]
+    fn real_text_change_in_same_delta_prevents_revision_only_retag() {
+        const TEXT: u32 = 7;
+        let mut pool = ShapesPool::new();
+        let mut original = node(TEXT, ROOT_PARENT);
+        original.kind = Kind::Text;
+        pool.upsert(original);
+
+        let mut changed = node(TEXT, ROOT_PARENT);
+        changed.kind = Kind::Text;
+        changed.w = 240.0;
+        pool.upsert(changed);
+        pool.advance_unchanged_text_version(TEXT);
+
+        let applied = AppliedDelta {
+            upserted: vec![TEXT],
+            revision_only_text_upserted: vec![TEXT],
+            ..AppliedDelta::default()
+        };
+
+        assert_eq!(retagged_layout_versions(&pool, &applied, TEXT, 1), (1, 1));
+    }
+
+    #[test]
+    fn text_removal_in_same_delta_prevents_revision_only_retag() {
+        const TEXT: u32 = 7;
+        let mut pool = ShapesPool::new();
+        let mut shape = node(TEXT, ROOT_PARENT);
+        shape.kind = Kind::Text;
+        pool.upsert(shape);
+        pool.advance_unchanged_text_version(TEXT);
+        pool.remove(TEXT);
+
+        let applied = AppliedDelta {
+            revision_only_text_upserted: vec![TEXT],
+            removed: vec![TEXT],
+            ..AppliedDelta::default()
+        };
+
+        assert_eq!(retagged_layout_versions(&pool, &applied, TEXT, 1), (1, 1));
     }
 
     /// Outer variant 10 contains an instance of inner variant 20; both are

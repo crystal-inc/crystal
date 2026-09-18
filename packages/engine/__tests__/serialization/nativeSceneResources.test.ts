@@ -64,6 +64,55 @@ function bundle() {
 }
 
 describe('NativeSceneResourceBundleV2', () => {
+  it('allows fallback styles/subsets from one logical family and rejects two fallback families', () => {
+    const input = {
+      schemaVersion: 2 as const,
+      fonts: [
+        {
+          id: 'a-regular-latin',
+          family: 'A',
+          weight: 400,
+          style: 'normal' as const,
+          subsetTag: 'latin',
+          bytes: [1],
+          isFallback: true,
+        },
+        {
+          id: 'a-bold-cyrillic',
+          family: 'A',
+          weight: 700,
+          style: 'normal' as const,
+          subsetTag: 'cyrillic',
+          bytes: [2],
+          isFallback: true,
+        },
+      ],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    };
+    const created = createNativeSceneResourceBundle(input);
+    expect(created.fonts.map(({ subsetTag }) => subsetTag)).toEqual([
+      'cyrillic',
+      'latin',
+    ]);
+    const latin = created.fonts.find(({ id }) => id === 'a-regular-latin')!;
+    expect(latin.contentHash).not.toBe(
+      createNativeSceneResourceBundle({
+        ...input,
+        fonts: [{ ...input.fonts[0]!, subsetTag: 'latin-ext' }],
+      }).fonts[0]!.contentHash,
+    );
+    expect(() =>
+      createNativeSceneResourceBundle({
+        ...input,
+        fonts: [input.fonts[0]!, { ...input.fonts[1]!, family: 'B' }],
+      }),
+    ).toThrow(/fallback.*logical family/i);
+  });
+
   it('reuses its own deeply immutable validated resource owner across replay', () => {
     const value = bundle();
     expect(decodeNativeSceneResourceBundle(value)).toBe(value);
@@ -543,6 +592,20 @@ describe('NativeSceneResourceBundleV2', () => {
     expect(hashNativeSceneResourceBundle(changedMetadata)).not.toBe(
       hashNativeSceneResourceBundle(original),
     );
+  });
+
+  it('normalizes an explicit false fallback marker like an omitted marker', () => {
+    const font = {
+      id: 'font',
+      family: 'Inter',
+      weight: 400,
+      style: 'normal' as const,
+      bytes: [1, 2, 3],
+    };
+
+    expect(
+      hashNativeSceneResourceEntry('font', { ...font, isFallback: false }),
+    ).toBe(hashNativeSceneResourceEntry('font', font));
   });
 
   it('validates every public resource-entry hash kind and existing hash', () => {

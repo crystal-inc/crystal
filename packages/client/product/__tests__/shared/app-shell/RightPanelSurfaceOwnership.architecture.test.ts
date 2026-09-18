@@ -18,19 +18,13 @@ const PANEL_TOGGLE_ACCEPTS_STYLE: 'style' extends keyof SharedPanelToggleProps
   : false = false;
 
 describe('right panel surface ownership', () => {
-  it('composes one AppShell surface in both real right panels', () => {
+  it('composes one AppShell surface in the editor right panel', () => {
     const editorLayout = source(
       'features',
       'editor',
       'templates',
       'primary',
       'Layout.tsx',
-    );
-    const dashboardShell = source(
-      'features',
-      'workspace-dashboard',
-      'shell',
-      'WorkspaceAppShell.tsx',
     );
     const surface = source(
       'shared',
@@ -41,8 +35,6 @@ describe('right panel surface ownership', () => {
 
     expect(editorLayout).toContain('<AppShell.RightPanel.Overlay');
     expect(editorLayout).toContain('<AppShell.RightPanel.Surface');
-    expect(dashboardShell).toContain('<AppShell.RightPanel.Track');
-    expect(dashboardShell).toContain('<AppShell.RightPanel.Surface');
     expect(surface).toContain('FloatingContainer');
   });
 
@@ -54,12 +46,6 @@ describe('right panel surface ownership', () => {
       'primary',
       'Layout.tsx',
     );
-    const dashboardShell = source(
-      'features',
-      'workspace-dashboard',
-      'shell',
-      'WorkspaceAppShell.tsx',
-    );
     const panelToggleUsages = (featureSource: string) =>
       [...featureSource.matchAll(/<AppShell\.PanelToggle[\s\S]*?\/>/g)].map(
         ([usage]) => usage,
@@ -67,13 +53,11 @@ describe('right panel surface ownership', () => {
 
     expect(PANEL_TOGGLE_ACCEPTS_CLASS_NAME).toBe(false);
     expect(PANEL_TOGGLE_ACCEPTS_STYLE).toBe(false);
-    for (const featureSource of [editorLayout, dashboardShell]) {
-      const usages = panelToggleUsages(featureSource);
-      expect(usages.length).toBeGreaterThan(0);
-      for (const usage of usages) {
-        expect(usage).not.toContain('className=');
-        expect(usage).not.toContain('style=');
-      }
+    const usages = panelToggleUsages(editorLayout);
+    expect(usages.length).toBeGreaterThan(0);
+    for (const usage of usages) {
+      expect(usage).not.toContain('className=');
+      expect(usage).not.toContain('style=');
     }
   });
 });

@@ -5,7 +5,7 @@
 use skia_safe::{
     font_arguments::{variation_position::Coordinate, VariationPosition},
     textlayout::{
-        Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle,
+        Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle, StrutStyle,
         TextDecoration as SkDeco, TextDecorationStyle, TextStyle,
     },
     FontArguments, FourByteTag,
@@ -20,6 +20,15 @@ use crate::text::fonts::{font_style, FontStore};
 
 use super::apply_text_case;
 use super::DecorationOverlay;
+
+/// The spacing Skia applies to one run, in px. Kept beside style construction so
+/// canonical layout removes the exact same value from Skia's two outer edges.
+pub(super) fn letter_spacing_px(span: &TextSpan) -> f32 {
+    match span.letter_spacing_unit {
+        LetterSpacingUnit::Percent => span.letter_spacing / 100.0 * span.font_size,
+        LetterSpacingUnit::Px => span.letter_spacing,
+    }
+}
 
 /// True when this run takes the D5 self-painted-underline path: it has an
 /// explicit offset AND carries an underline. (Strike stays Skia's center line.)
@@ -108,6 +117,61 @@ pub(super) fn build_paragraph(
         pstyle.set_max_lines(n);
         pstyle.set_ellipsis("\u{2026}");
     }
+    // A missing-glyph fallback supplies outlines, not authored line geometry.
+    // When every run shares one Auto line-box signature, force SkParagraph's
+    // strut to the authored family so its ascent, descent and baseline remain
+    // stable while fallback ink may naturally overflow the box. A rich-text
+    // paragraph with competing signatures deliberately stays on Skia's normal
+    // run-union metrics; choosing one run there would be arbitrary.
+    if let Some(first) = para.spans.first().filter(|first| {
+        matches!(first.line_height_unit, LineHeightUnit::Auto)
+            && fonts.uses_family(&first.font_alias)
+            && fonts
+                .fallback_for(first.font_weight.max(0) as u32, first.italic)
+                .is_some()
+    }) {
+        let uniform_line_box = para.spans.iter().all(|span| {
+            matches!(span.line_height_unit, LineHeightUnit::Auto)
+                && span.font_alias == first.font_alias
+                && span.font_size.to_bits() == first.font_size.to_bits()
+                && span.font_weight == first.font_weight
+                && span.italic == first.italic
+        });
+        if uniform_line_box {
+            let mut families = vec![first.font_alias.as_str()];
+            fonts.append_secondary_family_faces(&first.font_alias, &mut families);
+            let mut strut = StrutStyle::new();
+            strut
+                .set_font_families(&families)
+                .set_font_style(font_style(first.font_weight, first.italic))
+                .set_font_size(first.font_size)
+                .set_strut_enabled(true)
+                .set_force_strut_height(true)
+                .set_height_override(false);
+            pstyle.set_strut_style(strut);
+        }
+    }
+    // Empty-paragraph line box. SkParagraph sizes a paragraph with no
+    // TEXT from the ParagraphStyle's DEFAULT text style, never from a pushed run
+    // style — a zero-length run is dropped before it can reach line
+    // construction. Left unset, that default is Skia's own (≈14 px), so a blank
+    // line inside a 100 px document measured 17 px whatever font, size or line
+    // height its run declared: a blank line between two paragraphs collapsed to
+    // a seventh of its height, and a click-created empty node had no line box to
+    // be sized from at all.
+    //
+    // Seeding the default from the paragraph's first span fixes both. It is
+    // INERT for any paragraph that has text — a run's own pushed style always
+    // wins — and that was verified rather than assumed: laid-out height, line
+    // metrics and intrinsic width are bit-identical with and without it, at two
+    // font sizes and under both Auto and explicit line heights.
+    if let Some(first) = para.spans.first() {
+        let base = span_to_text_style(fonts, first);
+        pstyle.set_text_style(&match style_transform {
+            Some(transform) => transform(&base),
+            None => base,
+        });
+    }
     // `new` takes `impl Into<FontCollection>`; the collection is ref-counted, so
     // a clone is cheap and shares the underlying provider (spike-proven shape).
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
@@ -165,19 +229,12 @@ pub(super) fn build_paragraph(
 pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyle {
     let mut style = TextStyle::new();
     style.set_font_size(span.font_size);
-    // Family list: the run's own family first, then every registered fallback
-    // alias. The emoji alias is registered with `is_emoji` + `is_fallback`, so
-    // it is ALREADY in `fallback_chain()`; we still ensure it's present (and not
-    // duplicated) in case a future caller registers an emoji font WITHOUT the
-    // `is_fallback` bit — emoji must always be reachable as a last resort.
-    let mut families: Vec<&str> = Vec::with_capacity(1 + fonts.fallback_chain().len() + 1);
+    // Family list: the authored logical family (and its physical subsets), then
+    // exactly one style-selected logical fallback family (and its subsets).
+    let mut families: Vec<&str> = Vec::with_capacity(4);
     families.push(span.font_alias.as_str());
     fonts.append_secondary_family_faces(span.font_alias.as_str(), &mut families);
-    for fb in fonts.fallback_chain() {
-        if !families.contains(&fb.as_str()) {
-            families.push(fb.as_str());
-        }
-    }
+    fonts.append_fallback_family_faces(span.font_weight.max(0) as u32, span.italic, &mut families);
     if let Some(emoji) = fonts.emoji_alias() {
         if !families.contains(&emoji) {
             families.push(emoji);
@@ -187,16 +244,12 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
     style.set_color(rgba_color(span.color));
 
     // Letter spacing: percent is relative to the run's font size; px is absolute.
-    let letter_spacing = match span.letter_spacing_unit {
-        LetterSpacingUnit::Percent => span.letter_spacing / 100.0 * span.font_size,
-        LetterSpacingUnit::Px => span.letter_spacing,
-    };
-    style.set_letter_spacing(letter_spacing);
+    style.set_letter_spacing(letter_spacing_px(span));
 
     // Line height (B.3). Skia's `set_height` is a MULTIPLIER of the font size,
     // so px / percent line heights are converted to a ratio. `Auto` keeps the
-    // font's own metrics (no override). `set_half_leading(true)` centers the
-    // glyph band within the line box.
+    // font's own metrics (the paragraph strut above owns the uniform fallback
+    // case). `set_half_leading(true)` centers the glyph band within the line box.
     match span.line_height_unit {
         LineHeightUnit::Auto => {
             style.set_height_override(false);

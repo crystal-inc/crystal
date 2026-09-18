@@ -119,6 +119,31 @@ function propertyUsesSymbol(
       found = true;
       return;
     }
+    const propertyValue =
+      ts.isShorthandPropertyAssignment(node) && node.name.text === property
+        ? node.name.text
+        : ts.isPropertyAssignment(node) &&
+            propertyName(node.name) === property &&
+            ts.isIdentifier(node.initializer)
+          ? node.initializer.text
+          : undefined;
+    if (propertyValue !== undefined) {
+      function visitDefaults(candidate: ts.Node): void {
+        if (
+          ts.isBindingElement(candidate) &&
+          ts.isIdentifier(candidate.name) &&
+          candidate.name.text === propertyValue &&
+          candidate.initializer !== undefined &&
+          containsIdentifier(candidate.initializer, symbol)
+        ) {
+          found = true;
+          return;
+        }
+        ts.forEachChild(candidate, visitDefaults);
+      }
+      visitDefaults(sourceFile);
+      if (found) return;
+    }
     ts.forEachChild(node, visit);
   }
   visit(sourceFile);

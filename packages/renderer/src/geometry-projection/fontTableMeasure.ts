@@ -163,7 +163,57 @@ export function preparedFaceCount(): number {
 }
 
 /**
- * Build the factory the projection environment installs as `createMeasureContext`.
+ * Resolve `(family, weight, italic)` to a prepared face from `faces`, going through the
+ * module-scope prepared-face cache used by {@link createFontTableMeasureContextFactory}.
+ */
+function resolveFace(
+  faces: readonly MeasurableFontFace[],
+  family: string,
+  weight: number,
+  italic: boolean,
+): PreparedFace {
+  const selected = selectFace(faces, { family, weight, italic, sizePx: 0 });
+  if (selected === null) {
+    throw new MissingFontFaceError(family, weight, italic);
+  }
+  let entry = preparedByCacheKey.get(selected.cacheKey);
+  if (entry === undefined) {
+    entry = prepare(selected);
+    preparedByCacheKey.set(selected.cacheKey, entry);
+  }
+  return entry;
+}
+
+/**
+ * Shape `text` at `sizePx` against `entry`, applying its `wght` variation axis when the face
+ * carries one. Returns the total shaped advance in px for
+ * {@link createFontTableMeasureContextFactory}.
+ */
+function shapeAdvancePx(
+  entry: PreparedFace,
+  weight: number,
+  sizePx: number,
+  text: string,
+): number {
+  if (text.length === 0) return 0;
+  const font = new hb.Font(entry.face);
+  font.setScale(entry.upem, entry.upem);
+  if (entry.hasWeightAxis) {
+    font.setVariations([new hb.Variation('wght', weight)]);
+  }
+  const buffer = new hb.Buffer();
+  buffer.addText(text);
+  buffer.guessSegmentProperties();
+  hb.shape(font, buffer);
+  let advance = 0;
+  for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
+  return (advance / entry.upem) * sizePx;
+}
+
+/**
+ * Build the measure context for the offline candidate scorer's in-thread
+ * position pipeline. Its HarfBuzz/font-table profile is hashed with the result;
+ * canonical canvas sizing uses `TextLayoutMetricsProvider` separately.
  *
  * The pipeline creates a context per paragraph and per flushed line, and preparing an 862 KB face
  * each time costs ~12× the measurement — so the prepared face comes from the module-scope cache
@@ -172,19 +222,6 @@ export function preparedFaceCount(): number {
 export function createFontTableMeasureContextFactory(
   faces: readonly MeasurableFontFace[],
 ): () => TextMeasureContext {
-  function resolve(request: ParsedFont): PreparedFace {
-    const selected = selectFace(faces, request);
-    if (selected === null) {
-      throw new MissingFontFaceError(request.family, request.weight, request.italic);
-    }
-    let entry = preparedByCacheKey.get(selected.cacheKey);
-    if (entry === undefined) {
-      entry = prepare(selected);
-      preparedByCacheKey.set(selected.cacheKey, entry);
-    }
-    return entry;
-  }
-
   return () => {
     let current = '';
     let parsed: ParsedFont | null = null;
@@ -199,20 +236,8 @@ export function createFontTableMeasureContextFactory(
       measureText(text: string): { readonly width: number } {
         if (parsed === null) throw new MissingFontFaceError(current, 400, false);
         // Resolve BEFORE the empty-string shortcut so an unusable face fails on every string.
-        const entry = resolve(parsed);
-        if (text.length === 0) return { width: 0 };
-        const font = new hb.Font(entry.face);
-        font.setScale(entry.upem, entry.upem);
-        if (entry.hasWeightAxis) {
-          font.setVariations([new hb.Variation('wght', parsed.weight)]);
-        }
-        const buffer = new hb.Buffer();
-        buffer.addText(text);
-        buffer.guessSegmentProperties();
-        hb.shape(font, buffer);
-        let advance = 0;
-        for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
-        return { width: (advance / entry.upem) * parsed.sizePx };
+        const entry = resolveFace(faces, parsed.family, parsed.weight, parsed.italic);
+        return { width: shapeAdvancePx(entry, parsed.weight, parsed.sizePx, text) };
       },
     };
   };

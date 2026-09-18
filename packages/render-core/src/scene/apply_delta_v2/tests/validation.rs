@@ -6,7 +6,7 @@
 use super::*;
 use crate::delta::generated_layout_v2::{
     BLEND_NORMAL, DELTA_MAGIC_BYTES, FILL_RULE_NONZERO, KIND_ELLIPSE, KIND_FRAME, KIND_PATH,
-    KIND_POLYGON, KIND_RECT, KIND_STAR, OP_UPSERT, RADIAL_FLAG_HAS_INNER_RATIO,
+    KIND_POLYGON, KIND_RECT, KIND_STAR, KIND_TEXT, OP_UPSERT, RADIAL_FLAG_HAS_INNER_RATIO,
     RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
     SECTION_BIT_FILLS, SECTION_BIT_PATH, SECTION_BIT_RADIAL, UPSERT_CORE_SIZE,
 };
@@ -30,6 +30,24 @@ fn one_shape_buffer(kind: u8, section_mask: u16, sections: &[u8]) -> Vec<u8> {
     spec.section_mask = section_mask;
     write_upsert(&mut buf, &spec, sections);
     buf
+}
+
+#[test]
+fn identical_text_upserts_advance_the_accepted_layout_revision() {
+    let mut pool = ShapesPool::new();
+    let buf = one_shape_buffer(KIND_TEXT, 0, &[]);
+
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    assert_eq!(pool.version_of(1), 1);
+
+    let mut incremental = Vec::new();
+    write_header(&mut incremental, 2, false);
+    write_upsert(&mut incremental, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    write_upsert(&mut incremental, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    let applied = apply_delta_v2(&mut pool, &incremental).unwrap();
+    assert_eq!(pool.version_of(1), 3);
+    assert!(applied.upserted.is_empty());
+    assert_eq!(applied.revision_only_text_upserted, vec![1, 1]);
 }
 
 #[test]

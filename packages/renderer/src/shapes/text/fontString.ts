@@ -1,4 +1,5 @@
 import type { FontStyle } from './types';
+import { getTextFallbackRegistered } from './harfbuzzjs/fontRegistry';
 
 /**
  * Build the CSS shorthand font string for canvas measurement. Order matters:
@@ -11,11 +12,16 @@ import type { FontStyle } from './types';
 /**
  * Quote the family and append a fallback chain so text whose font hasn't
  * loaded (e.g. a Google font from a .fig import still downloading, or simply
- * unavailable) renders in Inter / a generic sans-serif rather than the canvas
- * default serif. Quoting also makes multi-word families ("Lexend Deca") valid.
+ * unavailable) renders in the same one registry-selected fallback family as
+ * render-core, then a generic sans-serif. Quoting also makes multi-word
+ * families ("Lexend Deca") valid.
  */
 export function fontFamilyWithFallback(family: string): string {
-  const fallbacks = family === 'Inter' ? ['sans-serif'] : ['"Inter"', 'sans-serif'];
+  const fallbackFamily = getTextFallbackRegistered()?.family;
+  const fallbacks =
+    fallbackFamily && fallbackFamily !== family
+      ? [`"${fallbackFamily}"`, 'sans-serif']
+      : ['sans-serif'];
   return [`"${family}"`, ...fallbacks].join(', ');
 }
 

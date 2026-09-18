@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT;
 use crate::scene::versioned::{PinRegistry, ScenePin, VersionHistory};
-use crate::text::fonts::{FontFlags, FontStore};
+use crate::text::fonts::{
+    font_face_alias, font_family_alias, FontFaceStyle, FontFlags, FontStore,
+};
 
 // Candidate indexes are metadata and can outlive the registration revision they
 // accelerated, so byte admission alone cannot bound this scan.
@@ -96,13 +98,12 @@ impl FontExportSnapshotCursor {
 
 impl FontRegistration {
     pub(crate) fn new(key: FontKey, bytes: Vec<u8>, flags: u8) -> Self {
-        let style = if key.style == 1 { "italic" } else { "normal" };
-        let family_alias: Arc<str> = format!("{}-{}-{style}", key.family_id, key.weight).into();
-        let alias: Arc<str> = if key.face_id == key.family_id {
-            family_alias.clone()
-        } else {
-            format!("{family_alias}@{}", key.face_id).into()
-        };
+        // Derived through the shared alias functions rather than formatted here,
+        // so the measurement-only store and the painting store register the same
+        // face under the same name by construction.
+        let family_alias: Arc<str> = font_family_alias(key.family_id, key.weight, key.style).into();
+        let alias: Arc<str> =
+            font_face_alias(key.family_id, key.face_id, key.weight, key.style).into();
         Self {
             key,
             bytes: bytes.into(),
@@ -137,10 +138,7 @@ impl FontRegistration {
     }
 
     fn font_flags(&self) -> FontFlags {
-        FontFlags {
-            is_fallback: self.flags & 1 != 0,
-            is_emoji: self.flags & 2 != 0,
-        }
+        FontFlags::from_bits(self.flags)
     }
 }
 
@@ -187,11 +185,12 @@ impl FontResourceStore {
     }
 
     pub(crate) fn register(&mut self, registration: Arc<FontRegistration>) -> bool {
-        if !self.cache.register_family_face(
+        if !self.cache.register_family_face_with_style(
             registration.bytes(),
             registration.family_alias(),
             registration.alias(),
             registration.is_canonical(),
+            FontFaceStyle::new(registration.key.weight, registration.key.style == 1),
             registration.font_flags(),
         ) {
             return false;
@@ -322,11 +321,12 @@ impl FontResourceStore {
         }
         #[cfg(test)]
         self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
-        if !snapshot.register_family_face(
+        if !snapshot.register_family_face_with_style(
             registration.bytes(),
             registration.family_alias(),
             registration.alias(),
             registration.is_canonical(),
+            FontFaceStyle::new(registration.key.weight, registration.key.style == 1),
             registration.font_flags(),
         ) {
             return FontExportSnapshotStep::ResourceBytes;

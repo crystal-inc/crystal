@@ -21,3 +21,8 @@ export {
   FONT_TABLE_MEASURE_PROFILE_VERSION,
   type MeasurableFontFace,
 } from "./fontTableMeasure";
+export type {
+  TextLayoutMetrics,
+  TextLayoutMetricsProvider,
+  TextLayoutMetricsRequest,
+} from "../text-metrics";

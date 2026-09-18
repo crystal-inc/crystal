@@ -23,7 +23,7 @@
  *     permanently-failing transport; it idles while `onHostDead` surfaces the
  *     terminal renderer failure. A frame abandoned by teardown settles the same
  *     way, so a buffered delta promise never dangles.
- *   - VALUE reads (`textExtents` / `layoutSnapshot` / `readFrameMetrics`) are
+ *   - VALUE reads (`layoutSnapshot` / `readFrameMetrics`) are
  *     SYNC-OR-CACHED: a miss returns null (or a zero snapshot for metrics) AND
  *     fires ONE background `invoke` (in-flight-deduped per key) that warms the
  *     cache for the NEXT frame. The TEXT caches are invalidated on every
@@ -34,6 +34,9 @@
  *     delta, so its last completed cache value SURVIVES invalidation and it
  *     self-refreshes on every call at the HUD's poll cadence. Scene edits do not
  *     invalidate a current-host metrics reply; teardown does.
+ *   - `textLayoutMetrics` is synchronous and bypasses these caches. A
+ *     measurement-only WASM instance answers it while Metal paints; both receive
+ *     font bytes through the single `registerFont` method below.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
  *   - `setCanvasActive` is EXEMPT from the dead-latch no-op: it touches only the
  *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
@@ -115,7 +118,6 @@
  *   registerAsset       | register_asset      | body: [u32 id] LE ++ encoded bytes
  *   registerAssetRgba   | register_asset_rgba | body: [u32 id, u32 w, u32 h] LE ++ rgba
  *                       |                     |   w,h = pixels; rgba = w·h·4 unpremult bytes
- *   textExtents         | text_extents        | { id } → [w, h] — world-units extents
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
  *   readFrameMetrics    | read_frame_metrics  | (none) → fixed-layout metrics buffer
  *                       |                     |   ++ the appended native present block
@@ -145,6 +147,8 @@
  */
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
+import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
+import { notifyTextLayoutSnapshotGeneration } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   getInputLatencyProbeForHost,
   registerInputLatencyHostPixelReadbackCapability,
@@ -164,7 +168,11 @@ import {
   type TraceRefV2,
 } from '@repo/renderer/render-core/trace';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
-import { NativeInvokeQueue, type NativeInvoke } from './render-core/NativeInvokeQueue';
+import {
+  NativeInvokeQueue,
+  type NativeInvoke,
+} from './render-core/NativeInvokeQueue';
+import type { NativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { createNativePresentationReader } from './render-core/nativePresentation';
 import {
   NativeReadCache,
@@ -198,6 +206,8 @@ export interface TauriHostOptions {
   causalContexts?: CausalContextStore;
   /** Exact input lifecycle resolved by native post-present acknowledgements. */
   inputLatencyProbe?: InputLatencyProbe;
+  /** Required synchronous text-measurement companion to the Metal renderer. */
+  textMeasurement: NativeTextMeasurementCore;
 }
 
 function toWireRef(ref: TraceRef): TraceRefV2 {
@@ -269,6 +279,7 @@ export function createTauriRenderCoreHost(
     traceRecorder,
     causalContexts,
     inputLatencyProbe,
+    textMeasurement,
   } = opts;
   const activeTrace =
     import.meta.env.DEV &&
@@ -333,7 +344,11 @@ export function createTauriRenderCoreHost(
     return !dead;
   }
 
-  const readCache = new NativeReadCache(orderedInvoke, isHostAlive);
+  const readCache = new NativeReadCache(
+    orderedInvoke,
+    isHostAlive,
+    notifyTextLayoutSnapshotGeneration,
+  );
   const exportTransport = new NativeExportTransport({
     orderedInvoke,
     invoke,
@@ -358,7 +373,9 @@ export function createTauriRenderCoreHost(
   /** Issue a fire-and-forget void command; the first rejection latches dead. */
   function fireVoid(cmd: string, args?: unknown): void {
     if (dead) return;
-    void orderedInvoke(cmd, args).catch((err) => latchDead(`${cmd}: ${errMessage(err)}`));
+    void orderedInvoke(cmd, args).catch((err) =>
+      latchDead(`${cmd}: ${errMessage(err)}`),
+    );
   }
 
   // ── frame buffer ──────────────────────────────────────────────────────────
@@ -404,17 +421,20 @@ export function createTauriRenderCoreHost(
       }
       return;
     }
-    const frameKey = frameRecords.every((record) => record.tag === FRAME_RECORD.SET_VIEWPORT)
+    const frameKey = frameRecords.every(
+      (record) => record.tag === FRAME_RECORD.SET_VIEWPORT,
+    )
       ? 'frame_commit:viewport'
       : null;
-    const committed = activeTrace !== null
-      ? visualIdentity === null
-        ? activeTrace.contexts.commit(activeTrace.recorder)
-        : activeTrace.contexts.commitVisual(
-            activeTrace.recorder,
-            visualIdentity,
-          )
-      : null;
+    const committed =
+      activeTrace !== null
+        ? visualIdentity === null
+          ? activeTrace.contexts.commit(activeTrace.recorder)
+          : activeTrace.contexts.commitVisual(
+              activeTrace.recorder,
+              visualIdentity,
+            )
+        : null;
     const encoded = encodeFrame(
       frameRecords,
       committed === null ? undefined : toWireContext(committed),
@@ -481,7 +501,8 @@ export function createTauriRenderCoreHost(
             if (
               reply.presented.inputSeq !== visualIdentity.inputSeq ||
               reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
-              reply.presented.viewportRevision !== visualIdentity.viewportRevision
+              reply.presented.viewportRevision !==
+                visualIdentity.viewportRevision
             ) {
               if (probe?.hasPendingIdentity(visualIdentity)) {
                 probe.onProtocolMismatch(visualIdentity);
@@ -522,7 +543,10 @@ export function createTauriRenderCoreHost(
   host = {
     // Only the render thread's presented-drawable callback can complete a
     // capture; a decoder ACK is never a visible-frame receipt.
-    awaitPresentedScene: createNativePresentationReader(orderedInvoke, isHostAlive),
+    awaitPresentedScene: createNativePresentationReader(
+      orderedInvoke,
+      isHostAlive,
+    ),
 
     // ── what this host's frame metrics mean ─────────────────────────────────
     // `render` here posts a frame and returns (see the header): the render
@@ -543,6 +567,7 @@ export function createTauriRenderCoreHost(
       rendererCostMeasured: false,
       frameIntervalMeaning: 'commit-cadence',
     },
+    textLayoutSnapshotAvailability: 'async-cache',
 
     // ── delta channel ───────────────────────────────────────────────────────
     applyDeltas(buf: ArrayBuffer): number | Promise<number> {
@@ -561,13 +586,19 @@ export function createTauriRenderCoreHost(
 
     // ── per-frame state channel (buffered into the frame) ────────────────────
     setViewport(x, y, scale, w, h, dpr): void {
-      bufferFrameRecord(FRAME_RECORD.SET_VIEWPORT, f32Body([x, y, scale, w, h, dpr]));
+      bufferFrameRecord(
+        FRAME_RECORD.SET_VIEWPORT,
+        f32Body([x, y, scale, w, h, dpr]),
+      );
     },
     setChrome(bytes): void {
       bufferFrameRecord(FRAME_RECORD.SET_CHROME, bytes);
     },
     setBackground(bgColor, dotColor, pattern): void {
-      bufferFrameRecord(FRAME_RECORD.SET_BACKGROUND, u32Body([bgColor, dotColor, pattern]));
+      bufferFrameRecord(
+        FRAME_RECORD.SET_BACKGROUND,
+        u32Body([bgColor, dotColor, pattern]),
+      );
     },
     setModifier(id, tx, ty): void {
       bufferFrameRecord(FRAME_RECORD.SET_MODIFIER, idF32Body(id, [tx, ty]));
@@ -575,11 +606,17 @@ export function createTauriRenderCoreHost(
     setModifierBox(id, x, y, w, h, rotation, skew, flipHorizontal): void {
       bufferFrameRecord(
         FRAME_RECORD.SET_MODIFIER_BOX,
-        withHeader([id, flipHorizontal ? 1 : 0], f32Body([x, y, w, h, rotation, skew])),
+        withHeader(
+          [id, flipHorizontal ? 1 : 0],
+          f32Body([x, y, w, h, rotation, skew]),
+        ),
       );
     },
     setModifierCorner(id, r0, r1, r2, r3): void {
-      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_CORNER, idF32Body(id, [r0, r1, r2, r3]));
+      bufferFrameRecord(
+        FRAME_RECORD.SET_MODIFIER_CORNER,
+        idF32Body(id, [r0, r1, r2, r3]),
+      );
     },
     cleanModifiers(): void {
       bufferFrameRecord(FRAME_RECORD.CLEAN_MODIFIERS, new Uint8Array(0));
@@ -597,8 +634,11 @@ export function createTauriRenderCoreHost(
     setPhantomCheck(on): void {
       fireVoid('set_phantom_check', { on });
     },
+    /** Feed the measuring and painting render-core instances from one font push. */
     registerFont(familyId, faceId, bytes, fontOpts): void {
-      const flags = (fontOpts.isFallback ? 0b01 : 0) | (fontOpts.isEmoji ? 0b10 : 0);
+      textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
+      const flags =
+        encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);
       fireVoid(
         'register_font',
         withHeader(
@@ -611,7 +651,10 @@ export function createTauriRenderCoreHost(
       fireVoid('register_asset', withHeader([assetId], bytes));
     },
     registerAssetRgba(assetId, rgba, width, height): void {
-      fireVoid('register_asset_rgba', withHeader([assetId, width, height], rgba));
+      fireVoid(
+        'register_asset_rgba',
+        withHeader([assetId, width, height], rgba),
+      );
     },
 
     // ── frame boundary ───────────────────────────────────────────────────────
@@ -631,12 +674,17 @@ export function createTauriRenderCoreHost(
     },
 
     // ── value read-backs (cache + background refresh) ────────────────────────
-    textExtents(nodeId): { width: number; height: number } | null {
-      return readCache.textExtents(nodeId);
-    },
     layoutSnapshot(nodeId): Uint8Array | null {
       return readCache.layoutSnapshot(nodeId);
     },
+    /** Current-payload sizing, answered synchronously without the read cache. */
+    textLayoutMetrics: textMeasurement.textLayoutMetrics,
+    textLayoutSnapshot: textMeasurement.textLayoutSnapshot,
+    /**
+     * Resolves once this host can measure text. The mount awaits it before
+     * starting the engine, so no frame is projected without the text authority.
+     */
+    whenReady: textMeasurement.whenReady,
     /**
      * The shared render-core snapshot WITH this host's own frame timing attached
      * as `nativePresent` (see {@link NativeFrameMetricsSnapshot}). The extra key
@@ -651,12 +699,22 @@ export function createTauriRenderCoreHost(
       // Eyedropper read — async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).
       if (dead) return null;
-      return orderedInvoke('sample_pixels', { x: Math.round(x), y: Math.round(y), w: 1, h: 1 }).then(
+      return orderedInvoke('sample_pixels', {
+        x: Math.round(x),
+        y: Math.round(y),
+        w: 1,
+        h: 1,
+      }).then(
         (r) => {
           if (!isHostAlive()) return null;
           const bytes = decodeNativeBytes(r);
           if (!bytes || bytes.length < 4) return null;
-          return { r: bytes[0]! / 255, g: bytes[1]! / 255, b: bytes[2]! / 255, a: bytes[3]! / 255 };
+          return {
+            r: bytes[0]! / 255,
+            g: bytes[1]! / 255,
+            b: bytes[2]! / 255,
+            a: bytes[3]! / 255,
+          };
         },
         () => null,
       );
@@ -695,6 +753,7 @@ export function createTauriRenderCoreHost(
       unregisterPixelReadbackCapability = null;
       abandonFrame(0);
       readCache.dispose();
+      textMeasurement.teardown();
     },
   };
   unregisterPixelReadbackCapability =

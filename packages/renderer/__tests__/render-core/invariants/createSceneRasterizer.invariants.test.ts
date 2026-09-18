@@ -63,6 +63,7 @@ function adaptDependencies(
         ...raw,
         readiness: {
           registerResources: () => [],
+          prepareGeometry: () => ({ ok: true }),
           applySnapshot: (input) => {
             const ownFacts = (facts: TestApplyFacts) => ({
               rootBounds: facts.rootBounds,
@@ -497,6 +498,7 @@ it.prop([readinessStateMachineArb], { numRuns: 48 })(
                 if (!(result instanceof Promise)) events.push('register');
                 return result;
               },
+              prepareGeometry: () => ({ ok: true }),
               applySnapshot: ({ selection }) => {
                 events.push('apply-attempt');
                 const result = targetOutcome('apply-snapshot', {
@@ -801,6 +803,7 @@ it.prop([malformedHostSurfaceArb], { numRuns: 60 })(
           renderer: renderer as never,
           readiness: {
             registerResources: () => [],
+            prepareGeometry: () => ({ ok: true }),
             applySnapshot: () => readinessResult as never,
             settleRender: () => ({
               status: 'full' as const,
@@ -977,6 +980,7 @@ it.prop(
           },
           readiness: {
             registerResources: () => [],
+            prepareGeometry: () => ({ ok: true }),
             applySnapshot: ({ selection }) => ({
               rootBounds: selection.rootIds.map((rootId) => ({
                 rootId,

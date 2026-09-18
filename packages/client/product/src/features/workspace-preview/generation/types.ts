@@ -64,6 +64,7 @@ export interface PreviewFontResource {
   italic: boolean;
   bytes: Uint8Array;
   subsetTag?: string;
+  isFallback?: boolean;
 }
 
 export interface PreviewResources {
