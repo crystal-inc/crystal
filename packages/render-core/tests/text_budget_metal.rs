@@ -394,9 +394,11 @@ fn settle_at(state: &mut RenderState, clock: &InstantClock, tx: f32) -> u32 {
     layouts
 }
 
-fn assert_no_text_readbacks(state: &RenderState) {
-    assert!(state.text_layout_snapshot(1).is_empty());
-    assert_eq!(state.text_extents(1), [0.0, 0.0]);
+fn assert_no_text_readbacks(state: &RenderState, change: &str) {
+    assert!(
+        state.text_layout_snapshot(1).is_empty(),
+        "stale snapshot after {change}"
+    );
     assert_eq!(state.caret_rect_for(1, 1), [0.0, 0.0, 0.0]);
     assert_eq!(state.selection_rects_for(1, 0, 4), 0u32.to_le_bytes());
     assert_eq!(state.pm_pos_at_point(1, 20.0, 10.0), 0);
@@ -412,13 +414,11 @@ fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
         assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
         let original = state.text_layout_snapshot(1);
         assert!(!original.is_empty());
-        let extents = state.text_extents(1);
         let caret = state.caret_rect_for(1, 1);
         let selection = state.selection_rects_for(1, 0, 4);
         let hit = state.pm_pos_at_point(1, 20.0, 10.0);
         settle_at(&mut state, &clock, -100_000.0);
         assert_eq!(state.text_layout_snapshot(1), original, "{change}");
-        assert_eq!(state.text_extents(1), extents);
         assert_eq!(state.caret_rect_for(1, 1), caret);
         assert_eq!(state.selection_rects_for(1, 0, 4), selection);
         assert_eq!(state.pm_pos_at_point(1, 20.0, 10.0), hit);
@@ -472,19 +472,20 @@ fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
         }
         // No intervening render: do not combine changed source/geometry with
         // an old paragraph. A reused id must not resurrect its former version.
-        assert_no_text_readbacks(&state);
+        assert_no_text_readbacks(&state, &format!("{change} mutation"));
         if matches!(change, "delete" | "type" | "bulk") {
             assert_eq!(
                 state.apply_deltas(&one_text_delta("Replacement", 200.0, 100.0, KIND_TEXT)),
                 0
             );
-            assert_no_text_readbacks(&state);
+            assert_no_text_readbacks(&state, &format!("{change} replacement"));
         }
         assert_eq!(settle_at(&mut state, &clock, 0.0), 1, "{change}");
         assert!(!state.text_layout_snapshot(1).is_empty());
         if matches!(change, "fallback" | "emoji") {
             for tx in [0.0, -100_000.0] {
                 settle_at(&mut state, &clock, tx);
+                let before_registration = state.text_layout_snapshot(1);
                 state.register_font(
                     999,
                     999,
@@ -493,8 +494,20 @@ fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
                     0,
                     0,
                 );
-                assert_no_text_readbacks(&state);
-                assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+                if change == "fallback" && tx < 0.0 {
+                    // The first flags=0 registration removed this alias from the
+                    // fallback chain. Repeating the same regular registration is
+                    // not a text-input or effective-font change, so the retained
+                    // offscreen paragraph remains valid.
+                    assert_eq!(state.text_layout_snapshot(1), before_registration);
+                    assert_eq!(settle_at(&mut state, &clock, 0.0), 0);
+                } else {
+                    assert_no_text_readbacks(
+                        &state,
+                        &format!("{change} flag removal at viewport {tx}"),
+                    );
+                    assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+                }
             }
         }
     }
@@ -507,7 +520,7 @@ fn offscreen_resize_modifier_and_cancellation_validate_effective_box() {
     let original = state.text_layout_snapshot(1);
     settle_at(&mut state, &clock, -100_000.0);
     assert!(state.set_modifier_box(1, 0.0, 0.0, 40.0, 100.0, 0.0, 0.0, false));
-    assert_no_text_readbacks(&state);
+    assert_no_text_readbacks(&state, "resize modifier");
     assert!(state.clean_modifiers());
     // Cancellation before shaping restores the original valid input key.
     assert_eq!(state.text_layout_snapshot(1), original);
@@ -517,7 +530,7 @@ fn offscreen_resize_modifier_and_cancellation_validate_effective_box() {
     assert_ne!(state.text_layout_snapshot(1), original);
     settle_at(&mut state, &clock, -100_000.0);
     assert!(state.clean_modifiers());
-    assert_no_text_readbacks(&state);
+    assert_no_text_readbacks(&state, "modifier cancellation");
     assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
     assert_eq!(state.text_layout_snapshot(1), original);
 }

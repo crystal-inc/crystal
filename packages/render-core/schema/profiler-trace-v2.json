@@ -973,16 +973,6 @@
         "unit": "count"
       },
       {
-        "id": 69,
-        "name": "text.base.variant_nodes_visited",
-        "unit": "count"
-      },
-      {
-        "id": 70,
-        "name": "text.base.normalized_records_visited",
-        "unit": "count"
-      },
-      {
         "id": 71,
         "name": "text.base.candidates",
         "unit": "count"
@@ -1063,103 +1053,13 @@
         "unit": "us"
       },
       {
-        "id": 87,
-        "name": "text.overrides.source_nodes_visited",
-        "unit": "count"
-      },
-      {
-        "id": 88,
-        "name": "text.overrides.instances_visited",
-        "unit": "count"
-      },
-      {
-        "id": 89,
-        "name": "text.overrides.variant_nodes_visited",
-        "unit": "count"
-      },
-      {
-        "id": 90,
-        "name": "text.overrides.normalized_records_visited",
-        "unit": "count"
-      },
-      {
-        "id": 91,
-        "name": "text.overrides.candidates",
-        "unit": "count"
-      },
-      {
-        "id": 92,
-        "name": "text.overrides.cache_checked",
-        "unit": "count"
-      },
-      {
-        "id": 93,
-        "name": "text.overrides.cache_hits",
-        "unit": "count"
-      },
-      {
-        "id": 94,
-        "name": "text.overrides.cache_miss_absent",
-        "unit": "count"
-      },
-      {
-        "id": 95,
-        "name": "text.overrides.cache_miss_version",
-        "unit": "count"
-      },
-      {
-        "id": 96,
-        "name": "text.overrides.cache_miss_box",
-        "unit": "count"
-      },
-      {
         "id": 97,
         "name": "text.overrides.layouts",
         "unit": "count"
       },
       {
-        "id": 98,
-        "name": "text.overrides.deferred",
-        "unit": "count"
-      },
-      {
-        "id": 99,
-        "name": "text.overrides.cache_removed",
-        "unit": "count"
-      },
-      {
-        "id": 100,
-        "name": "text.overrides.reindexed",
-        "unit": "count"
-      },
-      {
-        "id": 101,
-        "name": "text.overrides.invalidated_owners",
-        "unit": "count"
-      },
-      {
-        "id": 102,
-        "name": "text.overrides.traversal_us",
-        "unit": "us"
-      },
-      {
-        "id": 103,
-        "name": "text.overrides.prepare_us",
-        "unit": "us"
-      },
-      {
-        "id": 104,
-        "name": "text.overrides.retain_us",
-        "unit": "us"
-      },
-      {
         "id": 105,
         "name": "text.overrides.layout_us",
-        "unit": "us"
-      },
-      {
-        "id": 106,
-        "name": "text.overrides.reindex_us",
         "unit": "us"
       },
       {

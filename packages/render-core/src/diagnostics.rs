@@ -1,4 +1,4 @@
-//! Temporary, bounded text-preparation diagnostics. The entire module and every
+//! Bounded development-only text-preparation diagnostics. The entire module and every
 //! collection call are compiled only in debug builds. No document data is kept.
 pub mod functions;
 
@@ -13,8 +13,6 @@ use std::time::Instant;
 pub struct TextPassDiagnostics {
     pub source_nodes_visited: u64,
     pub instances_visited: u64,
-    pub variant_nodes_visited: u64,
-    pub normalized_records_visited: u64,
     pub candidates: u64,
     pub cache_checked: u64,
     pub cache_hits: u64,

@@ -232,25 +232,4 @@ mod tests {
         drop(Scope::enter(Function::GridQuery));
         assert_eq!(snapshot(), Snapshot::default());
     }
-
-    #[test]
-    #[ignore = "manual observer-cost measurement, not a performance assertion"]
-    fn nested_scope_observer_cost() {
-        for enabled in [false, true, false, true, false, true] {
-            super::super::set_enabled(enabled);
-            reset();
-            let start = Instant::now();
-            for _ in 0..100_000 {
-                let _parent = Scope::enter(Function::RegionQuery);
-                let _child = Scope::enter(Function::GridQuery);
-                std::hint::black_box(1);
-            }
-            eprintln!(
-                "nested scope enabled={enabled}: {:.1} ns/pair",
-                start.elapsed().as_nanos() as f64 / 100_000.0
-            );
-        }
-        super::super::set_enabled(false);
-        reset();
-    }
 }

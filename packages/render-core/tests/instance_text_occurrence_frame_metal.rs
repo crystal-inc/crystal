@@ -827,7 +827,20 @@ fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
     assert_ne!(live_after, live_before, "instance moves must change actual live pixels");
     let mut fresh_changed = state(true);
     assert_eq!(live_after, fresh_changed.sample_pixels(0, 0, WIDTH, HEIGHT));
-    assert_eq!(interleaved.text_layout_snapshot(SOURCE_TEXT), layout_before);
+    let layout_after = interleaved.text_layout_snapshot(SOURCE_TEXT);
+    assert_eq!(layout_after[0], layout_before[0], "snapshot schema version");
+    let revision_before = u64::from_le_bytes(layout_before[1..9].try_into().unwrap());
+    let revision_after = u64::from_le_bytes(layout_after[1..9].try_into().unwrap());
+    assert_eq!(
+        revision_after,
+        revision_before + 1,
+        "the incremental wire upsert advances the writer-visible revision"
+    );
+    assert_eq!(
+        &layout_after[9..],
+        &layout_before[9..],
+        "moving instances must preserve the source paragraph geometry"
+    );
     let actual = render_core::testing::decode_png_rgba(&finish_export(&mut interleaved, id));
     assert_eq!(actual, expected, "live context-wide flushes changed the pinned export");
 }

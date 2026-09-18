@@ -37,6 +37,44 @@ const samples = (start: number, end: number, offset = 0) =>
   }));
 
 describe('analyzeNativeFrameDiagnostics', () => {
+  it('accepts a sparse catalog without inventing zeros for retired metrics', () => {
+    const sparse = [
+      { id: 68, name: 'text.base.instances_visited', unit: 'count' },
+      { id: 71, name: 'text.base.candidates', unit: 'count' },
+      { id: 97, name: 'text.overrides.layouts', unit: 'count' },
+      { id: 105, name: 'text.overrides.layout_us', unit: 'us' },
+    ];
+    const result = analyzeNativeFrameDiagnostics(
+      [
+        detail(
+          1,
+          1,
+          sparse.map(({ id }) => ({ subjectId: id, score: id })),
+          {
+            sampleTotal: sparse.length,
+          },
+        ),
+      ],
+      sparse,
+    );
+    expect(result.frames[0]).toMatchObject({
+      complete: true,
+      issues: [],
+      metrics: {
+        'text.base.instances_visited': 68,
+        'text.base.candidates': 71,
+        'text.overrides.layouts': 97,
+        'text.overrides.layout_us': 105,
+      },
+    });
+    expect(result.frames[0]?.metrics).not.toHaveProperty(
+      'text.overrides.cache_hits',
+    );
+    expect(result.phasePercentiles).not.toHaveProperty(
+      'text.overrides.cache_hits',
+    );
+  });
+
   it('assembles fixed shards by session, producer and native frame, and reports raw native duration separately', () => {
     const result = analyzeNativeFrameDiagnostics(
       [

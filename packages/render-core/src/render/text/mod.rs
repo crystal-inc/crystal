@@ -359,7 +359,7 @@ pub struct ParagraphPmRange {
 /// Holds Skia `Paragraph` handles → lives render-side (the scene mirror stays
 /// Skia-free, per the twin invariant).
 pub struct CachedText {
-    /// Matches the node's text-upsert version (`ShapesPool::version_of`). The
+    /// Matches the node's text-input change stamp (`ShapesPool::version_of`). The
     /// pre-pass re-lays out when the live version diverges from this.
     pub version: u64,
     /// The constraint width the paragraphs were laid out at. A change to the

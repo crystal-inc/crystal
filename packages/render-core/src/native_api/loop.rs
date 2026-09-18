@@ -1601,8 +1601,15 @@ mod trace_tests {
                 .flat_map(|r| &r.samples[..r.sample_count as usize])
                 .collect();
             assert_eq!(samples.len(), super::super::frame_diagnostics::METRIC_COUNT);
-            for (i, value) in samples.iter().enumerate() {
-                assert_eq!(value.subject_id, (i + 1) as u64);
+            let schema: serde_json::Value = serde_json::from_str(include_str!(
+                "../../schema/profiler-trace-v2.json"
+            ))
+            .unwrap();
+            let catalog = schema["diagnosticMetrics"]["rust.render.diagnostics"]
+                .as_array()
+                .unwrap();
+            for (value, metric) in samples.iter().zip(catalog) {
+                assert_eq!(Some(value.subject_id), metric["id"].as_u64());
             }
             for (i, record) in details.iter().enumerate() {
                 assert_eq!(record.count, (i + 1) as u32);

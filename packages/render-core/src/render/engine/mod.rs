@@ -171,7 +171,7 @@ const FAST_MODE_IDLE_FRAMES: u32 = 4;
 
 /// Per-node laid-out text, keyed by the text node's id (B.1). Each entry is the
 /// node's `TextData` laid out ONCE by `layout_text` in the `render()` pre-pass
-/// (`layout_text_nodes`), cached until the node's text version or layout box
+/// (`layout_text_nodes`), cached until the node's text-input stamp or layout box
 /// width changes. Holds Skia `Paragraph` handles — render-side ONLY (the scene
 /// mirror stays Skia-free, the twin invariant). The PAINT walk reads it
 /// read-only via `TextLayouts` and never lays out (the speed mechanism).
@@ -314,7 +314,7 @@ pub struct RenderState {
     fonts: FontResourceStore,
     /// PER-NODE LAID-OUT TEXT CACHE (B.1) — the SPEED MECHANISM. The `render()`
     /// pre-pass `layout_text_nodes` lays out each `Kind::Text` node ONCE, keyed
-    /// by node id, re-laying-out only when the node's text version (`version_of`)
+    /// by node id, re-laying-out only when the node's text-input stamp (`version_of`)
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,

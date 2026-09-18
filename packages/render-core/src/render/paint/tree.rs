@@ -114,40 +114,4 @@ mod tests {
             .children_of(0)
             .is_empty());
     }
-    #[test]
-    #[ignore = "manual traversal-preparation cost characterization"]
-    fn sparse_and_dense_tree_preparation_cost() {
-        use std::{hint::black_box, time::Instant};
-        let mut pool = ShapesPool::new();
-        for id in 1..=10_000 {
-            pool.upsert(shape(id, 0));
-        }
-        for count in [16, 5_000, 10_000] {
-            let relevant: HashSet<u32> = (1..=count).collect();
-            for prepared in [false, true] {
-                let mut times = Vec::new();
-                for _ in 0..21 {
-                    let start = Instant::now();
-                    if prepared {
-                        let tree = PaintTree::new(black_box(&relevant), black_box(&pool));
-                        assert_eq!(black_box(tree.children_of(0)).len(), count as usize);
-                    } else {
-                        let roots: Vec<_> = pool
-                            .roots()
-                            .iter()
-                            .copied()
-                            .filter(|id| black_box(&relevant).contains(id))
-                            .collect();
-                        assert_eq!(black_box(roots).len(), count as usize);
-                    }
-                    times.push(start.elapsed().as_secs_f64() * 1000.);
-                }
-                times.sort_by(f64::total_cmp);
-                println!(
-                    "candidates={count} prepared={prepared} median_ms={:.4}",
-                    times[10]
-                );
-            }
-        }
-    }
 }

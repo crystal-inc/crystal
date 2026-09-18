@@ -7,9 +7,11 @@ use crate::trace::NumericSample;
 
 pub const SITE_ID: u16 = 19;
 pub const SCOPE_ID: u16 = 20;
-const BASE_METRIC_COUNT: usize = 114;
+const BASE_METRIC_COUNT: usize = 94;
+// Wire IDs are stable identities, independent of compact sample positions.
+const FIRST_FUNCTION_METRIC_ID: u64 = 115;
 // Published ID 179 remains dropped_scopes; new function metrics append after it.
-const DROPPED_SCOPES_INDEX: usize = 178;
+const DROPPED_SCOPES_INDEX: usize = BASE_METRIC_COUNT + 16 * 4;
 fn function_offset(index: usize) -> usize {
     BASE_METRIC_COUNT + index * 4 + usize::from(index >= 16)
 }
@@ -90,52 +92,32 @@ pub fn frame_diagnostic_samples(
         sample(66, metrics.paint.blur_layers as u64), // paint.blur_layers (count)
         sample(67, text.base.source_nodes_visited), // text.base.source_nodes_visited (count)
         sample(68, text.base.instances_visited), // text.base.instances_visited (count)
-        sample(69, text.base.variant_nodes_visited), // text.base.variant_nodes_visited (count)
-        sample(70, text.base.normalized_records_visited), // text.base.normalized_records_visited (count)
-        sample(71, text.base.candidates),                 // text.base.candidates (count)
-        sample(72, text.base.cache_checked),              // text.base.cache_checked (count)
-        sample(73, text.base.cache_hits),                 // text.base.cache_hits (count)
-        sample(74, text.base.cache_miss_absent),          // text.base.cache_miss_absent (count)
-        sample(75, text.base.cache_miss_version),         // text.base.cache_miss_version (count)
-        sample(76, text.base.cache_miss_box),             // text.base.cache_miss_box (count)
-        sample(77, text.base.layouts),                    // text.base.layouts (count)
-        sample(78, text.base.deferred),                   // text.base.deferred (count)
-        sample(79, text.base.cache_removed),              // text.base.cache_removed (count)
-        sample(80, text.base.reindexed),                  // text.base.reindexed (count)
-        sample(81, text.base.invalidated_owners),         // text.base.invalidated_owners (count)
-        sample(82, micros(text.base.traversal_ms)),       // text.base.traversal_us (us)
-        sample(83, micros(text.base.prepare_ms)),         // text.base.prepare_us (us)
-        sample(84, micros(text.base.retain_ms)),          // text.base.retain_us (us)
-        sample(85, micros(text.base.layout_ms)),          // text.base.layout_us (us)
-        sample(86, micros(text.base.reindex_ms)),         // text.base.reindex_us (us)
-        sample(87, text.overrides.source_nodes_visited), // text.overrides.source_nodes_visited (count)
-        sample(88, text.overrides.instances_visited),    // text.overrides.instances_visited (count)
-        sample(89, text.overrides.variant_nodes_visited), // text.overrides.variant_nodes_visited (count)
-        sample(90, text.overrides.normalized_records_visited), // text.overrides.normalized_records_visited (count)
-        sample(91, text.overrides.candidates),                 // text.overrides.candidates (count)
-        sample(92, text.overrides.cache_checked), // text.overrides.cache_checked (count)
-        sample(93, text.overrides.cache_hits),    // text.overrides.cache_hits (count)
-        sample(94, text.overrides.cache_miss_absent), // text.overrides.cache_miss_absent (count)
-        sample(95, text.overrides.cache_miss_version), // text.overrides.cache_miss_version (count)
-        sample(96, text.overrides.cache_miss_box), // text.overrides.cache_miss_box (count)
-        sample(97, text.overrides.layouts),       // text.overrides.layouts (count)
-        sample(98, text.overrides.deferred),      // text.overrides.deferred (count)
-        sample(99, text.overrides.cache_removed), // text.overrides.cache_removed (count)
-        sample(100, text.overrides.reindexed),    // text.overrides.reindexed (count)
-        sample(101, text.overrides.invalidated_owners), // text.overrides.invalidated_owners (count)
-        sample(102, micros(text.overrides.traversal_ms)), // text.overrides.traversal_us (us)
-        sample(103, micros(text.overrides.prepare_ms)), // text.overrides.prepare_us (us)
-        sample(104, micros(text.overrides.retain_ms)), // text.overrides.retain_us (us)
+        sample(71, text.base.candidates),        // text.base.candidates (count)
+        sample(72, text.base.cache_checked),     // text.base.cache_checked (count)
+        sample(73, text.base.cache_hits),        // text.base.cache_hits (count)
+        sample(74, text.base.cache_miss_absent), // text.base.cache_miss_absent (count)
+        sample(75, text.base.cache_miss_version), // text.base.cache_miss_version (count)
+        sample(76, text.base.cache_miss_box),    // text.base.cache_miss_box (count)
+        sample(77, text.base.layouts),           // text.base.layouts (count)
+        sample(78, text.base.deferred),          // text.base.deferred (count)
+        sample(79, text.base.cache_removed),     // text.base.cache_removed (count)
+        sample(80, text.base.reindexed),         // text.base.reindexed (count)
+        sample(81, text.base.invalidated_owners), // text.base.invalidated_owners (count)
+        sample(82, micros(text.base.traversal_ms)), // text.base.traversal_us (us)
+        sample(83, micros(text.base.prepare_ms)), // text.base.prepare_us (us)
+        sample(84, micros(text.base.retain_ms)), // text.base.retain_us (us)
+        sample(85, micros(text.base.layout_ms)), // text.base.layout_us (us)
+        sample(86, micros(text.base.reindex_ms)), // text.base.reindex_us (us)
+        sample(97, text.overrides.layouts),      // text.overrides.layouts (count)
         sample(105, micros(text.overrides.layout_ms)), // text.overrides.layout_us (us)
-        sample(106, micros(text.overrides.reindex_ms)), // text.overrides.reindex_us (us)
         sample(107, present.present_to_present_us as u64), // native.present_to_present_us (us)
         sample(108, present.between_frames_us as u64), // native.between_frames_us (us)
         sample(109, present.next_drawable_us as u64), // native.next_drawable_us (us)
-        sample(110, present.render_us as u64),    // native.render_us (us)
-        sample(111, present.present_us as u64),   // native.present_us (us)
+        sample(110, present.render_us as u64),   // native.render_us (us)
+        sample(111, present.present_us as u64),  // native.present_us (us)
         sample(112, present.presented_frames as u64), // native.presented_frames (count)
         sample(113, present.missed_drawables as u64), // native.missed_drawables (count)
-        sample(114, duration_us as u64),          // native.cycle_us (us)
+        sample(114, duration_us as u64),         // native.cycle_us (us)
     ];
     let mut out = [sample(0, 0); METRIC_COUNT];
     out[..BASE_METRIC_COUNT].copy_from_slice(&base);
@@ -150,7 +132,9 @@ pub fn frame_diagnostic_samples(
         .into_iter()
         .enumerate()
         {
-            out[offset + field] = sample((offset + field + 1) as u64, value);
+            let id =
+                FIRST_FUNCTION_METRIC_ID + (index * 4 + usize::from(index >= 16) + field) as u64;
+            out[offset + field] = sample(id, value);
         }
     }
     out[DROPPED_SCOPES_INDEX] = sample(179, text.functions.dropped_scopes);
@@ -170,6 +154,29 @@ fn micros(ms: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retired_measurements_are_absent_without_renumbering_live_metrics() {
+        let samples = frame_diagnostic_samples(
+            &FrameMetrics::default(),
+            &TextDiagnosticsSnapshot::default(),
+            &NativePresentMetrics::default(),
+            42,
+        );
+        let retired = [
+            69, 70, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 98, 99, 100, 101, 102, 103, 104, 106,
+        ];
+        assert!(samples
+            .iter()
+            .all(|sample| !retired.contains(&sample.subject_id)));
+        assert_eq!(
+            samples.iter().find(|sample| sample.subject_id == 114),
+            Some(&sample(114, 42))
+        );
+        for id in [68, 71, 86, 97, 105, 107, 115, 178, 179, 180, 243] {
+            assert!(samples.iter().any(|sample| sample.subject_id == id));
+        }
+    }
+
     #[test]
     fn numeric_catalog_matches_schema_and_preserves_explicit_zeros() {
         let schema: serde_json::Value =
@@ -204,7 +211,7 @@ mod tests {
     fn duration_units_and_large_counters_are_lossless_until_json_safe_limit() {
         let mut text = TextDiagnosticsSnapshot::default();
         text.overrides.layout_ms = 1.125;
-        text.overrides.instances_visited = u64::MAX;
+        text.overrides.layouts = u64::MAX;
         text.functions.functions[crate::diagnostics::functions::Function::GridQuery as usize] =
             crate::diagnostics::functions::Measurement {
                 calls: 7,
@@ -226,7 +233,7 @@ mod tests {
             &NativePresentMetrics::default(),
             42000,
         );
-        assert_eq!(values[178], sample(179, 17));
+        assert_eq!(values[DROPPED_SCOPES_INDEX], sample(179, 17));
         let schema: serde_json::Value =
             serde_json::from_str(include_str!("../../schema/profiler-trace-v2.json")).unwrap();
         let catalog = schema["diagnosticMetrics"]["rust.render.diagnostics"]
@@ -234,7 +241,7 @@ mod tests {
             .unwrap();
         for (name, expected) in [
             ("text.overrides.layout_us", 1125),
-            ("text.overrides.instances_visited", 9_007_199_254_740_991),
+            ("text.overrides.layouts", 9_007_199_254_740_991),
             ("native.cycle_us", 42000),
             ("function.dropped_scopes", 17),
             ("function.tile_eviction.calls", 3),
