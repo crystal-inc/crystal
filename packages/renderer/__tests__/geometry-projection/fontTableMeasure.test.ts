@@ -42,6 +42,15 @@ describe('createFontTableMeasureContextFactory', () => {
     expect(context.measureText('Hello world').width).toBeCloseTo(85.4063, 3);
   });
 
+  it('exposes deterministic vertical metrics from the supplied font table', () => {
+    const context = createFontTableMeasureContextFactory(faces())();
+    context.font = productionFontString(400, 16);
+    const metrics = context.measureText('Hg');
+
+    expect(metrics.fontBoundingBoxAscent).toBeCloseTo(15.5, 3);
+    expect(metrics.fontBoundingBoxDescent).toBeCloseTo(3.859375, 3);
+  });
+
   it('measures a family whose fallback list names Inter second', () => {
     const context = createFontTableMeasureContextFactory(faces())();
     // fontFamilyWithFallback('Lexend Deca') === '"Lexend Deca", "Inter", sans-serif'
