@@ -186,6 +186,42 @@ describe('synthetic ComponentSet wrap (task 2)', () => {
     expect(card.parentId).toBe(synthetic.id);
   });
 
+  it('keeps a synthetic Set as a valid direct child of an Auto Layout frame', () => {
+    const frame = treeNode(
+      'FRAME',
+      'Auto Layout components',
+      {
+        size: { x: 200, y: 100 },
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 },
+        stackMode: 'HORIZONTAL',
+        stackPrimaryAlignItems: 'MIN',
+        stackPrimarySizing: 'FIXED',
+        stackCounterSizing: 'FIXED',
+      },
+      [
+        treeNode('COMPONENT', 'Card', {
+          size: { x: 80, y: 40 },
+          transform: {
+            m00: 1,
+            m01: 0,
+            m02: 10,
+            m10: 0,
+            m11: 1,
+            m12: 10,
+          },
+        }),
+      ],
+    );
+
+    const { nodes } = convertFigmaTree([frame], [], new Map());
+    const parent = nodes.find(
+      (node) => node.name === 'Auto Layout components',
+    )!;
+    const synthetic = nodes.find((node) => node.name === 'variant-set')!;
+    expect(synthetic.parentId).toBe(parent.id);
+    expect(parent.components.children?.flexLayout).not.toBeNull();
+  });
+
   it('preserves children of a standalone COMPONENT under the variant (not the synthetic Set)', () => {
     const standalone = treeNode('COMPONENT', 'Card', {}, [
       treeNode('TEXT', 'label', { textData: { characters: 'label' } }),
