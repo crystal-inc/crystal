@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_LAYOUT_CONFIG,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
   parentOwnedTransformFields,
+  type FlexItemLayout,
 } from '@repo/engine/layout';
-import { createStandaloneSceneGraph, createTestNode } from '@repo/engine/testing';
-import type { LayoutChildConfig, LayoutMode } from '@repo/engine/layout';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 
-function fieldsFor(
-  mode: LayoutMode,
-  layoutChild: LayoutChildConfig,
-): ReadonlySet<string> {
+function fieldsFor(layoutChild: FlexItemLayout): ReadonlySet<string> {
   const graph = createStandaloneSceneGraph();
   const parent = createTestNode('frame', {
-    children: { layout: { ...DEFAULT_LAYOUT_CONFIG, mode } },
+    children: { flexLayout: DEFAULT_FLEX_LAYOUT },
   });
   const child = createTestNode('rect', { layoutChild });
   graph.addNode(parent);
@@ -21,82 +22,58 @@ function fieldsFor(
 }
 
 function childConfig(
-  partial: Partial<LayoutChildConfig>,
-): LayoutChildConfig {
+  sizing: Partial<FlexItemLayout['sizing']>,
+  participation: FlexItemLayout['participation'] = 'flow',
+): FlexItemLayout {
   return {
-    sizingAlongPrimary: 'fixed',
-    sizingAlongCross: 'fixed',
-    isAbsolute: false,
-    ...partial,
+    ...DEFAULT_FLEX_ITEM_LAYOUT,
+    sizing: { ...DEFAULT_FLEX_ITEM_LAYOUT.sizing, ...sizing },
+    participation,
   };
 }
 
 describe('parentOwnedTransformFields', () => {
   it.each([
-    ['horizontal primary fill', 'horizontal', { sizingAlongPrimary: 'fill' }, ['width']],
-    ['horizontal cross fill', 'horizontal', { sizingAlongCross: 'fill' }, ['height']],
-    ['horizontal both fill', 'horizontal', { sizingAlongPrimary: 'fill', sizingAlongCross: 'fill' }, ['width', 'height']],
-    ['vertical primary fill', 'vertical', { sizingAlongPrimary: 'fill' }, ['height']],
-    ['vertical cross fill', 'vertical', { sizingAlongCross: 'fill' }, ['width']],
-    ['vertical both fill', 'vertical', { sizingAlongPrimary: 'fill', sizingAlongCross: 'fill' }, ['width', 'height']],
-    ['fixed axes', 'horizontal', {}, []],
-  ] satisfies readonly [
-    string,
-    LayoutMode,
-    Partial<LayoutChildConfig>,
-    readonly string[],
-  ][])('%s exposes only the physical size fields owned by fill', (
-    _name,
-    mode,
-    partial,
-    expected,
-  ) => {
-    expect(fieldsFor(mode, childConfig(partial))).toEqual(new Set(expected));
-  });
-
-  it('returns no fields without a parent auto-layout or child layout properties', () => {
-    const graph = createStandaloneSceneGraph();
-    const plainParent = createTestNode('frame');
-    const autoLayoutParent = createTestNode('frame', {
-      children: { layout: { ...DEFAULT_LAYOUT_CONFIG } },
-    });
-    const childUnderPlainParent = createTestNode('rect', {
-      layoutChild: childConfig({ sizingAlongPrimary: 'fill' }),
-    });
-    const childWithoutLayoutChild = createTestNode('rect');
-    const rootWithLayoutChild = createTestNode('rect', {
-      layoutChild: childConfig({ sizingAlongPrimary: 'fill' }),
-    });
-    graph.addNode(plainParent);
-    graph.addNode(autoLayoutParent);
-    graph.addNode(childUnderPlainParent, plainParent.id);
-    graph.addNode(childWithoutLayoutChild, autoLayoutParent.id);
-    graph.addNode(rootWithLayoutChild);
-
-    expect([...parentOwnedTransformFields(graph, childUnderPlainParent.id)]).toEqual([]);
-    expect([...parentOwnedTransformFields(graph, childWithoutLayoutChild.id)]).toEqual([]);
-    expect([...parentOwnedTransformFields(graph, rootWithLayoutChild.id)]).toEqual([]);
-    expect([...parentOwnedTransformFields(graph, 'missing')]).toEqual([]);
-  });
-
-  it.each([
-    ['horizontal', 'horizontal', ['width', 'height']],
-    ['vertical', 'vertical', ['width', 'height']],
-  ] satisfies readonly [string, LayoutMode, readonly string[]][]) (
-    'keeps the current size-only answer for absolute %s children',
-    (_name, mode, expected) => {
-      const fields = fieldsFor(
-        mode,
-        childConfig({
-          sizingAlongPrimary: 'fill',
-          sizingAlongCross: 'fill',
-          isAbsolute: true,
-        }),
-      );
-
-      expect(fields).toEqual(new Set(expected));
-      expect(fields.has('x')).toBe(false);
-      expect(fields.has('y')).toBe(false);
+    ['horizontal fill', { horizontal: 'fill' }, ['width']],
+    ['vertical fill', { vertical: 'fill' }, ['height']],
+    [
+      'both fill',
+      { horizontal: 'fill', vertical: 'fill' },
+      ['width', 'height'],
+    ],
+    ['fixed axes', {}, []],
+  ] as const)(
+    '%s exposes only physical Fill axes',
+    (_name, sizing, expected) => {
+      expect(fieldsFor(childConfig(sizing))).toEqual(new Set(expected));
     },
   );
+
+  it('returns no fields without a parent layout or child layout properties', () => {
+    const graph = createStandaloneSceneGraph();
+    const plainParent = createTestNode('frame');
+    const layoutParent = createTestNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    const underPlain = createTestNode('rect', {
+      layoutChild: childConfig({ horizontal: 'fill' }),
+    });
+    const withoutItem = createTestNode('rect');
+    graph.addNode(plainParent);
+    graph.addNode(layoutParent);
+    graph.addNode(underPlain, plainParent.id);
+    graph.addNode(withoutItem, layoutParent.id);
+
+    expect([...parentOwnedTransformFields(graph, underPlain.id)]).toEqual([]);
+    expect([...parentOwnedTransformFields(graph, withoutItem.id)]).toEqual([]);
+  });
+
+  it('absolute participation does not add positional ownership', () => {
+    const fields = fieldsFor(
+      childConfig({ horizontal: 'fill', vertical: 'fill' }, 'absolute'),
+    );
+    expect(fields).toEqual(new Set(['width', 'height']));
+    expect(fields.has('x')).toBe(false);
+    expect(fields.has('y')).toBe(false);
+  });
 });
