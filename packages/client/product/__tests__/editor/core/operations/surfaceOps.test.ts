@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
+import { SceneGeometryProjection } from '@repo/renderer';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -35,7 +37,9 @@ afterEach(() => {
 });
 
 async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `ws-${Math.random().toString(36).slice(2)}`,
+  });
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   const detachScene = attachSceneGraph(page.sceneGraph);
@@ -49,7 +53,9 @@ async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
 
 function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
   return {
-    ...createNode('rect', { transform: { x, y, width: w, height: h , rotation: 0 } }),
+    ...createNode('rect', {
+      transform: { x, y, width: w, height: h, rotation: 0 },
+    }),
     id,
   };
 }
@@ -109,7 +115,10 @@ describe('convertNodeType (surface) — atomicity', () => {
     });
     const baseline = doc.undo.undoStackLength;
 
-    const res = await convertNodeType({ nodeIds: ['f1', 'f2'], targetType: 'section' });
+    const res = await convertNodeType({
+      nodeIds: ['f1', 'f2'],
+      targetType: 'section',
+    });
 
     expect(res.ok).toBe(true);
     expect(graph.getNode('f1')!.type).toBe('section');
@@ -132,7 +141,10 @@ describe('convertNodeType (surface) — atomicity', () => {
     });
     const baseline = doc.undo.undoStackLength;
 
-    const res = await convertNodeType({ nodeIds: ['f1', 'f2'], targetType: 'section' });
+    const res = await convertNodeType({
+      nodeIds: ['f1', 'f2'],
+      targetType: 'section',
+    });
 
     expect(res.ok).toBe(false);
     // NEITHER node converted — partial conversion would leave a mixed state.
@@ -155,7 +167,11 @@ describe('alignSelection (surface)', () => {
     });
     const baseline = doc.undo.undoStackLength;
 
-    const res = await alignSelection({ nodeIds: ['a', 'b', 'c'], axis: 'horizontal', anchor: 'start' });
+    const res = await alignSelection({
+      nodeIds: ['a', 'b', 'c'],
+      axis: 'horizontal',
+      anchor: 'start',
+    });
 
     expect(res.ok).toBe(true);
     expect(graph.getNode('a')!.components.transform.x).toBe(0);
@@ -168,7 +184,11 @@ describe('alignSelection (surface)', () => {
     const { doc, graph } = await setup();
     await doc.atomic('seed', () => graph.addNode(rectAt('solo', 25, 25)));
 
-    const res = await alignSelection({ nodeIds: ['solo'], axis: 'horizontal', anchor: 'center' });
+    const res = await alignSelection({
+      nodeIds: ['solo'],
+      axis: 'horizontal',
+      anchor: 'center',
+    });
 
     expect(res.ok).toBe(true);
     // Centering one node against its own bbox leaves it exactly where it was.
@@ -177,7 +197,11 @@ describe('alignSelection (surface)', () => {
 
   it('empty selection → ok:true, no throw', async () => {
     await setup();
-    const res = await alignSelection({ nodeIds: [], axis: 'vertical', anchor: 'end' });
+    const res = await alignSelection({
+      nodeIds: [],
+      axis: 'vertical',
+      anchor: 'end',
+    });
     expect(res.ok).toBe(true);
   });
 });
@@ -196,7 +220,10 @@ describe('distributeSelection (surface)', () => {
     });
     const baseline = doc.undo.undoStackLength;
 
-    const res = await distributeSelection({ nodeIds: ['a', 'b', 'c'], axis: 'horizontal' });
+    const res = await distributeSelection({
+      nodeIds: ['a', 'b', 'c'],
+      axis: 'horizontal',
+    });
 
     expect(res.ok).toBe(true);
     expect(graph.getNode('a')!.components.transform.x).toBe(0);
@@ -213,7 +240,10 @@ describe('distributeSelection (surface)', () => {
     });
     const baseline = doc.undo.undoStackLength;
 
-    const res = await distributeSelection({ nodeIds: ['a', 'b'], axis: 'horizontal' });
+    const res = await distributeSelection({
+      nodeIds: ['a', 'b'],
+      axis: 'horizontal',
+    });
 
     expect(res.ok).toBe(true);
     expect(graph.getNode('a')!.components.transform.x).toBe(0);
@@ -228,7 +258,9 @@ describe('distributeSelection (surface)', () => {
 describe('duplicateNodes (surface)', () => {
   it('creates a clone, selects it, and produces ONE undo entry', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'orig' }));
+    await doc.atomic('seed', () =>
+      graph.addNode({ ...createTestNode('rect'), id: 'orig' }),
+    );
     const baseline = doc.undo.undoStackLength;
 
     const res = await duplicateNodes({ nodeIds: ['orig'] });
@@ -246,6 +278,105 @@ describe('duplicateNodes (surface)', () => {
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual([cloneId]);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('reflows a current Hug parent in the same receipt and replays frozen bytes', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      const frame = {
+        ...createTestNode('frame', {
+          transform: { x: 0, y: 0, width: 40, height: 30, rotation: 0 },
+          children: {
+            clipContent: false,
+            flexLayout: {
+              mode: 'flex',
+              direction: 'horizontal',
+              sizing: { horizontal: 'hug', vertical: 'hug' },
+              alignment: { horizontal: 'start', vertical: 'start' },
+              distribution: { mode: 'packed', gap: 5 },
+              wrap: false,
+              counterAxis: { mode: 'auto' },
+              stacking: 'last-on-top',
+              padding: { top: 10, right: 10, bottom: 10, left: 10 },
+              strokesIncludedInLayout: true,
+            },
+          },
+        }),
+        id: 'frame',
+      };
+      graph.addNode(frame);
+      const original = rectAt('original', 10, 10, 20, 10);
+      graph.addNode(
+        {
+          ...original,
+          components: {
+            ...original.components,
+            layoutChild: {
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              participation: 'flow',
+              bounds: { horizontal: {}, vertical: {} },
+            },
+          },
+        },
+        frame.id,
+      );
+    });
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const before = JSON.stringify(encodeNativeSceneSnapshot(graph, ['frame']));
+    const projection = vi.spyOn(SceneGeometryProjection.prototype, 'project');
+
+    const result = await duplicateNodes({ nodeIds: ['original'] });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const duplicateId = result.data!.rootIds[0]!;
+    expect(graph.getNode('frame')?.components.transform).toMatchObject({
+      width: 65,
+      height: 30,
+    });
+    expect(graph.getNode(duplicateId)?.components.transform).toMatchObject({
+      x: 35,
+      y: 10,
+      width: 20,
+      height: 10,
+    });
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    const after = JSON.stringify(encodeNativeSceneSnapshot(graph, ['frame']));
+
+    await doc.undo.undoAsync();
+    expect(JSON.stringify(encodeNativeSceneSnapshot(graph, ['frame']))).toBe(
+      before,
+    );
+    await doc.undo.redoAsync();
+    expect(JSON.stringify(encodeNativeSceneSnapshot(graph, ['frame']))).toBe(
+      after,
+    );
+    expect(projection).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back clone insertion when current geometry projection fails', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('rect'), id: 'original' });
+    });
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    vi.spyOn(
+      SceneGeometryProjection.prototype,
+      'project',
+    ).mockImplementationOnce(() => {
+      throw new Error('projection failed');
+    });
+
+    const result = await duplicateNodes({ nodeIds: ['original'] });
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'duplicate-failed' },
+    });
+    expect(graph.getAllNodes().size).toBe(1);
+    expect(doc.undo.undoStackLength).toBe(baseline);
   });
 });
 
@@ -275,7 +406,9 @@ describe('unwrapContainer (surface)', () => {
 
   it('skips a non-unwrappable node silently (ok:true, node untouched)', async () => {
     const { doc, graph } = await setup();
-    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'r' }));
+    await doc.atomic('seed', () =>
+      graph.addNode({ ...createTestNode('rect'), id: 'r' }),
+    );
 
     const res = await unwrapContainer({ nodeIds: ['r'] });
 

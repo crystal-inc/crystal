@@ -8,6 +8,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { nodeSceneTargets } from '@repo/engine/scene';
+import { materializeSceneGeometry } from '@repo/renderer';
 
 export interface DuplicateNodesData {
   rootIds: string[];
@@ -16,26 +17,19 @@ export interface DuplicateNodesData {
 async function _duplicateNodes(
   input: DuplicateNodesInput,
 ): Promise<OperationResult<DuplicateNodesData>> {
-  try {
-    const graph = requireGraph();
-    // Engine returns slots index-aligned with input (null for missing
-    // sources); strip nulls for the success surface.
-    const rootIds = engineDuplicateNodes(graph, input.nodeIds).filter(
-      (id): id is string => id !== null,
-    );
-    if (rootIds.length > 0) {
-      useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds));
-    }
-    return { ok: true, data: { rootIds } };
-  } catch (e) {
-    return {
-      ok: false,
-      error: {
-        code: 'duplicate-failed',
-        message: e instanceof Error ? e.message : String(e),
-      },
-    };
+  const graph = requireGraph();
+  // Engine returns slots index-aligned with input (null for missing
+  // sources); strip nulls for the success surface.
+  const rootIds = engineDuplicateNodes(graph, input.nodeIds).filter(
+    (id): id is string => id !== null,
+  );
+  if (rootIds.length > 0) {
+    // A duplicate inserted into current Flex changes the owning island. Persist
+    // its one validated fixpoint in the same atomic action as clone creation.
+    materializeSceneGeometry(graph, rootIds);
+    useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds));
   }
+  return { ok: true, data: { rootIds } };
 }
 
 /**
@@ -52,5 +46,17 @@ export async function duplicateNodes(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Duplicate', () => _duplicateNodes(input));
+  try {
+    return await runWorkspaceAction(doc, 'Duplicate', () =>
+      _duplicateNodes(input),
+    );
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'duplicate-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
 }
