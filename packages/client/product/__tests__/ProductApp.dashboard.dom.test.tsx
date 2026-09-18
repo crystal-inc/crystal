@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -12,6 +12,10 @@ const editorScreen = vi.hoisted(() =>
 
 vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
+}));
+
+vi.mock('@/features/editor/bench/BenchScreen', () => ({
+  BenchScreen: ({ sceneId }: { sceneId: string }) => <h1>Benchmark {sceneId}</h1>,
 }));
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
@@ -97,7 +101,7 @@ describe('ProductApp dashboard routing', () => {
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
-  it('opens the product profiler from the dashboard shortcut', async () => {
+  it('opens the profiler and navigates to a benchmark through the product router', async () => {
     renderProduct('/');
     await screen.findByRole('region', { name: 'Workspace dashboard' });
 
@@ -115,6 +119,10 @@ describe('ProductApp dashboard routing', () => {
       screen.getByRole('dialog', { name: 'Editor devtools' }),
     ).toBeTruthy();
     expect(screen.getByText(/canvas inactive/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Modern · 1k' }));
+    expect(await screen.findByRole('heading', { name: 'Benchmark modern-1k' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/bench/modern-1k');
+    expect(screen.getByRole('dialog', { name: 'Editor devtools' })).toBeTruthy();
   });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {

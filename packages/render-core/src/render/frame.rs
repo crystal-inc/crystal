@@ -116,6 +116,9 @@ pub fn run_frame(
     read_cost: impl Fn() -> u32,
     mut paint_tile: impl FnMut(Tile),
 ) -> FrameType {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileBatch);
+
     let max_tiles = max_tiles.max(1);
     let start = clock.now_ms();
     let mut painted: usize = 0;

@@ -15,6 +15,7 @@ import {
   resolveSpecSelection,
 } from '../../config/suites.ts';
 import { MACOS_EMBEDDED_PROFILE } from '../../harness/core/runtime/automationProfile.ts';
+import { EmbeddedLocatorService } from '../../services/embeddedWebdriver/EmbeddedLocatorService.ts';
 import { MACOS_TARGET } from '../../harness/core/runtime/target.ts';
 
 const EMBEDDED_EDITOR_SPECS = [
@@ -40,6 +41,7 @@ const EMBEDDED_EDITOR_SPECS = [
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',
+  'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 const DIAGNOSTIC_CREATION_SPECS = [
   'specs/editor/creation/native-pointer.delivery.gate.e2e.ts',
@@ -172,7 +174,7 @@ test('macOS embedded execution composes Tauri with one local native E2E runtime 
       ).length,
     },
     {
-      total: 2,
+      total: 3,
       tauri: 1,
       nativeRuntime: 1,
       appium: 0,
@@ -223,4 +225,8 @@ test('global Tauri injection is enabled only by the E2E config overlay', () => {
     readTauriConfig('tauri.conf.json').app?.withGlobalTauri,
     undefined,
   );
+});
+
+test('embedded provider installs one locator transaction boundary', () => {
+  assert.equal((config.services ?? []).filter(service => Array.isArray(service) && service[0] === EmbeddedLocatorService).length, 1);
 });

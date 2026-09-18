@@ -142,10 +142,10 @@ fn list_paragraph_gets_a_prefix_and_indented_origin() {
     // Body text is pushed right into the column past the gutter.
     assert_eq!(cached.x_origins[0], 24.0);
     let prefix = cached.prefixes[0].as_ref().expect("bullet prefix");
-    assert_eq!(prefix.glyph, "\u{2022}");
+    assert!(prefix.paragraph.longest_line() > 0.0);
     // Marker sits inside the gutter, left of the body text (x = 24).
     assert!(prefix.x > 0.0 && prefix.x < cached.x_origins[0]);
-    assert!(prefix.baseline_y > 0.0);
+    assert!(prefix.y > 0.0);
 }
 
 #[test]
@@ -671,13 +671,11 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     let fonts = FontStore::with_bundled();
     let text = two_paragraph_node();
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
-    // Header: version byte, the exact cached-content revision, then line_count.
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0, 731);
+    assert_eq!(u64::from_le_bytes(buf[1..9].try_into().unwrap()), 731);
+    // Header: version byte, the explicit writer revision, then line_count.
     assert_eq!(buf[0], LAYOUT_SNAPSHOT_VERSION);
-    assert_eq!(
-        u64::from_le_bytes(buf[1..9].try_into().unwrap()),
-        cached.version
-    );
+    assert_ne!(cached.version, 731);
     let line_count = u32::from_le_bytes(buf[9..13].try_into().unwrap());
     assert_eq!(line_count, 2);
     // First line: read block_start, baseline, height, x_origin, pm_start,
@@ -759,7 +757,7 @@ fn snapshot_keeps_authored_text_and_exposes_the_exact_textcase_paint() {
             ..Default::default()
         };
         let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 17, None);
-        let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+        let buf = serialize_layout_snapshot(&cached, &text, 0.0, cached.version);
         let read_u32 = |offset: usize| {
             u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize
         };
@@ -801,7 +799,7 @@ fn snapshot_serializes_wrapped_visual_lines_in_painted_coordinates() {
     assert!(visual_lines.len() > 1, "fixture must wrap");
 
     let v_offset = 37.0;
-    let buf = serialize_layout_snapshot(&cached, &text, v_offset);
+    let buf = serialize_layout_snapshot(&cached, &text, v_offset, cached.version);
     let line_count = u32::from_le_bytes(buf[9..13].try_into().unwrap()) as usize;
     assert_eq!(line_count, visual_lines.len());
 
@@ -843,7 +841,7 @@ fn snapshot_preserves_center_and_right_alignment_with_vertical_paint_offsets() {
         assert!(metrics.left > 0.0, "fixture must carry horizontal alignment");
 
         let v_offset = 180.0 - cached.total_height;
-        let buf = serialize_layout_snapshot(&cached, &text, v_offset);
+        let buf = serialize_layout_snapshot(&cached, &text, v_offset, cached.version);
         let block_start = f32::from_le_bytes(buf[13..17].try_into().unwrap());
         let x_origin = f32::from_le_bytes(buf[25..29].try_into().unwrap());
         assert!(
@@ -875,7 +873,7 @@ fn snapshot_advances_position_caret_mid_word() {
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0, cached.version);
 
     // Walk to the run's advances (header + line header + run header + source).
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -922,7 +920,7 @@ fn snapshot_advances_track_multi_run_line() {
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0, cached.version);
 
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
@@ -1501,7 +1499,7 @@ fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
         let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
         let canvas = surface.canvas();
         canvas.clear(skia_safe::Color::WHITE);
-        paint_text(canvas, &fonts, &cached, 4.0, 4.0, 0.0, opacity);
+        paint_text(canvas, &cached, 4.0, 4.0, 0.0, opacity);
         read_back(canvas)
     };
 
@@ -1547,7 +1545,7 @@ fn auto_width_raster_keeps_single_cluster_ink_at_its_natural_x() {
         let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
         let canvas = surface.canvas();
         canvas.clear(skia_safe::Color::WHITE);
-        paint_text(canvas, &fonts, &cached, 32.0, 4.0, 0.0, 1.0);
+        paint_text(canvas, &cached, 32.0, 4.0, 0.0, 1.0);
 
         let info = skia_safe::ImageInfo::new_n32_premul((W, H), None);
         let row_bytes = (W * 4) as usize;
@@ -1647,6 +1645,30 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
         same_layout.content_width,
         base_layout.content_width,
     );
+}
+
+
+#[test]
+fn list_marker_is_included_in_layout_memory_admission() {
+    let mut text = TextData {
+        paragraphs: vec![paragraph(vec![span(
+            "item",
+            "inter-400-normal",
+            16.0,
+            0x000000FF,
+        )])],
+        ..Default::default()
+    };
+    for has_stroke in [false, true] {
+        text.paragraphs[0].list_style = ListStyle::None;
+        let plain = text_layout_working_bytes(&text, has_stroke).unwrap();
+        text.paragraphs[0].list_style = ListStyle::Dot;
+        let listed = text_layout_working_bytes(&text, has_stroke).unwrap();
+        assert!(
+            listed >= plain + 64 * 1024,
+            "prepared marker needs its own paragraph allowance"
+        );
+    }
 }
 
 // ───────────────────────────── CANONICAL METRICS ─────────────────────────────
@@ -2005,7 +2027,7 @@ mod canonical_metrics {
                 "caret and selection must share the painted leading edge: {caret_x} vs {selection_x}",
             );
 
-            let snapshot = serialize_layout_snapshot(&cached, &text, 0.0);
+            let snapshot = serialize_layout_snapshot(&cached, &text, 0.0, cached.version);
             assert_eq!(snapshot[0], LAYOUT_SNAPSHOT_VERSION);
             let header_bytes = 1 + std::mem::size_of::<u64>() + std::mem::size_of::<u32>();
             let x_origin_offset = header_bytes + 3 * std::mem::size_of::<f32>();

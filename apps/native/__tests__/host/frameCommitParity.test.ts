@@ -38,10 +38,7 @@ const rustSource = readFileSync(
 );
 const rustPackedReplyFixture = JSON.parse(
   readFileSync(
-    resolve(
-      process.cwd(),
-      'fixtures/frame-commit-reply-rust-pack.json',
-    ),
+    resolve(process.cwd(), 'fixtures/frame-commit-reply-rust-pack.json'),
     'utf8',
   ),
 ) as { cases: Array<{ name: string; hex: string }> };
@@ -164,6 +161,29 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
       viewportRevision: 3,
     });
   });
+
+  it.each([
+    [1n, 1n, 0n, 1n, true],
+    [1n, 1n, 1n, 0n, true],
+    [1n, 1n, 0n, 0n, true],
+    [0n, 1n, 0n, 0n, false],
+    [1n, 0n, 0n, 0n, false],
+    [1n, 1n, 9007199254740992n, 0n, false],
+    [1n, 1n, 0n, 9007199254740992n, false],
+  ])(
+    'distinguishes zero-based revisions from positive frame/input IDs (%s, %s, %s, %s)',
+    (frameId, inputSeq, sceneRevision, viewportRevision, valid) => {
+      const bytes = new Uint8Array(52);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(0, FRAME_REPLY_MAGIC, true);
+      view.setUint16(4, 1, true);
+      view.setUint8(6, 1);
+      [frameId, inputSeq, sceneRevision, viewportRevision].forEach(
+        (value, index) => view.setBigUint64(12 + index * 8, value, true),
+      );
+      expect(decodeFrameCommitReply(bytes) !== null).toBe(valid);
+    },
+  );
 
   it('emits v1 without context and v2 with the exact compact context', () => {
     const record = {

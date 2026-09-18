@@ -5,6 +5,11 @@ import {
   type EscapeContext,
   type EscapeResolution,
 } from '../../src/interactions/InteractionLayer';
+import {
+  drainInteractionEventCosts,
+  noteInteractionOp,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
@@ -32,6 +37,7 @@ function createLayer(): InteractionLayer {
 }
 
 afterEach(() => {
+  setInteractionCostRecording(false);
   for (const layer of layers.splice(0)) layer.destroy();
   vi.restoreAllMocks();
 });
@@ -1340,5 +1346,33 @@ describe('InteractionLayer', () => {
     expect(viewport).toMatchObject({ x: 30, y: 40 });
     expect(cursor.resetTemporary).toHaveBeenCalledTimes(1);
     expect(resolution).toEqual({ handled: true, releasePointer: true });
+  });
+});
+
+describe('InteractionLayer scoped costs', () => {
+  it('excludes unrelated work and closes the scope when a handler throws', () => {
+    const layer = createLayer();
+    class CountingHandler extends MockHandler {
+      fail = true;
+      override onPointerDown(): void {
+        noteInteractionOp('hitTestGrab');
+        if (this.fail) throw new Error('handler failed');
+      }
+    }
+    const handler = new CountingHandler(10, true);
+    layer.register(handler);
+    layer.initAll(context() as never);
+    const canvas = document.createElement('canvas');
+    setInteractionCostRecording(true);
+    noteInteractionOp('effectiveSceneGraph');
+    expect(() => layer.route(pointer('pointerdown', 1), canvas)).toThrow(
+      'handler failed',
+    );
+    handler.fail = false;
+    noteInteractionOp('resolveSceneTarget');
+    layer.route(pointer('pointerdown', 1), canvas);
+    expect(drainInteractionEventCosts()).toEqual([
+      expect.objectContaining({ type: 'pointerdown', ops: { hitTestGrab: 1 } }),
+    ]);
   });
 });

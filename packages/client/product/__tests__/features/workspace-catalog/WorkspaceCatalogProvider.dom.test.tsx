@@ -233,6 +233,11 @@ describe('WorkspaceCatalogProvider', () => {
     expect(
       await screen.findByRole('button', { name: 'New project' }),
     ).not.toBeNull();
+    expect(fake.catalog.listWorkspaces).toHaveBeenCalledWith({
+      kind: 'recent',
+      teamId,
+      userId,
+    });
     expect(createWorkspaceCatalog).toHaveBeenCalledOnce();
     expect(fake.catalog.getLocalIdentity).toHaveBeenCalledOnce();
     expect(fake.catalog.getCurrentTeam).toHaveBeenCalledOnce();

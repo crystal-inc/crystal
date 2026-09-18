@@ -1,9 +1,23 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { act, render, screen, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../../src/inputs/Input';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function holdAnimationFrames() {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+    frames.push(callback);
+    return frames.length;
+  });
+  return () => {
+    act(() => frames.splice(0).forEach((callback) => callback(16)));
+  };
+}
 
 function renderInput(onChange: (v: number) => void) {
   return render(
@@ -22,6 +36,56 @@ function renderInput(onChange: (v: number) => void) {
  * commit-transition; these guard that it now commits from EXACTLY one place.
  */
 describe('<Input.Value> editing commit lifecycle', () => {
+  it.each(['click', 'tab'] as const)(
+    'selects the starting value on %s so typing replaces it',
+    async (activation) => {
+      holdAnimationFrames();
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderInput(onChange);
+      const input = screen.getByLabelText<HTMLInputElement>('X');
+
+      if (activation === 'click') await user.click(input);
+      else await user.tab();
+
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(0);
+      expect(input.selectionEnd).toBe(input.value.length);
+      await user.keyboard('24{Enter}');
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(24);
+    },
+  );
+
+  it('preserves digits typed before the next animation frame', async () => {
+    const flushFrame = holdAnimationFrames();
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderInput(onChange);
+
+    const input = screen.getByLabelText('X');
+    await user.click(input);
+    await user.clear(input);
+    await user.keyboard('2');
+    flushFrame();
+    await user.keyboard('4{Enter}');
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(24);
+  });
+
+  it('does not reclaim focus after the user leaves before the next frame', async () => {
+    const flushFrame = holdAnimationFrames();
+    const user = userEvent.setup();
+    renderInput(vi.fn());
+    render(<button>Elsewhere</button>);
+
+    await user.click(screen.getByLabelText('X'));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    await user.click(elsewhere);
+    flushFrame();
+
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('commits exactly once on Enter (no double-commit from the cleanup)', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

@@ -97,6 +97,19 @@ test("shape and container creation stays on the embedded macOS profile", () => {
   }
 });
 
+test("selection transforms use document geometry on Chromium and native Embedded", () => {
+  const spec = "specs/editor/transforms/selection-transforms.e2e.ts";
+  assert.deepEqual(automationProfilesForSpec(spec), [
+    "web-chromium",
+    "macos-embedded",
+  ]);
+  assert.equal(isSpecTargetEligible(WEB_TARGET, spec), true);
+  assert.equal(isSpecTargetEligible(MACOS_TARGET, spec), true);
+  assert.equal(isSpecProfileEligible(WEB_TARGET, WEB_CHROMIUM_PROFILE, spec), true);
+  assert.equal(isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, spec), true);
+  assert.equal(isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, spec), false);
+});
+
 test("held frame capture uses the embedded pointer profile on macOS", () => {
   assert.deepEqual(automationProfilesForSpec(HELD_FRAME_CAPTURE_SPEC), [
     "web-chromium",

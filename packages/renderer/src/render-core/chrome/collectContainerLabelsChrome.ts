@@ -41,7 +41,9 @@ import {
   COMPONENT_SELECTION_COLOR,
 } from '../../config';
 import {
-  layoutContainerLabels,
+  layoutPreparedContainerLabels,
+  prepareContainerLabels,
+  type PreparedContainerLabel,
   type ContainerLabelColors,
   type LabelMeasure,
   type LaidOutContainerLabel,
@@ -106,12 +108,16 @@ export function createCanvasLabelMeasurer():
  */
 export function laidOutContainerLabels(
   inputs: CollectContainerLabelsChromeInputs,
+  prepared?: readonly PreparedContainerLabel[],
 ): LaidOutContainerLabel[] {
   if (!inputs.lodFlags.showContainerLabels) return [];
 
   const colors: ContainerLabelColors = {
     ordinary: {
-      idle: inputs.theme === 'dark' ? CONTAINER_LABEL_COLOR_DARK : CONTAINER_LABEL_COLOR_LIGHT,
+      idle:
+        inputs.theme === 'dark'
+          ? CONTAINER_LABEL_COLOR_DARK
+          : CONTAINER_LABEL_COLOR_LIGHT,
       // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB.
       active: inputs.selectionColor >>> 8,
     },
@@ -121,16 +127,19 @@ export function laidOutContainerLabels(
     },
   };
 
-  return layoutContainerLabels({
-    graph: inputs.graph,
-    presence: inputs.presence,
-    worldTransformCache: inputs.worldTransformCache,
-    viewport: inputs.viewport,
-    selectedIds: inputs.selectedIds,
-    hoveredId: inputs.hoveredId,
-    colors,
-    measure: inputs.measure,
-  });
+  return layoutPreparedContainerLabels(
+    prepared ?? prepareContainerLabels(inputs),
+    {
+      graph: inputs.graph,
+      presence: inputs.presence,
+      worldTransformCache: inputs.worldTransformCache,
+      viewport: inputs.viewport,
+      selectedIds: inputs.selectedIds,
+      hoveredId: inputs.hoveredId,
+      colors,
+      measure: inputs.measure,
+    },
+  );
 }
 
 /**
@@ -140,17 +149,20 @@ export function laidOutContainerLabels(
  */
 export function collectContainerLabelsChrome(
   inputs: CollectContainerLabelsChromeInputs,
+  prepared?: readonly PreparedContainerLabel[],
 ): FlatChromeLabel[] {
-  return laidOutContainerLabels(inputs).map((l) => {
+  return laidOutContainerLabels(inputs, prepared).map((l) => {
     // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
     // CONTAINER_LABEL_HOVER_ALPHA; everything else is opaque. The wire's only
     // per-label alpha is the color's A byte, so the dim is baked there.
     const alpha =
-      l.hovered && !l.selected ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255) : 0xff;
+      l.hovered && !l.selected
+        ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255)
+        : 0xff;
     return {
       ...labelPlacementFields(l.placement),
       fontSize: l.fontSize,
-      color: (((l.color << 8) | alpha) >>> 0),
+      color: ((l.color << 8) | alpha) >>> 0,
       text: l.text,
     };
   });

@@ -2,11 +2,9 @@
  * TransformInteraction — the ROTATION gesture, driven end-to-end through the
  * selection-scope pipeline.
  *
- * A selection splits into SCOPES — one per shared parent — and each scope turns
- * about its OWN pivot. A selection inside a single parent is one scope and keeps
- * turning as one rigid body, which is what every frozen audit value measures; a
- * selection spanning several parents no longer drags the far scope around a
- * shared centre.
+ * A selection retains SCOPES for parent-local writes, but every scope turns
+ * about the shared selection frame centre. Mixed-parent selections therefore
+ * rotate as one rigid body, just like a same-parent selection.
  *
  * Everything here asserts the COMMITTED graph after `onPointerUp`, in each
  * member's own PARENT-LOCAL space, and every parent frame sits at a non-zero
@@ -76,13 +74,6 @@ const R5 = {
   ],
   scopeB: [{ id: 'd', x: 150, y: 150, width: 100, height: 100 }],
   deltaDeg: -30,
-  expectedCenters: [
-    { id: 'c2', x: 80.574, y: 232 },
-    { id: 'c', x: 191.426, y: 168 },
-    // A lone member is its own scope and turns about its own centre, so the
-    // centre does not move at all.
-    { id: 'd', x: 200, y: 200 },
-  ],
   expectedRotation: -30,
 } as const;
 
@@ -717,53 +708,37 @@ describe('TransformInteraction rotate — the live preview is in world space', (
   });
 });
 
-describe('TransformInteraction rotate — each scope turns about its own pivot', () => {
-  it('reproduces the audit values for a selection spanning two parents', async () => {
+describe('TransformInteraction rotate — one shared pivot across parents', () => {
+  it('rotates world centres as one rigid body and commits parent-local coordinates', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300 }, R5.scopeA);
-    // A different origin, so the two scopes are far apart in world space and a
-    // single shared pivot would drag the lone member a long way.
     addFrame(graph, 'f2', { x: 1000, y: 700 }, R5.scopeB);
-
     const selectedIds = new Set([...R5.scopeA, ...R5.scopeB].map((m) => m.id));
     const { ctx, commits } = makeCtx(graph, selectedIds);
+    // Independently measured union: (522,450)..(1250,950).
+    const pivot = { x: 886, y: 700 };
+    const before = [
+      { id: 'c2', centre: { x: 572, y: 500 }, parent: { x: 500, y: 300 } },
+      { id: 'c', centre: { x: 700, y: 500 }, parent: { x: 500, y: 300 } },
+      { id: 'd', centre: { x: 1200, y: 900 }, parent: { x: 1000, y: 700 } },
+    ];
+    const geometry = hitGeometry(graph, ctx, selectedIds);
+    expect(geometry.corners).toHaveLength(4);
+    expect(geometry.handles).toHaveLength(8);
+    expect(rotationGrab(graph, ctx, selectedIds).centre).toEqual(pivot);
     await rotate(graph, ctx, selectedIds, R5.deltaDeg);
-
     expect(commits).toEqual(['Rotate']);
-    for (const expected of R5.expectedCenters) {
-      const centre = committedCentre(graph, expected.id);
-      expect(centre.x).toBeCloseTo(expected.x, 0);
-      expect(centre.y).toBeCloseTo(expected.y, 0);
-      expect(
-        graph.getNode(expected.id)!.components.transform.rotation,
-      ).toBeCloseTo(R5.expectedRotation, 9);
+    for (const member of before) {
+      const expectedWorld = cursorAfter(member.centre, pivot, R5.deltaDeg);
+      const actual = committedCentre(graph, member.id);
+      expect(actual.x).toBeCloseTo(expectedWorld.x - member.parent.x, 0);
+      expect(actual.y).toBeCloseTo(expectedWorld.y - member.parent.y, 0);
+      expect(graph.getNode(member.id)!.components.transform.rotation)
+        .toBeCloseTo(R5.expectedRotation, 9);
     }
-
-    // Each scope is rigid ON ITS OWN: the pair under `f1` keeps its spacing…
-    const c2 = committedCentre(graph, 'c2');
-    const c = committedCentre(graph, 'c');
-    expect(
-      Math.abs(Math.hypot(c.x - c2.x, c.y - c2.y) - 128),
-    ).toBeLessThanOrEqual(DISTANCE_SNAP_TOLERANCE);
-    // …while the lone member under `f2` did not move at all. Under one shared
-    // pivot it would have been carried hundreds of units.
-    expect(committedCentre(graph, 'd')).toEqual({ x: 200, y: 200 });
   });
-});
 
-describe('TransformInteraction rotate — the drag is measured about the grabbed box', () => {
-  /**
-   * A selection draws one box per scope, so the rotation control the user is
-   * dragging orbits the centre of ITS OWN box. Measuring the drag about a hull
-   * over both — a box that is drawn nowhere — reads a different angle for the
-   * same cursor travel, because the cursor is circling a different point.
-   *
-   * The two frames are far apart and the members are different sizes, so the
-   * grabbed box's centre and any hull centre are hundreds of units apart. The
-   * turn is 25°, which is not a multiple of 45 and not the angle either member
-   * already carries.
-   */
-  it('turns by exactly the angle swept about the grabbed scope centre', async () => {
+  it('measures the drag angle about the shared frame, including distant parents', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300 }, [
       { id: 'a', x: 100, y: 100, width: 100, height: 100, rotation: 10 },
@@ -771,22 +746,13 @@ describe('TransformInteraction rotate — the drag is measured about the grabbed
     addFrame(graph, 'f2', { x: 1600, y: 900 }, [
       { id: 'b', x: 150, y: 150, width: 300, height: 120, rotation: 10 },
     ]);
-
     const selectedIds = new Set(['a', 'b']);
     const { ctx, commits } = makeCtx(graph, selectedIds);
-    // Grab scope 1 (`b`'s box) and sweep 25° about ITS centre.
-    await rotate(graph, ctx, selectedIds, 25, {}, 1);
-
+    await rotate(graph, ctx, selectedIds, 25);
     expect(commits).toEqual(['Rotate']);
-    expect(graph.getNode('b')!.components.transform.rotation).toBeCloseTo(
-      35,
-      6,
-    );
-    // …and the other scope takes the same delta, about its own pivot.
-    expect(graph.getNode('a')!.components.transform.rotation).toBeCloseTo(
-      35,
-      6,
-    );
+    for (const id of selectedIds) {
+      expect(graph.getNode(id)!.components.transform.rotation).toBeCloseTo(35, 6);
+    }
   });
 });
 
@@ -919,19 +885,7 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
     );
   });
 
-  /**
-   * MEASURED — probe R3c, the case that decides WHICH scope anchors the snap.
-   * `c` sits at 22° in one frame and `d` at 23° in another, two scopes. Shift-
-   * dragging the handle of `d`'s OWN box lands `d` on 30 (its orientation
-   * snapped to a multiple of 15, delta +7) and carries `c` to 29 by the same
-   * delta.
-   *
-   * The two are one degree apart on purpose: an anchor rule that read the FIRST
-   * scope instead of the grabbed one would snap 22 → 30 and carry `d` to 31, so
-   * a single degree of difference separates the two rules. The grabbed scope is
-   * also deliberately the SECOND, which a first-scope rule can never produce.
-   */
-  it('snaps the orientation of the scope whose handle was grabbed, not the first', async () => {
+  it('snaps the shared control from its anchor and preserves relative orientations', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f2', { x: 500, y: 300 }, [
       { id: 'c', x: 100, y: 100, width: 100, height: 100, rotation: 22 },
@@ -942,16 +896,16 @@ describe('TransformInteraction rotate — Shift snaps the ORIENTATION, not the d
 
     const selectedIds = new Set(['c', 'd']);
     const { ctx } = makeCtx(graph, selectedIds);
-    // Grab scope 1 — `d`'s own box — and nudge it by 4°, well short of the 7°
-    // the snap supplies, so the landing angle is the snap's and not the drag's.
-    await rotate(graph, ctx, selectedIds, 4, { shiftKey: true }, 1);
+    // The shared control uses the first scope as the snap anchor: 22 + 4
+    // snaps to 30, while the other member retains its one-degree offset.
+    await rotate(graph, ctx, selectedIds, 4, { shiftKey: true });
 
     expect(graph.getNode('d')!.components.transform.rotation).toBeCloseTo(
-      30,
+      31,
       9,
     );
     expect(graph.getNode('c')!.components.transform.rotation).toBeCloseTo(
-      29,
+      30,
       9,
     );
   });
@@ -1256,7 +1210,7 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
     expectTransformClose(edited.graph, memberTransforms(control.graph, IDS), 0);
   });
 
-  it('different anchor scope changes snap anchor, not stored pivots', async () => {
+  it('retains one shared world pivot across parent-local scopes and snapped gestures', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(
       graph,
@@ -1289,6 +1243,9 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       ]),
     );
 
+    const pivots = [...storedWorldPivots.values()];
+    expect(pivots[0]!.x).toBeCloseTo(pivots[1]!.x, 9);
+    expect(pivots[0]!.y).toBeCloseTo(pivots[1]!.y, 9);
     await rotateWith(interaction, session, graph, ctx, selectedIds, 5, 0);
 
     const changedGeometry = hitGeometry(graph, ctx, selectedIds);
@@ -1321,22 +1278,22 @@ describe('TransformInteraction rotate — selection-scoped pivot continuation', 
       9,
     );
 
-    await rotateWith(interaction, session, graph, ctx, selectedIds, 6, 1, {
+    await rotateWith(interaction, session, graph, ctx, selectedIds, 6, 0, {
       shiftKey: true,
     });
 
-    // The second scope is the snap anchor: 23 + 5 + 6 rounds to 30, so the
-    // shared second delta is +2. Anchoring the first scope would yield +3.
+    // The shared control retains the first scope's snap anchor: 22 + 5 + 6
+    // rounds to 30. The second scope keeps its one-degree relative offset.
     expect(graph.getNode('first-a')!.components.transform.rotation).toBeCloseTo(
-      29,
+      30,
       9,
     );
     expect(graph.getNode('first-b')!.components.transform.rotation).toBeCloseTo(
-      29,
+      30,
       9,
     );
     expect(graph.getNode('second')!.components.transform.rotation).toBeCloseTo(
-      30,
+      31,
       9,
     );
   });

@@ -54,6 +54,7 @@ pub struct ChromeContourVertex {
 /// pass should draw for it (handles, drop-target highlight, component tint).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeSelection {
+    pub contour: Vec<ChromeContourVertex>,
     pub bbox: ChromeBox,
     pub uses_component_accent: bool,
     pub is_primary: bool,

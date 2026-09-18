@@ -35,8 +35,9 @@ export function effectiveSceneGraph(
   // how often the projection HAPPENS, which is not the same as how often any
   // one caller meant to ask for it.
   noteInteractionOp('effectiveSceneGraph');
-  const getNode = (id: string): BaseNode | undefined => {
-    const node = localScene.getEffectiveNode(id);
+  const project = (node: BaseNode | undefined): BaseNode | undefined => {
+    if (!node) return undefined;
+    const id = node.id;
     const parentId = localScene.getEffectiveParent(id);
     if (!node || parentId === undefined) return undefined;
     const transform = transformPatches.get(id);
@@ -52,6 +53,8 @@ export function effectiveSceneGraph(
         : node.components,
     };
   };
+  const getNode = (id: string): BaseNode | undefined =>
+    project(localScene.getEffectiveNode(id));
   const getChildIds = (parentId: string | null): readonly string[] =>
     localScene.getEffectiveChildEntries(parentId).map(({ id }) => id);
   const getChildren = (parentId: string): BaseNode[] =>
@@ -96,6 +99,14 @@ export function effectiveSceneGraph(
     getAncestors,
     getDescendants,
     getRootIds: () => getChildIds(null),
+    getAllNodes: () => {
+      const nodes = new Map<string, BaseNode>();
+      for (const node of localScene.getEffectiveNodes()) {
+        const projected = project(node);
+        if (projected) nodes.set(projected.id, projected);
+      }
+      return nodes;
+    },
   });
 }
 
@@ -155,12 +166,13 @@ export function effectiveInstanceRootGraph(input: {
     getParent,
     getAncestors,
     getDescendants,
-    getAllNodes: () =>
-      new Map(
-        [...input.graph.getAllNodes()].flatMap(([id, node]) => {
-          const projected = project(node);
-          return projected ? [[id, projected] as const] : [];
-        }),
-      ),
+    getAllNodes: () => {
+      const nodes = new Map<string, BaseNode>();
+      for (const [id, node] of input.graph.getAllNodes()) {
+        const projected = project(node);
+        if (projected) nodes.set(id, projected);
+      }
+      return nodes;
+    },
   });
 }

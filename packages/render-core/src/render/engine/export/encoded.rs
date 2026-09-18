@@ -5,12 +5,14 @@
 
 use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
+use super::super::resource_walk::{
+    EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk,
+};
 use super::job::{
     ExportFramingPlan, ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor,
     ResourceOccurrenceStep, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
     EXPORT_WALK_POPS_PER_CHUNK,
 };
-use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::request::AcceptedExport;
 use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,
@@ -434,6 +436,8 @@ impl RenderState {
             resource_walk: EffectiveOccurrenceResourceWalk::new(),
             resource_occurrence: None,
             resource_items_inspected: 0,
+            #[cfg(test)]
+            prepare_work_units: 0,
             roots,
             painted_roots: 0,
             cleared: false,
@@ -652,6 +656,10 @@ impl RenderState {
                 let node = match next {
                     Ok(EffectiveOccurrenceResourceStep::Inspected) => {
                         inspected_this_call += 1;
+                        #[cfg(test)]
+                        {
+                            job.prepare_work_units += 1;
+                        }
                         if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
                             if clock.now_ms() >= deadline_ms {
                                 return;
@@ -767,7 +775,7 @@ impl RenderState {
                     let Some(text) = occurrence.text(pool) else {
                         continue;
                     };
-                    let text_box = occurrence.text_box();
+                    let text_box = occurrence.text_box(modifiers);
                     if let Some(working_bytes) = working_bytes {
                         if matches!(occurrence.text_source, OccurrenceTextSource::Base { .. })
                             && !job.pending_text_keys.contains(&nid)
@@ -803,68 +811,74 @@ impl RenderState {
                             job.pending_text_keys.insert(nid);
                             job.pending_text.push(nid);
                         }
-                        let text_occurrence = crate::render::engine::text_overrides::EffectiveOverrideTextOccurrence {
-                            node: nid,
-                            text,
-                            box_size: text_box,
-                            source: occurrence.text_source,
-                            stroke: text_stroke,
-                        };
-                        if let Some(occurrence_key) =
-                            crate::render::engine::text_overrides::effective_override_text_key(
-                                pool,
-                                &text_occurrence,
-                            )
-                        {
-                            let key = (nid, occurrence_key);
-                            if !job.effective_override_text_keys.contains(&key) {
-                                let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job_with_working_bytes(
+                        // The base queue above still owns layout and font validity.
+                        // Preserve the completion work charge and deadline below;
+                        // only the duplicate auxiliary admission is omitted.
+                        if !occurrence.uses_base_text_layout(pool, modifiers) {
+                            let text_occurrence = crate::render::engine::text_overrides::EffectiveOverrideTextOccurrence {
+                                node: nid,
+                                text,
+                                box_size: text_box,
+                                source: occurrence.text_source,
+                                stroke: text_stroke,
+                            };
+                            if let Some(occurrence_key) =
+                                crate::render::engine::text_overrides::effective_override_text_key(
                                     pool,
                                     &text_occurrence,
-                                    crate::render::engine::text_overrides::EffectiveOverrideTextWorkingBytes {
-                                        base: working_bytes,
-                                        component_text: occurrence.component_text_bytes(),
-                                    },
-                                ) else {
-                                    continue;
-                                };
-                                let Some(reservation) = text_job
-                                    .working_bytes
-                                    .checked_add(std::mem::size_of_val(&text_job))
-                                    .and_then(|bytes| {
-                                        bytes.checked_add(
-                                            3 * std::mem::size_of::<(
-                                                u32,
-                                                crate::render::text::OccurrenceTextLayoutKey,
-                                            )>(),
-                                        )
-                                    })
-                                else {
-                                    job.failure = Some(ExportJobFailure::ResourceBytes);
-                                    job.surface = None;
-                                    job.phase = ExportPhase::Done;
-                                    return;
-                                };
-                                let Some(remaining) =
-                                    job.text_working_remaining_bytes.checked_sub(reservation)
-                                else {
-                                    job.failure = Some(ExportJobFailure::ResourceBytes);
-                                    job.surface = None;
-                                    job.phase = ExportPhase::Done;
-                                    return;
-                                };
-                                if job.effective_override_text.try_reserve(1).is_err()
-                                    || job.effective_override_text_keys.try_reserve(1).is_err()
-                                {
-                                    job.failure = Some(ExportJobFailure::ResourceBytes);
-                                    job.surface = None;
-                                    job.phase = ExportPhase::Done;
-                                    return;
+                                )
+                            {
+                                let key = (nid, occurrence_key);
+                                if !job.effective_override_text_keys.contains(&key) {
+                                    let Some(text_job) = crate::render::engine::text_overrides::effective_override_text_job_with_working_bytes(
+                                        pool,
+                                        &text_occurrence,
+                                        crate::render::engine::text_overrides::EffectiveOverrideTextWorkingBytes {
+                                            base: working_bytes,
+                                            component_text: occurrence.component_text_bytes(),
+                                        },
+                                    ) else {
+                                        continue;
+                                    };
+                                    let Some(reservation) = text_job
+                                        .working_bytes
+                                        .checked_add(std::mem::size_of_val(&text_job))
+                                        .and_then(|bytes| {
+                                            bytes.checked_add(
+                                                3 * std::mem::size_of::<(
+                                                    u32,
+                                                    crate::render::text::OccurrenceTextLayoutKey,
+                                                )>(
+                                                ),
+                                            )
+                                        })
+                                    else {
+                                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                                        job.surface = None;
+                                        job.phase = ExportPhase::Done;
+                                        return;
+                                    };
+                                    let Some(remaining) =
+                                        job.text_working_remaining_bytes.checked_sub(reservation)
+                                    else {
+                                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                                        job.surface = None;
+                                        job.phase = ExportPhase::Done;
+                                        return;
+                                    };
+                                    if job.effective_override_text.try_reserve(1).is_err()
+                                        || job.effective_override_text_keys.try_reserve(1).is_err()
+                                    {
+                                        job.failure = Some(ExportJobFailure::ResourceBytes);
+                                        job.surface = None;
+                                        job.phase = ExportPhase::Done;
+                                        return;
+                                    }
+                                    job.text_working_remaining_bytes = remaining;
+                                    debug_assert_eq!(text_job.key, occurrence_key);
+                                    job.effective_override_text_keys.insert(key);
+                                    job.effective_override_text.push(text_job);
                                 }
-                                job.text_working_remaining_bytes = remaining;
-                                debug_assert_eq!(text_job.key, occurrence_key);
-                                job.effective_override_text_keys.insert(key);
-                                job.effective_override_text.push(text_job);
                             }
                         }
                     }
@@ -878,6 +892,10 @@ impl RenderState {
             }
 
             inspected_this_call += 1;
+            #[cfg(test)]
+            {
+                job.prepare_work_units += 1;
+            }
             // Checked after a bounded payload item, so every call still makes
             // progress under a zero or already-spent deadline.
             if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
@@ -1080,7 +1098,6 @@ impl RenderState {
                 paint_clip,
                 modifiers,
                 assets,
-                fonts,
                 override_text,
                 ..
             } = &mut *job;
@@ -1124,7 +1141,6 @@ impl RenderState {
                     modifiers,
                     &images,
                     &instances,
-                    fonts,
                     &text,
                     &roots[*painted_roots..end],
                     base,

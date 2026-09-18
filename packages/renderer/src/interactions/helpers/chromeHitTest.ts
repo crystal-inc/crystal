@@ -13,13 +13,7 @@ import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELE
 import { labelQuadContains } from '../../rendering/helpers/boxLabelPlacement';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 
-/**
- * Which SCOPE's box a hit belongs to — an index into the geometry's `scopes`.
- *
- * A selection draws one box per scope, so "which handle" is only half the
- * question: a rotation turns each scope about ITS OWN centre, and the drag angle
- * has to be measured about the box whose control the user actually grabbed.
- */
+/** Scope index retained for gesture snapshots; shared controls use index zero. */
 export interface ScopeIndexed {
   scopeIndex: number;
 }

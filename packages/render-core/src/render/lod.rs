@@ -77,6 +77,30 @@ pub struct LodFlags {
     pub simplify_paths: bool,
 }
 
+/// Detail inputs baked into scene tiles. Screen-space labels and the legacy
+/// text parity flag do not participate in tile-cache validity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TileLod {
+    show_shadows: bool,
+    simplify_paths: bool,
+}
+
+impl LodFlags {
+    pub(crate) fn tile_content(self) -> TileLod {
+        // Exhaustive destructuring forces a new flag to state its cache owner.
+        let Self {
+            show_shadows,
+            simplify_paths,
+            show_text: _,
+            show_labels: _,
+        } = self;
+        TileLod {
+            show_shadows,
+            simplify_paths,
+        }
+    }
+}
+
 impl Default for LodFlags {
     /// The all-on flags (normal zoom). Used as the engine's initial value.
     fn default() -> Self {

@@ -24,10 +24,7 @@ interface BarHeightConsumer {
 const BAR_HEIGHT_CONSUMERS = [
   {
     name: 'shared AppShell top bar',
-    sourcePath: join(
-      SOURCE_ROOT,
-      'shared/app-shell/components/TopBar.tsx',
-    ),
+    sourcePath: join(SOURCE_ROOT, 'shared/app-shell/components/TopBar.tsx'),
     moduleSpecifier: '../metrics',
     properties: ['height'],
   },
@@ -111,6 +108,7 @@ function propertyUsesSymbol(
 ): boolean {
   let found = false;
   function visit(node: ts.Node): void {
+    if (found) return;
     if (
       ts.isPropertyAssignment(node) &&
       propertyName(node.name) === property &&
@@ -119,30 +117,25 @@ function propertyUsesSymbol(
       found = true;
       return;
     }
-    const propertyValue =
-      ts.isShorthandPropertyAssignment(node) && node.name.text === property
-        ? node.name.text
-        : ts.isPropertyAssignment(node) &&
-            propertyName(node.name) === property &&
-            ts.isIdentifier(node.initializer)
-          ? node.initializer.text
-          : undefined;
-    if (propertyValue !== undefined) {
-      function visitDefaults(candidate: ts.Node): void {
-        if (
-          ts.isBindingElement(candidate) &&
-          ts.isIdentifier(candidate.name) &&
-          candidate.name.text === propertyValue &&
-          candidate.initializer !== undefined &&
-          containsIdentifier(candidate.initializer, symbol)
-        ) {
-          found = true;
-          return;
-        }
-        ts.forEachChild(candidate, visitDefaults);
+    // A configurable bar forwards its defaulted height parameter into style.
+    // Follow that binding instead of requiring the constant at the JSX site.
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === property) {
+      let owner: ts.Node | undefined = node.parent;
+      while (owner && !ts.isFunctionDeclaration(owner)) owner = owner.parent;
+      if (owner && ts.isFunctionDeclaration(owner)) {
+        found = owner.parameters.some(
+          (parameter) =>
+            ts.isObjectBindingPattern(parameter.name) &&
+            parameter.name.elements.some(
+              (binding) =>
+                ts.isIdentifier(binding.name) &&
+                binding.name.text === property &&
+                binding.initializer !== undefined &&
+                containsIdentifier(binding.initializer, symbol),
+            ),
+        );
+        if (found) return;
       }
-      visitDefaults(sourceFile);
-      if (found) return;
     }
     ts.forEachChild(node, visit);
   }
@@ -201,16 +194,10 @@ function exportedObjectKeys(
   });
 }
 
-function expectBarHeightConsumer(
-  consumer: BarHeightConsumer,
-): void {
+function expectBarHeightConsumer(consumer: BarHeightConsumer): void {
   const sourceFile = parseTypeScript(consumer.sourcePath);
   expect(
-    importsNamedSymbol(
-      sourceFile,
-      consumer.moduleSpecifier,
-      BAR_HEIGHT_SYMBOL,
-    ),
+    importsNamedSymbol(sourceFile, consumer.moduleSpecifier, BAR_HEIGHT_SYMBOL),
     `${consumer.name} must import ${BAR_HEIGHT_SYMBOL}`,
   ).toBe(true);
   for (const property of consumer.properties) {
@@ -242,8 +229,7 @@ describe('product-global AppShell vocabulary', () => {
         (statement) =>
           ts.isImportDeclaration(statement) &&
           ts.isStringLiteral(statement.moduleSpecifier) &&
-          statement.moduleSpecifier.text ===
-            '@repo/ui-kit/feedback/Toaster',
+          statement.moduleSpecifier.text === '@repo/ui-kit/feedback/Toaster',
       );
       if (!toasterImport || !ts.isImportDeclaration(toasterImport)) continue;
 
@@ -262,8 +248,7 @@ describe('product-global AppShell vocabulary', () => {
       let renderCount = 0;
       function visit(node: ts.Node): void {
         if (
-          (ts.isJsxSelfClosingElement(node) ||
-            ts.isJsxOpeningElement(node)) &&
+          (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
           ts.isIdentifier(node.tagName) &&
           localNames.includes(node.tagName.text)
         ) {
@@ -274,9 +259,8 @@ describe('product-global AppShell vocabulary', () => {
       visit(sourceFile);
 
       owners.push(
-        ...Array.from(
-          { length: renderCount },
-          () => relative(PRODUCT_ROOT, file),
+        ...Array.from({ length: renderCount }, () =>
+          relative(PRODUCT_ROOT, file),
         ),
       );
     }

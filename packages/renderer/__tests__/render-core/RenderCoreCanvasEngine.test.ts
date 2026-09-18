@@ -7,10 +7,10 @@ import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
-  type RenderCoreHandle,
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
+import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
 import {
@@ -24,21 +24,29 @@ import {
   clearAssetRegistry,
 } from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
+import { LodSystem } from '../../src/systems/LodSystem';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
+import {
+  CHROME_HEADER_FLAGS,
+  CHROME_HEADER_OFFSETS,
+} from '../../src/render-core/generated/deltaLayoutV2';
+import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
-import type { CanvasStateProvider } from '../../src/types';
 import type {
   GesturePresence,
   PresenceProvider,
 } from '../../src/core/PresenceProvider';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
+import { isInteractionCostRecording } from '../../src/interactions/interactionCost';
 
 /**
- * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
+ * A recording {@link RenderCoreHost}: every wasm-bound call is logged so the
  * test can assert the per-frame drive order (apply_deltas → set_viewport →
  * set_chrome → set_background → render) without a real render-core module.
  * `applyDeltas` records whether the buffer was a BULK (header flag) so the
@@ -80,7 +88,7 @@ function recordingCore(
   renderCodes?: number[],
   applyDeltaCodes?: number[],
 ): {
-  core: RenderCoreHandle;
+  core: RenderCoreHost;
   calls: CoreCall[];
   lost: { value: boolean };
 } {
@@ -92,7 +100,7 @@ function recordingCore(
   // `renderCodes`. Once exhausted (or omitted entirely) every call returns
   // `0` (success) — the pre-existing behavior every other test here assumes.
   const applyCodes = applyDeltaCodes ? [...applyDeltaCodes] : [];
-  const core: RenderCoreHandle = {
+  const core: RenderCoreHost = {
     applyDeltas: (buf) => {
       calls.push({
         kind: 'applyDeltas',
@@ -339,6 +347,60 @@ function makeCanvas(): HTMLCanvasElement {
   return c;
 }
 
+describe('viewport LOD transitions', () => {
+  it('updates label visibility without scheduling document work at a zoom threshold', () => {
+    const { core, calls } = recordingCore();
+    const labelCounts: number[] = [];
+    const setChrome = core.setChrome;
+    core.setChrome = (bytes) => {
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
+      labelCounts.push(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true));
+      setChrome(bytes);
+    };
+    const sp = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const seen: DirtyFlags[] = [];
+    engine.systems.register(new LodSystem());
+    engine.systems.register(new SpatialIndexSystem());
+    engine.systems.register(new SceneGeometrySystem());
+    const observeDirty: EngineSystem = {
+      name: 'observe-dirty',
+      init() {},
+      destroy() {},
+      update(dirty?: DirtyFlags) {
+        if (dirty) seen.push(dirty);
+      },
+    };
+    engine.systems.register(observeDirty);
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    expect(labelCounts.at(-1)).toBeGreaterThan(0);
+
+    for (const scale of [0.3, 0.22, 0.15, 0.08, 0.15, 0.22, 0.3, 1]) {
+      seen.length = 0;
+      calls.length = 0;
+      sp.provider.setViewport({ scale });
+      sp.fire();
+      flushFrames(4);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(
+        seen.every(
+          (dirty) => dirty.nodes.size === 0 && !dirty.tokens && !dirty.editing,
+        ),
+        `zoom ${scale} must not invalidate document geometry or tokens`,
+      ).toBe(true);
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(false);
+      if (scale < 0.19) expect(labelCounts.at(-1)).toBe(0);
+      else expect(labelCounts.at(-1)).toBeGreaterThan(0);
+    }
+    engine.destroy();
+  });
+});
+
 describe('initial render-surface size', () => {
   it('synchronizes the surface once when the DOM canvas already has the expected size', () => {
     vi.stubGlobal('devicePixelRatio', 1);
@@ -525,7 +587,7 @@ describe('RenderCoreCanvasEngine', () => {
 
   it('does not publish false snapshot readiness at an async-cache frame boundary', () => {
     const { core } = recordingCore();
-    const asyncCore: RenderCoreHandle = {
+    const asyncCore: RenderCoreHost = {
       ...core,
       textLayoutSnapshotAvailability: 'async-cache',
     };
@@ -785,7 +847,7 @@ describe('RenderCoreCanvasEngine', () => {
      * failure codes land on the frame the test actually drives.
      */
     function initPastBulk(
-      core: RenderCoreHandle,
+      core: RenderCoreHost,
       calls: CoreCall[],
       graph: SceneGraph,
     ) {
@@ -891,6 +953,72 @@ describe('RenderCoreCanvasEngine', () => {
   });
 
   describe('wake-loop in the JS shell (7f.2)', () => {
+    it.each(['pointerup', 'destroy'] as const)(
+      'publishes a cleared marquee after %s without a document/selection change',
+      (ending) => {
+        const { core, calls } = recordingCore();
+        const chromeBuffers: Uint8Array[] = [];
+        vi.spyOn(core, 'setChrome').mockImplementation((bytes) => {
+          chromeBuffers.push(bytes.slice());
+        });
+        const sp = makeStateProvider(seedGraph());
+        const canvas = makeCanvas();
+        const engine = new RenderCoreCanvasEngine(core, canvas);
+        let marquee!: MarqueeInteraction;
+        engine.systems.register(new SpatialIndexSystem());
+        const selectionPlugin: EngineSystem &
+          Pick<SelectionHandler, 'marquee'> = {
+          name: 'selection',
+          init(context) {
+            marquee = new MarqueeInteraction(context);
+          },
+          get marquee() {
+            return marquee.getState();
+          },
+          update() {},
+          destroy() {
+            marquee.destroy();
+          },
+        };
+        engine.systems.register(selectionPlugin);
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(5);
+        const event = { shiftKey: false } as PointerEvent;
+        const rect = canvas.getBoundingClientRect();
+        marquee.onPointerDown(event, { x: 600, y: 400 }, rect);
+        marquee.onPointerMove(event, { x: 650, y: 450 }, rect);
+        // Reproduce the selection subscription that hid the missing overlay
+        // notification during the actual drag, then let the loop sleep.
+        sp.fire();
+        flushFrames(5);
+        const hasMarquee = () => {
+          const bytes = chromeBuffers.at(-1)!;
+          return (
+            (new DataView(bytes.buffer, bytes.byteOffset).getUint16(
+              CHROME_HEADER_OFFSETS.flags,
+              true,
+            ) &
+              CHROME_HEADER_FLAGS.HAS_MARQUEE) !==
+            0
+          );
+        };
+        expect(hasMarquee()).toBe(true);
+        const before = chromeBuffers.length;
+        calls.length = 0;
+        if (ending === 'pointerup') marquee.onPointerUp(event);
+        else marquee.destroy();
+        flushFrames(5);
+        expect(marquee.getState()).toBeNull();
+        expect(chromeBuffers.length).toBeGreaterThan(before);
+        expect(hasMarquee()).toBe(false);
+        expect(
+          calls.filter((call) => call.kind === 'applyDeltas'),
+        ).toHaveLength(0);
+        expect(rafQueue).toHaveLength(0);
+        engine.destroy();
+      },
+    );
+
     it('sleeps when idle — a frame with no change queues no further rAF', () => {
       const { core } = recordingCore();
       const graph = seedGraph();
@@ -1080,11 +1208,11 @@ describe('RenderCoreCanvasEngine', () => {
      * above only logs the bulk bit / byteLength — this variant keeps the bytes.
      */
     function bufferRecordingCore(): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       deltas: ArrayBuffer[];
     } {
       const deltas: ArrayBuffer[] = [];
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buf) => {
           deltas.push(buf);
           return 0;
@@ -1192,7 +1320,7 @@ describe('RenderCoreCanvasEngine', () => {
   describe('asset push + re-register on context restore (A#1 / A#3)', () => {
     /** A core recording every registerFont / registerAsset id (the push channels). */
     function pushRecordingCore(): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       fonts: number[];
       assets: { id: number; len: number }[];
       deltas: ArrayBuffer[];
@@ -1200,7 +1328,7 @@ describe('RenderCoreCanvasEngine', () => {
       const fonts: number[] = [];
       const assets: { id: number; len: number }[] = [];
       const deltas: ArrayBuffer[] = [];
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buffer) => {
           deltas.push(buffer);
           return 0;
@@ -1293,7 +1421,7 @@ describe('RenderCoreCanvasEngine', () => {
      * separately so a test can assert which channel an asset took.
      */
     function rgbaRecordingCore(): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       encoded: { id: number; len: number }[];
       rgba: { id: number; len: number; w: number; h: number }[];
       deltas: ArrayBuffer[];
@@ -1301,7 +1429,7 @@ describe('RenderCoreCanvasEngine', () => {
       const encoded: { id: number; len: number }[] = [];
       const rgba: { id: number; len: number; w: number; h: number }[] = [];
       const deltas: ArrayBuffer[] = [];
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buffer) => {
           deltas.push(buffer);
           return 0;
@@ -1531,9 +1659,9 @@ describe('RenderCoreCanvasEngine', () => {
     }
 
     /** A recording core whose `readFrameMetrics` returns a per-frame counter. */
-    function metricsCore(): { core: RenderCoreHandle; reads: { n: number } } {
+    function metricsCore(): { core: RenderCoreHost; reads: { n: number } } {
       const reads = { n: 0 };
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: () => 0,
         setViewport: () => {},
         setChrome: () => {},
@@ -1553,6 +1681,25 @@ describe('RenderCoreCanvasEngine', () => {
       };
       return { core, reads };
     }
+
+    it.each([false, true])(
+      'only enables interaction counts from a development metrics sink (DEV=%s)',
+      (development) => {
+        vi.stubEnv('DEV', development);
+        const { core } = metricsCore();
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        try {
+          engine.setFrameMetricsSink(() => {});
+          expect(isInteractionCostRecording()).toBe(development);
+          engine.setFrameMetricsSink(null);
+          expect(isInteractionCostRecording()).toBe(false);
+        } finally {
+          engine.setFrameMetricsSink(null);
+          engine.destroy();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
 
     it('emits one sample per rendered frame to a registered sink', () => {
       const { core } = metricsCore();
@@ -2054,7 +2201,7 @@ describe('RenderCoreCanvasEngine', () => {
       payload: number[],
       stepsToFull = 1,
     ): {
-      core: RenderCoreHandle;
+      core: RenderCoreHost;
       calls: { id: number; scale: number; format: number; quality: number }[];
       counts: { steps: number; renders: number };
       deltas: ArrayBuffer[];
@@ -2131,7 +2278,7 @@ describe('RenderCoreCanvasEngine', () => {
         _export_node_pdf_report_len: () => 0,
         HEAPU8: heap,
       };
-      const core: RenderCoreHandle = {
+      const core: RenderCoreHost = {
         applyDeltas: (buffer) => {
           deltas.push(buffer);
           return 0;
@@ -2176,7 +2323,7 @@ describe('RenderCoreCanvasEngine', () => {
 
     const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
 
-    function initExportEngine(core: RenderCoreHandle): {
+    function initExportEngine(core: RenderCoreHost): {
       engine: RenderCoreCanvasEngine;
       graph: SceneGraph;
     } {

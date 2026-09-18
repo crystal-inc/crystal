@@ -152,6 +152,12 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: "specs/editor/creation/text",
     automationProfiles: ["web-chromium", "macos-mac2"],
   },
+  // Transform handles need the document's precise bounds. Embedded supplies
+  // those bounds while driving real native pointer and modifier events.
+  {
+    dir: "specs/editor/transforms",
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
   // Token application clicks a chip a few tens of pixels wide and then a menu
   // item inside it, and samples the canvas afterwards. Both want a profile that
   // observes the document: the macOS accessibility bridge does not always
@@ -196,9 +202,6 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
-  },
-  'specs/editor/transforms/selection-transforms.e2e.ts': {
-    platforms: ['web'],
   },
 };
 

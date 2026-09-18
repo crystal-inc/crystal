@@ -358,7 +358,7 @@ export const CHROME_SELECTION_OFFSETS = {
   skew: 20,
   flags: 24,
   handleMask: 25,
-  _pad: 26,
+  contourVertexCount: 26,
 } as const;
 
 export const CHROME_SNAP_LINE_OFFSETS = {

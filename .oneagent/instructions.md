@@ -92,7 +92,27 @@ This repo is building a professional design tool — most "single-use" helpers a
 - **Extraction test** — if the logic has a name a designer would recognize (`wrapInFrame`, `groupSelection`, `deepClone`, `findDropTarget`, `detachInstance`…), it's an operation, not a snippet. It gets its own file in the matching folder (`core/operations/`, `interactions/gestures/`, `core/hooks/`, …) on the **first** caller, not the second. Three-line helpers without a domain name stay inline.
 - **Placement test** — pick the folder where a new file of this kind *would belong*, not the folder where its current caller lives. Single-member category folders are fine; the next feature lands next door.
 - **Behavior minimal, structure generic** — the extracted helper does exactly what today's caller needs, with no branch nobody asked for. But its interfaces and structure stay **generic and extensible**: a *plausible* next feature / data type / case must be a small local change, never a rewrite. YAGNI cuts only what **definitely** won't come — no parameter or config for a future nobody can name. Generality that makes the next feature trivial is good structure; speculative behavior is not. Forward-looking applies to the *shell* (file, folder, export surface) AND to keeping the *contents* extensible — never to speculative behavior.
-- **Consolidate after every extraction** — when you pull a piece of logic into a new helper/file, immediately grep the rest of the repo for inline copies of the same pattern. If you find any, **list them to the user and ask before migrating** — don't silently rewrite unrelated files, but don't pretend they aren't there either. Large refactors are welcome, they just need a one-line "yes" first.
+- **Consolidate after every extraction** — search the rest of the repo for copies of the same mechanism. Include confirmed occurrences of the same root cause in the fix and report them; this is part of the authorized repair. Ask before migrating unrelated behavior or changing product semantics.
+
+## Fix the cause at its owner
+
+For every bug or performance regression, distinguish the place where the symptom
+appears from the module that owns the violated invariant or unnecessary work.
+Reproduce the problem, trace its cause across callers and platform boundaries,
+and state the evidence and owning module before implementing the repair.
+Repair the shared mechanism and inspect all callers, duplicated implementations,
+and supported platforms for the same cause. A local conditional is appropriate
+only when it expresses a real domain or platform rule at that rule's owner;
+timeouts, retries, memoization, and throttling require a demonstrated mechanism
+and correctness contract. Preserve intended behavior and rendering quality.
+Verify both the original scenario and other confirmed manifestations with a
+regression check at the owning boundary. Report remaining evidence gaps rather
+than presenting symptom suppression as a completed repair.
+
+Before diagnosing a new bug or performance problem, changing canvas scheduling
+or rendering, or claiming a performance improvement, read
+`.oneagent/rules/performance-debugging.md`. These rules govern
+measurement and completion even when a generic skill suggests a different loop.
 
 ## Planning documents stay local
 

@@ -20,8 +20,8 @@ import type { CollectedSelectionChrome } from './collectSelectionChrome';
  * calls this, then `serializeChrome` → `core.setChrome(bytes)`.
  *
  * 7a wired the trivial chrome (marquee rectangle + snap guide lines). 7b.1 adds
- * the SELECTION block: per-node outlines + one handle-bearing box PER TRANSFORM
- * SCOPE, each with its own size badge, all precomputed by
+ * the SELECTION block: per-node outlines + one shared handle-bearing box
+ * and its size badge, all precomputed by
  * `collectSelectionChrome` (graph-walking, presence-aware) and handed in so this
  * function stays a pure transform. 7b.2
  * adds the HOVER outline (the world CONTOUR precomputed by `collectHoverChrome`,
@@ -42,8 +42,7 @@ export interface MarqueeDragWorld {
 
 export interface ChromeStateInputs {
   /**
-   * Precomputed selection chrome (selection records + one size badge per scope
-   * box) from `collectSelectionChrome`. `null` when nothing is selected.
+   * Precomputed selection chrome (selection records + one shared size badge) from `collectSelectionChrome`. `null` when nothing is selected.
    */
   selection: CollectedSelectionChrome | null;
   /**
@@ -135,8 +134,7 @@ export interface ChromeStateInputs {
 
 /** Build the per-frame chrome snapshot from the current imperative inputs. */
 export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
-  // The size badges ride the labels array (one label record each — a selection
-  // that spans two parents draws two boxes and therefore two badges); container
+  // The shared size badge rides the labels array; container
   // labels (7b.5) are APPENDED alongside them — both feed the one Rust
   // label-draw path, but they're separate concerns. Where the two describe the
   // SAME box, `collectSelectionChrome` has already placed them on opposite
@@ -168,7 +166,9 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     cornerHandles: inputs.cornerHandles ? [...inputs.cornerHandles] : [],
     pathVertices: inputs.pathVertices ? [...inputs.pathVertices] : [],
     measureLines: inputs.measureLines ? [...inputs.measureLines] : [],
-    remoteSelections: inputs.remoteSelections ? [...inputs.remoteSelections] : [],
+    remoteSelections: inputs.remoteSelections
+      ? [...inputs.remoteSelections]
+      : [],
     penGuides: inputs.penGuides ? [...inputs.penGuides] : [],
     layoutGrids: inputs.layoutGrids ? [...inputs.layoutGrids] : [],
     componentSetOutlines: inputs.componentSetOutlines

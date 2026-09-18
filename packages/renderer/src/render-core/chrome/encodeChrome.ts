@@ -51,7 +51,7 @@ import type {
  * can't drift.
  *
  * WIRE ORDER (the encode/decode contract): header, then `selectionCount`
- * selection records, `snapLineCount` snap-line records, marquee rect IF
+ * selection records with optional contour vertices, `snapLineCount` snap-line records, marquee rect IF
  * `flags.hasMarquee`, `hoverVertexCount` hover-contour vertex records,
  * `labelCount` label records,
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
@@ -153,6 +153,8 @@ export interface FlatChromeHover {
 
 /** One selected node's chrome: bounding box + the decorations to draw for it. */
 export interface FlatChromeSelection {
+  /** Member outline, encoded with the same contour vertices as hover. */
+  contour?: readonly FlatChromeContourVertex[];
   bbox: FlatChromeBox;
   usesComponentAccent: boolean;
   isPrimary: boolean;
@@ -435,6 +437,30 @@ export interface FlatChromeState {
   theme: 'light' | 'dark';
 }
 
+function writeContour(
+  view: DataView,
+  off: number,
+  contour: readonly FlatChromeContourVertex[],
+): number {
+  for (const vertex of contour) {
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ax, vertex.ax, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ay, vertex.ay, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inX, vertex.inX, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inY, vertex.inY, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outX, vertex.outX, true);
+    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outY, vertex.outY, true);
+    let recFlags = 0;
+    if (vertex.hasIn) recFlags |= CHROME_HOVER_VERTEX_FLAGS.HAS_IN;
+    if (vertex.hasOut) recFlags |= CHROME_HOVER_VERTEX_FLAGS.HAS_OUT;
+    if (vertex.startsSubPath)
+      recFlags |= CHROME_HOVER_VERTEX_FLAGS.STARTS_SUB_PATH;
+    view.setUint8(off + CHROME_HOVER_VERTEX_OFFSETS.flags, recFlags);
+    // _pad u8x3 stays zero.
+    off += CHROME_HOVER_VERTEX_RECORD_SIZE;
+  }
+  return off;
+}
+
 const utf8Encoder = new TextEncoder();
 
 function utf8ByteLength(text: string): number {
@@ -445,6 +471,8 @@ function utf8ByteLength(text: string): number {
 export function measureChrome(state: FlatChromeState): number {
   let size = CHROME_HEADER_SIZE;
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
+  for (const selection of state.selection)
+    size += (selection.contour?.length ?? 0) * CHROME_HOVER_VERTEX_RECORD_SIZE;
   size += state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE;
   if (state.marquee !== null) size += CHROME_MARQUEE_RECT_SIZE;
   if (state.hover !== null)
@@ -584,8 +612,13 @@ export function encodeChrome(
       off + CHROME_SELECTION_OFFSETS.handleMask,
       sel.handleMask & 0xff,
     );
-    // _pad u16 @22 stays zero.
+    view.setUint16(
+      off + CHROME_SELECTION_OFFSETS.contourVertexCount,
+      assertU16Count(sel.contour?.length ?? 0, 'selection contour'),
+      true,
+    );
     off += CHROME_SELECTION_RECORD_SIZE;
+    off = writeContour(view, off, sel.contour ?? []);
   }
 
   // -- snap line records -------------------------------------------------
@@ -606,22 +639,7 @@ export function encodeChrome(
   }
 
   // -- hover contour vertices (count in the header, gated on flag) -------
-  for (const vertex of state.hover?.contour ?? []) {
-    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ax, vertex.ax, true);
-    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.ay, vertex.ay, true);
-    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inX, vertex.inX, true);
-    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.inY, vertex.inY, true);
-    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outX, vertex.outX, true);
-    view.setFloat32(off + CHROME_HOVER_VERTEX_OFFSETS.outY, vertex.outY, true);
-    let recFlags = 0;
-    if (vertex.hasIn) recFlags |= CHROME_HOVER_VERTEX_FLAGS.HAS_IN;
-    if (vertex.hasOut) recFlags |= CHROME_HOVER_VERTEX_FLAGS.HAS_OUT;
-    if (vertex.startsSubPath)
-      recFlags |= CHROME_HOVER_VERTEX_FLAGS.STARTS_SUB_PATH;
-    view.setUint8(off + CHROME_HOVER_VERTEX_OFFSETS.flags, recFlags);
-    // _pad u8x3 stays zero.
-    off += CHROME_HOVER_VERTEX_RECORD_SIZE;
-  }
+  off = writeContour(view, off, state.hover?.contour ?? []);
 
   // -- label records (text goes in the trailing blob) --------------------
   // The trailing blob starts after every fixed-size record group. Track its

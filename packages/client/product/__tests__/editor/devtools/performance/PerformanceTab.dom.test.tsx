@@ -1,11 +1,6 @@
+import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  render,
-  screen,
-  act,
-  cleanup,
-  fireEvent,
-} from '@testing-library/react';
+import { screen, act, cleanup, fireEvent } from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import { PerformanceTab } from '@/features/editor/devtools/tabs/performance/PerformanceTab';

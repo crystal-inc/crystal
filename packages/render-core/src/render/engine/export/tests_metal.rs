@@ -1512,22 +1512,18 @@
         assert_eq!(&png[..4], b"\x89PNG", "node export must still honour PNG");
     }
 
-    /// A bench scene, warmed the way an editor session warms one. `None` when the
-    /// box has no Metal device or the fixture is missing — both are skips, never
-    /// failures, like every other test in this file.
-    fn bench_scene_state(scene: &str) -> Option<RenderState> {
+    /// A self-contained export fixture, warmed like an editor session.
+    fn bounded_scene_state() -> Option<RenderState> {
+        use crate::testing::export_fixture::{scene, Flavor, FONT_BYTES, FONT_ID};
         let (ctx, screen) = crate::platform::metal::offscreen_pair(1600, 1000)?;
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/scenes")
-            .join(format!("{scene}.delta.bin"));
-        let bytes = std::fs::read(&path).ok()?;
         let mut state = RenderState::new(
             ctx,
             screen,
             Viewport { surface_w: 1600.0, surface_h: 1000.0, ..Viewport::default() },
         );
+        state.register_font(FONT_ID, FONT_ID, FONT_BYTES, 400, 0, 0);
         state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
-        assert_eq!(state.apply_deltas(&bytes), 0, "{scene}: bulk delta rejected");
+        assert_eq!(state.apply_deltas(&scene(Flavor::Offset)), 0, "bounded fixture applies");
         let clock = InstantClock::default();
         for _ in 0..8 {
             state.render(16.0, &clock);
@@ -1578,13 +1574,10 @@
     /// property of the document's walk order.
     #[test]
     fn no_step_advances_more_than_one_unit_of_work_past_a_spent_deadline() {
-        // `real-file` is the fixture that exercises all THREE units at once: its
-        // export walks ~10k nodes, lays out ~2k text nodes and paints ~2k roots,
-        // so every constant is crossed dozens of times. The adequacy assertions at
-        // the end say so in the test, so swapping the fixture for a smaller one
-        // cannot quietly turn any of this vacuous.
-        let Some(mut state) = bench_scene_state("real-file") else {
-            eprintln!("[skip] no Metal device or missing fixture: real-file");
+        // The bounded fixture has 896 roots and 128 distinct text IDs. The
+        // adequacy assertions below require crossing every work unit.
+        let Some(mut state) = bounded_scene_state() else {
+            eprintln!("[skip] no Metal device");
             return;
         };
         let clock = InstantClock::default();
@@ -1610,7 +1603,7 @@
                     job.roots.len(),
                 );
                 (
-                    job.resource_walk.visits(),
+                    job.prepare_work_units,
                     job.laid_out_text,
                     job.subtree_text.len(),
                     job.painted_roots,
@@ -1619,18 +1612,18 @@
             let frame = state.export_step(0.0, &clock);
             steps += 1;
             assert!(steps < 100_000, "export never completed");
-            if let (Some((hops, text, laid_out, roots)), Some(job)) =
+            if let (Some((work, text, laid_out, roots)), Some(job)) =
                 (before, state.export_queue.active().map(|(_, job)| job))
             {
                 let (chunk, batch, layouts, slice) = (
-                    job.resource_walk.visits() - hops,
+                    job.prepare_work_units - work,
                     job.laid_out_text - text,
                     job.subtree_text.len() - laid_out,
                     job.painted_roots - roots,
                 );
                 assert!(
                     chunk <= EXPORT_WALK_POPS_PER_CHUNK,
-                    "step {steps} popped {chunk} nodes past a spent deadline, \
+                    "step {steps} inspected {chunk} work items past a spent deadline, \
                      over the EXPORT_WALK_POPS_PER_CHUNK of {EXPORT_WALK_POPS_PER_CHUNK}",
                 );
                 // THE TEXT UNIT is `layouts`: the batch's gate fires the moment it
@@ -1691,7 +1684,9 @@
              {EXPORT_WALK_POPS_PER_CHUNK} / {MAX_TEXT_LAYOUTS_PER_FRAME} / \
              {EXPORT_PAINT_ROOTS_PER_SLICE}",
         );
-        // And a step yields only AFTER a full unit, so the widest one is the unit
+        // The preparation deadline charges resolver and occurrence cursor work,
+        // not just entered nodes. Node-count adequacy above remains independent.
+        // A step yields only AFTER a full unit, so the widest one is the unit
         // itself — a smaller figure would mean a phase gave up mid-unit and paid
         // for a resume it did not need.
         assert_eq!(

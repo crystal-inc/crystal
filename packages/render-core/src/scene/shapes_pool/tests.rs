@@ -434,30 +434,30 @@ fn text_shape(id: u32, parent: u32) -> Shape {
 }
 
 #[test]
-fn text_version_bumps_per_upsert_and_resets_on_remove() {
+fn text_version_tracks_inputs_and_never_reuses_a_removed_identity() {
     let mut pool = ShapesPool::new();
-    // A never-seen id is version 0.
     assert_eq!(pool.version_of(1), 0);
-
-    // First text upsert → 1, each subsequent → +1.
-    pool.upsert(text_shape(1, ROOT_PARENT));
-    assert_eq!(pool.version_of(1), 1);
-    pool.upsert(text_shape(1, ROOT_PARENT));
-    assert_eq!(pool.version_of(1), 2);
-
-    // A non-text node never gets a version.
+    let mut text = text_shape(1, ROOT_PARENT);
+    pool.upsert(text.clone());
+    let initial = pool.version_of(1);
+    assert!(initial > 0);
+    pool.upsert(text.clone());
+    assert_eq!(pool.version_of(1), initial);
+    text.text = Some(crate::text::doc::TextData::default());
+    pool.upsert(text.clone());
+    let changed = pool.version_of(1);
+    assert!(changed > initial);
     pool.upsert(shape(2, ROOT_PARENT));
     assert_eq!(pool.version_of(2), 0);
-
-    // Removal drops the version; a recycled id starts fresh at 1.
     pool.remove(1);
     assert_eq!(pool.version_of(1), 0);
-    pool.upsert(text_shape(1, ROOT_PARENT));
-    assert_eq!(pool.version_of(1), 1);
-
-    // BULK clear wipes versions.
+    pool.upsert(text.clone());
+    let reinserted = pool.version_of(1);
+    assert!(reinserted > changed);
     pool.clear();
     assert_eq!(pool.version_of(1), 0);
+    pool.upsert(text);
+    assert!(pool.version_of(1) > reinserted);
 }
 
 #[test]
@@ -1092,4 +1092,35 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn text_layout_version_ignores_world_placement_and_compositing_changes() {
+    let mut pool = ShapesPool::new();
+    let mut text = text_shape(1, ROOT_PARENT);
+    text.text = Some(crate::text::doc::TextData::default());
+    pool.upsert(text.clone());
+    let version = pool.version_of(1);
+    for edit in 0..5 {
+        match edit {
+            0 => text.x = 40.0,
+            1 => text.rotation = 0.4,
+            2 => text.opacity = 0.5,
+            3 => text.parent = 2,
+            _ => text.visible = false,
+        }
+        pool.upsert(text.clone());
+        assert_eq!(
+            pool.version_of(1),
+            version,
+            "edit {edit} cannot invalidate local text layout"
+        );
+    }
+    text.text.as_mut().unwrap().vertical_align = crate::scene::paint_data::VerticalAlign::Bottom;
+    pool.upsert(text);
+    assert_ne!(
+        pool.version_of(1),
+        version,
+        "a changed text input still invalidates"
+    );
 }

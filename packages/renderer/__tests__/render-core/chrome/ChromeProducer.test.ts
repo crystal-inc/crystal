@@ -1,3 +1,5 @@
+import { ContainerLabelPreparation } from '../../../src/render-core/chrome/ContainerLabelPreparation';
+import type { ComponentIndexChange } from '@repo/engine/scene';
 /**
  * Gap 1 (9b.13): under the forked render-core engine the transient GESTURE chrome
  * — marquee rubber-band, snap guide lines, and the pen-creation preview — has no
@@ -1126,7 +1128,13 @@ describe('ChromeProducer — persistent Component Set outlines', () => {
 function addFrame(
   graph: SceneGraph,
   name: string,
-  transform: { x: number; y: number; width: number; height: number; rotation?: number },
+  transform: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation?: number;
+  },
   parentId: string | null = null,
 ): string {
   const node = createTestNode('frame', { transform });
@@ -1190,9 +1198,7 @@ describe('ChromeProducer — container labels (frame names)', () => {
       makeContext({}, { graph, componentIndex }),
     ).build();
 
-    expect(chrome.labels.map(({ text }) => text)).toEqual([
-      'Renamed instance',
-    ]);
+    expect(chrome.labels.map(({ text }) => text)).toEqual(['Renamed instance']);
   });
 
   it("emits a label for a top-level frame carrying its top edge's placement + name", () => {
@@ -1333,7 +1339,9 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
 
   it('selects the frame when the click lands on its name text', () => {
     const { producer, id, aabb } = producerWithFrame();
-    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(id);
+    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(
+      id,
+    );
   });
 
   it('does NOT select past the text — even though the point is inside the frame width', () => {
@@ -1467,17 +1475,38 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
   function nestedShearScene(): { graph: SceneGraph; frameId: string } {
     const graph = createStandaloneSceneGraph();
     const outer = createTestNode('section', {
-      transform: { x: 0, y: 0, width: 1400, height: 1000, rotation: 12, skew: 42 },
+      transform: {
+        x: 0,
+        y: 0,
+        width: 1400,
+        height: 1000,
+        rotation: 12,
+        skew: 42,
+      },
     });
     outer.name = 'Outer section';
     graph.addNode(outer, null);
     const inner = createTestNode('section', {
-      transform: { x: 120, y: 90, width: 900, height: 700, rotation: 27, skew: -38 },
+      transform: {
+        x: 120,
+        y: 90,
+        width: 900,
+        height: 700,
+        rotation: 27,
+        skew: -38,
+      },
     });
     inner.name = 'Inner section';
     graph.addNode(inner, outer.id);
     const frame = createTestNode('frame', {
-      transform: { x: 80, y: 60, width: 320, height: 160, rotation: -110, skew: 0 },
+      transform: {
+        x: 80,
+        y: 60,
+        width: 320,
+        height: 160,
+        rotation: -110,
+        skew: 0,
+      },
     });
     frame.name = 'Nested frame';
     graph.addNode(frame, inner.id);
@@ -1570,18 +1599,26 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     // the two disagree about the size and about where the box sits …
     expect(shared.width).not.toBeCloseTo(rebuilt.width, 3);
     expect(shared.height).not.toBeCloseTo(rebuilt.height, 3);
-    expect(Math.hypot(shared.x - rebuilt.x, shared.y - rebuilt.y)).toBeGreaterThan(1);
+    expect(
+      Math.hypot(shared.x - rebuilt.x, shared.y - rebuilt.y),
+    ).toBeGreaterThan(1);
 
     // … and the disagreement reaches the answer. A name laid out from the
     // rebuilt box anchors tens of world units off the frame's real corner —
     // which is the placement the test above would have found had the layout
     // kept following it.
     const corners = getNodeWorldCorners(graph, frameId)!;
-    const fromRebuilt = resolveBoxLabelPlacement(rebuilt, CONTAINER_NAME_PLACEMENT)!;
+    const fromRebuilt = resolveBoxLabelPlacement(
+      rebuilt,
+      CONTAINER_NAME_PLACEMENT,
+    )!;
     expect(
       Math.min(
         ...corners.map((corner) =>
-          Math.hypot(corner.x - fromRebuilt.anchor.x, corner.y - fromRebuilt.anchor.y),
+          Math.hypot(
+            corner.x - fromRebuilt.anchor.x,
+            corner.y - fromRebuilt.anchor.y,
+          ),
         ),
       ),
     ).toBeGreaterThan(50);
@@ -1626,7 +1663,9 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
     });
     expect(
       Math.min(
-        ...corners.map((c) => Math.hypot(c.x - name!.anchorX, c.y - name!.anchorY)),
+        ...corners.map((c) =>
+          Math.hypot(c.x - name!.anchorX, c.y - name!.anchorY),
+        ),
       ),
     ).toBeLessThan(1e-6);
     expect(
@@ -1667,7 +1706,7 @@ function emptyDirty(): DirtyFlags {
 }
 
 describe('ChromeProducer — container-label caching (#6)', () => {
-  it('reuses the cached layout until a label-relevant input changes', () => {
+  it('refreshes a renamed label even before dirty flags are consumed', () => {
     const graph = createStandaloneSceneGraph();
     const id = addFrame(graph, 'Frame 1', {
       x: 0,
@@ -1676,55 +1715,46 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       height: 150,
     });
     const producer = new ChromeProducer(makeContext({}, { graph }));
-
     expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
       'Frame 1',
     ]);
-
-    // Rename WITHOUT signalling a node-dirty: the cache must hold (the STALE label is
-    // the proof it did not re-walk the scene). The real engine always signals a rename.
     graph.updateNode(id, { name: 'Renamed' });
     expect(producer.build(emptyDirty()).labels.map((l) => l.text)).toEqual([
-      'Frame 1',
-    ]);
-
-    // Signal the node change (a rename lands the id in `dirty.nodes` with no component
-    // touch → structural) → the layout re-runs and reflects it.
-    const renamed: DirtyFlags = {
-      ...emptyDirty(),
-      isEmpty: false,
-      nodes: new Set([id]),
-    };
-    expect(producer.build(renamed).labels.map((l) => l.text)).toEqual([
       'Renamed',
     ]);
+    producer.dispose();
   });
 
-  it('keeps the cache on a pure pan and a fill-only edit', () => {
+  it('reuses world preparation through pan, zoom and hit testing', () => {
     const graph = createStandaloneSceneGraph();
-    const id = addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
+    addFrame(graph, 'F', { x: 0, y: 0, width: 300, height: 150 });
     let viewport = { x: 0, y: 0, scale: 1 };
-    const producer = new ChromeProducer(
-      makeContext({}, { graph, getViewport: () => viewport }),
+    const componentIndex = {
+      ...EMPTY_COMPONENT_INDEX,
+      subscribeComponentIndex: () => () => {},
+    };
+    const context = makeContext(
+      {},
+      { graph, componentIndex, getViewport: () => viewport },
     );
+    const reads = vi.spyOn(context.localScene, 'getEffectiveNodes');
+    const producer = new ChromeProducer(context);
     producer.build(emptyDirty());
-    graph.updateNode(id, { name: 'STALE' }); // only a re-run would surface this
-
-    // Pure PAN (viewport flag set, scale unchanged) → labels are pan-invariant → cache holds.
+    expect(reads).toHaveBeenCalledTimes(1);
     viewport = { x: -500, y: 200, scale: 1 };
-    const pan: DirtyFlags = { ...emptyDirty(), isEmpty: false, viewport: true };
-    expect(producer.build(pan).labels.map((l) => l.text)).toEqual(['F']);
-
-    // FILL-only edit → not label-relevant (DENY-list) → cache holds.
-    const fill: DirtyFlags = {
+    producer.build({ ...emptyDirty(), isEmpty: false, viewport: true });
+    viewport = { ...viewport, scale: 0.4 };
+    const zoomed = producer.build({
       ...emptyDirty(),
       isEmpty: false,
-      nodes: new Set([id]),
-      nodeTouches: new Map<string, Set<keyof NodeComponents>>([
-        [id, new Set(['fills'])],
-      ]),
-    };
-    expect(producer.build(fill).labels.map((l) => l.text)).toEqual(['F']);
+      viewport: true,
+    });
+    producer.hitTestLabel(0, 0);
+    expect(reads).toHaveBeenCalledTimes(1);
+    const fresh = new ChromeProducer(context);
+    expect(zoomed.labels).toEqual(fresh.build().labels);
+    fresh.dispose();
+    producer.dispose();
   });
 
   it('rebuilds on a scale change, a transform touch, and a selection change', () => {
@@ -1992,5 +2022,108 @@ describe('ChromeProducer — layout-grid caching (#1)', () => {
     producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
     expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
+  });
+});
+
+describe('ContainerLabelPreparation source lifetime', () => {
+  it('tracks overlays, committed edits and component notifications and releases subscriptions', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Frame', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    let notify: ((change: ComponentIndexChange) => void) | undefined;
+    const release = vi.fn();
+    const componentIndex = {
+      ...EMPTY_COMPONENT_INDEX,
+      subscribeComponentIndex: (
+        listener: (change: ComponentIndexChange) => void,
+      ) => {
+        notify = listener;
+        return release;
+      },
+    };
+    const context = makeContext({}, { graph, componentIndex });
+    const preparation = new ContainerLabelPreparation(context);
+    const initial = preparation.read();
+    expect(preparation.read()).toBe(initial);
+    const owner = context.localScene.forOwner('label-preview');
+    owner.overrideNode(id, { appearance: { visible: false } });
+    expect(preparation.read().labels).toHaveLength(0);
+    owner.addGhost(
+      { ...graph.getNode(id)!, id: 'preview', name: 'Preview' },
+      null,
+    );
+    expect(preparation.read().labels.map((label) => label.node.name)).toEqual([
+      'Preview',
+    ]);
+    owner.reparent('preview', id);
+    expect(preparation.read().labels).toHaveLength(0);
+    owner.clear();
+    expect(preparation.read().labels).toHaveLength(1);
+    graph.updateNode(id, { name: 'Renamed' });
+    const renamed = preparation.read();
+    expect(renamed.labels[0]?.node.name).toBe('Renamed');
+    notify?.({ pageId: 'foreign', componentSetIds: new Set(['source']) });
+    expect(preparation.read()).not.toBe(renamed);
+    preparation.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rebinds component subscriptions and page identity before reusing preparation', () => {
+    const releases = [vi.fn(), vi.fn()];
+    const sources = releases.map((release) => ({
+      ...EMPTY_COMPONENT_INDEX,
+      subscribeComponentIndex: () => release,
+    }));
+    const opts: ContextOptions = { componentIndex: sources[0] };
+    const context = makeContext({}, opts);
+    let pageId = 'first';
+    context.state.getActivePageId = () => pageId;
+    const preparation = new ContainerLabelPreparation(context);
+    const first = preparation.read();
+    pageId = 'second';
+    const second = preparation.read();
+    expect(second).not.toBe(first);
+    opts.componentIndex = sources[1];
+    expect(preparation.read()).not.toBe(second);
+    expect(releases[0]).toHaveBeenCalledTimes(1);
+    preparation.dispose();
+    expect(releases[1]).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retain values from an unobservable component reader', () => {
+    const preparation = new ContainerLabelPreparation(makeContext());
+    expect(preparation.read()).not.toBe(preparation.read());
+    preparation.dispose();
+  });
+
+  it('refreshes a presence preview without changing the committed graph', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'Frame', {
+      x: 0,
+      y: 0,
+      width: 300,
+      height: 150,
+    });
+    const opts: ContextOptions = {
+      graph,
+      componentIndex: {
+        ...EMPTY_COMPONENT_INDEX,
+        ...{ subscribeComponentIndex: () => () => {} },
+      },
+    };
+    const preparation = new ContainerLabelPreparation(makeContext({}, opts));
+    const initial = preparation.read();
+    opts.localPresence = dragPresence(graph, id, 100, 50);
+    const moved = preparation.read();
+    expect(moved.labels[0]?.placement).not.toEqual(
+      initial.labels[0]?.placement,
+    );
+    opts.localPresence = null;
+    expect(preparation.read().labels).toEqual(initial.labels);
+    preparation.dispose();
   });
 });

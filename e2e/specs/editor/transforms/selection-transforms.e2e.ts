@@ -32,11 +32,12 @@ const FLIP_BASELINE = {
   'Scoped Flip B Small': { x: 20, y: 40 },
   'Scoped Flip B Large': { x: 120, y: 80 },
 } as const;
+// Shared world hull x=510..970. Reflect each member, then return to its parent.
 const FLIP_HORIZONTAL = {
-  'Scoped Flip A Small': { x: 110, y: 20 },
-  'Scoped Flip A Large': { x: 10, y: 110 },
-  'Scoped Flip B Small': { x: 140, y: 40 },
-  'Scoped Flip B Large': { x: 20, y: 80 },
+  'Scoped Flip A Small': { x: 450, y: 20 },
+  'Scoped Flip A Large': { x: 350, y: 110 },
+  'Scoped Flip B Small': { x: -170, y: 40 },
+  'Scoped Flip B Large': { x: -290, y: 80 },
 } as const;
 
 type Point = Readonly<{ x: number; y: number }>;
@@ -184,42 +185,20 @@ describe('editor selection transform contracts', () => {
     await waitForResizeState(harness, RESIZE_STATES.shiftAlt);
   });
 
-  it('multi-parent selection exposes two boxes and horizontal flip commits once per scope with undo/redo', async () => {
+  it('multi-parent selection exposes one shared box and flips around it with one-step undo/redo', async () => {
     await prepare(harness);
     await select(harness, FLIP_MEMBERS);
 
-    const expectedBoxes = [
-      union(await readFlipMemberBounds(harness, FLIP_MEMBERS.slice(0, 2))),
-      union(await readFlipMemberBounds(harness, FLIP_MEMBERS.slice(2))),
-    ].sort((left, right) => left.x - right.x);
-    const actualBoxes = await Promise.all(
-      [1, 2].map(async (selection) => {
-        const [topLeft, bottomRight] = await Promise.all([
-          (
-            await harness.editor.handle(
-              `Selection ${selection} — top left resize handle`,
-            )
-          ).bounds(),
-          (
-            await harness.editor.handle(
-              `Selection ${selection} — bottom right resize handle`,
-            )
-          ).bounds(),
-        ]);
-        return { topLeft: center(topLeft), bottomRight: center(bottomRight) };
-      }),
-    );
-    actualBoxes.sort((left, right) => left.topLeft.x - right.topLeft.x);
-
-    for (const [index, expected] of expectedBoxes.entries()) {
-      const actual = actualBoxes[index];
-      if (actual === undefined) throw new Error('Missing public selection box');
-      expectPointClose(actual.topLeft, { x: expected.x, y: expected.y });
-      expectPointClose(actual.bottomRight, {
-        x: expected.x + expected.width,
-        y: expected.y + expected.height,
-      });
-    }
+    const expectedBox = union(await readFlipMemberBounds(harness, FLIP_MEMBERS));
+    const [topLeft, bottomRight] = await Promise.all([
+      (await harness.editor.handle('Selection — top left resize handle')).bounds(),
+      (await harness.editor.handle('Selection — bottom right resize handle')).bounds(),
+    ]);
+    expectPointClose(center(topLeft), { x: expectedBox.x, y: expectedBox.y });
+    expectPointClose(center(bottomRight), {
+      x: expectedBox.x + expectedBox.width,
+      y: expectedBox.y + expectedBox.height,
+    });
 
     await (await harness.editor.property('Flip horizontal')).click();
     await waitForLocalPositions(harness, FLIP_HORIZONTAL);
