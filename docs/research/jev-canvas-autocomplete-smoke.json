@@ -1,0 +1,333 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-09-17T22:36:13.472Z",
+  "corpus": "synthetic-repeated-scalars-v1",
+  "mode": "local-and-live-jev",
+  "notes": [
+    "Hand-authored labels; this small corpus is not evidence of real-user prediction quality.",
+    "Local latency covers graph checkpoint edits/capture/detection/proposal; live latency covers the actual server selector call including failures.",
+    "Live timing excludes browser/backend routing, debounce, and preview rendering; this is not end-to-end UI latency.",
+    "Known token cost uses $0.042 per million input tokens; failed calls without usage may incur unreported cost.",
+    "No document content, contexts, candidate descriptions, credentials, or raw provider responses are included."
+  ],
+  "local": {
+    "summary": {
+      "checkpoints": 13,
+      "usefulCheckpoints": 5,
+      "candidates": 6,
+      "usefulSuggestions": 5,
+      "falseSuggestions": 1,
+      "abstentions": 7,
+      "failures": 0,
+      "providerCalls": 0,
+      "providerLatencyMs": {
+        "p50": null,
+        "p95": null,
+        "p99": null
+      },
+      "allCheckpointLatencyMs": {
+        "p50": 0.22937500000000455,
+        "p95": 1.7590829999999187,
+        "p99": 1.7590829999999187
+      },
+      "inputTokens": 0,
+      "estimatedKnownCostUsd": 0,
+      "callsWithUnknownUsage": 0
+    },
+    "rows": [
+      {
+        "fixture": "repeat-width",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 1.7590829999999187,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "repeat-height",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 0.5074170000000322,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "repeat-opacity",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 0.3714589999999589,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "repeat-cornerRadius",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 0.25729100000000926,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "repeat-cornerSmoothing",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 0.27483300000005784,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "one-edit",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.1290840000000344,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "same-node-twice",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.2922089999999571,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "different-values",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.22937500000000455,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "locked-target",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.15791699999999764,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "hidden-target",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.18270800000004783,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "different-width",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.12212499999998272,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "already-updated",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.10849999999993543,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "semantic-exception",
+        "useful": false,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 0.15220799999997325,
+        "inputTokens": 0,
+        "providerCalled": false
+      }
+    ]
+  },
+  "jev": {
+    "summary": {
+      "checkpoints": 13,
+      "usefulCheckpoints": 5,
+      "candidates": 6,
+      "usefulSuggestions": 5,
+      "falseSuggestions": 0,
+      "abstentions": 8,
+      "failures": 0,
+      "providerCalls": 6,
+      "providerLatencyMs": {
+        "p50": 273.0372080000002,
+        "p95": 738.5356669999999,
+        "p99": 738.5356669999999
+      },
+      "allCheckpointLatencyMs": {
+        "p50": 0.2922089999999571,
+        "p95": 738.5356669999999,
+        "p99": 738.5356669999999
+      },
+      "inputTokens": 2729,
+      "estimatedKnownCostUsd": 0.000114618,
+      "callsWithUnknownUsage": 0
+    },
+    "rows": [
+      {
+        "fixture": "repeat-width",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 738.5356669999999,
+        "inputTokens": 453,
+        "providerCalled": true,
+        "model": "jev-1.13.0"
+      },
+      {
+        "fixture": "repeat-height",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 705.803208,
+        "inputTokens": 450,
+        "providerCalled": true,
+        "model": "jev-1.13.0"
+      },
+      {
+        "fixture": "repeat-opacity",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 259.97666700000013,
+        "inputTokens": 450,
+        "providerCalled": true,
+        "model": "jev-1.13.0"
+      },
+      {
+        "fixture": "repeat-cornerRadius",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 275.6661250000002,
+        "inputTokens": 454,
+        "providerCalled": true,
+        "model": "jev-1.13.0"
+      },
+      {
+        "fixture": "repeat-cornerSmoothing",
+        "useful": true,
+        "candidate": true,
+        "selected": true,
+        "reason": "selected",
+        "elapsedMs": 273.0372080000002,
+        "inputTokens": 461,
+        "providerCalled": true,
+        "model": "jev-1.13.0"
+      },
+      {
+        "fixture": "one-edit",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.1290840000000344,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "same-node-twice",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.2922089999999571,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "different-values",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.22937500000000455,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "locked-target",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.15791699999999764,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "hidden-target",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.18270800000004783,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "different-width",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.12212499999998272,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "already-updated",
+        "useful": false,
+        "candidate": false,
+        "selected": false,
+        "reason": "no-candidate",
+        "elapsedMs": 0.10849999999993543,
+        "inputTokens": 0,
+        "providerCalled": false
+      },
+      {
+        "fixture": "semantic-exception",
+        "useful": false,
+        "candidate": true,
+        "selected": false,
+        "reason": "abstained",
+        "elapsedMs": 267.6927499999997,
+        "inputTokens": 461,
+        "providerCalled": true,
+        "model": "jev-1.13.0"
+      }
+    ]
+  }
+}
