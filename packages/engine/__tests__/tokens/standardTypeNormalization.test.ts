@@ -149,7 +149,6 @@ describe('renamed Token types', () => {
 
 describe('the Token type catalog', () => {
   const RETIRED = [
-    'boolean',
     'string',
     'lineHeight',
     'paragraphSpacing',
@@ -158,7 +157,7 @@ describe('the Token type catalog', () => {
     'other',
   ] as const;
 
-  it('carries exactly the seventeen types the product models', () => {
+  it('carries exactly the eighteen types the product models', () => {
     expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual([
       'color',
       'number',
@@ -174,13 +173,14 @@ describe('the Token type catalog', () => {
       'fontWeight',
       'textCase',
       'textDecoration',
+      'boolean',
       'typography',
       'shadow',
       'stroke',
     ]);
   });
 
-  it('no longer declares any of the seven retired types', () => {
+  it('no longer declares any of the six retired types', () => {
     const declared = new Set(TOKEN_DOMAIN.types.map(({ type }) => type));
     expect(RETIRED.filter((type) => declared.has(type as never))).toEqual([]);
   });
@@ -287,6 +287,7 @@ describe('Tokens Studio spellings', () => {
       paraGap: 'dimension',
       paraIndent: 'dimension',
       elevation: 'shadow',
+      flag: 'boolean',
     });
   });
 
@@ -295,7 +296,6 @@ describe('Tokens Studio spellings', () => {
     const retired = notices.filter(({ code }) => code === 'retired-type');
 
     expect(retired.map(({ path }) => path.at(-2))).toEqual([
-      'flag',
       'copy',
       'logo',
       'misc',

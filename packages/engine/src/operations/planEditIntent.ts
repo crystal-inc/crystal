@@ -1,6 +1,7 @@
 import { canonicalJsonStringify, cloneCanonicalJson } from '@repo/shared';
 import {
   getPropertyDefinition,
+  cloneValueSource,
   materializePropertyOverrideOnNode,
   materializePropertyValueOnNode,
   propertyOverrideValuesEqual,
@@ -48,6 +49,7 @@ import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
 } from '../tokens/binding/targets';
+import { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 
 export interface EditIntentPlanningContext extends Omit<
   ResolveSceneTargetInput,
@@ -298,7 +300,7 @@ function planBindingIntent(
     }
     const sources = { ...current };
     if (nextSource === undefined) delete sources[bindingKey];
-    else sources[bindingKey] = nextSource;
+    else sources[bindingKey] = cloneValueSource(nextSource);
     return {
       ok: true,
       decision,
@@ -462,6 +464,16 @@ function planPropertyValue(
     value as never,
     valueSource,
   ) as SerializedPropertyValue;
+  if (
+    resolved.rootInstance !== undefined &&
+    resolved.layerPath.length === 0 &&
+    !permitsInstanceRootLayoutOverride(baseNode, property, serialized)
+  ) {
+    return {
+      ok: false,
+      decision: { enabled: false, reason: 'restricted-by-instance' },
+    };
+  }
   const materializedNode = materializePropertyOverrideOnNode(
     baseNode,
     property,
@@ -678,13 +690,13 @@ function readPropertyValue(node: BaseNode, property: PropertyTarget): unknown {
     case 'node-field':
       return node.name;
     case 'component-field': {
-      const component = node.components[property.component];
-      if (component === undefined) return undefined;
-      const [field, nestedField] = property.path;
-      const value = Reflect.get(component, field);
-      return nestedField === undefined || value === undefined || value === null
-        ? value
-        : Reflect.get(value, nestedField);
+      let value: unknown = node.components[property.component];
+      for (const field of property.path) {
+        if (value === undefined || value === null || typeof value !== 'object')
+          return undefined;
+        value = Reflect.get(value, field);
+      }
+      return value;
     }
     case 'collection-item-field': {
       const items = collectionItems(

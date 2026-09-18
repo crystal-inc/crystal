@@ -85,10 +85,6 @@ export const STANDARD_TYPE_NORMALIZATION: Readonly<
   rotation: { kind: 'type', type: 'number', converted: true },
 
   // --- retired: no Crystal type carries these ---
-  boolean: {
-    kind: 'retired',
-    reason: 'Crystal has no Boolean Token type',
-  },
   string: {
     kind: 'retired',
     reason: 'Crystal has no free-text Token type',

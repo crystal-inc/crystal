@@ -62,6 +62,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
   autoLayout: {
     participates: true,
     hosts: false,
+    hostConversionTarget: null,
   },
   wrapping: {
     removesDefaultFillsWhenWrappingExistingNodes: false,

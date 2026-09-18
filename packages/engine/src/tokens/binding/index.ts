@@ -1,5 +1,7 @@
 export {
   type BindingTarget,
+  FLEX_ITEM_BOUND_BINDING_TARGETS,
+  FLEX_LAYOUT_LENGTH_BINDING_TARGETS,
   bindingTargetKey,
   bindingTargetToPropertyTarget,
   propertyTargetToBindingTarget,

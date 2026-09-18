@@ -32,7 +32,7 @@ import type {
   TokenThemeOverridesComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
-import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
+import type { FlexItemLayout, FlexLayout } from '../layout/types';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -42,7 +42,7 @@ import {
   ARROWHEADS_START,
   VALUE_SOURCES,
   CHILDREN_CLIP,
-  CHILDREN_LAYOUT,
+  CHILDREN_FLEX_LAYOUT,
   CONSTRAINTS_PRESENT,
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_VERTICAL,
@@ -220,16 +220,20 @@ function assignComponent(
     case 'children':
       if (yNode.has(CHILDREN_CLIP)) {
         const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
-        const layout =
-          (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | undefined) ?? null;
-        components.children = { clipContent, layout };
+        const flexLayout = yNode.get(CHILDREN_FLEX_LAYOUT) as
+          | FlexLayout
+          | undefined;
+        components.children = {
+          clipContent,
+          ...(flexLayout === undefined ? {} : { flexLayout }),
+        };
       } else {
         delete components.children;
       }
       return;
     case 'layoutChild':
       if (yNode.has(LAYOUT_CHILD)) {
-        components.layoutChild = yNode.get(LAYOUT_CHILD) as LayoutChildConfig;
+        components.layoutChild = yNode.get(LAYOUT_CHILD) as FlexItemLayout;
       } else {
         delete components.layoutChild;
       }

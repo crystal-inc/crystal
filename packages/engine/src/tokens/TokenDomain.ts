@@ -174,11 +174,10 @@ function prepareToken<Type extends TokenType>(
  * The Token contract of one Property.
  *
  * `types` is empty when the Property has an executable source policy but no
- * Token type applies to it — `appearance.visible` and `text.content` after
- * `boolean` and `string` left the model. That is not the same as "not a
- * Property": a literal is still authorable there, and only a `{reference}` has
- * nothing to point at. Returning `null` for those would take the literal away
- * with the Token.
+ * Token type applies to it — currently `text.content`, after the free-form
+ * `string` Token left the model. That is not the same as "not a Property": a
+ * literal is still authorable there, and only a `{reference}` has nothing to
+ * point at. Returning `null` would take the literal away with the Token.
  */
 function tokenContractForProperty(
   target: TokenPropertyTarget,

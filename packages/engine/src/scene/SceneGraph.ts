@@ -33,6 +33,7 @@ import type {
   AddNodeOptions,
   CollectionKey,
   CollectionItem,
+  UpdateComponentOptions,
 } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
@@ -525,12 +526,13 @@ export class SceneGraph {
     id: string,
     key: K,
     partial: Partial<NonNullable<NodeComponents[K]>>,
+    options?: UpdateComponentOptions,
   ): void {
     this.assertNotNotifying('updateComponent');
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       if (!yNode) return;
-      writeComponentPartial(yNode, key, partial);
+      writeComponentPartial(yNode, key, partial, options);
     });
   }
 

@@ -24,6 +24,28 @@ function effect(overrides: Partial<Effect> = {}): Effect {
 }
 
 describe('getVisibleContentBounds', () => {
+  it('clips descendant paint bounds through a transformed ancestor chain', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 45 },
+      children: { clipContent: true },
+    });
+    const child = createNode('rect', {
+      transform: { x: 80, y: 80, width: 100, height: 100, rotation: 20 },
+      effects: { effects: [effect({ radius: 20 })] },
+    });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+
+    const clipBounds = getNodeRotatedVisualBounds(graph, frame.id);
+    expect(getVisibleContentBounds(graph)).toEqual(clipBounds);
+
+    graph.updateComponent(frame.id, 'children', { clipContent: false });
+    const unclipped = getVisibleContentBounds(graph)!;
+    expect(unclipped.width).toBeGreaterThan(clipBounds.width);
+    expect(unclipped.height).toBeGreaterThan(clipBounds.height);
+  });
+
   it('reports no content for an empty page', () => {
     expect(getVisibleContentBounds(createStandaloneSceneGraph())).toBeNull();
   });
@@ -53,6 +75,7 @@ describe('getVisibleContentBounds', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      children: { clipContent: false },
     });
     const hidden = createNode('rect', {
       transform: { x: 1000, y: 0, width: 50, height: 50, rotation: 0 },

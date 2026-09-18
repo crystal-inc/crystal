@@ -131,6 +131,7 @@ export const NODE_TYPE_DEFINITIONS = {
       selectsAsUnit: true,
     },
     geometry: { primitive: 'none' },
+    autoLayout: { hostConversionTarget: 'frame' },
     display: { showsContainerLabel: false, hidesChildContainerLabels: true },
   }),
   rect: defineNodeTypeWithoutCreationProperties(
