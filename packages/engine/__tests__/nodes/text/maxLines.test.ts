@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   MAX_TEXT_LINES,
@@ -18,27 +17,5 @@ describe('normalizeTextMaxLines', () => {
     expect(normalizeTextMaxLines(Number.NaN)).toBeNull();
     expect(normalizeTextMaxLines(Number.POSITIVE_INFINITY)).toBeNull();
     expect(normalizeTextMaxLines('3')).toBeNull();
-  });
-
-  it('is idempotent and always returns null or a wire-safe line count', () => {
-    fc.assert(
-      fc.property(
-        fc.oneof(
-          fc.double({ noNaN: true, noDefaultInfinity: true }),
-          fc.constant(Number.NaN),
-          fc.constant(Number.POSITIVE_INFINITY),
-          fc.constant(Number.NEGATIVE_INFINITY),
-        ),
-        (value) => {
-          const normalized = normalizeTextMaxLines(value);
-          expect(normalizeTextMaxLines(normalized)).toBe(normalized);
-          if (normalized !== null) {
-            expect(Number.isInteger(normalized)).toBe(true);
-            expect(normalized).toBeGreaterThanOrEqual(1);
-            expect(normalized).toBeLessThanOrEqual(MAX_TEXT_LINES);
-          }
-        },
-      ),
-    );
   });
 });

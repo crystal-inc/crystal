@@ -380,6 +380,56 @@ test('Mac2 retries a layer click when the first activation does not select it', 
   assert.equal(activations, 2);
 });
 
+test('macOS Embedded retries a swallowed layer-row activation once', async () => {
+  let selected = false;
+  const row = {
+    elementId: 'instance-a',
+    async getAttribute(name: string) {
+      if (name === 'role') return 'treeitem';
+      if (name === 'aria-level') return '1';
+      if (name === 'aria-selected') return String(selected);
+      return null;
+    },
+    async getLocation(axis?: 'x' | 'y') {
+      if (axis === 'y') return 200;
+      if (axis === 'x') return 20;
+      return { x: 20, y: 200 };
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      return selector === webNameSelector('Instance A') ? [row] : [];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return selector === webNameSelector('Layer tree') ? [tree] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        throw new Error('Timed out waiting for test condition');
+      },
+    },
+    false,
+  );
+  let activations = 0;
+  const input = noopInput();
+  input.clickControl = async () => {
+    activations += 1;
+    if (activations === 2) selected = true;
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+  ).selectLayerPath(['Instance A']);
+
+  assert.equal(activations, 2);
+});
+
 test('adds a layer-tree row to the current selection with a real Shift click', async () => {
   const layer: FakeLayer = { name: 'Vertical frame', y: 200, selected: false };
   const row = layerElement(layer);

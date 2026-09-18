@@ -639,6 +639,85 @@ test('falls back to the visible label of a semantic option when the web aria loc
   assert.deepEqual(activated, ['variant-trigger', 'option-compact']);
 });
 
+test('chooseOption retries swallowed macOS embedded chooser and option activations once', async () => {
+  let expanded = false;
+  const trigger = {
+    elementId: 'variant-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      if (name === 'role') return 'combobox';
+      if (name === 'aria-expanded') return String(expanded);
+      return null;
+    },
+    async getValue() {
+      return 'default';
+    },
+  } as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-compact',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'option' : null;
+    },
+    async getText() {
+      return 'Compact';
+    },
+  } as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Variant')) return [trigger];
+        if (selector === webNameSelector('Compact')) {
+          return expanded ? [option] : [];
+        }
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  let triggerActivations = 0;
+  let optionActivations = 0;
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+    if (element.elementId === trigger.elementId) {
+      triggerActivations += 1;
+      expanded = triggerActivations === 2;
+    }
+    if (element.elementId === option.elementId) {
+      optionActivations += 1;
+      expanded = optionActivations < 2;
+    }
+  };
+
+  const variant = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+    'Variant',
+  );
+  await variant.chooseOption('Compact');
+
+  assert.deepEqual(activated, [
+    'variant-trigger',
+    'variant-trigger',
+    'option-compact',
+    'option-compact',
+  ]);
+});
+
 test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
     'browser',

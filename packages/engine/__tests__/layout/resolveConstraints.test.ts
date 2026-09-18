@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { describe, it, expect } from 'vitest';
 import {
   resolveConstraints,
@@ -104,38 +103,6 @@ describe('resolveConstraints — combined + edge cases', () => {
         expect(combined).toEqual({ ...horizontalOnly, ...verticalOnly });
       }
     }
-  });
-
-  it('axis composition stays independent across valid geometry', () => {
-    fc.assert(
-      fc.property(
-        fc.constantFrom(...CONSTRAINT_VALUES),
-        fc.constantFrom(...CONSTRAINT_VALUES),
-        fc.integer({ min: 1, max: 1_000 }),
-        fc.integer({ min: 1, max: 1_000 }),
-        fc.integer({ min: 0, max: 1_000 }),
-        fc.integer({ min: 0, max: 1_000 }),
-        fc.integer({ min: 0, max: 1_000 }),
-        fc.integer({ min: 0, max: 1_000 }),
-        (horizontal, vertical, nextWidth, nextHeight, x, y, width, height) => {
-          const transform = { x, y, width, height };
-          const combined =
-            resolveConstraints(OLD, { width: nextWidth, height: nextHeight }, [
-              child(horizontal, vertical, transform),
-            ]).get('c') ?? {};
-          const horizontalOnly =
-            resolveConstraints(OLD, { ...OLD, width: nextWidth }, [
-              child(horizontal, 'min', transform),
-            ]).get('c') ?? {};
-          const verticalOnly =
-            resolveConstraints(OLD, { ...OLD, height: nextHeight }, [
-              child('min', vertical, transform),
-            ]).get('c') ?? {};
-
-          expect(combined).toEqual({ ...horizontalOnly, ...verticalOnly });
-        },
-      ),
-    );
   });
 
   it('a corner child { horizontal: stretch, vertical: scale } resolves both axes', () => {

@@ -27,10 +27,7 @@ test('all product flows run only on the approved document-observing profiles', (
     const flow = AUTO_LAYOUT_FLOWS.find(({ coverage }) =>
       coverage.includes(entry.id),
     );
-    assert.deepEqual(
-      entry.profiles,
-      flow?.id === 'F6' ? ['web-chromium'] : ['web-chromium', 'macos-embedded'],
-    );
+    assert.deepEqual(entry.profiles, ['web-chromium', 'macos-embedded']);
     assert.match(
       entry.owner,
       /^e2e\/specs\/editor\/auto-layout\/auto-layout\.conformance\.e2e\.ts#evidence\('[^']+',$/,
@@ -78,6 +75,8 @@ test('the product owner is exactly ten independently prepared executable flows',
     (source.match(/await prepareTokensLibrary\(harness\)/g) ?? []).length,
     1,
   );
+  assert.doesNotMatch(source, /automationProfile\.id === 'macos-embedded'/);
+  assert.doesNotMatch(source, /this\.skip\(\)/);
 });
 
 test('Auto Layout product flows use the public harness instead of direct driver commands', () => {
@@ -209,6 +208,16 @@ test('coverage status never disguises an external probe or scope decision as exe
     'AL-PROBE-054',
     'AL-PROBE-056',
     'AL-PROBE-057',
+    'AL-PROBE-060',
+    'AL-PROBE-061',
+    'AL-PROBE-062',
+    'AL-PROBE-063',
+    'AL-PROBE-069',
+    'AL-PROBE-070',
+    'AL-PROBE-071',
+    'AL-PROBE-072',
+    'AL-PROBE-073',
+    'AL-PROBE-074',
     'AL-PROBE-075',
     'AL-PROBE-093',
   ]);

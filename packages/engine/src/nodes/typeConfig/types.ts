@@ -137,6 +137,9 @@ export interface GeometryConfig {
    * creation and mutation path gets the same behavior automatically.
    */
   transformWritePrecision: 'rounded' | 'exact';
+  /** The node owns a rectangular border contour whose four physical stroke
+   * sides can be authored independently. */
+  supportsPerSideStroke: boolean;
 }
 
 export interface ExportConfig {

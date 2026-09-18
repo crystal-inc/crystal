@@ -52,12 +52,63 @@ export function tokenDomainFingerprint(tokens: TokenDomainReads): string {
   });
 }
 
-function serializeNode(node: BaseNode): unknown {
+function isPositionOwnedByParentLayout(
+  graph: SceneGraphLike,
+  node: BaseNode,
+): boolean {
+  if (
+    node.parentId === null ||
+    !hasComponent(node, 'layoutChild') ||
+    node.components.layoutChild.participation !== 'flow'
+  ) {
+    return false;
+  }
+  const parent = graph.getNode(node.parentId);
+  return (
+    parent !== undefined &&
+    hasComponent(parent, 'children') &&
+    parent.components.children.flexLayout !== null
+  );
+}
+
+function serializeNode(graph: SceneGraphLike, node: BaseNode): unknown {
   const components: Record<string, unknown> = { ...node.components };
+  const transform: Record<string, unknown> = {
+    ...node.components.transform,
+  };
+  const positionOwnedByParentLayout = isPositionOwnedByParentLayout(
+    graph,
+    node,
+  );
+  if (positionOwnedByParentLayout) {
+    // Flow children are positioned by their parent after text metrics and
+    // nested layouts settle. Their stored x/y values are projections, not
+    // authored fixture state; absolute children still own both coordinates.
+    delete transform.x;
+    delete transform.y;
+    if (
+      hasComponent(node, 'layoutChild') &&
+      node.components.layoutChild.sizing.horizontal !== 'fixed'
+    ) {
+      delete transform.width;
+    }
+    if (
+      hasComponent(node, 'layoutChild') &&
+      node.components.layoutChild.sizing.vertical !== 'fixed'
+    ) {
+      delete transform.height;
+    }
+  }
+  if (hasComponent(node, 'children')) {
+    const flexLayout = node.components.children.flexLayout;
+    if (flexLayout?.sizing.horizontal === 'hug') {
+      delete transform.width;
+    }
+    if (flexLayout?.sizing.vertical === 'hug') {
+      delete transform.height;
+    }
+  }
   if (hasComponent(node, 'text')) {
-    const transform: Record<string, unknown> = {
-      ...node.components.transform,
-    };
     // Auto-resize text is projected after the scenario transaction commits.
     // Font metrics may resolve one pixel differently across browser and native
     // renderers, so renderer-owned axes are not authored fixture state.
@@ -68,17 +119,18 @@ function serializeNode(node: BaseNode): unknown {
       delete transform.width;
     }
     if (
+      node.components.text.autoResize === 'auto-width' ||
       node.components.text.autoResize === 'auto-height' ||
       node.components.text.autoResize === 'auto-both'
     ) {
       delete transform.height;
     }
-    components.transform = transform;
     components.text = {
       ...node.components.text,
       doc: textFragmentToPmJson(node.components.text.doc),
     };
   }
+  components.transform = transform;
   return {
     id: node.id,
     type: node.type,
@@ -100,7 +152,7 @@ export function sceneFingerprint(graph: SceneGraphLike): string {
   }
   return JSON.stringify(
     [...graph.getAllNodes().values()]
-      .map(serializeNode)
+      .map((node) => serializeNode(graph, node))
       .sort((left, right) =>
         JSON.stringify(left).localeCompare(JSON.stringify(right)),
       ),

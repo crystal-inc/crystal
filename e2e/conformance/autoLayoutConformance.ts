@@ -441,8 +441,7 @@ function productEntry(
           : flow.id === 'F8'
             ? 'history-and-persistence'
             : 'exact-geometry',
-    profiles:
-      flow.id === 'F6' ? ['web-chromium'] : ['web-chromium', 'macos-embedded'],
+    profiles: ['web-chromium', 'macos-embedded'],
   };
 }
 

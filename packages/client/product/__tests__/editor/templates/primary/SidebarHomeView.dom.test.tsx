@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
@@ -544,12 +550,15 @@ describe('SidebarHomeView', () => {
     // The list wrapper matches Tasks' `px-1`, while the disclosure column and
     // depth-specific padding remain the tree's own concern.
     expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
-    // This fixture's root is a leaf, so it has only the grouped type icon and
-    // name — no trailing disclosure control or space reserved for one.
+    // This fixture's root is a leaf, so its trailing group contains only the
+    // visibility action — no disclosure control or reserved disclosure space.
     expect(firstRoot.ariaExpanded).toBeNull();
-    expect(firstRoot.children).toHaveLength(1);
+    expect(firstRoot.children).toHaveLength(2);
     expect(firstRoot.firstElementChild?.children).toHaveLength(2);
     expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
+    expect(
+      within(firstRoot).getByRole('button', { name: 'Hide layer Rect A' }),
+    ).toBeTruthy();
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {
