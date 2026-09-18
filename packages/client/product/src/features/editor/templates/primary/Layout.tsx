@@ -33,6 +33,7 @@ import {
   type DesignRunWorkspacePanelV2,
 } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
+import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
 import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
 import { getCurrentDesignRunPanel } from '@/features/design-agent/currentDesignRunPanel';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
@@ -699,6 +700,7 @@ function PrimaryEditorBody({
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
+              <CanvasAutocomplete />
               <DesignRunCanvasReview />
               <RendererFatalOverlay />
             </AppShell.Frame>

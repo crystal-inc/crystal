@@ -30,6 +30,7 @@ export const EDITOR_STORAGE_KEYS = {
   /** Height of the Token Themes + Sets region above the Tokens list. */
   tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',
+  canvasAutocomplete: 'canvasAutocomplete',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
   customFramePresets: 'customFramePresets',
   /** Collapsed page groups, keyed by workspace id then group id. */

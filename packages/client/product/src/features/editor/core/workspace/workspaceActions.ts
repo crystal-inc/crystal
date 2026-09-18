@@ -7,6 +7,7 @@ import {
   type WorkspaceMutationContext,
 } from '@repo/workspace';
 import { devTrace, devTraceObjectId } from '@repo/shared';
+import { publishWorkspaceAction } from './workspaceActionEvents';
 
 const runners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
 const pendingActions = new WeakMap<WorkspaceDoc, Set<Promise<unknown>>>();
@@ -42,7 +43,11 @@ async function executeWorkspaceAction<T>(
   }));
   const pending = pendingActions.get(doc) ?? new Set<Promise<unknown>>();
   pendingActions.set(doc, pending);
-  const operation = runner.run(label, action);
+  const eventId = {};
+  const operation = runner.run(label, (mutation) => {
+    publishWorkspaceAction(doc, { id: eventId, label, phase: 'started' });
+    return action(mutation);
+  });
   pending.add(operation);
   let result: Awaited<typeof operation>;
   try {
@@ -57,6 +62,11 @@ async function executeWorkspaceAction<T>(
     actionId: result.ok ? result.origin.actionId : null,
     error: result.ok ? null : result.error,
   }));
+  publishWorkspaceAction(doc, {
+    id: eventId,
+    label,
+    phase: result.ok ? 'committed' : 'failed',
+  });
   if (!result.ok)
     throw new AtomicError(label, result.error.cause, result.error.rolledBack);
   return result;
