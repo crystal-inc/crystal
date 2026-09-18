@@ -89,9 +89,11 @@ pub(super) fn paint_one_tile(
     // is scale-invariant (canonical), so query by this BAKE tile's WORLD footprint
     // instead of a same-space tile key. Empty when no shape overlaps — then
     // `paint_tile` paints nothing for this tile.
-    let (_, relevant, bucket) = query_paint_region(
+    let region = query_paint_region(
         grid, pool, crate::tiles::grid::tile_baked_world_rect(tile, viewport.factor()), viewport.factor(),
     );
+    let bucket = region.bucket;
+    let relevant = region.relevant.unwrap_or_else(|| relevant_ids_for_tile(&region.candidates, pool));
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
@@ -129,6 +131,12 @@ pub(super) fn paint_one_tile(
     }
 }
 
+pub(super) struct PaintRegion {
+    pub candidates: std::collections::HashSet<u32>,
+    relevant: Option<std::collections::HashSet<u32>>,
+    bucket: i32,
+}
+
 /// Candidates and ancestor context for the pixels a paint region samples.
 /// Resource preparation uses the same expanded query as tile painting so blur
 /// margins cannot paint resources that the preparation pass never admitted.
@@ -137,16 +145,15 @@ pub(super) fn query_paint_region(
     pool: &ShapesPool,
     mut world: crate::tiles::grid::Bounds,
     factor: f32,
-) -> (
-    std::collections::HashSet<u32>,
-    std::collections::HashSet<u32>,
-    i32,
-) {
+) -> PaintRegion {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::RegionQuery);
     let mut candidates = grid.ids_in_world(&world);
-    let mut relevant = relevant_ids_for_tile(&candidates, pool);
-    let bucket = tile_bleed_bucket(pool, &relevant, factor);
+    // Resource discovery only needs candidates. Ancestors are needed for the
+    // raster walk, or to resolve effects that expand the sampled region.
+    let mut relevant = (pool.effect_node_count() > 0)
+        .then(|| relevant_ids_for_tile(&candidates, pool));
+    let bucket = relevant.as_ref().map_or(0, |ids| tile_bleed_bucket(pool, ids, factor));
     if bucket > 0 {
         let pad = bucket as f32 / factor;
         world.x -= pad;
@@ -154,9 +161,9 @@ pub(super) fn query_paint_region(
         world.w += 2.0 * pad;
         world.h += 2.0 * pad;
         candidates = grid.ids_in_world(&world);
-        relevant = relevant_ids_for_tile(&candidates, pool);
+        relevant = None;
     }
-    (candidates, relevant, bucket)
+    PaintRegion { candidates, relevant, bucket }
 }
 
 /// The bleed bucket a tile's bake needs: the smallest bucket covering the
@@ -510,6 +517,120 @@ mod tests {
             }],
             ..Shape::default()
         }
+    }
+
+    #[test]
+    fn region_expansion_keeps_resources_across_a_tile_edge_for_ancestor_and_variant_blur() {
+        use super::query_paint_region;
+        use crate::tiles::grid::{Bounds, TileGrid, TileRange};
+        use std::collections::HashSet;
+        for inherited_variant in [false, true] {
+            for factor in [0.05, 1.0, 4.0] {
+                let mut pool = ShapesPool::new();
+                pool.upsert(blurred(1, EffectKind::BackgroundBlur, 40.0));
+                pool.upsert(Shape {
+                    id: 2,
+                    parent: if inherited_variant { 0 } else { 1 },
+                    kind: if inherited_variant {
+                        Kind::Instance
+                    } else {
+                        Kind::Rect
+                    },
+                    instance_variant: inherited_variant.then_some(1),
+                    ..Shape::default()
+                });
+                pool.upsert(Shape {
+                    id: 3,
+                    ..Shape::default()
+                });
+                let mut grid = TileGrid::new();
+                grid.update(
+                    2,
+                    TileRange {
+                        min_col: 0,
+                        max_col: 0,
+                        min_row: 0,
+                        max_row: 0,
+                    },
+                );
+                grid.update(
+                    3,
+                    TileRange {
+                        min_col: 1,
+                        max_col: 1,
+                        min_row: 0,
+                        max_row: 0,
+                    },
+                );
+                let region = query_paint_region(
+                    &grid,
+                    &pool,
+                    Bounds {
+                        x: 0.,
+                        y: 0.,
+                        w: 512.,
+                        h: 512.,
+                    },
+                    factor,
+                );
+                assert!(region.bucket > 0);
+                assert_eq!(region.candidates, HashSet::from([2, 3]));
+                let context = region
+                    .relevant
+                    .unwrap_or_else(|| super::relevant_ids_for_tile(&region.candidates, &pool));
+                let expected = if inherited_variant {
+                    HashSet::from([2, 3])
+                } else {
+                    HashSet::from([1, 2, 3])
+                };
+                assert_eq!(context, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn region_without_effects_preserves_parent_context_for_painting() {
+        use super::query_paint_region;
+        use crate::tiles::grid::{Bounds, TileGrid, TileRange};
+        use std::collections::HashSet;
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            kind: Kind::Frame,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 2,
+            parent: 1,
+            ..Shape::default()
+        });
+        let mut grid = TileGrid::new();
+        grid.update(
+            2,
+            TileRange {
+                min_col: -1,
+                max_col: -1,
+                min_row: 0,
+                max_row: 0,
+            },
+        );
+        let region = query_paint_region(
+            &grid,
+            &pool,
+            Bounds {
+                x: -512.,
+                y: 0.,
+                w: 512.,
+                h: 512.,
+            },
+            2.,
+        );
+        assert_eq!(region.bucket, 0);
+        assert_eq!(region.candidates, HashSet::from([2]));
+        let context = region
+            .relevant
+            .unwrap_or_else(|| super::relevant_ids_for_tile(&region.candidates, &pool));
+        assert_eq!(context, HashSet::from([1, 2]));
     }
 
     /// A backgroundBlur READS the scratch's rendered pixels just as a layer blur

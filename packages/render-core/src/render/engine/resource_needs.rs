@@ -59,6 +59,8 @@ pub(super) struct TextCandidates {
 #[derive(Default)]
 pub(super) struct ResourceNeeds {
     key: Option<Key>,
+    /// Spatially admitted resource consumers (text, images, instances), including
+    /// neighbors needed by effects. Geometry-only nodes still paint normally.
     pub candidates: HashSet<u32>,
     pub(super) text: EffectiveTextNeeds,
     pub text_candidates: Option<std::sync::Arc<TextCandidates>>,
@@ -163,7 +165,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 range_world(interest, vp.factor()),
                 vp.factor(),
             )
-            .0
+            .candidates
         };
         #[cfg(debug_assertions)]
         let visibility_scope = crate::diagnostics::functions::Scope::enter(
@@ -171,7 +173,14 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         );
         needs
             .candidates
-            .retain(|id| ancestors_visible(&state.pool, *id));
+            .retain(|id| {
+                state.pool.get(*id).is_some_and(|shape| {
+                    shape.text.is_some()
+                        || matches!(shape.kind, Kind::Instance)
+                        || shape.instance_variant.is_some()
+                        || shape.visible_image_refs().next().is_some()
+                }) && ancestors_visible(&state.pool, *id)
+            });
         needs.roots = needs
             .candidates
             .iter()
@@ -441,85 +450,205 @@ mod tests {
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Shape};
 
     #[test]
-    fn normalized_image_and_fill_dependencies_replace_raw_source_resources() {
+    fn preparation_tracks_consumers_and_edits_without_admitting_plain_or_hidden_geometry() {
         let (ctx, screen) =
             crate::platform::metal::offscreen_pair(256, 128).expect("real Metal required");
         let mut state = RenderState::new(
             ctx,
             screen,
             Viewport {
-                surface_w: 256.0,
-                surface_h: 128.0,
+                surface_w: 256.,
+                surface_h: 128.,
                 ..Default::default()
             },
         );
         crate::testing::configure_test_background(&mut state);
-        let shape = |id, parent, kind, x| Shape {
+        let shape = |id, parent| Shape {
             id,
             parent,
-            kind,
-            x,
-            w: 80.0,
-            h: 80.0,
+            w: 40.,
+            h: 40.,
             ..Default::default()
         };
-        state
-            .pool
-            .upsert(shape(10, ROOT_PARENT, Kind::Frame, 20_000.0));
-        let mut image = shape(11, 10, Kind::Image, 0.0);
-        image.image = Some(ImageRef {
-            asset_id: 7,
-            ..Default::default()
+        state.pool.upsert(shape(1, ROOT_PARENT));
+        state.pool.upsert(Shape {
+            visible: false,
+            ..shape(2, ROOT_PARENT)
         });
-        state.pool.upsert(image);
-        let mut instance = shape(20, ROOT_PARENT, Kind::Instance, 0.0);
-        instance.instance_variant = Some(10);
-        instance.instance_overrides = Some(InstanceOverrides {
-            hash: 1,
-            records: vec![InstanceNodeOverride {
-                source_id: 11,
-                section_mask: SECTION_BIT_IMAGE | SECTION_BIT_FILLS,
-                image: Some(ImageRef {
-                    asset_id: 8,
+        let image_fill = |asset_id| Fill {
+            visible: true,
+            opacity: 1.,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            paint: Paint::Image {
+                image: ImageRef {
+                    asset_id,
                     ..Default::default()
-                }),
-                fills: vec![Fill {
-                    paint: Paint::Image {
-                        image: ImageRef {
-                            asset_id: 9,
-                            ..Default::default()
-                        },
-                    },
-                    visible: true,
-                    blend_mode: crate::scene::paint_data::BlendMode::Normal,
-                    opacity: 1.0,
-                }],
-                ..Default::default()
-            }],
+                },
+            },
+        };
+        state.pool.upsert(Shape {
+            fills: vec![image_fill(99)],
+            ..shape(3, 2)
         });
-        state.pool.upsert(instance);
-        super::super::tiles::update_subtree_tiles(&mut state, 10);
-        super::super::tiles::update_subtree_tiles(&mut state, 20);
-        for id in [7, 8, 9] {
-            state.register_asset_rgba(id, vec![224, 32, 32, 255], 1, 1);
-        }
-        for _ in 0..24 {
-            state.render(16.0, &InstantClock::new());
-        }
-        assert!(state.resource_needs.complete);
-        assert_eq!(state.resource_needs.users[&20], HashSet::from([8, 9]));
-        assert!(!state.asset_texture_resident(7));
-        assert!(state.asset_texture_resident(8));
-        assert!(state.asset_texture_resident(9));
-        assert!(state.resource_needs.variants.contains(&10));
-        let groups = state.instance_groups.clone().unwrap();
-        state.set_viewport(-100.0, 0.0, 1.0, 256.0, 128.0, 1.0);
-        state.render(16.0, &InstantClock::new());
-        assert!(
-            std::sync::Arc::ptr_eq(&groups, state.instance_groups.as_ref().unwrap()),
-            "camera changes must not rebuild structural groups"
+        state.pool.upsert(Shape {
+            fills: vec![image_fill(7)],
+            ..shape(4, ROOT_PARENT)
+        });
+        state.pool.upsert(Shape {
+            kind: Kind::Text,
+            text: Some(Default::default()),
+            ..shape(5, ROOT_PARENT)
+        });
+        state.pool.upsert(Shape {
+            kind: Kind::Instance,
+            instance_variant: Some(8),
+            ..shape(6, ROOT_PARENT)
+        });
+        state.pool.upsert(Shape {
+            x: 20_000.,
+            kind: Kind::Frame,
+            ..shape(8, ROOT_PARENT)
+        });
+        state.pool.upsert(Shape {
+            fills: vec![image_fill(9)],
+            ..shape(9, 8)
+        });
+        super::super::tiles::reindex_grid(&mut state);
+        let clock = crate::render::InstantClock::new();
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.candidates, HashSet::from([4, 5, 6]));
+        let assets: HashSet<_> = state
+            .resource_needs
+            .images
+            .iter()
+            .map(|need| need.asset)
+            .collect();
+        assert_eq!(
+            assets,
+            HashSet::from([7, 9]),
+            "instance resources and image fills are both needed"
         );
+        state.pool.upsert(Shape {
+            fills: vec![image_fill(8)],
+            ..shape(1, ROOT_PARENT)
+        });
+        state.pool.upsert(shape(4, ROOT_PARENT));
+        super::super::tiles::reindex_grid(&mut state);
+        prepare_resource_needs(&mut state, &clock, f64::MAX);
+        assert_eq!(state.resource_needs.candidates, HashSet::from([1, 5, 6]));
+        let assets: HashSet<_> = state
+            .resource_needs
+            .images
+            .iter()
+            .map(|need| need.asset)
+            .collect();
+        assert_eq!(assets, HashSet::from([8, 9]));
     }
+
+    #[test]
+    fn normalized_resources_can_replace_or_introduce_image_dependencies() {
+        for source_has_image in [true, false] {
+            let (ctx, screen) =
+                crate::platform::metal::offscreen_pair(256, 128).expect("real Metal required");
+            let mut state = RenderState::new(
+                ctx,
+                screen,
+                Viewport {
+                    surface_w: 256.0,
+                    surface_h: 128.0,
+                    ..Default::default()
+                },
+            );
+            crate::testing::configure_test_background(&mut state);
+            let shape = |id, parent, kind, x| Shape {
+                id,
+                parent,
+                kind,
+                x,
+                w: 80.0,
+                h: 80.0,
+                ..Default::default()
+            };
+            state
+                .pool
+                .upsert(shape(10, ROOT_PARENT, Kind::Frame, 20_000.0));
+            let mut image = shape(
+                11,
+                10,
+                if source_has_image {
+                    Kind::Image
+                } else {
+                    Kind::Rect
+                },
+                0.0,
+            );
+            image.image = source_has_image.then_some(ImageRef {
+                asset_id: 7,
+                ..Default::default()
+            });
+            state.pool.upsert(image);
+            let mut instance = shape(20, ROOT_PARENT, Kind::Instance, 0.0);
+            instance.instance_variant = Some(10);
+            instance.instance_overrides = Some(InstanceOverrides {
+                hash: 1,
+                records: vec![InstanceNodeOverride {
+                    source_id: 11,
+                    section_mask: if source_has_image {
+                        SECTION_BIT_IMAGE | SECTION_BIT_FILLS
+                    } else {
+                        SECTION_BIT_FILLS
+                    },
+                    image: source_has_image.then_some(ImageRef {
+                        asset_id: 8,
+                        ..Default::default()
+                    }),
+                    fills: vec![Fill {
+                        paint: Paint::Image {
+                            image: ImageRef {
+                                asset_id: 9,
+                                ..Default::default()
+                            },
+                        },
+                        visible: true,
+                        blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                        opacity: 1.0,
+                    }],
+                    ..Default::default()
+                }],
+            });
+            state.pool.upsert(instance);
+            super::super::tiles::update_subtree_tiles(&mut state, 10);
+            super::super::tiles::update_subtree_tiles(&mut state, 20);
+            for id in [7, 8, 9] {
+                state.register_asset_rgba(id, vec![224, 32, 32, 255], 1, 1);
+            }
+            for _ in 0..24 {
+                state.render(16.0, &InstantClock::new());
+            }
+            assert!(state.resource_needs.complete);
+            assert_eq!(
+                state.resource_needs.users[&20],
+                if source_has_image {
+                    HashSet::from([8, 9])
+                } else {
+                    HashSet::from([9])
+                }
+            );
+            assert!(!state.asset_texture_resident(7));
+            assert_eq!(state.asset_texture_resident(8), source_has_image);
+            assert!(state.asset_texture_resident(9));
+            assert!(state.resource_needs.variants.contains(&10));
+            let groups = state.instance_groups.clone().unwrap();
+            state.set_viewport(-100.0, 0.0, 1.0, 256.0, 128.0, 1.0);
+            state.render(16.0, &InstantClock::new());
+            assert!(
+                std::sync::Arc::ptr_eq(&groups, state.instance_groups.as_ref().unwrap()),
+                "camera changes must not rebuild structural groups"
+            );
+        }
+    }
+
+
 }
 
 /// Drain only the current plan's effective text. A single paragraph layout is
