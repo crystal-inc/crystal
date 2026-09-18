@@ -72,6 +72,8 @@ mod resource_walk;
 mod retained_text;
 mod snapshot_variants;
 mod text_nodes;
+#[cfg(all(test, feature = "metal"))]
+mod text_read_tests_metal;
 mod text_overrides;
 mod tile_space;
 mod tiles;

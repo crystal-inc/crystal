@@ -10,7 +10,6 @@ use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
 use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid};
 use crate::tiles::pool::TexturePool;
 use super::{BleedScratches, RenderState, alloc_render_target};
@@ -35,7 +34,6 @@ pub(super) fn paint_one_tile(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     bleed: &mut BleedScratches,
     lod: LodFlags,
@@ -107,7 +105,6 @@ pub(super) fn paint_one_tile(
                 viewport,
                 images,
                 instances,
-                fonts,
                 text_layout,
                 lod,
                 fast_mode,

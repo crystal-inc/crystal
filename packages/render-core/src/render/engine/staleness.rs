@@ -8,7 +8,6 @@ use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
 use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid, tile_baked_world_rect};
 use crate::tiles::pool::TexturePool;
 use super::{RenderState, alloc_render_target};
@@ -196,7 +195,6 @@ pub(super) fn count_phantom_pixels(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layouts: &dyn TextLayoutProvider,
     lod: LodFlags,
 ) -> u32 {
@@ -278,7 +276,6 @@ pub(super) fn count_phantom_pixels(
                 viewport,
                 images,
                 instances,
-                fonts,
                 text_layouts,
                 lod,
                 false, // full fidelity (at rest) — match the settled cached bake

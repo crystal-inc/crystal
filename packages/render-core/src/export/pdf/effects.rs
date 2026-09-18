@@ -270,7 +270,7 @@ impl ProjectionBuildJob {
             let (box_w, box_h) =
                 effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
             OccurrenceTextLayoutKey::new(
-                pool.scene_revision(),
+                text_source.revision(pool, job.source_id),
                 text_source,
                 box_w,
                 box_h,

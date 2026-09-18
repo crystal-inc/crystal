@@ -79,7 +79,7 @@ pub(super) fn effective_override_text_key(
     let (box_w, box_h) =
         effective_layout_box(occurrence.text.auto_resize, occurrence.box_size, None);
     Some(OccurrenceTextLayoutKey::new(
-        pool.scene_revision(),
+        occurrence.source.revision(pool, occurrence.node),
         occurrence.source,
         box_w,
         box_h,

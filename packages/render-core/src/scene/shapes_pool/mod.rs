@@ -33,6 +33,10 @@ pub const ROOT_PARENT: u32 = 0;
 pub trait ShapeSource {
     fn get(&self, id: u32) -> Option<&Shape>;
     fn children_of(&self, parent: u32) -> &[u32];
+    /// Revision of layout-bearing inputs (content/style and override payloads),
+    /// stamped from ONE monotonic clock shared by this source's nodes. A change
+    /// must exceed every prior stamp, including removed identities. Immutable
+    /// projections may return their fixed snapshot revision for every node.
     fn text_version(&self, id: u32) -> u64;
     fn scene_revision(&self) -> u64 {
         0
@@ -74,11 +78,10 @@ pub struct ShapesPool {
     // parent id (0 = root) → ordered child ids. A parent's entry can exist
     // before the parent shape itself is inserted (forward references).
     by_parent: HashMap<u32, Vec<u32>>,
-    // Per-node TEXT content version (phase 5, B.1). Bumped on EVERY upsert of a
-    // `Kind::Text` node, so the render-side text-layout cache can detect "this
-    // node's text changed → re-lay-out, only this node" with a cheap u64 compare
-    // (`version_of`). Non-text nodes never get an entry. `clear()` (a BULK reset)
-    // drops the map — the new scene's text nodes start fresh from version 1.
+    // Revisions of authored text inputs (base style, property values and normalized
+    // overrides), stamped on the shared monotonic scene clock. Placement and
+    // compositing do not change them. Shared clock stamps let an occurrence take
+    // the max of its dependencies without hashing payloads or conflating scenes.
     text_versions: HashMap<u32, u64>,
     // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
     // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
@@ -226,10 +229,8 @@ impl ShapesPool {
         self.id_to_idx.keys().copied()
     }
 
-    /// The per-node TEXT content version (B.1). Bumped on each upsert of a
-    /// `Kind::Text` node; 0 for a node that has never been upserted as text.
-    /// The render-side text-layout cache compares this against the version it
-    /// last laid out at, re-laying-out only when they diverge.
+    /// Last change to this node's text inputs. Zero when no inputs are known.
+    /// Stamps never repeat across removal, reinsertion or a bulk scene replacement.
     pub fn version_of(&self, id: u32) -> u64 {
         self.text_versions.get(&id).copied().unwrap_or(0)
     }
@@ -337,12 +338,22 @@ impl ShapesPool {
             _ => {}
         }
 
-        // TEXT version bump (B.1): every upsert of a text node advances its
-        // content version, so the render-side layout cache re-lays-out exactly
-        // this node (and no other) on the next pre-pass. Done before the storage
-        // write so it covers both the insert and the in-place update branch.
-        if matches!(shape.kind, Kind::Text) {
-            *self.text_versions.entry(id).or_insert(0) += 1;
+        let carries_text_inputs = matches!(shape.kind, Kind::Text)
+            || shape.text.is_some()
+            || shape.component_props.is_some()
+            || shape.instance_overrides.is_some()
+            || self.text_versions.contains_key(&id);
+        let text_inputs_changed = carries_text_inputs
+            && self.get(id).is_none_or(|old| {
+                old.kind != shape.kind
+                    || old.text != shape.text
+                    || old.strokes != shape.strokes
+                    || old.component_prop_refs != shape.component_prop_refs
+                    || old.component_props != shape.component_props
+                    || old.instance_overrides != shape.instance_overrides
+            });
+        if text_inputs_changed {
+            self.text_versions.insert(id, self.pin_registry.revision());
         }
 
         if let Some(&idx) = self.id_to_idx.get(&id) {
@@ -450,8 +461,7 @@ impl ShapesPool {
     /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
     /// swap-remove (the moved tail element gets its index rewritten).
     fn remove_one_from_storage(&mut self, id: u32) {
-        // Drop any text version so a recycled id starts fresh (it will be
-        // re-bumped to 1 on the next text upsert). Non-text ids have no entry.
+        // The next insertion receives a new clock stamp, never this old identity.
         self.text_versions.remove(&id);
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;

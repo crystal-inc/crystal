@@ -557,7 +557,6 @@ impl RenderState {
             let instances = RenderedInstances(&instance_images, &instance_hashes);
             // Read-only laid-out-text provider (B.1 — the pre-pass laid out every
             // text node just above; paint only blits the cached paragraphs).
-            let fonts = &state.fonts;
             let text_layouts = TextLayouts(&state.text_layout, &state.text_override_layout);
             let bake_factor = viewport.factor();
             // HELD LOD flags for this frame (updated with hysteresis just above).
@@ -578,7 +577,7 @@ impl RenderState {
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
             let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
                 paint_one_tile(
-                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances, fonts,
+                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances,
                     &text_layouts, bleed_scratches, lod, fast_mode, tile,
                 );
                 // METRICS (8a.1): one tile painted this frame (`run_frame`'s
@@ -633,7 +632,6 @@ impl RenderState {
                     viewport,
                     &images,
                     &instances,
-                    fonts,
                     &text_layouts,
                     lod,
                 );

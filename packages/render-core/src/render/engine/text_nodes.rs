@@ -16,7 +16,7 @@ use super::{RenderState, TextLayoutCache};
 /// `&CachedText` provider and NEVER lays out.
 ///
 /// STALENESS is precise: re-lay-out only when the node's text version
-/// (`pool.version_of`, bumped per text upsert) diverges from the cached version,
+/// (`pool.text_version`, changed only by layout-bearing inputs) diverges from the cached version,
 /// OR its layout box width (`shape.w`, which drives wrapping) changed. So
 /// editing one text node re-lays-out only that node — not the whole scene.
 ///
@@ -60,7 +60,7 @@ pub(super) const MIN_PROGRESS_HARD_EXTRA_MS: f64 = 24.0;
 /// the two call sites can never drift.
 ///
 /// Returns `None` when `id` is not a text node (no `TextData`), so a caller can
-/// `filter_map` over a candidate set. `version` is the node's text-upsert version;
+/// `filter_map` over a candidate set. `version` is the node's text-input revision;
 /// `(box_w, box_h)` is the EFFECTIVE layout box (auto-resize aware + honoring an
 /// active resize-gesture modifier box); `stroke` is the FIRST visible `width > 0`
 /// stroke whose paint is `Solid` (a non-solid or absent stroke yields `None`, so no
@@ -440,6 +440,11 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // otherwise attribute its layouts to whichever frame ran last (see
     // `TextLayoutBatchResult::laid_out`).
     crate::metrics::bump_text_laid_out(result.laid_out);
+    publish_text_layout_batch(state, fresh, result);
+}
+
+/// Publish through the same invalidation path for frame preparation and local reads.
+fn publish_text_layout_batch(state: &mut RenderState, fresh: TextLayoutCache, result: TextLayoutBatchResult) {
     #[cfg(debug_assertions)]
     let _reindex_timer = PhaseTimer::start(Phase::Reindex);
     for id in result.deferred {
@@ -507,6 +512,36 @@ fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
 
 
 impl RenderState {
+    /// Prepare only the requested paragraph dependency, regardless of viewport or
+    /// surface readiness. Returns whether publishing it may require a repaint.
+    /// A missing node is an authoritative miss, not a request to drain the screen.
+    pub fn prepare_text_read(&mut self, id: u32) -> bool {
+        if self.valid_cached_text(id).is_some()
+            || text_layout_job(&self.pool, &self.modifiers, id).is_none()
+        {
+            return false;
+        }
+        let mut fresh = TextLayoutCache::new();
+        let result = layout_text_batch(
+            &self.pool,
+            &self.fonts,
+            &self.modifiers,
+            &self.text_layout,
+            TextLayoutBatch {
+                candidates: &[id],
+                destination: &mut fresh,
+                deadline_ms: f64::INFINITY,
+                max_layouts: 1,
+                min_progress: 1,
+                hard_extra_ms: 0.0,
+            },
+            || 0.0,
+        );
+        let prepared = !fresh.is_empty();
+        publish_text_layout_batch(self, fresh, result);
+        prepared
+    }
+
     /// Readbacks can arrive between scene/gesture changes and the next render,
     /// including for offscreen text. Never expose an old paragraph with new
     /// source text or geometry. An invalid entry follows the existing miss API.

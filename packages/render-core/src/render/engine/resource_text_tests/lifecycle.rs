@@ -80,7 +80,6 @@ fn new_scene_generation_cancels_discovery_and_queued_old_text() {
     let clock = ExpiredClock(Cell::new(0.0));
     resource_needs::prepare_resource_needs(&mut state, &clock, 0.0);
     assert!(!state.resource_needs.complete);
-    let old = state.pool.scene_revision();
     replace_value(&mut state, "Replacement during discovery");
     resource_text::with_test_layout_limit(0, || {
         for _ in 0..16 {
@@ -94,7 +93,7 @@ fn new_scene_generation_cancels_discovery_and_queued_old_text() {
     assert!(state
         .text_override_layout
         .keys()
-        .all(|(_, key)| key.revision == state.pool.scene_revision() && key.revision != old));
+        .all(|(id, key)| key.inputs_current(&state.pool, *id)));
 }
 
 #[test]
@@ -164,7 +163,7 @@ fn font_registration_restarts_queued_generation_and_invalidates_ready_text() {
     assert!(state
         .text_override_layout
         .keys()
-        .all(|(_, key)| key.revision == state.pool.scene_revision()));
+        .all(|(id, key)| key.inputs_current(&state.pool, *id)));
 }
 
 #[test]
@@ -412,7 +411,7 @@ fn failed_discovery_is_not_ready_and_new_scene_revision_retries() {
 }
 
 #[test]
-fn cold_warm_and_new_scene_generation_have_distinct_materialization_work() {
+fn cold_layout_is_reused_across_warm_frames_and_unrelated_scene_changes() {
     let mut state = fixture(1);
     let before = resource_text::test_work_counts().0;
     settle(&mut state);
@@ -430,12 +429,12 @@ fn cold_warm_and_new_scene_generation_have_distinct_materialization_work() {
     });
     tiles::reindex_grid(&mut state);
     settle(&mut state);
-    assert_eq!(resource_text::test_work_counts().0, ready.0 + 1);
+    assert_eq!(resource_text::test_work_counts().0, ready.0);
     assert_eq!(state.text_override_layout.len(), 1);
     assert!(state
         .text_override_layout
         .keys()
-        .all(|(_, key)| key.revision == state.pool.scene_revision()));
+        .all(|(id, key)| key.inputs_current(&state.pool, *id)));
 }
 
 #[cfg(debug_assertions)]
@@ -478,4 +477,36 @@ fn effective_layout_diagnostics_are_scoped_to_overrides_and_restore_the_caller()
     );
     assert_eq!(sample.overrides.deferred, 0);
     assert!(!state.resource_needs.text.pending());
+}
+
+#[test]
+fn unrelated_shape_edit_preserves_ready_instance_paragraphs() {
+    let mut state = fixture(100);
+    for n in 0..100 {
+        let mut instance = state.pool.get(20 + n).unwrap().clone();
+        instance.x = 10. + (n % 10) as f32 * 8.;
+        instance.y = 10. + (n / 10) as f32 * 8.;
+        state.pool.upsert(instance);
+    }
+    tiles::reindex_grid(&mut state);
+    settle(&mut state);
+    let before = resource_text::test_work_counts();
+    let pixels = state.sample_pixels(0, 0, 128, 128);
+    state.pool.upsert(Shape {
+        id: 99999,
+        parent: ROOT_PARENT,
+        kind: Kind::Rect,
+        x: 100000.,
+        w: 10.,
+        h: 10.,
+        ..Shape::default()
+    });
+    tiles::update_subtree_tiles(&mut state, 99999);
+    settle(&mut state);
+    assert_eq!(
+        resource_text::test_work_counts().0,
+        before.0,
+        "an unrelated edit cannot materialize unchanged text"
+    );
+    assert_eq!(pixels, state.sample_pixels(0, 0, 128, 128));
 }

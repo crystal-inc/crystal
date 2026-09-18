@@ -13,7 +13,6 @@ use crate::render::text::TextLayoutProvider;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
-use crate::text::fonts::FontStore;
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
 use super::cull::{is_subpixel_leaf, tile_world_rect};
@@ -48,7 +47,6 @@ pub fn paint_tile(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     lod: LodFlags,
     fast_mode: bool,
@@ -98,7 +96,6 @@ pub fn paint_tile(
         images,
         instances,
         relevant,
-        fonts,
         text_layout,
         // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
         // from the held `simplify_paths` flag + this frame's device factor. 0.0
@@ -163,7 +160,6 @@ pub fn snapshot_variant(
     pool: &ShapesPool,
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
-    fonts: &FontStore,
     variant_id: u32,
     variant_x: f32,
     variant_y: f32,
@@ -200,7 +196,6 @@ pub fn snapshot_variant(
         instances: &crate::render::instances::EmptyInstanceProvider,
         // A snapshot wants the WHOLE variant subtree (no tile prune).
         relevant: None,
-        fonts,
         // The SAME layouts a tile paint uses. A bake that cannot see them draws a
         // component's card without its caption, and the promotion threshold then
         // decides whether a label exists — which is not a decision a cache is
@@ -253,7 +248,6 @@ pub fn paint_export_subtree(
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     id: u32,
     base: &Matrix,
@@ -266,7 +260,6 @@ pub fn paint_export_subtree(
         modifiers,
         images,
         instances,
-        fonts,
         text_layout,
         id,
         base,
@@ -282,7 +275,6 @@ pub fn try_paint_export_subtree(
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     id: u32,
     base: &Matrix,
@@ -295,7 +287,6 @@ pub fn try_paint_export_subtree(
         modifiers,
         images,
         instances,
-        fonts,
         text_layout,
         &[id],
         base,
@@ -312,7 +303,6 @@ pub fn paint_export_roots(
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     roots: &[u32],
     base: &Matrix,
@@ -325,7 +315,6 @@ pub fn paint_export_roots(
         modifiers,
         images,
         instances,
-        fonts,
         text_layout,
         roots,
         base,
@@ -341,7 +330,6 @@ pub fn try_paint_export_roots(
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     roots: &[u32],
     base: &Matrix,
@@ -355,7 +343,6 @@ pub fn try_paint_export_roots(
         modifiers,
         images,
         instances,
-        fonts,
         text_layout,
         roots,
         base,
@@ -383,7 +370,6 @@ pub fn paint_export_root_slice(
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     roots: &[u32],
     base: &Matrix,
@@ -395,7 +381,6 @@ pub fn paint_export_root_slice(
         modifiers,
         images,
         instances,
-        fonts,
         text_layout,
         roots,
         base,
@@ -410,7 +395,6 @@ pub fn try_paint_export_root_slice(
     modifiers: &Modifiers,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     roots: &[u32],
     base: &Matrix,
@@ -438,7 +422,6 @@ pub fn try_paint_export_root_slice(
         instances,
         // Whole subtree — no tile prune.
         relevant: None,
-        fonts,
         // LIVE laid-out text (unlike a variant snapshot, which defers text) — an
         // exported subtree's text paints from the warm layout cache.
         text_layout,

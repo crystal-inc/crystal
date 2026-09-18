@@ -3,12 +3,12 @@
 //! truncation fit, and stacks them into the public `CachedText`.
 
 use skia_safe::{
-    textlayout::{Paragraph, TextStyle},
+    textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
     Paint,
 };
 
 use crate::render::paints::rgba_color;
-use crate::scene::paint_data::{AutoResize, StrokePosition, TextAlign, TextTruncation};
+use crate::scene::paint_data::{AutoResize, ListStyle, StrokePosition, TextAlign, TextTruncation};
 use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
@@ -112,6 +112,17 @@ impl TextLayoutWorkingBytesCursor {
             };
             if !self.paragraph_admitted {
                 self.bytes = self.bytes.checked_add(self.per_paragraph)?;
+                if !matches!(paragraph.list_style, ListStyle::None) {
+                    // Roman ordinals can exceed a fixed digit count. This bounds
+                    // their input without allocating or scanning a marker string.
+                    let marker_input = text.paragraphs.len().checked_div(1000)?.checked_add(16)?;
+                    let marker_bytes = OPAQUE_PARAGRAPH_WORKING_BYTES.checked_add(
+                        marker_input.checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?,
+                    )?;
+                    self.bytes = self.bytes.checked_add(marker_bytes.checked_mul(
+                        1 + usize::from(matches!(text.truncation, TextTruncation::Ending)),
+                    )?)?;
+                }
                 self.paragraph_admitted = true;
                 return Some(TextLayoutWorkingBytesStep::Inspected { font_id: None });
             }
@@ -172,8 +183,7 @@ pub fn layout_text(
 ) -> CachedText {
     // P0 #11: the per-list-run ordinal for every paragraph, computed ONCE from
     // the full flat sequence (document order) — see `compute_list_item_indices`.
-    // Threaded into every `lay_out_paragraph` call below (pass 1, the
-    // truncation re-fit, and the stroke pass) so a marker's number always
+    // Threaded into the fill and truncation re-fit so a marker's number always
     // reflects its position within its OWN list run, not its nesting level.
     let item_indices = compute_list_item_indices(&text.paragraphs);
 
@@ -185,7 +195,6 @@ pub fn layout_text(
             para,
             pi,
             box_w,
-            None,
             None,
             item_indices[pi],
         ));
@@ -209,14 +218,8 @@ pub fn layout_text(
     // count (so a truncated heading's stroke ends with the glyphs, not beyond).
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
-            cached.stroke_paragraphs = Some(build_stroke_paragraphs(
-                fonts,
-                text,
-                box_w,
-                &cached,
-                &item_indices,
-                stroke,
-            ));
+            cached.stroke_paragraphs =
+                Some(build_stroke_paragraphs(fonts, text, box_w, &cached, stroke));
             cached.stroke_position = stroke.position;
         }
     }
@@ -236,7 +239,6 @@ fn build_stroke_paragraphs(
     text: &TextData,
     box_w: f32,
     cached: &CachedText,
-    item_indices: &[u32],
     stroke: TextStroke,
 ) -> Vec<Paragraph> {
     // Center strokes at the raw width (the stroke straddles the glyph outline).
@@ -260,16 +262,13 @@ fn build_stroke_paragraphs(
             }
             _ => None,
         };
-        let laid = lay_out_paragraph(
-            fonts,
-            src,
-            slot,
-            box_w,
-            max_lines,
-            Some(&transform),
-            item_indices[slot],
-        );
-        out.push(laid.paragraph);
+        // Stroke paint only consumes glyphs; do not prepare unused markers,
+        // decorations or readback geometry for this parallel paragraph set.
+        let (_, available_width) = paragraph_inset(src, box_w);
+        let mut paragraph =
+            build_paragraph(fonts, src, available_width, max_lines, Some(&transform));
+        paragraph.layout(available_width);
+        out.push(paragraph);
     }
     out
 }
@@ -331,11 +330,10 @@ fn lay_out_paragraph(
     source_index: usize,
     box_w: f32,
     max_lines: Option<usize>,
-    style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
     item_index: u32,
 ) -> LaidParagraph {
     let (x_origin, avail) = paragraph_inset(para, box_w);
-    let mut paragraph = build_paragraph(fonts, para, avail, max_lines, style_transform);
+    let mut paragraph = build_paragraph(fonts, para, avail, max_lines, None);
     paragraph.layout(avail);
 
     // D5: measure the self-painted offset-underline segments against THIS layout.
@@ -352,12 +350,29 @@ fn lay_out_paragraph(
         .unwrap_or(body_font_size * 0.8);
     let li = list_indent(para);
     let indent = x_origin - li;
-    let prefix = list_prefix(para, item_index).map(|glyph| ListPrefix {
-        glyph,
-        x: indent + li / 3.0,
-        baseline_y,
-        font_size: body_font_size * 0.7,
-        color: body_color,
+    let prefix = list_prefix(para, item_index).map(|glyph| {
+        let font_size = body_font_size * 0.7;
+        let mut pstyle = ParagraphStyle::new();
+        pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
+        let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
+        let mut style = TextStyle::new();
+        style.set_font_size(font_size);
+        style.set_font_families(&["inter-400-normal"]);
+        style.set_color(rgba_color(body_color));
+        builder.push_style(&style);
+        builder.add_text(&glyph);
+        builder.pop();
+        let mut marker = builder.build();
+        marker.layout(f32::INFINITY);
+        let marker_baseline = marker
+            .get_line_metrics_at(0)
+            .map(|m| m.baseline as f32)
+            .unwrap_or(font_size * 0.8);
+        ListPrefix {
+            paragraph: marker,
+            x: indent + li / 3.0,
+            y: baseline_y - marker_baseline,
+        }
     });
 
     LaidParagraph {
@@ -452,7 +467,6 @@ fn apply_truncation(
                 lp.source_index,
                 box_w,
                 Some(remaining),
-                None,
                 item_indices[lp.source_index],
             );
             // 9b.8 truncated-tail clamp: the re-fit paragraph's PAINTED text ends

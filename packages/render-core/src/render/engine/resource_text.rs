@@ -47,10 +47,7 @@ impl ObservedText {
         }
     }
 
-    fn valid(&self, revision: u64, modifiers: &Modifiers) -> bool {
-        if self.key.1.revision != revision {
-            return false;
-        }
+    fn box_current(&self, modifiers: &Modifiers) -> bool {
         let (w, h) = effective_layout_box(
             self.auto_resize,
             (
@@ -94,13 +91,15 @@ impl EffectiveTextNeeds {
         inputs_changed: bool,
     ) {
         if inputs_changed {
-            // Scene identity fixes all authored inputs; modifiers can only replace
+            // Source revisions fix authored inputs; modifiers can only replace
             // this source's local paragraph dimensions. Retire proof-invalid edges
             // even when the previous root never reached its completion boundary.
             let mut removed_consumer = false;
             self.retained_users.retain(|root, edges| {
                 let previous_len = edges.len();
-                edges.retain(|edge| edge.valid(pool.scene_revision(), modifiers));
+                edges.retain(|edge| {
+                    edge.key.1.inputs_current(pool, edge.key.0) && edge.box_current(modifiers)
+                });
                 let keep_root = pool.get(*root).is_some() && !edges.is_empty();
                 removed_consumer |= edges.len() != previous_len || !keep_root;
                 keep_root
@@ -256,7 +255,7 @@ impl EffectiveTextNeeds {
         let mut removed_consumer = false;
         self.retained_users.retain(|root, keys| {
             let previous_len = keys.len();
-            keys.retain(|edge| edge.key.1.revision == pool.scene_revision());
+            keys.retain(|edge| edge.key.1.inputs_current(pool, edge.key.0));
             let keep_root = pool.get(*root).is_some() && !keys.is_empty();
             removed_consumer |= keys.len() != previous_len || !keep_root;
             keep_root
@@ -377,16 +376,15 @@ mod retirement_tests {
     }
 
     #[test]
-    fn retirement_rejects_scene_and_changed_box_but_keeps_unrelated_inputs() {
+    fn retirement_rejects_changed_box_but_keeps_unrelated_modifiers() {
         let original = edge((120.0, 40.0), AutoResize::Fixed, &Modifiers::new());
         let mut modifiers = Modifiers::new();
         modifiers.set_modifier(11, 30.0, 20.0);
         modifiers.set_corner(11, [8.0; 4]);
         modifiers.set_box(999, 0.0, 0.0, 300.0, 200.0, 0.0, 0.0, false);
-        assert!(original.valid(7, &modifiers));
-        assert!(!original.valid(8, &modifiers));
+        assert!(original.box_current(&modifiers));
         modifiers.set_box(11, 0.0, 0.0, 119.0, 40.0, 0.0, 0.0, false);
-        assert!(!original.valid(7, &modifiers));
+        assert!(!original.box_current(&modifiers));
     }
 
     #[test]
@@ -399,7 +397,7 @@ mod retirement_tests {
         let mut witnesses = HashSet::from([a, b]);
         assert_eq!(witnesses.len(), 2);
         modifiers.clean();
-        witnesses.retain(|witness| witness.valid(7, &modifiers));
+        witnesses.retain(|witness| witness.box_current(&modifiers));
         assert_eq!(witnesses, HashSet::from([a]));
     }
 
@@ -408,12 +406,12 @@ mod retirement_tests {
         let mut modifiers = Modifiers::new();
         let automatic = edge((120.0, 40.0), AutoResize::AutoWidth, &modifiers);
         modifiers.set_box(11, 0.0, 0.0, 250.0, 40.0, 0.0, 0.0, false);
-        assert!(automatic.valid(7, &modifiers));
+        assert!(automatic.box_current(&modifiers));
         modifiers.set_box(11, 0.0, 0.0, 250.0, 41.0, 0.0, 0.0, false);
-        assert!(!automatic.valid(7, &modifiers));
+        assert!(!automatic.box_current(&modifiers));
         let signed = edge((-0.0, 40.0), AutoResize::Fixed, &Modifiers::new());
-        assert!(signed.valid(7, &Modifiers::new()));
+        assert!(signed.box_current(&Modifiers::new()));
         modifiers.set_box(11, 0.0, 0.0, 0.0, 40.0, 0.0, 0.0, false);
-        assert!(!signed.valid(7, &modifiers));
+        assert!(!signed.box_current(&modifiers));
     }
 }

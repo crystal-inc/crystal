@@ -372,7 +372,7 @@ pub fn draw_text_single(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // PRE-PASS step: lay out ONCE at a fixed box width.
     let cached = layout_text(&fonts, &text, 220.0, f32::MAX, 1, None);
     // PAINT step: blit the cached paragraph at a known origin (no layout).
-    paint_text(canvas, &fonts, &cached, 16.0, 24.0, 0.0, 1.0);
+    paint_text(canvas, &cached, 16.0, 24.0, 0.0, 1.0);
 }
 
 /// The B.2 text-marks golden: ONE paragraph whose runs exercise the per-run
@@ -447,7 +447,7 @@ pub fn draw_text_marks(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     // PRE-PASS: lay out ONCE at a wide box (single line). PAINT: blit cached.
     let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
-    paint_text(canvas, &fonts, &cached, 12.0, 24.0, 0.0, 1.0);
+    paint_text(canvas, &cached, 12.0, 24.0, 0.0, 1.0);
 }
 
 /// The B.3 line-height + alignment golden. Stacks four paragraphs to make both
@@ -546,7 +546,7 @@ pub fn draw_text_lineheight(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let x = 8.0_f32;
     let mut y = 4.0_f32;
     for cached in [&cached_px, &cached_pct, &cached_auto, &cached_just] {
-        paint_text(canvas, &fonts, cached, x, y, 0.0, 1.0);
+        paint_text(canvas, cached, x, y, 0.0, 1.0);
         y += cached.total_height + 6.0;
     }
 }
@@ -635,7 +635,7 @@ pub fn draw_text_decoration(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let x = 8.0_f32;
     let mut y = 6.0_f32;
     for c in &cached {
-        paint_text(canvas, &fonts, c, x, y, 0.0, 1.0);
+        paint_text(canvas, c, x, y, 0.0, 1.0);
         y += c.total_height + 10.0;
     }
 }
@@ -711,7 +711,7 @@ pub fn draw_text_case(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let x = 8.0_f32;
     let mut y = 10.0_f32;
     for c in &cached {
-        paint_text(canvas, &fonts, c, x, y, 0.0, 1.0);
+        paint_text(canvas, c, x, y, 0.0, 1.0);
         y += c.total_height + 14.0;
     }
 }
@@ -796,7 +796,7 @@ pub fn draw_text_lists(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // ONE layout (the spacing stacking is internal to it). PAINT blits cached
     // body paragraphs; markers lay out their 1–3 glyphs in paint.
     let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
-    paint_text(canvas, &fonts, &cached, 8.0, 8.0, 0.0, 1.0);
+    paint_text(canvas, &cached, 8.0, 8.0, 0.0, 1.0);
 }
 
 /// The B.7 vertical-align golden. Three FIXED-size boxes stacked vertically, each
@@ -888,7 +888,7 @@ pub fn draw_text_valign(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             VerticalAlign::Middle => ((box_h - cached.total_height) / 2.0).max(0.0),
             VerticalAlign::Bottom => (box_h - cached.total_height).max(0.0),
         };
-        paint_text(canvas, &fonts, &cached, x, top, v_offset, 1.0);
+        paint_text(canvas, &cached, x, top, v_offset, 1.0);
     }
 }
 
@@ -968,14 +968,14 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let box_h_a = 100.0_f32;
     canvas.draw_rect(Rect::from_xywh(x, top_a, box_w, box_h_a), &outline);
     let cached_a = layout_text(&fonts, &make(Some(2)), box_w, box_h_a, 1, None);
-    paint_text(canvas, &fonts, &cached_a, x, top_a, 0.0, 1.0);
+    paint_text(canvas, &cached_a, x, top_a, 0.0, 1.0);
 
     // Box (b): no maxLines, in a SHORT box tall enough for ~3 lines → "…" at the cut.
     let top_b = top_a + box_h_a + 16.0;
     let box_h_b = 70.0_f32;
     canvas.draw_rect(Rect::from_xywh(x, top_b, box_w, box_h_b), &outline);
     let cached_b = layout_text(&fonts, &make(None), box_w, box_h_b, 1, None);
-    paint_text(canvas, &fonts, &cached_b, x, top_b, 0.0, 1.0);
+    paint_text(canvas, &cached_b, x, top_b, 0.0, 1.0);
 }
 
 /// The B.9 text-stroke golden. ONE heading-size run ("STROKE") with a visible
@@ -1057,7 +1057,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let y = 40.0_f32;
     // Shadow first (under the glyphs), then the stroke + fill via paint_text.
     paint_text_shadows(canvas, &cached, x, y, 0.0, std::slice::from_ref(&shadow), 1.0);
-    paint_text(canvas, &fonts, &cached, x, y, 0.0, 1.0);
+    paint_text(canvas, &cached, x, y, 0.0, 1.0);
 }
 
 /// Text STROKE ALIGNMENT golden: the same word painted three times, top→bottom,
@@ -1129,7 +1129,7 @@ pub fn draw_text_stroke_positions(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             position,
         };
         let cached = layout_text(&fonts, &text, 360.0, f32::MAX, 1, Some(stroke));
-        paint_text(canvas, &fonts, &cached, 24.0, 26.0 + row as f32 * 78.0, 0.0, 1.0);
+        paint_text(canvas, &cached, 24.0, 26.0 + row as f32 * 78.0, 0.0, 1.0);
     }
 }
 
@@ -1217,7 +1217,7 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     let cached = layout_text(&fonts, &text, 240.0, f32::MAX, 1, None);
-    paint_text(canvas, &fonts, &cached, 16.0, 40.0, 0.0, 1.0);
+    paint_text(canvas, &cached, 16.0, 40.0, 0.0, 1.0);
 }
 
 /// A plain-text chrome label placed on an edge: `anchor` is the world point ON
@@ -2523,7 +2523,6 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         &Modifiers::new(),
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &EmptyTextLayoutProvider,
         &[1, 2, 3],
         &skia_safe::Matrix::new_identity(),

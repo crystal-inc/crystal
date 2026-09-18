@@ -663,14 +663,13 @@ pub(super) fn snapshot_referenced_variants(
         let representative = selected_group_representative(group_instances, vid, h);
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
-        // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`/`&fonts`.
+        // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`.
         let RenderState {
             ctx,
             snapshot_pool,
             pool,
             assets,
             modifiers,
-            fonts,
             text_layout,
             text_override_layout,
             ..
@@ -701,7 +700,6 @@ pub(super) fn snapshot_referenced_variants(
                     pool,
                     modifiers,
                     &images,
-                    fonts,
                     vid,
                     vx,
                     vy,

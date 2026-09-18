@@ -13,7 +13,6 @@ use crate::render::text::EmptyTextLayoutProvider;
 use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
 
 use super::queue::ExportQueue;
 use super::request::{AcceptedExport, NodeExportRequest};
@@ -229,7 +228,6 @@ fn decoded_slice_asset(
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &base,
@@ -269,7 +267,6 @@ fn export_paint_produces_png_and_jpeg_of_the_right_size() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         1,
         &base,
@@ -323,7 +320,6 @@ fn raster_export_paint_rejects_a_cycle_instead_of_encoding_partial_pixels() {
         &Modifiers::new(),
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         &[1],
         &Matrix::new_identity(),
@@ -349,7 +345,6 @@ fn region_roots_share_one_clear_and_the_world_to_screen_matrix() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &base,
@@ -372,7 +367,6 @@ fn empty_region_paints_and_encodes_its_requested_background() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::default(),
@@ -421,7 +415,6 @@ fn slice_region_composes_the_scene_then_crops_without_painting_its_guide() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &base,
@@ -723,7 +716,6 @@ fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         1,
         &geo.base,
@@ -837,7 +829,6 @@ fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
         // Empty instance provider ⇒ the walk takes the INLINE fallback (no
         // snapshot), exercising the inline base matrix — the export path.
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         20,
         &base,

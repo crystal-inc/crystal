@@ -1029,7 +1029,6 @@ impl RenderState {
                 paint_clip,
                 modifiers,
                 assets,
-                fonts,
                 override_text,
                 ..
             } = &mut *job;
@@ -1073,7 +1072,6 @@ impl RenderState {
                     modifiers,
                     &images,
                     &instances,
-                    fonts,
                     &text,
                     &roots[*painted_roots..end],
                     base,

@@ -69,7 +69,7 @@ mod protocol_tests {
         let (reply, _) = mpsc::sync_channel(1);
         let message = Msg::ReadFrameMetrics { reply };
         assert!(
-            !message.is_readback(),
+            message.read_dependency() != messages::ReadDependency::Surface,
             "diagnostic reads must not drain the renderer in any build profile"
         );
         let (reply, _) = mpsc::sync_channel(1);
@@ -81,7 +81,7 @@ mod protocol_tests {
                 h: 1,
                 reply
             }
-            .is_readback(),
+            .read_dependency() == messages::ReadDependency::Surface,
             "pixel readbacks still require completed surface content"
         );
     }
@@ -483,6 +483,30 @@ mod metal_tests {
             },
         )
         .ok()
+    }
+
+    #[test]
+    fn text_reads_prepare_their_node_before_any_surface_exists() {
+        use crate::testing::export_fixture::{FONT_BYTES, FONT_ID};
+        let frames = Arc::new(AtomicUsize::new(0));
+        let host = spawn_counting_host(Arc::clone(&frames)).expect("Metal required");
+        host.register_font(FONT_ID, FONT_ID, FONT_BYTES.to_vec(), 400, 0, 0)
+            .unwrap();
+        host.apply_deltas(text_heavy_scene()).unwrap();
+        // Each read starts on a DIFFERENT cold node, including offscreen text.
+        assert!(!host.text_layout_snapshot(1).unwrap().is_empty());
+        assert!(host.text_extents(8).unwrap()[0] > 0.0);
+        assert!(host.caret_rect_for(15, 1).unwrap()[2] > 0.0);
+        assert!(host.selection_rects_for(22, 0, 3).unwrap().len() > 4);
+        assert!(host.pm_pos_at_point(29, 30.0, 5.0).unwrap() > 0);
+        assert!(host.measure_label("Label".into(), 16.0).unwrap() > 0.0);
+        assert_eq!(
+            frames.load(Ordering::SeqCst),
+            0,
+            "CPU reads cannot require a painted screen"
+        );
+        assert!(host.text_layout_snapshot(u32::MAX).unwrap().is_empty());
+        host.shutdown();
     }
 
     /// Decode the present block appended to a `read_frame_metrics` reply.

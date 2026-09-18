@@ -181,7 +181,6 @@ fn paint_to_surface(pool: &ShapesPool, modifiers: &Modifiers, vp: &Viewport) -> 
         vp,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         // Seed flags from the test viewport scale (no hysteresis) so the held
         // flags match the old raw `scale </>= threshold` checks exactly.
@@ -211,7 +210,6 @@ fn paint_to_surface_fast(
         vp,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         fast_mode,
@@ -267,7 +265,6 @@ fn paint_to_surface_with_images(
         vp,
         images,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         false,
@@ -455,7 +452,6 @@ fn subpixel_leaf_is_skipped_at_low_scale_and_paints_at_normal_scale() {
         &low,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(low.scale),
         false, // fast_mode off — full fidelity
@@ -526,7 +522,6 @@ fn subpixel_node_with_large_shadow_is_not_skipped() {
         &low,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(low.scale),
         false, // fast_mode off — full fidelity
@@ -2675,7 +2670,6 @@ fn pruned_walk_is_pixel_identical_to_full_walk_equivalence() {
         &vp,
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         false, // fast_mode off — full fidelity
@@ -2728,7 +2722,6 @@ fn cross_tile_clip_child_inherits_frame_clip_under_prune() {
         &test_viewport(),
         &crate::render::images::EmptyImageProvider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(test_viewport().scale),
         false, // fast_mode off — full fidelity

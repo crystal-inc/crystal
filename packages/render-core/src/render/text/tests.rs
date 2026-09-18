@@ -142,10 +142,10 @@ fn list_paragraph_gets_a_prefix_and_indented_origin() {
     // Body text is pushed right into the column past the gutter.
     assert_eq!(cached.x_origins[0], 24.0);
     let prefix = cached.prefixes[0].as_ref().expect("bullet prefix");
-    assert_eq!(prefix.glyph, "\u{2022}");
+    assert!(prefix.paragraph.longest_line() > 0.0);
     // Marker sits inside the gutter, left of the body text (x = 24).
     assert!(prefix.x > 0.0 && prefix.x < cached.x_origins[0]);
-    assert!(prefix.baseline_y > 0.0);
+    assert!(prefix.y > 0.0);
 }
 
 #[test]
@@ -1174,7 +1174,7 @@ fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
         let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
         let canvas = surface.canvas();
         canvas.clear(skia_safe::Color::WHITE);
-        paint_text(canvas, &fonts, &cached, 4.0, 4.0, 0.0, opacity);
+        paint_text(canvas, &cached, 4.0, 4.0, 0.0, opacity);
         read_back(canvas)
     };
 
@@ -1282,4 +1282,28 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
         same_layout.content_width,
         base_layout.content_width,
     );
+}
+
+
+#[test]
+fn list_marker_is_included_in_layout_memory_admission() {
+    let mut text = TextData {
+        paragraphs: vec![paragraph(vec![span(
+            "item",
+            "inter-400-normal",
+            16.0,
+            0x000000FF,
+        )])],
+        ..Default::default()
+    };
+    for has_stroke in [false, true] {
+        text.paragraphs[0].list_style = ListStyle::None;
+        let plain = text_layout_working_bytes(&text, has_stroke).unwrap();
+        text.paragraphs[0].list_style = ListStyle::Dot;
+        let listed = text_layout_working_bytes(&text, has_stroke).unwrap();
+        assert!(
+            listed >= plain + 64 * 1024,
+            "prepared marker needs its own paragraph allowance"
+        );
+    }
 }

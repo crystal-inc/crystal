@@ -54,6 +54,7 @@ function toPair(result: unknown): { width: number; height: number } | null {
 export class NativeReadCache {
   private readonly invoke: ReadInvoke;
   private readonly isHostAlive: () => boolean;
+  private readonly canReadText: () => boolean;
   private readonly extents = new Map<number, { width: number; height: number } | null>();
   private readonly snapshots = new Map<number, Uint8Array | null>();
   private readonly inflight = new Set<string>();
@@ -61,9 +62,14 @@ export class NativeReadCache {
   private textEpoch = 0;
   private lifecycleGeneration = 0;
 
-  constructor(invoke: ReadInvoke, isHostAlive: () => boolean) {
+  constructor(
+    invoke: ReadInvoke,
+    isHostAlive: () => boolean,
+    canReadText: () => boolean,
+  ) {
     this.invoke = invoke;
     this.isHostAlive = isHostAlive;
+    this.canReadText = canReadText;
   }
 
   invalidateText(): void {
@@ -73,6 +79,7 @@ export class NativeReadCache {
   }
 
   textExtents(nodeId: number): { width: number; height: number } | null {
+    if (!this.canReadText()) return null;
     if (this.extents.has(nodeId)) return this.extents.get(nodeId) ?? null;
     const epoch = this.textEpoch;
     this.refresh(`extents:${nodeId}`, () => this.textEpoch === epoch, async (isCurrent) => {
@@ -83,6 +90,7 @@ export class NativeReadCache {
   }
 
   layoutSnapshot(nodeId: number): Uint8Array | null {
+    if (!this.canReadText()) return null;
     if (this.snapshots.has(nodeId)) return this.snapshots.get(nodeId) ?? null;
     const epoch = this.textEpoch;
     this.refresh(`snapshot:${nodeId}`, () => this.textEpoch === epoch, async (isCurrent) => {

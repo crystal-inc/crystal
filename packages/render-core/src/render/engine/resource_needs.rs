@@ -541,7 +541,7 @@ pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, 
         let key = (job.node, job.key);
         // Rebuild is performed before this call at the existing resource stage;
         // no queued locator may be interpreted against a different revision.
-        debug_assert_eq!(job.key.revision, state.pool.scene_revision());
+        debug_assert!(job.key.inputs_current(&state.pool, job.node));
         if state.text_override_layout.contains_key(&key) {
             continue;
         }

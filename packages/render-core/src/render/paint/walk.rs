@@ -592,9 +592,10 @@ pub(super) fn paint_subtree(
                         let text = s.text.as_ref()?;
                         let (box_w, box_h) =
                             effective_layout_box(text.auto_resize, (eff.w, eff.h), None);
+                        let source = ov.text_source(id, definition);
                         let key = OccurrenceTextLayoutKey::new(
-                            pass.pool.scene_revision(),
-                            ov.text_source(id, definition),
+                            source.revision(pass.pool, id),
+                            source,
                             box_w,
                             box_h,
                             text_stroke(s.strokes.as_slice()),
@@ -648,7 +649,7 @@ pub(super) fn paint_subtree(
                             body_opacity,
                         );
                     }
-                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset, body_opacity);
+                    paint_text(canvas, cached, 0.0, 0.0, v_offset, body_opacity);
                 }
             }
             // Strokes after fills (TS parity — see the module PAINT SCOPE

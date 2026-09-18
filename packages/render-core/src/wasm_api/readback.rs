@@ -1,5 +1,19 @@
 use super::state::{with_state, with_state_mut};
 use render_core::renderer_build_id as compiled_renderer_build_id;
+use render_core::render::engine::RenderState;
+
+/// Native and WASM use the same CPU dependency preparation, independent of tiles.
+fn with_text_state<R>(id: u32, read: impl FnOnce(Option<&RenderState>) -> R) -> R {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.prepare_text_read(id);
+            read(Some(state))
+        } else {
+            read(None)
+        }
+    })
+}
+
 
 static mut TEXT_CARET_BUF: [f32; 3] = [0.0; 3];
 static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
@@ -38,7 +52,7 @@ pub extern "C" fn node_export_geometry(
 
 #[no_mangle]
 pub extern "C" fn caret_rect_for(id: u32, pm_pos: u32) -> *const u8 {
-    let value = with_state(|state| {
+    let value = with_text_state(id, |state| {
         state
             .map(|state| state.caret_rect_for(id, pm_pos))
             .unwrap_or([0.0; 3])
@@ -49,7 +63,7 @@ pub extern "C" fn caret_rect_for(id: u32, pm_pos: u32) -> *const u8 {
 
 #[no_mangle]
 pub extern "C" fn selection_rects_for(id: u32, from: u32, to: u32) -> *const u8 {
-    let value = with_state(|state| {
+    let value = with_text_state(id, |state| {
         state
             .map(|state| state.selection_rects_for(id, from, to))
             .unwrap_or_else(|| 0u32.to_le_bytes().to_vec())
@@ -65,7 +79,7 @@ pub extern "C" fn selection_rects_len(_id: u32) -> usize {
 
 #[no_mangle]
 pub extern "C" fn pm_pos_at_point(id: u32, x: f32, y: f32) -> u32 {
-    with_state(|state| {
+    with_text_state(id, |state| {
         state
             .map(|state| state.pm_pos_at_point(id, x, y))
             .unwrap_or(0)
@@ -74,7 +88,7 @@ pub extern "C" fn pm_pos_at_point(id: u32, x: f32, y: f32) -> u32 {
 
 #[no_mangle]
 pub extern "C" fn text_layout_snapshot(id: u32) -> *const u8 {
-    let value = with_state(|state| {
+    let value = with_text_state(id, |state| {
         state
             .map(|state| state.text_layout_snapshot(id))
             .unwrap_or_default()
@@ -90,7 +104,7 @@ pub extern "C" fn text_layout_snapshot_len(_id: u32) -> usize {
 
 #[no_mangle]
 pub extern "C" fn text_extents(id: u32) -> *const u8 {
-    let value = with_state(|state| {
+    let value = with_text_state(id, |state| {
         state
             .map(|state| state.text_extents(id))
             .unwrap_or([0.0; 2])

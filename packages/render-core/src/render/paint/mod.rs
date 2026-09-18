@@ -115,7 +115,6 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{Effect, Fill, Stroke};
 use crate::scene::shape::{InstanceNodeOverride, PropValue, Shape};
 use crate::scene::shapes_pool::ShapeSource;
-use crate::text::fonts::FontStore;
 
 mod cull;
 mod entry;
@@ -992,10 +991,6 @@ struct PaintPass<'a> {
     /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
     /// tile) is UNCHANGED regardless — pruning only skips recursion.
     relevant: Option<&'a HashSet<u32>>,
-    /// The font registry (B.1). Threaded so `paint_text` can resolve list-marker
-    /// prefixes (B.6); the glyph runs themselves are already shaped into the
-    /// cached `Paragraph`s, so paint reuses those blobs without touching fonts.
-    fonts: &'a FontStore,
     /// PER-NODE LAID-OUT TEXT (B.1). A `Kind::Text` node resolves its CachedText
     /// here; a miss (not yet laid out / greeked) paints nothing. The layout
     /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER

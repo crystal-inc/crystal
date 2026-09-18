@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
-use crate::export::pdf::{PdfExportError, PdfExportFailure};
 use crate::render::{Clock, FrameType, InstantClock, RenderState};
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 #[cfg(debug_assertions)]
@@ -28,7 +27,7 @@ use super::host::{
     control_state, RegistrationAckHook, RenderDrivePolicy, RenderHostControl, RenderSettleError,
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
-use super::messages::{Msg, PdfExportOutcome, Reply};
+use super::messages::{Msg, ReadDependency, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 use super::presentation::PresentationTracker;
 
@@ -887,6 +886,7 @@ pub(crate) fn run_thread(
                     drop(message);
                     continue;
                 };
+                let dependency = message.read_dependency();
                 let message = if state.has_background() {
                     message
                 } else {
@@ -895,8 +895,12 @@ pub(crate) fn run_thread(
                     };
                     message
                 };
+                let prepared = match dependency {
+                    ReadDependency::Text(id) => state.prepare_text_read(id),
+                    _ => false,
+                };
                 if render_drive == RenderDrivePolicy::Autonomous
-                    && message.is_readback()
+                    && dependency == ReadDependency::Surface
                     && dirty
                     && state.has_background()
                     && render_until_full_internal(
@@ -927,7 +931,7 @@ pub(crate) fn run_thread(
                     &mut presentations,
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
-                ) {
+                ) || prepared {
                     presentation.advance();
                     dirty = true;
                 }
@@ -983,27 +987,8 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
         Msg::ReadFrameMetrics { reply } => {
             let _ = reply.send(Vec::new());
         }
-        Msg::CaretRectFor { reply, .. } => {
-            let _ = reply.send([0.0; 3]);
-        }
-        Msg::SelectionRectsFor { reply, .. }
-        | Msg::TextLayoutSnapshot { reply, .. }
-        | Msg::SamplePixels { reply, .. } => {
+        Msg::SamplePixels { reply, .. } => {
             let _ = reply.send(Vec::new());
-        }
-        Msg::ExportNodePdf { reply, .. } => {
-            let _ = reply.send(PdfExportOutcome::Failed(PdfExportFailure::from(
-                PdfExportError::Serialization,
-            )));
-        }
-        Msg::PmPosAtPoint { reply, .. } => {
-            let _ = reply.send(0);
-        }
-        Msg::TextExtents { reply, .. } => {
-            let _ = reply.send([0.0; 2]);
-        }
-        Msg::MeasureLabel { reply, .. } => {
-            let _ = reply.send(0.0);
         }
         other => return Some(other),
     }
