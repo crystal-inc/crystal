@@ -23,11 +23,7 @@ import {
 } from './binding/targets';
 import { expectedTypeForTarget } from './binding/scoping';
 import { valueSourceReferences } from './binding/valueSourceEntries';
-import {
-  narrowBoolean,
-  narrowNumber,
-  narrowString,
-} from './narrowing';
+import { narrowBoolean, narrowNumber, narrowString } from './narrowing';
 import { makeEvalContext } from './resolution/context';
 import { applyColorModifier } from './resolution/modifier';
 import {
@@ -35,14 +31,8 @@ import {
   resolveTokenValue,
 } from './resolution/references';
 import type { ResolutionResult } from './resolution/types';
-import {
-  asPureReference,
-  findReferences,
-} from './source/references';
-import {
-  parseSource,
-  type ParsedSource,
-} from './source/parseSource';
+import { asPureReference, findReferences } from './source/references';
+import { parseSource, type ParsedSource } from './source/parseSource';
 import type { ParsedLiteral } from './source/literalParsers';
 import type { ColorModifier, Token, TokenType } from './types';
 import { TOKEN_DOMAIN } from './TokenDomain';
@@ -351,7 +341,7 @@ function preparePropertySourceWithTypes(
       dependencies,
       resolvedValue: materialized,
       source,
-      intents: [materializedIntent(input, materialized), bindingIntent],
+      intents: [...materializedIntents(input, materialized), bindingIntent],
     },
   };
 }
@@ -1364,6 +1354,14 @@ function materializedIntent(
     };
   }
   return setPropertyIntent(input, value);
+}
+
+/** Materialize semantic binding targets into the one current scene contract. */
+function materializedIntents(
+  input: PreparePropertySourceInput,
+  value: MaterializedNumericPropertyValue | MaterializedAtomicPropertyValue,
+): EditIntent[] {
+  return [materializedIntent(input, value)];
 }
 
 function strokeStyleChanges(

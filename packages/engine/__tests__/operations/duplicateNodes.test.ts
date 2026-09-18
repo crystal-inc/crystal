@@ -3,7 +3,10 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
-import { duplicateNodes } from '../../src/operations/duplicateNodes';
+import {
+  duplicateNodes,
+  prepareDuplicateNodes,
+} from '../../src/operations/duplicateNodes';
 import {
   canonicalLinearSegment,
   concatAffine,
@@ -99,6 +102,68 @@ function maxCornerDistance(
 }
 
 describe('duplicateNodes', () => {
+  it('prepares an independent current Flex and local-stroke snapshot', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createNode('frame', {
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'center' },
+          distribution: { mode: 'packed', gap: 12 },
+          wrap: true,
+          counterAxis: { mode: 'auto', gap: 9 },
+          stacking: 'first-on-top',
+          padding: { top: 1, right: 2, bottom: 3, left: 4 },
+          strokesIncludedInLayout: true,
+        },
+      },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+            position: 'inside',
+            weight: {
+              kind: 'per-side',
+              values: { top: 1, right: 2, bottom: 3, left: 4 },
+            },
+          },
+        ],
+      },
+    });
+    graph.addNode(source);
+
+    const prepared = prepareDuplicateNodes(graph, [source.id]);
+    const clone = prepared.nodes[0]!;
+    clone.components.children!.flexLayout!.padding.left = 99;
+    clone.components.children!.flexLayout!.distribution.gap = 77;
+    const cloneStroke = clone.components.strokes!.strokes[0]!;
+    if (cloneStroke.weight.kind !== 'per-side') {
+      throw new Error('expected per-side stroke weight');
+    }
+    Reflect.set(cloneStroke.weight.values, 'left', 66);
+
+    expect(graph.getNode(source.id)?.components.children?.flexLayout).toMatchObject(
+      {
+        distribution: { gap: 12 },
+        padding: { left: 4 },
+      },
+    );
+    expect(
+      graph.getNode(source.id)?.components.strokes?.strokes[0]?.weight,
+    ).toEqual({
+      kind: 'per-side',
+      values: { top: 1, right: 2, bottom: 3, left: 4 },
+    });
+  });
+
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],

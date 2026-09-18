@@ -1,11 +1,13 @@
-import type { SceneGraphLike } from "./SceneGraphLike";
+import type { SceneGraphLike } from './SceneGraphLike';
 import { nodeWorldAffine, type Affine2D } from '../geometry/affine';
 import type { Point } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
 import type { BaseNode } from '../nodes/types';
+import { autoLayoutPaintOrder } from '../layout/stacking';
 import { getHitTestConfig, isInertContainer } from '../nodes/typeConfig';
 import {
   nodeBoxDistance,
+  nodeClipContainsPoint,
   nodeShapeDistance,
   onNodeOutlineBand,
 } from './shapeHit';
@@ -56,12 +58,15 @@ export interface EffectiveNodeBox {
  * so an already-selected slice stays the hit target when the user clicks or
  * starts a drag inside its interior (lets them move it from anywhere).
  *
- * `candidateIds` (optional): when provided, ALL of a node's own per-node work —
- * its world affine AND the contour solve — is performed only for nodes in this
- * set. Recursion is NOT pruned — a child can lie outside its parent's AABB, so
- * we still walk every node in z-order — but a non-candidate can never be the hit
+ * `candidateIds` (optional): when provided, all of a node's OWN HIT work — its
+ * world affine and contour solve — is performed only for nodes in this set.
+ * A clipped ancestor still resolves its affine once to gate its descendants;
+ * that is clip-chain work, not a hit probe for the ancestor. Recursion is
+ * pruned only by an explicit transformed clip boundary; an
+ * unclipped child may lie outside its parent's AABB, so we otherwise still walk
+ * every node in z-order — but a non-candidate can never be the hit
  * (its AABB doesn't contain the point by construction of the candidate set), so
- * none of that work runs for it. Feed the spatial index's hit at the point to
+ * none of that own-hit work runs for it. Feed the spatial index's hit at the point to
  * make the per-node cost O(candidates) while preserving exact behavior. Omitting
  * it checks every node (legacy).
  *
@@ -82,7 +87,16 @@ export function hitTest(
   const rootIds = graph.getRootIds();
 
   for (let i = rootIds.length - 1; i >= 0; i--) {
-    const hit = hitTestNode(graph, rootIds[i]!, worldPoint, sliceOutlineTolerance, fullHitIds, candidateIds, grabTolerance, effectiveBox);
+    const hit = hitTestNode(
+      graph,
+      rootIds[i]!,
+      worldPoint,
+      sliceOutlineTolerance,
+      fullHitIds,
+      candidateIds,
+      grabTolerance,
+      effectiveBox,
+    );
     if (hit) return hit;
   }
   return null;
@@ -170,10 +184,24 @@ function hitTestNode(
   if (!node || !node.components.appearance.visible) return null;
 
   if (hasComponent(node, 'children')) {
-    const children = graph.getChildIds(id);
-    for (let i = children.length - 1; i >= 0; i--) {
-      const hit = hitTestNode(graph, children[i]!, worldPoint, sliceOutlineTolerance, fullHitIds, candidateIds, grabTolerance, effectiveBox);
-      if (hit) return hit;
+    const descendantsPassClip =
+      node.components.children.clipContent !== true ||
+      nodeClipContainsPoint(node, nodeWorldAffine(graph, id), worldPoint);
+    if (descendantsPassClip) {
+      const children = autoLayoutPaintOrder(node, graph.getChildIds(id));
+      for (let i = children.length - 1; i >= 0; i--) {
+        const hit = hitTestNode(
+          graph,
+          children[i]!,
+          worldPoint,
+          sliceOutlineTolerance,
+          fullHitIds,
+          candidateIds,
+          grabTolerance,
+          effectiveBox,
+        );
+        if (hit) return hit;
+      }
     }
   }
 

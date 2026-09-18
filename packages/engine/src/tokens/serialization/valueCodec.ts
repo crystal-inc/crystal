@@ -78,6 +78,12 @@ export function serializeTokenValue(value: TokenValue, type: TokenType): unknown
     return source; // reference or expression — pass through
   }
 
+  if (type === 'boolean') {
+    if (source === 'true') return true;
+    if (source === 'false') return false;
+    return source;
+  }
+
   // Numeric-ish types: try to parse as number for canonical output
   if (isNumericType(type)) {
     const n = Number(source);

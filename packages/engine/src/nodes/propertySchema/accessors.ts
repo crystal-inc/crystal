@@ -31,6 +31,36 @@ import type {
 
 type RuntimeFieldDefinition = PropertySchemaDefinition;
 
+const VIRTUAL_COMPONENT_LEAF_PATHS = new Set([
+  'children:flexLayout.direction',
+  'children:flexLayout.sizing.horizontal',
+  'children:flexLayout.sizing.vertical',
+  'children:flexLayout.alignment.horizontal',
+  'children:flexLayout.alignment.vertical',
+  'children:flexLayout.distribution.mode',
+  'children:flexLayout.distribution.gap',
+  'children:flexLayout.wrap',
+  'children:flexLayout.counterAxis.mode',
+  'children:flexLayout.counterAxis.gap',
+  'children:flexLayout.stacking',
+  'children:flexLayout.padding.top',
+  'children:flexLayout.padding.right',
+  'children:flexLayout.padding.bottom',
+  'children:flexLayout.padding.left',
+  'children:flexLayout.strokesIncludedInLayout',
+  'layoutChild:sizing.horizontal',
+  'layoutChild:sizing.vertical',
+  'layoutChild:bounds.horizontal.min',
+  'layoutChild:bounds.horizontal.max',
+  'layoutChild:bounds.vertical.min',
+  'layoutChild:bounds.vertical.max',
+]);
+
+/** Canonical parents that may be omitted while their virtual leaves remain editable. */
+const VIRTUAL_COMPONENT_PARENT_DEFAULTS = new Map<string, object>([
+  ['children:flexLayout.counterAxis', { mode: 'auto' }],
+]);
+
 /** Construct an exact canonical component-field address without widening it. */
 export function componentFieldTarget<
   Component extends ComponentFieldTarget['component'],
@@ -43,25 +73,31 @@ function componentFieldDefinition(
   target: ComponentFieldTarget,
 ): PropertySchemaDefinition {
   const component = NODE_PROPERTY_SCHEMA[target.component];
-  const [field, nestedField] = target.path as readonly [string, string?];
-  const definition = Reflect.get(
+  const [field, ...rest] = target.path as readonly string[];
+  let definition = Reflect.get(
     component.fields,
-    field,
+    field!,
   ) as RuntimeFieldDefinition;
-
-  if (nestedField === undefined) {
-    return definition as PropertySchemaDefinition;
+  for (const nestedField of rest) {
+    if (definition.kind === 'nested') {
+      definition = Reflect.get(
+        definition.fields,
+        nestedField,
+      ) as RuntimeFieldDefinition;
+      continue;
+    }
+    if (definition.kind === 'dynamic-record') return definition;
+    // Current Flex aggregate fields expose a closed set of typed virtual leaf
+    // addresses while retaining one current component value in scene storage.
+    if (definition.kind === 'property') {
+      const key = `${String(target.component)}:${target.path.join('.')}`;
+      if (VIRTUAL_COMPONENT_LEAF_PATHS.has(key)) return definition;
+    }
+    throw new Error(
+      `Property path ${String(target.component)}.${target.path.join('.')} is not nested`,
+    );
   }
-  if (definition.kind === 'nested') {
-    return Reflect.get(
-      definition.fields,
-      nestedField,
-    ) as PropertySchemaDefinition;
-  }
-  if (definition.kind === 'dynamic-record') return definition;
-  throw new Error(
-    `Property path ${String(target.component)}.${field}.${nestedField} is not nested`,
-  );
+  return definition as PropertySchemaDefinition;
 }
 
 function collectionItemDefinition(
@@ -144,14 +180,20 @@ export function propertyTargetKey(property: PropertyTarget): string {
 }
 
 function propertyIsBindable(property: PropertyTarget): boolean {
-  if (property.kind === 'text-field') {
-    return propertyTargetToBindingTarget(property) !== null;
-  }
-  const definition = getPropertyDefinition(property);
-  return (
-    (definition.kind === 'property' || definition.kind === 'dynamic-record') &&
-    definition.bindable
-  );
+  return propertyTargetToBindingTarget(property) !== null;
+}
+
+/** Clone only the current public source contract, dropping stale metadata. */
+export function cloneValueSource(valueSource: ValueSource): ValueSource {
+  return cloneCanonicalJson({
+    source: valueSource.source,
+    ...(valueSource.subField === undefined
+      ? {}
+      : { subField: valueSource.subField }),
+    ...(valueSource.modifier === undefined
+      ? {}
+      : { modifier: valueSource.modifier }),
+  });
 }
 
 /**
@@ -183,7 +225,9 @@ export function serializePropertyOverrideValue<Property extends PropertyTarget>(
   return cloneCanonicalJson({
     kind: 'value',
     value,
-    ...(valueSource === undefined ? {} : { valueSource }),
+    ...(valueSource === undefined
+      ? {}
+      : { valueSource: cloneValueSource(valueSource) }),
   }) as SerializedPropertyValue<Property>;
 }
 
@@ -223,19 +267,39 @@ function materializeComponentField(
     node.components[property.component] ??
     NODE_PROPERTY_SCHEMA[property.component].create?.();
   if (current === undefined) return node;
-  const component = cloneComponentValue(current);
-  const [field, nestedField] = property.path;
-  if (nestedField === undefined) {
+  const path = property.path as readonly string[];
+  const [field] = path;
+  const component = cloneComponentValue(current) as Record<
+    PropertyKey,
+    unknown
+  >;
+  if (path.length === 1) {
     if (property.component === 'text' && field === 'doc') {
       throw new Error('Text documents use canonical text-field overrides');
     }
-    writeRecordField(component, field, value);
+    writeRecordField(component, field!, value);
   } else {
-    const nestedCurrent = Reflect.get(component, field);
-    if (nestedCurrent === undefined || nestedCurrent === null) return node;
-    const nested = cloneCanonicalJson(nestedCurrent as object);
-    writeRecordField(nested, nestedField, value);
-    Reflect.set(component, field, nested);
+    let cursor = component;
+    for (const [index, segment] of path.slice(0, -1).entries()) {
+      const child = Reflect.get(cursor, segment);
+      const parentDefault = VIRTUAL_COMPONENT_PARENT_DEFAULTS.get(
+        `${property.component}:${path.slice(0, index + 1).join('.')}`,
+      );
+      if (
+        (child === undefined || child === null || typeof child !== 'object') &&
+        (value.kind === 'absent' || parentDefault === undefined)
+      ) {
+        return node;
+      }
+      const clone = cloneCanonicalJson(
+        child === undefined || child === null || typeof child !== 'object'
+          ? parentDefault!
+          : (child as object),
+      ) as Record<PropertyKey, unknown>;
+      Reflect.set(cursor, segment, clone);
+      cursor = clone;
+    }
+    writeRecordField(cursor, path.at(-1)!, value);
   }
   return {
     ...node,
@@ -375,6 +439,26 @@ const INSTANCE_LAYER_CAPABILITY_SET: ReadonlySet<EditCapability> = new Set(
   INSTANCE_LAYER_CAPABILITIES,
 );
 
+const INSTANCE_LAYOUT_SCALAR_PATHS = new Set([
+  'flexLayout.distribution.gap',
+  'flexLayout.counterAxis.gap',
+  'flexLayout.padding.top',
+  'flexLayout.padding.right',
+  'flexLayout.padding.bottom',
+  'flexLayout.padding.left',
+]);
+
+/** Layout leaves that belong to one component occurrence, not its definition. */
+export function isInstanceLayoutScalarOverrideProperty(
+  property: PropertyTarget,
+): boolean {
+  return (
+    property.kind === 'component-field' &&
+    property.component === 'children' &&
+    INSTANCE_LAYOUT_SCALAR_PATHS.has(property.path.join('.'))
+  );
+}
+
 function propertyComponent(
   property: PropertyTarget,
 ): keyof EditTargetContext['node']['components'] | null {
@@ -407,7 +491,9 @@ function isSupported(
     // so a fill nobody has edited yet carries none. Asking for an exact id here
     // rejected every such item — which is to say, every freshly created shape —
     // for wanting the handle that this very edit would have given it.
-    return collectionItemIndexByIdentity(items, property.itemId, undefined) >= 0;
+    return (
+      collectionItemIndexByIdentity(items, property.itemId, undefined) >= 0
+    );
   }
   return (
     canNodeTypeCarryComponent(context.node.type, component) &&
@@ -448,6 +534,7 @@ function resolveOneTargetDecision(
   }
   if (
     context.target.kind === 'instance-layer' &&
+    !isInstanceLayoutScalarOverrideProperty(property) &&
     !definition.capabilities.every((capability) =>
       INSTANCE_LAYER_CAPABILITY_SET.has(capability),
     )

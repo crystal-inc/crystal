@@ -101,6 +101,7 @@ const SPACING = [
   'geometry.x',
   'geometry.y',
   'layout.gap',
+  'layout.counterAxisSpacing',
   'layout.paddingTop',
   'layout.paddingRight',
   'layout.paddingBottom',
@@ -208,6 +209,20 @@ export const TOKEN_REGISTRY_DEFINITIONS = [
       functions: REFERENCE_FUNCTION,
     },
   }),
+  {
+    type: 'boolean',
+    label: 'Boolean',
+    iconKey: 'boolean',
+    value: { kind: 'atomic', resolvedKind: 'boolean' },
+    authoring: {
+      kind: 'select',
+      options: ['false', 'true'],
+      functions: REFERENCE_FUNCTION,
+    },
+    appliesTo: ['appearance.visible'],
+    defaultValue: { type: 'boolean', source: 'false' },
+    standard: { dtcgType: 'boolean' },
+  },
   {
     type: 'typography',
     label: 'Typography',

@@ -76,7 +76,7 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
         locked: false,
         blendMode: 'normal',
       },
-      children: { clipContent: false, layout: null },
+      children: { clipContent: false, flexLayout: undefined },
     },
   };
 }
@@ -199,9 +199,9 @@ describe('SceneGraph MVP', () => {
         expect(graph.getAncestors('new-child').map((node) => node.id)).toEqual([
           'new-root',
         ]);
-        expect(graph.getDescendants('new-root').map((node) => node.id)).toEqual([
-          'new-child',
-        ]);
+        expect(graph.getDescendants('new-root').map((node) => node.id)).toEqual(
+          ['new-child'],
+        );
       });
     });
   });
@@ -542,19 +542,19 @@ describe('SceneGraph MVP', () => {
         components: {
           ...makeRect('a').components,
           layoutChild: {
-            sizingAlongPrimary: 'fill',
-            sizingAlongCross: 'hug',
-            isAbsolute: false,
+            sizing: { horizontal: 'fill', vertical: 'hug' },
+            participation: 'flow',
+            bounds: { horizontal: {}, vertical: {} },
           },
         },
       });
 
-      graph.updateComponent('a', 'layoutChild', { isAbsolute: true });
+      graph.updateComponent('a', 'layoutChild', { participation: 'absolute' });
 
       expect(graph.getNode('a')?.components.layoutChild).toEqual({
-        sizingAlongPrimary: 'fill',
-        sizingAlongCross: 'hug',
-        isAbsolute: true,
+        sizing: { horizontal: 'fill', vertical: 'hug' },
+        participation: 'absolute',
+        bounds: { horizontal: {}, vertical: {} },
       });
     });
 

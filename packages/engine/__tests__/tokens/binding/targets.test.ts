@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { bindingTargetKey, parseBindingTargetKey, type BindingTarget } from '../../../src/tokens/binding/targets';
+import {
+  bindingTargetKey,
+  parseBindingTargetKey,
+  type BindingTarget,
+} from '../../../src/tokens/binding/targets';
 
 describe('bindingTargetKey / parseBindingTargetKey', () => {
   const cases: [BindingTarget, string][] = [
@@ -13,16 +17,28 @@ describe('bindingTargetKey / parseBindingTargetKey', () => {
     [{ kind: 'fill', fillKey: 'f2', field: 'opacity' }, 'fill:f2:opacity'],
     [{ kind: 'stroke', strokeKey: 's1', field: 'paint' }, 'stroke:s1:paint'],
     [{ kind: 'stroke', strokeKey: 's1', field: 'width' }, 'stroke:s1:width'],
-    [{ kind: 'stroke', strokeKey: 's1', field: 'opacity' }, 'stroke:s1:opacity'],
+    [
+      { kind: 'stroke', strokeKey: 's1', field: 'opacity' },
+      'stroke:s1:opacity',
+    ],
     [{ kind: 'effect', effectKey: 'e1', field: 'color' }, 'effect:e1:color'],
     [{ kind: 'effect', effectKey: 'e1', field: 'radius' }, 'effect:e1:radius'],
-    [{ kind: 'effect', effectKey: 'e1', field: 'offsetX' }, 'effect:e1:offsetX'],
-    [{ kind: 'effect', effectKey: 'e1', field: 'offsetY' }, 'effect:e1:offsetY'],
+    [
+      { kind: 'effect', effectKey: 'e1', field: 'offsetX' },
+      'effect:e1:offsetX',
+    ],
+    [
+      { kind: 'effect', effectKey: 'e1', field: 'offsetY' },
+      'effect:e1:offsetY',
+    ],
     [{ kind: 'effect', effectKey: 'e1', field: 'spread' }, 'effect:e1:spread'],
     [{ kind: 'cornerRadius', field: 'all' }, 'cornerRadius:all'],
     [{ kind: 'cornerRadius', field: 'topLeft' }, 'cornerRadius:topLeft'],
     [{ kind: 'cornerRadius', field: 'topRight' }, 'cornerRadius:topRight'],
-    [{ kind: 'cornerRadius', field: 'bottomRight' }, 'cornerRadius:bottomRight'],
+    [
+      { kind: 'cornerRadius', field: 'bottomRight' },
+      'cornerRadius:bottomRight',
+    ],
     [{ kind: 'cornerRadius', field: 'bottomLeft' }, 'cornerRadius:bottomLeft'],
     [{ kind: 'text', field: 'fontSize' }, 'text:fontSize'],
     [{ kind: 'text', field: 'fontFamily' }, 'text:fontFamily'],
@@ -58,15 +74,27 @@ describe('BindingTarget round-trip', () => {
     expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
   });
   it('transform min/max all 4 round-trip', () => {
-    for (const field of ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const) {
+    for (const field of [
+      'minWidth',
+      'maxWidth',
+      'minHeight',
+      'maxHeight',
+    ] as const) {
       const t = { kind: 'transform' as const, field };
       expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
     }
   });
 
   // Task 2.2
-  it('layout.paddingTop / Right / Bottom / Left / gap', () => {
-    for (const field of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'gap'] as const) {
+  it('all bindable layout spacing fields', () => {
+    for (const field of [
+      'paddingTop',
+      'paddingRight',
+      'paddingBottom',
+      'paddingLeft',
+      'gap',
+      'counterAxisSpacing',
+    ] as const) {
       const t = { kind: 'layout' as const, field };
       expect(parseBindingTargetKey(bindingTargetKey(t))).toEqual(t);
     }
@@ -93,5 +121,16 @@ describe('BindingTarget round-trip', () => {
   });
   it('rejects invalid borderSide aspect', () => {
     expect(() => parseBindingTargetKey('borderSide:top:bogus')).toThrow();
+  });
+
+  it.each([
+    'transform:width:extra',
+    'appearance-visibility:extra',
+    'fill::paint',
+    'fill:f1:paint:extra',
+    'stroke::width',
+    'effect::radius',
+  ])('rejects non-canonical key %s', (key) => {
+    expect(() => parseBindingTargetKey(key)).toThrow(/invalid|canonical/i);
   });
 });

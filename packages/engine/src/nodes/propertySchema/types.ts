@@ -121,19 +121,35 @@ type DirectPath<Value extends object> = {
   [Key in keyof Value]-?: readonly [Key];
 }[keyof Value];
 
-type ChildrenLayout = NonNullable<
-  NonNullable<NodeComponents['children']>['layout']
->;
-type ChildrenLayoutPath = {
-  [Field in keyof ChildrenLayout]-?: readonly ['layout', Field];
-}[keyof ChildrenLayout];
+type FlexLayoutLeafPath =
+  | readonly ['flexLayout', 'direction']
+  | readonly ['flexLayout', 'sizing', 'horizontal' | 'vertical']
+  | readonly ['flexLayout', 'alignment', 'horizontal' | 'vertical']
+  | readonly ['flexLayout', 'distribution', 'mode' | 'gap']
+  | readonly ['flexLayout', 'wrap']
+  | readonly ['flexLayout', 'counterAxis', 'mode' | 'gap']
+  | readonly ['flexLayout', 'stacking']
+  | readonly ['flexLayout', 'padding', 'top' | 'right' | 'bottom' | 'left']
+  | readonly ['flexLayout', 'strokesIncludedInLayout'];
+
+type ChildrenPath =
+  | readonly ['clipContent']
+  | readonly ['flexLayout']
+  | FlexLayoutLeafPath;
+
+type FlexItemLeafPath =
+  | readonly ['sizing', 'horizontal' | 'vertical']
+  | readonly ['bounds', 'horizontal' | 'vertical', 'min' | 'max'];
 
 type ComponentFieldPath<Key extends keyof NodeComponents> =
   Key extends 'instanceOverrides'
     ? never
     :
-        | DirectPath<NonNullable<NodeComponents[Key]>>
-        | (Key extends 'children' ? ChildrenLayoutPath : never)
+        | (Key extends 'children'
+            ? ChildrenPath
+            : Key extends 'layoutChild'
+              ? DirectPath<NonNullable<NodeComponents[Key]>> | FlexItemLeafPath
+              : DirectPath<NonNullable<NodeComponents[Key]>>)
         | (Key extends 'componentProperties'
             ? readonly ['values', string]
             : never);
@@ -216,24 +232,21 @@ export type PropertyTarget =
   | CollectionItemFieldTarget
   | TextFieldTarget;
 
+type ValueAtPath<Value, Path> = Path extends readonly [
+  infer Field,
+  ...infer Rest,
+]
+  ? Field extends keyof NonNullable<Value>
+    ? Rest extends readonly []
+      ? NonNullable<Value>[Field]
+      : ValueAtPath<NonNullable<NonNullable<Value>[Field]>, Rest>
+    : never
+  : never;
+
 type ComponentValueAtPath<
   Component extends keyof NodeComponents,
   Path,
-> = Path extends readonly [infer Field]
-  ? Field extends keyof NonNullable<NodeComponents[Component]>
-    ? NonNullable<NodeComponents[Component]>[Field]
-    : never
-  : Path extends readonly [infer Field, infer NestedField]
-    ? Field extends keyof NonNullable<NodeComponents[Component]>
-      ? NestedField extends keyof NonNullable<
-          NonNullable<NodeComponents[Component]>[Field]
-        >
-        ? NonNullable<
-            NonNullable<NodeComponents[Component]>[Field]
-          >[NestedField]
-        : never
-      : never
-    : never;
+> = ValueAtPath<NonNullable<NodeComponents[Component]>, Path>;
 
 export type PropertyValue<Target extends PropertyTarget> =
   Target extends NodeFieldTarget

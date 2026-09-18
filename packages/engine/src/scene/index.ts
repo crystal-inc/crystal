@@ -29,15 +29,23 @@ export {
 } from './ComponentIndexReader';
 export {
   resolveSceneTarget,
+  resolveSceneTargets,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
+  type ResolveSceneTargetsInput,
 } from './resolveSceneTarget';
 export {
   resolveEffectiveInstanceRoot,
+  createInstanceTreeWorkBudget,
   resolveInstanceLayer,
   resolveInstanceTree,
+  resolveInstanceTreeResult,
   type ResolveInstanceTreeInput,
+  type InstanceTreeWorkBudget,
+  type ResolveInstanceTreeResult,
+  type KeyedResolvedInstanceTree,
   type ResolvedClipRegion,
+  type ResolvedInstanceLayerTarget,
   type ResolvedInstanceTree,
 } from './resolvedInstanceTree';
 export {
@@ -64,13 +72,10 @@ export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { collectionItemIndexByIdentity } from './collectionItemIdentity';
-export {
-  hitTest,
-  nodeHitDistance,
-  type EffectiveNodeBox,
-} from './traversal';
+export { hitTest, nodeHitDistance, type EffectiveNodeBox } from './traversal';
 export {
   distanceToPlacedBox,
+  nodeClipContainsPoint,
   nodeBoxDistance,
   nodeHitContour,
   nodeShapeDistance,

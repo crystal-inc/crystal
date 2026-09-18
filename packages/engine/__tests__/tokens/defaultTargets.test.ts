@@ -20,20 +20,39 @@ import { createColorStop, type Fill } from '@repo/paint';
 import { describe, expect, it } from 'vitest';
 import { defaultTargetsForToken } from '../../src/tokens/apply';
 import { createNode } from '../../src/nodes/factory';
-import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout/defaults';
 import type { BindingTarget } from '../../src/tokens/binding/targets';
 import type { TokenType } from '../../src/tokens/types';
 
-
-const FILL = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true, blendMode: 'normal' } as const;
-const STROKE = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(1), opacity: 1, visible: true, blendMode: 'normal', position: 'center' } as const;
+const FILL = {
+  paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+  blendMode: 'normal',
+} as const;
+const STROKE = {
+  paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+  weight: uniformValue(1),
+  opacity: 1,
+  visible: true,
+  blendMode: 'normal',
+  position: 'center',
+} as const;
 const GRADIENT_FILL: Fill = {
   paint: {
     type: 'linear-gradient',
     angle: 90,
     stops: [
-      createColorStop({ id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }),
-      createColorStop({ id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }),
+      createColorStop({
+        id: 'stop-0',
+        position: 0,
+        color: { r: 1, g: 0, b: 0, a: 1 },
+      }),
+      createColorStop({
+        id: 'stop-1',
+        position: 1,
+        color: { r: 0, g: 0, b: 1, a: 1 },
+      }),
     ],
   },
   opacity: 1,
@@ -54,7 +73,9 @@ const transform = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
 
 describe('defaultTargetsForToken', () => {
   it('sizing fans out to width AND height', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     const targets = defaultTargetsForToken(rect, 'sizing');
     expect(targets).toEqual([
       { kind: 'transform', field: 'width' },
@@ -63,14 +84,18 @@ describe('defaultTargetsForToken', () => {
   });
 
   it('borderRadius defaults to a single "all" target', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     const targets = defaultTargetsForToken(rect, 'borderRadius');
     expect(targets).toEqual([{ kind: 'cornerRadius', field: 'all' }]);
   });
 
   it('strokeWidth fans out to every stroke', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     rect.components.strokes = {
       strokes: [
         { ...STROKE, referenceId: 'stroke-A' },
@@ -85,21 +110,31 @@ describe('defaultTargetsForToken', () => {
   });
 
   it('color defaults to the first fill (TS parity: left-click = fill)', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     rect.components.fills = { fills: [{ ...FILL, referenceId: 'fill-A' }] };
-    rect.components.strokes = { strokes: [{ ...STROKE, referenceId: 'stroke-A' }] };
+    rect.components.strokes = {
+      strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
+    };
     const targets = defaultTargetsForToken(rect, 'color');
-    expect(targets).toEqual([{ kind: 'fill', fillKey: 'fill-A', field: 'paint', itemIndex: 0 }]);
+    expect(targets).toEqual([
+      { kind: 'fill', fillKey: 'fill-A', field: 'paint', itemIndex: 0 },
+    ]);
   });
 
   it('returns [] when no target exists (e.g. fontSize on a non-text node)', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     expect(defaultTargetsForToken(rect, 'fontSize')).toEqual([]);
     expect(defaultTargetsForToken(rect, 'letterSpacing')).toEqual([]);
   });
 
   it('opacity defaults to layer opacity (any node)', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     expect(defaultTargetsForToken(rect, 'opacity')).toEqual([
       { kind: 'appearance', field: 'opacity' },
     ]);
@@ -121,12 +156,14 @@ function nodeWithEveryProperty() {
       { ...FILL, referenceId: 'fill-B' },
     ],
   };
-  node.components.strokes = { strokes: [{ ...STROKE, referenceId: 'stroke-A' }] };
+  node.components.strokes = {
+    strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
+  };
   node.components.effects = { effects: [{ ...DROP_SHADOW }] };
   node.components.cornerRadius = { cornerRadius: uniformValue(0) };
   node.components.children = {
     clipContent: true,
-    layout: { ...DEFAULT_LAYOUT_CONFIG },
+    flexLayout: { ...DEFAULT_FLEX_LAYOUT },
   };
   return node;
 }
@@ -161,19 +198,21 @@ const DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING: Readonly<
   fontWeight: [{ kind: 'text', field: 'fontWeight' }],
   textCase: [{ kind: 'text', field: 'textCase' }],
   textDecoration: [{ kind: 'text', field: 'textDecoration' }],
+  boolean: [{ kind: 'appearance-visibility' }],
   typography: [],
   shadow: [],
   stroke: [],
 };
 
 describe('the default a Token type names', () => {
-  it.each(
-    Object.keys(DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING) as TokenType[],
-  )('%s lands where its type says it lands', (type) => {
-    expect(defaultTargetsForToken(nodeWithEveryProperty(), type)).toEqual(
-      DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING[type],
-    );
-  });
+  it.each(Object.keys(DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING) as TokenType[])(
+    '%s lands where its type says it lands',
+    (type) => {
+      expect(defaultTargetsForToken(nodeWithEveryProperty(), type)).toEqual(
+        DEFAULT_ON_A_LAYER_THAT_HAS_EVERYTHING[type],
+      );
+    },
+  );
 });
 
 describe('a default that cannot be honoured writes nothing', () => {
@@ -198,7 +237,7 @@ describe('a default that cannot be honoured writes nothing', () => {
   it('spacing on an auto-layout frame still sets the gap', () => {
     const frame = createNode('frame', {
       transform,
-      children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
     });
     expect(defaultTargetsForToken(frame, 'spacing')).toEqual([
       { kind: 'layout', field: 'gap' },
@@ -223,7 +262,9 @@ describe('colour prefers a fill, then a stroke, then a shadow', () => {
         { ...FILL, referenceId: 'fill-B' },
       ],
     };
-    rect.components.strokes = { strokes: [{ ...STROKE, referenceId: 'stroke-A' }] };
+    rect.components.strokes = {
+      strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
+    };
     expect(defaultTargetsForToken(rect, 'color')).toEqual([
       { kind: 'fill', fillKey: 'fill-B', field: 'paint', itemIndex: 1 },
     ]);
@@ -231,8 +272,12 @@ describe('colour prefers a fill, then a stroke, then a shadow', () => {
 
   it('reaches the stroke once no fill is a solid colour', () => {
     const rect = createNode('rect', { transform });
-    rect.components.fills = { fills: [{ ...GRADIENT_FILL, referenceId: 'fill-A' }] };
-    rect.components.strokes = { strokes: [{ ...STROKE, referenceId: 'stroke-A' }] };
+    rect.components.fills = {
+      fills: [{ ...GRADIENT_FILL, referenceId: 'fill-A' }],
+    };
+    rect.components.strokes = {
+      strokes: [{ ...STROKE, referenceId: 'stroke-A' }],
+    };
     expect(defaultTargetsForToken(rect, 'color')).toEqual([
       { kind: 'stroke', strokeKey: 'stroke-A', field: 'paint', itemIndex: 0 },
     ]);

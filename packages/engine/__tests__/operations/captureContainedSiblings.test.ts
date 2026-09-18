@@ -7,7 +7,7 @@ import {
   prepareContainedSiblingCapture,
   resolveContainedSiblingCaptureActivation,
 } from '../../src/operations/captureContainedSiblings';
-import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 import {
   applyReversibleSiblingReparent,
   prepareReversibleSiblingReparent,
@@ -24,7 +24,7 @@ describe('reversible contained-sibling capture', () => {
     });
     const autoLayout = createNode('frame', {
       transform: { x: 300, y: 0, width: 200, height: 200, rotation: 0 },
-      children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+      children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
     });
     graph.addNode(freeform);
     graph.addNode(autoLayout);
@@ -106,7 +106,7 @@ describe('reversible contained-sibling capture', () => {
       parent.id,
     );
     graph.updateComponent(parent.id, 'children', {
-      layout: DEFAULT_LAYOUT_CONFIG,
+      flexLayout: DEFAULT_FLEX_LAYOUT,
     });
 
     expect(activation).not.toBeNull();
