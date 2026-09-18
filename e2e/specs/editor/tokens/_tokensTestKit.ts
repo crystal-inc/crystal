@@ -46,7 +46,7 @@ import type { PrepareScenarioOptions } from '../../../harness/core/lifecycle/sce
 // ── The type catalog ────────────────────────────────────────────────────────
 
 /**
- * The 17 concrete Token types, in registry order.
+ * The 18 concrete Token types, in registry order.
  *
  * A deliberate MIRROR of `packages/engine/src/tokens/registry.ts` rather than an
  * import of it: the E2E workspace depends on no product package (see
@@ -70,6 +70,7 @@ export type TokenType =
   | 'fontWeight'
   | 'textCase'
   | 'textDecoration'
+  | 'boolean'
   | 'typography'
   | 'shadow'
   | 'stroke';
@@ -112,6 +113,7 @@ export const TOKEN_TYPE_LABEL = {
   fontWeight: 'Font weight',
   textCase: 'Text case',
   textDecoration: 'Text decoration',
+  boolean: 'Boolean',
   typography: 'Typography',
   shadow: 'Shadow',
   stroke: 'Stroke',
@@ -137,7 +139,9 @@ export const TOKENS_FIXTURE = {
   text: 'Text',
   componentSet: 'Token Component',
   componentVariant: 'Token Component Default',
+  componentVariantAlt: 'Token Component Alternate',
   componentLayer: 'Token Component Layer',
+  componentLayerAlt: 'Token Component Layer Alternate',
   instanceA: 'Token Instance A',
   instanceB: 'Token Instance B',
 } as const;
@@ -210,6 +214,7 @@ function hexChannels(hex: string): [number, number, number] {
  */
 export type TokensLibraryResolved =
   | { readonly kind: 'number'; readonly value: number }
+  | { readonly kind: 'boolean'; readonly value: boolean }
   /**
    * Always eight-digit lowercase `#rrggbbaa`. The inspector's swatch reports
    * six digits, so {@link librarySwatch} is what an assertion compares against;
@@ -258,13 +263,17 @@ export const TOKENS_LIBRARY_SETS = {
     name: 'Primitives',
     status: 'reference-only',
   },
-  retired: { id: 'e2e-tokens-set-retired', name: 'Retired', status: 'disabled' },
+  retired: {
+    id: 'e2e-tokens-set-retired',
+    name: 'Retired',
+    status: 'disabled',
+  },
 } as const;
 
 /** Every seeded Token, in the order the Sets and their rows are written. */
 export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
   Object.freeze<readonly TokensLibraryEntry[]>([
-    // The seventeen types, one exemplar each, all in the enabled Set.
+    // The eighteen types, one exemplar each, all in the enabled Set.
     {
       type: 'color',
       path: 'color.primary.500',
@@ -386,6 +395,14 @@ export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
       source: 'underline',
       parts: null,
       resolved: { kind: 'text', value: 'underline' },
+    },
+    {
+      type: 'boolean',
+      path: 'boolean.visible',
+      setName: TOKENS_LIBRARY_SETS.core.name,
+      source: 'true',
+      parts: null,
+      resolved: { kind: 'boolean', value: true },
     },
     {
       // Every optional field is authored too, so applying it to the text node
@@ -547,14 +564,16 @@ export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
  * placement or their resolution; a per-type matrix that walked them would be
  * applying `color` four times and calling it four types.
  */
-export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<TokenType, TokensLibraryEntry> =
-  TOKENS_LIBRARY_ENTRIES.filter(
-    (entry) => entry.setName === TOKENS_LIBRARY_SETS.core.name,
-  ).reduce<Map<TokenType, TokensLibraryEntry>>(
-    (byType, entry) =>
-      byType.has(entry.type) ? byType : byType.set(entry.type, entry),
-    new Map(),
-  );
+export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<
+  TokenType,
+  TokensLibraryEntry
+> = TOKENS_LIBRARY_ENTRIES.filter(
+  (entry) => entry.setName === TOKENS_LIBRARY_SETS.core.name,
+).reduce<Map<TokenType, TokensLibraryEntry>>(
+  (byType, entry) =>
+    byType.has(entry.type) ? byType : byType.set(entry.type, entry),
+  new Map(),
+);
 
 /**
  * The cases that exist for their RESOLUTION or their PLACEMENT rather than for
@@ -609,7 +628,9 @@ export function libraryTokenOfType(type: TokenType): TokensLibraryEntry {
 export function libraryNumberText(path: string): string {
   const { resolved } = libraryToken(path);
   if (resolved.kind !== 'number') {
-    throw new Error(`Token ${JSON.stringify(path)} does not resolve to a number`);
+    throw new Error(
+      `Token ${JSON.stringify(path)} does not resolve to a number`,
+    );
   }
   return String(resolved.value);
 }
@@ -621,7 +642,9 @@ export function libraryNumberText(path: string): string {
 export function librarySwatch(path: string): string {
   const { resolved } = libraryToken(path);
   if (resolved.kind !== 'color') {
-    throw new Error(`Token ${JSON.stringify(path)} does not resolve to a colour`);
+    throw new Error(
+      `Token ${JSON.stringify(path)} does not resolve to a colour`,
+    );
   }
   return resolved.hex.slice(0, 7);
 }
@@ -892,6 +915,17 @@ export async function openTokensPanel(harness: Harness): Promise<void> {
   );
 }
 
+/** Close the Tokens work space when its floating panel would cover the canvas. */
+export async function closeTokensPanel(harness: Harness): Promise<void> {
+  if (!(await isTokensPanelOpen(harness))) return;
+  await (await harness.editor.property(TOKENS_WORKSPACE_CONTROL)).click();
+  await waitForAbsentByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    ADD_TOKEN_SET,
+  );
+}
+
 async function isTokensPanelOpen(harness: Harness): Promise<boolean> {
   const controls = await findAllByAccessibleName(
     harness.target,
@@ -1068,7 +1102,9 @@ export async function openTokenThemeManager(
     browser,
   );
   await (
-    await harness.editor.property(first.length > 0 ? ADD_FIRST_THEME : EDIT_THEMES)
+    await harness.editor.property(
+      first.length > 0 ? ADD_FIRST_THEME : EDIT_THEMES,
+    )
   ).click();
   const manager = harness.editor.dialog(THEME_MANAGER_DIALOG);
   await manager.waitForOpen();
@@ -1223,7 +1259,8 @@ function themeOption(name: string): Promise<WebdriverIO.Element> {
 async function waitForThemeOptionChosen(name: string): Promise<void> {
   await waitUntil(
     async () =>
-      (await (await themeOption(name)).getAttribute('aria-selected')) === 'true',
+      (await (await themeOption(name)).getAttribute('aria-selected')) ===
+      'true',
     { description: `the Token Theme ${JSON.stringify(name)} to become active` },
   );
 }
@@ -1291,7 +1328,9 @@ export async function openTokenForm(
   harness: Harness,
   path: string,
 ): Promise<DialogHarness> {
-  await harness.editor.contextMenu.openOn(await tokenChipElement(harness, path));
+  await harness.editor.contextMenu.openOn(
+    await tokenChipElement(harness, path),
+  );
   await harness.editor.contextMenu.select([EDIT_TOKEN_ROW]);
   const form = harness.editor.dialog(EDIT_TOKEN_DIALOG);
   await form.waitForOpen();
@@ -1330,11 +1369,14 @@ export async function waitForTokenFormAcceptsDraft(
   form: DialogHarness,
   expected: boolean,
 ): Promise<void> {
-  await waitUntil(async () => (await tokenFormAcceptsDraft(form)) === expected, {
-    description: expected
-      ? 'the Token form to accept its draft'
-      : 'the Token form to refuse its draft',
-  });
+  await waitUntil(
+    async () => (await tokenFormAcceptsDraft(form)) === expected,
+    {
+      description: expected
+        ? 'the Token form to accept its draft'
+        : 'the Token form to refuse its draft',
+    },
+  );
 }
 
 async function authorTokenValue(
@@ -1497,9 +1539,9 @@ export async function readTokenChipLines(
   harness: Harness,
   path: string,
 ): Promise<readonly string[]> {
-  const tooltip = await (await tokenChipElement(harness, path)).getAttribute(
-    'title',
-  );
+  const tooltip = await (
+    await tokenChipElement(harness, path)
+  ).getAttribute('title');
   return typeof tooltip === 'string' ? tooltip.split('\n') : [];
 }
 
@@ -1573,7 +1615,9 @@ export async function applyTokenFromMenu(
   path: string,
   target: TokenApplyPath,
 ): Promise<void> {
-  await harness.editor.contextMenu.openOn(await tokenChipElement(harness, path));
+  await harness.editor.contextMenu.openOn(
+    await tokenChipElement(harness, path),
+  );
   await harness.editor.contextMenu.select(renderedMenuPath(target));
 }
 
@@ -1597,7 +1641,9 @@ export async function readTokenApplyOffer(
   harness: Harness,
   path: string,
 ): Promise<readonly TokenApplyPath[]> {
-  await harness.editor.contextMenu.openOn(await tokenChipElement(harness, path));
+  await harness.editor.contextMenu.openOn(
+    await tokenChipElement(harness, path),
+  );
   try {
     const offer: TokenApplyPath[] = [];
     for (const row of await harness.editor.contextMenu.itemLabels()) {
