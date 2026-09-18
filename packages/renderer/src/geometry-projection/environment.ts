@@ -5,10 +5,57 @@ import type {
   TextMeasurementAdmission,
 } from '../text-metrics/types';
 
+export interface GeometryInputDiagnostic {
+  readonly code: string;
+  readonly path: string;
+}
+
+/** Invalid authored/canonical data; projection must expose no provisional plan. */
+export class GeometryInvalidInputError extends Error {
+  readonly diagnostics: readonly GeometryInputDiagnostic[];
+
+  constructor(diagnostics: readonly GeometryInputDiagnostic[]) {
+    super("scene geometry input is invalid");
+    this.name = "GeometryInvalidInputError";
+    this.diagnostics = diagnostics;
+  }
+}
+
+/** Required local geometry was absent from an otherwise closed snapshot. */
+export class GeometryMissingBoundsError extends Error {
+  readonly nodeId: string;
+
+  constructor(nodeId: string) {
+    super(`scene geometry bounds are missing: ${nodeId}`);
+    this.name = "GeometryMissingBoundsError";
+    this.nodeId = nodeId;
+  }
+}
+
+/** A runtime dependency is not ready; geometry must remain at its last commit. */
+export class GeometryResourcePendingError extends Error {
+  readonly resourceKey: string;
+
+  constructor(
+    resourceKey: string,
+    message = `geometry resource is pending: ${resourceKey}`,
+  ) {
+    super(message);
+    this.name = "GeometryResourcePendingError";
+    this.resourceKey = resourceKey;
+  }
+}
+
 /** Minimal text-measurement surface used by the pure layout pipeline. */
 export interface TextMeasureContext {
   font: string;
-  measureText(text: string): { readonly width: number };
+  measureText(text: string): {
+    readonly width: number;
+    readonly fontBoundingBoxAscent?: number;
+    readonly fontBoundingBoxDescent?: number;
+    readonly actualBoundingBoxAscent?: number;
+    readonly actualBoundingBoxDescent?: number;
+  };
 }
 /** Deterministic layout profile used by explicit scene-geometry projection. */
 export interface GeometryProjectionEnvironment {

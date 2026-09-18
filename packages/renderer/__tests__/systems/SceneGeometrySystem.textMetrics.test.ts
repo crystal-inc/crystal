@@ -15,6 +15,7 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import {
   SceneGeometryProjection,
@@ -511,6 +512,49 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
         firstRejectedBytes: 580,
       }),
     ]);
+  });
+
+  it('reuses an intrinsic measurement when the same pass asks for its baseline', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
+    });
+    graph.addNode(frame);
+    graph.updateComponent(frame.id, 'children', {
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'start', vertical: 'baseline' },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      },
+    });
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
+    });
+    graph.addNode(text, frame.id);
+    graph.updateComponent(text.id, 'text', { autoResize: 'auto-width' });
+    // 2,180 encoded bytes: one request fits the 4 KiB ledger, two do not.
+    writeContent(graph, text.id, paragraphJSON('x'.repeat(2_100)));
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
+    });
+    graph.addNode(rect, frame.id);
+    const provider = constantProvider({
+      logicalSize: { width: 50, height: 30 },
+      firstLine: { blockSize: 30, baselineFromTop: 10 },
+    });
+    install(provider);
+
+    const projected = new SceneGeometryProjection().project(
+      graphGeometryRead(graph),
+    );
+
+    expect(projected.diagnostics).toEqual([]);
+    expect(provider.requests).toHaveLength(1);
+    // The rect's synthetic baseline is 40. Canonical text baseline 10 places
+    // the text at y=30; the synthetic text fallback would place it at y=16.
+    expect(projected.patches.get(text.id)?.transform?.y).toBe(30);
   });
 
   it('writes no text geometry at all when no provider is installed', () => {

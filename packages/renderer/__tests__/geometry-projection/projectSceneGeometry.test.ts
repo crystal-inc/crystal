@@ -1,11 +1,13 @@
 import { textSchema } from "@repo/engine/nodes";
 import { createTestNode as createNode } from "@repo/engine/testing";
-import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { DEFAULT_FLEX_LAYOUT } from "@repo/engine/layout";
 import { createStandaloneSceneGraph } from "@repo/engine/testing";
 import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDefaultGeometryStages,
+  GeometryResourcePendingError,
+  isSceneGeometryResultCurrent,
   projectSceneGeometry,
   type GeometryProjectionEnvironment,
   type GeometryStage,
@@ -184,7 +186,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-
 describe("projectSceneGeometry", () => {
   it("keeps an explicit projection unchanged when it has no canonical text metrics authority", () => {
     const graph = createStandaloneSceneGraph();
@@ -216,12 +217,11 @@ describe("projectSceneGeometry", () => {
     const frame = createNode("frame", {
       transform: { x: 0, y: 0, width: 80, height: 40 },
       children: {
-        layout: {
-          ...DEFAULT_LAYOUT_CONFIG,
-          mode: "horizontal",
-          crossAxisAlign: "baseline",
-          widthSizing: "fixed",
-          heightSizing: "fixed",
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: "horizontal",
+          alignment: { horizontal: "start", vertical: "baseline" },
+          sizing: { horizontal: "fixed", vertical: "fixed" },
         },
       },
     });
@@ -363,7 +363,7 @@ describe("projectSceneGeometry", () => {
     expect(graph.getNode(generatedChild.id)?.components.transform.width).toBe(10);
   });
 
-  it("normalizes complete patches in explicit code-unit order and freezes the entire result", () => {
+  it("normalizes complete patches in explicit code-unit order", () => {
     const graph = createStandaloneSceneGraph();
     for (const id of ["b", "a"]) {
       const node = createNode("rect", {
@@ -391,12 +391,10 @@ describe("projectSceneGeometry", () => {
     });
 
     expect(result.patches.map((patch) => patch.nodeId)).toEqual(["a", "b"]);
-    expect(Object.isFrozen(result)).toBe(true);
-    expect(Object.isFrozen(result.patches)).toBe(true);
-    expect(result.patches.every((patch) => Object.isFrozen(patch))).toBe(true);
-    expect(result.patches.every((patch) => Object.isFrozen(patch.transform)))
-      .toBe(true);
-    expect(Object.isFrozen(result.diagnostics)).toBe(true);
+    expect(result.patches.map(({ transform }) => transform.width)).toEqual([
+      20,
+      20,
+    ]);
   });
 
   it("uses the exact five-stage factory order", () => {
@@ -479,7 +477,7 @@ describe("projectSceneGeometry", () => {
     expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
   });
 
-  it("fails closed at the pass ceiling with bounded diagnostics and no returned or written patch", () => {
+  it("fails closed when a periodic plan repeats with bounded diagnostics and no returned or written patch", () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode("rect", {
       transform: { x: 0, y: 0, width: 10, height: 10 },
@@ -513,18 +511,81 @@ describe("projectSceneGeometry", () => {
 
     expect(result).toEqual({
       patches: [],
-      passes: 3,
+      passes: 2,
       diagnostics: [
         {
-          kind: "non-convergence",
-          passes: 3,
+          kind: "cycle",
+          passes: 2,
           stages: ["oscillating-stage-with-an-unbounded-host-suffix-that-must-not-leak"],
           affectedNodeIds: [root.id],
+          period: 2,
+          repeatedAtPass: 0,
+          cyclePath: [
+            { nodeId: root.id, quantity: "final-transform" },
+            { nodeId: root.id, quantity: "final-transform" },
+          ],
         },
       ],
     });
     expect(update).not.toHaveBeenCalled();
     expect(graph.getNode(root.id)?.components.transform.width).toBe(10);
+  });
+
+  it("returns no provisional plan when a measurement resource is pending", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    root.id = "pending-root";
+    graph.addNode(root);
+    const stage: GeometryStage = {
+      name: "text-measurement",
+      project() {
+        throw new GeometryResourcePendingError("font:Inter:400:normal");
+      },
+    };
+
+    const result = projectSceneGeometry(graph, {
+      environment: makeEnvironment({ createStages: () => [stage] }),
+      allowedNodeIds: [root.id],
+      maxPasses: 8,
+    });
+
+    expect(result).toEqual({
+      patches: [],
+      passes: 1,
+      diagnostics: [
+        {
+          kind: "resource-pending",
+          passes: 1,
+          stages: ["text-measurement"],
+          affectedNodeIds: [root.id],
+          resourceKeys: ["font:Inter:400:normal"],
+        },
+      ],
+    });
+  });
+
+  it("carries a revision token that rejects an older completed candidate", () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode("rect");
+    graph.addNode(root);
+    const request = {
+      environment: makeEnvironment(),
+      allowedNodeIds: [root.id],
+      maxPasses: 8,
+    } as const;
+
+    const older = projectSceneGeometry(graph, {
+      ...request,
+      sourceRevision: 7,
+    });
+    const newer = projectSceneGeometry(graph, {
+      ...request,
+      sourceRevision: 8,
+    });
+
+    expect(older.sourceRevision).toBe(7);
+    expect(isSceneGeometryResultCurrent(older, 8)).toBe(false);
+    expect(isSceneGeometryResultCurrent(newer, 8)).toBe(true);
   });
 
   it.each(ambientPerturbations)(
@@ -534,12 +595,11 @@ describe("projectSceneGeometry", () => {
     const frame = createNode("frame", {
       transform: { x: 0, y: 0, width: 200, height: 50 },
       children: {
-        layout: {
-          ...DEFAULT_LAYOUT_CONFIG,
-          mode: "horizontal",
-          crossAxisAlign: "baseline",
-          widthSizing: "fixed",
-          heightSizing: "fixed",
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: "horizontal",
+          alignment: { horizontal: "start", vertical: "baseline" },
+          sizing: { horizontal: "fixed", vertical: "fixed" },
         },
       },
     });
@@ -849,11 +909,11 @@ describe("projectSceneGeometry", () => {
       name: "inspect-snapshot",
       project({ read }) {
         const firstChildren = read.getChildIds(firstParent.id);
+        (firstChildren as string[]).push("caller-local-mutation");
         observations.push({
           childParent: read.getNode(child.id)?.parentId,
           removedParent: read.getNode(removed.id)?.parentId,
-          firstChildren,
-          firstChildrenFrozen: Object.isFrozen(firstChildren),
+          firstChildren: read.getChildIds(firstParent.id),
           secondChildren: read.getChildIds(secondParent.id),
           late: read.getNode("late"),
         });
@@ -874,7 +934,6 @@ describe("projectSceneGeometry", () => {
       childParent: firstParent.id,
       removedParent: firstParent.id,
       firstChildren: [child.id, removed.id],
-      firstChildrenFrozen: true,
       secondChildren: [],
       late: undefined,
     }]);
