@@ -3,6 +3,7 @@
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { importTokenStore, type WorkspaceDoc } from '@repo/workspace';
 import { saveFile } from '@/platform/saveFile';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 export async function exportTokens(doc: WorkspaceDoc): Promise<void> {
   const data = serializeTokenStore(doc.tokenStore);
@@ -55,11 +56,15 @@ export async function importTokens(
     };
   }
 
-  const imported = await importTokenStore(doc, {
-    format,
-    mode: 'replace',
-    input: json,
-  });
+  const imported = await importTokenStore(
+    doc,
+    {
+      format,
+      mode: 'replace',
+      input: json,
+    },
+    TOKEN_GEOMETRY_PROPAGATION,
+  );
   if (!imported.ok) {
     return {
       ok: false,
