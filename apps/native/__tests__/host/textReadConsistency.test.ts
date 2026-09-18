@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { inertTextMeasurement } from './_inertTextMeasurement';
 import {
   createTauriRenderCoreHost,
   type TauriInvoke,
@@ -16,7 +17,13 @@ function fixture() {
     }
     return undefined;
   });
-  return { host: createTauriRenderCoreHost({ invoke }), invoke };
+  return {
+    host: createTauriRenderCoreHost({
+      invoke,
+      textMeasurement: inertTextMeasurement(),
+    }),
+    invoke,
+  };
 }
 it('font registration cannot retain an old serialized paragraph', async () => {
   const { host } = fixture();
@@ -68,43 +75,44 @@ it('camera-only changes can reuse a positive paragraph snapshot', async () => {
   ).toHaveLength(1);
 });
 
-it('cleaning a resize modifier invalidates both text caches before commit', async () => {
+it('cleaning a resize modifier invalidates the text snapshot before commit', async () => {
   const { host, invoke } = fixture();
   host.layoutSnapshot(1);
   await flush();
   host.cleanModifiers();
   expect(host.layoutSnapshot(1)).toBeNull();
-  expect(host.textExtents(1)).toBeNull();
   expect(invoke.mock.calls.map((call) => call[0])).toEqual([
     'text_layout_snapshot',
   ]);
   host.render(0, 16);
   host.layoutSnapshot(1);
-  host.textExtents(1);
   await flush();
   expect(invoke.mock.calls.map((call) => call[0])).toEqual([
     'text_layout_snapshot',
     'frame_commit',
     'text_layout_snapshot',
-    'text_extents',
   ]);
   expect(host.layoutSnapshot(1)).toEqual(new Uint8Array([2]));
 });
 
-it('an authoritative empty snapshot is reused across camera changes', async () => {
+it('an unavailable snapshot is retried after a camera change', async () => {
   const invoke = vi.fn<TauriInvoke>(async (command) =>
     command === 'text_layout_snapshot' ? new ArrayBuffer(0) : 0,
   );
-  const host = createTauriRenderCoreHost({ invoke });
+  const host = createTauriRenderCoreHost({
+    invoke,
+    textMeasurement: inertTextMeasurement(),
+  });
   host.layoutSnapshot(99);
   await flush();
   host.setViewport(0, 0, 0.1, 100, 100, 2);
   host.render(0, 16);
   await flush();
-  expect(host.layoutSnapshot(99)).toEqual(new Uint8Array());
+  expect(host.layoutSnapshot(99)).toBeNull();
+  await flush();
   expect(
     invoke.mock.calls.filter((call) => call[0] === 'text_layout_snapshot'),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
 it('a delayed pre-edit response cannot populate the post-edit cache', async () => {
@@ -119,7 +127,10 @@ it('a delayed pre-edit response cannot populate the post-edit cache', async () =
     )
     .mockResolvedValueOnce(0)
     .mockResolvedValue(new Uint8Array([2]).buffer);
-  const host = createTauriRenderCoreHost({ invoke });
+  const host = createTauriRenderCoreHost({
+    invoke,
+    textMeasurement: inertTextMeasurement(),
+  });
   host.layoutSnapshot(1);
   host.setModifierBox(1, 0, 0, 20, 100, 0, 0, false);
   host.render(0, 16);

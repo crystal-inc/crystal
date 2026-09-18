@@ -12,6 +12,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
+import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
@@ -35,6 +36,7 @@ import {
 import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
+import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import type {
   GesturePresence,
   PresenceProvider,
@@ -125,7 +127,6 @@ function recordingCore(
       return codes.length > 0 ? codes.shift()! : 0; // default Full
     },
     isContextLost: () => lost.value,
-    textExtents: () => null,
     layoutSnapshot: () => null,
     samplePixel: () => null,
     teardown: () => {},
@@ -352,7 +353,11 @@ describe('viewport LOD transitions', () => {
     const labelCounts: number[] = [];
     const setChrome = core.setChrome;
     core.setChrome = (bytes) => {
-      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const view = new DataView(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      );
       labelCounts.push(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true));
       setChrome(bytes);
     };
@@ -383,7 +388,9 @@ describe('viewport LOD transitions', () => {
       flushFrames(4);
       expect(seen.length).toBeGreaterThan(0);
       expect(
-        seen.every((dirty) => dirty.nodes.size === 0 && !dirty.tokens && !dirty.editing),
+        seen.every(
+          (dirty) => dirty.nodes.size === 0 && !dirty.tokens && !dirty.editing,
+        ),
         `zoom ${scale} must not invalidate document geometry or tokens`,
       ).toBe(true);
       expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(false);
@@ -478,6 +485,49 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 });
 
 describe('RenderCoreCanvasEngine', () => {
+  it('routes wheel input from a canvas-local DOM overlay through navigation', () => {
+    const { core } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const canvas = makeCanvas();
+    const container = document.createElement('div');
+    const textEditorOverlay = document.createElement('div');
+    container.append(canvas, textEditorOverlay);
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 50,
+      left: 100,
+      top: 50,
+      right: 900,
+      bottom: 650,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.interactions.register(new NavigationHandler());
+    engine.init(container, provider, makePresence());
+
+    const wheel = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      clientX: 110,
+      clientY: 70,
+      deltaY: -25,
+    });
+    textEditorOverlay.dispatchEvent(wheel);
+
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(provider.getViewport()).toEqual({
+      x: expect.closeTo(-4.142_136),
+      y: expect.closeTo(-8.284_271),
+      scale: expect.closeTo(1.414_214),
+    });
+
+    engine.destroy();
+  });
+
   it('registers the shared systems + interaction handlers (no rendering layer)', () => {
     const { core } = recordingCore();
     const graph = seedGraph();
@@ -532,6 +582,29 @@ describe('RenderCoreCanvasEngine', () => {
     expect(applyIdx).toBeLessThan(renderIdx);
     expect(backgroundIdx).toBeLessThan(renderIdx);
 
+    engine.destroy();
+  });
+
+  it('does not publish false snapshot readiness at an async-cache frame boundary', () => {
+    const { core } = recordingCore();
+    const asyncCore: RenderCoreHandle = {
+      ...core,
+      textLayoutSnapshotAvailability: 'async-cache',
+    };
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(asyncCore, makeCanvas());
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+
+    engine.init(document.createElement('div'), provider, makePresence());
+    const beforeFrame = seen.length;
+    flushFrames(1);
+
+    expect(seen).toHaveLength(beforeFrame);
+    unsubscribe();
     engine.destroy();
   });
 
@@ -893,7 +966,8 @@ describe('RenderCoreCanvasEngine', () => {
         const engine = new RenderCoreCanvasEngine(core, canvas);
         let marquee!: MarqueeInteraction;
         engine.systems.register(new SpatialIndexSystem());
-        const selectionPlugin: EngineSystem & Pick<SelectionHandler, 'marquee'> = {
+        const selectionPlugin: EngineSystem &
+          Pick<SelectionHandler, 'marquee'> = {
           name: 'selection',
           init(context) {
             marquee = new MarqueeInteraction(context);
@@ -1154,7 +1228,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0, // always Full
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1271,7 +1344,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1375,7 +1447,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1604,7 +1675,6 @@ describe('RenderCoreCanvasEngine', () => {
         render: () => 0,
         isContextLost: () => false,
         readFrameMetrics: () => snapshotWith({ tilePaintUs: ++reads.n }),
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1612,21 +1682,24 @@ describe('RenderCoreCanvasEngine', () => {
       return { core, reads };
     }
 
-    it.each([false, true])('only enables interaction counts from a development metrics sink (DEV=%s)', (development) => {
-      vi.stubEnv('DEV', development);
-      const { core } = metricsCore();
-      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
-      try {
-        engine.setFrameMetricsSink(() => {});
-        expect(isInteractionCostRecording()).toBe(development);
-        engine.setFrameMetricsSink(null);
-        expect(isInteractionCostRecording()).toBe(false);
-      } finally {
-        engine.setFrameMetricsSink(null);
-        engine.destroy();
-        vi.unstubAllEnvs();
-      }
-    });
+    it.each([false, true])(
+      'only enables interaction counts from a development metrics sink (DEV=%s)',
+      (development) => {
+        vi.stubEnv('DEV', development);
+        const { core } = metricsCore();
+        const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+        try {
+          engine.setFrameMetricsSink(() => {});
+          expect(isInteractionCostRecording()).toBe(development);
+          engine.setFrameMetricsSink(null);
+          expect(isInteractionCostRecording()).toBe(false);
+        } finally {
+          engine.setFrameMetricsSink(null);
+          engine.destroy();
+          vi.unstubAllEnvs();
+        }
+      },
+    );
 
     it('emits one sample per rendered frame to a registered sink', () => {
       const { core } = metricsCore();
@@ -2224,7 +2297,6 @@ describe('RenderCoreCanvasEngine', () => {
           return 0;
         },
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},

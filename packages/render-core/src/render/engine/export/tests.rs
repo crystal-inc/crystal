@@ -251,7 +251,7 @@ fn export_paint_produces_png_and_jpeg_of_the_right_size() {
     pool.upsert(solid_rect(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
     let modifiers = Modifiers::new();
 
-    let (ox, oy, w, h) = export_bounds(&pool, &modifiers, 1, true).expect("bounds");
+    let (ox, oy, w, h) = export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true).expect("bounds");
     assert_eq!((w, h), (40.0, 30.0));
     let scale = 2.0;
     let (dw, dh) = export_device_size(w, h, scale).expect("device size");
@@ -750,11 +750,11 @@ fn bounds_none_for_unknown_id_and_degenerate_box() {
     pool.upsert(solid_rect(1, 0.0, 0.0, 0.0, 0.0, 0xFF0000FF)); // zero-size
     let modifiers = Modifiers::new();
     assert!(
-        export_bounds(&pool, &modifiers, 1, true).is_none(),
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true).is_none(),
         "degenerate box → None"
     );
     assert!(
-        export_bounds(&pool, &modifiers, 999, true).is_none(),
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 999, true).is_none(),
         "unknown id → None"
     );
 }
@@ -771,11 +771,11 @@ fn contents_only_false_expands_to_the_subtree_visual_union() {
     let modifiers = Modifiers::new();
 
     assert_eq!(
-        export_bounds(&pool, &modifiers, 1, true),
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true),
         Some((10.0, 20.0, 40.0, 30.0))
     );
     assert_eq!(
-        export_bounds(&pool, &modifiers, 1, false),
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, false),
         Some((10.0, 20.0, 65.0, 30.0))
     );
 }
@@ -811,7 +811,7 @@ fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
 
     // Export bounds = the instance's OWN world box (contents-only), never the
     // variant's far-away box.
-    let (ox, oy, w, h) = export_bounds(&pool, &modifiers, 20, true).expect("bounds");
+    let (ox, oy, w, h) = export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 20, true).expect("bounds");
     assert_eq!((ox, oy, w, h), (400.0, 250.0, 300.0, 40.0));
     let scale = 2.0;
     let (dw, dh) = export_device_size(w, h, scale).expect("device size");
@@ -887,7 +887,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
 
     // contents-only clips to the frame's OWN box — the child's shadow is out.
     assert_eq!(
-        export_bounds(&pool, &modifiers, 1, true),
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, true),
         Some((0.0, 0.0, 100.0, 100.0))
     );
 
@@ -907,7 +907,7 @@ fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
 
     // The union equals frame ∪ child-visual — the shadow reach is included.
     assert_eq!(
-        export_bounds(&pool, &modifiers, 1, false),
+        export_bounds(&pool, &modifiers, &EmptyTextLayoutProvider, 1, false),
         Some((exp_l, exp_t, exp_r - exp_l, exp_b - exp_t))
     );
 
@@ -967,7 +967,7 @@ fn export_bounds_read_the_retained_shape_after_live_removal() {
     pool.remove(1);
     assert!(pool.get(1).is_none(), "fixture must remove the live shape");
     assert_eq!(
-        export_bounds(&pool.pinned(&pin), &Modifiers::new(), 1, true),
+        export_bounds(&pool.pinned(&pin), &Modifiers::new(), &EmptyTextLayoutProvider, 1, true),
         Some((10.0, 20.0, 40.0, 30.0)),
     );
 }

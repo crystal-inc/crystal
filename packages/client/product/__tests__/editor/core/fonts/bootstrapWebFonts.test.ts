@@ -27,7 +27,8 @@ const {
   // The `opts` parameter is typed (rather than left implicit) so the specs can
   // read `mock.calls[i][0].scene` back off the recorded arguments.
   attachFontLoadObserverMock: vi.fn((_opts: { scene: unknown }) => vi.fn()),
-  // `bootstrapBundledFonts` fetches the two Inter variable TTFs with axios;
+  // `bootstrapBundledFonts` fetches the two Inter variable TTFs and the one
+  // curated text-fallback TTF with axios;
   // `@repo/renderer/fontLoader` also uses axios for the doc-scan cache-miss
   // path. Both flow through this stub.
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(8) })),
@@ -65,6 +66,9 @@ vi.mock('@repo/engine/nodes', async () => {
 // actually fetches them anyway.
 vi.mock('@/assets/fonts/InterVariable.ttf?url', () => ({ default: '/inter.ttf' }));
 vi.mock('@/assets/fonts/InterVariable-Italic.ttf?url', () => ({ default: '/inter-italic.ttf' }));
+vi.mock('@/assets/fonts/NotoSansArabic-Regular.ttf?url', () => ({
+  default: '/noto-sans-arabic.ttf',
+}));
 
 // `import axios from 'axios'` resolves through the module's `default` export.
 // Two consumers in the bundle:
@@ -100,33 +104,44 @@ beforeEach(() => {
   axiosGetMock.mockReset().mockResolvedValue({ data: new ArrayBuffer(8) });
 });
 
-describe('bootstrapBundledFonts registers Inter on the harfbuzz byte bus', () => {
-  it('fetches the two Inter TTFs and registers all four (weight, italic) slots', async () => {
+describe('bootstrapBundledFonts registers bundled faces on the harfbuzz byte bus', () => {
+  it('registers Inter plus exactly one regular-upright text fallback', async () => {
     const bootstrapBundledFonts = await loadFresh();
     await bootstrapBundledFonts();
 
-    // Both Inter variable TTFs fetched.
+    // Both Inter variable TTFs and the single fallback face are fetched.
     expect(axiosGetMock).toHaveBeenCalledWith('/inter.ttf', { responseType: 'arraybuffer' });
     expect(axiosGetMock).toHaveBeenCalledWith('/inter-italic.ttf', {
       responseType: 'arraybuffer',
     });
+    expect(axiosGetMock).toHaveBeenCalledWith('/noto-sans-arabic.ttf', {
+      responseType: 'arraybuffer',
+    });
 
-    // All four bundled slots registered with harfbuzzjs.
-    expect(registerFontMock).toHaveBeenCalledTimes(4);
+    expect(registerFontMock).toHaveBeenCalledTimes(5);
     const slots = registerFontMock.mock.calls.map(([family, , opts]) => ({
       family,
       weight: (opts as { weight: number }).weight,
       italic: (opts as { italic: boolean }).italic,
       bundled: (opts as { bundled?: boolean }).bundled,
+      fallback: (opts as { isFallback?: boolean }).isFallback === true,
     }));
     expect(slots).toEqual(
       expect.arrayContaining([
-        { family: 'Inter', weight: 400, italic: false, bundled: true },
-        { family: 'Inter', weight: 700, italic: false, bundled: true },
-        { family: 'Inter', weight: 400, italic: true, bundled: true },
-        { family: 'Inter', weight: 700, italic: true, bundled: true },
+        { family: 'Inter', weight: 400, italic: false, bundled: true, fallback: false },
+        { family: 'Inter', weight: 700, italic: false, bundled: true, fallback: false },
+        { family: 'Inter', weight: 400, italic: true, bundled: true, fallback: false },
+        { family: 'Inter', weight: 700, italic: true, bundled: true, fallback: false },
+        {
+          family: 'Noto Sans Arabic',
+          weight: 400,
+          italic: false,
+          bundled: true,
+          fallback: true,
+        },
       ]),
     );
+    expect(slots.filter((slot) => slot.fallback)).toHaveLength(1);
   });
 
   it('rejects when Inter registration fails — bundled font registration is required', async () => {
@@ -143,8 +158,8 @@ describe('bootstrapBundledFonts registers Inter on the harfbuzz byte bus', () =>
     const bootstrapBundledFonts = await loadFresh();
     const [a, b] = [bootstrapBundledFonts(), bootstrapBundledFonts()];
     await Promise.all([a, b]);
-    // The two Inter TTFs are fetched exactly once regardless of caller count.
-    expect(axiosGetMock).toHaveBeenCalledTimes(2);
+    // The three bundled TTFs are fetched exactly once regardless of caller count.
+    expect(axiosGetMock).toHaveBeenCalledTimes(3);
   });
 });
 

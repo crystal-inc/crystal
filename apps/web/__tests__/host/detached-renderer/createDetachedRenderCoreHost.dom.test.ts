@@ -31,6 +31,7 @@ const EMPTY_SOURCE = Object.freeze({
 }) as FrozenSceneResourceSourceV1;
 
 const REGISTER_INPUT: SceneRasterizerRegisterResourcesInputV1 = {
+  graph: graph(),
   requiredResources: [],
   source: EMPTY_SOURCE,
   signal: new AbortController().signal,
@@ -187,6 +188,10 @@ function setup(decoded: DecodedCandidateResources = EMPTY_DECODED) {
     }),
     createExportChannel: vi.fn(() => typedExportChannel),
     createPngComposer: vi.fn(() => composer),
+    prepareCandidateGeometry: vi.fn(() => {
+      order.push('prepare-geometry');
+      return { ok: true as const };
+    }),
     now: () => clock,
   };
   return {
@@ -218,21 +223,24 @@ async function readySession(fakes = setup()) {
   const session = await fakes.factory.createSession(
     new AbortController().signal,
   );
-  await session.readiness.registerResources(REGISTER_INPUT);
-  return { ...fakes, session };
+  const scene = graph();
+  await session.readiness.registerResources({ ...REGISTER_INPUT, graph: scene });
+  return { ...fakes, session, graph: scene };
 }
 
 async function appliedSession(fakes = setup()) {
   const ready = await readySession(fakes);
-  const scene = graph();
+  await ready.session.readiness.prepareGeometry({
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
   await ready.session.readiness.applySnapshot({
-    graph: scene,
     selection: { rootIds: ['first', 'second'] },
     viewport: VIEWPORT,
     signal: new AbortController().signal,
     remainingMs: 1_000,
   });
-  return { ...ready, graph: scene };
+  return ready;
 }
 
 async function fullSession(fakes = setup()) {
@@ -322,6 +330,7 @@ describe('detached render-core host through Full readiness', () => {
     ]);
     expect(Object.keys(session.readiness)).toEqual([
       'registerResources',
+      'prepareGeometry',
       'applySnapshot',
       'settleRender',
     ]);
@@ -370,6 +379,7 @@ describe('detached render-core host through Full readiness', () => {
           family: 'Inter',
           weight: 600,
           style: 'italic' as const,
+          isFallback: true,
           bytes: new Uint8Array([1, 2, 3]),
         }),
       ]),
@@ -384,9 +394,13 @@ describe('detached render-core host through Full readiness', () => {
       ]),
     });
     const fakes = setup(decoded);
-    const { session } = await readySession(fakes);
+    const ready = await readySession(fakes);
+    const { session } = ready;
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
     const result = await session.readiness.applySnapshot({
-      graph: graph(),
       selection: { rootIds: ['first', 'second'] },
       viewport: VIEWPORT,
       signal: new AbortController().signal,
@@ -396,12 +410,13 @@ describe('detached render-core host through Full readiness', () => {
     expect(fakes.order).toEqual([
       'local-scene',
       'serializer',
-      'serialize',
       'resolve-font',
       'resolve-font-face',
       'register-font',
       'resolve-asset',
       'register-rgba',
+      'prepare-geometry',
+      'serialize',
       'resize',
       'viewport',
       'background',
@@ -418,6 +433,7 @@ describe('detached render-core host through Full readiness', () => {
       {
         weight: 600,
         italic: true,
+        isFallback: true,
       },
     );
     expect(fakes.core.registerAssetRgba).toHaveBeenCalledWith(
@@ -510,10 +526,18 @@ describe('detached render-core host through Full readiness', () => {
       });
       const fakes = setup(decoded);
       arrange(fakes);
+      if (forbidden === 'resize') {
+        await expect(readySession(fakes)).rejects.toThrow();
+        expect(fakes.core.resizeSurface).not.toHaveBeenCalled();
+        return;
+      }
       const { session } = await readySession(fakes);
+      await session.readiness.prepareGeometry({
+        signal: new AbortController().signal,
+        remainingMs: 1_000,
+      });
       await expect(
         session.readiness.applySnapshot({
-          graph: graph(),
           selection: { rootIds: ['first'] },
           viewport: VIEWPORT,
           signal: new AbortController().signal,
@@ -544,13 +568,12 @@ describe('detached render-core host through Full readiness', () => {
     );
     await expect(
       session.readiness.applySnapshot({
-        graph: graph(),
         selection: { rootIds: ['first'] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
         remainingMs: 100,
       }),
-    ).rejects.toThrow('registerResources');
+    ).rejects.toThrow('prepared candidate geometry');
     await session.readiness.registerResources(REGISTER_INPUT);
     await expect(
       session.readiness.registerResources(REGISTER_INPUT),
@@ -560,7 +583,6 @@ describe('detached render-core host through Full readiness', () => {
     const ready = await readySession(unknown);
     await expect(
       ready.session.readiness.applySnapshot({
-        graph: graph(),
         selection: { rootIds: ['foreign'] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -572,7 +594,6 @@ describe('detached render-core host through Full readiness', () => {
     const duplicate = await appliedSession();
     await expect(
       duplicate.session.readiness.applySnapshot({
-        graph: duplicate.graph,
         selection: { rootIds: ['first'] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -605,21 +626,61 @@ describe('detached render-core host through Full readiness', () => {
     ).resolves.toEqual([]);
   });
 
+  it('binds preparation and apply to the graph captured during registration', async () => {
+    const fakes = setup();
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    const registered = graph();
+    const foreignPrepare = graph();
+    const foreignApply = graph();
+    await session.readiness.registerResources({
+      ...REGISTER_INPUT,
+      graph: registered,
+    });
+
+    expect(() =>
+      session.readiness.prepareGeometry({
+        graph: foreignPrepare,
+        signal: new AbortController().signal,
+        remainingMs: 100,
+      } as never),
+    ).toThrow('foreign graph');
+    expect(fakes.dependencies.prepareCandidateGeometry).not.toHaveBeenCalled();
+
+    session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 100,
+    });
+    await expect(
+      session.readiness.applySnapshot({
+        graph: foreignApply,
+        selection: { rootIds: ['first'] },
+        viewport: VIEWPORT,
+        signal: new AbortController().signal,
+        remainingMs: 100,
+      } as never),
+    ).rejects.toThrow('foreign graph');
+    expect(fakes.serializer.serializeBulk).not.toHaveBeenCalled();
+  });
+
   it('rejects an already-aborted apply before constructing serializer state', async () => {
     const fakes = await readySession();
+    await fakes.session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 100,
+    });
     const abort = new AbortController();
     abort.abort();
     await expect(
       fakes.session.readiness.applySnapshot({
-        graph: graph(),
         selection: { rootIds: ['first'] },
         viewport: VIEWPORT,
         signal: abort.signal,
         remainingMs: 100,
       }),
     ).rejects.toHaveProperty('name', 'AbortError');
-    expect(fakes.dependencies.createLocalScene).not.toHaveBeenCalled();
-    expect(fakes.dependencies.createSerializer).not.toHaveBeenCalled();
+    expect(fakes.serializer.serializeBulk).not.toHaveBeenCalled();
   });
 
   it('returns exact Full evidence on first and later frames without scheduling browser work', async () => {

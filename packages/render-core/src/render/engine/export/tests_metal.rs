@@ -9,8 +9,8 @@
     use crate::render::engine::MAX_TEXT_LAYOUTS_PER_FRAME;
     use crate::render::{FrameType, InstantClock, RenderState, Viewport};
     use crate::scene::paint_data::{
-        BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
-        TextAlign, TextCase, TextDecoration,
+        AutoResize, BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit,
+        ListStyle, Paint as PaintData, TextAlign, TextCase, TextDecoration,
     };
     use crate::scene::shape::{Kind, PropValue, Shape};
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
@@ -88,6 +88,29 @@
             text: Some(text),
             ..Shape::default()
         }
+    }
+
+    fn lobster_overhang_text_shape(x: f32, y: f32) -> Shape {
+        let mut text = text_shape(x, y, 50.0, 24.0);
+        let data = text.text.as_mut().expect("text data");
+        data.auto_resize = AutoResize::AutoBoth;
+        let span = &mut data.paragraphs[0].spans[0];
+        span.font_id = 7;
+        span.font_alias = "7-400-normal".into();
+        span.text = "AV To fj Żółć".into();
+        span.font_size = 100.0;
+        text
+    }
+
+    fn register_lobster(state: &mut RenderState) {
+        state.register_font(
+            7,
+            7,
+            include_bytes!("../../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+            400,
+            0,
+            0,
+        );
     }
 
     /// Start a node export and drive it to completion, returning its bytes.
@@ -352,6 +375,125 @@
             opaque > 100,
             "exported PNG must contain painted glyphs (>100 opaque px); got {opaque} \
              (0 == the blank-text regression this fixes)"
+        );
+    }
+
+    #[test]
+    fn node_raster_export_frames_culled_lobster_text_from_its_export_layout() {
+        let build = |x: f32, y: f32| {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            state.pool.upsert(lobster_overhang_text_shape(x, y));
+            register_lobster(&mut state);
+            Some(state)
+        };
+
+        let Some(mut visible) = build(0.0, 0.0) else {
+            eprintln!(
+                "node_raster_export_frames_culled_lobster_text_from_its_export_layout: no \
+                 system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let clock = InstantClock::new();
+        for _ in 0..8 {
+            if matches!(visible.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+        assert!(
+            visible.text_layout.contains_key(&TEXT_ID),
+            "the visible reference must populate the frame cache"
+        );
+        let expected = visible
+            .node_export_geometry(TEXT_ID, 1.0, true)
+            .expect("visible reference geometry");
+        assert_eq!(
+            (expected.2, expected.3),
+            (587, 127),
+            "the checked Lobster ink fixture must expand past the authored 50×24 box"
+        );
+
+        let mut culled = build(4000.0, 4000.0).expect("second Metal state");
+        culled.set_viewport(8000.0, 8000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+        for _ in 0..8 {
+            if matches!(culled.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+        assert!(
+            !culled.text_layout.contains_key(&TEXT_ID),
+            "the culled export must begin without a frame-owned text layout"
+        );
+
+        let png = export_node_bytes(&mut culled, TEXT_ID, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let (opaque, width, height) = opaque_pixel_count(&png);
+        assert_eq!(
+            (width, height),
+            (expected.2, expected.3),
+            "encoded dimensions must come from the export-owned Lobster layout"
+        );
+        assert!(opaque > 100, "the overhang-aware frame must retain painted glyphs");
+    }
+
+    #[test]
+    fn node_raster_export_ignores_a_stale_frame_text_layout() {
+        let make_state = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(SIZE, SIZE)?;
+            let mut state = RenderState::new(ctx, screen, Viewport::default());
+            crate::testing::configure_test_background(&mut state);
+            Some(state)
+        };
+
+        let Some(mut clean) = make_state() else {
+            eprintln!(
+                "node_raster_export_ignores_a_stale_frame_text_layout: no system-default \
+                 Metal device available; skipping"
+            );
+            return;
+        };
+        clean.pool.upsert(lobster_overhang_text_shape(0.0, 0.0));
+        register_lobster(&mut clean);
+        assert!(clean.text_layout.is_empty(), "clean oracle starts without frame layout history");
+        let expected = export_node_bytes(&mut clean, TEXT_ID, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        let (_, expected_width, expected_height) = opaque_pixel_count(&expected);
+        assert_eq!((expected_width, expected_height), (587, 127));
+
+        let mut stale = make_state().expect("second Metal state");
+        let mut old_text = lobster_overhang_text_shape(0.0, 0.0);
+        old_text.w = 300.0;
+        old_text.h = 40.0;
+        let old_span = &mut old_text
+            .text
+            .as_mut()
+            .expect("old text data")
+            .paragraphs[0]
+            .spans[0];
+        old_span.text = "Old".into();
+        old_span.font_size = 24.0;
+        stale.pool.upsert(old_text);
+        register_lobster(&mut stale);
+        let clock = InstantClock::new();
+        for _ in 0..8 {
+            if matches!(stale.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+        assert!(
+            stale.text_layout.contains_key(&TEXT_ID),
+            "the old Inter node must leave a frame-owned layout behind"
+        );
+        stale.pool.upsert(lobster_overhang_text_shape(0.0, 0.0));
+        assert!(
+            stale.text_layout.contains_key(&TEXT_ID),
+            "the export must begin with deliberately stale frame history"
+        );
+
+        let actual = export_node_bytes(&mut stale, TEXT_ID, 1.0, EXPORT_FORMAT_PNG, 100, true);
+        assert_eq!(
+            actual, expected,
+            "identical accepted scenes must encode identically regardless of stale frame history"
         );
     }
 
@@ -867,6 +1009,71 @@
                 "{label} right half must remain blue, got {right:?}",
             );
         }
+    }
+
+    #[test]
+    fn fixed_slice_and_region_crops_allocate_exactly_one_export_surface_each() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "fixed_slice_and_region_crops_allocate_exactly_one_export_surface_each: no \
+                 system-default \
+                 Metal device available; skipping"
+            );
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+        state.pool.upsert(Shape {
+            id: 8,
+            parent: ROOT_PARENT,
+            kind: Kind::Slice,
+            w: 31.0,
+            h: 17.0,
+            ..Shape::default()
+        });
+
+        crate::render::engine::reset_render_target_allocation_count();
+        let request_id = state.begin_node_export(NodeExportRequest {
+            node_id: 8,
+            scale: 2.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        });
+        assert_eq!(
+            crate::render::engine::render_target_allocation_count(),
+            1,
+            "a fixed crop allocates when its turn starts"
+        );
+        assert!(matches!(
+            drive_request(&mut state, request_id, f64::INFINITY),
+            ExportOutcome::Completed(_)
+        ));
+        assert_eq!(
+            crate::render::engine::render_target_allocation_count(),
+            1,
+            "Prepare must retain the fixed crop surface rather than replacing it"
+        );
+
+        crate::render::engine::reset_render_target_allocation_count();
+        let request_id = state.begin_region_export(RegionExportRequest {
+            viewport_x: 0.0,
+            viewport_y: 0.0,
+            scale: 1.0,
+            width: 31.0,
+            height: 17.0,
+            dpr: 1.0,
+            background_rgb: 0x00ff_ffff,
+        });
+        assert!(matches!(
+            drive_request(&mut state, request_id, f64::INFINITY),
+            ExportOutcome::Completed(_)
+        ));
+        assert_eq!(
+            crate::render::engine::render_target_allocation_count(),
+            1,
+            "Region Prepare must retain its fixed surface rather than replacing it"
+        );
     }
 
     #[test]
@@ -1768,6 +1975,93 @@
         assert_eq!(state.export_status(id), ExportStatus::Rejected);
         assert_eq!(state.take_export_outcome(id), Some(ExportOutcome::Rejected));
         assert_eq!(state.export_status(id), ExportStatus::Unknown);
+    }
+
+    #[test]
+    fn definitely_over_cap_node_framing_rejects_its_turn_and_preserves_the_queue() {
+        let Some(mut state) = two_rect_state() else {
+            eprintln!(
+                "definitely_over_cap_node_framing_rejects_its_turn_and_preserves_the_queue: no \
+                 system-default Metal device available; skipping"
+            );
+            return;
+        };
+        state
+            .pool
+            .upsert(solid_rect_shape(3, 0.0, 0.0, 5000.0, 20.0, 0x00FF00FF));
+        let request = |node_id| NodeExportRequest {
+            node_id,
+            scale: 1.0,
+            format: EXPORT_FORMAT_PNG,
+            quality: 100,
+            contents_only: true,
+        };
+        let first = state.begin_node_export(request(1));
+        let over_cap = state.begin_node_export(request(3));
+        let last = state.begin_node_export(request(2));
+
+        assert_eq!(state.export_status(first), ExportStatus::Active);
+        assert_eq!(state.export_status(over_cap), ExportStatus::Queued);
+        assert_eq!(state.export_status(last), ExportStatus::Queued);
+        assert!(matches!(
+            drive_request(&mut state, first, f64::INFINITY),
+            ExportOutcome::Completed(_)
+        ));
+        assert_eq!(
+            drive_request(&mut state, over_cap, f64::INFINITY),
+            ExportOutcome::Rejected,
+            "authored bounds already beyond the cap must reject before Prepare"
+        );
+        assert!(matches!(
+            drive_request(&mut state, last, f64::INFINITY),
+            ExportOutcome::Completed(_)
+        ));
+    }
+
+    #[test]
+    fn certainly_invalid_node_geometry_rejects_before_any_export_surface_allocation() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "certainly_invalid_node_geometry_rejects_before_any_export_surface_allocation: \
+                 no system-default Metal device available; skipping"
+            );
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
+
+        for (id, w, h, scale) in [
+            (10, 0.0, 20.0, 1.0),
+            (11, f32::NAN, 20.0, 1.0),
+            (12, 5000.0, 20.0, 1.0),
+            (13, 20.0, 20.0, f32::NAN),
+        ] {
+            state
+                .pool
+                .upsert(solid_rect_shape(id, 0.0, 0.0, w, h, 0xFF0000FF));
+            crate::render::engine::reset_render_target_allocation_count();
+            let request = state.begin_node_export(NodeExportRequest {
+                node_id: id,
+                scale,
+                format: EXPORT_FORMAT_PNG,
+                quality: 100,
+                contents_only: true,
+            });
+            assert_eq!(
+                state.export_status(request),
+                ExportStatus::Rejected,
+                "case id={id} must reject synchronously when its turn starts"
+            );
+            assert_eq!(
+                state.take_export_outcome(request),
+                Some(ExportOutcome::Rejected)
+            );
+            assert_eq!(
+                crate::render::engine::render_target_allocation_count(),
+                0,
+                "case id={id} must reject before allocating or preparing"
+            );
+        }
     }
 
     #[test]

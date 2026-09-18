@@ -227,10 +227,11 @@ describe('WorkspaceCatalogProvider', () => {
       />,
     );
 
-    // Recents reaches its empty state only after the injected team's collection
-    // resolves. Its loading section has the same heading, so assert the result.
+    // The dashboard names no team, so the proof that the team query resolved
+    // is the create affordance it gates: it mounts only once `useCurrentTeam`
+    // settles against the injected catalog.
     expect(
-      await screen.findByText('Workspaces you open will appear here.'),
+      await screen.findByRole('button', { name: 'New project' }),
     ).not.toBeNull();
     expect(fake.catalog.listWorkspaces).toHaveBeenCalledWith({
       kind: 'recent',

@@ -227,10 +227,6 @@ pub(crate) enum Msg {
         id: u32,
         reply: Reply<Vec<u8>>,
     },
-    TextExtents {
-        id: u32,
-        reply: Reply<[f32; 2]>,
-    },
     SamplePixels {
         x: i32,
         y: i32,
@@ -294,8 +290,7 @@ impl Msg {
     pub(crate) fn read_dependency(&self) -> ReadDependency {
         match self {
             Self::CaretRectFor { id, .. } | Self::SelectionRectsFor { id, .. } |
-            Self::PmPosAtPoint { id, .. } | Self::TextLayoutSnapshot { id, .. } |
-            Self::TextExtents { id, .. } => ReadDependency::Text(*id),
+            Self::PmPosAtPoint { id, .. } | Self::TextLayoutSnapshot { id, .. } => ReadDependency::Text(*id),
             Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => ReadDependency::LastFrame,
             Self::SamplePixels { .. } => ReadDependency::Surface,
             _ => ReadDependency::None,

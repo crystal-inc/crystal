@@ -42,6 +42,7 @@ The scene channel is one-way. Renderer-to-TypeScript results are explicit readba
 - **Render on demand.** A clean renderer sleeps. Work budgets return `Full` or `Partial`; partial work resumes from continuation state.
 - **Incremental updates.** Ordinary deltas process changed nodes and authoritative reorders. Bulk deltas seed or recover the complete mirror.
 - **Explicit resources.** Font and image bytes travel on registration channels rather than inside scene records and must be re-registered after context recreation.
+- **Text is covered by where it paints, not by its box.** A text node draws outside its logical box in every direction — a swash past the right edge, a synthesized oblique's slant, a negative left side bearing, ink above the origin at a small line height, an authored underline below the block. `render/text/ink` measures that once, at layout time, into `CachedText::paint_ink`, and `text_paint_extent` unions it with the box and the laid-out block. The tile index, the per-tile cull, the PDF island plan and export framing all read that one rect — as a LOCAL rect each caller maps through the node's own affine, so rotation and skew are exact rather than a skipped case. The logical box never grows to contain the overhang, and selection chrome stays the logical box.
 - **Screen-space chrome.** Selection, handles, labels, guides, marquee, and other editor chrome use device-pixel coordinates; document content uses world coordinates.
 - **Labels arrive placed.** A chrome label record is a RESOLVED PLACEMENT, not a box: a world anchor on the edge the label hangs off, the readable tangent and outward normal, the outside gap in CSS pixels, and an alignment along that tangent. This core projects the anchor, keeps the directions, applies the gap and paints; it does not choose an edge, a corner or a side, because the layer that owns collision, ellipsis and hit testing already chose one and everything has to agree with that choice. There is one presentation and no kind to select it: every label is plain glyphs in its own colour. The selection size badge used to be a second one — a filled pill whose padding and corner radius lived here — and is now an ordinary accent label like the container name it faces, which left the kind byte carrying nothing and it was retired to `_pad1`.
 - **Injected capabilities.** Time, images, instances, and text layout enter through explicit providers with inert defaults.
@@ -67,7 +68,7 @@ src/
 │   ├── images/            image adjustment, crop, tile, and placeholders
 │   ├── paint/             tile-local paint walk, culling, fills, groups
 │   ├── paints/            colors, gradients, blend, and shader helpers
-│   ├── text/              text layout, painting, styles, lists, readbacks
+│   ├── text/              text layout, painting, styles, lists, readbacks, metrics, painted ink
 │   └── frame/background/transform/strokes/instances…
 ├── text/                  font registry and text document/provider model
 ├── export/pdf/            vector PDF emission helpers

@@ -495,7 +495,7 @@ mod metal_tests {
         host.apply_deltas(text_heavy_scene()).unwrap();
         // Each read starts on a DIFFERENT cold node, including offscreen text.
         assert!(!host.text_layout_snapshot(1).unwrap().is_empty());
-        assert!(host.text_extents(8).unwrap()[0] > 0.0);
+        assert!(!host.text_layout_snapshot(8).unwrap().is_empty());
         assert!(host.caret_rect_for(15, 1).unwrap()[2] > 0.0);
         assert!(host.selection_rects_for(22, 0, 3).unwrap().len() > 4);
         assert!(host.pm_pos_at_point(29, 30.0, 5.0).unwrap() > 0);

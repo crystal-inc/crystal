@@ -106,11 +106,6 @@ fn targeted_read_mutation_equivalence() {
             reference.text_layout_snapshot(1),
             "snapshot step {step}"
         );
-        assert_eq!(
-            targeted.text_extents(1),
-            reference.text_extents(1),
-            "extents step {step}"
-        );
         for pos in [0, 1, 3, 8, 20] {
             assert_eq!(
                 targeted.caret_rect_for(1, pos),
@@ -343,5 +338,50 @@ fn text_input_invalidation_matrix() {
             }
             eprintln!("TEXT_DEPENDENCY case={case} round={round} layouts={computed} us={cost} same_snapshot={unchanged}");
         }
+    }
+}
+
+#[test]
+fn wire_revision_advances_without_rebuilding_an_unchanged_paragraph() {
+    use crate::testing::export_fixture::{scene, Flavor};
+    let mut state = fresh();
+    let mut delta = scene(Flavor::Amber);
+    assert_eq!(state.apply_deltas(&delta), 0);
+    assert!(state.prepare_text_read(1));
+    let stamp = state.text_layout[&1].version;
+    let initial = state.text_layout_snapshot(1);
+    assert_eq!(u64::from_le_bytes(initial[1..9].try_into().unwrap()), 1);
+    delta[10..12].copy_from_slice(&0u16.to_le_bytes()); // replay as incremental
+    for revision in [2, 3] {
+        assert_eq!(state.apply_deltas(&delta), 0);
+        assert!(!state.prepare_text_read(1), "identical input reuses the paragraph");
+        assert_eq!(state.text_layout[&1].version, stamp);
+        let snapshot = state.text_layout_snapshot(1);
+        assert_eq!(u64::from_le_bytes(snapshot[1..9].try_into().unwrap()), revision);
+        assert_eq!(&snapshot[9..], &initial[9..], "all glyph geometry stays identical");
+    }
+}
+
+#[test]
+fn replacing_a_secondary_fallback_face_invalidates_other_authored_families() {
+    let mut state = fresh();
+    let (pool, _) = super::text_nodes::testing::five_text_nodes();
+    for id in 1..=5 {
+        state.pool.upsert(pool.get(id).unwrap().clone());
+    }
+    state.register_font(99, 99, include_bytes!("../../text/text_fonts/Inter-Regular.ttf"), 400, 0, 1);
+    state.register_font(99, 100, include_bytes!("../../text/text_fonts/Inter-Regular.ttf"), 400, 0, 0);
+    for id in 1..=5 {
+        assert!(state.prepare_text_read(id));
+    }
+    assert_eq!(state.text_layout.len(), 5);
+    state.register_font(
+        99, 100,
+        include_bytes!("../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        400, 0, 0,
+    );
+    assert!(state.text_layout.is_empty(), "a fallback face change affects every authored family");
+    for id in 1..=5 {
+        assert!(state.prepare_text_read(id), "the old fallback paragraph must be rebuilt");
     }
 }

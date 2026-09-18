@@ -84,7 +84,6 @@ function fakeModule(buildIdBytes = new TextEncoder().encode(VALID_BUILD_ID)): Fa
     _read_frame_metrics: vi.fn(() => 0),
     _sample_pixels: vi.fn(() => 0),
     _sample_pixels_len: vi.fn(() => 0),
-    _text_extents: vi.fn(() => 0),
     _text_layout_snapshot: vi.fn(() => 0),
     _text_layout_snapshot_len: vi.fn(() => 0),
     _measure_label: vi.fn(() => 0),

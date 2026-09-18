@@ -2,7 +2,7 @@ import { Plugin, PluginKey, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Mark, Node as ProseMirrorNode } from 'prosemirror-model';
 import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
-import { layoutTextDoc, type LayoutResult } from '@repo/renderer/shapes/text/layout';
+import type { LayoutResult } from '@repo/renderer/shapes/text/layout';
 import {
   mapPMPosToLayout,
   expandSelectionToWord,
@@ -95,45 +95,26 @@ export interface SelectionDecorationPluginContext {
   /**
    * Read-back-first layout source. Caret and selection geometry comes from
    * render-core's glyph-complete layout snapshot. Returns the snapshot when
-   * render-core has laid the node out, or
-   * `null` on a cache MISS (the first edit frame / a just-invalidated node —
-   * render-core's render pre-pass hasn't run for it yet). On `null` the plugin falls back to an
-   * in-thread `layoutTextDoc` THAT frame, so the caret is never missing.
-   *
-   * Optional — when absent (e.g. older callers / tests) the plugin always uses
-   * the in-thread path, matching the pre-9d.2 behavior exactly.
+   * render-core has laid out the exact current revision, or `null` on missing
+   * source, cache miss, or stale content. Null deliberately suppresses custom
+   * geometry until the canonical renderer catches up.
    */
   getLayoutSnapshot?(nodeId: string): LayoutResult | null;
+  /** Re-run geometry when render-core publishes a newer snapshot generation. */
+  subscribeLayoutSnapshots?(listener: () => void): () => void;
 }
 
 /**
- * READ-BACK-FIRST text layout for the editing node: the render-core layout
- * snapshot when present AND non-null, else an in-thread `layoutTextDoc` THAT
- * frame. This is the 9d.2 seam — the steady state uses the read-back (cheap,
- * glyph-accurate, matches the painted glyphs by construction), the fallback
- * covers the render-before-read race so the caret/selection is never missing.
- *
- * `nodeId` is `null` only in test stubs that don't drive the read-back path; a
- * null id skips the snapshot and goes straight to the in-thread layout.
+ * Canonical layout for the editing node. Missing, cache-missed, and stale
+ * revisions all return `null`; callers remove/defer their custom geometry.
+ * This makes the brief edit→render gap visible as absence rather than a caret
+ * positioned by a second shaping authority.
  */
 function resolveEditingLayout(
   ctx: SelectionDecorationPluginContext,
   nodeId: string | null,
-  text: TextComponent,
-  transform: TransformComponent,
-): LayoutResult {
-  if (nodeId !== null && ctx.getLayoutSnapshot) {
-    const snapshot = ctx.getLayoutSnapshot(nodeId);
-    if (snapshot) return snapshot;
-  }
-  return layoutTextDoc(text.doc, {
-    boxWidth: transform.width,
-    boxHeight: transform.height,
-    autoResize: text.autoResize,
-    verticalAlign: text.verticalAlign,
-    textTruncation: text.textTruncation,
-    maxLines: text.maxLines,
-  });
+): LayoutResult | null {
+  return nodeId === null ? null : (ctx.getLayoutSnapshot?.(nodeId) ?? null);
 }
 
 /**
@@ -159,10 +140,7 @@ function resolveEditingLayout(
  * or when the node has been removed from under us — callers wrap in
  * try/catch and fall back to `return false` so PM defaults run.
  */
-function buildScreenToLocal(
-  nodeId: string,
-  host: HTMLElement,
-): ScreenToLocal {
+function buildScreenToLocal(nodeId: string, host: HTMLElement): ScreenToLocal {
   const viewport = useViewportStore.getState();
   const graph = requireGraph();
   const node = graph.getNode(nodeId);
@@ -218,8 +196,9 @@ export function resolveTextHitAtScreenPoint(
     return null;
   }
 
-  const { text, transform } = node.components;
-  const layout = resolveEditingLayout(ctx, nodeId, text, transform);
+  const { transform } = node.components;
+  const layout = resolveEditingLayout(ctx, nodeId);
+  if (layout === null) return null;
   return {
     pmPos: screenPosToPMPos({
       screenX: point.x,
@@ -285,7 +264,6 @@ export function selectionDecorationPlugin(
           // inherits UIEvent.detail, so double/triple-click expansion can use
           // the browser's click count without reaching into PM's private
           // click-tracker state.
-          event.preventDefault();
           if (event.detail === 2) {
             const handled = expandAndDispatch(
               view,
@@ -294,7 +272,10 @@ export function selectionDecorationPlugin(
               expandSelectionToWord,
               'final',
             );
-            if (handled) view.focus();
+            if (handled) {
+              event.preventDefault();
+              view.focus();
+            }
             return handled;
           }
           if (event.detail >= 3) {
@@ -305,7 +286,10 @@ export function selectionDecorationPlugin(
               expandSelectionToParagraph,
               'final',
             );
-            if (handled) view.focus();
+            if (handled) {
+              event.preventDefault();
+              view.focus();
+            }
             return handled;
           }
 
@@ -314,12 +298,13 @@ export function selectionDecorationPlugin(
             y: event.clientY,
           });
           if (hit === null) return false;
+          event.preventDefault();
           const anchor = hit.pmPos;
 
           view.dispatch(
-            view.state.tr.setSelection(
-              TextSelection.create(view.state.doc, anchor),
-            ).setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, 'transient'),
+            view.state.tr
+              .setSelection(TextSelection.create(view.state.doc, anchor))
+              .setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, 'transient'),
           );
           view.focus();
 
@@ -343,12 +328,8 @@ export function selectionDecorationPlugin(
             } catch {
               return;
             }
-            const liveLayout = resolveEditingLayout(
-              ctx,
-              liveNodeId,
-              liveNode.components.text,
-              liveNode.components.transform,
-            );
+            const liveLayout = resolveEditingLayout(ctx, liveNodeId);
+            if (liveLayout === null) return;
             head = screenPosToPMPos({
               screenX: ev.clientX,
               screenY: ev.clientY,
@@ -357,9 +338,11 @@ export function selectionDecorationPlugin(
               containerInlineSize: liveNode.components.transform.width,
             });
             view.dispatch(
-              view.state.tr.setSelection(
-                TextSelection.create(view.state.doc, anchor, head),
-              ).setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, phase),
+              view.state.tr
+                .setSelection(
+                  TextSelection.create(view.state.doc, anchor, head),
+                )
+                .setMeta(TEXT_POINTER_SELECTION_CAPTURE_META, phase),
             );
           };
           const onMove = (ev: PointerEvent): void => {
@@ -421,7 +404,10 @@ function expandAndDispatch(
   view: EditorView,
   ctx: SelectionDecorationPluginContext,
   event: MouseEvent,
-  expand: (opts: { pmPos: number; layout: LayoutResult }) => { from: number; to: number },
+  expand: (opts: { pmPos: number; layout: LayoutResult }) => {
+    from: number;
+    to: number;
+  },
   capturePhase?: TextPointerSelectionCapturePhase,
 ): boolean {
   const hit = resolveTextHitAtScreenPoint(view, ctx, {
@@ -458,6 +444,7 @@ class SelectionDecorationView {
   private lastDoc: ProseMirrorNode | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private unsubscribeNodeChanges: (() => void) | null = null;
+  private unsubscribeLayoutSnapshots: (() => void) | null = null;
   /**
    * Active pointer drags. Populated by `pointerdown` in the plugin's DOM
    * handler and drained in `destroy()` so abandoning the edit session mid-
@@ -499,7 +486,11 @@ class SelectionDecorationView {
         ? new ResizeObserver(() => this.render(true))
         : null;
     this.resizeObserver?.observe(view.dom);
-    this.unsubscribeNodeChanges = ctx.subscribeNodeChanges(() => this.render(true));
+    this.unsubscribeNodeChanges = ctx.subscribeNodeChanges(() =>
+      this.render(true),
+    );
+    this.unsubscribeLayoutSnapshots =
+      ctx.subscribeLayoutSnapshots?.(() => this.render(true)) ?? null;
 
     this.render(true);
   }
@@ -520,6 +511,8 @@ class SelectionDecorationView {
     this.resizeObserver?.disconnect();
     this.unsubscribeNodeChanges?.();
     this.unsubscribeNodeChanges = null;
+    this.unsubscribeLayoutSnapshots?.();
+    this.unsubscribeLayoutSnapshots = null;
     this.overlay.remove();
   }
 
@@ -552,27 +545,28 @@ class SelectionDecorationView {
       return;
     }
 
-    const { text, transform } = node.components;
+    const { transform } = node.components;
     const nodeId = this.ctx.getNodeId();
-    let layout: LayoutResult;
+    let layout: LayoutResult | null;
     try {
-      // Read-back-first (9d.2): render-core snapshot when present, else
-      // in-thread `layoutTextDoc` — the fallback covers the first-frame race so
-      // the caret/selection is never missing.
-      layout = resolveEditingLayout(this.ctx, nodeId, text, transform);
+      layout = resolveEditingLayout(this.ctx, nodeId);
     } catch (err) {
       // Containment boundary: a malformed fragment, NaN dimensions, or mark
       // schema mismatch must not bubble up through PM's update cycle. Clear
       // the overlay so the previous caret/selection paint doesn't linger
       // over stale geometry, dev-warn so the failure is visible, then bail.
       if (import.meta.env.DEV) {
-        console.warn('[selectionDecoration] layoutTextDoc failed:', err);
+        console.warn(
+          '[selectionDecoration] canonical layout readback failed:',
+          err,
+        );
       }
       this.overlay.replaceChildren();
       return;
     }
 
     this.overlay.replaceChildren();
+    if (layout === null) return;
 
     if (from === to) {
       const caret = mapPMPosToLayout({

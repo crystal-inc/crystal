@@ -10,10 +10,11 @@ import {
   expectTextProperties,
   prepareBaselineTextSession,
   prepareIndependentTextCase,
-  resolvedLineHeight,
   runTextCreationCase,
   waitForNumericProperty,
 } from './_textPropertiesTestKit.ts';
+
+const INTER_16_AUTO_LINE_HEIGHT = 19;
 
 describe('editor text creation', () => {
   it('CMN-CREATE-TEXT + TXT-DEF-001 — creates baseline auto-sized text from a top-left click', async () => {
@@ -40,11 +41,10 @@ describe('editor text creation', () => {
         await waitForNumericProperty(
           harness,
           'Height',
-          (height) =>
-            height === Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
+          (height) => height === INTER_16_AUTO_LINE_HEIGHT,
           'new click-created text height to follow baseline line height',
         ),
-      ).toBe(Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)));
+      ).toBe(INTER_16_AUTO_LINE_HEIGHT);
       await expectTextProperties(harness, BASELINE_TEXT_PROPERTIES);
 
       await harness.editor.text.type('Hello');
@@ -60,13 +60,10 @@ describe('editor text creation', () => {
         await waitForNumericProperty(
           harness,
           'Height',
-          (height) =>
-            height >= Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
+          (height) => height >= INTER_16_AUTO_LINE_HEIGHT,
           'click-created text height to remain content-driven',
         ),
-      ).toBeGreaterThanOrEqual(
-        Math.ceil(resolvedLineHeight(BASELINE_TEXT_PROPERTIES)),
-      );
+      ).toBeGreaterThanOrEqual(INTER_16_AUTO_LINE_HEIGHT);
       await harness.editor.text.waitForActive();
     });
   });
@@ -102,11 +99,10 @@ describe('editor text creation', () => {
         await waitForNumericProperty(
           harness,
           'Height',
-          (height) =>
-            height === Math.ceil(resolvedLineHeight(BOLD_30_TEXT_PROPERTIES)),
+          (height) => height === BOLD_30_TEXT_PROPERTIES.lineHeight.value,
           'sticky click-created text height to use captured line height',
         ),
-      ).toBe(Math.ceil(resolvedLineHeight(BOLD_30_TEXT_PROPERTIES)));
+      ).toBe(BOLD_30_TEXT_PROPERTIES.lineHeight.value);
       await harness.editor.text.type('Click');
       await waitForNumericProperty(
         harness,

@@ -75,6 +75,26 @@ pub struct AppliedDelta {
     pub previous_ancestors: Vec<u32>,
 }
 
+/// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
+/// UPSERT record carries — into a `TextData`.
+///
+/// This exists so canonical text-layout measurement can be handed
+/// a text payload directly, without a delta record, a node id, or a scene to
+/// apply it to. It deliberately reuses `parse_text` rather than restating the
+/// wire: there is exactly ONE decoder for the text section, so a measurement
+/// and a paint can never disagree about what the bytes meant. Every read stays
+/// bounds-checked, so a malformed or hostile buffer returns `Err`, never a
+/// panic.
+///
+/// The section must be the WHOLE buffer: trailing bytes are not an error here
+/// (the section is self-describing and `parse_text` stops at its own end), but
+/// a caller passing anything other than one encoded section gets whatever that
+/// prefix decodes to, exactly as the record path would.
+pub fn parse_text_section(buf: &[u8]) -> Result<crate::text::doc::TextData, DeltaError> {
+    let mut cursor = Cursor::new(buf, 0, buf.len());
+    text::parse_text(&mut cursor)
+}
+
 /// Validate the header, then apply every record to `pool`. A BULK header
 /// clears the pool first (full reset). Header-level failures (magic/version)
 /// return `Err` before any mutation; a RECORD-level failure mid-buffer leaves
@@ -138,6 +158,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 {
                     return Err(DeltaError::ParentCycle);
                 }
+                pool.acknowledge_text_upsert(
+                    shape.id, matches!(shape.kind, crate::scene::shape::Kind::Text),
+                );
                 if pool.get(shape.id) != Some(&shape) {
                     if !applied.bulk {
                         if let Some(old) =

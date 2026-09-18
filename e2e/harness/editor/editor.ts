@@ -3,11 +3,14 @@ import { browser } from '@wdio/globals';
 import type { ExecutionContext } from '../../config/executionProfile.ts';
 import {
   findAllByAccessibleName,
+  findAllElements,
   isRetryableElementLookupError,
+  readAccessibleName,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input, Point } from '../core/input/input.ts';
+import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,
@@ -63,6 +66,27 @@ export interface EditorHarness extends CreationActions {
   waitForSelectionChange(previous: SelectionSnapshot): Promise<void>;
   position(): Promise<Point>;
   waitForPosition(expected: Point): Promise<void>;
+  zoomLabel(): Promise<string>;
+}
+
+async function readZoomLabel(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<string> {
+  const selector =
+    accessibilityAdapterKey(target, automationProfile) === 'web-aria'
+      ? '[aria-controls="zoom-panel"]'
+      : "-ios predicate string:title BEGINSWITH 'Open view options,' OR title BEGINSWITH 'Close view options,'";
+  const matches = await findAllElements<WebdriverIO.Element>(
+    browser,
+    selector,
+  );
+  if (matches.length !== 1) {
+    throw new Error(
+      `Expected one visible zoom control, found ${matches.length}`,
+    );
+  }
+  return readAccessibleName(target, automationProfile, matches[0]!);
 }
 
 export function parseVisiblePositionValue(
@@ -187,5 +211,6 @@ export function createEditor(
         { description: `position ${JSON.stringify(expected)}` },
       );
     },
+    zoomLabel: () => readZoomLabel(target, automationProfile),
   });
 }

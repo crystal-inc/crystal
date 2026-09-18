@@ -68,8 +68,9 @@ describe('mapPMPosToLayout — alignment + style sampling', () => {
     expect(xs[2]!).toBeLessThan(xs[3]!);
   });
 
-  // jsdom's canvas2d (via `EstimatedMeasureContext` in `measure.ts`) reports
-  // a uniform per-glyph advance — `length * avgCharWidth` — so proportional
+  // jsdom ships no canvas, so this suite measures through the fixed-ratio
+  // stand-in in `__tests__/_setup/canvasTextMeasurement.ts`. It reports a
+  // uniform per-glyph advance — `length * averageCharWidth` — so proportional
   // font metrics ('W' wider than 'i') cannot be observed in this environment.
   // The helper itself indexes per-glyph via `glyphAdvances`, so the moment it
   // runs against real canvas metrics (browser / node-canvas), proportional

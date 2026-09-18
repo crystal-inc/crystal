@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { layoutTextDoc } from '../../../src/shapes/text/layout';
 import { applyTextCase, getMeasureContext } from '../../../src/shapes/text/measure';
 import { makeFragmentFromSpec, NO_WRAP_OPTS } from './_fixtures';
@@ -24,8 +24,14 @@ describe('applyTextCase', () => {
     expect(applyTextCase('привет мир', 'title')).toBe('Привет Мир');
   });
 
-  it('small-caps → uppercase fallback (v1)', () => {
-    expect(applyTextCase('hello', 'small-caps')).toBe('HELLO');
+  it('small-caps → unchanged, because small caps are a font feature and not a transform', () => {
+    // render-core sets the OpenType `smcp` feature on the run and shapes the
+    // ORIGINAL text (`render/text/style.rs`, `render/text/textcase.rs`), so
+    // uppercasing here measured a string the painter never draws. The two must
+    // transform the same characters or the caret walks a different string from
+    // the one on screen.
+    expect(applyTextCase('hello', 'small-caps')).toBe('hello');
+    expect(applyTextCase('Hello World', 'small-caps')).toBe('Hello World');
   });
 
   it('none → unchanged', () => {
@@ -34,12 +40,22 @@ describe('applyTextCase', () => {
 });
 
 describe('getMeasureContext', () => {
-  it('does not memoize the estimator fallback (a one-off null retries a real context)', () => {
-    // The node test env has no canvas, so getMeasureContext returns the
-    // estimator. It must NOT be cached — otherwise a transient null 2D context
-    // would pin the whole session to estimated metrics — so each call yields a
-    // fresh instance rather than a memoized one.
-    expect(getMeasureContext()).not.toBe(getMeasureContext());
+  it('never substitutes an estimate for a missing 2D context', () => {
+    // With no canvas, the seam fails rather than fabricating an advance.
+    vi.stubGlobal('OffscreenCanvas', undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    vi.resetModules();
+    return import('../../../src/shapes/text/measure').then((fresh) => {
+      expect(() => fresh.getMeasureContext()).toThrow(
+        fresh.MissingTextMeasureContextError,
+      );
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+  });
+
+  it('memoizes the real 2D context it acquires', () => {
+    expect(getMeasureContext()).toBe(getMeasureContext());
   });
 });
 

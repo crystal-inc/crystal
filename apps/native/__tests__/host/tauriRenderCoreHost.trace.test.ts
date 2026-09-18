@@ -21,6 +21,7 @@ import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import { inertTextMeasurement } from './_inertTextMeasurement';
 
 const flush = (): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, 0));
@@ -135,6 +136,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
       .mockReturnValueOnce(first)
       .mockResolvedValue(0);
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -170,6 +172,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     vi.spyOn(performance, 'now').mockReturnValue(100);
     const { recorder, contexts } = traceHarness();
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(0),
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -210,6 +213,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
 
   it('registers its exact host as async pixel readback until teardown', () => {
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(0),
     });
 
@@ -231,6 +235,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     ]);
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -269,6 +274,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const { recorder, contexts } = traceHarness();
     const probe = new InputLatencyProbe();
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -339,6 +345,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     probe.setEnabled(true);
     const { recorder, contexts } = traceHarness();
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(terminalReply(3)),
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -381,11 +388,13 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const traceA = traceHarness();
     const traceB = traceHarness();
     const hostA = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(presentedReply(7, 11, 1)),
       traceRecorder: traceA.recorder,
       causalContexts: traceA.contexts,
     });
     const hostB = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(presentedReply(8, 22, 1)),
       traceRecorder: traceB.recorder,
       causalContexts: traceB.contexts,
@@ -434,6 +443,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -467,6 +477,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(presentedReply(8, 13, 4)),
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -504,6 +515,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     deadProbe.setEnabled(true);
     const deadTrace = traceHarness();
     const deadHost = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockRejectedValue(new Error('dead')),
       inputLatencyProbe: deadProbe,
       traceRecorder: deadTrace.recorder,
@@ -527,6 +539,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     tornProbe.setEnabled(true);
     const tornTrace = traceHarness();
     const tornHost = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(0),
       inputLatencyProbe: tornProbe,
       traceRecorder: tornTrace.recorder,
@@ -557,6 +570,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
       scenarioStepSeq: 15,
     });
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -639,6 +653,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const { recorder, contexts } = traceHarness();
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -661,6 +676,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     );
     const { recorder, contexts } = traceHarness();
     const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
       causalContexts: contexts,
@@ -720,7 +736,12 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
   it('keeps untraced callers on v1 bytes', async () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const { recorder } = traceHarness();
-    const host = createTauriRenderCoreHost({ invoke, traceRecorder: recorder });
+    const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
+      textMeasurement: inertTextMeasurement(),
+      invoke,
+      traceRecorder: recorder,
+    });
     host.setViewport(0, 0, 1, 100, 100, 1);
     host.render(0, 16);
     await flush();

@@ -12,10 +12,10 @@ import {
   writeGeometryPlan,
 } from "../../src/systems/sceneGeometry/readPlan";
 import type { DirtyFlags } from "../../src/types";
-import {
-  setActiveTextLayoutSource,
-  type TextLayoutSource,
-} from "../../src/render-core/readback/activeTextLayoutSource";
+import { setActiveTextLayoutSource } from "../../src/render-core/readback/activeTextLayoutSource";
+import { setActiveTextLayoutMetricsProvider } from "../../src/text-metrics";
+import type { TextLayoutMetricsProvider } from "../../src/text-metrics/types";
+import { clearTextIntrinsicMetricsCache } from "../../src/systems/sceneGeometry/textIntrinsicSize";
 import type { LayoutResult } from "../../src/shapes/text/types";
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
@@ -268,34 +268,40 @@ describe("SceneGeometryProjection — wrapped alignSelf integration (EXT-2)", ()
 // L3-baseline — cross-axis baseline alignment, text-baseline plumbing
 // ---------------------------------------------------------------------------
 
-// The active text-layout source is a module-level singleton; clear it after
-// every test so a registered stub can't leak into an unrelated test.
+// Both text-layout seams are module-level singletons; clear them after every
+// test so a registered stub can't leak into an unrelated test.
 afterEach(() => {
   setActiveTextLayoutSource(null);
+  setActiveTextLayoutMetricsProvider(null);
 });
 
-/** Minimal `LayoutResult` whose first line's baseline sits at `offset` from the
- *  box top (`firstLineBaselineOffset` reads `blockStart + baseline`). */
-function layoutWithBaseline(offset: number): LayoutResult {
+/**
+ * A canonical-metrics fixture reporting a fixed first-line baseline (or `null`
+ * = no line to report yet). `baselineFromTop` is read live so a test can flip
+ * it between passes, the way a font arriving mid-session does.
+ *
+ * `logicalSize` deliberately equals the authored 50 × 30 box, so the intrinsic
+ * SIZING stage has nothing to change and each assertion below is about the
+ * BASELINE alone.
+ */
+function stubMetricsProvider(
+  getBaseline: (nodeId: string) => number | null,
+): TextLayoutMetricsProvider {
+  let lastNodeId = "";
   return {
-    lines: [
-      { blockStart: 0, baseline: offset } as LayoutResult["lines"][number],
-    ],
-    truncated: false,
-    writingMode: "horizontal-tb",
-    inlineSize: 0,
-    blockSize: 0,
-  };
-}
-
-/** A stub `TextLayoutSource` returning a fixed snapshot (or `null` = FOUT miss)
- *  for a given node id. `snapshot` is read live so a test can flip it between
- *  passes. */
-function stubSource(
-  getSnapshot: (id: string) => LayoutResult | null,
-): TextLayoutSource {
-  return {
-    getLayoutSnapshot: (id) => getSnapshot(id),
+    internFont: () => 1,
+    measureText: (request) => {
+      lastNodeId = request.nodeId;
+      const baselineFromTop = getBaseline(lastNodeId);
+      return {
+        revision: request.revision,
+        logicalSize: { width: 50, height: 30 },
+        firstLine:
+          baselineFromTop === null
+            ? null
+            : { blockSize: 30, baselineFromTop },
+      };
+    },
   };
 }
 
@@ -308,7 +314,7 @@ const BASELINE_LAYOUT: LayoutConfig = {
 };
 
 describe("SceneGeometrySystem — baseline cross-align", () => {
-  it("reads a text child's baseline from the active layout source", () => {
+  it("reads a text child's baseline from the canonical metrics, not the layout-snapshot read-back", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
       transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
@@ -325,10 +331,28 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     });
     g.addNode(rect, frame.id);
 
-    // Stub the text node's first-line baseline at 20px from box top.
-    setActiveTextLayoutSource(
-      stubSource((id) => (id === text.id ? layoutWithBaseline(20) : null)),
+    // The canonical measurement reports the first line's baseline at 20px.
+    setActiveTextLayoutMetricsProvider(
+      stubMetricsProvider((id) => (id === text.id ? 20 : null)),
     );
+    // A read-back snapshot claiming a DIFFERENT baseline is installed at the
+    // same time and must be ignored: sizing and baseline alignment come from
+    // the metrics seam, positions from this one. If geometry ever reads this
+    // again, the row lands at 50 - 5 = 45 and this test says so.
+    setActiveTextLayoutSource({
+      getLayoutSnapshot: (id) =>
+        id === text.id
+          ? ({
+              lines: [
+                { blockStart: 0, baseline: 5 } as LayoutResult["lines"][number],
+              ],
+              truncated: false,
+              writingMode: "horizontal-tb",
+              inlineSize: 0,
+              blockSize: 0,
+            } satisfies LayoutResult)
+          : null,
+    });
 
     const system = new SceneGeometrySystem();
     system.init(makeContext(g));
@@ -342,7 +366,7 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     expect(g.getNode(text.id)!.components.transform.y + 20).toBe(50);
   });
 
-  it("FOUT fallback bottom-aligns, then re-aligns on re-feed when the baseline lands", () => {
+  it("FOUT bottom-aligns while no line is measurable, then re-aligns once the font lands and the cache is dropped", () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode("frame", {
       transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
@@ -359,23 +383,28 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     });
     g.addNode(rect, frame.id);
 
-    // Pass 1: source MISSES for the text node (font loading) → bottom-align.
-    let baseline: LayoutResult | null = null;
-    setActiveTextLayoutSource(
-      stubSource((id) => (id === text.id ? baseline : null)),
+    // Pass 1: the measurement reports no first line for the text node (its
+    // font has not arrived) → there is no baseline, so the row bottom-aligns.
+    let baseline: number | null = null;
+    const provider = stubMetricsProvider((id) =>
+      id === text.id ? baseline : null,
     );
+    setActiveTextLayoutMetricsProvider(provider);
 
     const system = new SceneGeometrySystem();
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    // The unified measurement stage first gives the 19.2px line a 20px
-    // integer box, then baseline FOUT bottom-aligns that complete box.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(30);
+    // The authored 50×30 box is unchanged (the fixture measures it at its own
+    // size) and the no-baseline path bottom-aligns it: y = 50 - 30.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
 
-    // Pass 2: the baseline lands. The graph version is unchanged, but the
-    // pending-baseline flag bypasses the version gate so the row re-aligns.
-    baseline = layoutWithBaseline(20);
+    // Pass 2: the font lands. In production `fontPushChannel.onFontPushed`
+    // drops the measurement cache at render-core's single font-registration
+    // choke point; without that the cached "no line" answer would survive an
+    // unchanged payload forever. Model exactly that, then re-feed the frame.
+    baseline = 20;
+    clearTextIntrinsicMetricsCache(provider);
     system.update({
       ...emptyDirty(),
       isEmpty: false,
@@ -384,5 +413,45 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
 
     // Now text y = 50 - 20 = 30 (baseline-aligned).
     expect(g.getNode(text.id)?.components.transform.y).toBe(30);
+  });
+
+  it("has no baseline at all when no canonical metrics authority is installed", () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
+    });
+    g.addNode(frame);
+    g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
+
+    const text = createNode("text", {
+      transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
+    });
+    g.addNode(text, frame.id);
+    const rect = createNode("rect", {
+      transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
+    });
+    g.addNode(rect, frame.id);
+
+    // A read-back snapshot is not a current-payload baseline authority.
+    setActiveTextLayoutSource({
+      getLayoutSnapshot: (id) =>
+        id === text.id
+          ? ({
+              lines: [
+                { blockStart: 0, baseline: 20 } as LayoutResult["lines"][number],
+              ],
+              truncated: false,
+              writingMode: "horizontal-tb",
+              inlineSize: 0,
+              blockSize: 0,
+            } satisfies LayoutResult)
+          : null,
+    });
+
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(g));
+    system.update(emptyDirty());
+
+    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
   });
 });

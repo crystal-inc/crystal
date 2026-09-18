@@ -286,7 +286,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     expect(readEditorExportChannel()).toBeNull();
   });
 
-  it('keeps the native export channel available only for its engine lifetime', () => {
+  it('keeps the native export channel available only for its engine lifetime', async () => {
     const channel = { exportNode: vi.fn() };
     const nativeHost = {
       setCanvasActive: vi.fn(),
@@ -301,10 +301,64 @@ describe('useCanvasEngine — one render-core backend', () => {
     });
 
     const { result } = mountWithContainer();
-    expect(readEditorExportChannel()).toBe(channel);
+    // Native engine startup waits for the host's text-measurement capability.
+    await waitFor(() => expect(readEditorExportChannel()).toBe(channel));
 
     result.unmount();
     expect(readEditorExportChannel()).toBeNull();
+  });
+
+  it('starts the native engine only once its host reports ready', async () => {
+    let release: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const nativeHost = {
+      setCanvasActive: vi.fn(),
+      teardown: vi.fn(),
+      whenReady: () => ready,
+    };
+    clientHost.get.mockReturnValue({
+      renderer: {
+        kind: 'native',
+        createHost: vi.fn(() => nativeHost),
+      },
+    });
+
+    mountWithContainer();
+    await Promise.resolve();
+    // Nothing is projected yet: an engine running here would size every text
+    // node with no measurement authority, which writes no box at all.
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+
+    release();
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+  });
+
+  it('surfaces a typed FATAL status when the native host cannot prepare', async () => {
+    clientHost.get.mockReturnValue({
+      renderer: {
+        kind: 'native',
+        createHost: vi.fn(() => ({
+          setCanvasActive: vi.fn(),
+          teardown: vi.fn(),
+          whenReady: () => Promise.reject(new Error('no measurement core')),
+        })),
+      },
+    });
+
+    mountWithContainer();
+
+    // A native host that cannot measure text cannot size a single text node, so
+    // this is fatal rather than a degraded canvas — the same treatment the web
+    // path gives a failed `loadRenderCore`.
+    await waitFor(() => {
+      expect(useRendererStatusStore.getState().status).toMatchObject({
+        kind: 'fatal',
+        reason: 'native render host failed to prepare',
+      });
+    });
+    expect(createRenderCoreEngine).not.toHaveBeenCalled();
   });
 
   it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {

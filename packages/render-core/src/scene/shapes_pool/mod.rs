@@ -83,6 +83,8 @@ pub struct ShapesPool {
     // compositing do not change them. Shared clock stamps let an occurrence take
     // the max of its dependencies without hashing payloads or conflating scenes.
     text_versions: HashMap<u32, u64>,
+    // Writer-visible revision counts wire UPSERTs, independently of cache inputs.
+    text_readback_revisions: HashMap<u32, u64>,
     // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
     // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
     // for a node category the scene LACKS short-circuits in O(1) instead of scanning
@@ -157,6 +159,7 @@ impl ShapesPool {
             id_to_idx: HashMap::new(),
             by_parent: HashMap::new(),
             text_versions: HashMap::new(),
+            text_readback_revisions: HashMap::new(),
             text_count: 0,
             image_count: 0,
             instance_count: 0,
@@ -199,6 +202,7 @@ impl ShapesPool {
         self.id_to_idx.clear();
         self.by_parent.clear();
         self.text_versions.clear();
+        self.text_readback_revisions.clear();
         self.text_count = 0;
         self.image_count = 0;
         self.instance_count = 0;
@@ -233,6 +237,20 @@ impl ShapesPool {
     /// Stamps never repeat across removal, reinsertion or a bulk scene replacement.
     pub fn version_of(&self, id: u32) -> u64 {
         self.text_versions.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Acknowledge every validated wire UPSERT, including identical payloads.
+    /// This is an external readback identity, never a paragraph cache key.
+    pub(crate) fn acknowledge_text_upsert(&mut self, id: u32, is_text: bool) {
+        if is_text {
+            *self.text_readback_revisions.entry(id).or_insert(0) += 1;
+        } else {
+            self.text_readback_revisions.remove(&id);
+        }
+    }
+
+    pub(crate) fn text_readback_revision(&self, id: u32) -> u64 {
+        self.text_readback_revisions.get(&id).copied().unwrap_or(0)
     }
 
     /// Ordered child ids of `parent` (0 = root). Empty slice if none.
@@ -463,6 +481,7 @@ impl ShapesPool {
     fn remove_one_from_storage(&mut self, id: u32) {
         // The next insertion receives a new clock stamp, never this old identity.
         self.text_versions.remove(&id);
+        self.text_readback_revisions.remove(&id);
         let Some(idx) = self.id_to_idx.remove(&id) else {
             return;
         };

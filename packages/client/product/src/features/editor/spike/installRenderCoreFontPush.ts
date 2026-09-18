@@ -72,12 +72,7 @@ function pushFace(
   core.registerFont(familyId, faceId, new Uint8Array(entry.buffer), {
     weight: entry.weight,
     italic: entry.italic,
-    // INTER is the curated per-character fallback (the same single-family
-    // chain the TS layout path uses via resolveFallbackFont): render-core's
-    // style.rs appends every `is_fallback` alias to each run's family list,
-    // so Skia falls back PER GLYPH to Inter when the run's own family lacks a
-    // codepoint — without this flag the chain is empty and the glyph is tofu.
-    isFallback: entry.family === 'Inter',
+    ...(entry.isFallback ? { isFallback: true } : {}),
   });
 }
 

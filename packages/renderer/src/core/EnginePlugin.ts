@@ -56,6 +56,12 @@ export interface TextEditingShim {
  */
 export interface SharedEngineContext {
   canvas: HTMLCanvasElement;
+  /**
+   * DOM surface that owns canvas-local interactions. Unlike the GL canvas,
+   * this also contains DOM overlays (for example the active text editor), so
+   * bubbling input from either path reaches the same interaction handlers.
+   */
+  interactionSurface?: HTMLElement;
   state: CanvasStateProvider;
   presence: PresenceProvider;
   keyboard: KeyboardEmitter;

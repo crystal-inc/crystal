@@ -228,10 +228,56 @@ mod tests {
         }
         assert_eq!(previous_touches, 3);
         assert!(snapshot.uses_family("5-400-normal"));
-        assert!(snapshot
-            .fallback_chain()
-            .iter()
-            .any(|alias| alias == "9-400-normal"));
+        assert_eq!(snapshot.fallback_for(400, false), Some("9-400-normal"));
+    }
+
+    #[test]
+    fn selected_font_snapshot_matches_live_fallback_across_distinct_style_ids_and_replacement() {
+        fn snapshot_for(
+            fonts: &FontResourceStore,
+            pin: &crate::scene::versioned::ScenePin,
+        ) -> crate::text::fonts::FontStore {
+            let mut cursor = FontExportSnapshotCursor::new();
+            let mut snapshot = crate::text::fonts::FontStore::with_bundled();
+            let mut remaining = 16 * 1024 * 1024;
+            loop {
+                match fonts.export_snapshot_selected_next(
+                    pin,
+                    &[],
+                    &mut cursor,
+                    &mut snapshot,
+                    &mut remaining,
+                ) {
+                    FontExportSnapshotStep::Progress => {}
+                    FontExportSnapshotStep::Done => return snapshot,
+                    FontExportSnapshotStep::ResourceLimit => panic!("fixture fits work budget"),
+                    FontExportSnapshotStep::ResourceBytes => panic!("fixture fits byte budget"),
+                }
+            }
+        }
+
+        let registry = PinRegistry::new();
+        let mut fonts = FontResourceStore::with_pin_registry(registry.clone());
+        assert!(fonts.register(font(101, 400, 1)));
+        assert!(fonts.register(font(202, 700, 1)));
+        let old_pin = registry.pin();
+
+        assert!(fonts.register(font(101, 400, 0)));
+        assert!(fonts.register(font(202, 700, 0)));
+        assert!(fonts.register(font(303, 400, 1)));
+        assert!(fonts.register(font(404, 700, 1)));
+        let new_pin = registry.pin();
+
+        assert_eq!(fonts.fallback_for(700, false), Some("404-700-normal"));
+        assert_eq!(fonts.fallback_for(500, true), Some("303-400-normal"));
+
+        let old = snapshot_for(&fonts, &old_pin);
+        assert_eq!(old.fallback_for(700, false), Some("202-700-normal"));
+        assert_eq!(old.fallback_for(500, true), Some("101-400-normal"));
+
+        let new = snapshot_for(&fonts, &new_pin);
+        assert_eq!(new.fallback_for(700, false), Some("404-700-normal"));
+        assert_eq!(new.fallback_for(500, true), Some("303-400-normal"));
     }
 
     #[test]

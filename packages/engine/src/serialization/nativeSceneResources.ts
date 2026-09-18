@@ -67,6 +67,9 @@ export interface NativeSceneFontResourceV1 {
   readonly family: string;
   readonly weight: number;
   readonly style: 'normal' | 'italic';
+  /** Stable identity of one physical Unicode-subset face within the tuple. */
+  readonly subsetTag?: string;
+  readonly isFallback?: boolean;
   /** Exact resource bytes represented as JSON byte values (0..255). */
   readonly bytes: readonly number[];
   readonly contentHash: string;
@@ -288,6 +291,17 @@ function payloadWithoutHash(
   return payload;
 }
 
+function normalizedResourcePayload(
+  kind: NativeSceneResourceEntryKind,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  const payload = payloadWithoutHash(value);
+  if (kind === 'font' && payload.isFallback === false) {
+    delete payload.isFallback;
+  }
+  return payload;
+}
+
 export type NativeSceneResourceEntryKind =
   | 'font'
   | 'image'
@@ -324,9 +338,16 @@ function validateResourceEntryShape(
   requireHash: boolean,
 ): void {
   const payloadKeys = resourceEntryPayloadKeys(kind);
-  const allowed = new Set([...payloadKeys, 'contentHash']);
-  if (requireHash) exactKeys(entry, allowed, label);
-  else {
+  const allowed = new Set([
+    ...payloadKeys,
+    'contentHash',
+    ...(kind === 'font' ? ['subsetTag', 'isFallback'] : []),
+  ]);
+  if (requireHash) {
+    allowedKeys(entry, allowed, label);
+    for (const key of [...payloadKeys, 'contentHash'])
+      if (!(key in entry)) throw new Error(`${label}.${key} is required`);
+  } else {
     allowedKeys(entry, allowed, label);
     for (const key of payloadKeys)
       if (!(key in entry)) throw new Error(`${label}.${key} is required`);
@@ -339,6 +360,10 @@ function validateResourceEntryShape(
       integer(entry.weight, `${label}.weight`, 1, 1000);
       if (entry.style !== 'normal' && entry.style !== 'italic')
         throw new Error(`${label}.style is unsupported`);
+      if ('subsetTag' in entry)
+        string(entry.subsetTag, `${label}.subsetTag`);
+      if ('isFallback' in entry && typeof entry.isFallback !== 'boolean')
+        throw new Error(`${label}.isFallback must be a boolean`);
       bytes(entry.bytes, `${label}.bytes`);
       break;
     case 'image':
@@ -440,7 +465,7 @@ function computeNativeSceneResourceEntryHash(
   kind: NativeSceneResourceEntryKind,
   entry: Record<string, unknown>,
 ): string {
-  const payload = payloadWithoutHash(entry);
+  const payload = normalizedResourcePayload(kind, entry);
   return hashCanonicalJsonValue({ kind, payload });
 }
 
@@ -481,7 +506,7 @@ function withHash<T extends object>(
   value: T,
 ): T & { contentHash: string } {
   const payload = cloneCanonicalJson(
-    payloadWithoutHash(value as Record<string, unknown>),
+    normalizedResourcePayload(kind, value as Record<string, unknown>),
   ) as T;
   return {
     ...payload,
@@ -801,6 +826,16 @@ export function decodeNativeSceneResourceBundle(
   });
 
   const value = input as unknown as NativeSceneResourceBundleV2;
+  const fallbackFamilies = new Set(
+    value.fonts
+      .filter(({ isFallback }) => isFallback === true)
+      .map(({ family }) => family),
+  );
+  if (fallbackFamilies.size > 1) {
+    throw new Error(
+      'resource bundle fallback fonts must belong to one logical family',
+    );
+  }
   assertSortedUnique(value.fonts, ({ id }) => id, 'font');
   assertSortedUnique(value.images, ({ id }) => id, 'image');
   assertSortedUnique(value.tokenSets, ({ id }) => id, 'Token Set');

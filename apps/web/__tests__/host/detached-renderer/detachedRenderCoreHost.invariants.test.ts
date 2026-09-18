@@ -205,6 +205,7 @@ function createHarness() {
       state.composer = composer;
       return composer;
     },
+    prepareCandidateGeometry: () => ({ ok: true }),
     now: () => readClock(),
   };
   const factory = createDetachedRenderCoreHost(dependencies);
@@ -268,6 +269,7 @@ async function perform(
   try {
     if (kind === 'register') {
       await session.readiness.registerResources({
+        graph: { testIndex: state.index } as unknown as SceneGraph,
         requiredResources: [],
         source: SOURCE,
         signal: new AbortController().signal,
@@ -275,8 +277,11 @@ async function perform(
       });
       model.stage = 'resources';
     } else if (kind === 'apply') {
+      await session.readiness.prepareGeometry({
+        signal: new AbortController().signal,
+        remainingMs: 100,
+      });
       await session.readiness.applySnapshot({
-        graph: { testIndex: state.index } as unknown as SceneGraph,
         selection: { rootIds: [state.rootId] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -527,6 +532,7 @@ describe('detached render-core lifecycle invariants', () => {
       pendingDecode.promise,
     );
     const input = {
+      graph: { testIndex: 0 } as unknown as SceneGraph,
       requiredResources: [],
       source: SOURCE,
       signal: new AbortController().signal,
@@ -554,6 +560,7 @@ describe('detached render-core lifecycle invariants', () => {
     const add = vi.spyOn(abort.signal, 'addEventListener');
     const remove = vi.spyOn(abort.signal, 'removeEventListener');
     const pending = session.readiness.registerResources({
+      graph: { testIndex: 0 } as unknown as SceneGraph,
       requiredResources: [],
       source: SOURCE,
       signal: abort.signal,
@@ -572,7 +579,6 @@ describe('detached render-core lifecycle invariants', () => {
     await Promise.resolve();
     await expect(
       session.readiness.applySnapshot({
-        graph: { testIndex: 0 } as unknown as SceneGraph,
         selection: { rootIds: [harness.states[0]!.rootId] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -586,13 +592,17 @@ describe('detached render-core lifecycle invariants', () => {
     const { sessions, states } = await prepareTwoSessions();
     const session = sessions[0]!;
     await session.readiness.registerResources({
+      graph: { testIndex: 0 } as unknown as SceneGraph,
       requiredResources: [],
       source: SOURCE,
       signal: new AbortController().signal,
       remainingMs: 100,
     });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 100,
+    });
     await session.readiness.applySnapshot({
-      graph: { testIndex: 0 } as unknown as SceneGraph,
       selection: { rootIds: [states[0]!.rootId] },
       viewport: VIEWPORT,
       signal: new AbortController().signal,
@@ -633,13 +643,17 @@ describe('detached render-core lifecycle invariants', () => {
       const { sessions, states } = await prepareTwoSessions();
       const session = sessions[0]!;
       await session.readiness.registerResources({
+        graph: { testIndex: 0 } as unknown as SceneGraph,
         requiredResources: [],
         source: SOURCE,
         signal: new AbortController().signal,
         remainingMs: 100,
       });
+      await session.readiness.prepareGeometry({
+        signal: new AbortController().signal,
+        remainingMs: 100,
+      });
       await session.readiness.applySnapshot({
-        graph: { testIndex: 0 } as unknown as SceneGraph,
         selection: { rootIds: [states[0]!.rootId] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -715,13 +729,17 @@ describe('detached render-core lifecycle invariants', () => {
         new AbortController().signal,
       );
       await session.readiness.registerResources({
+        graph: { testIndex: 0 } as unknown as SceneGraph,
         requiredResources: [],
         source: SOURCE,
         signal: new AbortController().signal,
         remainingMs: 100,
       });
+      await session.readiness.prepareGeometry({
+        signal: new AbortController().signal,
+        remainingMs: 100,
+      });
       await session.readiness.applySnapshot({
-        graph: { testIndex: 0 } as unknown as SceneGraph,
         selection: { rootIds: [harness.states[0]!.rootId] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -804,13 +822,17 @@ describe('detached render-core lifecycle invariants', () => {
       new AbortController().signal,
     );
     await session.readiness.registerResources({
+      graph: { testIndex: 0 } as unknown as SceneGraph,
       requiredResources: [],
       source: SOURCE,
       signal: new AbortController().signal,
       remainingMs: 100,
     });
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 100,
+    });
     await session.readiness.applySnapshot({
-      graph: { testIndex: 0 } as unknown as SceneGraph,
       selection: { rootIds: [harness.states[0]!.rootId] },
       viewport: VIEWPORT,
       signal: new AbortController().signal,

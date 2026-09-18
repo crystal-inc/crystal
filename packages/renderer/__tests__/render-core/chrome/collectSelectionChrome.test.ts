@@ -777,6 +777,49 @@ describe('collectSelectionChrome', () => {
   });
 
   /**
+   * SPEC INVARIANT 11 — selection chrome is the LOGICAL box, and legal ink
+   * overhang stays visible outside it.
+   *
+   * A text node paints outside its own box: the measured Lobster reference at
+   * 100 px has a logical box of 583 × 125 with ink running from x = -1 out to
+   * x = 585.9 and down to y = 126. Render-core's tile index, tile cull and
+   * export framing all cover that ink so it is never clipped — and the
+   * selection frame must NOT follow it. A user dragging the handles is resizing
+   * the node, not the swash.
+   *
+   * The guard is structural as much as numeric: `collectSelectionChrome` takes
+   * no ink, extent or layout input of any kind, so there is nothing an ink
+   * measurement could reach it through. Making the box "fit the ink" would have
+   * to change this call site, which is why the exact logical numbers are pinned
+   * here.
+   */
+  it('reports the LOGICAL box for a text node whose ink overhangs it', () => {
+    const graph = makeGraph({
+      t: makeNode('t', { x: 40, y: 60, width: 583, height: 125 }, 'text'),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['t']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+
+    expect(result.selection).toHaveLength(1);
+    expect(result.selection[0]!.bbox).toEqual({
+      x: 40,
+      y: 60,
+      w: 583,
+      h: 125,
+      rotation: 0,
+      skew: 0,
+    });
+    // …and the badge reports the logical size, not the painted one.
+    expect(result.sizeBadges[0]!.text).toBe('583 × 125');
+  });
+
+  /**
    * A gesture profile that hides the outline hides EVERY outline this collector
    * draws for the selection — the handle-bearing box per scope AND the light
    * per-member outlines a multi-selection adds on top of it. The two are

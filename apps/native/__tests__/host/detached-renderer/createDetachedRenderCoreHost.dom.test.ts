@@ -82,6 +82,8 @@ const WITH_RESOURCES = Object.freeze({
       family: 'Candidate',
       weight: 400,
       style: 'normal' as const,
+      subsetTag: 'latin-ext',
+      isFallback: true,
       bytes: new Uint8Array([1, 2, 3]),
     }),
   ]),
@@ -104,6 +106,7 @@ function registerInput(
   signal = new AbortController().signal,
 ): SceneRasterizerRegisterResourcesInputV1 {
   return {
+    graph: graph(),
     requiredResources: [],
     source: EMPTY_SOURCE,
     signal,
@@ -142,9 +145,16 @@ function setup(options: SetupOptions = {}) {
   const serializers: Array<{
     serializeBulk: ReturnType<typeof vi.fn>;
     resolveFontId: ReturnType<typeof vi.fn>;
+    resolveFontFaceId: ReturnType<typeof vi.fn>;
     resolveAssetId: ReturnType<typeof vi.fn>;
     internedId: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
+  }> = [];
+  const measurementCores: Array<{
+    registerFont: ReturnType<typeof vi.fn>;
+    textLayoutMetrics: ReturnType<typeof vi.fn>;
+    whenReady: ReturnType<typeof vi.fn>;
+    teardown: ReturnType<typeof vi.fn>;
   }> = [];
   const composer = {
     compose: vi.fn(async () =>
@@ -211,6 +221,7 @@ function setup(options: SetupOptions = {}) {
       const serializer = {
         serializeBulk: vi.fn(() => new Uint8Array([71, 76, 90, 68]).buffer),
         resolveFontId: vi.fn(() => 31),
+        resolveFontFaceId: vi.fn(() => 32),
         resolveAssetId: vi.fn(() => 41),
         internedId: vi.fn((id: string) => (id === 'first' ? 11 : undefined)),
         dispose: vi.fn(),
@@ -225,6 +236,17 @@ function setup(options: SetupOptions = {}) {
         return undefined as unknown as DetachedPngComposer;
       return composer;
     },
+    createTextMeasurementCore: () => {
+      const core = {
+        registerFont: vi.fn(),
+        textLayoutMetrics: vi.fn(() => null),
+        whenReady: vi.fn(async () => undefined),
+        teardown: vi.fn(),
+      };
+      measurementCores.push(core);
+      return core;
+    },
+    prepareCandidateGeometry: vi.fn(() => ({ ok: true as const })),
     now: () => 0,
   };
   return {
@@ -233,6 +255,7 @@ function setup(options: SetupOptions = {}) {
     calls,
     decoders,
     serializers,
+    measurementCores,
     composer,
   };
 }
@@ -241,14 +264,21 @@ async function readySession(fakes = setup()) {
   const session = await fakes.factory.createSession(
     new AbortController().signal,
   );
-  await session.readiness.registerResources(registerInput());
-  return { ...fakes, session };
+  const scene = graph();
+  await session.readiness.registerResources({
+    ...registerInput(),
+    graph: scene,
+  });
+  return { ...fakes, session, graph: scene };
 }
 
 async function appliedSession(fakes = setup()) {
   const ready = await readySession(fakes);
+  await ready.session.readiness.prepareGeometry({
+    signal: new AbortController().signal,
+    remainingMs: 1_000,
+  });
   await ready.session.readiness.applySnapshot({
-    graph: graph(),
     selection: { rootIds: ['first'] },
     viewport: VIEWPORT,
     signal: new AbortController().signal,
@@ -267,6 +297,24 @@ async function fullSession(fakes = setup()) {
 }
 
 describe('createDetachedRenderCoreHostNative', () => {
+  it('owns a fresh measurement core for every candidate session', async () => {
+    const fakes = setup();
+    const first = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    const second = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+
+    expect(fakes.measurementCores).toHaveLength(2);
+    expect(fakes.measurementCores[0]).not.toBe(fakes.measurementCores[1]);
+    await first.dispose();
+    expect(fakes.measurementCores[0]!.teardown).toHaveBeenCalledOnce();
+    expect(fakes.measurementCores[1]!.teardown).not.toHaveBeenCalled();
+    await second.dispose();
+    expect(fakes.measurementCores[1]!.teardown).toHaveBeenCalledOnce();
+  });
+
   it('disposes a constructed decoder and destroys the native session when composer construction fails', async () => {
     const composerError = new Error('composer construction failed');
     const fakes = setup({
@@ -326,6 +374,7 @@ describe('createDetachedRenderCoreHostNative', () => {
     ]);
     expect(Object.keys(session.readiness)).toEqual([
       'registerResources',
+      'prepareGeometry',
       'applySnapshot',
       'settleRender',
     ]);
@@ -374,13 +423,13 @@ describe('createDetachedRenderCoreHostNative', () => {
         return fallback();
       },
     });
-    const ready = await readySession(fakes);
-    const applying = ready.session.readiness.applySnapshot({
-      graph: graph(),
-      selection: { rootIds: ['first'] },
-      viewport: VIEWPORT,
-      signal: new AbortController().signal,
-      remainingMs: 1_000,
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    const scene = graph();
+    const registering = session.readiness.registerResources({
+      ...registerInput(),
+      graph: scene,
     });
     await vi.waitFor(() =>
       expect(fakes.invoke).toHaveBeenCalledWith(
@@ -411,7 +460,37 @@ describe('createDetachedRenderCoreHostNative', () => {
       ),
     ).toBe(false);
     image.resolve(undefined);
-    await applying;
+    await registering;
+    expect(fakes.measurementCores[0]!.registerFont).toHaveBeenCalledWith(
+      31,
+      32,
+      WITH_RESOURCES.fonts[0]!.bytes,
+      { weight: 400, italic: false, isFallback: true },
+    );
+    expect(fakes.serializers[0]!.resolveFontFaceId).toHaveBeenCalledWith(
+      'Candidate',
+      400,
+      false,
+      'latin-ext',
+    );
+    const metalFontPayload = fakes.calls.find(
+      ([command]) => command === DETACHED_RENDERER_COMMANDS.registerFont,
+    )![1] as Uint8Array;
+    const metalFontView = new DataView(metalFontPayload.buffer);
+    expect(metalFontView.getUint32(8, true)).toBe(31);
+    expect(metalFontView.getUint32(12, true)).toBe(32);
+    expect(metalFontView.getUint32(24, true)).toBe(1);
+    expect(metalFontPayload.slice(28)).toEqual(WITH_RESOURCES.fonts[0]!.bytes);
+    await session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
+    await session.readiness.applySnapshot({
+      selection: { rootIds: ['first'] },
+      viewport: VIEWPORT,
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
     expect(
       fakes.calls
         .map(([command]) => command)
@@ -520,20 +599,10 @@ describe('createDetachedRenderCoreHostNative', () => {
           ? seal.promise
           : fallback(),
     });
-    const ready = await readySession(fakes);
-    await expect(
-      ready.session.readiness.registerResources.call({}, registerInput()),
-    ).rejects.toThrow('foreign receiver');
-    await expect(
-      ready.session.readiness.registerResources(registerInput()),
-    ).rejects.toThrow('only legal once');
-    const applying = ready.session.readiness.applySnapshot({
-      graph: graph(),
-      selection: { rootIds: ['first'] },
-      viewport: VIEWPORT,
-      signal: new AbortController().signal,
-      remainingMs: 1_000,
-    });
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    const registering = session.readiness.registerResources(registerInput());
     await vi.waitFor(() =>
       expect(fakes.invoke).toHaveBeenCalledWith(
         DETACHED_RENDERER_COMMANDS.sealResources,
@@ -541,23 +610,62 @@ describe('createDetachedRenderCoreHostNative', () => {
       ),
     );
     await expect(
-      ready.session.readiness.applySnapshot({
+      session.readiness.registerResources.call({}, registerInput()),
+    ).rejects.toThrow('foreign receiver');
+    await expect(
+      session.readiness.registerResources(registerInput()),
+    ).rejects.toThrow(/active|only legal once/);
+    seal.resolve(undefined);
+    await registering;
+    await expect(
+      session.readiness.registerResources(registerInput()),
+    ).rejects.toThrow('only legal once');
+  });
+
+  it('binds preparation and apply to the graph captured during registration', async () => {
+    const fakes = setup();
+    const session = await fakes.factory.createSession(
+      new AbortController().signal,
+    );
+    const registered = graph();
+    await session.readiness.registerResources({
+      ...registerInput(),
+      graph: registered,
+    });
+
+    expect(() =>
+      session.readiness.prepareGeometry({
+        graph: graph(),
+        signal: new AbortController().signal,
+        remainingMs: 100,
+      } as never),
+    ).toThrow('foreign graph');
+    expect(fakes.serializers[0]!.serializeBulk).not.toHaveBeenCalled();
+
+    session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 100,
+    });
+    await expect(
+      session.readiness.applySnapshot({
         graph: graph(),
         selection: { rootIds: ['first'] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
-        remainingMs: 1_000,
-      }),
-    ).rejects.toThrow(/active|registerResources/);
-    seal.resolve(undefined);
-    await applying;
+        remainingMs: 100,
+      } as never),
+    ).rejects.toThrow('foreign graph');
+    expect(fakes.serializers[0]!.serializeBulk).not.toHaveBeenCalled();
   });
 
   it('destroys on an invalid apply deadline before any native mutation', async () => {
     const ready = await readySession();
+    await ready.session.readiness.prepareGeometry({
+      signal: new AbortController().signal,
+      remainingMs: 1_000,
+    });
     await expect(
       ready.session.readiness.applySnapshot({
-        graph: graph(),
         selection: { rootIds: ['first'] },
         viewport: VIEWPORT,
         signal: new AbortController().signal,
@@ -570,7 +678,7 @@ describe('createDetachedRenderCoreHostNative', () => {
     );
     expect(
       ready.calls.some(
-        ([command]) => command === DETACHED_RENDERER_COMMANDS.sealResources,
+        ([command]) => command === DETACHED_RENDERER_COMMANDS.resizeSurface,
       ),
     ).toBe(false);
   });
