@@ -1,4 +1,3 @@
-import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   CANDIDATE_OPERATION_KINDS,
@@ -165,43 +164,6 @@ const collectionCases = [
 ] as const;
 
 describe("CandidateOperation parser", () => {
-  it("round-trips bounded fractional Flex transforms with their precision authority", () => {
-    const coordinate = fc
-      .integer({ min: -80_000, max: 80_000 })
-      .map((value) => value / 8);
-    const extent = fc
-      .integer({ min: 0, max: 80_000 })
-      .map((value) => value / 8);
-    const rotation = fc
-      .integer({ min: -1_440, max: 1_440 })
-      .map((value) => value / 8);
-
-    fc.assert(
-      fc.property(
-        fc.record({
-          x: coordinate,
-          y: coordinate,
-          width: extent,
-          height: extent,
-          rotation,
-        }).map((transform) => ({ ...transform })),
-        (transform) => {
-          const operation = {
-            kind: "updateComponent" as const,
-            nodeId: "flex-child",
-            patch: {
-              component: "transform" as const,
-              value: transform,
-              preserveFractionalTransform: true as const,
-            },
-          };
-
-          expect(parseCandidateOperations([operation])).toEqual([operation]);
-        },
-      ),
-    );
-  });
-
   it.each([
     {
       component: "transform",

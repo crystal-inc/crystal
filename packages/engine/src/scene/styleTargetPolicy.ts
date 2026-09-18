@@ -1,5 +1,8 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
-import { canNodeTypeCarryComponent } from '../nodes/typeConfig/accessors';
+import {
+  canNodeTypeCarryComponent,
+  getGeometryConfig,
+} from '../nodes/typeConfig/accessors';
 
 export type StyleTargetProperty =
   | 'fill'
@@ -36,10 +39,7 @@ function supports(
 }
 
 export function supportsPerSideStroke(node: BaseNode): boolean {
-  // Frames share the same rectangular border contour as rects. Components and
-  // instances are frame-typed nodes with identity components, so this single
-  // policy also exposes the Figma-compatible control for both of them.
-  return node.type === 'rect' || node.type === 'frame';
+  return getGeometryConfig(node).supportsPerSideStroke;
 }
 
 const STYLE_TARGET_POLICIES = {

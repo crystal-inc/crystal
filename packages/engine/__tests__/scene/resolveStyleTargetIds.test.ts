@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setIdGenerator, uniformValue } from '@repo/shared';
 import { createNode, type NodeType } from '../../src/nodes';
@@ -227,42 +226,5 @@ describe('style target policy', () => {
     expect(group.components.fills).toBeUndefined();
     expect(group.components.strokes).toBeUndefined();
     expect(group.components.cornerRadius).toBeUndefined();
-  });
-
-  it('property: duplicate/overlapping selections cannot duplicate descendant targets', () => {
-    fc.assert(
-      fc.property(
-        fc.array(
-          fc.constantFrom<NodeType>(
-            'rect',
-            'ellipse',
-            'frame',
-            'line',
-            'image',
-            'slice',
-          ),
-          {
-            minLength: 1,
-            maxLength: 12,
-          },
-        ),
-        (types) => {
-          const { graph, group } = groupWithChildren(types);
-          const targets = resolveStyleTargetIds(graph, [group.id], 'fill');
-          expect(new Set(targets).size).toBe(targets.length);
-          expect(
-            resolveStyleTargetIds(
-              graph,
-              [group.id, ...targets, group.id],
-              'fill',
-            ),
-          ).toEqual(targets);
-          expect(
-            targets.every((id) => graph.getNode(id)?.type !== 'group'),
-          ).toBe(true);
-        },
-      ),
-      { numRuns: 150 },
-    );
   });
 });

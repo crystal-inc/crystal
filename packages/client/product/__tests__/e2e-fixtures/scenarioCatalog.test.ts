@@ -209,6 +209,97 @@ function textFingerprint(options: {
   return sceneFingerprint(graph);
 }
 
+function layoutChildFingerprint(options: {
+  readonly participation: 'flow' | 'absolute';
+  readonly x: number;
+  readonly y: number;
+  readonly horizontalSizing?: 'fixed' | 'hug' | 'fill';
+  readonly width?: number;
+}): string {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame', {
+    transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        mode: 'flex',
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 10 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: false,
+      },
+    },
+  });
+  parent.id = 'layout-parent';
+  parent.name = 'Layout parent';
+  graph.addNode(parent);
+
+  const child = createNode('rect', {
+    transform: {
+      x: options.x,
+      y: options.y,
+      width: options.width ?? 20,
+      height: 20,
+      rotation: 0,
+    },
+    layoutChild: {
+      sizing: {
+        horizontal: options.horizontalSizing ?? 'fixed',
+        vertical: 'fixed',
+      },
+      participation: options.participation,
+      bounds: { horizontal: {}, vertical: {} },
+    },
+  });
+  child.id = 'layout-child';
+  child.name = 'Layout child';
+  graph.addNode(child, parent.id);
+  return sceneFingerprint(graph);
+}
+
+function layoutContainerFingerprint(options: {
+  readonly verticalSizing: 'fixed' | 'hug';
+  readonly height: number;
+}): string {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame', {
+    transform: {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: options.height,
+      rotation: 0,
+    },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        mode: 'flex',
+        direction: 'vertical',
+        sizing: {
+          horizontal: 'fixed',
+          vertical: options.verticalSizing,
+        },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 10 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: false,
+      },
+    },
+  });
+  parent.id = 'layout-parent';
+  parent.name = 'Layout parent';
+  graph.addNode(parent);
+  return sceneFingerprint(graph);
+}
+
 describe('scenarioCatalog', () => {
   it('owns one canonical workspace and the approved E2E scenarios', () => {
     expect(E2E_WORKSPACE).toEqual({
@@ -661,6 +752,9 @@ describe('scenarioCatalog', () => {
     expect(textFingerprint({ autoResize: 'auto-width', width: 80 })).toBe(
       textFingerprint({ autoResize: 'auto-width', width: 81 }),
     );
+    expect(textFingerprint({ autoResize: 'auto-width', height: 24 })).toBe(
+      textFingerprint({ autoResize: 'auto-width', height: 25 }),
+    );
     expect(textFingerprint({ autoResize: 'auto-height', height: 24 })).toBe(
       textFingerprint({ autoResize: 'auto-height', height: 25 }),
     );
@@ -668,9 +762,6 @@ describe('scenarioCatalog', () => {
       textFingerprint({ autoResize: 'auto-both', width: 80, height: 24 }),
     ).toBe(textFingerprint({ autoResize: 'auto-both', width: 81, height: 25 }));
 
-    expect(textFingerprint({ autoResize: 'auto-width', height: 24 })).not.toBe(
-      textFingerprint({ autoResize: 'auto-width', height: 25 }),
-    );
     expect(textFingerprint({ autoResize: 'auto-height', width: 80 })).not.toBe(
       textFingerprint({ autoResize: 'auto-height', width: 81 }),
     );
@@ -679,6 +770,45 @@ describe('scenarioCatalog', () => {
     );
     expect(textFingerprint({ autoResize: 'auto-both', x: 10 })).not.toBe(
       textFingerprint({ autoResize: 'auto-both', x: 11 }),
+    );
+  });
+
+  it('ignores parent-owned flow positions but fingerprints absolute positions', () => {
+    expect(
+      layoutChildFingerprint({ participation: 'flow', x: 10, y: 20 }),
+    ).toBe(layoutChildFingerprint({ participation: 'flow', x: 11, y: 19 }));
+    expect(
+      layoutChildFingerprint({ participation: 'absolute', x: 10, y: 20 }),
+    ).not.toBe(
+      layoutChildFingerprint({ participation: 'absolute', x: 11, y: 19 }),
+    );
+  });
+
+  it('ignores layout-owned container and flow-child dimensions', () => {
+    expect(
+      layoutContainerFingerprint({ verticalSizing: 'hug', height: 100 }),
+    ).toBe(layoutContainerFingerprint({ verticalSizing: 'hug', height: 101 }));
+    expect(
+      layoutContainerFingerprint({ verticalSizing: 'fixed', height: 100 }),
+    ).not.toBe(
+      layoutContainerFingerprint({ verticalSizing: 'fixed', height: 101 }),
+    );
+    expect(
+      layoutChildFingerprint({
+        participation: 'flow',
+        horizontalSizing: 'fill',
+        x: 10,
+        y: 20,
+        width: 20,
+      }),
+    ).toBe(
+      layoutChildFingerprint({
+        participation: 'flow',
+        horizontalSizing: 'fill',
+        x: 10,
+        y: 20,
+        width: 21,
+      }),
     );
   });
 

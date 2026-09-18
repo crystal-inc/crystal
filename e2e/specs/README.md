@@ -17,11 +17,11 @@ Deeper background for a group lives in a README beside its specs — currently
 The [live native gate](editor/design-agent/README.md) uses isolated local services,
 a real test account and the deployed provider. It is excluded from ordinary suites.
 
-| test | what it checks |
-| --- | --- |
-| `LIVE-AI-001 — a simple prompt produces a reviewed and presented native document` | one dashboard submission creates a real document, displays the actual proposal, requires explicit approval and ends with the current native scene presented |
-| `LIVE-AI-002 — a composed design reaches review and canonical native presentation` | a complex real request passes the same review, canonical commit and native presentation boundaries |
-| `LIVE-AI-003 — cancelling a real run leaves the document uncommitted` | normal cancellation stops an actual request before canonical commit and removes approval availability |
+| test                                                                               | what it checks                                                                                                                                              |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LIVE-AI-001 — a simple prompt produces a reviewed and presented native document`  | one dashboard submission creates a real document, displays the actual proposal, requires explicit approval and ends with the current native scene presented |
+| `LIVE-AI-002 — a composed design reaches review and canonical native presentation` | a complex real request passes the same review, canonical commit and native presentation boundaries                                                          |
+| `LIVE-AI-003 — cancelling a real run leaves the document uncommitted`              | normal cancellation stops an actual request before canonical commit and removes approval availability                                                       |
 
 ## editor / creation — making a shape
 
@@ -69,6 +69,28 @@ the app — rather than product behaviour.
 | `delivers trusted captured drag events while Shift is held`                            | modifier state survives a captured drag                       |
 | `creates one rectangle by trusted captured native click`                               | the delivery path produces exactly one node, not zero or two  |
 | `cheap-resets the same boot and creates one rectangle by trusted captured native drag` | the cheap reset leaves a state clean enough to create again   |
+
+---
+
+## editor / auto-layout — current Flex contract
+
+Ten independently reset flows cover the current Auto Layout contract on both
+`web-chromium` and `macos-embedded`. Each flow groups related transitions so the
+suite keeps runtime short while every normative row still owns one executable
+`evidence(...)` observation.
+
+| test                                                           | what it checks                                                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `F1 — create, wrap, and insert`                                | creating and toggling Auto Layout, inserting a freshly drawn child, visibility and absolute participation preserve the expected hierarchy and geometry |
+| `F2 — structure, clipboard, and persistence`                   | structural edits, copy/paste, undo/redo and reload retain canonical Flex state without duplicating or reordering children                              |
+| `F3 — axes, alignment, and spacing`                            | direction, physical alignment, distribution, padding and gap controls produce the same settled positions before and after axis changes                 |
+| `F4 — sizing and layout box`                                   | Fixed, Hug, Fill, min/max bounds, asymmetric padding and stroke inclusion resolve to finite deterministic layout boxes                                 |
+| `F5 — responsive canvas behavior`                              | resizing, wrapping, overflow, absolute children and live insertion update paint, hit testing and child placement together                              |
+| `F5b — responsive paint, transform, stacking, and reparenting` | transforms, stacking order, clipping, reparenting and scaling preserve paint and semantic geometry through undo and reload                             |
+| `F6 — text and nested reflow`                                  | auto-width, auto-height and fixed text edits remeasure nested Hug/Fill layouts and settle identically on web and native                                |
+| `F7 — component and instance authority`                        | components and instances participate in Auto Layout while main-component authority and occurrence geometry remain intact                               |
+| `F8 — tokens and modes`                                        | binding, editing, switching and removing layout Tokens reflow once and remain one coherent history operation                                           |
+| `F9 — atomic multi-selection`                                  | mixed selections expose honest mixed values and apply shared container and child edits atomically to every compatible target                           |
 
 ---
 
@@ -165,11 +187,11 @@ you selected, the last thing you typed, a variable, a paste, another session.
 
 ### Live editing
 
-| test                                                                                  | what it checks                                                                                             |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `captures the caret and selection after entering an existing text node`               | entering text exposes a visible caret and a visible range selection                                       |
-| `keeps editing active after choosing a font family and types with the new family`      | choosing a font does not end editing, and text typed afterwards inherits the chosen family                 |
-| `zooms over selected text while the live editor is active`                            | modifier-wheel zoom works over the text overlay without dropping the active editor or its current selection |
+| test                                                                              | what it checks                                                                                              |
+| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `captures the caret and selection after entering an existing text node`           | entering text exposes a visible caret and a visible range selection                                         |
+| `keeps editing active after choosing a font family and types with the new family` | choosing a font does not end editing, and text typed afterwards inherits the chosen family                  |
+| `zooms over selected text while the live editor is active`                        | modifier-wheel zoom works over the text overlay without dropping the active editor or its current selection |
 
 ---
 

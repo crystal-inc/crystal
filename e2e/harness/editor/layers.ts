@@ -1,3 +1,5 @@
+import { browser } from '@wdio/globals';
+
 import {
   accessibleElementBounds,
   findAllByAccessibleName,
@@ -349,9 +351,26 @@ export function createLayerActions(
         row,
         await sidebarScrollContainer(target, automationProfile),
       );
+      let selectedAfterActivation =
+        automationProfile.id === 'macos-mac2'
+          ? await readElementSelected(target, automationProfile, row)
+          : false;
+      if (automationProfile.id === 'macos-embedded') {
+        try {
+          await browser.waitUntil(
+            () => readElementSelected(target, automationProfile, row),
+            { timeout: 500, interval: 50 },
+          );
+          selectedAfterActivation = true;
+        } catch {
+          // One bounded retry below handles WebKit acknowledging a native
+          // pointer action without delivering the layer-row activation.
+        }
+      }
       if (
-        automationProfile.id === 'macos-mac2' &&
-        !(await readElementSelected(target, automationProfile, row))
+        (automationProfile.id === 'macos-mac2' ||
+          automationProfile.id === 'macos-embedded') &&
+        !selectedAfterActivation
       ) {
         row = await waitForUniqueActionableLayerRow(
           target,

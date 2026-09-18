@@ -377,6 +377,11 @@ export async function prepareScenarioWithRecovery(operations: {
     await operations.recover();
     return "recovery";
   }
-  await operations.cold();
-  return "cold";
+  try {
+    await operations.cold();
+    return "cold";
+  } catch {
+    await operations.recover();
+    return "recovery";
+  }
 }

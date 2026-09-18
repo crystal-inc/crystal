@@ -111,7 +111,10 @@ export const NODE_TYPE_DEFINITIONS = {
         unwrappable: true,
         hoverBehavior: 'body-when-empty',
       },
-      geometry: { alwaysPixelSnaps: true },
+      geometry: {
+        alwaysPixelSnaps: true,
+        supportsPerSideStroke: true,
+      },
       autoLayout: { hosts: true },
       wrapping: {
         removesDefaultFillsWhenWrappingExistingNodes: true,
@@ -137,6 +140,7 @@ export const NODE_TYPE_DEFINITIONS = {
   rect: defineNodeTypeWithoutCreationProperties(
     RECT_DEFAULTS,
     viewportBoxCreation(),
+    { geometry: { supportsPerSideStroke: true } },
   ),
   ellipse: defineNodeTypeWithoutCreationProperties(
     ELLIPSE_DEFAULTS,

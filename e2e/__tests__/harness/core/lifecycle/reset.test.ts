@@ -36,6 +36,24 @@ describe("scenario reset lifecycle", () => {
     assert.deepEqual(calls, ["cold"]);
   });
 
+  it("performs one dedicated recovery when cold boot preparation fails", async () => {
+    let coldCalls = 0;
+    let recoveryCalls = 0;
+    const mode = await prepareScenarioWithRecovery({
+      tryCheap: async () => false,
+      cold: async () => {
+        coldCalls += 1;
+        throw new Error("cold reset stalled");
+      },
+      recover: async () => {
+        recoveryCalls += 1;
+      },
+    });
+    assert.equal(mode, "recovery");
+    assert.equal(coldCalls, 1);
+    assert.equal(recoveryCalls, 1);
+  });
+
   it("uses cheap reset without cold boot when the control is ready", async () => {
     let coldCalls = 0;
     const mode = await prepareScenarioWithRecovery({

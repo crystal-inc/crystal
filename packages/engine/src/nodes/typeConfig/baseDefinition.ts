@@ -55,6 +55,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     primitive: 'rect',
     alwaysPixelSnaps: false,
     transformWritePrecision: 'rounded',
+    supportsPerSideStroke: false,
   },
   exporting: {
     framing: 'node-subtree',

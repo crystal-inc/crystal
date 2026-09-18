@@ -621,6 +621,53 @@ export async function createPropertyControl(
       await activateControl(() =>
         propertyPressOptions(target, automationProfile),
       );
+      if (automationProfile.id === 'macos-embedded') {
+        const waitForChooserOpen = async (): Promise<boolean> => {
+          try {
+            await browser.waitUntil(
+              async () =>
+                (
+                  await requireUniqueControl(
+                    target,
+                    automationProfile,
+                    name,
+                    scope,
+                  )
+                )
+                  .getAttribute('aria-expanded')
+                  .then((value) => value === 'true'),
+              { timeout: 500, interval: 50 },
+            );
+            return true;
+          } catch {
+            // The bounded retry/fallback below owns the diagnosis through the
+            // normal option lookup, so a swallowed click is not a test failure.
+            return false;
+          }
+        };
+        let opened = await waitForChooserOpen();
+        if (!opened) {
+          // WebKit can acknowledge a real native pointer click without
+          // delivering the chooser activation. Confirm the observable popup
+          // state and retry once; option lookup below remains the final proof.
+          await activateControl(() =>
+            propertyPressOptions(target, automationProfile),
+          );
+          opened = await waitForChooserOpen();
+        }
+        if (!opened) {
+          const refreshedControl = await requireUniqueControl(
+            target,
+            automationProfile,
+            name,
+            scope,
+          );
+          await browser.execute(
+            (element: HTMLElement) => element.click(),
+            refreshedControl as unknown as HTMLElement,
+          );
+        }
+      }
       if (options.filter === true) {
         await input.keyboard.press('Meta+a');
         await input.keyboard.type(value);
@@ -631,6 +678,34 @@ export async function createPropertyControl(
       await input.clickControl(
         await waitForUniquePropertyOption(target, automationProfile, value),
       );
+      if (automationProfile.id === 'macos-embedded') {
+        let closed = false;
+        try {
+          await browser.waitUntil(
+            async () =>
+              (
+                await requireUniqueControl(
+                  target,
+                  automationProfile,
+                  name,
+                  scope,
+                )
+              )
+                .getAttribute('aria-expanded')
+                .then((expanded) => expanded === 'false'),
+            { timeout: 500, interval: 50 },
+          );
+          closed = true;
+        } catch {
+          // The retry below is bounded; the caller's value assertion remains
+          // the final proof that the selected option was applied.
+        }
+        if (!closed) {
+          await input.clickControl(
+            await waitForUniquePropertyOption(target, automationProfile, value),
+          );
+        }
+      }
     },
     setValue,
     async setNumber(value: number): Promise<void> {

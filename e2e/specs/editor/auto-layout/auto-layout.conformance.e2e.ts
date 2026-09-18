@@ -3044,12 +3044,8 @@ describe('Auto Layout current-contract product conformance', () => {
     await verifySemanticScale();
   });
 
-  it(title('F6'), async function (this: { skip(): never }) {
+  it(title('F6'), async () => {
     const harness = await prepare();
-    // The native text-resize path is owned by the text PR and lands first.
-    // Keep the web oracle active while reporting this row as pending on native
-    // instead of disguising the known dependency as an Auto Layout failure.
-    if (harness.automationProfile.id === 'macos-embedded') this.skip();
     const autoWidthBefore = await exactBounds(harness, 'AL Text Auto Width');
     await selectPath(harness, ['AL Text Parent', 'AL Text Auto Width']);
     await harness.input.keyboard.press('Enter');
@@ -3114,7 +3110,6 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(autoHeightAfter.height).toBeGreaterThan(autoHeightBefore.height);
     });
 
-    await selectPath(harness, ['AL Text Parent', 'AL Text Auto Height']);
     await (
       await harness.editor.property('Layout child width sizing')
     ).chooseOption('Fill');
