@@ -25,7 +25,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Toke
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
-@repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
+@repo/engine/layout      — current Flex auto-layout contract, canonicalizer, solver, and layout-box helpers
 @repo/engine/tokens      — TokenStore + Token type registry + Property contracts +
                             types + resolver + binding + import/export
 @repo/engine/serialization — canonical scene snapshot + resource bundle codecs (canonical JSON / hashing comes from `@repo/shared`)
@@ -79,7 +79,7 @@ src/
 │   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
 ├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
-│   ├── registry.ts            — stable 17-type catalog and declarative definitions
+│   ├── registry.ts            — stable 18-type catalog and declarative definitions
 │   ├── registryCompiler.ts    — registry invariants and authored-value validation
 │   ├── registryTypes.ts       — what the REGISTRY adds: authoring/value schemas, drafts, results
 │   ├── typeCompatibility.ts   — when a reference of one Token type satisfies another
@@ -1166,7 +1166,11 @@ canConvertNodeType(graph, id, newType)      // → boolean
 
 ## Layout (`@repo/engine/layout`)
 
-Auto-layout on a frame: stacked direction, padding, gap, alignment. `resolveAutoLayout(frameTransform, layout, childInputs)` is a **pure** compute pass — given the frame's transform, layout config, and children's `(transform, layoutChild)` inputs, returns `{ frameSize, children: Map<id, LayoutResult> }`. Caller writes the resolved transforms back to the graph (renderer's `AutoLayoutSystem` does this each frame).
+Auto-layout has one public scene contract: `FlexLayout` on the container and
+`FlexItemLayout` on each child. `createAuthoredFlexState` decodes a closed scene
+snapshot, `canonicalizeFlexState` normalizes it without source-specific runtime
+branches, and `resolveFlexLayout` returns a pure geometry resolution. The
+renderer owns the single atomic projection/write pipeline for those results.
 
 ## Paths (`@repo/engine/paths`)
 

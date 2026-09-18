@@ -1,89 +1,99 @@
 import type { Bounds } from '../geometry/types';
-import { DEFAULT_LAYOUT_CONFIG } from './defaults';
-import type { CrossAxisAlign, LayoutConfig, LayoutMode } from './types';
+import { DEFAULT_FLEX_LAYOUT } from './defaults';
+import type { FlexDirection, FlexLayout } from './flex/types';
 
-/**
- * Infer a LayoutConfig from a set of bounding boxes — used when wrapping a
- * multi-selection in a new auto-layout frame so the visual arrangement is
- * preserved as closely as possible.
- *
- * Heuristics:
- * - `mode`: horizontal if X spread ≥ Y spread, else vertical
- * - `gap`: average distance between consecutive items along the primary axis
- *   (rounded to integer, clamped to ≥ 0)
- * - `crossAxisAlign`: detected as min/center/max if all items already align
- *   to the same edge on the cross axis (within 1px tolerance), else 'min'
- */
-export function inferLayoutFromBounds(bounds: readonly Bounds[]): LayoutConfig {
-  if (bounds.length === 0) return { ...DEFAULT_LAYOUT_CONFIG };
-
+function inferredDirection(
+  bounds: readonly Bounds[],
+  preferredDirection?: FlexDirection,
+): FlexDirection {
+  if (preferredDirection) return preferredDirection;
   const spreadX =
     Math.max(...bounds.map((b) => b.x + b.width)) -
     Math.min(...bounds.map((b) => b.x));
   const spreadY =
     Math.max(...bounds.map((b) => b.y + b.height)) -
     Math.min(...bounds.map((b) => b.y));
+  return spreadX >= spreadY ? 'horizontal' : 'vertical';
+}
 
-  const mode: LayoutMode = spreadX >= spreadY ? 'horizontal' : 'vertical';
-
+/** Infer the sole current Flex configuration for create/re-enable operations. */
+export function inferCurrentLayoutFromBounds(
+  bounds: readonly Bounds[],
+  container?: Bounds,
+  preferredDirection?: FlexDirection,
+): FlexLayout {
+  if (bounds.length === 0) {
+    return {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: preferredDirection ?? 'horizontal',
+      sizing: { ...DEFAULT_FLEX_LAYOUT.sizing },
+      alignment: { ...DEFAULT_FLEX_LAYOUT.alignment },
+      distribution: { ...DEFAULT_FLEX_LAYOUT.distribution },
+      counterAxis: { ...DEFAULT_FLEX_LAYOUT.counterAxis },
+      padding: { ...DEFAULT_FLEX_LAYOUT.padding },
+    };
+  }
+  const direction = inferredDirection(bounds, preferredDirection);
   const sorted = [...bounds].sort((a, b) =>
-    mode === 'horizontal' ? a.x - b.x : a.y - b.y,
+    direction === 'horizontal' ? a.x - b.x : a.y - b.y,
   );
   let totalGap = 0;
   let gapCount = 0;
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1]!;
-    const curr = sorted[i]!;
+  for (let index = 1; index < sorted.length; index += 1) {
+    const previous = sorted[index - 1]!;
+    const current = sorted[index]!;
     const gap =
-      mode === 'horizontal'
-        ? curr.x - (prev.x + prev.width)
-        : curr.y - (prev.y + prev.height);
+      direction === 'horizontal'
+        ? current.x - (previous.x + previous.width)
+        : current.y - (previous.y + previous.height);
     if (gap >= 0) {
       totalGap += gap;
-      gapCount++;
+      gapCount += 1;
     }
   }
-  const gap = gapCount > 0 ? Math.max(0, Math.round(totalGap / gapCount)) : 0;
-
+  let horizontalPadding = 0;
+  let verticalPadding = 0;
+  if (container) {
+    const minX = Math.min(...bounds.map((b) => b.x));
+    const maxX = Math.max(...bounds.map((b) => b.x + b.width));
+    const minY = Math.min(...bounds.map((b) => b.y));
+    const maxY = Math.max(...bounds.map((b) => b.y + b.height));
+    horizontalPadding = Math.max(
+      0,
+      Math.min(minX - container.x, container.x + container.width - maxX),
+    );
+    verticalPadding = Math.max(
+      0,
+      Math.min(minY - container.y, container.y + container.height - maxY),
+    );
+  }
   return {
-    ...DEFAULT_LAYOUT_CONFIG,
-    mode,
-    crossAxisAlign: inferCrossAlign(bounds, mode),
-    gap,
+    ...DEFAULT_FLEX_LAYOUT,
+    direction,
+    sizing: { horizontal: 'hug', vertical: 'hug' },
+    alignment: { horizontal: 'start', vertical: 'start' },
+    distribution: {
+      mode: 'packed',
+      gap: gapCount === 0 ? 0 : Math.round(totalGap / gapCount),
+    },
+    counterAxis: { mode: 'auto' },
+    padding: {
+      top: verticalPadding,
+      right: horizontalPadding,
+      bottom: verticalPadding,
+      left: horizontalPadding,
+    },
   };
 }
 
-function inferCrossAlign(bounds: readonly Bounds[], mode: LayoutMode): CrossAxisAlign {
-  const tolerance = 1;
-  const crossStart = (b: Bounds) => (mode === 'horizontal' ? b.y : b.x);
-  const crossEnd = (b: Bounds) =>
-    mode === 'horizontal' ? b.y + b.height : b.x + b.width;
-
-  const minEdge = Math.min(...bounds.map(crossStart));
-  const maxEdge = Math.max(...bounds.map(crossEnd));
-  const centerLine = (minEdge + maxEdge) / 2;
-
-  if (bounds.every((b) => Math.abs(crossStart(b) - minEdge) < tolerance)) return 'min';
-  if (bounds.every((b) => Math.abs(crossEnd(b) - maxEdge) < tolerance)) return 'max';
-  if (bounds.every((b) => Math.abs((crossStart(b) + crossEnd(b)) / 2 - centerLine) < tolerance)) {
-    return 'center';
-  }
-  return 'min';
-}
-
-/**
- * Sort items by the primary-axis position of their bounding box.
- * Generic on item type so callers can pass IDs (with a getBounds lookup) or
- * any other keyed object.
- */
 export function sortByPrimaryAxis<T>(
   items: readonly T[],
   getBounds: (item: T) => Bounds,
-  mode: LayoutMode,
+  direction: FlexDirection,
 ): T[] {
   return [...items].sort((a, b) => {
-    const ba = getBounds(a);
-    const bb = getBounds(b);
-    return mode === 'horizontal' ? ba.x - bb.x : ba.y - bb.y;
+    const left = getBounds(a);
+    const right = getBounds(b);
+    return direction === 'horizontal' ? left.x - right.x : left.y - right.y;
   });
 }
