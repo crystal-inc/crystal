@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
-import type { ContainerSizingMode } from '@repo/engine/layout';
+import type { FlexContainerSizing } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
 import { useTransform } from '../hooks/useTransform';
 import { useAutoLayout } from '../hooks/useAutoLayout';
@@ -74,7 +74,7 @@ function SizingToggle({
   onCycle,
 }: {
   axis: 'W' | 'H';
-  mode: ContainerSizingMode;
+  mode: FlexContainerSizing | symbol;
   onCycle: () => void;
 }): ReactNode {
   return (
@@ -85,12 +85,15 @@ function SizingToggle({
         e.stopPropagation();
         onCycle();
       }}
+      aria-label={`${axis === 'W' ? 'Width' : 'Height'} sizing: ${
+        isMixed(mode) ? 'Mixed' : mode === 'hug' ? 'Hug contents' : 'Fixed'
+      } — click to ${isMixed(mode) ? 'set Fixed' : 'toggle'}`}
       title={`${axis === 'W' ? 'Width' : 'Height'} sizing: ${
-        mode === 'hug' ? 'Hug contents' : 'Fixed'
-      } — click to toggle`}
+        isMixed(mode) ? 'Mixed' : mode === 'hug' ? 'Hug contents' : 'Fixed'
+      } — click to ${isMixed(mode) ? 'set Fixed' : 'toggle'}`}
       className='flex items-center justify-center w-4 h-4 rounded text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
     >
-      {mode === 'hug' ? <HugIcon /> : <FixedIcon />}
+      {isMixed(mode) ? '–' : mode === 'hug' ? <HugIcon /> : <FixedIcon />}
     </button>
   );
 }
@@ -150,11 +153,14 @@ export function TransformInputs({
     height,
     rotation,
     isLineOrArrow,
+    positionReadOnly,
     exists,
     setX,
     setY,
     setWidth,
     setHeight,
+    widthEdit,
+    heightEdit,
     setRotation,
     rotate90,
     toggleFlipHorizontal,
@@ -219,7 +225,11 @@ export function TransformInputs({
       axis='W'
       mode={layout.widthSizing}
       onCycle={() =>
-        setWidthSizing(layout.widthSizing === 'hug' ? 'fixed' : 'hug')
+        setWidthSizing(
+          isMixed(layout.widthSizing) || layout.widthSizing === 'hug'
+            ? 'fixed'
+            : 'hug',
+        )
       }
     />
   ) : (
@@ -230,7 +240,11 @@ export function TransformInputs({
       axis='H'
       mode={layout.heightSizing}
       onCycle={() =>
-        setHeightSizing(layout.heightSizing === 'hug' ? 'fixed' : 'hug')
+        setHeightSizing(
+          isMixed(layout.heightSizing) || layout.heightSizing === 'hug'
+            ? 'fixed'
+            : 'hug',
+        )
       }
     />
   ) : (
@@ -248,7 +262,7 @@ export function TransformInputs({
           <div className='mb-0.5'>
             <PropertyDecisionBoundary
               availability={selection.property(
-                PROPERTY_TARGET.children.layout.mode,
+                PROPERTY_TARGET.children.flexLayout,
               )}
             >
               <AutoLayoutModeSelector selection={selection} />
@@ -283,12 +297,17 @@ export function TransformInputs({
                   availability={selection.property(PROPERTY_TARGET.transform.x)}
                 >
                   <PropertyInput
-                    nodeId={firstId}
+                    nodeId={positionReadOnly ? undefined : firstId}
                     sceneTarget={singleSceneTarget}
-                    target={{ kind: 'transform', field: 'x' }}
+                    target={
+                      positionReadOnly
+                        ? undefined
+                        : { kind: 'transform', field: 'x' }
+                    }
                     label='X'
                     value={valueOrFallback<number>(x, 0)}
                     onChange={setX}
+                    readOnly={positionReadOnly}
                     mixed={isMixed(x)}
                     mixedDetails={popover('x')}
                   />
@@ -297,12 +316,17 @@ export function TransformInputs({
                   availability={selection.property(PROPERTY_TARGET.transform.y)}
                 >
                   <PropertyInput
-                    nodeId={firstId}
+                    nodeId={positionReadOnly ? undefined : firstId}
                     sceneTarget={singleSceneTarget}
-                    target={{ kind: 'transform', field: 'y' }}
+                    target={
+                      positionReadOnly
+                        ? undefined
+                        : { kind: 'transform', field: 'y' }
+                    }
                     label='Y'
                     value={valueOrFallback<number>(y, 0)}
                     onChange={setY}
+                    readOnly={positionReadOnly}
                     mixed={isMixed(y)}
                     mixedDetails={popover('y')}
                   />
@@ -329,6 +353,7 @@ export function TransformInputs({
                   ariaLabel='Width'
                   value={valueOrFallback<number>(width, 0)}
                   onChange={setWidth}
+                  editBinding={widthEdit}
                   readOnly={isLineOrArrow}
                   min={1}
                   mixed={isMixed(width)}
@@ -348,6 +373,7 @@ export function TransformInputs({
                   ariaLabel='Height'
                   value={valueOrFallback<number>(height, 0)}
                   onChange={setHeight}
+                  editBinding={heightEdit}
                   readOnly={isLineOrArrow}
                   min={1}
                   mixed={isMixed(height)}
@@ -437,7 +463,7 @@ export function TransformInputs({
         {supportsAutoLayout && (
           <PropertyDecisionBoundary
             availability={selection.property(
-              PROPERTY_TARGET.children.layout.mode,
+              PROPERTY_TARGET.children.flexLayoutLeaf.distribution.gap,
             )}
           >
             <AutoLayoutDetails selection={selection} />

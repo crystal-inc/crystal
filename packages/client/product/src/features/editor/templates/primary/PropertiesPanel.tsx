@@ -200,10 +200,10 @@ function SelectionInspector() {
           <RadialShapeInputs selection={selection} />
         </PropertyDecisionBoundary>
       )}
-      {singleTarget && (
+      {has('layoutChild') && (
         <PropertyDecisionBoundary
           availability={selection.property(
-            PROPERTY_TARGET.layoutChild.isAbsolute,
+            PROPERTY_TARGET.layoutChild.participation,
           )}
         >
           <LayoutChildInputs selection={selection} />

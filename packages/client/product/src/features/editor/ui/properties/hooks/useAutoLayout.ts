@@ -1,27 +1,25 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
 import { useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
-import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
+import { useEditSelection } from './useEditSelection';
+import { useNodeReader } from './useNodeReader';
 import {
   getNodeAutoLayout,
-  type LayoutConfig,
-  type LayoutChildConfig,
+  isCurrentFlexFlowChild,
+  type FlexAlignment,
+  type FlexCounterAxisMode,
+  type FlexDirection,
+  type FlexDistribution,
+  type FlexItemLayout,
+  type FlexItemSizing,
+  type FlexLayout,
+  type FlexStacking,
 } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
-import {
-  createSetPropertyIntent,
-  type EditIntent,
-  type LayoutEditIntent,
-} from '@repo/engine/operations';
-import type { PropertyValue } from '@repo/engine/nodes';
-import {
-  sceneTargetKey,
-  type ResolvedSceneTarget,
-  type SceneTarget,
-} from '@repo/engine/scene';
+import { createSetPropertyIntent } from '@repo/engine/operations';
+import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
 import { LayoutLiveEditSession } from '@repo/renderer';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -31,37 +29,24 @@ import {
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import type { NumberEditBinding } from '../inputs/NumberEditBinding';
 import { PROPERTY_TARGET } from '../propertyTargets';
+import {
+  createAutoLayoutEditIntents,
+  type FlexLayoutEdit,
+} from '@/features/editor/core/operations/createAutoLayoutEditIntents';
+import {
+  createLayoutChildBoundEditIntents,
+  createLayoutChildSizingEditIntents,
+} from '@/features/editor/core/operations/createLayoutChildEditIntents';
+import { AUTO_LAYOUT_PROPERTY_TARGETS } from '@/features/editor/core/operations/autoLayoutPropertyTargets';
+import { useLayoutEditSelection } from '@/features/editor/core/workspace/useLayoutEditSession';
+import { MIXED } from '@/features/editor/core/utils/mixed';
+import {
+  isCounterAxisLayout,
+  reduceAutoLayoutSelection,
+  reduceLayoutChildSelection,
+} from '@/features/editor/core/operations/autoLayoutSelection';
 
 const layoutState = createStateProvider();
-type SourceableLayoutField =
-  | 'gap'
-  | 'paddingTop'
-  | 'paddingRight'
-  | 'paddingBottom'
-  | 'paddingLeft';
-const SOURCEABLE_LAYOUT_FIELDS = new Set<SourceableLayoutField>([
-  'gap',
-  'paddingTop',
-  'paddingRight',
-  'paddingBottom',
-  'paddingLeft',
-]);
-
-function isSourceableLayoutField(
-  field: keyof LayoutConfig,
-): field is SourceableLayoutField {
-  return SOURCEABLE_LAYOUT_FIELDS.has(field as SourceableLayoutField);
-}
-
-const LAYOUT_PROPERTIES = PROPERTY_TARGET.children.layout;
-
-function layoutIntent<Key extends keyof LayoutConfig>(
-  target: SceneTarget,
-  key: Key,
-  value: PropertyValue<(typeof LAYOUT_PROPERTIES)[Key]>,
-): LayoutEditIntent {
-  return createSetPropertyIntent(target, LAYOUT_PROPERTIES[key], value);
-}
 
 function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
   const targetKey = targets
@@ -89,37 +74,24 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
     current.current = { session, targetKey };
   }, [cancel, targetKey]);
   const intents = useCallback(
-    (partial: Partial<LayoutConfig>) => {
-      const batch: LayoutEditIntent[] = [];
-      for (const { target } of targets) {
-        for (const key of Object.keys(partial) as (keyof LayoutConfig)[]) {
-          const rawValue = partial[key];
-          if (rawValue === undefined && key !== 'wrap') {
-            throw new Error(`Layout property '${key}' cannot be absent`);
-          }
-          const value = rawValue as PropertyValue<
-            (typeof LAYOUT_PROPERTIES)[typeof key]
-          >;
-          batch.push(layoutIntent(target, key, value));
-          if (isSourceableLayoutField(key)) {
-            batch.push({
-              kind: 'clear-binding',
-              target,
-              binding: { kind: 'layout', field: key },
-            });
-          }
-        }
-      }
-      return batch;
+    (edit: FlexLayoutEdit) => {
+      const localScene = getCurrentLocalScene();
+      return createAutoLayoutEditIntents(targets, edit, ({ node }) =>
+        localScene
+          ? localScene
+              .getEffectiveChildEntries(node.id)
+              .map(({ node: child }) => child)
+          : [],
+      );
     },
     [targets],
   );
   const write = useCallback(
-    (nextLabel: string, partial: Partial<LayoutConfig>) => {
+    (nextLabel: string, edit: FlexLayoutEdit) => {
       label.current = nextLabel;
       const active = current.current;
       if (active?.targetKey === targetKey) {
-        active.session.preview(intents(partial));
+        active.session.preview(intents(edit));
         return;
       }
       active?.session.cancel();
@@ -131,7 +103,7 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
         localScene,
       });
       discrete.begin();
-      discrete.preview(intents(partial));
+      discrete.preview(intents(edit));
       void discrete.commit(nextLabel).catch((error: unknown) => {
         console.error('[useAutoLayout] commit failed', error);
       });
@@ -151,9 +123,12 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
     });
   }, [targetKey]);
   const binding = useCallback(
-    (field: keyof LayoutConfig): NumberEditBinding => ({
+    (
+      name: string,
+      edit: (value: number) => FlexLayoutEdit,
+    ): NumberEditBinding => ({
       begin,
-      write: (value) => write(editLabelFor(String(field)), { [field]: value }),
+      write: (value) => write(editLabelFor(name), edit(value)),
       end,
       cancel,
     }),
@@ -167,96 +142,42 @@ function useLayoutLiveEdit(targets: readonly ResolvedSceneTarget[]) {
       cancel();
     };
   });
-
   return { write, binding };
 }
 
-function layoutEq(
-  a: LayoutConfig | null | undefined,
-  b: LayoutConfig | null | undefined,
-): boolean {
-  if (a == null || b == null) return a === b;
+function layoutEq(a: FlexLayout | null, b: FlexLayout | null): boolean {
   return (
-    a.mode === b.mode &&
-    a.gap === b.gap &&
-    a.paddingTop === b.paddingTop &&
-    a.paddingRight === b.paddingRight &&
-    a.paddingBottom === b.paddingBottom &&
-    a.paddingLeft === b.paddingLeft &&
-    a.primaryAxisAlign === b.primaryAxisAlign &&
-    a.crossAxisAlign === b.crossAxisAlign &&
-    a.widthSizing === b.widthSizing &&
-    a.heightSizing === b.heightSizing
+    a === b ||
+    (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b))
   );
 }
 
-/**
- * Reactive auto-layout bindings for a selection.
- *
- * `layout` is read via `useNodeReader` — when every selected node carries the
- * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
- * Layout edits use a semantic projection: the parent config and every derived
- * child transform preview together, then commit as one workspace action.
- * ADD/REMOVE go through the canonical ops, which already handle the multi-id
- * atomic boundary internally.
- */
 export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
   const edit = useEditSelection(targets);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
   const liveEdit = useLayoutLiveEdit(targets);
+  const counterAxisLiveEdit = useLayoutLiveEdit(
+    targets.filter(({ node }) => {
+      const current = getNodeAutoLayout(node);
+      return current != null && isCounterAxisLayout(current);
+    }),
+  );
   const nodeIds = targets.flatMap(({ target }) =>
     target.kind === 'node' ? [target.nodeId] : [],
   );
   const hasOnlyNodeTargets = nodeIds.length === targets.length;
-
-  const layoutRead = read<LayoutConfig | null>(
-    (n) => getNodeAutoLayout(n) ?? null,
-    layoutEq,
-  );
+  const { hasAutoLayout, hasNoAutoLayout, layout } =
+    reduceAutoLayoutSelection(nodes);
   const clipContent = read(
     (node) => node.components.children?.clipContent ?? false,
   );
-
-  const hasAutoLayout = layoutRead !== null && typeof layoutRead === 'object';
-  const layout: LayoutConfig | null = hasAutoLayout
-    ? (layoutRead as LayoutConfig)
-    : null;
-
-  const addAutoLayout = (mode?: LayoutConfig['mode']) =>
-    hasOnlyNodeTargets
-      ? applyAutoLayoutOp({
-          nodeIds: nodeIds as readonly NodeId[],
-          ...(mode ? { config: { mode } } : {}),
-        })
-      : undefined;
-
-  const removeAutoLayout = () =>
-    hasOnlyNodeTargets
-      ? removeAutoLayoutOp({ nodeIds: nodeIds as readonly NodeId[] })
-      : undefined;
-
-  const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
-    liveEdit.write(label, partial);
-
-  const setLayoutProp = <K extends keyof LayoutConfig>(
-    key: K,
-    value: LayoutConfig[K],
-  ) => {
-    writeLayout(editLabelFor(String(key)), {
-      [key]: value,
-    } as Partial<LayoutConfig>);
-  };
-
-  /** Patch multiple layout props in a single update — avoids the stale-closure
-   *  race of two consecutive `setLayoutProp` calls (each spreading the same
-   *  pre-update `layout`). */
-  const patchLayout = (partial: Partial<LayoutConfig>) => {
-    writeLayout(EDIT_LABEL.autoLayout, partial);
-  };
+  const write = (label: string, value: FlexLayoutEdit) =>
+    liveEdit.write(label, value);
 
   return {
     hasAutoLayout,
+    hasNoAutoLayout,
     layout,
     clipContent,
     setClipContent: (value: boolean) =>
@@ -267,124 +188,191 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
           value,
         ),
       ),
-    addAutoLayout,
-    removeAutoLayout,
-    setMode: (mode: LayoutConfig['mode']) => setLayoutProp('mode', mode),
-    setPrimaryAxisAlign: (align: LayoutConfig['primaryAxisAlign']) =>
-      setLayoutProp('primaryAxisAlign', align),
-    setCrossAxisAlign: (align: LayoutConfig['crossAxisAlign']) =>
-      setLayoutProp('crossAxisAlign', align),
-    setGap: (gap: number) => setLayoutProp('gap', gap),
-    gapEdit: liveEdit.binding('gap'),
-    setPaddingTop: (v: number) => setLayoutProp('paddingTop', v),
-    paddingTopEdit: liveEdit.binding('paddingTop'),
-    setPaddingRight: (v: number) => setLayoutProp('paddingRight', v),
-    paddingRightEdit: liveEdit.binding('paddingRight'),
-    setPaddingBottom: (v: number) => setLayoutProp('paddingBottom', v),
-    paddingBottomEdit: liveEdit.binding('paddingBottom'),
-    setPaddingLeft: (v: number) => setLayoutProp('paddingLeft', v),
-    paddingLeftEdit: liveEdit.binding('paddingLeft'),
-    setWidthSizing: (v: LayoutConfig['widthSizing']) =>
-      setLayoutProp('widthSizing', v),
-    setHeightSizing: (v: LayoutConfig['heightSizing']) =>
-      setLayoutProp('heightSizing', v),
-    patchLayout,
-    setUniformPadding: (v: number) => {
-      writeLayout(EDIT_LABEL.padding, {
-        paddingTop: v,
-        paddingRight: v,
-        paddingBottom: v,
-        paddingLeft: v,
-      });
-    },
+    addAutoLayout: (direction?: FlexDirection) =>
+      hasOnlyNodeTargets
+        ? applyAutoLayoutOp({
+            nodeIds: nodeIds as readonly NodeId[],
+            ...(direction ? { config: { direction } } : {}),
+          })
+        : undefined,
+    removeAutoLayout: () =>
+      hasOnlyNodeTargets
+        ? removeAutoLayoutOp({ nodeIds: nodeIds as readonly NodeId[] })
+        : undefined,
+    setDirection: (direction: FlexDirection) =>
+      write(editLabelFor('direction'), { direction }),
+    setAlignment: (horizontal: FlexAlignment, vertical: FlexAlignment) =>
+      write(EDIT_LABEL.autoLayout, { alignment: { horizontal, vertical } }),
+    setDistribution: (mode: FlexDistribution) =>
+      write(editLabelFor('distribution'), { distribution: { mode } }),
+    setGap: (gap: number) =>
+      write(editLabelFor('gap'), { distribution: { gap } }),
+    gapEdit: liveEdit.binding('gap', (gap) => ({ distribution: { gap } })),
+    setWrap: (wrap: boolean) => write(editLabelFor('wrap'), { wrap }),
+    setCounterAxisSpacing: (gap: number | undefined) =>
+      counterAxisLiveEdit.write(editLabelFor('counterAxisSpacing'), {
+        counterAxis: { gap },
+      }),
+    setCounterAxisMode: (mode: FlexCounterAxisMode) =>
+      counterAxisLiveEdit.write(editLabelFor('counterAxisMode'), {
+        counterAxis: { mode },
+      }),
+    setStrokesIncludedInLayout: (included: boolean) =>
+      write(editLabelFor('strokesIncludedInLayout'), {
+        strokesIncludedInLayout: included,
+      }),
+    setStacking: (stacking: FlexStacking) =>
+      write(editLabelFor('stacking'), { stacking }),
+    setPaddingTop: (top: number) =>
+      write(editLabelFor('paddingTop'), { padding: { top } }),
+    paddingTopEdit: liveEdit.binding('paddingTop', (top) => ({
+      padding: { top },
+    })),
+    setPaddingRight: (right: number) =>
+      write(editLabelFor('paddingRight'), { padding: { right } }),
+    paddingRightEdit: liveEdit.binding('paddingRight', (right) => ({
+      padding: { right },
+    })),
+    setPaddingBottom: (bottom: number) =>
+      write(editLabelFor('paddingBottom'), { padding: { bottom } }),
+    paddingBottomEdit: liveEdit.binding('paddingBottom', (bottom) => ({
+      padding: { bottom },
+    })),
+    setPaddingLeft: (left: number) =>
+      write(editLabelFor('paddingLeft'), { padding: { left } }),
+    paddingLeftEdit: liveEdit.binding('paddingLeft', (left) => ({
+      padding: { left },
+    })),
+    setWidthSizing: (horizontal: FlexLayout['sizing']['horizontal']) =>
+      write(editLabelFor('widthSizing'), { sizing: { horizontal } }),
+    setHeightSizing: (vertical: FlexLayout['sizing']['vertical']) =>
+      write(editLabelFor('heightSizing'), { sizing: { vertical } }),
+    setUniformPadding: (value: number) =>
+      write(EDIT_LABEL.padding, {
+        padding: { top: value, right: value, bottom: value, left: value },
+      }),
+    patchPadding: (padding: Partial<FlexLayout['padding']>) =>
+      write(EDIT_LABEL.padding, { padding }),
   };
 }
 
 export function useLayoutChild(targets: readonly ResolvedSceneTarget[]) {
-  const edit = useEditSelection(targets);
+  const editLayout = useLayoutEditSelection(targets);
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
-
-  // Subscribe to parent nodes too, so a parent's auto-layout config change
-  // (e.g. toggling auto-layout on the parent) reactively re-derives the
-  // child's `isInsideAutoLayout` without requiring a re-selection.
   const parentIds = useMemo(
     () =>
       Array.from(
         new Set(
-          nodes.map((n) => n.parentId).filter((p): p is string => p !== null),
+          nodes
+            .map((node) => node.parentId)
+            .filter((id): id is string => id !== null),
         ),
       ),
     [nodes],
   );
   const parents = useSceneNodes(parentIds);
   const parentById = useMemo(
-    () => new Map(parents.map((p) => [p.id, p])),
+    () => new Map(parents.map((parent) => [parent.id, parent])),
     [parents],
   );
-
-  const parentLayoutRead = read<LayoutConfig | null>((n) => {
-    if (!n.parentId) return null;
-    const parent = parentById.get(n.parentId);
-    return parent ? (getNodeAutoLayout(parent) ?? null) : null;
+  const parentLayoutRead = read<FlexLayout | null>((node) => {
+    if (!node.parentId) return null;
+    const parent = parentById.get(node.parentId);
+    return parent ? getNodeAutoLayout(parent) : null;
   }, layoutEq);
-  const layoutChildRead = read<LayoutChildConfig | null>(
-    (n) => n.components.layoutChild ?? null,
+  const layoutChildRead = read<FlexItemLayout | null>(
+    (node) => node.components.layoutChild ?? null,
   );
-
+  const parentLayouts = nodes.map((node) => {
+    const parent = node.parentId ? parentById.get(node.parentId) : null;
+    return parent ? getNodeAutoLayout(parent) : null;
+  });
   const isInsideAutoLayout =
-    typeof parentLayoutRead === 'object' && parentLayoutRead !== null;
-  const parentLayout: LayoutConfig | null = isInsideAutoLayout
-    ? (parentLayoutRead as LayoutConfig)
-    : null;
-  const layoutChild: LayoutChildConfig | null =
+    parentLayouts.length > 0 && parentLayouts.every(Boolean);
+  const parentLayout =
+    isInsideAutoLayout && parentLayoutRead !== MIXED ? parentLayoutRead : null;
+  const layoutChild =
     layoutChildRead && typeof layoutChildRead === 'object'
-      ? (layoutChildRead as LayoutChildConfig)
+      ? layoutChildRead
       : null;
+  const childSelection = reduceLayoutChildSelection(nodes, parentLayouts);
 
-  const write = <Key extends keyof LayoutChildConfig>(
-    label: string,
-    key: Key,
-    value: PropertyValue<(typeof LAYOUT_CHILD_PROPERTIES)[Key]>,
-  ) => edit(label, ({ target }) => layoutChildIntent(target, key, value));
+  const writePhysicalSizing = (
+    axis: 'horizontal' | 'vertical',
+    value: FlexItemSizing,
+  ) =>
+    editLayout(EDIT_LABEL.layoutChildSizing, ({ target, node }) => {
+      const localScene = getCurrentLocalScene();
+      const parent = node.parentId
+        ? (localScene?.getEffectiveNode(node.parentId) ??
+          parentById.get(node.parentId) ??
+          null)
+        : null;
+      const resolvedParentLayout = parent ? getNodeAutoLayout(parent) : null;
+      if (!parent || !resolvedParentLayout) return undefined;
+      const flowChildren =
+        localScene
+          ?.getEffectiveChildEntries(parent.id)
+          .map(({ node: child }) => child)
+          .filter(isCurrentFlexFlowChild) ?? [];
+      return createLayoutChildSizingEditIntents({
+        target,
+        node,
+        axis,
+        value,
+        parent,
+        parentLayout: resolvedParentLayout,
+        flowChildren,
+      });
+    });
+
+  const writeBound = (
+    axis: 'horizontal' | 'vertical',
+    bound: 'min' | 'max',
+    value: number | undefined,
+  ) =>
+    editLayout(EDIT_LABEL.layoutChildSizeLimit, ({ target, node }) =>
+      createLayoutChildBoundEditIntents(target, node, axis, bound, value),
+    );
 
   return {
     isInsideAutoLayout,
     parentLayout,
     layoutChild,
-    setSizingAlongPrimary: (v: LayoutChildConfig['sizingAlongPrimary']) =>
-      write(EDIT_LABEL.layoutChildSizing, 'sizingAlongPrimary', v),
-    setSizingAlongCross: (v: LayoutChildConfig['sizingAlongCross']) =>
-      write(EDIT_LABEL.layoutChildSizing, 'sizingAlongCross', v),
-    setPrimaryGrow: (v: number) =>
-      write(EDIT_LABEL.layoutChildGrow, 'primaryGrow', v),
-    setMinWidth: (v: number | undefined) =>
-      write(EDIT_LABEL.layoutChildSizeLimit, 'minWidth', v),
-    setMaxWidth: (v: number | undefined) =>
-      write(EDIT_LABEL.layoutChildSizeLimit, 'maxWidth', v),
-    setMinHeight: (v: number | undefined) =>
-      write(EDIT_LABEL.layoutChildSizeLimit, 'minHeight', v),
-    setMaxHeight: (v: number | undefined) =>
-      write(EDIT_LABEL.layoutChildSizeLimit, 'maxHeight', v),
-    setIsAbsolute: (v: boolean) =>
-      edit(EDIT_LABEL.absolutePosition, ({ target }) =>
-        v
-          ? [
-              layoutChildIntent(target, 'isAbsolute', true),
-              layoutChildIntent(target, 'sizingAlongPrimary', 'fixed'),
-              layoutChildIntent(target, 'sizingAlongCross', 'fixed'),
-            ]
-          : layoutChildIntent(target, 'isAbsolute', false),
-      ),
+    values: childSelection.values,
+    widthFillUnavailable: childSelection.widthFillUnavailable,
+    heightFillUnavailable: childSelection.heightFillUnavailable,
+    setWidthSizing: (value: FlexItemSizing) =>
+      writePhysicalSizing('horizontal', value),
+    setHeightSizing: (value: FlexItemSizing) =>
+      writePhysicalSizing('vertical', value),
+    setMinWidth: (value: number | undefined) =>
+      writeBound('horizontal', 'min', value),
+    setMaxWidth: (value: number | undefined) =>
+      writeBound('horizontal', 'max', value),
+    setMinHeight: (value: number | undefined) =>
+      writeBound('vertical', 'min', value),
+    setMaxHeight: (value: number | undefined) =>
+      writeBound('vertical', 'max', value),
+    setIsAbsolute: (absolute: boolean) =>
+      editLayout(EDIT_LABEL.absolutePosition, ({ target, node }) => {
+        const item = node.components.layoutChild;
+        const participation = absolute ? 'absolute' : 'flow';
+        const participationIntent = createSetPropertyIntent(
+          target,
+          AUTO_LAYOUT_PROPERTY_TARGETS.layoutChild.participation,
+          participation,
+        );
+        if (!absolute || !item) return participationIntent;
+        return [
+          participationIntent,
+          createSetPropertyIntent(
+            target,
+            AUTO_LAYOUT_PROPERTY_TARGETS.layoutChild.sizing,
+            { horizontal: 'fixed', vertical: 'fixed' },
+          ),
+        ];
+      }),
   };
-}
-
-const LAYOUT_CHILD_PROPERTIES = PROPERTY_TARGET.layoutChild;
-
-function layoutChildIntent<Key extends keyof LayoutChildConfig>(
-  target: SceneTarget,
-  key: Key,
-  value: PropertyValue<(typeof LAYOUT_CHILD_PROPERTIES)[Key]>,
-): EditIntent {
-  return createSetPropertyIntent(target, LAYOUT_CHILD_PROPERTIES[key], value);
 }

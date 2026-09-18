@@ -1,28 +1,25 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, waitFor, cleanup } from '@testing-library/react';
+import { screen, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexItemSizing,
+} from '@repo/engine/layout';
 
 import { createTestNode } from '@repo/engine/testing';
 
-const baseLayout: LayoutConfig = {
-  mode: 'horizontal',
-  gap: 8,
-  paddingTop: 8,
-  paddingRight: 8,
-  paddingBottom: 8,
-  paddingLeft: 8,
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
+const baseLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+  distribution: { mode: 'packed' as const, gap: 8 },
+  padding: { top: 8, right: 8, bottom: 8, left: 8 },
 };
 
-async function renderChild(primary: LayoutChildConfig['sizingAlongPrimary']) {
+async function renderChild(primary: FlexItemSizing, wrap = false) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness
       ids={['child']}
@@ -34,7 +31,10 @@ async function renderChild(primary: LayoutChildConfig['sizingAlongPrimary']) {
         attachSceneGraph(page.sceneGraph);
         page.sceneGraph.addNode({
           ...createTestNode('frame', {
-            children: { clipContent: true, layout: baseLayout },
+            children: {
+              clipContent: true,
+              flexLayout: { ...baseLayout, wrap },
+            },
           }),
           id: 'parent',
         });
@@ -43,25 +43,21 @@ async function renderChild(primary: LayoutChildConfig['sizingAlongPrimary']) {
           'parent',
         );
         page.sceneGraph.updateComponent('child', 'layoutChild', {
-          sizingAlongPrimary: primary,
-          sizingAlongCross: 'fixed',
-          isAbsolute: false,
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: primary, vertical: 'fixed' },
         });
       },
     },
   );
-  const page = utils.doc.getPages()[0];
-  const readGrow = () =>
-    page.sceneGraph.getNode('child')?.components.layoutChild?.primaryGrow;
-  return { ...utils, readGrow };
+  return utils;
 }
 
 afterEach(() => cleanup());
 
-describe('LayoutChildInputs — flex-grow weight', () => {
-  it('shows the Grow input only for a fill child', async () => {
+describe('LayoutChildInputs — current Fill allocation', () => {
+  it('does not expose obsolete weighted Grow for a fill child', async () => {
     await renderChild('fill');
-    expect(screen.getByLabelText('Grow')).toBeTruthy();
+    expect(screen.queryByLabelText('Grow')).toBeNull();
   });
 
   it('hides the Grow input for a fixed child', async () => {
@@ -69,15 +65,21 @@ describe('LayoutChildInputs — flex-grow weight', () => {
     expect(screen.queryByLabelText('Grow')).toBeNull();
   });
 
-  it('writes the typed weight to the child layoutChild.primaryGrow', async () => {
-    const { user, readGrow } = await renderChild('fill');
+  it('disables cross-axis Fill while horizontal wrapping is active', async () => {
+    await renderChild('fixed', true);
 
-    const input = screen.getByLabelText('Grow') as HTMLInputElement;
-    await user.click(input);
-    await user.clear(input);
-    await user.keyboard('3');
-    await user.keyboard('{Enter}');
-
-    await waitFor(() => expect(readGrow()).toBe(3));
+    // The visible label is the glyph-short "W" / "H" the inspector shows; the
+    // accessible name says which sizing it is, because a layer also carries a
+    // transform width and height and a one-letter name names neither.
+    expect(
+      screen
+        .getByLabelText('Layout child width sizing')
+        .getAttribute('aria-disabled'),
+    ).toBeNull();
+    expect(
+      screen
+        .getByLabelText('Layout child height sizing')
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
   });
 });

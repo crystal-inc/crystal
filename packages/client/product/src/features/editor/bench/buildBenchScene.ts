@@ -10,7 +10,7 @@ import {
   type TransformComponent,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { LayoutConfig } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import {
   solidFill,
   type Effect,
@@ -58,7 +58,12 @@ function lcg(seed: number) {
 
 const GRID = 40;
 function place(i: number) {
-  return { x: (i % GRID) * 140, y: Math.floor(i / GRID) * 140, width: 100, height: 100 };
+  return {
+    x: (i % GRID) * 140,
+    y: Math.floor(i / GRID) * 140,
+    width: 100,
+    height: 100,
+  };
 }
 
 type BenchNodeInit = Omit<CreateNodeInit, 'transform'> & {
@@ -77,9 +82,7 @@ const FONT_SIZES = [12, 16, 24, 32] as const;
 /** Three-line paragraph spec for `buildTextDocFragment`, font-size cycling over FONT_SIZES. */
 function threeLineParagraphSpec(i: number) {
   const size = FONT_SIZES[i % FONT_SIZES.length];
-  const marks = [
-    { type: 'fontSize', attrs: { value: size, tokenRef: null } },
-  ];
+  const marks = [{ type: 'fontSize', attrs: { value: size, tokenRef: null } }];
   return [0, 1, 2].map((line) => ({
     runs: [{ text: `Lorem ipsum dolor ${i}-${line}`, marks }],
   }));
@@ -168,7 +171,13 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   graph.addNode(
     createBenchNode('line', {
       transform: { x: 140, y, width: 100, height: 50 },
-      points: { points: [[0, 0], [50, 50], [100, 0]] },
+      points: {
+        points: [
+          [0, 0],
+          [50, 50],
+          [100, 0],
+        ],
+      },
       strokes: { strokes: [solidStroke({ r: 0.2, g: 0.2, b: 0.2, a: 1 }, 4)] },
     }),
     null,
@@ -250,7 +259,9 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
         graph.addNode(
           createBenchNode('rect', {
             transform: t,
-            fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+            fills: {
+              fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })],
+            },
           }),
           null,
         );
@@ -289,7 +300,9 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
         graph.addNode(
           createBenchNode('text', {
             transform: { ...t, height: 60 },
-            text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
+            text: textComponent(
+              buildTextDocFragment(threeLineParagraphSpec(i)),
+            ),
           }),
           null,
         );
@@ -445,18 +458,13 @@ function buildEffects(graph: SceneGraph, count: number, seed = 3): void {
  * (its own seed), so the first 50k rects are byte-identical to `rects-50k`.
  */
 
-const AUTO_LAYOUT_VERTICAL: LayoutConfig = {
-  mode: 'vertical',
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  paddingTop: 12,
-  paddingRight: 12,
-  paddingBottom: 12,
-  paddingLeft: 12,
-  gap: 8,
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
+const AUTO_LAYOUT_VERTICAL: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  direction: 'vertical',
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  alignment: { horizontal: 'start', vertical: 'start' },
+  distribution: { mode: 'packed', gap: 8 },
+  padding: { top: 12, right: 12, bottom: 12, left: 12 },
 };
 
 /**
@@ -474,7 +482,7 @@ function appendRealCard(
 ): number {
   const card = createBenchNode('frame', {
     transform: { x: ox, y: oy, width: 220, height: 260 },
-    children: { clipContent: true, layout: AUTO_LAYOUT_VERTICAL },
+    children: { clipContent: true, flexLayout: AUTO_LAYOUT_VERTICAL },
   });
   graph.addNode(card, null);
 
@@ -724,7 +732,9 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         graph.addNode(
           createBenchNode('rect', {
             transform: { x, y, width: BOX, height: BOX },
-            fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+            fills: {
+              fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })],
+            },
             effects: { effects: [effect] },
           }),
           null,
@@ -733,7 +743,9 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         graph.addNode(
           createBenchNode('rect', {
             transform: { x, y, width: BOX, height: BOX },
-            fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
+            fills: {
+              fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })],
+            },
             effects: { effects: [BLUR] },
           }),
           null,
@@ -742,7 +754,9 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         graph.addNode(
           createBenchNode('rect', {
             transform: { x, y, width: BOX, height: BOX },
-            fills: { fills: [{ paint: gradientPaint, opacity: 1, visible: true }] },
+            fills: {
+              fills: [{ paint: gradientPaint, opacity: 1, visible: true }],
+            },
           }),
           null,
         );
@@ -750,7 +764,9 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
         graph.addNode(
           createBenchNode('text', {
             transform: { x, y, width: BOX, height: 60 },
-            text: textComponent(buildTextDocFragment(threeLineParagraphSpec(i))),
+            text: textComponent(
+              buildTextDocFragment(threeLineParagraphSpec(i)),
+            ),
           }),
           null,
         );

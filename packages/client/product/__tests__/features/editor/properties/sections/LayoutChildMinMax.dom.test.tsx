@@ -1,28 +1,30 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import { describe, expect, it, afterEach } from 'vitest';
-import { screen, waitFor, cleanup } from '@testing-library/react';
+import { act, screen, waitFor, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
-import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
-import type { LayoutConfig, LayoutChildConfig } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexItemLayout,
+} from '@repo/engine/layout';
 
 import { createTestNode } from '@repo/engine/testing';
+import {
+  attachLiveTestScene,
+  clearLiveTestScene,
+} from '@test/_sceneTargetTestUtils';
 
-const baseLayout: LayoutConfig = {
-  mode: 'horizontal',
-  gap: 8,
-  paddingTop: 8,
-  paddingRight: 8,
-  paddingBottom: 8,
-  paddingLeft: 8,
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
+const baseLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+  distribution: { mode: 'packed' as const, gap: 8 },
+  padding: { top: 8, right: 8, bottom: 8, left: 8 },
 };
 
-async function renderChild(initial?: Partial<LayoutChildConfig>) {
+async function renderChild(
+  initial?: Partial<FlexItemLayout['bounds']['horizontal']>,
+) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness
       ids={['child']}
@@ -30,24 +32,38 @@ async function renderChild(initial?: Partial<LayoutChildConfig>) {
     />,
     {
       setup: (doc) => {
-        const page = doc.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        page.sceneGraph.addNode({
+        const graph = attachLiveTestScene(doc).sceneGraph;
+        graph.addNode({
           ...createTestNode('frame', {
-            children: { clipContent: true, layout: baseLayout },
+            children: {
+              clipContent: true,
+              flexLayout: baseLayout,
+            },
           }),
           id: 'parent',
         });
-        page.sceneGraph.addNode(
-          { ...createTestNode('rect'), id: 'child' },
+        graph.addNode(
+          {
+            ...createTestNode('rect', {
+              transform: {
+                x: 0,
+                y: 0,
+                width: initial?.min ?? 100,
+                height: 100,
+                rotation: 0,
+              },
+            }),
+            id: 'child',
+          },
           'parent',
         );
         if (initial) {
-          page.sceneGraph.updateComponent('child', 'layoutChild', {
-            sizingAlongPrimary: 'fixed',
-            sizingAlongCross: 'fixed',
-            isAbsolute: false,
-            ...initial,
+          graph.updateComponent('child', 'layoutChild', {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            bounds: {
+              horizontal: { ...initial },
+              vertical: {},
+            },
           });
         }
       },
@@ -56,10 +72,15 @@ async function renderChild(initial?: Partial<LayoutChildConfig>) {
   const page = utils.doc.getPages()[0];
   const readChild = () =>
     page.sceneGraph.getNode('child')?.components.layoutChild;
-  return { ...utils, readChild };
+  const readWidth = () =>
+    page.sceneGraph.getNode('child')?.components.transform.width;
+  return { ...utils, readChild, readWidth };
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  clearLiveTestScene();
+});
 
 describe('LayoutChildInputs — min/max size limits', () => {
   it('reveals the min/max inputs when the size-limit toggle is pressed', async () => {
@@ -87,19 +108,82 @@ describe('LayoutChildInputs — min/max size limits', () => {
     await user.type(input, '120');
     await user.keyboard('{Enter}');
 
-    await waitFor(() => expect(readChild()?.maxWidth).toBe(120));
+    await waitFor(() => expect(readChild()?.bounds.horizontal.max).toBe(120));
   });
 
   it('clearing the field removes the clamp', async () => {
     // Starts open (a clamp is already set).
-    const { user, readChild } = await renderChild({ maxWidth: 200 });
-    expect(readChild()?.maxWidth).toBe(200);
+    const { user, readChild } = await renderChild({ max: 200 });
+    expect(readChild()?.bounds.horizontal.max).toBe(200);
 
     const input = screen.getByLabelText('Max width') as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.keyboard('{Enter}');
 
-    await waitFor(() => expect(readChild()?.maxWidth).toBeUndefined());
+    await waitFor(() =>
+      expect(readChild()?.bounds.horizontal.max).toBeUndefined(),
+    );
+  });
+
+  it('makes the last-authored minimum win and records both effects atomically', async () => {
+    const { user, readChild, readWidth, doc } = await renderChild({
+      max: 100,
+    });
+    doc.undo.stopCapturing();
+    const undoBefore = doc.undo.undoStackLength;
+
+    const input = screen.getByLabelText('Min width') as HTMLInputElement;
+    await user.click(input);
+    await user.type(input, '150');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() =>
+      expect(readChild()?.bounds.horizontal).toEqual({ min: 150, max: 150 }),
+    );
+    expect(readWidth()).toBe(150);
+    expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+    act(() => doc.undo.undo());
+    await waitFor(() => {
+      expect(readChild()?.bounds.horizontal.min).toBeUndefined();
+      expect(readChild()?.bounds.horizontal.max).toBe(100);
+      expect(readWidth()).toBe(100);
+    });
+    act(() => doc.undo.redo());
+    await waitFor(() => {
+      expect(readChild()?.bounds.horizontal).toEqual({ min: 150, max: 150 });
+      expect(readWidth()).toBe(150);
+    });
+  });
+
+  it('makes the last-authored maximum win over a larger minimum', async () => {
+    const { user, readChild, readWidth, doc } = await renderChild({
+      min: 150,
+    });
+    doc.undo.stopCapturing();
+    const undoBefore = doc.undo.undoStackLength;
+    const input = screen.getByLabelText('Max width') as HTMLInputElement;
+    await user.click(input);
+    await user.type(input, '100');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() =>
+      expect(readChild()?.bounds.horizontal).toEqual({ min: 100, max: 100 }),
+    );
+    expect(readWidth()).toBe(100);
+    expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+    act(() => doc.undo.undo());
+    await waitFor(() => {
+      expect(readChild()?.bounds.horizontal.min).toBe(150);
+      expect(readChild()?.bounds.horizontal.max).toBeUndefined();
+      expect(readWidth()).toBe(150);
+    });
+    act(() => doc.undo.redo());
+    await waitFor(() => {
+      expect(readChild()?.bounds.horizontal).toEqual({ min: 100, max: 100 });
+      expect(readWidth()).toBe(100);
+    });
   });
 });
