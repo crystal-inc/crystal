@@ -19,9 +19,16 @@ import type {
   TransformComponent,
   InsertPointTransformGeometry,
 } from '@repo/engine/nodes';
+import type { FlexLayout } from '@repo/engine/layout';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { CollectionItem, CollectionKey } from '@repo/engine/scene';
-import type { Token, TokenId, TokenSet, TokenTheme, TokenThemeGroup } from '@repo/engine/tokens';
+import type {
+  Token,
+  TokenId,
+  TokenSet,
+  TokenTheme,
+  TokenThemeGroup,
+} from '@repo/engine/tokens';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
@@ -153,7 +160,7 @@ export interface SetTextContentInput {
 
 export interface ApplyAutoLayoutInput {
   nodeIds: readonly NodeId[];
-  config?: Record<string, unknown>;
+  config?: Partial<FlexLayout>;
 }
 
 export interface RemoveAutoLayoutInput {
@@ -162,7 +169,7 @@ export interface RemoveAutoLayoutInput {
 
 export interface ToggleAutoLayoutInput {
   nodeIds: readonly NodeId[];
-  config?: Record<string, unknown>;
+  config?: Partial<FlexLayout>;
 }
 
 export interface CreateComponentInput {
@@ -179,7 +186,10 @@ export interface ApplyTokenInput {
   nodeId: NodeId;
   tokenPath: string;
   tokenSetId: string;
-  target?: { kind: 'transform' | 'fill' | 'stroke' | 'cornerRadius' | string; field?: string };
+  target?: {
+    kind: 'transform' | 'fill' | 'stroke' | 'cornerRadius' | string;
+    field?: string;
+  };
 }
 
 export interface ClearBindingInput {
@@ -306,7 +316,10 @@ export interface DeleteComponentPropertyInput {
 }
 
 /** The three fields a child's `componentPropertyRefs` can bind. */
-export type ComponentPropertyRefField = 'visible' | 'characters' | 'mainComponent';
+export type ComponentPropertyRefField =
+  | 'visible'
+  | 'characters'
+  | 'mainComponent';
 
 /**
  * Bind (or unbind) a child node's visibility / text / nested-instance target to

@@ -10,7 +10,11 @@ import type {
 import type { SceneTarget } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
-import { propagateAllValueSources } from '../values/propagateValueSources';
+import {
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
+  type ValueSourcePropagationOptions,
+} from '../values/propagateValueSources';
 
 export interface NodeTokenThemeOverrideInput {
   readonly pageId: string;
@@ -56,10 +60,12 @@ export function editTokenTheme(
   mutation: WorkspaceMutationContext,
   themeId: TokenThemeId,
   partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
+  const before = partial.sets === undefined ? null : captureValueSourceResolutions(doc, options);
   const result = mutation.themes().editTokenTheme(themeId, partial);
-  if (result.ok && partial.sets !== undefined) {
-    propagateAllValueSources(doc, mutation);
+  if (result.ok && before) {
+    propagateChangedValueSources(doc, mutation, before, options);
   }
   return result;
 }
@@ -69,9 +75,11 @@ export function selectTokenTheme(
   mutation: WorkspaceMutationContext,
   groupId: TokenThemeGroupId,
   themeId: TokenThemeId,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
+  const before = captureValueSourceResolutions(doc, options);
   const result = mutation.themes().selectTokenTheme(groupId, themeId);
-  if (result.ok) propagateAllValueSources(doc, mutation);
+  if (result.ok) propagateChangedValueSources(doc, mutation, before, options);
   return result;
 }
 
@@ -79,9 +87,11 @@ export function unselectTokenTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   groupId: TokenThemeGroupId,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
+  const before = captureValueSourceResolutions(doc, options);
   const result = mutation.themes().unselectTokenTheme(groupId);
-  if (result.ok) propagateAllValueSources(doc, mutation);
+  if (result.ok) propagateChangedValueSources(doc, mutation, before, options);
   return result;
 }
 
@@ -89,6 +99,7 @@ export function setNodeTokenThemeOverride(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   input: NodeTokenThemeOverrideInput,
+  options: ValueSourcePropagationOptions = {},
 ): NodeTokenThemeOverrideResult {
   if (!doc.getPage(input.pageId)) return nodeFailure('MissingPage', [input.pageId]);
   const graph = mutation.scene(input.pageId);
@@ -122,12 +133,13 @@ export function setNodeTokenThemeOverride(
   const next = { ...current };
   if (input.themeId === null) delete next[input.groupId];
   else next[input.groupId] = input.themeId;
+  const before = captureValueSourceResolutions(doc, options);
   if (Object.keys(next).length === 0) {
     graph.removeComponent(nodeId, 'themeOverrides');
   } else {
     graph.updateComponent(nodeId, 'themeOverrides', { overrides: next });
   }
-  propagateAllValueSources(doc, mutation);
+  propagateChangedValueSources(doc, mutation, before, options);
   return { ok: true };
 }
 
@@ -135,10 +147,12 @@ export function deleteTokenTheme(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   themeId: TokenThemeId,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeDeleteResult {
   if (!mutation.themes().getTokenTheme(themeId)) {
     return tokenThemeFailure('MissingTheme', [themeId]);
   }
+  const before = captureValueSourceResolutions(doc, options);
   const result = mutation.themes().deleteTokenTheme(themeId);
   if (result.ok) {
     // Deleting the last Token Theme takes its Group too, and a node's override is
@@ -151,7 +165,7 @@ export function deleteTokenTheme(
       (groupId, candidate) =>
         candidate === themeId || groupId === removedGroupId,
     );
-    propagateAllValueSources(doc, mutation);
+    propagateChangedValueSources(doc, mutation, before, options);
   }
   return result;
 }
@@ -160,14 +174,16 @@ export function deleteTokenThemeGroup(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   groupId: TokenThemeGroupId,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
   if (!mutation.themes().getGroup(groupId)) {
     return tokenThemeFailure('MissingThemeGroup', [groupId]);
   }
+  const before = captureValueSourceResolutions(doc, options);
   const result = mutation.themes().deleteGroup(groupId);
   if (result.ok) {
     removeNodeOverrides(doc, mutation, (candidate) => candidate === groupId);
-    propagateAllValueSources(doc, mutation);
+    propagateChangedValueSources(doc, mutation, before, options);
   }
   return result;
 }

@@ -53,9 +53,9 @@ function assertChildSlotScope(scope: GenerationScope): void {
 }
 
 function expectedLayoutKind(parent: ReturnType<WorkspacePage["sceneGraph"]["getNode"]>) {
-  const mode = parent?.components.children?.layout?.mode;
-  if (mode === "horizontal") return "horizontal-auto" as const;
-  if (mode === "vertical") return "vertical-auto" as const;
+  const direction = parent?.components.children?.flexLayout?.direction;
+  if (direction === "horizontal") return "horizontal-auto" as const;
+  if (direction === "vertical") return "vertical-auto" as const;
   return "overlay" as const;
 }
 

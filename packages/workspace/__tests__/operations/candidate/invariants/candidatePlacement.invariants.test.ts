@@ -1,4 +1,4 @@
-import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { DEFAULT_FLEX_LAYOUT } from "@repo/engine/layout";
 import { createTestNode as createNode } from "@repo/engine/testing";
 import {
   encodeNativeSceneSnapshot,
@@ -332,7 +332,7 @@ function addChildTarget(
   const mode = layoutMode(testCase.layoutKind);
   if (mode !== null) {
     parent.components.children = {
-      layout: { ...DEFAULT_LAYOUT_CONFIG, mode },
+      flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: mode },
     };
   }
   page.sceneGraph.addNode(parent);

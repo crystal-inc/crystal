@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   CANDIDATE_OPERATION_KINDS,
@@ -164,6 +165,76 @@ const collectionCases = [
 ] as const;
 
 describe("CandidateOperation parser", () => {
+  it("round-trips bounded fractional Flex transforms with their precision authority", () => {
+    const coordinate = fc
+      .integer({ min: -80_000, max: 80_000 })
+      .map((value) => value / 8);
+    const extent = fc
+      .integer({ min: 0, max: 80_000 })
+      .map((value) => value / 8);
+    const rotation = fc
+      .integer({ min: -1_440, max: 1_440 })
+      .map((value) => value / 8);
+
+    fc.assert(
+      fc.property(
+        fc.record({
+          x: coordinate,
+          y: coordinate,
+          width: extent,
+          height: extent,
+          rotation,
+        }).map((transform) => ({ ...transform })),
+        (transform) => {
+          const operation = {
+            kind: "updateComponent" as const,
+            nodeId: "flex-child",
+            patch: {
+              component: "transform" as const,
+              value: transform,
+              preserveFractionalTransform: true as const,
+            },
+          };
+
+          expect(parseCandidateOperations([operation])).toEqual([operation]);
+        },
+      ),
+    );
+  });
+
+  it.each([
+    {
+      component: "transform",
+      value: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      preserveFractionalTransform: false,
+    },
+    {
+      component: "appearance",
+      value: { opacity: 1, visible: true, locked: false, blendMode: "normal" },
+      preserveFractionalTransform: true,
+    },
+  ])("rejects invalid fractional-transform authority on $component", (patch) => {
+    expect(() =>
+      parseCandidateOperations([
+        { kind: "updateComponent", nodeId: "node-1", patch },
+      ]),
+    ).toThrow(/preserveFractionalTransform/);
+  });
+
+  it("accepts the current wrapped-row gap token target", () => {
+    const operation = {
+      kind: "applyToken",
+      nodeId: "node-1",
+      binding: {
+        setId: "set-1",
+        path: "spacing.row",
+        target: { kind: "layout", field: "counterAxisSpacing" },
+      },
+    } as const;
+
+    expect(parseCandidateOperations([operation])).toEqual([operation]);
+  });
+
   it("accepts signed Paragraph Indent through the public candidate parser", () => {
     const operation = {
       kind: "applyParagraphAttr",
@@ -290,8 +361,8 @@ describe("CandidateOperation parser", () => {
     ).toBe(true);
     expect(
       Object.isFrozen(
-        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>)
-          .token.definition,
+        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>).token
+          .definition,
       ),
     ).toBe(true);
     expect(() => {
@@ -306,8 +377,8 @@ describe("CandidateOperation parser", () => {
       // `Token.name` is readonly in the type system; the assertion here is
       // about the RUNTIME freeze, so cast to a mutable view to make the write.
       (
-        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>)
-          .token.definition as { name: string }
+        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>).token
+          .definition as { name: string }
       ).name = "mutated";
     }).toThrow();
     expect(parsed[16]).toEqual({
@@ -564,9 +635,7 @@ describe("CandidateOperation parser", () => {
             ...operation,
             mode: {
               ...operation.theme,
-              sets: [
-                { ...operation.theme.sets[0], future: true },
-              ],
+              sets: [{ ...operation.theme.sets[0], future: true }],
             },
           },
         ];
@@ -676,18 +745,42 @@ describe("CandidateOperation parser", () => {
           component: "children",
           value: {
             clipContent: false,
-            layout: {
-              mode: "horizontal",
-              primaryAxisAlign: "min",
-              crossAxisAlign: "min",
-              paddingTop: 0,
-              paddingRight: 0,
-              paddingBottom: 0,
-              paddingLeft: 0,
-              gap: 10_000_001,
-              itemReverseZIndex: false,
-              widthSizing: "fixed",
-              heightSizing: "fixed",
+            flexLayout: {
+              mode: "flex",
+              direction: "horizontal",
+              sizing: { horizontal: "fixed", vertical: "fixed" },
+              alignment: { horizontal: "start", vertical: "start" },
+              distribution: { mode: "packed", gap: 10_000_001 },
+              wrap: false,
+              counterAxis: { mode: "auto" },
+              stacking: "last-on-top",
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              strokesIncludedInLayout: true,
+            },
+          },
+        },
+      },
+    ],
+    [
+      "wrapped row gap",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "children",
+          value: {
+            clipContent: false,
+            flexLayout: {
+              mode: "flex",
+              direction: "horizontal",
+              sizing: { horizontal: "fixed", vertical: "fixed" },
+              alignment: { horizontal: "start", vertical: "start" },
+              distribution: { mode: "packed", gap: 8 },
+              wrap: true,
+              counterAxis: { mode: "auto", gap: 10_000_001 },
+              stacking: "last-on-top",
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              strokesIncludedInLayout: true,
             },
           },
         },
@@ -701,10 +794,9 @@ describe("CandidateOperation parser", () => {
         patch: {
           component: "layoutChild",
           value: {
-            sizingAlongPrimary: "fill",
-            sizingAlongCross: "fixed",
-            isAbsolute: false,
-            primaryGrow: -1,
+            sizing: { horizontal: "fill", vertical: "fixed" },
+            participation: "flow",
+            bounds: { horizontal: { min: -1 }, vertical: {} },
           },
         },
       },
