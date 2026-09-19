@@ -1,0 +1,28 @@
+{
+  "name": "@repo/perf",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "test": "vitest run",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "dependencies": {
+    "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
+    "@repo/product": "workspace:*",
+    "@repo/renderer": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "@repo/workspace": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
+    "jsdom": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  }
+}
