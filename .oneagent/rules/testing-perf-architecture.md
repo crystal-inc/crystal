@@ -62,13 +62,22 @@ pointer-capture methods, and `getBoundingClientRect` — plus two properties
 backing array out before running callbacks, so a callback that re-arms itself
 lands in the next flush rather than looping forever within the current one.
 
-**Known fidelity gap:** `canvas.getContext('2d')` returns `null` under jsdom
-(jsdom does not implement it without the optional native `canvas` package), so
-the engine's chrome label measurer falls back to zero width. The measurer is
-not injectable from outside the engine, so any counters this harness produces
-that are sensitive to label geometry are not faithful — read them
-accordingly. This is a recorded limitation, not something later tasks should
-attempt to shim.
+**Known fidelity gap — label measurement:** `canvas.getContext('2d')` returns
+`null` under jsdom (jsdom does not implement it without the optional native
+`canvas` package), so the engine's chrome label measurer falls back to zero
+width. The measurer is not injectable from outside the engine, so any counters
+this harness produces that are sensitive to label geometry are not faithful —
+read them accordingly. This is a recorded limitation, not something later tasks
+should attempt to shim.
+
+**Known fidelity gap — cancellation:** `createFrameQueue`'s
+`cancelAnimationFrame` is a no-op. A frame the driver cancels therefore stays
+queued and still runs on the next flush. Nothing reaches it today —
+`RenderCoreFrameDriver` cancels only in `destroy()`, after which no flush
+follows — and the direction is safe: an uncancelled frame can only ADD work to
+a count, never remove it. It could not, in particular, have produced the idle
+zero recorded below. Worth closing before any scenario cancels a frame and
+keeps measuring.
 
 ## Booting the editor
 
@@ -99,6 +108,39 @@ the active-page store: `getActivePageId` resolves the mounted page through
 `findScenePage`, which is the same path the product's own non-React test helper
 relies on.
 
+### What `destroy()` does not unwind
+
+`destroy()` unwinds only what `bootEditor` itself published. The product's
+editor is a module-scoped singleton in several more places, and every one of
+them survives a boot/destroy cycle inside a single vitest worker:
+
+1. **Nine Zustand stores**, each a module-level `create(...)` — `scene`,
+   `selection`, `viewport`, `tools`, `theme`, `frameLock`, `activePage`,
+   `editing`, `canvasPreferences`. These are exactly the nine
+   `createStateProvider`'s `subscribe` fans out over, so anything a gesture
+   writes into them is visible to the next boot.
+2. **`useSceneStore.graph` still references the DESTROYED graph.**
+   `attachSceneGraph` returns only the `subscribeAll` unsubscribe; it never
+   nulls the slot. The stale reference lives until the next
+   `attachSceneGraph` overwrites it.
+3. **`creationPropertyMemory`** — the session-sticky creation-property
+   singleton. A boot that draws a 240 × 160 frame leaves the next boot's
+   click-created frame at 240 × 160.
+4. **`stateProvider`'s `cachedTheme` / `cachedThemeResult`** — module-level
+   memo of the last resolved theme.
+5. **`setAssetByteResolver`** — a renderer-global that
+   `createRenderCoreEngine` installs and nothing removes; it closes over
+   `getCurrentDoc()`, so after teardown it resolves against `null`.
+
+None of this affects the three boot tests, because none of them mutates
+selection, viewport or tool, and each asserts only on counters the recording
+host owns. It is a live determinism hazard the moment a scenario drives a real
+gesture: two identical scripts could produce different counts purely from the
+order the test file ran them in.
+
+Closing it is the next task's deliverable, not a fix to make here. This list is
+the inventory that task consumes.
+
 `clientId` is pinned to `1`. An unpinned Yjs client id changes the varint width
 baked into every scalar write, which moves delta byte counts with no product
 change behind it.
@@ -108,8 +150,9 @@ BULK delta of 12 bytes (the header alone — the page has no nodes), 36 bytes of
 chrome, one `setViewport`, and one `render`. Then the loop sleeps: ten further
 flushes run zero callbacks and issue zero renders. Adding one rect and flushing
 again wakes exactly one frame carrying a 103-byte INCREMENTAL delta. That last
-case is a test rather than a note, because an engine that never booted would
-also render nothing while idle.
+case is a test rather than a note because it is what separates ASLEEP from
+DEAD: an engine that woke once and then lost its wake source satisfies both of
+the other two.
 
 ## How to run it
 
