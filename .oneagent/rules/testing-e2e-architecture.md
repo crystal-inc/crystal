@@ -1,8 +1,8 @@
 ---
 name: "e2e architecture"
 description: "Architecture and API docs for e2e"
-globs: "e2e/**"
-applyTo: "e2e/**"
+globs: "testing/e2e/**"
+applyTo: "testing/e2e/**"
 ---
 
 # Crystal E2E
@@ -214,7 +214,7 @@ To add a prepared scene:
 
 1. extend `E2EScenarioId` in both
    `packages/client/product/src/features/e2e-fixtures/scenarioCatalog.ts` and
-   `e2e/harness/core/lifecycle/scenario.ts`;
+   `testing/e2e/harness/core/lifecycle/scenario.ts`;
 2. add one builder to `E2E_SCENARIOS`;
 3. call `harness.app.prepareScenario("<id>")` in the owning spec;
 4. cover the positive catalog and reset behavior in framework/product tests.
@@ -271,8 +271,8 @@ code.
 
 ## Authoring rules
 
-Product specs live under `e2e/specs`. Framework tests live under
-`e2e/__tests__`.
+Product specs live under `testing/e2e/specs`. Framework tests live under
+`testing/e2e/__tests__`.
 
 Keep product files grouped by domain:
 
@@ -361,7 +361,7 @@ application boots once. WDIO/Mocha still reports each `it(...)` independently.
 
 ## Failure evidence
 
-Generated artifacts live under `e2e/artifacts` and are gitignored. A failed
+Generated artifacts live under `testing/e2e/artifacts` and are gitignored. A failed
 attempt records the target/profile identity, action trace, lifecycle trace,
 renderer state, WebDriver logs, screenshot evidence where supported, and a
 manifest that links the files.
