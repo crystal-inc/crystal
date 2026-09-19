@@ -99,9 +99,14 @@ export async function bootEditor(opts: {
   try {
     engine.init(surface.container, state, presenceProvider);
   } catch (error) {
+    // Unwinds exactly what `destroy()` below unwinds, in the same order. A
+    // partial `init` can have subscribed to presence AND written a local key
+    // before it threw, so skipping `clearLocalPresence` here would leak that
+    // presence into the next boot in this worker.
     engine.destroy();
     detachScene();
     setCurrentDoc(null);
+    clearLocalPresence();
     await doc.destroy();
     frameQueue.restore();
     surface.restore();
@@ -122,9 +127,17 @@ export async function bootEditor(opts: {
       engine.destroy();
       // Module-level product state is process-global: a boot that left the
       // scene attached or the current doc published would poison the next one
-      // in the same process.
+      // in the same process. This unwinds only what THIS module published —
+      // see the README's "What `destroy()` does not unwind" for the rest.
       detachScene();
       setCurrentDoc(null);
+      // AFTER `engine.destroy()`, and the order is load-bearing.
+      // `clearLocal()` clears `localPresence` and `keyedData` and then calls
+      // `notify()` over its subscriber sets — which it does NOT clear. The
+      // engine's teardown is what drains them (`wireInputAndWakeSources`
+      // collects the `presence.subscribe` / `subscribeKeyed` unsubs into the
+      // disposer `destroy()` runs). Reversed, this would fire a wake into a
+      // live engine listener mid-teardown.
       clearLocalPresence();
       await doc.destroy();
       frameQueue.restore();

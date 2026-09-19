@@ -24,5 +24,5 @@ export {
   type AppCanvasStateProvider,
 } from './stateProvider';
 export { presenceProvider, clearLocalPresence } from './presenceProvider';
-export { setCurrentDoc, getCurrentDoc } from './currentDoc';
-export { attachSceneGraph } from '@/features/editor/core/stores/scene';
+export { setCurrentDoc } from './currentDoc';
+export { attachSceneGraph } from '../stores/scene';
