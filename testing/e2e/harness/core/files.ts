@@ -26,8 +26,8 @@ import type { AutomationProfile } from "./runtime/automationProfile.ts";
  * document/store state.
  */
 
-const CORE_DIR = fileURLToPath(new URL("./", import.meta.url)); // e2e/harness/core/
-const E2E_ROOT = resolve(CORE_DIR, "..", ".."); // e2e/
+const CORE_DIR = fileURLToPath(new URL("./", import.meta.url)); // testing/e2e/harness/core/
+const E2E_ROOT = resolve(CORE_DIR, "..", ".."); // testing/e2e/
 
 /**
  * Directory of committed INPUT documents the file suites import.

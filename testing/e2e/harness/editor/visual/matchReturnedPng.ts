@@ -550,7 +550,7 @@ async function trustedSpec(
   const lexicalSpec = resolve(specFile);
   if (!isWithin(lexicalRoot, lexicalSpec)) {
     throw new Error(
-      'Returned-PNG baseline owner must be beneath e2e/specs/renderer',
+      'Returned-PNG baseline owner must be beneath testing/e2e/specs/renderer',
     );
   }
   await rejectSymlinkComponents(fileSystem, lexicalRoot, lexicalSpec);
@@ -566,7 +566,7 @@ async function trustedSpec(
   const rendererSpecs = resolve(root, 'specs', 'renderer');
   if (!isWithin(rendererSpecs, realSpec)) {
     throw new Error(
-      'Returned-PNG baseline owner must be beneath e2e/specs/renderer',
+      'Returned-PNG baseline owner must be beneath testing/e2e/specs/renderer',
     );
   }
   if (!realSpec.endsWith('.e2e.ts')) {
