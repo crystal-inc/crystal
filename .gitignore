@@ -18,6 +18,12 @@ node_modules
 coverage
 /testing/e2e/artifacts/
 /testing/e2e/.tmp/
+# @repo/perf scenes are regenerated in-process at load time and verified
+# against a committed sha256 (testing/perf/src/scene/sceneManifest.ts) — see
+# that file and testing/perf/cli/generateScenes.ts. Nothing writes scene
+# bytes here today; ignored defensively so a future local/debug artifact in
+# this directory can never be accidentally committed.
+/testing/perf/scenes/
 
 # Turbo
 .turbo

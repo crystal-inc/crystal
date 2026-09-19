@@ -1,143 +1,124 @@
 /**
- * Regenerates the committed scene snapshots `loadScene` reads. Run
- * EXPLICITLY — this script is never invoked by `test`, `check-types`, `lint`,
- * or any `pre*`/`post*` hook. A scene that changes silently invalidates every
- * stored baseline a later task's CI gate compares against.
+ * Re-blesses `src/scene/sceneManifest.ts` — the committed `sha256` (+ node
+ * count) per scene id that `loadScene` checks a freshly regenerated scene
+ * against before using it. Run EXPLICITLY — this script is never invoked by
+ * `test`, `check-types`, `lint`, or any `pre*`/`post*` hook. A scene that
+ * changes silently invalidates every stored baseline a later task's CI gate
+ * compares against; a hash mismatch failing `loadScene` is exactly the
+ * signal that this needs to be run.
  *
  *   pnpm --filter @repo/perf scenes:generate
  *   pnpm --filter @repo/perf exec tsx cli/generateScenes.ts
  *
- * ## Why the artifact is a raw Yjs capture, not `NativeSceneSnapshotV4`
+ * ## Why a committed hash, not committed bytes
  *
- * The first attempt at this generator used `@repo/engine/serialization`'s
- * `NativeSceneSnapshotV4` (`encodeNativeSceneSnapshot` /
- * `decodeNativeSceneSnapshot`), the format `createWorkspaceFromNativeSnapshot`
- * consumes. It cannot represent these scenes: `NATIVE_SCENE_SNAPSHOT_LIMITS`
- * caps `maxRoots` at 256 and `maxNodes` at 10,000
- * (`packages/engine/src/serialization/nativeSceneSnapshotTypes.ts`), and
- * `buildBenchScene`'s grids are FLAT — most nodes are top-level siblings, not
- * descendants of a few containers. Measured: `buildBenchScene`'s own
- * `mixed-1k` catalog entry alone produces 1,005 roots, ~4x the cap, before
- * `maxNodes` even becomes relevant. Those caps are a deliberate trust
- * boundary for UNTRUSTED payloads (candidate operations, checkpoints,
- * `.fig`/native-file import) — raising them to fit a benchmark fixture would
- * weaken a security-relevant limit for a reason that has nothing to do with
- * it. See `task-9-report.md` for the full measured blocker and the ruling
- * that replaced this approach.
+ * Two earlier attempts are worth knowing before touching this file — see
+ * `task-9-report.md` for the full history and measurements:
  *
- * The artifact here is instead the document's own capture/restore pair —
- * `WorkspaceDoc.captureSnapshot()` → `{ workspaceId, update, revision }`, a
- * raw Yjs update with no root or node ceiling — base64-encoded into JSON so
- * it can live in a `.json` file. `loadScene` is the reader; see its doc
- * comment for how the bytes get from there into a live `WorkspaceDoc`
- * without colliding with that document's own bootstrapped page.
+ *   1. `NativeSceneSnapshotV4` (`@repo/engine/serialization`) cannot
+ *      represent these scenes at all — `NATIVE_SCENE_SNAPSHOT_LIMITS` caps
+ *      `maxRoots` at 256 and `maxNodes` at 10,000, and `buildBenchScene`'s
+ *      grids are FLAT (mixed-1k alone needs 1,005 roots). Those caps are a
+ *      deliberate trust boundary for UNTRUSTED payloads (candidate
+ *      operations, checkpoints, `.fig`/native-file import); raising them to
+ *      fit a benchmark fixture would weaken a security-relevant limit for a
+ *      reason unrelated to it.
+ *   2. A committed raw `WorkspaceDoc.captureSnapshot()` JSON blob (base64
+ *      update bytes) CAN represent them, with no root/node ceiling — but at
+ *      ~28 MB for the largest scene it was also a SINGLE JSON LINE. The
+ *      entire point of committing bytes was so a scene change would be
+ *      visible in review; git reports "1 line changed" on a one-line 28 MB
+ *      blob and no reviewer reads it. That benefit didn't exist.
  *
- * ## Byte-identical across regenerations
+ * A committed `sha256` constant gives the identical guarantee — a scene
+ * cannot change silently — in a diff a person can actually read (a 64-hex-
+ * character string plus a node count), and fails with a legible message
+ * (scene id, both hashes, this command) instead of a binary mismatch. The
+ * generator was already proven byte-identical across runs, so the bytes
+ * never carried information the hash doesn't.
  *
- * A raw Yjs update is sensitive to FIVE sources of non-determinism the
- * renderer's OWN delta protocol is provably immune to (see the engine
- * README's "What is deliberately not reset" note) — because this format
- * embeds them directly rather than interning them:
+ * ## What this script does
  *
- *   - the Yjs client id — varint-encoded into every scalar write; pinned via
- *     `WorkspaceDocOptions.clientId` (measured ~16% byte swing between
- *     `clientId` magnitudes in `clientIdDeterminism.test.ts`);
- *   - `generateId()`'s counter (`@repo/shared`) — node id STRINGS land
- *     directly in these bytes;
- *   - `Math.random()` jitter in `jittered-fractional-indexing`'s `sys:index`
- *     keys — same reason;
- *   - `crypto.randomUUID()` — `WorkspaceDoc`'s own bootstrap mints the
- *     default page's id this way;
- *   - `Date.now()` — that same bootstrap stamps `meta.createdAt` /
- *     `meta.updatedAt` with it.
- *
- * `withPinnedNonDeterminism` (shared with `clientIdDeterminism.test.ts`) pins
- * the last four; `GENERATOR_CLIENT_ID` below pins the Yjs client id, to the
- * SAME value the harness's `bootEditor` pins documents to, so the pin a
- * scene is captured under matches the pin every document that later loads it
- * runs under. That equality isn't required for correctness — `loadScene`
- * never writes using the captured document's client id (see its doc
- * comment) — but keeping them equal means a byte-level diff of two ordinary
- * captures is never explained by "different constant," only by an actual
- * scene change. MEASURED: two full regenerations of all three scenes produce
- * byte-identical files (`sha256sum` equal) with this pinning in place.
+ * For each scene in `sceneCatalog.ts`: build it through `generateScene` (the
+ * SAME pinned path `loadScene` verifies against — one generation function,
+ * not a bless-time copy that could drift), hash the raw
+ * `captureSnapshot().update` bytes, print the old vs. new hash so a
+ * regeneration that changed nothing is visibly a no-op, and rewrite
+ * `sceneManifest.ts` with the freshly computed `{ nodeCount, sha256 }` per
+ * scene id.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { SceneGraph } from '@repo/engine/scene';
-import { WorkspaceDoc } from '@repo/workspace';
-import { buildBenchScene, buildMixed } from '@repo/product/bench';
+import { sha256 } from '@repo/shared';
+import { generateScene } from '../src/scene/generateScene';
+import { SCENE_CATALOG } from '../src/scene/sceneCatalog';
+import { SCENE_MANIFEST, type SceneManifestEntry } from '../src/scene/sceneManifest';
 
-import { withPinnedNonDeterminism } from '../src/env/withPinnedNonDeterminism';
+const MANIFEST_PATH = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../src/scene/sceneManifest.ts',
+);
 
-const SCENES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../scenes');
-const GENERATOR_CLIENT_ID = 1; // same pin `bootEditor` gives every document
-
-interface SceneSpec {
-  /** File stem — `<id>.snapshot.json`. Named for the scene's ACTUAL total
-   *  node count (confirmed by this script's own console output at
-   *  generation time), not the grid-cell count `buildMixed` takes as input —
-   *  ~5% of cells become a 10-child frame, so total nodes run ~1.5x cells. */
-  readonly id: string;
-  readonly build: (graph: SceneGraph) => void;
+const MANIFEST_HEADER = `/**
+ * The committed content-identity gate for each scene in \`sceneCatalog.ts\`.
+ *
+ * There is no committed scene-bytes artifact — see \`loadScene.ts\`'s doc
+ * comment for why (\`mixed-15006.snapshot.json\` was a single-line 28 MB blob;
+ * a scene change was invisible in review no matter how large the diff got).
+ * \`loadScene\` regenerates a scene fresh, in-process, through the exact same
+ * pinned generator this file's own writer (\`cli/generateScenes.ts\`) uses,
+ * and refuses to use it unless its \`sha256\` (of the raw
+ * \`WorkspaceDoc.captureSnapshot().update\` bytes) matches the constant
+ * recorded here. A mismatch is a drift in \`buildBenchScene\` (or something it
+ * depends on) since this file was last written — the fix is to re-bless, not
+ * to hand-edit a hash.
+ *
+ * Regenerated ONLY by running:
+ *
+ *   pnpm --filter @repo/perf scenes:generate
+ *
+ * Never hand-edited, never a side effect of running tests or of any
+ * \`pre*\`/\`post*\` hook.
+ */
+export interface SceneManifestEntry {
+  readonly nodeCount: number;
+  readonly sha256: string;
 }
 
-// Roughly an order apart end to end (smallest → largest ≈ 10x) so a later
-// scaling gate has separated points, reusing buildBenchScene's own mixed-1k
-// (1,000 cells) and mixed-10k (10,000 cells) catalog entries at the ends and
-// buildMixed's exported general form at 3,000 cells for the middle point —
-// the SAME grid generator all three catalog sizes already use, not a second
-// implementation that merely resembles it.
-const SCENES: readonly SceneSpec[] = [
-  { id: 'mixed-1506', build: (g) => buildBenchScene(g, 'mixed-1k') },
-  { id: 'mixed-4506', build: (g) => buildMixed(g, 3000) },
-  { id: 'mixed-15006', build: (g) => buildBenchScene(g, 'mixed-10k') },
-];
+export const SCENE_MANIFEST: Readonly<Record<string, SceneManifestEntry>> = {`;
 
-async function generate(spec: SceneSpec): Promise<void> {
-  const doc = await withPinnedNonDeterminism(() =>
-    WorkspaceDoc.createEphemeral({
-      workspaceId: `perf-scene-${spec.id}`,
-      workspaceName: spec.id,
-      clientId: GENERATOR_CLIENT_ID,
-    }),
-  );
-  try {
-    const page = doc.getPages()[0]!;
-    await withPinnedNonDeterminism(() =>
-      doc.atomic('Generate scene', () => spec.build(page.sceneGraph)),
-    );
+function renderManifestModule(
+  entries: ReadonlyMap<string, SceneManifestEntry>,
+): string {
+  const rows = SCENE_CATALOG.map(({ id }) => {
+    const entry = entries.get(id)!;
+    return `  '${id}': {\n    nodeCount: ${entry.nodeCount},\n    sha256:\n      '${entry.sha256}',\n  },`;
+  }).join('\n');
 
-    const actualNodeCount = page.sceneGraph.getAllNodes().size;
-    const snapshot = doc.captureSnapshot();
-    const stored = {
-      workspaceId: snapshot.workspaceId,
-      revision: snapshot.revision,
-      update: Buffer.from(snapshot.update).toString('base64'),
-    };
-    const json = `${JSON.stringify(stored)}\n`;
+  return `${MANIFEST_HEADER}\n${rows}\n};\n`;
+}
 
-    mkdirSync(SCENES_DIR, { recursive: true });
-    const filePath = resolve(SCENES_DIR, `${spec.id}.snapshot.json`);
-    writeFileSync(filePath, json, 'utf8');
-
-    console.log(
-      `wrote ${filePath} — ${actualNodeCount} nodes, ${Buffer.byteLength(json, 'utf8')} bytes (update: ${snapshot.update.byteLength} bytes)`,
-    );
-    if (String(actualNodeCount) !== spec.id.split('-')[1]) {
-      console.warn(
-        `  NOTE: scene id "${spec.id}" no longer matches its actual node count ${actualNodeCount} — rename the id (and its callers) to match.`,
+async function main(): Promise<void> {
+  const nextEntries = new Map<string, SceneManifestEntry>();
+  for (const spec of SCENE_CATALOG) {
+    const generated = await generateScene(spec.id);
+    try {
+      const hash = sha256(generated.update);
+      const before = SCENE_MANIFEST[spec.id];
+      const changed = !before || before.sha256 !== hash;
+      console.log(
+        `${spec.id}: ${generated.nodeCount} nodes, sha256 ${hash}${changed ? `  (was: ${before ? before.sha256 : '<none>'})` : '  (unchanged)'}`,
       );
+      nextEntries.set(spec.id, { nodeCount: generated.nodeCount, sha256: hash });
+    } finally {
+      await generated.doc.destroy();
     }
-  } finally {
-    await doc.destroy();
   }
+
+  writeFileSync(MANIFEST_PATH, renderManifestModule(nextEntries), 'utf8');
+  console.log(`wrote ${MANIFEST_PATH}`);
 }
 
-// Sequential on purpose: each write's console output should appear in scene
-// order, and nothing here benefits from running concurrently.
-for (const spec of SCENES) {
-  await generate(spec);
-}
+await main();
