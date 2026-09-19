@@ -442,7 +442,7 @@ Twenty `it(...)` declarations expand to the 39 cases below, one per id in
 `DESIGN_AGENT_FIXTURE_SCENARIOS` — the parameterized declarations report one case
 per scenario, and the scenario list is what a reviewer sees named in a run.
 
-The suite is registered for `web-chromium` only (`e2e/config/suites.ts:79-86`),
+The suite is registered for `web-chromium` only (`testing/e2e/config/suites.ts:79-86`),
 and runs isolated rather than resettable: each case opens its own launch URL
 rather than sharing a boot.
 
@@ -453,7 +453,7 @@ comment. **It does not execute today**: no implementation of the
 `CRYSTAL_DESIGN_AGENT_E2E_CONTROL_TOKEN` is configured anywhere, so the fixture
 client throws before the first case reaches a browser. And **several assertions
 are already enforced by the observation parser** in
-`e2e/harness/design-agent/fixtureControl.ts` before any test sees the payload —
+`testing/e2e/harness/design-agent/fixtureControl.ts` before any test sees the payload —
 the gap-free durable history, the 750 ms heartbeat spacing, the sub-second
 presence gaps, a presence tick's telemetry class, checkpoint-id uniqueness, the
 disabled-worker settlement values, and the canonical evidence's
