@@ -5,10 +5,11 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> In progress. The editor boots, its frames are steppable and counted, and a
-> scenario script can drive real input through it; the scenario RUNNER that
-> loads a scene, executes a script, and turns the result into an assertion
-> lands in a later task.
+> In progress. The editor boots, its frames are steppable and counted, a
+> scenario script can drive real input through it, and `runScenario` loads a
+> scene, runs a script, and turns the result into `PerfResult[]` — one record
+> per (phase, metric). Turning those records into a CI pass/fail gate lands in
+> a later task.
 
 ## Why counters, not timings
 
@@ -227,6 +228,105 @@ as an explicit `{ executed: false, skipReason }` rather than silently doing
 nothing. Silent skipping is the dangerous failure mode: a target that quietly
 skips work emits a SMALLER count, which reads as an improvement. `runScript`
 never throws.
+
+## Counter collection: `runScenario`
+
+`src/metrics/result.ts` defines the closed v1 metric set — `PERF_METRICS`, a
+fixed array of 15 identifiers, each tagged with its unit (`'count'` or
+`'bytes'`; nothing in this set is a duration — see "Why counters, not
+timings" above) — and the `PerfResult` record shape: one
+`{ target, scene, script, phase, metric, label, value, unit, lowerIsBetter }`
+per (phase, metric) pair. `src/metrics/labels.ts` maps every metric to a
+plain-language `label`, typed `Record<PerfMetric, string>` so the map is
+exhaustive over the closed set — a metric added to `PERF_METRICS` without a
+matching label fails to compile. `metric` is the stable identifier a CI gate
+keys off; `label` is what a human reads in a report, and the two are never
+the same string.
+
+`src/metrics/collect.ts`'s `runScenario({ scene, script })` boots the editor,
+loads `scene`, then runs `script.steps` ONE AT A TIME (each through
+`runScript(booted, { ...script, steps: [step] })`), snapshotting every
+counter before and after each step and adding its delta into an accumulator
+keyed by `step.phase`. Two steps that reuse the same phase label later in a
+script land in one combined record — **phase attribution is the point**: a
+result says which named phase got slower, not merely that the run did.
+
+### The interaction-cost trap
+
+`effectiveSceneGraph` / `resolveSceneTarget` / `hitTestGrab` are recorded by
+`packages/renderer/src/interactions/interactionCost.ts`, gated by
+`setInteractionCostRecording`. The engine calls that setter itself only from
+`RenderCoreCanvasEngine.setFrameMetricsSink`, which additionally requires
+`import.meta.env.DEV && sink !== null && core !== null` — registering a
+`FrameMetricsSink` looks like the supported way in, and is a DEAD END for
+this harness specifically: `RenderCoreFrameDriver.emitMetrics` reads
+`host.sampleFrameMetrics()` first and returns without ever calling the sink
+when that comes back `null`, and `sampleFrameMetrics` requires
+`core.readFrameMetrics` — a member `recordingHost.ts` deliberately does not
+implement (no render-core pre-pass ever runs against this host, so a
+synchronous frame-metrics snapshot never exists here). A sink registered here
+would never fire, on any frame, and `setInteractionCostRecording` would
+silently stay `false`.
+
+So `collect.ts` calls `setInteractionCostRecording(true)` DIRECTLY and drains
+`drainInteractionEventCosts()` itself after every step, bypassing the sink
+pathway entirely. Both functions are internal to `@repo/renderer` — present
+on the module but not on its root barrel (`INTERACTION_OPS` is, the setter
+and drain are not) and, before this task, absent from its `package.json`
+`exports` map. This package imports them from
+`@repo/renderer/interactions/interactionCost`, a one-line subpath export
+added to `packages/renderer/package.json` alongside this task, pointing at
+the exact same module file the engine itself imports from — no new counting
+site in product code, only a read path onto counting that already exists.
+Recording is restored to whatever it was BEFORE `runScenario` ran, in a
+`finally`, never unconditionally turned off — verified by
+`collect.test.ts`'s two restore tests, one on the success path and one where
+the scenario throws (an unknown scene id), because a restore contract proven
+only on the happy path is not proven at all.
+
+**`resolveSceneTarget` is a LOWER BOUND, not a complete measurement.**
+`noteInteractionOp('resolveSceneTarget')` is called from
+`packages/renderer/src/interactions/helpers/countedResolveSceneTarget.ts`, a
+counting wrapper around the engine's scene-target resolution — every renderer
+call site is expected to go through it, but a call site that imports the
+underlying `@repo/engine` resolver directly instead is invisible to this
+counter (see that file's own doc comment). A number reported here can
+understate the real cost; it can never overstate it.
+
+### What is always `0` here, and why
+
+`geometryPatches`, `geometryPasses`, `dirtyNodes`, `dirtyTouches` are part of
+the closed set — so a result always has a record to find — but read `0` in
+this harness today, for two different reasons:
+
+- `geometryPatches` / `geometryPasses` come from
+  `SceneGeometrySystem.takeFrameStats()`, which
+  `RenderCoreCanvasEngine.takeTsCounters()` DRAINS unconditionally on every
+  rendered frame, sink or no sink. By the time control returns to this
+  package after `flushFrames`, that internal drain has already run and
+  zeroed it — there is no window in which an external caller could read it
+  first, and no public getter exposes the last-drained value.
+- `dirtyNodes` / `dirtyTouches` come from `DirtyTracker.flush()`, entirely
+  private inside `RenderCoreCanvasEngine` (no getter; the flushed
+  `DirtyFlags` is a local variable consumed and discarded inside one method).
+  The only technically-reachable underlying counters are
+  `SceneGraph.getRecentChangedNodeIds()` / `getRecentTouchedComponents()` —
+  and this package must NOT call them: they are the same drain-once
+  accumulators the live `DirtyTracker.poll()` depends on draining itself, in
+  a specific call order. Calling them from here would silently steal the
+  engine's own dirty signal rather than merely fail to measure it — a
+  correctness hazard, not a missing number.
+
+Closing either gap is a `@repo/renderer` change (a getter that exposes the
+already-computed last-frame counters, mirroring `setFrameMetricsSink`'s
+shape), not something reachable from outside the package.
+
+`deltaRecords` has no such gap: `recordingHost.ts` reads it straight out of
+the delta header's `count` u32 (byte offset 6, alongside the `flags` u16 at
+offset 10 `bulkCalls` already reads) — the same bytes `applyDeltas` already
+receives. Verified against a real load: loading `mixed-1506` reports a bulk
+delta of exactly `1506` records; adding one node afterward reports exactly
+`1` incremental record.
 
 ## How to run it
 

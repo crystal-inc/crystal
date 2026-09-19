@@ -8,6 +8,13 @@ function bulkBuffer(bytes = 32): ArrayBuffer {
   return buf;
 }
 
+/** Header record `count`: u32 at byte offset 6. */
+function bufferWithRecordCount(count: number, bytes = 32): ArrayBuffer {
+  const buf = new ArrayBuffer(bytes);
+  new DataView(buf).setUint32(6, count, true);
+  return buf;
+}
+
 describe('recording host', () => {
   it('counts applies, distinguishes bulk, and sums bytes', () => {
     const { host, counts } = createRecordingHost();
@@ -17,6 +24,17 @@ describe('recording host', () => {
     expect(counts.applyCalls).toBe(2);
     expect(counts.bulkCalls).toBe(1);
     expect(counts.deltaBytes).toBe(48);
+  });
+
+  it('sums the header record count across buffers, independent of byte length', () => {
+    const { host, counts } = createRecordingHost();
+    host.applyDeltas(bufferWithRecordCount(5));
+    host.applyDeltas(bufferWithRecordCount(3));
+    // A buffer too small to hold a header contributes bytes but no records —
+    // the same short-buffer guard `bulkCalls` already relies on.
+    host.applyDeltas(new ArrayBuffer(4));
+
+    expect(counts.deltaRecords).toBe(8);
   });
 
   it('resets every counter', () => {
@@ -41,6 +59,7 @@ describe('recording host', () => {
       applyCalls: 2,
       bulkCalls: 1,
       deltaBytes: 48,
+      deltaRecords: 0,
       chromeBytes: 5,
       renderCalls: 1,
       viewportPushes: 1,
@@ -52,6 +71,7 @@ describe('recording host', () => {
       applyCalls: 0,
       bulkCalls: 0,
       deltaBytes: 0,
+      deltaRecords: 0,
       chromeBytes: 0,
       renderCalls: 0,
       viewportPushes: 0,
