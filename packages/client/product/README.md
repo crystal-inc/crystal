@@ -33,12 +33,19 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/createLocalProductServices` | the local (browser/native) service set |
 | `@repo/product/platform` | `ClientHost` contract + registry |
 | `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
 | `@repo/product/styles.css` | the product stylesheet |
 
 `editor-engine` is published for the headless `@repo/perf` harness, which boots
 the real editor to count work. A harness supplying its own state provider or
 its own plugin subset would drift from production without anyone noticing, so
 the composition is exported rather than re-implemented.
+
+`bench` is published for the same harness's committed-scene generator
+(`testing/perf/cli/generateScenes.ts`): it builds the exact scenes these
+scene-building functions already produce and captures them as fixtures, so a
+second hand-written scene builder can never quietly diverge from the one the
+in-app bench screens use.
 
 ## `ClientHost` — the one platform seam
 
