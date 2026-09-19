@@ -1,4 +1,5 @@
 import { WorkspaceDoc } from '@repo/workspace';
+import type { ViewportState } from '@repo/engine/geometry';
 import {
   attachSceneGraph,
   createRenderCoreEngine,
@@ -21,6 +22,16 @@ export interface BootedEditor {
   counts: HostCounts;
   /** Run exactly `n` animation frames. Returns how many callbacks ran. */
   flushFrames(n?: number): number;
+  /** Callbacks queued but not yet run — 0 means the loop has gone back to sleep. */
+  pending(): number;
+  /**
+   * Move the camera directly, through the exact `CanvasStateProvider` the
+   * engine was `init`-ed with — the same interface `NavigationHandler`'s real
+   * wheel/pinch handling calls, invoked here instead of synthesizing the
+   * wheel deltas that would be needed to land on an EXACT `x`/`y`/`scale`.
+   * `ViewportManager` reads it back on the next frame, same as a real gesture.
+   */
+  setViewport(viewport: Partial<ViewportState>): void;
   /** Zero every counter in place, so a later flush measures only what follows. */
   resetCounters(): void;
   destroy(): Promise<void>;
@@ -132,6 +143,8 @@ export async function bootEditor(opts: {
     canvas: surface.canvas,
     counts,
     flushFrames: (n = 1) => frameQueue.flushFrames(n),
+    pending: () => frameQueue.pending(),
+    setViewport: (viewport) => state.setViewport(viewport),
     resetCounters: reset,
     async destroy(): Promise<void> {
       if (destroyed) return;

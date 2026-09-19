@@ -5,9 +5,10 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> In progress. The editor boots and its frames are steppable and counted; the
-> scenario scripts and gesture drivers that turn that into an assertion land in
-> later tasks.
+> In progress. The editor boots, its frames are steppable and counted, and a
+> scenario script can drive real input through it; the scenario RUNNER that
+> loads a scene, executes a script, and turns the result into an assertion
+> lands in a later task.
 
 ## Why counters, not timings
 
@@ -81,8 +82,12 @@ keeps measuring.
 `presenceProvider`, the product's own plugin registration
 (`createRenderCoreEngine`), and a `RenderCoreHost` that counts instead of
 rasterizing. It returns the document, the canvas, the live counters, a
-`flushFrames(n)` that runs exactly `n` animation frames, a counter reset, and a
-`destroy()`.
+`flushFrames(n)` that runs exactly `n` animation frames, `pending()` (how many
+callbacks are queued but not yet run — 0 means the loop went back to sleep),
+`setViewport(viewport)` (moves the camera through the exact
+`CanvasStateProvider` the engine was `init`-ed with — the same interface a real
+wheel/pinch gesture calls, invoked directly instead of synthesizing wheel
+deltas), a counter reset, and a `destroy()`.
 
 Everything the harness supplies there is an injected interface. It constructs
 no engine internal: the delta serializer, chrome producer, presence bridge,
@@ -176,6 +181,52 @@ again wakes exactly one frame carrying a 103-byte INCREMENTAL delta. That last
 case is a test rather than a note because it is what separates ASLEEP from
 DEAD: an engine that woke once and then lost its wake source satisfies both of
 the other two.
+
+## Scenario scripts
+
+`src/script/types.ts` defines a `Script` (`{ id, scene, steps }`) as DATA — a
+`Step` union of `pointer`, `key`, `camera`, `idle`, and `settle`. `scene` names
+a `SCENE_MANIFEST` id; it is inert to the interpreter itself, read by whatever
+loads the scene before running the script (a later task's scenario runner),
+not by `runScript`.
+
+`src/script/runScript.ts` interprets one `Script` against a `BootedEditor`,
+returning one `StepOutcome` (`{ phase, executed, skipReason?, note? }`) per
+step, in order:
+
+- **`pointer`** dispatches a real `pointerdown` at `from`, `steps` interpolated
+  `pointermove`s ending EXACTLY at `to` (the last move IS `to`, not a point
+  approaching it), then `pointerup` at `to` — `flushFrames(1)` after each, so a
+  20-step drag drives 22 real frames, the same granularity a real pointer
+  stream drives the engine at.
+- **`key`** dispatches `keydown` (`repeat` times, each `flushFrames(1)`
+  between, `event.repeat` true after the first) then one `keyup`, on `window`
+  — where `KeyboardEmitter` (`@repo/renderer`) listens, live under headless
+  boot because `createRenderCoreEngine` starts it inside `engine.init`. Known
+  gap: Cmd+D duplicate and arrow-key nudge are React hooks
+  (`useDuplicateKeyboard`, mounted by the editor's `Provider.tsx`) that
+  `bootEditor` never renders, so a `key` step cannot reach them — only
+  renderer-level shortcuts (Delete, Escape, boolean ops, …) are reachable.
+- **`camera`** calls `BootedEditor.setViewport({ x, y, scale })` — moving the
+  camera to an EXACT target through the same `CanvasStateProvider.setViewport`
+  a real wheel/pinch gesture calls, rather than synthesizing the wheel deltas
+  that would be needed to land on a precise value — then `flushFrames(frames)`.
+- **`idle`** is `flushFrames(frames)` with no input: silence, on purpose. It is
+  a first-class step because the silent tail after a gesture is where "the
+  loop never went back to sleep" lives, and a script that stops at the last
+  input event cannot see it.
+- **`settle`** flushes one frame at a time until `pending()` reports zero (the
+  loop quiesced on its own) or `maxFrames` is reached, then reports WHICH of
+  the two ended it in `note` — a capped run and a quiesced run are different
+  facts, and a caller measuring "time to quiescence" needs to know it never
+  got there rather than read a capped run as a fast one.
+
+A step whose `kind` this interpreter has no handler for — a future/foreign
+target's step, or one reached only by bypassing the type system — is recorded
+as an explicit `{ executed: false, skipReason }` rather than silently doing
+nothing. Silent skipping is the dangerous failure mode: a target that quietly
+skips work emits a SMALLER count, which reads as an improvement. `runScript`
+never throws.
 
 ## How to run it
 
