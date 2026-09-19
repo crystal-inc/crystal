@@ -243,7 +243,7 @@ export function currentTarget(): Readonly<E2ETarget> {
 // the repo root + build mode, never passed in and never read from an env var.
 
 const E2E_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const REPO_ROOT = resolve(E2E_ROOT, "..");
+const REPO_ROOT = resolve(E2E_ROOT, "..", "..");
 
 const WEB_APP_BUILD_OUTPUT = "apps/web/dist";
 const WEB_APP_BUILD_SCRIPT = "pnpm e2e:build:web";

@@ -1,5 +1,6 @@
 packages:
   - "e2e"
+  - "testing/*"
   - "apps/*"
   - "packages/*"
   - "packages/client/*"

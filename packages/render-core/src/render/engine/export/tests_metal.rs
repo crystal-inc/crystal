@@ -106,7 +106,7 @@
         state.register_font(
             7,
             7,
-            include_bytes!("../../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+            include_bytes!("../../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
             400,
             0,
             0,

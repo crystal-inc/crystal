@@ -170,8 +170,8 @@ export const LINEAR_CLICK_CASES = [
 ] as const satisfies readonly LinearClickCase[];
 
 export type ImageFixturePath =
-  | "e2e/fixtures/images/native-32x24.png"
-  | "e2e/fixtures/images/native-19x37.png";
+  | "testing/e2e/fixtures/images/native-32x24.png"
+  | "testing/e2e/fixtures/images/native-19x37.png";
 
 export interface NativeImageSize {
   readonly width: number;
@@ -181,7 +181,7 @@ export interface NativeImageSize {
 
 export type ImageFixtureContract =
   | Readonly<{
-      path: "e2e/fixtures/images/native-32x24.png";
+      path: "testing/e2e/fixtures/images/native-32x24.png";
       nativeSize: Readonly<{
         width: 32;
         height: 24;
@@ -189,7 +189,7 @@ export type ImageFixtureContract =
       }>;
     }>
   | Readonly<{
-      path: "e2e/fixtures/images/native-19x37.png";
+      path: "testing/e2e/fixtures/images/native-19x37.png";
       nativeSize: Readonly<{
         width: 19;
         height: 37;
@@ -199,11 +199,11 @@ export type ImageFixtureContract =
 
 export const IMAGE_FIXTURE_CONTRACTS = [
   {
-    path: "e2e/fixtures/images/native-32x24.png",
+    path: "testing/e2e/fixtures/images/native-32x24.png",
     nativeSize: { width: 32, height: 24, unit: "native-image-pixels" },
   },
   {
-    path: "e2e/fixtures/images/native-19x37.png",
+    path: "testing/e2e/fixtures/images/native-19x37.png",
     nativeSize: { width: 19, height: 37, unit: "native-image-pixels" },
   },
 ] as const satisfies readonly ImageFixtureContract[];

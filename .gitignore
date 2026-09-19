@@ -16,8 +16,8 @@ node_modules
 
 # Testing
 coverage
-/e2e/artifacts/
-/e2e/.tmp/
+/testing/e2e/artifacts/
+/testing/e2e/.tmp/
 
 # Turbo
 .turbo

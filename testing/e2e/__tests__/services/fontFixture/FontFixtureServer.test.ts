@@ -14,7 +14,7 @@ const fixturePath = resolve(
 );
 const secondaryFixturePath = resolve(
   import.meta.dirname,
-  '../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf',
+  '../../../../../packages/render-core/src/text/text_fonts/Inter-Regular.ttf',
 );
 
 test('serves a no-store Fontsource metadata and binary cold path', async () => {
