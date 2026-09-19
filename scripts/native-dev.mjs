@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
+import { requireFreePort } from './native-dev-ports.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const children = [];
+let stopping = false;
+
+function signalChildren(signal) {
+  for (const child of children) {
+    if (!child.pid) continue;
+    try {
+      process.kill(-child.pid, signal);
+    } catch (error) {
+      if (error.code !== 'ESRCH')
+        console.error(`[native:dev] ${error.message}`);
+    }
+  }
+}
+
+function stop(code) {
+  if (stopping) return;
+  stopping = true;
+  signalChildren('SIGTERM');
+  // Kill only process groups this launcher owns, including watch-process children.
+  setTimeout(() => {
+    signalChildren('SIGKILL');
+    process.exit(code);
+  }, 1500);
+}
+
+process.on('SIGINT', () => stop(130));
+process.on('SIGTERM', () => stop(143));
+
+function start(command, args, env = {}) {
+  const child = spawn(command, args, {
+    cwd: root,
+    env: { ...process.env, ...env },
+    stdio: 'inherit',
+    detached: true,
+  });
+  children.push(child);
+  child.once('error', (error) => {
+    console.error(`[native:dev] ${error.message}`);
+    stop(1);
+  });
+  child.once('exit', (code, signal) => {
+    if (stopping) return;
+    if (code !== 0 || signal)
+      console.error(`[native:dev] ${command} stopped (${signal ?? code}).`);
+    stop(code ?? 1);
+  });
+}
+
+async function waitFor(url) {
+  const deadline = Date.now() + 180_000;
+  while (!stopping && Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+      await response.body?.cancel();
+      if (response.ok) return;
+    } catch {
+      // The backend or renderer compiler may still be starting.
+    }
+    await delay(250);
+  }
+  if (!stopping) throw new Error(`Timed out waiting for ${url}`);
+}
+
+async function main() {
+  const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  if (links.error) throw links.error;
+  if (links.status !== 0) throw new Error('Workspace links are not ready.');
+
+  const privateLauncher = 'apps/server/local/native-dev.sh';
+  if (existsSync(resolve(root, privateLauncher))) {
+    start('bash', [privateLauncher]);
+    return;
+  }
+
+  // Older server checkouts expose local RPC but do not mount auth/documents.
+  // Use the product's existing local composition for this standalone session.
+  await requireFreePort(3011);
+  await requireFreePort(5172);
+  console.log(
+    '[native:dev] Local documents · API :3011 · frontend :5172. Ctrl+C stops this session.',
+  );
+  start('pnpm', ['--filter', 'server', 'dev:canvas-autocomplete'], {
+    PORT: '3011',
+    CORS_ORIGINS: 'http://localhost:5172',
+  });
+  await waitFor('http://localhost:3011/health');
+  if (stopping) return;
+  start('pnpm', ['--filter', 'native', 'dev:macos'], {
+    VITE_API_URL: 'http://localhost:5172',
+    VITE_AUTH_SIGN_IN_URL: '',
+    VITE_LOCAL_DOCUMENT_CONNECTION: 'false',
+  });
+  await waitFor('http://localhost:5172');
+  if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native']);
+}
+
+main().catch((error) => {
+  console.error(`[native:dev] ${error.message}`);
+  stop(1);
+});
