@@ -65,7 +65,18 @@ export async function withPinnedNonDeterminism<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const originalRandom = Math.random;
-  const originalRandomUUID = crypto.randomUUID.bind(crypto);
+  // Captured WITHOUT `.bind(crypto)`, deliberately, matching how
+  // `originalRandom`/`originalDateNow` are captured: every caller invokes it
+  // as `crypto.randomUUID()` (a normal method call, with `crypto` already
+  // the receiver), so nothing here needs a bound copy to call safely. A
+  // bound copy would also be the WRONG thing to restore — it is a distinct
+  // function object from whatever `crypto.randomUUID` held beforehand, so
+  // restoring it doesn't put back the original; it replaces the original
+  // with a wrapper around it, and a SECOND pin/restore cycle would capture
+  // and rebind THAT wrapper, accumulating "bound bound randomUUID" nesting
+  // one layer per cycle. MEASURED: the round-trip test below failed with
+  // exactly that identity mismatch before this was fixed.
+  const originalRandomUUID = crypto.randomUUID;
   const originalDateNow = Date.now;
   let idCounter = 0;
   let uuidCounter = 0;
