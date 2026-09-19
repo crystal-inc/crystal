@@ -145,13 +145,6 @@ export function continuationNode(
       (!(property === 'width' || property === 'height') || !geometryOwned),
   );
   const { transform, appearance, fills, strokes, effects } = node.components;
-  if (
-    (fills?.fills.length ?? 0) +
-      (strokes?.strokes.length ?? 0) +
-      (effects?.effects.length ?? 0) >
-    16
-  )
-    return null;
   const signature = JSON.stringify(
     {
       type: node.type,

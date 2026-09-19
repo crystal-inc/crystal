@@ -41,7 +41,13 @@ function CanvasAutocompleteSession({ doc }: { doc: WorkspaceDoc }) {
           (entry) => entry.candidateId === suggestion?.id,
         ) ??
         (state.decision.candidateId === suggestion?.id ? state.decision : null))
-      : null;
+      : state.decision?.kind === 'composed'
+        ? (state.decision.choices.find(
+            (choice) =>
+              suggestion?.id ===
+              `compose_${choice.questionId}_${choice.optionId}`,
+          ) ?? null)
+        : null;
   const evaluation = score
     ? `${score.suitability === undefined ? '' : `Jev suitability: ${Math.round(score.suitability * 100)}% · `}Choice share: ${Math.round(score.probability * 100)}%. These are model scores, not a prediction of your acceptance.`
     : state.mode === 'local'

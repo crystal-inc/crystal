@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest';
 import {
   CanvasAutocompleteRequestSchema,
+  CanvasAutocompleteDecisionSchema,
   canvasAutocompleteContract,
-} from './contract'
+} from './contract';
 
 const validRequest = {
   workspaceId: 'workspace-1',
@@ -11,13 +12,15 @@ const validRequest = {
   candidates: [
     { id: 'continue_width', description: 'Set card C width from 120 to 160.' },
   ],
-}
+};
 
 describe('canvas autocomplete selector contract', () => {
   it('publishes a select procedure and accepts the bounded request shape', () => {
-    expect(canvasAutocompleteContract).toHaveProperty('select')
-    expect(CanvasAutocompleteRequestSchema.parse(validRequest)).toEqual(validRequest)
-  })
+    expect(canvasAutocompleteContract).toHaveProperty('select');
+    expect(CanvasAutocompleteRequestSchema.parse(validRequest)).toEqual(
+      validRequest,
+    );
+  });
 
   it('rejects duplicate and reserved candidate IDs', () => {
     expect(
@@ -28,19 +31,24 @@ describe('canvas autocomplete selector contract', () => {
           { id: 'repeat', description: 'Second operation.' },
         ],
       }).success,
-    ).toBe(false)
+    ).toBe(false);
     expect(
       CanvasAutocompleteRequestSchema.safeParse({
         ...validRequest,
-        candidates: [{ id: 'none', description: 'Reserved provider abstention.' }],
+        candidates: [
+          { id: 'none', description: 'Reserved provider abstention.' },
+        ],
       }).success,
-    ).toBe(false)
-  })
+    ).toBe(false);
+  });
 
   it('rejects invalid candidate IDs and candidate-count violations', () => {
     expect(
-      CanvasAutocompleteRequestSchema.safeParse({ ...validRequest, candidates: [] }).success,
-    ).toBe(false)
+      CanvasAutocompleteRequestSchema.safeParse({
+        ...validRequest,
+        candidates: [],
+      }).success,
+    ).toBe(false);
     expect(
       CanvasAutocompleteRequestSchema.safeParse({
         ...validRequest,
@@ -49,14 +57,14 @@ describe('canvas autocomplete selector contract', () => {
           description: 'A bounded candidate.',
         })),
       }).success,
-    ).toBe(false)
+    ).toBe(false);
     expect(
       CanvasAutocompleteRequestSchema.safeParse({
         ...validRequest,
         candidates: [{ id: 'not valid', description: 'Contains whitespace.' }],
       }).success,
-    ).toBe(false)
-  })
+    ).toBe(false);
+  });
 
   it('rejects requests above the 24 KiB UTF-8 wire budget', () => {
     const oversized = {
@@ -67,9 +75,235 @@ describe('canvas autocomplete selector contract', () => {
         id: `candidate_${index}`,
         description: 'y'.repeat(2_000),
       })),
-    }
+    };
 
-    expect(new TextEncoder().encode(JSON.stringify(oversized)).byteLength).toBeGreaterThan(24 * 1024)
-    expect(CanvasAutocompleteRequestSchema.safeParse(oversized).success).toBe(false)
-  })
-})
+    expect(
+      new TextEncoder().encode(JSON.stringify(oversized)).byteLength,
+    ).toBeGreaterThan(24 * 1024);
+    expect(CanvasAutocompleteRequestSchema.safeParse(oversized).success).toBe(
+      false,
+    );
+  });
+});
+
+const compositionRequest = {
+  ...validRequest,
+  candidates: [],
+  context: 'x'.repeat(40_000),
+  composition: {
+    questions: [
+      {
+        id: 'card_fill',
+        targetId: 'card-c',
+        operation: 'Set fill',
+        options: [{ id: 'source_a', description: 'Copy source A fill: blue.' }],
+      },
+    ],
+  },
+};
+
+it('accepts a composition with no precomputed candidates and a larger context', () => {
+  expect(CanvasAutocompleteRequestSchema.parse(compositionRequest)).toEqual(
+    compositionRequest,
+  );
+  expect(
+    CanvasAutocompleteRequestSchema.safeParse({
+      ...validRequest,
+      context: 'x'.repeat(12_001),
+    }).success,
+  ).toBe(false);
+});
+
+it('bounds composition heads and options and rejects ambiguous IDs', () => {
+  const question = compositionRequest.composition.questions[0]!;
+  const invalidQuestions = [
+    [],
+    [question, question],
+    [{ ...question, id: 'none' }],
+    [{ ...question, id: 'unsafe:id' }],
+    [{ ...question, id: 'x'.repeat(81) }],
+    [{ ...question, targetId: '' }],
+    [{ ...question, targetId: 'x'.repeat(201) }],
+    [{ ...question, operation: 'x'.repeat(301) }],
+    [{ ...question, options: [] }],
+    [{ ...question, options: [question.options[0], question.options[0]] }],
+    [{ ...question, options: [{ id: 'none', description: 'Reserved' }] }],
+    [{ ...question, options: [{ id: 'not safe', description: 'Unsafe' }] }],
+    [{ ...question, options: [{ id: 'valid', description: 'x'.repeat(601) }] }],
+    [
+      {
+        ...question,
+        options: Array.from({ length: 97 }, (_, i) => ({
+          id: `option_${i}`,
+          description: 'Valid',
+        })),
+      },
+    ],
+    Array.from({ length: 65 }, (_, i) => ({ ...question, id: `head_${i}` })),
+  ];
+  for (const questions of invalidQuestions) {
+    expect(
+      CanvasAutocompleteRequestSchema.safeParse({
+        ...compositionRequest,
+        composition: { questions },
+      }).success,
+    ).toBe(false);
+  }
+  expect(
+    CanvasAutocompleteRequestSchema.safeParse({
+      ...compositionRequest,
+      composition: {
+        questions: [{ ...question, targetId: 'imported:card:1' }],
+      },
+    }).success,
+  ).toBe(true);
+});
+
+it('enforces the 96 KiB composition budget in UTF-8 bytes', () => {
+  const atBudget = { ...compositionRequest, workspaceId: '' };
+  const overhead = new TextEncoder().encode(
+    JSON.stringify(atBudget),
+  ).byteLength;
+  atBudget.workspaceId = 'x'.repeat(96 * 1024 - overhead);
+  expect(CanvasAutocompleteRequestSchema.safeParse(atBudget).success).toBe(
+    true,
+  );
+  expect(
+    CanvasAutocompleteRequestSchema.safeParse({
+      ...atBudget,
+      workspaceId: `${atBudget.workspaceId}ł`,
+    }).success,
+  ).toBe(false);
+  expect(
+    CanvasAutocompleteRequestSchema.safeParse({
+      ...compositionRequest,
+      context: 'x'.repeat(40_001),
+    }).success,
+  ).toBe(false);
+});
+
+it('requires complete bounded JSON when exact change evidence is provided', () => {
+  const question = compositionRequest.composition.questions[0]!;
+  const withEvidence = (exactChange: string) => ({
+    ...compositionRequest,
+    composition: {
+      questions: [
+        { ...question, options: [{ ...question.options[0], exactChange }] },
+      ],
+    },
+  });
+  expect(
+    CanvasAutocompleteRequestSchema.safeParse(
+      withEvidence(
+        JSON.stringify({ before: [], after: [{ shadow: 'complete' }] }),
+      ),
+    ).success,
+  ).toBe(true);
+  for (const invalid of [
+    '{"after":',
+    'null',
+    '[]',
+    JSON.stringify({ after: 'x'.repeat(32_000) }),
+  ])
+    expect(
+      CanvasAutocompleteRequestSchema.safeParse(withEvidence(invalid)).success,
+    ).toBe(false);
+});
+
+it('accepts complete composition choices including none and rejects invalid probabilities', () => {
+  const choice = {
+    questionId: 'fill',
+    optionId: 'none',
+    probability: 0.8,
+    suitability: 0.2,
+    confidence: 0.7,
+    noneProbability: 0.8,
+  };
+  const decision = {
+    kind: 'composed',
+    choices: [choice],
+    model: 'jev-1.13.0',
+    inputTokens: 200,
+    elapsedMs: 100,
+  };
+  expect(CanvasAutocompleteDecisionSchema.parse(decision)).toEqual(decision);
+  const { suitability: _legacyScore, ...directChoice } = choice;
+  expect(
+    CanvasAutocompleteDecisionSchema.parse({
+      ...decision,
+      choices: [directChoice],
+    }),
+  ).toEqual({ ...decision, choices: [directChoice] });
+  expect(
+    CanvasAutocompleteDecisionSchema.safeParse({ ...decision, choices: [] })
+      .success,
+  ).toBe(false);
+  for (const key of [
+    'probability',
+    'suitability',
+    'confidence',
+    'noneProbability',
+  ]) {
+    expect(
+      CanvasAutocompleteDecisionSchema.safeParse({
+        ...decision,
+        choices: [{ ...choice, [key]: 1.01 }],
+      }).success,
+    ).toBe(false);
+  }
+});
+
+it('accepts optional uncertain understanding and bounds its roles, hypotheses and scores', () => {
+  const understanding = {
+    roles: [
+      {
+        elementId: 'card:c',
+        hypotheses: [
+          { label: 'other', probability: 0.4 },
+          { label: 'unknown', probability: 0.3 },
+        ],
+      },
+    ],
+    activity: [{ label: 'complete', probability: 0.6 }],
+    roleCache: 'miss',
+  };
+  const decision = {
+    kind: 'composed',
+    choices: [
+      {
+        questionId: 'fill',
+        optionId: 'none',
+        probability: 1,
+        suitability: 0,
+        confidence: 1,
+        noneProbability: 1,
+      },
+    ],
+    model: 'jev-1.13.0',
+    inputTokens: 100,
+    elapsedMs: 10,
+    understanding,
+  };
+  expect(CanvasAutocompleteDecisionSchema.parse(decision)).toEqual(decision);
+  for (const changed of [
+    {
+      ...understanding,
+      roles: Array.from({ length: 33 }, () => understanding.roles[0]),
+    },
+    { ...understanding, activity: [{ label: 'unknown', probability: 1.1 }] },
+    {
+      ...understanding,
+      activity: Array.from({ length: 6 }, () => ({
+        label: 'unknown',
+        probability: 0.1,
+      })),
+    },
+    { ...understanding, roleCache: 'stale' },
+  ])
+    expect(
+      CanvasAutocompleteDecisionSchema.safeParse({
+        ...decision,
+        understanding: changed,
+      }).success,
+    ).toBe(false);
+});

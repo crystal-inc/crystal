@@ -27,8 +27,10 @@ import {
   suggestionOperationKey,
 } from './suggestionQueue';
 import { recordCanvasContinuations } from './recording';
+import { proposeSelectionSuggestions } from './selectionCandidates';
 import { recordContextualCompletions } from './contextualRecording';
 import { suggestionDismissKeys, type CanvasSuggestion } from './continuation';
+import { buildCanvasActionSpace, type CanvasComposition } from './actionSpace';
 import { createInsertionPreview } from './insertionPreview';
 import {
   createCanvasAutocompleteController,
@@ -41,6 +43,8 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
   let settling = false;
   let settlement: ReturnType<typeof setTimeout> | undefined;
   const dismissed = new Set<string>();
+  let composition: CanvasComposition | null = null;
+  let compositionSelection: readonly string[] | null = null;
   const preview = createInsertionPreview(getCurrentLocalScene);
   const canEdit = () =>
     getCurrentDoc() === doc &&
@@ -55,7 +59,7 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
     workspaceId: doc.id,
     prepareQueue: (candidates) =>
       compatibleSuggestions(
-        candidates,
+        availableCandidates(candidates),
         (id) =>
           getPage()
             ?.sceneGraph.getAncestors(id)
@@ -67,6 +71,8 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
     rebaseQueue: (remaining, accepted) => {
       contextual.markAccepted(accepted);
       if (!remaining.length) return [];
+      if (controller.getSnapshot().mode === 'jev' && composition)
+        return availableCandidates(composition.rebase(remaining));
       const fresh = availableCandidates(
         contextual.nextCandidates(accepted[accepted.length - 1]!),
       );
@@ -78,6 +84,24 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
         );
         return current ? [{ ...current, id: previous.id }] : [];
       });
+    },
+    nextComposition: (accepted) => {
+      contextual.nextCandidates(accepted);
+      const input = contextual.getContext();
+      if (accepted.kind === 'insert') {
+        const root = accepted.nodes[0];
+        // Continue from the new sibling; completing a container keeps its scope.
+        if (root && !accepted.targetIds.includes(root.parentId ?? ''))
+          compositionSelection = [root.id];
+      }
+      composition =
+        input && canSuggest()
+          ? buildCanvasActionSpace({
+              ...input,
+              selectedIds: compositionSelection ?? input.selectedIds,
+            })
+          : null;
+      return composition;
     },
     nextCandidates: (accepted) =>
       availableCandidates(contextual.nextCandidates(accepted)),
@@ -113,6 +137,11 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ],
     isInteracting: () => pointerActive || settling || !canSuggest(),
+    broadActivityContext: () => controller.getSnapshot().mode === 'jev',
+    propose: (input) =>
+      controller.getSnapshot().mode === 'jev'
+        ? []
+        : proposeSelectionSuggestions(input),
   });
   const availableCandidates = (candidates: readonly CanvasSuggestion[]) =>
     canSuggest()
@@ -124,6 +153,15 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
         )
       : [];
   const offer = () => {
+    if (controller.getSnapshot().status === 'accepting') return;
+    if (controller.getSnapshot().mode === 'jev') {
+      const input = contextual.getContext();
+      compositionSelection = input?.selectedIds ?? null;
+      composition =
+        input && canSuggest() ? buildCanvasActionSpace(input) : null;
+      controller.offerComposition(composition);
+      return;
+    }
     const context = contextual.getCandidates();
     const repeated = recorder.getCandidate();
     const candidates = context.length ? context : repeated ? [repeated] : [];
@@ -136,7 +174,6 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
       settling = false;
       if (canSuggest()) {
         contextual.refresh();
-        offer();
       }
     }, 120);
   };
@@ -144,6 +181,8 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
     clearTimeout(settlement);
     settling = false;
     controller.invalidate();
+    composition = null;
+    compositionSelection = null;
     recorder.reset();
     contextual.reset();
     dismissed.clear();
@@ -152,7 +191,9 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc) {
     controller.subscribe(() =>
       preview.sync(controller.getSnapshot().suggestions),
     ),
-    recorder.subscribe(offer),
+    recorder.subscribe(() => {
+      if (controller.getSnapshot().mode !== 'jev') offer();
+    }),
     contextual.subscribe(offer),
     subscribeCurrentDoc(reset),
     useActivePageStore.subscribe((state, previous) => {

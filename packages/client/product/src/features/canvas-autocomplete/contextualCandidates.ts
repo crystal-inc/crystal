@@ -8,6 +8,7 @@ import { IDENTITY_AFFINE, nodeWorldAffine } from '@repo/engine/geometry';
 import { continuationNode, type CanvasContinuation } from './continuation';
 import { continuationIntent, type ContinuationProperty } from './properties';
 import type { ContextElement } from './contextIndex';
+import type { CanvasWorkflowContext } from './activityMemory';
 import {
   rankContextReferences,
   withSuggestionContext,
@@ -29,6 +30,7 @@ export interface ContextualCandidateInput {
   readonly selectedId: string;
   readonly selectedIds?: readonly string[];
   readonly history: readonly CanvasActivity[];
+  readonly workflow?: CanvasWorkflowContext;
   readonly protectedProperties: ReadonlySet<string>;
   readonly dismissed: ReadonlySet<string>;
   readonly invoked?: boolean;

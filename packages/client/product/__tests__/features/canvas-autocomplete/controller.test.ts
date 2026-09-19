@@ -3,6 +3,7 @@ import type {
   CanvasAutocompleteDecision,
   CanvasAutocompleteRequest,
 } from '@repo/api-contracts';
+import type { CanvasComposition } from '@/features/canvas-autocomplete/actionSpace';
 import type { CanvasContinuation } from '@/features/canvas-autocomplete/continuation';
 import {
   createCanvasAutocompleteController,
@@ -383,4 +384,167 @@ describe('canvas autocomplete controller', () => {
     });
     expect(requests).toEqual([]);
   });
+});
+
+const composed: CanvasAutocompleteDecision = {
+  kind: 'composed',
+  model: 'jev-1.13.0',
+  inputTokens: 120,
+  elapsedMs: 80,
+  choices: [
+    {
+      questionId: 'radius',
+      optionId: 'reference',
+      probability: 0.6,
+      suitability: 0.9,
+      confidence: 0.5,
+      noneProbability: 0.05,
+    },
+  ],
+};
+function compositionFixture(
+  compile = vi.fn(() => [candidate]),
+): CanvasComposition {
+  return {
+    context: 'Selected element and broad workspace references',
+    questions: [
+      {
+        id: 'radius',
+        targetId: 'remaining',
+        operation: 'Match radius',
+        options: [
+          {
+            id: 'reference',
+            description: 'Radius from the workspace reference',
+          },
+        ],
+      },
+    ],
+    compile,
+    rebase: (remaining) => remaining,
+  };
+}
+
+it('starts settled composition on the next tick without a second idle delay', async () => {
+  const requests: CanvasAutocompleteRequest[] = [];
+  const composition = compositionFixture();
+  const { controller } = fixture({
+    select: async (request) => {
+      requests.push(request);
+      return composed;
+    },
+  });
+  controller.setMode('jev');
+  controller.offerComposition(composition);
+  expect(requests).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(requests[0]).toMatchObject({
+    candidates: [],
+    composition: { questions: composition.questions },
+  });
+  expect(composition.compile).toHaveBeenCalledWith(composed.choices);
+  expect(controller.getSnapshot().suggestion).toEqual(candidate);
+});
+
+it('compiles composed choices in catalogue order, not by cross-question probability', async () => {
+  const compile = vi.fn(() => [candidate]);
+  const composition: CanvasComposition = {
+    context: 'Two independent questions',
+    questions: [
+      {
+        id: 'radius',
+        targetId: 'remaining',
+        operation: 'cornerRadius',
+        options: [{ id: 'a', description: 'Radius 16' }],
+      },
+      {
+        id: 'fade',
+        targetId: 'remaining',
+        operation: 'opacity',
+        options: [{ id: 'b', description: 'Opacity 0.5' }],
+      },
+    ],
+    compile,
+    rebase: (remaining) => remaining,
+  };
+  const radius = {
+    questionId: 'radius',
+    optionId: 'a',
+    probability: 0.55,
+    confidence: 0.6,
+    noneProbability: 0.45,
+  };
+  const fade = {
+    questionId: 'fade',
+    optionId: 'b',
+    probability: 0.95,
+    confidence: 0.9,
+    noneProbability: 0.05,
+  };
+  const { controller } = fixture({
+    select: async () => ({
+      kind: 'composed',
+      choices: [fade, radius],
+      model: 'jev-test',
+      inputTokens: 1,
+      elapsedMs: 1,
+    }),
+  });
+  controller.setMode('jev');
+  controller.offerComposition(composition);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(compile).toHaveBeenCalledWith([radius, fade]);
+});
+
+it('never compiles a composition response after the editor invalidates it', async () => {
+  const response = deferred<CanvasAutocompleteDecision>();
+  const composition = compositionFixture();
+  const { controller } = fixture({ select: () => response.promise });
+  controller.setMode('jev');
+  controller.offerComposition(composition);
+  await vi.advanceTimersByTimeAsync(150);
+  controller.invalidate();
+  response.resolve(composed);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(composition.compile).not.toHaveBeenCalled();
+  expect(controller.getSnapshot().suggestion).toBeNull();
+});
+
+it('allows the composition deadline but still cancels late responses', async () => {
+  const response = deferred<CanvasAutocompleteDecision>();
+  let requestSignal: AbortSignal | undefined;
+  const composition = compositionFixture();
+  const { controller } = fixture({
+    select: (_request, signal) => {
+      requestSignal = signal;
+      return response.promise;
+    },
+  });
+  controller.setMode('jev');
+  controller.offerComposition(composition);
+  await vi.advanceTimersByTimeAsync(2150);
+  expect(controller.getSnapshot().status).toBe('selecting');
+  expect(requestSignal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(controller.getSnapshot().status).toBe('timeout');
+  expect(requestSignal?.aborted).toBe(true);
+  response.resolve(composed);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(composition.compile).not.toHaveBeenCalled();
+});
+
+it('builds a fresh composition after Tab exhausts the queue', async () => {
+  const next = compositionFixture(vi.fn(() => []));
+  const nextComposition = vi.fn(() => next);
+  const select = vi.fn(async () => composed);
+  const { controller } = fixture({ select, nextComposition });
+  controller.setMode('jev');
+  controller.offerComposition(compositionFixture());
+  await vi.advanceTimersByTimeAsync(150);
+  await controller.accept();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(nextComposition).toHaveBeenCalledWith(candidate);
+  expect(select).toHaveBeenCalledTimes(2);
+  expect(next.compile).toHaveBeenCalledWith(composed.choices);
+  expect(controller.getSnapshot().status).toBe('abstained');
 });

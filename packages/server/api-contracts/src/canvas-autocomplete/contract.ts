@@ -2,6 +2,75 @@ import { oc } from '@orpc/contract';
 import { z } from 'zod';
 
 const MAX_SERIALIZED_REQUEST_BYTES = 24 * 1024;
+const MAX_COMPOSITION_REQUEST_BYTES = 96 * 1024;
+const CompositionIdSchema = z
+  .string()
+  .min(1)
+  .max(80)
+  .regex(/^[A-Za-z0-9_-]+$/)
+  .refine((id) => id !== 'none', { message: 'id "none" is reserved' });
+
+export const CanvasCompositionQuestionSchema = z
+  .object({
+    id: CompositionIdSchema,
+    targetId: z.string().min(1).max(200),
+    operation: z.string().min(1).max(300),
+    options: z
+      .array(
+        z
+          .object({
+            id: CompositionIdSchema,
+            description: z.string().min(1).max(600),
+            /** Complete serialized change, separate from the short retrieval label.
+             * Older clients may omit it; the selector must abstain on those options. */
+            exactChange: z
+              .string()
+              .min(2)
+              .max(32_000)
+              .refine(
+                (value) => {
+                  try {
+                    const parsed: unknown = JSON.parse(value);
+                    return (
+                      parsed !== null &&
+                      typeof parsed === 'object' &&
+                      !Array.isArray(parsed)
+                    );
+                  } catch {
+                    return false;
+                  }
+                },
+                { message: 'exactChange must be a complete JSON object' },
+              )
+              .optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(96),
+  })
+  .strict();
+
+export type CanvasCompositionQuestion = z.infer<
+  typeof CanvasCompositionQuestionSchema
+>;
+
+export const CanvasCompositionChoiceSchema = z
+  .object({
+    questionId: CompositionIdSchema,
+    optionId: z.union([CompositionIdSchema, z.literal('none')]),
+    probability: z.number().min(0).max(1),
+    /** Present only when a separate Noul assessment was performed (legacy).
+     * Direct Choice evaluates the concrete edit against none in one question. */
+    suitability: z.number().min(0).max(1).optional(),
+    confidence: z.number().min(0).max(1),
+    noneProbability: z.number().min(0).max(1),
+  })
+  .strict();
+
+export type CanvasCompositionChoice = z.infer<
+  typeof CanvasCompositionChoiceSchema
+>;
 
 export const CanvasAutocompleteCandidateSchema = z
   .object({
@@ -21,12 +90,54 @@ export const CanvasAutocompleteRequestSchema = z
   .object({
     workspaceId: z.string().min(1),
     requestId: z.string().min(1),
-    context: z.string().max(12_000),
-    candidates: z.array(CanvasAutocompleteCandidateSchema).min(1).max(12),
+    context: z.string().max(40_000),
+    candidates: z.array(CanvasAutocompleteCandidateSchema).max(12),
+    composition: z
+      .object({
+        questions: z.array(CanvasCompositionQuestionSchema).min(1).max(64),
+      })
+      .strict()
+      .optional(),
     contextual: z.boolean().optional(),
   })
   .strict()
   .superRefine((request, ctx) => {
+    if (!request.composition) {
+      if (request.context.length > 12_000)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['context'],
+          message: 'legacy context exceeds 12000 characters',
+        });
+      if (request.candidates.length === 0)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['candidates'],
+          message: 'legacy requests require a candidate',
+        });
+    }
+    const questionIds = new Set<string>();
+    for (const [index, question] of (
+      request.composition?.questions ?? []
+    ).entries()) {
+      if (questionIds.has(question.id))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['composition', 'questions', index, 'id'],
+          message: `duplicate question id: ${question.id}`,
+        });
+      questionIds.add(question.id);
+      const optionIds = new Set<string>();
+      for (const option of question.options) {
+        if (optionIds.has(option.id))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['composition', 'questions', index, 'options'],
+            message: `duplicate option id: ${option.id}`,
+          });
+        optionIds.add(option.id);
+      }
+    }
     const candidateIds = new Set<string>();
     for (const candidate of request.candidates) {
       if (candidateIds.has(candidate.id)) {
@@ -41,11 +152,13 @@ export const CanvasAutocompleteRequestSchema = z
 
     if (
       new TextEncoder().encode(JSON.stringify(request)).byteLength >
-      MAX_SERIALIZED_REQUEST_BYTES
+      (request.composition
+        ? MAX_COMPOSITION_REQUEST_BYTES
+        : MAX_SERIALIZED_REQUEST_BYTES)
     ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'serialized request exceeds 24 KiB',
+        message: `serialized request exceeds ${request.composition ? 96 : 24} KiB`,
       });
     }
   });
@@ -97,9 +210,49 @@ const CanvasAutocompleteNoneDecisionSchema = DecisionMetadataSchema.extend({
   model: z.string().nullable(),
 }).strict();
 
+const CanvasSemanticHypothesesSchema = z
+  .array(
+    z
+      .object({
+        label: z.string().min(1).max(80),
+        probability: z.number().min(0).max(1),
+      })
+      .strict(),
+  )
+  .max(5);
+
+const CanvasUnderstandingSchema = z
+  .object({
+    roles: z
+      .array(
+        z
+          .object({
+            elementId: z.string().min(1).max(200),
+            hypotheses: CanvasSemanticHypothesesSchema,
+          })
+          .strict(),
+      )
+      .max(32),
+    activity: CanvasSemanticHypothesesSchema,
+    roleCache: z.enum(['hit', 'partial', 'miss', 'unavailable']),
+  })
+  .strict();
+
+const CanvasAutocompleteComposedDecisionSchema = z
+  .object({
+    kind: z.literal('composed'),
+    choices: z.array(CanvasCompositionChoiceSchema).min(1).max(64),
+    understanding: CanvasUnderstandingSchema.optional(),
+    model: z.string(),
+    inputTokens: z.number().int().nonnegative(),
+    elapsedMs: z.number().nonnegative(),
+  })
+  .strict();
+
 export const CanvasAutocompleteDecisionSchema = z.discriminatedUnion('kind', [
   CanvasAutocompleteSelectedDecisionSchema,
   CanvasAutocompleteNoneDecisionSchema,
+  CanvasAutocompleteComposedDecisionSchema,
 ]);
 
 export type CanvasAutocompleteDecision = z.infer<
