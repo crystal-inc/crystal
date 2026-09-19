@@ -26,6 +26,7 @@ export function installJsdomStubs(opts: {
     disconnect(): void {}
   };
 
+  const originalDprDescriptor = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
   Object.defineProperty(window, 'devicePixelRatio', { value: opts.dpr, configurable: true });
 
   const canvas = document.createElement('canvas');
@@ -52,6 +53,11 @@ export function installJsdomStubs(opts: {
     restore(): void {
       container.remove();
       (globalThis as Record<string, unknown>).ResizeObserver = realRO;
+      if (originalDprDescriptor) {
+        Object.defineProperty(window, 'devicePixelRatio', originalDprDescriptor);
+      } else {
+        delete (window as unknown as Record<string, unknown>).devicePixelRatio;
+      }
     },
   };
 }

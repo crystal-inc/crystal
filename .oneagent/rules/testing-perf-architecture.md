@@ -49,6 +49,27 @@ observable through an existing injected interface, that's a gap in the
 interface's contract to close at its owner — `@repo/renderer` or
 `@repo/product` — not a reason to import the internal class here.
 
+## Environment
+
+`src/env/jsdomSetup.ts` and `src/env/frameQueue.ts` supply the deterministic
+DOM surface and drainable `requestAnimationFrame` queue the boot depends on to
+start and to be steppable one frame at a time. `installJsdomStubs` stubs
+exactly three jsdom gaps the engine hits unguarded — `ResizeObserver`,
+pointer-capture methods, and `getBoundingClientRect` — plus two properties
+(`devicePixelRatio`, and the container's `clientWidth`/`clientHeight`, both
+`0` under jsdom by default). `createFrameQueue` replaces
+`requestAnimationFrame`/`cancelAnimationFrame` with a queue that swaps its
+backing array out before running callbacks, so a callback that re-arms itself
+lands in the next flush rather than looping forever within the current one.
+
+**Known fidelity gap:** `canvas.getContext('2d')` returns `null` under jsdom
+(jsdom does not implement it without the optional native `canvas` package), so
+the engine's chrome label measurer falls back to zero width. The measurer is
+not injectable from outside the engine, so any counters this harness produces
+that are sensitive to label geometry are not faithful — read them
+accordingly. This is a recorded limitation, not something later tasks should
+attempt to shim.
+
 ## How to run it
 
 ```bash
