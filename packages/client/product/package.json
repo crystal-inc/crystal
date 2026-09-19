@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./ProductApp": "./src/ProductApp.tsx",
+    "./bench": "./src/features/editor/bench/buildBenchScene.ts",
     "./composition": "./src/composition.ts",
     "./createLocalProductServices": "./src/createLocalProductServices.ts",
     "./design-agent": "./src/features/design-agent/index.ts",
