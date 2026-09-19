@@ -13,6 +13,17 @@ import { HEADER_FLAGS, HEADER_SIZE } from '@repo/renderer/render-core/generated/
 const DELTA_HEADER_FLAGS_OFFSET = 10;
 
 /**
+ * Byte offset of the delta header's `count` u32 — the total UPSERT + REMOVE +
+ * REORDER record count `encodeDeltaBuffer.ts#writeHeaderV2` writes at
+ * `view.setUint32(6, records.length, true)`. `DeltaSerializerV2` computes this
+ * count internally and only ever surfaces it inside a `devTrace(...)` closure
+ * (never a return value), so it is not readable from the serializer itself —
+ * it is readable from the SAME bytes this host already receives, at this
+ * fixed offset, pinned against the same schema `DELTA_HEADER_FLAGS_OFFSET` is.
+ */
+const DELTA_HEADER_COUNT_OFFSET = 6;
+
+/**
  * Work counted at the `RenderCoreHost` seam — the boundary between the TS
  * engine and the GPU rasterizer this harness replaces. Every field is work
  * the engine DECIDED to do; none of it is inferred from anything else.
@@ -24,6 +35,12 @@ export interface HostCounts {
   bulkCalls: number;
   /** Summed `byteLength` across every `applyDeltas` buffer. */
   deltaBytes: number;
+  /**
+   * Summed record `count` (UPSERT + REMOVE + REORDER, per the header's u32)
+   * across every `applyDeltas` buffer — how many elements/reorders the
+   * renderer was told about, distinct from how many BYTES that cost.
+   */
+  deltaRecords: number;
   /** Summed `byteLength` across every `setChrome` push. */
   chromeBytes: number;
   /** `render` invocations. */
@@ -38,6 +55,7 @@ function zeroCounts(): HostCounts {
     applyCalls: 0,
     bulkCalls: 0,
     deltaBytes: 0,
+    deltaRecords: 0,
     chromeBytes: 0,
     renderCalls: 0,
     viewportPushes: 0,
@@ -83,7 +101,9 @@ export function createRecordingHost(): {
       counts.applyCalls += 1;
       counts.deltaBytes += buf.byteLength;
       if (buf.byteLength >= HEADER_SIZE) {
-        const flags = new DataView(buf).getUint16(DELTA_HEADER_FLAGS_OFFSET, true);
+        const view = new DataView(buf);
+        counts.deltaRecords += view.getUint32(DELTA_HEADER_COUNT_OFFSET, true);
+        const flags = view.getUint16(DELTA_HEADER_FLAGS_OFFSET, true);
         if ((flags & HEADER_FLAGS.BULK) !== 0) counts.bulkCalls += 1;
       }
       return 0;
