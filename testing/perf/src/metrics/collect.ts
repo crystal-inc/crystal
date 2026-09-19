@@ -11,6 +11,49 @@ import { METRIC_LABELS } from './labels';
 import { METRIC_UNITS, PERF_METRICS, type PerfMetric, type PerfResult } from './result';
 
 /**
+ * Exactly the metrics in the closed `PERF_METRICS` set that this harness
+ * cannot safely read, each mapped to WHY — carried here so the reason ends
+ * up on the emitted `UnavailablePerfResult.reason`, not only in this
+ * comment. See `runScenario`'s doc comment for the fuller version of each.
+ *
+ * This map is the SINGLE SOURCE for "which metrics are unavailable" — the
+ * result-building loop below asks it, and `collect.test.ts` asserts the
+ * emitted set matches these exact four keys. Adding or removing an entry
+ * here is what it means to change which metrics this harness can measure;
+ * nothing else has to agree with it separately.
+ */
+const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
+  [
+    'geometryPatches',
+    'SceneGeometrySystem.takeFrameStats() is drained unconditionally on every ' +
+      'rendered frame inside RenderCoreCanvasEngine.takeTsCounters(), whether or ' +
+      'not anything is listening — by the time this module regains control after ' +
+      'flushFrames(), the internal drain has already zeroed it. No public getter ' +
+      'exposes the drained value afterward.',
+  ],
+  [
+    'geometryPasses',
+    'Same drain as geometryPatches — SceneGeometrySystem.takeFrameStats() empties ' +
+      'both counters together, unconditionally, every rendered frame.',
+  ],
+  [
+    'dirtyNodes',
+    'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter. ' +
+      'The only reachable underlying counter, SceneGraph.getRecentChangedNodeIds(), ' +
+      'is the SAME drain-once accumulator the live DirtyTracker.poll() depends on ' +
+      'draining itself, in a specific order — reading it from here would corrupt ' +
+      'the engine\'s own dirty tracking, not just fail to measure it.',
+  ],
+  [
+    'dirtyTouches',
+    'Same hazard as dirtyNodes: SceneGraph.getRecentTouchedComponents() must be ' +
+      'drained by the live DirtyTracker.poll() BEFORE getRecentChangedNodeIds(), or ' +
+      'it returns empty — calling it externally would steal that drain from the ' +
+      'engine rather than add a second, safe read of it.',
+  ],
+]);
+
+/**
  * Fixed viewport this harness boots every scenario against. Not part of
  * `Script` — the scripts committed so far assume it (see e.g.
  * `runScript.test.ts`'s `1200 × 800`), and a scenario that needs a different
@@ -84,7 +127,10 @@ function withFrameTally(booted: BootedEditor): {
  * Run one scenario script against a freshly booted, headless editor loaded
  * with `scene`, and return one `PerfResult` per (phase, metric) pair in the
  * closed `PERF_METRICS` set — every metric, every phase that executed at
- * least one step, even where the value is `0`.
+ * least one step, even where the value is a measured `0`. Four metrics
+ * (`UNAVAILABLE_METRICS`, below) are never measured at all and are emitted
+ * as `UnavailablePerfResult` instead of a `0` — see "What is UNAVAILABLE
+ * here" further down.
  *
  * ## Phase attribution
  *
@@ -143,12 +189,19 @@ function withFrameTally(booted: BootedEditor): {
  * never unconditionally turned off — so a caller that nests `runScenario`
  * inside its own recording session is not silently disarmed.
  *
- * ## What is always `0` here, and why
+ * ## What is UNAVAILABLE here, and why — and why that is not `0`
  *
  * `geometryPatches`, `geometryPasses`, `dirtyNodes`, `dirtyTouches` are part
- * of the closed set (so a later consumer can always find the record) but are
- * reported as `0` in this harness: none of the four has a safe external read
- * today.
+ * of the closed set (so a later consumer can always find a record for them)
+ * but none of the four has a safe external read today. Reporting them as a
+ * measured `0` would be indistinguishable from "this run genuinely did not
+ * touch geometry or dirty tracking" — a comparator built on these records
+ * would count them among its unchanged measurements FOREVER, implying
+ * coverage that does not exist. So each is instead emitted as an
+ * `UnavailablePerfResult`: `value: null`, `unavailable: true`, and a `reason`
+ * string carrying the specific mechanism below — see `UNAVAILABLE_METRICS`
+ * above, the single source both this comment and the emitted records draw
+ * from.
  *
  * - `geometryPatches` / `geometryPasses` come from
  *   `SceneGeometrySystem.takeFrameStats()`, which
@@ -248,17 +301,26 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
   for (const phase of phaseOrder) {
     const totals = phaseTotals.get(phase)!;
     for (const metric of PERF_METRICS) {
-      results.push({
-        target: 'node-headless',
+      const common = {
+        target: 'node-headless' as const,
         scene: opts.scene,
         script: opts.script.id,
         phase,
         metric,
         label: METRIC_LABELS[metric],
-        value: totals[metric],
         unit: METRIC_UNITS[metric],
-        lowerIsBetter: true,
-      });
+        lowerIsBetter: true as const,
+      };
+      const reason = UNAVAILABLE_METRICS.get(metric);
+      results.push(
+        reason !== undefined
+          ? { ...common, value: null, unavailable: true, reason }
+          // `totals[metric]` for an UNAVAILABLE metric is never incremented
+          // (see `runOneStep` — none of the four is written to), so reading
+          // it here would always be a dead `0`; the branch above is taken
+          // for those four instead and this one never reads that field.
+          : { ...common, value: totals[metric], unavailable: false },
+      );
     }
   }
   return results;
