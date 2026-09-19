@@ -2,7 +2,7 @@ import { readdirSync, realpathSync, type Dirent } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Repo-absolute path to the e2e package root (…/e2e). */
+/** Repo-absolute path to the e2e package root (…/testing/e2e). */
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 
 /** Absolute path to the e2e `specs` directory. */
