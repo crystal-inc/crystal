@@ -43,7 +43,8 @@
     "./render-core/chrome/projectLabelBoxes": "./src/render-core/chrome/projectLabelBoxes.ts",
     "./render-core/instrumentation/flipGateMetrics": "./src/render-core/instrumentation/flipGateMetrics.ts",
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts",
-    "./render-core/browserCandidateRuntime": "./src/render-core/browserCandidateRuntime/index.ts"
+    "./render-core/browserCandidateRuntime": "./src/render-core/browserCandidateRuntime/index.ts",
+    "./render-core/RenderCoreHost": "./src/render-core/RenderCoreHost.ts"
   },
   "scripts": {
     "test": "vitest run",

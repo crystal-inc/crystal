@@ -169,6 +169,7 @@ Consumers should prefer `@repo/renderer` exports. Explicit subpath exports exist
 
 - `@repo/renderer/text-metrics` exposes the sizing request/result/provider contract, request builder, typed error, and active-provider binding used by Scene Geometry and host tests.
 - `@repo/renderer/render-core/readback/TextLayoutMetricsChannel` exposes the host transport adapter, metrics wire decoder, render-core-backed provider factory, and the shared 4096-byte synchronous limit.
+- `@repo/renderer/render-core/RenderCoreHost` exposes the type-only `RenderCoreHost` contract on its own, so a consumer that only implements or type-checks against the interface — a test double, a recording/instrumentation host, an alternate backend — never pulls in the root barrel's `RenderCoreCanvasEngine` VALUE export, and with it the concrete engine's own runtime dependencies (including its `import.meta.env` read, which an unrelated consumer's `tsc` program has no reason to need typed).
 
 The package may depend on engine data types, paint value types, and shared utilities. It must not depend on app stores, React, a concrete WASM loader, or native desktop bindings.
 
