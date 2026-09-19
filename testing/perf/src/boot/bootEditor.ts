@@ -9,6 +9,7 @@ import {
 } from '@repo/product/editor-engine';
 import { installJsdomStubs } from '../env/jsdomSetup';
 import { createFrameQueue } from '../env/frameQueue';
+import { resetModuleGlobals } from '../env/resetGlobals';
 import { createRecordingHost, type HostCounts } from '../host/recordingHost';
 
 export interface BootedEditor {
@@ -59,6 +60,17 @@ export async function bootEditor(opts: {
     height: opts.height,
     dpr: opts.dpr,
   });
+  // Before anything READS product state. (`installJsdomStubs` runs first only
+  // because resetting the theme store writes through zustand's `persist`, which
+  // wants a DOM; it touches no product state itself.)
+  //
+  // `destroy()` unwinds only what this module published; the editor's own
+  // module-scoped singletons — the nine stores the engine observes, the
+  // creation-property memory, the theme memo — survive a boot/destroy cycle,
+  // and a vitest worker runs many boots in one process. Measured: without this,
+  // a second run of one script reported chromeBytes 0 where the first reported
+  // 270, purely because it booted into the camera the first run left panned.
+  resetModuleGlobals();
   // Installed BEFORE the engine exists: `init` drives a frame and arms the loop
   // synchronously, so a queue installed afterwards would miss the first
   // `requestAnimationFrame` and `flushFrames` would never reach that frame.

@@ -35,6 +35,24 @@ let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
   null;
 
+/**
+ * Drop the memo above. Module-scoped, so it outlives any provider instance.
+ *
+ * Its cache key is `theme|pattern|color`, but the value it stores is also built
+ * from `getComputedStyle(document.documentElement)` (`--canvas-dot`,
+ * `--selection`), which the key does NOT cover. A process that tears one editor
+ * down and stands another up — the `@repo/perf` harness measuring two runs —
+ * can therefore be served colors resolved against the previous run's document,
+ * and those colors ride the chrome wire and the background push.
+ *
+ * Measurement-only, and internal to this package: reached through
+ * `__resetForMeasurement` in `resetForMeasurement.ts`, never by product code.
+ */
+export function __resetThemeCacheForMeasurement(): void {
+  cachedTheme = null;
+  cachedThemeResult = null;
+}
+
 const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
   type,
 ) => creationPropertyMemory.get(type);

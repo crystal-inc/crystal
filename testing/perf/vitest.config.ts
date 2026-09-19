@@ -11,5 +11,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['__tests__/**/*.test.ts'],
+    // Runs before the test module graph — and so before `@repo/product` — is
+    // imported. `setupEnv` closes environment gaps that a per-boot stub would
+    // reach too late to fix; see the file for why `localStorage` is one.
+    setupFiles: ['./src/env/setupEnv.ts'],
   },
 });
