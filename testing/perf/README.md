@@ -44,9 +44,10 @@ interface's contract to close at its owner — `@repo/renderer` or
 
 ## Environment
 
-`src/env/jsdomSetup.ts` and `src/env/frameQueue.ts` supply the deterministic
-DOM surface and drainable `requestAnimationFrame` queue the boot depends on to
-start and to be steppable one frame at a time. `installJsdomStubs` stubs
+`src/env/setupEnv.ts`, `src/env/jsdomSetup.ts` and `src/env/frameQueue.ts`
+supply the deterministic DOM surface and drainable `requestAnimationFrame`
+queue the boot depends on to start and to be steppable one frame at a time.
+`installJsdomStubs` stubs
 exactly three jsdom gaps the engine hits unguarded — `ResizeObserver`,
 pointer-capture methods, and `getBoundingClientRect` — plus two properties
 (`devicePixelRatio`, and the container's `clientWidth`/`clientHeight`, both
@@ -101,38 +102,67 @@ the active-page store: `getActivePageId` resolves the mounted page through
 `findScenePage`, which is the same path the product's own non-React test helper
 relies on.
 
-### What `destroy()` does not unwind
+### What `destroy()` does not unwind — and what resets it
 
 `destroy()` unwinds only what `bootEditor` itself published. The product's
-editor is a module-scoped singleton in several more places, and every one of
-them survives a boot/destroy cycle inside a single vitest worker:
+editor is a module-scoped singleton in several more places, all of which
+survive a boot/destroy cycle inside a single vitest worker. `bootEditor` opens
+by calling `resetModuleGlobals()` (`src/env/resetGlobals.ts`) to put them back.
+
+**This is the harness's central claim, so it is measured rather than argued.**
+One script — boot, add a rect at a fixed world position, click its centre,
+count the chrome — run twice in one process, *before* any reset existed:
+
+```
+run 1   chromeBytes 270    camera at the default  0,     0    @ 1.25
+run 2   chromeBytes   0    camera at run 1's     -2400, -2400 @ 1.25
+```
+
+Run 1 left the camera panned; run 2 booted into it, so the identical click
+landed on empty canvas and selected nothing. Nothing about the product changed
+between those two numbers. `__tests__/determinism.test.ts` is that scenario,
+and it fails with exactly that diff if `resetModuleGlobals()` is removed.
+
+What is reset, each through a seam owned by the module that owns the state
+(`@repo/product/editor-engine`'s `__resetForMeasurement`):
 
 1. **Nine Zustand stores**, each a module-level `create(...)` — `scene`,
    `selection`, `viewport`, `tools`, `theme`, `frameLock`, `activePage`,
-   `editing`, `canvasPreferences`. These are exactly the nine
-   `createStateProvider`'s `subscribe` fans out over, so anything a gesture
-   writes into them is visible to the next boot.
-2. **`useSceneStore.graph` still references the DESTROYED graph.**
-   `attachSceneGraph` returns only the `subscribeAll` unsubscribe; it never
-   nulls the slot. The stale reference lives until the next
-   `attachSceneGraph` overwrites it.
-3. **`creationPropertyMemory`** — the session-sticky creation-property
+   `editing`, `canvasPreferences`: exactly the nine `createStateProvider`'s
+   `subscribe` fans out over, which makes them the complete set of product
+   state the engine can observe. Restored via zustand's `getInitialState()`, so
+   the reset cannot drift from any store's shape.
+2. **`creationPropertyMemory`** — the session-sticky creation-property
    singleton. A boot that draws a 240 × 160 frame leaves the next boot's
-   click-created frame at 240 × 160.
-4. **`stateProvider`'s `cachedTheme` / `cachedThemeResult`** — module-level
-   memo of the last resolved theme.
-5. **`setAssetByteResolver`** — a renderer-global that
-   `createRenderCoreEngine` installs and nothing removes; it closes over
-   `getCurrentDoc()`, so after teardown it resolves against `null`.
+   click-created frame at 240 × 160. Its own `resetAll()` also clears the
+   `sessionStorage` behind it.
+3. **`stateProvider`'s `cachedTheme` / `cachedThemeResult`** — a module-level
+   memo whose key (`theme|pattern|color`) does *not* cover the computed-style
+   colors it stores, so it can serve a second run colors resolved against the
+   first run's document. Those colors ride the chrome wire.
 
-None of this affects the three boot tests, because none of them mutates
-selection, viewport or tool, and each asserts only on counters the recording
-host owns. It is a live determinism hazard the moment a scenario drives a real
-gesture: two identical scripts could produce different counts purely from the
-order the test file ran them in.
+What is deliberately **not** reset, each measured and found not to move a
+counter — resetting them would state a dependency the evidence does not support:
 
-Closing it is the next task's deliverable, not a fix to make here. This list is
-the inventory that task consumes.
+- **`generateId()`'s counter** (`@repo/shared`). Node ids genuinely differ
+  between runs (`1,2,3` then `4,5,6`), but the delta interns ids to integers so
+  the string never reaches the wire: seven runs spanning ids 1–18, plus one
+  forced to 40-character ids, all produced `deltaBytes` 297.
+- **`Math.random()` jitter** in `jittered-fractional-indexing`, reached through
+  `@repo/engine`'s `FractionalIndex`. `sys:index` keys vary run to run in
+  content *and length* (`a0vHb3n`, `a1zxUPoqG`, `ZzCT0rz`) with `deltaBytes`
+  unmoved — REORDER records carry interned ids, not index strings. Stubbing
+  `Math.random` globally would be a large hammer for a quantity nothing
+  measured depends on.
+- **`setAssetByteResolver`** (`@repo/renderer`) and the scene store's stale
+  `graph` pointer. Both are overwritten by the next boot before any frame is
+  measured — `createRenderCoreEngine` re-installs the resolver,
+  `attachSceneGraph` replaces the graph slot wholesale.
+
+`src/env/setupEnv.ts` is a separate concern with the same flavour: a vitest
+`setupFiles` entry, because zustand's `persist` resolves its storage once when
+the store module is imported, so the `localStorage` this environment lacks has
+to exist *before the product loads* rather than before each boot.
 
 `clientId` is pinned to `1`. An unpinned Yjs client id changes the varint width
 baked into every scalar write, which moves delta byte counts with no product

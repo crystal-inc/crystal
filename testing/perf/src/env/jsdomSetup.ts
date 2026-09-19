@@ -10,6 +10,11 @@ export interface JsdomSurface {
  * absent and the interaction layer calls them. getBoundingClientRect returns
  * zeros, which would make every screen→world conversion wrong.
  *
+ * `window.localStorage` is NOT installed here: zustand's `persist` resolves its
+ * storage once, when the store module is first imported, so a per-boot stub
+ * would arrive too late for the product's theme store. `src/env/setupEnv.ts`
+ * owns it, as a vitest `setupFiles` entry that runs before the product loads.
+ *
  * Known fidelity gap, not fixed here: `canvas.getContext('2d')` returns
  * `null` under jsdom, so the engine's chrome label measurer falls back to
  * zero width. The measurer is not injectable from outside the engine, so
