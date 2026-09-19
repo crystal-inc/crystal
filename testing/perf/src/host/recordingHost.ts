@@ -1,5 +1,5 @@
 import type { RGBA } from '@repo/paint';
-import type { RenderCoreHost } from '@repo/renderer';
+import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { HEADER_FLAGS, HEADER_SIZE } from '@repo/renderer/render-core/generated/deltaLayoutV2';
 
 /**
