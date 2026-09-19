@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 const readScripts = (packagePath: string): Record<string, string> => {
   const packageJson = JSON.parse(
@@ -33,7 +33,7 @@ test("root package exposes only the supported E2E responsibilities", () => {
 });
 
 test("E2E package owns the public CLI and low-level target runners", () => {
-  assert.deepEqual(readScripts("e2e/package.json"), {
+  assert.deepEqual(readScripts("testing/e2e/package.json"), {
     check: "pnpm check-types && pnpm test:unit",
     "check-types": "tsc --noEmit",
     "test:unit": 'tsx --test "__tests__/**/*.test.ts"',

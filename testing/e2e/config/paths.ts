@@ -7,7 +7,7 @@ import {
 } from "./executionProfile.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
-export const repoRoot = resolve(e2eRoot, "..");
+export const repoRoot = resolve(e2eRoot, "..", "..");
 
 export function artifactPath(
   execution: ExecutionContext,

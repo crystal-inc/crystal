@@ -5,7 +5,7 @@ import {
   assertNativeE2EArtifact,
   resolveNativeE2EArtifact,
   type NativeE2EArtifactValidationDeps,
-} from '../../apps/native/scripts/native.ts';
+} from '../../../apps/native/scripts/native.ts';
 
 import { repoRoot } from './paths.ts';
 

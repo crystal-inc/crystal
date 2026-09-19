@@ -9,7 +9,7 @@ import { glyphMaskFromPng, type GlyphMask } from './glyphMask.ts';
 import { LOBSTER_FONT_SHA256 } from '../../../services/fontFixture/FontFixtureServer.ts';
 
 const execFileAsync = promisify(execFile);
-const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
+const REPO_ROOT = resolve(import.meta.dirname, '../../../../..');
 
 interface OracleMetadata {
   readonly probe: string;
@@ -48,7 +48,7 @@ export function parseFontOracleMetadata(stdout: string): OracleMetadata {
 export async function loadFontOracle(): Promise<FontOracle> {
   const fontPath = resolve(
     REPO_ROOT,
-    'e2e/fixtures/fonts/lobster-latin-400-normal.ttf',
+    'testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf',
   );
   const bytes = await readFile(fontPath);
   const digest = createHash('sha256').update(bytes).digest('hex');

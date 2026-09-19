@@ -28,7 +28,7 @@ use render_core::text::doc::{TextData, TextParagraph, TextSpan};
 use render_core::text::fonts::{FontFlags, FontStore};
 use skia_safe::{surfaces, Color, ColorType, ImageInfo};
 
-const LOBSTER: &[u8] = include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+const LOBSTER: &[u8] = include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
 
 const INTER: &str = "inter-400-normal";
 const LOBSTER_ALIAS: &str = "lobster-400-normal";

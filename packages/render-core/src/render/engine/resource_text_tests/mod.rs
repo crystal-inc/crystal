@@ -182,7 +182,7 @@ fn register_normalized_font(state: &mut RenderState) {
     state.register_font(
         777,
         777,
-        include_bytes!("../../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400,
         0,
         0,
