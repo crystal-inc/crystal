@@ -13,6 +13,7 @@ export interface ContextElement {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+  readonly rotation: number;
   readonly radius: number | null;
   readonly radiusSource: string | null;
   readonly circular: boolean;
@@ -68,6 +69,7 @@ export function createCanvasContextIndex(page: WorkspacePage) {
       y: t.y,
       width: t.width,
       height: t.height,
+      rotation: t.rotation,
       radius: uniform,
       radiusSource:
         node.components.valueSources?.sources['cornerRadius:all']?.source ??

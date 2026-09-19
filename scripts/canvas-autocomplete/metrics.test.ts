@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { summarize, type EvaluationRow } from './metrics';
+import { summarize, wireRecall, type EvaluationRow } from './metrics';
 
 test('counts false suggestions and failures without hiding them from latency', () => {
   const rows: EvaluationRow[] = [
@@ -55,4 +55,35 @@ test('counts false suggestions and failures without hiding them from latency', (
   assert.equal(summary.inputTokens, 2000);
   assert.equal(summary.estimatedKnownCostUsd, 0.000084);
   assert.equal(summary.callsWithUnknownUsage, 1);
+});
+
+test('reports whether and where the expected outcome reached the wire', () => {
+  const questions = [
+    {
+      targetId: 'child',
+      operation: 'opacity',
+      options: [{ exactChange: JSON.stringify({ after: 0.5 }) }],
+    },
+    {
+      targetId: 'target',
+      operation: 'cornerRadius',
+      options: [
+        { exactChange: JSON.stringify({ after: 8 }) },
+        { exactChange: JSON.stringify({ after: 16 }) },
+        {},
+      ],
+    },
+  ];
+  assert.deepEqual(
+    wireRecall(questions, { targetId: 'target', operation: 'cornerRadius', after: 16 }),
+    { onWire: true, questionIndex: 1, optionIndex: 1 },
+  );
+  assert.deepEqual(
+    wireRecall(questions, { targetId: 'target', operation: 'cornerRadius', after: 24 }),
+    { onWire: false, questionIndex: 1, optionIndex: null },
+  );
+  assert.deepEqual(
+    wireRecall(questions, { targetId: 'target', operation: 'opacity', after: 1 }),
+    { onWire: false, questionIndex: null, optionIndex: null },
+  );
 });

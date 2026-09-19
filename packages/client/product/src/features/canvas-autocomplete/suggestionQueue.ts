@@ -38,7 +38,17 @@ function conflicts(
       return true;
     const moves = (c: typeof a) =>
       ['x', 'y', 'width', 'height'].includes(c.property);
+    const movesReference = (change: typeof a, dependent: typeof a) =>
+      moves(change) &&
+      moves(dependent) &&
+      dependent.evidenceIds.some((id) =>
+        [id, ...ancestors(id)].some((reference) =>
+          change.targetIds.includes(reference),
+        ),
+      );
     return (
+      movesReference(a, b) ||
+      movesReference(b, a) ||
       (moves(a) &&
         b.targetIds.some((id) =>
           ancestors(id).some((parent) => a.targetIds.includes(parent)),

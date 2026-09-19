@@ -105,7 +105,7 @@ async function main() {
       ...base,
       selected:
         decision.kind === 'selected' && decision.candidateId === candidate.id,
-      reason: decision.kind === 'selected' ? 'selected' : decision.reason,
+      reason: decision.kind === 'none' ? decision.reason : decision.kind,
       elapsedMs: performance.now() - started,
       inputTokens: decision.inputTokens,
       providerCalled: true,

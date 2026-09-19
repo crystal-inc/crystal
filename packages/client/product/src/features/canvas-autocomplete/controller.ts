@@ -2,6 +2,7 @@ import type {
   CanvasAutocompleteDecision,
   CanvasAutocompleteRequest,
 } from '@repo/api-contracts';
+import type { CanvasComposition } from './actionSpace';
 import type { CanvasInsertion, CanvasSuggestion } from './continuation';
 import { compatibleSuggestions } from './suggestionQueue';
 
@@ -51,9 +52,27 @@ export interface CanvasAutocompleteControllerOptions {
   /** Revalidate and extend an accepted series; no new semantic decision is implied. */
   readonly nextInSeries?: (accepted: CanvasInsertion) => CanvasInsertion | null;
   /** Rebuild from the committed document; Jev must evaluate these afresh. */
+  readonly nextComposition?: (
+    accepted: CanvasSuggestion,
+  ) => CanvasComposition | null;
   readonly nextCandidates?: (
     accepted: CanvasSuggestion,
   ) => readonly CanvasSuggestion[];
+}
+
+function decisionStatus(
+  decision: CanvasAutocompleteDecision,
+): CanvasAutocompleteStatus {
+  if (decision.kind !== 'none') return 'abstained';
+  if (decision.reason === 'unavailable' || decision.reason === 'rate-limited')
+    return 'unavailable';
+  if (decision.reason === 'timeout') return 'timeout';
+  if (
+    decision.reason === 'provider-error' ||
+    decision.reason === 'invalid-response'
+  )
+    return 'error';
+  return 'abstained';
 }
 
 /** Owns transient suggestions; document edits remain behind the injected apply boundary. */
@@ -105,9 +124,11 @@ export function createCanvasAutocompleteController(
   async function select(
     candidates: readonly CanvasSuggestion[],
     currentGeneration: number,
+    composition?: CanvasComposition,
   ) {
     const abort = new AbortController();
     requestAbort = abort;
+    const deadlineMs = composition ? 3500 : 1800;
     publish({ ...snapshot, status: 'selecting' });
     if (generation !== currentGeneration) return;
     deadline = setTimeout(() => {
@@ -124,26 +145,54 @@ export function createCanvasAutocompleteController(
           reason: 'timeout',
           model: null,
           inputTokens: 0,
-          elapsedMs: 1800,
+          elapsedMs: deadlineMs,
         },
       });
-    }, 1800);
+    }, deadlineMs);
     try {
       const decision = await options.select(
         {
           workspaceId: options.workspaceId,
           requestId: crypto.randomUUID(),
-          context: candidates[0]!.context,
+          context: composition?.context ?? candidates[0]!.context,
           candidates: candidates.map((candidate) => ({
             id: candidate.id,
             description: candidate.description ?? candidate.label,
           })),
           contextual:
-            candidates[0]?.selectionMode === 'contextual' || undefined,
+            !!composition ||
+            candidates[0]?.selectionMode === 'contextual' ||
+            undefined,
+          ...(composition
+            ? { composition: { questions: [...composition.questions] } }
+            : {}),
         },
         abort.signal,
       );
       if (generation !== currentGeneration) return;
+      if (composition) {
+        const compiled =
+          decision.kind === 'composed'
+            ? composition.compile(
+                // Probabilities from different option sets are not comparable;
+                // the catalogue already orders questions by evidence strength.
+                composition.questions.flatMap((question) =>
+                  decision.choices.filter(
+                    (choice) => choice.questionId === question.id,
+                  ),
+                ),
+              )
+            : [];
+        const queue = (options.prepareQueue ?? compatibleSuggestions)(compiled);
+        publish({
+          ...snapshot,
+          status: queue.length ? 'ready' : decisionStatus(decision),
+          suggestion: queue[0] ?? null,
+          suggestions: queue,
+          decision,
+        });
+        return;
+      }
       const candidate =
         decision.kind === 'selected'
           ? candidates.find(
@@ -167,20 +216,9 @@ export function createCanvasAutocompleteController(
           (typeof decision.suitability === 'number' &&
             decision.suitability >= 0 &&
             decision.suitability <= 1));
-      let status: CanvasAutocompleteStatus = accepted ? 'ready' : 'abstained';
-      if (decision.kind === 'none') {
-        if (
-          decision.reason === 'unavailable' ||
-          decision.reason === 'rate-limited'
-        )
-          status = 'unavailable';
-        else if (decision.reason === 'timeout') status = 'timeout';
-        else if (
-          decision.reason === 'provider-error' ||
-          decision.reason === 'invalid-response'
-        )
-          status = 'error';
-      }
+      const status: CanvasAutocompleteStatus = accepted
+        ? 'ready'
+        : decisionStatus(decision);
       const ranked = accepted && candidate ? [candidate] : [];
       if (
         accepted &&
@@ -267,6 +305,16 @@ export function createCanvasAutocompleteController(
         snapshot = { ...snapshot, continuing: true, decision: null };
         publishReady([next]);
       } else if (!(last.kind === 'insert' && last.seriesAxis)) {
+        if (snapshot.mode === 'jev' && options.nextComposition) {
+          const composition = options.nextComposition(last);
+          if (!isCurrent()) return applied;
+          if (composition) {
+            generation++;
+            snapshot = { ...snapshot, continuing: true, decision: null };
+            void select([], generation, composition);
+          } else invalidate();
+          return true;
+        }
         const candidates = options.nextCandidates?.(last) ?? [];
         if (!isCurrent()) return applied;
         if (candidates.length) {
@@ -285,6 +333,28 @@ export function createCanvasAutocompleteController(
       accepting = false;
     }
   }
+  function schedule(
+    candidates: readonly CanvasSuggestion[],
+    composition?: CanvasComposition,
+  ) {
+    // Recorder notifications during an accepted transaction must not revoke it.
+    if (disposed || accepting) return;
+    invalidate();
+    if ((!candidates.length && !composition) || snapshot.mode === 'off') return;
+    const currentGeneration = generation;
+    publish({ ...snapshot, status: 'debouncing' });
+    if (generation !== currentGeneration) return;
+    // Composition is offered after editor gesture settlement. Coalesce this
+    // turn without adding the legacy second 150 ms idle delay.
+    debounce = setTimeout(
+      () => {
+        if (generation !== currentGeneration) return;
+        if (snapshot.mode === 'local') publishReady(candidates);
+        else void select(candidates, currentGeneration, composition);
+      },
+      composition ? 0 : 150,
+    );
+  }
   return {
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
@@ -301,19 +371,10 @@ export function createCanvasAutocompleteController(
     offer(value: CanvasSuggestion | readonly CanvasSuggestion[] | null) {
       if (disposed) return;
       const candidates = value === null ? [] : 'id' in value ? [value] : value;
-      // The accepted document action clears the recorder before entering its mutation.
-      // Only explicit editor invalidation revokes that action's authority.
-      if (accepting) return;
-      invalidate();
-      if (!candidates.length || snapshot.mode === 'off') return;
-      const currentGeneration = generation;
-      publish({ ...snapshot, status: 'debouncing' });
-      if (generation !== currentGeneration) return;
-      debounce = setTimeout(() => {
-        if (generation !== currentGeneration) return;
-        if (snapshot.mode === 'local') publishReady(candidates);
-        else void select(candidates, currentGeneration);
-      }, 150);
+      schedule(candidates);
+    },
+    offerComposition(composition: CanvasComposition | null) {
+      schedule([], composition ?? undefined);
     },
     invalidate,
     accept: () => accept(false),

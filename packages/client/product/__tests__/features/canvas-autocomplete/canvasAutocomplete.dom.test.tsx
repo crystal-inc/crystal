@@ -5,7 +5,12 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '@/shared/api/client';
+
+vi.mock('@/shared/api/client', () => ({
+  apiClient: { canvasAutocomplete: { select: vi.fn() } },
+}));
 import { createNode } from '@repo/engine/nodes';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { LocalScene } from '@repo/engine/scene';
@@ -35,6 +40,7 @@ function Host() {
   );
 }
 afterEach(() => {
+  vi.clearAllMocks();
   cleanup();
   setCurrentLocalScene(null);
   editorStorage.remove(EDITOR_STORAGE_KEYS.canvasAutocomplete);
@@ -378,4 +384,152 @@ it('chains three Tab insertions immediately, stops with Escape and undoes each i
   await user.keyboard('{Escape}');
   expect(local?.isEmpty()).toBe(true);
   expect(page.sceneGraph.getRootIds()).toHaveLength(2);
+});
+
+it('Jev composes a workspace radius without pre-generated candidates and Tab applies it', async () => {
+  vi.mocked(apiClient.canvasAutocomplete.select).mockImplementation(
+    async (request) => ({
+      kind: 'composed',
+      model: 'jev-1.13.0',
+      inputTokens: 100,
+      elapsedMs: 20,
+      choices: (request.composition?.questions ?? []).map((question) => {
+        const option = /radius/i.test(question.operation)
+          ? question.options.find((entry) => /16/.test(entry.description))
+          : undefined;
+        return {
+          questionId: question.id,
+          optionId: option?.id ?? 'none',
+          probability: 0.8,
+          suitability: option ? 0.9 : 0.1,
+          confidence: 0.7,
+          noneProbability: option ? 0.05 : 0.8,
+        };
+      }),
+    }),
+  );
+  const result = await renderWithDoc(<Host />, {
+    setup(doc) {
+      const page = doc.getPages()[0]!;
+      useActivePageStore.getState().setActivePageId(page.id);
+      attachSceneGraph(page.sceneGraph);
+      setCurrentLocalScene(new LocalScene(page.sceneGraph));
+      useCanvasViewportSizeStore.getState().setSize(1000, 800);
+      page.sceneGraph.addNode({
+        ...createNode('frame', {
+          cornerRadius: { cornerRadius: uniformValue(16) },
+          transform: { x: 400, y: 0, width: 100, height: 80, rotation: 0 },
+        }),
+        id: 'reference',
+        name: 'Workspace example',
+      });
+      page.sceneGraph.addNode({ ...createNode('rect'), id: 'target' });
+      useSelectionStore.getState().setSelection(nodeSceneTargets(['target']));
+    },
+  });
+  await result.user.selectOptions(
+    screen.getByRole('combobox', { name: 'Canvas autocomplete' }),
+    'jev',
+  );
+  await result.user.click(screen.getByRole('button', { name: 'Suggest' }));
+  await screen.findByRole('button', { name: /Apply.*radius/i });
+  const request = vi
+    .mocked(apiClient.canvasAutocomplete.select)
+    .mock.calls.at(-1)![0];
+  expect(request.candidates).toEqual([]);
+  expect(request.composition?.questions.length).toBeGreaterThan(0);
+  const graph = result.doc.getPages()[0]!.sceneGraph;
+  expect(
+    graph.getNode('target')!.components.cornerRadius?.cornerRadius,
+  ).toEqual(uniformValue(0));
+  act(() => {
+    (document.activeElement as HTMLElement)?.blur();
+  });
+  fireEvent.keyDown(window, { key: 'Tab' });
+  await waitFor(() =>
+    expect(
+      graph.getNode('target')!.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(16)),
+  );
+  await act(async () => {
+    await result.doc.undo.undoAsync();
+  });
+  expect(
+    graph.getNode('target')!.components.cornerRadius?.cornerRadius,
+  ).toEqual(uniformValue(0));
+});
+
+it('Jev asks about the newly inserted sibling on each subsequent Tab', async () => {
+  vi.mocked(apiClient.canvasAutocomplete.select).mockImplementation(
+    async (request) => ({
+      kind: 'composed',
+      model: 'jev-1.13.0',
+      inputTokens: 100,
+      elapsedMs: 20,
+      choices: (request.composition?.questions ?? []).map((question) => {
+        const option =
+          question.operation === 'insert:beside'
+            ? question.options.find((entry) =>
+                entry.description.includes('right (16px gap)'),
+              )
+            : undefined;
+        return {
+          questionId: question.id,
+          optionId: option?.id ?? 'none',
+          probability: 0.8,
+          suitability: option ? 0.9 : 0.1,
+          confidence: 0.7,
+          noneProbability: option ? 0.05 : 0.8,
+        };
+      }),
+    }),
+  );
+  const result = await renderWithDoc(<Host />, {
+    setup(doc) {
+      const page = doc.getPages()[0]!;
+      useActivePageStore.getState().setActivePageId(page.id);
+      attachSceneGraph(page.sceneGraph);
+      setCurrentLocalScene(new LocalScene(page.sceneGraph));
+      useCanvasViewportSizeStore.getState().setSize(1000, 800);
+      page.sceneGraph.addNode({
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+        }),
+        id: 'target',
+        name: 'Tile',
+      });
+      useSelectionStore.getState().setSelection(nodeSceneTargets(['target']));
+    },
+  });
+  await result.user.selectOptions(
+    screen.getByRole('combobox', { name: 'Canvas autocomplete' }),
+    'jev',
+  );
+  await result.user.click(screen.getByRole('button', { name: 'Suggest' }));
+  await screen.findByRole('button', { name: /Apply.*Add/ });
+  act(() => {
+    (document.activeElement as HTMLElement)?.blur();
+  });
+  fireEvent.keyDown(window, { key: 'Tab' });
+  const graph = result.doc.getPages()[0]!.sceneGraph;
+  await waitFor(() => expect(graph.getRootIds()).toHaveLength(2));
+  await screen.findByRole('button', { name: /Apply.*Add/ });
+  const inserted = graph.getRootIds().find((id) => id !== 'target')!;
+  const next = vi
+    .mocked(apiClient.canvasAutocomplete.select)
+    .mock.calls.at(-1)![0];
+  expect(
+    next.composition?.questions.some(
+      (question) => question.targetId === inserted,
+    ),
+  ).toBe(true);
+  fireEvent.keyDown(window, { key: 'Tab' });
+  await waitFor(() => expect(graph.getRootIds()).toHaveLength(3));
+  expect(
+    graph
+      .getRootIds()
+      .map((id) => graph.getNode(id)!.components.transform.x)
+      .sort((a, b) => a - b),
+  ).toEqual([0, 116, 232]);
+  fireEvent.keyDown(window, { key: 'Escape' });
 });

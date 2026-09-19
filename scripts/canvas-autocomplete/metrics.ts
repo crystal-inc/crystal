@@ -47,3 +47,41 @@ export function summarize(rows: readonly EvaluationRow[]) {
     callsWithUnknownUsage: calls.filter((row) => row.inputTokens === 0).length,
   };
 }
+
+export interface ExpectedOutcome {
+  readonly targetId: string;
+  readonly operation: string;
+  readonly after: unknown;
+}
+export interface WireRecall {
+  readonly onWire: boolean;
+  readonly questionIndex: number | null;
+  readonly optionIndex: number | null;
+}
+
+/** Did the change we expect the designer to want reach the model at all? */
+export function wireRecall(
+  questions: readonly {
+    targetId: string;
+    operation: string;
+    options: readonly { exactChange?: string }[];
+  }[],
+  expected: ExpectedOutcome,
+): WireRecall {
+  const questionIndex = questions.findIndex(
+    (q) => q.targetId === expected.targetId && q.operation === expected.operation,
+  );
+  if (questionIndex === -1)
+    return { onWire: false, questionIndex: null, optionIndex: null };
+  const wanted = JSON.stringify(expected.after);
+  const optionIndex = questions[questionIndex]!.options.findIndex(
+    (option) =>
+      !!option.exactChange &&
+      JSON.stringify(JSON.parse(option.exactChange).after) === wanted,
+  );
+  return {
+    onWire: optionIndex !== -1,
+    questionIndex,
+    optionIndex: optionIndex === -1 ? null : optionIndex,
+  };
+}

@@ -2,8 +2,10 @@ import type { CanvasSuggestion } from './continuation';
 import type { ContextElement } from './contextIndex';
 import type { ContextualCandidateInput } from './contextualCandidates';
 
-const words = (node: ContextElement) =>
-  new Set(
+const words = (node: ContextElement, cache?: Map<string, Set<string>>) => {
+  const cached = cache?.get(node.id);
+  if (cached) return cached;
+  const result = new Set(
     [node.name, ...node.path, ...node.text]
       .join(' ')
       .toLowerCase()
@@ -12,13 +14,17 @@ const words = (node: ContextElement) =>
         (word) => word.length > 2 && !/^(rectangle|frame|group)\d*$/.test(word),
       ),
   );
+  cache?.set(node.id, result);
+  return result;
+};
 
 /** Broad retrieval supplies evidence, never a hard semantic classification. */
 export function rankContextReferences(
   entries: ReadonlyMap<string, ContextElement>,
   focus: ContextElement,
+  vocabularyCache?: Map<string, Set<string>>,
 ): ContextElement[] {
-  const vocabulary = words(focus);
+  const vocabulary = words(focus, vocabularyCache);
   return [...entries.values()]
     .filter((node) => node.id !== focus.id && node.visible)
     .map((node) => ({
@@ -26,7 +32,8 @@ export function rankContextReferences(
       score:
         (node.parentId === focus.parentId ? 6 : 0) +
         (node.type === focus.type ? 2 : 0) +
-        [...words(node)].filter((word) => vocabulary.has(word)).length * 3 +
+        [...words(node, vocabularyCache)].filter((word) => vocabulary.has(word))
+          .length * 3 +
         node.children.filter((child) =>
           focus.children.some((other) => other.type === child.type),
         ).length,
