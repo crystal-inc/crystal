@@ -12,9 +12,9 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> Scaffold only. This package currently exports nothing but a version
-> constant; the harness itself (scenario scripts, gesture drivers, and the
-> counters below) lands in a later task.
+> In progress. The editor boots and its frames are steppable and counted; the
+> scenario scripts and gesture drivers that turn that into an assertion land in
+> later tasks.
 
 ## Why counters, not timings
 
@@ -69,6 +69,47 @@ not injectable from outside the engine, so any counters this harness produces
 that are sensitive to label geometry are not faithful — read them
 accordingly. This is a recorded limitation, not something later tasks should
 attempt to shim.
+
+## Booting the editor
+
+`src/boot/bootEditor.ts` starts the REAL editor: `WorkspaceDoc.createEphemeral`
+(the production factory — unpooled, unpersisted, no IndexedDB) with a pinned
+`clientId`, the product's own `createStateProvider` over it, the product's own
+`presenceProvider`, the product's own plugin registration
+(`createRenderCoreEngine`), and a `RenderCoreHost` that counts instead of
+rasterizing. It returns the document, the canvas, the live counters, a
+`flushFrames(n)` that runs exactly `n` animation frames, a counter reset, and a
+`destroy()`.
+
+Everything the harness supplies there is an injected interface. It constructs
+no engine internal: the delta serializer, chrome producer, presence bridge,
+graph binding, dirty tracker and frame driver are all assembled by
+`RenderCoreCanvasEngine.init`, which owns their order.
+
+The composition comes from `@repo/product/editor-engine` rather than being
+written again here. That subpath exists for this harness, and the reason is
+drift: a second hand-written state provider or a hand-picked plugin subset
+agrees with production until it quietly does not, and a number measured against
+the divergence is a number about the harness.
+
+Two publications a non-React caller has to make for the state provider to
+resolve anything — `setCurrentDoc(doc)` and `attachSceneGraph(page.sceneGraph)`
+— are process-global module state, so `destroy()` undoes both. It does not seed
+the active-page store: `getActivePageId` resolves the mounted page through
+`findScenePage`, which is the same path the product's own non-React test helper
+relies on.
+
+`clientId` is pinned to `1`. An unpinned Yjs client id changes the varint width
+baked into every scalar write, which moves delta byte counts with no product
+change behind it.
+
+**Measured, empty workspace, 1200 × 800 @ dpr 1:** the first frame pushes one
+BULK delta of 12 bytes (the header alone — the page has no nodes), 36 bytes of
+chrome, one `setViewport`, and one `render`. Then the loop sleeps: ten further
+flushes run zero callbacks and issue zero renders. Adding one rect and flushing
+again wakes exactly one frame carrying a 103-byte INCREMENTAL delta. That last
+case is a test rather than a note, because an engine that never booted would
+also render nothing while idle.
 
 ## How to run it
 

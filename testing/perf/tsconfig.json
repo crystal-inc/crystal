@@ -5,7 +5,18 @@
     "rootDir": ".",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "strictNullChecks": true
+    "strictNullChecks": true,
+    // `@repo/product` ships SOURCE, so its files enter this program and are
+    // checked under these options. The four below exist to check them the way
+    // the package that owns them is checked — `apps/web` carries the same set
+    // for the same reason. They are not this package's own preferences.
+    "jsx": "react-jsx",
+    "types": ["vite/client"],
+    "noUncheckedIndexedAccess": false,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["../../packages/client/product/src/*"]
+    }
   },
   "include": ["src", "__tests__"],
   "exclude": ["node_modules", "dist"]

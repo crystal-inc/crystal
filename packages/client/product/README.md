@@ -32,7 +32,13 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/composition` | service composition for the running app |
 | `@repo/product/createLocalProductServices` | the local (browser/native) service set |
 | `@repo/product/platform` | `ClientHost` contract + registry |
+| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
 | `@repo/product/styles.css` | the product stylesheet |
+
+`editor-engine` is published for the headless `@repo/perf` harness, which boots
+the real editor to count work. A harness supplying its own state provider or
+its own plugin subset would drift from production without anyone noticing, so
+the composition is exported rather than re-implemented.
 
 ## `ClientHost` — the one platform seam
 

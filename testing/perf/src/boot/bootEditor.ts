@@ -1,0 +1,134 @@
+import { WorkspaceDoc } from '@repo/workspace';
+import {
+  attachSceneGraph,
+  createRenderCoreEngine,
+  createStateProvider,
+  presenceProvider,
+  clearLocalPresence,
+  setCurrentDoc,
+} from '@repo/product/editor-engine';
+import { installJsdomStubs } from '../env/jsdomSetup';
+import { createFrameQueue } from '../env/frameQueue';
+import { createRecordingHost, type HostCounts } from '../host/recordingHost';
+
+export interface BootedEditor {
+  /** The document every gesture commits into. */
+  doc: WorkspaceDoc;
+  /** The element the engine sizes its surface from and reads pointer input on. */
+  canvas: HTMLCanvasElement;
+  /** Live counters — the same object across the whole run; never replaced. */
+  counts: HostCounts;
+  /** Run exactly `n` animation frames. Returns how many callbacks ran. */
+  flushFrames(n?: number): number;
+  /** Zero every counter in place, so a later flush measures only what follows. */
+  resetCounters(): void;
+  destroy(): Promise<void>;
+}
+
+/**
+ * Boot the REAL editor headlessly: the product's own `CanvasStateProvider`
+ * over a real `WorkspaceDoc`, the product's own `PresenceProvider`, the
+ * product's own plugin registration, and a `RenderCoreHost` that counts what
+ * crosses the seam instead of rasterizing it.
+ *
+ * Everything this module supplies is an interface the editor already injects —
+ * the host, the canvas, the container. It constructs no engine internal:
+ * `createRenderCoreEngine` owns which plugins exist and in what order,
+ * and `RenderCoreCanvasEngine.init` owns the delta serializer, the chrome
+ * producer, the presence bridge, the graph binding, the dirty tracker and the
+ * frame driver. A harness that assembled those itself would be measuring its
+ * own assembly.
+ *
+ * `clientId` is pinned so two runs of the same scenario produce the same Yjs
+ * bytes — an unpinned client id changes the varint width baked into every
+ * scalar write, which moves delta byte counts without any product change.
+ *
+ * The document is `createEphemeral`, a PRODUCTION factory (not the test-only
+ * `@repo/workspace/testing` subpath): unpooled and unpersisted, so no
+ * IndexedDB provider attaches and two boots of the same `workspaceId` are
+ * independent documents.
+ */
+export async function bootEditor(opts: {
+  workspaceId: string;
+  width: number;
+  height: number;
+  dpr: number;
+}): Promise<BootedEditor> {
+  const surface = installJsdomStubs({
+    width: opts.width,
+    height: opts.height,
+    dpr: opts.dpr,
+  });
+  // Installed BEFORE the engine exists: `init` drives a frame and arms the loop
+  // synchronously, so a queue installed afterwards would miss the first
+  // `requestAnimationFrame` and `flushFrames` would never reach that frame.
+  const frameQueue = createFrameQueue();
+
+  let doc: WorkspaceDoc;
+  try {
+    doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: opts.workspaceId,
+      workspaceName: opts.workspaceId,
+      clientId: 1,
+    });
+  } catch (error) {
+    frameQueue.restore();
+    surface.restore();
+    throw error;
+  }
+
+  // The two module-level publications `useBootstrapWorkspace` makes for the
+  // state provider to resolve a document and a scene. `getActivePageId`
+  // resolves through `findScenePage`, so the active-page store needs no seeding
+  // for the mounted page to be the answer.
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0];
+  if (!page) {
+    setCurrentDoc(null);
+    await doc.destroy();
+    frameQueue.restore();
+    surface.restore();
+    throw new Error('bootEditor: the workspace document produced no pages');
+  }
+  const detachScene = attachSceneGraph(page.sceneGraph);
+
+  const { host, counts, reset } = createRecordingHost();
+  const engine = createRenderCoreEngine(host, surface.canvas);
+  const state = createStateProvider();
+
+  try {
+    engine.init(surface.container, state, presenceProvider);
+  } catch (error) {
+    engine.destroy();
+    detachScene();
+    setCurrentDoc(null);
+    await doc.destroy();
+    frameQueue.restore();
+    surface.restore();
+    throw error;
+  }
+
+  let destroyed = false;
+
+  return {
+    doc,
+    canvas: surface.canvas,
+    counts,
+    flushFrames: (n = 1) => frameQueue.flushFrames(n),
+    resetCounters: reset,
+    async destroy(): Promise<void> {
+      if (destroyed) return;
+      destroyed = true;
+      engine.destroy();
+      // Module-level product state is process-global: a boot that left the
+      // scene attached or the current doc published would poison the next one
+      // in the same process.
+      detachScene();
+      setCurrentDoc(null);
+      clearLocalPresence();
+      await doc.destroy();
+      frameQueue.restore();
+      surface.restore();
+    },
+  };
+}

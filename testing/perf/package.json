@@ -23,6 +23,7 @@
     "eslint": "catalog:eslint-9",
     "jsdom": "catalog:testing",
     "typescript": "catalog:typescript-5",
+    "vite": "catalog:vite-8",
     "vitest": "catalog:testing"
   }
 }
