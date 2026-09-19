@@ -22,9 +22,10 @@ export const PERF_METRICS = [
   'hostRenderCalls',
   // What the engine's per-frame systems did. `geometryPatches` /
   // `geometryPasses` / `dirtyNodes` / `dirtyTouches` are always reported as
-  // `0` in this harness today — see `collect.ts`'s doc comment for why there
-  // is no safe external read of them yet, and why that is a recorded gap
-  // rather than a fabricated number.
+  // UNAVAILABLE (`UnavailablePerfResult`, never a measured `0`) in this
+  // harness today — see `collect.ts`'s `UNAVAILABLE_METRICS` for why there is
+  // no safe external read of them yet, and why that is a recorded gap rather
+  // than a fabricated number.
   'geometryPatches',
   'geometryPasses',
   'dirtyNodes',
@@ -63,21 +64,57 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   framesSignalled: 'count',
 };
 
-/**
- * One (scene, script, phase, metric) observation.
- *
- * `metric` is the stable identifier a CI gate keys off; `label` is the
- * plain-language string a human reads in a report. They are deliberately
- * never the same string — see `labels.ts`.
- */
-export interface PerfResult {
+/** Fields every (scene, script, phase, metric) record carries, regardless of
+ *  whether the metric was actually measured this run. */
+interface PerfResultCommon {
   target: 'node-headless';
   scene: string;
   script: string;
   phase: string;
+  /** The stable identifier a CI gate keys off. */
   metric: string;
+  /** The plain-language string a human reads. Deliberately never `=== metric`. */
   label: string;
-  value: number;
   unit: PerfUnit;
   lowerIsBetter: true;
 }
+
+/** A metric this run actually counted. */
+export interface MeasuredPerfResult extends PerfResultCommon {
+  value: number;
+  unavailable: false;
+}
+
+/**
+ * A metric in the closed `PERF_METRICS` set that this run did NOT measure —
+ * distinct from a measured zero, and distinguishable without inspecting
+ * anything but this record.
+ *
+ * `value` is `null` (never `0`) and `unavailable` is `true` on every such
+ * record — both fields REQUIRED, never omitted — so a consumer cannot read
+ * an unmeasured metric as a measured zero by forgetting to check a flag: a
+ * TypeScript reader is forced to narrow on `unavailable` before `value`
+ * type-checks as `number`, and a JSON/non-TS reader (a CI gate, a report
+ * script) sees an explicit `"unavailable": true` sitting next to `"value":
+ * null` rather than a `0` that reads identically to a real one. See
+ * `collect.ts`'s `UNAVAILABLE_METRICS` for which metrics this applies to and
+ * why — always exactly `geometryPatches` / `geometryPasses` / `dirtyNodes` /
+ * `dirtyTouches` as of this harness, per the package README's "What is
+ * always 0 here, and why" (that section is now inaccurate by its title —
+ * these are no longer reported AS `0`).
+ */
+export interface UnavailablePerfResult extends PerfResultCommon {
+  value: null;
+  unavailable: true;
+  /** WHY this metric could not be read THIS run, spelled out here rather
+   *  than only in source comments a JSON consumer will never see. */
+  reason: string;
+}
+
+/**
+ * One (scene, script, phase, metric) observation — either `MeasuredPerfResult`
+ * or `UnavailablePerfResult`. Every metric in `PERF_METRICS` gets exactly one
+ * record of one of these two shapes for every phase that ran; which shape is
+ * NOT a per-run accident — see `collect.ts`.
+ */
+export type PerfResult = MeasuredPerfResult | UnavailablePerfResult;

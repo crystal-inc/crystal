@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { isInteractionCostRecording } from '@repo/renderer/interactions/interactionCost';
 import { runScenario } from '../src/index';
-import { PERF_METRICS } from '../src/metrics/result';
+import { PERF_METRICS, type PerfMetric } from '../src/metrics/result';
 import { METRIC_LABELS } from '../src/metrics/labels';
+
+/**
+ * The exact metrics `runScenario` cannot measure, asserted here as the
+ * CONTRACT — independent of `collect.ts`'s own `UNAVAILABLE_METRICS` map, so
+ * a drift between what that module emits and what a consumer is entitled to
+ * expect shows up as a real failure rather than a tautology. If a fifth
+ * metric becomes unreadable, or one of these four becomes readable, this
+ * list has to change on purpose and the test goes red until it does.
+ */
+const EXPECTED_UNAVAILABLE_METRICS: readonly PerfMetric[] = [
+  'geometryPatches',
+  'geometryPasses',
+  'dirtyNodes',
+  'dirtyTouches',
+];
 
 describe('runScenario', () => {
   it('emits labelled, lower-is-better records carrying the target key', async () => {
@@ -45,8 +60,55 @@ describe('runScenario', () => {
       expect(r.label).toBe(METRIC_LABELS[r.metric as keyof typeof METRIC_LABELS]);
       expect(r.scene).toBe('mixed-1506');
       expect(r.script).toBe('dense');
-      expect(Number.isFinite(r.value)).toBe(true);
-      expect(r.value).toBeGreaterThanOrEqual(0);
+      // A record is EITHER measured (a finite, non-negative number, never
+      // `null`) OR unavailable (`null`, never a number) — the two shapes
+      // are mutually exclusive per `PerfResult`'s discriminated union, and
+      // this loop exercises both without assuming which one a given metric
+      // is (the next test pins exactly which metrics land in which branch).
+      if (r.unavailable) {
+        expect(r.value).toBeNull();
+        expect(typeof r.reason).toBe('string');
+        expect(r.reason.length).toBeGreaterThan(0);
+      } else {
+        expect(Number.isFinite(r.value)).toBe(true);
+        expect(r.value).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it('marks exactly the four undrainable metrics as unavailable — never a measured zero, always with a reason', async () => {
+    const results = await runScenario({
+      scene: 'mixed-1506',
+      script: {
+        id: 'unavailable-set',
+        scene: 'mixed-1506',
+        steps: [{ kind: 'idle', phase: 'idle', frames: 1 }],
+      },
+    });
+
+    const idle = results.filter((r) => r.phase === 'idle');
+    const unavailableMetrics = new Set(idle.filter((r) => r.unavailable).map((r) => r.metric));
+
+    // The precise SET, not merely its size — a fifth metric going dark, or
+    // one of these four becoming readable, changes this set and must fail
+    // here rather than pass silently.
+    expect(unavailableMetrics).toEqual(new Set(EXPECTED_UNAVAILABLE_METRICS));
+
+    for (const metric of EXPECTED_UNAVAILABLE_METRICS) {
+      const r = idle.find((result) => result.metric === metric)!;
+      if (!r.unavailable) throw new Error(`expected ${metric} to be unavailable, got a measured value`);
+      expect(r.value).toBeNull(); // never `0` — `0` would read as measured
+      expect(typeof r.reason).toBe('string');
+      expect(r.reason.length).toBeGreaterThan(0);
+    }
+
+    // Every OTHER metric in the closed set is measured, not unavailable.
+    for (const metric of PERF_METRICS) {
+      if (EXPECTED_UNAVAILABLE_METRICS.includes(metric)) continue;
+      const r = idle.find((result) => result.metric === metric)!;
+      if (r.unavailable) throw new Error(`expected ${metric} to be measured, got unavailable: ${r.reason}`);
+      expect(r.value).not.toBeNull();
+      expect(typeof r.value).toBe('number');
     }
   });
 
@@ -63,8 +125,14 @@ describe('runScenario', () => {
       },
     });
 
-    const byPhase = (phase: string, metric: string): number =>
-      results.find((r) => r.phase === phase && r.metric === metric)!.value;
+    const byPhase = (phase: string, metric: string): number => {
+      const r = results.find((r) => r.phase === phase && r.metric === metric)!;
+      // `framesSignalled` is always measured (not one of the four
+      // unavailable metrics), so this narrows `value` from `number | null`
+      // to `number` via the discriminant rather than asserting it away.
+      if (r.unavailable) throw new Error(`expected ${metric} to be measured, got unavailable: ${r.reason}`);
+      return r.value;
+    };
 
     // Both phases dispatch the same NUMBER of pointer events (21 each:
     // pointerdown + 20 pointermoves... plus pointerup — see `runScript`'s

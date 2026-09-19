@@ -300,11 +300,34 @@ underlying `@repo/engine` resolver directly instead is invisible to this
 counter (see that file's own doc comment). A number reported here can
 understate the real cost; it can never overstate it.
 
-### What is always `0` here, and why
+### What is UNAVAILABLE here, and why — not a measured `0`
 
 `geometryPatches`, `geometryPasses`, `dirtyNodes`, `dirtyTouches` are part of
-the closed set — so a result always has a record to find — but read `0` in
-this harness today, for two different reasons:
+the closed set — so a result always has a record to find — but none of the
+four has a safe external read today, for two different reasons below.
+
+Reporting them as a measured `0` would be indistinguishable from "this run
+genuinely touched no geometry and marked nothing dirty" — a comparator built
+on these records would count them among its unchanged measurements forever,
+implying coverage this harness does not have. So `PerfResult` is a
+discriminated union: `MeasuredPerfResult` (`value: number`, `unavailable:
+false`) or `UnavailablePerfResult` (`value: null`, `unavailable: true`,
+`reason: string`). `collect.ts`'s `UNAVAILABLE_METRICS` map is the single
+source for which of the 15 metrics fall in the second bucket and why — the
+result-building loop reads it, and `collect.test.ts`'s
+`'marks exactly the four undrainable metrics as unavailable…'` test asserts
+the emitted set matches it exactly, so a fifth metric going dark (or one of
+these four becoming readable) has to fail that test before it can pass
+silently.
+
+Both fields being REQUIRED (never omitted, never optional) rather than an
+absent flag defaulting to "measured" is deliberate: a JSON/non-TS consumer
+sees an explicit `"unavailable": true` sitting next to `"value": null` and
+cannot mistake it for a real zero by skipping a check, and a TypeScript
+consumer is forced to narrow on `unavailable` before `value` type-checks as
+`number` at all.
+
+The two reasons themselves:
 
 - `geometryPatches` / `geometryPasses` come from
   `SceneGeometrySystem.takeFrameStats()`, which
