@@ -115,7 +115,7 @@ describe('diffResults', () => {
   });
 
   // A real cross-target case needs a second `PerfResult.target` value, which
-  // doesn't exist yet — this pins the key mechanism instead (see R-B).
+  // doesn't exist yet, so this pins the key mechanism instead.
   it('includes target as the leading key segment', () => {
     expect(rowKey(measured())).toBe('node-headless|hover|mixed-1506|hover|resolveSceneTarget');
   });
