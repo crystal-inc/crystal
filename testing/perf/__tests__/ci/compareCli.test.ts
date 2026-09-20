@@ -11,12 +11,9 @@ import type { MeasuredPerfResult, PerfResult } from '../../src/metrics/result';
 
 const CWD = resolve(import.meta.dirname, '../..');
 
-/** Spawns the REAL `cli/compare.ts` as a subprocess — this file is a plain
- *  node process (see its own doc comment), so unlike `cli/main.ts`'s
- *  scenario runs this never boots the editor and every case here stays
- *  fast. `spawnSync` (not `execFileSync`) so a failing run's stderr is
- *  captured the same way a passing run's is — see `__tests__/cli/main.test.ts`'s
- *  identical note. */
+/** Spawns the real CLI as a subprocess (plain node, no editor boot).
+ *  `spawnSync` over `execFileSync` so a failing run's stderr is captured
+ *  too — see `__tests__/cli/main.test.ts`'s identical note. */
 function runCli(args: string[]): { status: number; stdout: string; stderr: string } {
   const result = spawnSync('pnpm', ['exec', 'tsx', 'cli/compare.ts', ...args], {
     cwd: CWD,
@@ -209,6 +206,29 @@ describe('cli/compare.ts', () => {
       expect(status).toBe(0);
       expect(readFileSync(outPath, 'utf8')).toContain('No baseline found');
       expect(stderr).toContain('missing string "sha"');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('--baseline-error renders a loud banner distinct from "no baseline found", and still exits 0', () => {
+    const dir = tmp();
+    try {
+      const headPath = join(dir, 'head.json');
+      writeJson(headPath, headOutput([rec()]));
+      const outPath = join(dir, 'comment.md');
+
+      const { status } = runCli([
+        '--head', headPath,
+        '--out', outPath,
+        '--baseline-error', 'gh api could not confirm perf-baselines: Bad credentials (HTTP 401)',
+      ]);
+
+      expect(status).toBe(0);
+      const md = readFileSync(outPath, 'utf8');
+      expect(md).toContain('**Baseline fetch failed:**');
+      expect(md).toContain('Bad credentials (HTTP 401)');
+      expect(md).toContain('No baseline found'); // still present, not replaced
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

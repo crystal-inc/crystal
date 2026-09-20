@@ -32,16 +32,15 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      # Job-level step, never `on: paths` — see the binding constraint this
-      # workflow was reviewed against: an `on:`-level filter would leave a
-      # required check permanently pending on out-of-scope pull requests.
+      # Step-level, never `on: paths` — that would leave a required check
+      # permanently pending on out-of-scope pull requests.
       - name: Skip unless perf-relevant paths changed
         id: scope
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
-          if echo "$CHANGED" | grep -qE '^(packages/(engine|renderer|render-core)|testing/perf)/'; then
+          if echo "$CHANGED" | grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -51,32 +50,58 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # crystal is private: an unauthenticated fetch fails every run. A 404
+      # from the refs API means "not recorded yet" (normal); any other
+      # failure is real and must not collapse into that same signal.
       - name: Fetch baseline branch
+        id: baseline_fetch
         if: steps.scope.outputs.run == 'true'
-        run: git fetch origin perf-baselines:perf-baselines || echo "no baseline branch yet"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          if REF_OUT=$(gh api "repos/$REPO/git/ref/heads/perf-baselines" 2>&1); then
+            CRED=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+            if git -c http.extraheader="AUTHORIZATION: basic ${CRED}" \
+                fetch origin perf-baselines:perf-baselines; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+            else
+              MSG="git fetch of perf-baselines failed after the ref was confirmed to exist"
+              echo "::error title=Baseline fetch failed::$MSG"
+              echo "exists=error" >> "$GITHUB_OUTPUT"
+              echo "message=$MSG" >> "$GITHUB_OUTPUT"
+            fi
+          elif echo "$REF_OUT" | grep -q "HTTP 404"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            MSG=$(echo "$REF_OUT" | tr '\n' ' ')
+            echo "::error title=Baseline fetch failed::gh api could not confirm perf-baselines: $MSG"
+            echo "exists=error" >> "$GITHUB_OUTPUT"
+            echo "message=could not confirm the perf-baselines branch: $MSG" >> "$GITHUB_OUTPUT"
+          fi
 
-      # No baseline is a normal state (before the first `perf-baseline` run
-      # on main), not a failure — outputs stay empty and compare.ts reports
-      # "no baseline found" rather than erroring.
+      # Bounds the ancestor walk so existence checks stay cheap on a
+      # long-lived repo; a baseline further back logs a warning and this
+      # run reports "no baseline" rather than silently under-searching.
       - name: Resolve nearest baseline
         id: baseline
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run == 'true' && steps.baseline_fetch.outputs.exists == 'true'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -o pipefail
-          if git rev-parse --verify --quiet refs/heads/perf-baselines >/dev/null; then
-            DIR="$GITHUB_WORKSPACE/.perf-baselines-checkout"
-            mkdir -p "$DIR"
-            git archive perf-baselines | tar -x -C "$DIR"
-            MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
-            CANDIDATES=$(git rev-list "$MERGE_BASE" | head -n 500 | paste -sd, -)
-            echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-            echo "candidates=$CANDIDATES" >> "$GITHUB_OUTPUT"
-          else
-            echo "dir=" >> "$GITHUB_OUTPUT"
-            echo "candidates=" >> "$GITHUB_OUTPUT"
+          DIR="$GITHUB_WORKSPACE/.perf-baselines-checkout"
+          mkdir -p "$DIR"
+          git archive perf-baselines | tar -x -C "$DIR"
+          MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+          TOTAL=$(git rev-list "$MERGE_BASE" | wc -l | tr -d ' ')
+          CANDIDATES=$(git rev-list "$MERGE_BASE" | head -n 500 | paste -sd, -)
+          if [ "$TOTAL" -gt 500 ]; then
+            echo "::warning title=Baseline candidate walk truncated::merge-base $MERGE_BASE has $TOTAL ancestor commits; only the nearest 500 were checked for a recorded baseline"
           fi
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "candidates=$CANDIDATES" >> "$GITHUB_OUTPUT"
 
       - name: Measure HEAD
         if: steps.scope.outputs.run == 'true'
@@ -87,17 +112,19 @@ jobs:
         env:
           BASELINE_DIR: ${{ steps.baseline.outputs.dir }}
           BASELINE_CANDIDATES: ${{ steps.baseline.outputs.candidates }}
+          BASELINE_FETCH_ERROR: ${{ steps.baseline_fetch.outputs.message }}
         run: |
           ARGS=(--head head.json --out comment.md)
           if [ -n "$BASELINE_DIR" ]; then
             ARGS+=(--baselines-dir "$BASELINE_DIR" --candidates "$BASELINE_CANDIDATES")
           fi
+          if [ -n "$BASELINE_FETCH_ERROR" ]; then
+            ARGS+=(--baseline-error "$BASELINE_FETCH_ERROR")
+          fi
           pnpm --filter @repo/perf exec tsx cli/compare.ts "${ARGS[@]}"
 
-      # `gh` needs its own credential — `persist-credentials: false` above
-      # deliberately leaves plain `git` unauthenticated for every other step.
-      # Reporting never blocks: a post/patch failure here must not fail the
-      # check (R-4), so this step is allowed to fail without failing the job.
+      # `gh` needs its own credential; reporting never blocks (R-4), so a
+      # post/patch failure here must not fail the job.
       - name: Post or update PR comment
         if: steps.scope.outputs.run == 'true'
         continue-on-error: true
@@ -107,8 +134,10 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
-          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '[.[] | select((.body // "") | contains("<!-- perf-bot -->"))][0].id // empty')
+          MARKER=$(head -n 1 testing/perf/comment.md)
+          COMMENTS_JSON=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.')
+          ID=$(echo "$COMMENTS_JSON" | jq -r --arg marker "$MARKER" \
+            '[.[] | select((.body // "") | contains($marker))][0].id // empty')
           if [ -n "$ID" ]; then
             gh api --method PATCH "repos/$REPO/issues/comments/$ID" -f body=@testing/perf/comment.md
           else

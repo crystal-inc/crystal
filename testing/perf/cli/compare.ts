@@ -1,25 +1,7 @@
 /**
- * The pull-request workflow's comparison step: read HEAD's perf results,
- * pick the nearest recorded baseline from a directory the workflow has
- * already materialized, diff the two, and write the rendered markdown a bot
- * posts as a pull-request comment.
- *
- * Deliberately a PLAIN NODE process — no jsdom, no `@repo/product`, no git
- * subprocess. `../src/ci/*` (compare/comment/baselineStore),
- * `../src/script/scriptLabels`, and their type-only siblings are the only
- * imports, all pinned leaf-safe by `__tests__/ci/nodeBoundary.test.ts`.
- * Baseline RESOLUTION — walking commit ancestry, fetching and checking out
- * the `perf-baselines` orphan branch — is the WORKFLOW's job; this CLI only
- * picks among files it is HANDED (`--baselines-dir` + `--candidates`), via
- * `findNearestBaseline`. That split is what keeps this file testable against
- * plain fixture directories, with no real git repository involved.
- *
- * Exits 0 always once arguments are valid: a missing, distant, or malformed
- * baseline is reported (in the rendered comment and/or on stderr), never a
- * process failure — this step REPORTS on a pull request, it never blocks
- * one. Only a bad CLI invocation itself — a required flag missing, or a
- * `--head` file that cannot be read as the harness's own output shape —
- * exits nonzero, and only before any comparison work has started.
+ * Diffs a HEAD perf run against the nearest recorded baseline and writes
+ * the rendered PR comment markdown. Plain node process — no jsdom, no
+ * product. See the commit message for the full design rationale.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -39,6 +21,10 @@ interface CompareCliArgs {
   /** Ancestor SHAs, nearest first — the workflow's own `git rev-list` walk,
    *  passed through rather than recomputed here. */
   candidates: string[];
+  /** Set when the workflow's OWN baseline-fetch step failed (not merely
+   *  "branch absent") — surfaced as a loud banner, never silently folded
+   *  into the ordinary no-baseline comment. */
+  baselineError: string | null;
   help: boolean;
 }
 
@@ -61,6 +47,10 @@ Options:
   --candidates <sha,sha,…>  Comma-separated ancestor SHAs, nearest first.
                              Required together with --baselines-dir; ignored
                              alone.
+  --baseline-error <msg>     The workflow's OWN baseline-fetch step failed
+                              (not merely "branch absent") — rendered as a
+                              loud banner instead of the ordinary
+                              no-baseline text.
   -h, --help                 Show this help.
 `;
 
@@ -75,6 +65,7 @@ function parseCompareArgs(argv: string[]): CompareCliArgs {
   let out: string | null = null;
   let baselinesDir: string | null = null;
   let candidates: string[] = [];
+  let baselineError: string | null = null;
   let help = false;
 
   let i = 0;
@@ -113,12 +104,18 @@ function parseCompareArgs(argv: string[]): CompareCliArgs {
         i = next;
         break;
       }
+      case '--baseline-error': {
+        const { value, next } = takeValue(argv, arg, i);
+        baselineError = value;
+        i = next;
+        break;
+      }
       default:
         throw new CliArgsError(`unknown flag "${arg}"`);
     }
   }
 
-  return { head, out, baselinesDir, candidates, help };
+  return { head, out, baselinesDir, candidates, baselineError, help };
 }
 
 /** The harness's own `--json` output is `{ target, harnessVersion, results,
@@ -139,20 +136,14 @@ function readHeadOutput(path: string): PerfCliOutput {
 interface ResolvedBaseline {
   sha: string;
   distance: number;
-  /** `null` when the winning candidate's file exists but failed to parse —
-   *  distinct from no candidate existing at all (`resolveBaseline` returning
-   *  `null` outright). Reported on stderr; treated as no baseline for the
-   *  comparison itself, since there is nothing valid to diff against. */
+  /** `null` when the file exists but failed to parse — reported on stderr,
+   *  treated as no baseline (see `main`'s malformed-baseline branch). */
   record: BaselineRecord | null;
   malformedReason: string | null;
 }
 
-/**
- * Picks the nearest candidate `findNearestBaseline` reports a file for
- * (existence only — a directory listing, never a git call) and attempts to
- * parse it. Returns `null` when no candidate has a file at all, which is the
- * ordinary "nothing recorded yet" state Task 6 Step 3 describes.
- */
+/** Nearest candidate with a file (existence check only, never a git call);
+ *  `null` means none do — the ordinary "nothing recorded yet" state. */
 function resolveBaseline(baselinesDir: string | null, candidates: string[]): ResolvedBaseline | null {
   if (baselinesDir === null || candidates.length === 0) return null;
 
@@ -176,6 +167,14 @@ function resolveBaseline(baselinesDir: string | null, candidates: string[]): Res
 function renderTiming(timing: TimingResult[] | undefined): { label: string; totalMs: number }[] | null {
   if (!timing || timing.length === 0) return null;
   return timing.map((t) => ({ label: `${SCRIPT_LABELS[t.script] ?? t.script} · ${t.scene}`, totalMs: t.totalMs }));
+}
+
+/** Inserts a loud, distinct warning right under the heading `renderComment`
+ *  always emits — a genuine fetch failure must never read like the ordinary
+ *  "no baseline found" text right below it. */
+function withFetchErrorBanner(markdown: string, message: string | null): string {
+  if (message === null) return markdown;
+  return markdown.replace('## Performance\n\n', `## Performance\n\n> **Baseline fetch failed:** ${message}\n\n`);
 }
 
 async function main(): Promise<void> {
@@ -222,14 +221,17 @@ async function main(): Promise<void> {
   const baselineResults = resolved?.record?.results ?? [];
   const comparison = compare(baselineResults, head.results);
 
-  const markdown = renderComment({
-    comparison,
-    baselineSha: resolved?.record ? resolved.sha : null,
-    baselineDistance: resolved?.record ? resolved.distance : 0,
-    gates: [],
-    timing: renderTiming(head.timing),
-    headResults: head.results,
-  });
+  const markdown = withFetchErrorBanner(
+    renderComment({
+      comparison,
+      baselineSha: resolved?.record ? resolved.sha : null,
+      baselineDistance: resolved?.record ? resolved.distance : 0,
+      gates: [],
+      timing: renderTiming(head.timing),
+      headResults: head.results,
+    }),
+    args.baselineError,
+  );
 
   mkdirSync(dirname(outPath), { recursive: true });
   writeFileSync(outPath, markdown, 'utf8');
