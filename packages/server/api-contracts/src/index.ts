@@ -43,3 +43,5 @@ export const apiContract: ApiContract = {
   frontierRun: frontierRunContractV2,
   canvasAutocomplete: canvasAutocompleteContract,
 }
+
+export { boundCanvasWorkReport, type CanvasWorkReport } from './specialized-work/contract'
