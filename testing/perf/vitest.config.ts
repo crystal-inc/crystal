@@ -33,17 +33,23 @@ export default defineConfig({
     // override — `collect.test.ts`'s "emits labelled, lower-is-better
     // records…" — at a measured max of 3113ms; `loadScene.test.ts`'s own two
     // tests peaked at 2985ms and 2685ms across the same three runs. 30_000
-    // is a ~10x multiple over that measured 3113ms ceiling, built from two
-    // stated, separate factors: (1) run-to-run variance already visible on
-    // THIS machine even at rest — up to ~1.6x across just three runs, and at
-    // least ~2.5x under the contention that produced the original >5000ms
-    // flake — and (2) the machine-class gap between an 8-core development
-    // box and a hosted 2-vCPU runner, commonly cited in the 2-4x range for
-    // CPU-bound, worker-parallel Node/TypeScript suites like this one
-    // (fewer cores serialize vitest's own file-level parallelism, on top of
-    // weaker per-core throughput). ~3x for each factor, multiplied and
-    // rounded to a clean number, is where 30_000 comes from — not an
-    // arbitrary "generous-sounding" constant.
+    // is a ~10x multiple over that measured 3113ms ceiling, and exactly ONE
+    // of its two factors is measured. (1) Run-to-run variance is: it is
+    // visible on THIS machine even at rest — up to ~1.6x across three runs,
+    // and at least ~2.5x under the contention that produced the original
+    // >5000ms flake. (2) The machine-class gap between an 8-core development
+    // box and a hosted 2-vCPU runner is NOT measured here. Nobody has run
+    // this suite on a GitHub runner yet; 2-4x is the range commonly cited for
+    // CPU-bound, worker-parallel Node suites, and it is an assumption
+    // standing in for a measurement until the first CI run supplies one.
+    // So: ~3x measured × ~3x assumed, rounded. The floor under it is real;
+    // the headroom above it is a guess, and this comment is the place that
+    // says so rather than letting the arithmetic imply otherwise.
+    //
+    // The first green run of `.github/workflows/test.yml` is what closes
+    // that gap — its reported per-test durations are the measurement factor
+    // (2) currently substitutes for, and this constant should be revisited
+    // against them rather than left to stand on the assumption.
     //
     // A handful of individual tests are measurably heavier than this default
     // can cover with the same margin (a live subprocess spawn, a genuinely
@@ -61,6 +67,21 @@ export default defineConfig({
     // genuine hang — this value cannot cost more than that per test, and the
     // job-level ceiling is what catches something actually broken instead of
     // merely slow.
+    //
+    // A DIFFERENT timeout is deliberately left alone here, and a reader who
+    // hits it should know it was considered. `testTimeout` does not bound
+    // vitest's own worker RPC, and that mechanism HAS been seen to trip on a
+    // loaded dev box during this package's verification — every test still
+    // passed, but the run aborted. Several tests spawn real `tsx`
+    // subprocesses on top of vitest's worker pool, which is the same
+    // contention shape a 2-vCPU runner presents by default. No `pool`,
+    // `maxThreads` or `fileParallelism` cap is set in response, on purpose:
+    // capping parallelism is a throttle, and this repo's
+    // `performance-debugging` rule requires a demonstrated mechanism on the
+    // affected platform before one goes in. The mechanism is demonstrated on
+    // an 8-core laptop under an unrelated concurrent workload, which is not
+    // the platform in question. If CI flakes on worker RPC, the fix is a cap
+    // sized to the runner — chosen from that failure, not ahead of it.
     testTimeout: 30_000,
   },
 });

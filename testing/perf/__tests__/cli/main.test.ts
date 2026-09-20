@@ -34,15 +34,17 @@ function runCli(args: string[]): { status: number; stdout: string; stderr: strin
 }
 
 describe('cli', () => {
-  // Only the first two tests below keep an explicit timeout override. Both
-  // spawn a REAL subprocess (`runCli`, above) — `pnpm exec tsx cli/main.ts`
-  // pays its own Node/tsx/pnpm startup cost on top of the scenario itself,
-  // which nothing else measured in this package does. Measured across three
-  // full-suite runs, their max was 10,160ms and 10,735ms respectively —
-  // under 3x headroom under `vitest.config.ts`'s package-wide 30_000
-  // `testTimeout` (30000 / 10735 ≈ 2.8x), so they keep 60_000. The other
-  // four tests in this file measured comfortably inside the package default
-  // (max 4,862ms, ≥6x headroom) and had their overrides removed.
+  // EVERY test in this file spawns a REAL subprocess through `runCli` above —
+  // `pnpm exec tsx cli/main.ts` pays its own pnpm/tsx/Node startup cost on top
+  // of whatever it then does, which nothing else measured in this package
+  // does. What separates the first two is not that they spawn but what they
+  // spawn a scenario FOR: they each run a full script against a real scene and
+  // then assert on its results, which measured across three full-suite runs at
+  // a max of 10,160ms and 10,735ms — only ~2.8x headroom under
+  // `vitest.config.ts`'s package-wide 30_000 `testTimeout`, so they keep
+  // 60_000. The other four spawn just as really but do far less once running
+  // (a smaller run, an argument-parse failure, `--help`) and measured at a max
+  // of 4,862ms — ≥6x headroom — so their overrides were removed.
   it('prints parseable results for one script on stdout', () => {
     const { status, stdout } = runCli(['--script', 'marquee', '--scene', 'mixed-1506']);
     expect(status).toBe(0);
