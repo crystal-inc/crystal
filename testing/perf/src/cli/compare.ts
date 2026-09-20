@@ -20,7 +20,10 @@ export interface CompareOutcome {
   note: string;
 }
 
-function repoRoot(): string {
+/** Exported for `compare.test.ts` — the fast failure-path test resolves its
+ *  own fixture repo's root independently, but the real-ref success-path
+ *  test needs the SAME resolution `compareAgainstRef` uses. */
+export function repoRoot(): string {
   return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 }
 
@@ -55,8 +58,15 @@ function buildPassthroughArgs(opts: RunAllOptions, jsonPath: string): string[] {
  * rather than a fresh download — seconds, not minutes, on a machine that has
  * already installed this workspace once, which a machine running `pnpm perf`
  * always has).
+ *
+ * Exported for `compare.test.ts`: it is the one function that can be
+ * exercised directly against a git ref WITHOUT also paying for
+ * `compareAgainstRef`'s in-process "after" run, which is what lets the
+ * failure-path (missing CLI at `commit`) test stay fast and independent of
+ * this repository's own history — it points `root` at a disposable fixture
+ * repo instead.
  */
-async function runAtCommit(
+export async function runAtCommit(
   commit: string,
   root: string,
   opts: RunAllOptions,
