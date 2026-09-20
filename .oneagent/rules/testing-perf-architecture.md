@@ -15,8 +15,9 @@ time.
 > In progress. The editor boots, its frames are steppable and counted, a
 > scenario script can drive real input through it, and `runScenario` loads a
 > scene, runs a script, and turns the result into `PerfResult[]` — one record
-> per (phase, metric). Turning those records into a CI pass/fail gate lands in
-> a later task.
+> per (phase, metric). One class of CI gate is wired: scaling gates, below —
+> they need no stored baseline. A gate comparing a run against a committed
+> "last known good" baseline is a later task.
 
 ## Why counters, not timings
 
@@ -357,6 +358,102 @@ offset 10 `bulkCalls` already reads) — the same bytes `applyDeltas` already
 receives. Verified against a real load: loading `mixed-1506` reports a bulk
 delta of exactly `1506` records; adding one node afterward reports exactly
 `1` incremental record.
+
+## Scaling gates
+
+`src/gates/scaling.ts` is one class of CI gate, and the one that needs no
+stored baseline: it compares the SAME metric across scene sizes within a
+single run and asserts the ratio it measures lands inside the band its
+declared complexity class predicts. No committed "last known good" number, no
+bootstrap run, no CI machinery beyond running the harness itself — so it
+works on the very first pull request that touches this package, and on any
+PR where a baseline artifact is missing or stale. It also sidesteps the
+failure mode that makes curve-fitting approaches unreliable elsewhere
+(Google Benchmark's `BigO` complexity fit has a long-standing open issue
+about false complexity assertions from fitting noisy wall-clock timings):
+this harness's counters are deterministic (see "Why counters, not timings"
+above), so the ratio between two runs is exact, not a regression estimate.
+
+```ts
+export type ComplexityClass = 'O(1)' | 'O(log n)' | 'O(n)' | 'O(n log n)' | 'O(n^2)';
+
+export interface ScalingGate {
+  metric: string; // a PerfMetric id, never one of the four UNAVAILABLE_METRICS
+  script: string; // resolves to scripts/<script>.json
+  scenes: string[]; // >= 2 SCENE_MANIFEST ids, smallest first
+  expected: ComplexityClass;
+  tolerance: number; // multiplicative band half-width; must be > 1
+}
+```
+
+`allowedBand(expected, sizeRatio, tolerance)` is the pure arithmetic: the
+growth factor `GROWTH[expected](sizeRatio)` a metric is expected to move by
+for a scene `sizeRatio` times bigger, widened into `[centre / tolerance,
+centre * tolerance]`. `evaluateScalingSeries(gate, points)` is the pure
+verdict function — given a gate and its already-measured `ScalingPoint[]`
+(one per declared scene, in order), it checks every ADJACENT pair's ratio
+against `allowedBand`, so a regression between the second and third scene is
+visible even when the first-to-second ratio still passes. It also validates
+the gate's shape (a real, measured `PerfMetric`; a known `ComplexityClass`;
+`tolerance > 1`; at least two known scenes) BEFORE looking at any point, so a
+malformed declaration fails immediately rather than reporting a false
+"measured" verdict. `runScalingGate(gate)` is the impure half: it loads
+`scripts/<gate.script>.json` from disk, runs `runScenario` against each
+declared scene IN ORDER (sequentially — see "What `destroy()` does not
+unwind", above, for why concurrent boots are not safe here), sums
+`gate.metric` across every phase each run reports, and hands the series to
+`evaluateScalingSeries`. `loadScalingGates(path?)` parses and validates
+`gates.json` (the default) or an explicit path into `ScalingGate[]`, checking
+every field — including that the named script file and scene ids actually
+exist — at LOAD time, before any scenario runs.
+
+A gate can never be declared on `geometryPatches` / `geometryPasses` /
+`dirtyNodes` / `dirtyTouches` — the four metrics `collect.ts`'s
+`UNAVAILABLE_METRICS` always reports as `unavailable: true`. Both
+`evaluateScalingSeries` and `runScalingGate` check this (reading the SAME
+map `collect.ts` exports, not a second copy of the four names) and throw
+rather than silently treating a `null` value as a measured `0`.
+
+**The committed `gates.json`** declares three gates, each measured for real
+against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
+`4506 / 1506`, computed from `SCENE_MANIFEST`, not a round "3x"):
+
+| Metric | Script | Expected | Measured ratio |
+| --- | --- | --- | --- |
+| `effectiveSceneGraph` | `marquee` | `O(1)` | `12 / 12` = 1.000 |
+| `resolveSceneTarget` | `hover` | `O(1)` | `90 / 90` = 1.000 |
+| `framesSignalled` | `pan` | `O(1)` | `12 / 12` = 1.000 |
+
+All three are genuinely flat, not merely within a wide tolerance — `tolerance:
+1.3` on every gate. `mixed-15006` is deliberately excluded from the committed
+gates: it costs 25–55s to operate on PER SCRIPT in this headless jsdom
+harness (see "Scene-size decisions" in the ten-scripts task report), and a
+committed gate that runs on every `pnpm --filter @repo/perf test` invocation
+has to stay in the single-digit-seconds range to be worth running by default.
+`marquee.json` and `hover.json` both carry their OWN baked `scene` field
+pointing at a specific size (`mixed-15006` and `mixed-4506` respectively) —
+`runScenario`'s `scene` and `script` are independent parameters, and a
+script's own `.scene` field is inert to execution (see "Scenario scripts",
+above), so pointing the SAME committed script at a smaller scene is
+mechanically valid: `buildMixed` / `buildBenchScene` share one `place(i)`
+grid and one seeded LCG sequence, so the region each script's absolute
+pointer/camera coordinates sweep is byte-identical across scene sizes — only
+how much MORE scene exists off-screen differs.
+
+**A real finding, not committed as a gate**: `resolveSceneTarget` during the
+SAME `marquee` drag that leaves `effectiveSceneGraph` flat grows almost
+EXACTLY in proportion to scene size — `2010 → 6010` (mixed-1506 →
+mixed-4506), a ratio of 2.990 against a size ratio of 2.992. That is
+`resolveSceneTarget`'s own README caveat made concrete: it is a LOWER BOUND
+because not every call site is counted, and unlike the same metric during
+`hover` (flat, `90 / 90`), the marquee/box-select path evidently resolves a
+target proportional to total scene size rather than only the candidates a
+spatial-index query for the drag rectangle would return. This is NOT wired
+as a committed gate — doing so would fail every routine test run over a
+pre-existing product characteristic this task did not introduce and is not
+scoped to fix — but it IS proven with real measured data in
+`__tests__/scaling.test.ts`'s `real scenario execution` suite, which asserts
+the gate mechanism reports `pass: false` for it. Worth a follow-up.
 
 ## How to run it
 
