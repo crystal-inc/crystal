@@ -21,8 +21,13 @@ import { METRIC_UNITS, PERF_METRICS, type PerfMetric, type PerfResult } from './
  * emitted set matches these exact four keys. Adding or removing an entry
  * here is what it means to change which metrics this harness can measure;
  * nothing else has to agree with it separately.
+ *
+ * Exported (not module-private) so `gates/scaling.ts` can refuse to declare a
+ * scaling gate on one of these metrics by reading the SAME map, rather than
+ * re-stating the four names as a second literal list that could drift from
+ * this one.
  */
-const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
+export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
   [
     'geometryPatches',
     'SceneGeometrySystem.takeFrameStats() is drained unconditionally on every ' +
