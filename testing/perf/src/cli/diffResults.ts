@@ -9,6 +9,9 @@ import type { PerfResult, PerfUnit } from '../metrics/result';
  * there is no such thing as "half a diff".
  */
 export interface ComparisonRow {
+  /** The `PerfResult.target` this row was measured under — part of the
+   *  match key so two targets are never cross-matched. */
+  target: string;
   script: string;
   scene: string;
   phase: string;
@@ -37,8 +40,10 @@ export interface ComparisonRow {
 // PERF_METRICS identifiers), so this stays an exact, collision-free key.
 const KEY_DELIMITER = '|';
 
-function rowKey(r: PerfResult): string {
-  return [r.script, r.scene, r.phase, r.metric].join(KEY_DELIMITER);
+/** Exported for `diffResults.test.ts`: pins `target` into the key without
+ *  needing a second `PerfResult.target` value to exist. */
+export function rowKey(r: PerfResult): string {
+  return [r.target, r.script, r.scene, r.phase, r.metric].join(KEY_DELIMITER);
 }
 
 /**
@@ -76,6 +81,7 @@ export function diffResults(before: PerfResult[], after: PerfResult[]): Comparis
     const percent = delta !== null && beforeValue !== null && beforeValue !== 0 ? (delta / beforeValue) * 100 : null;
 
     rows.push({
+      target: sample.target,
       script: sample.script,
       scene: sample.scene,
       phase: sample.phase,
