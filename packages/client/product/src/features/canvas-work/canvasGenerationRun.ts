@@ -1,8 +1,16 @@
+import type {
+  CanvasWorkFailure,
+  CanvasWorkReport,
+} from '@repo/api-contracts/specialized-work';
 import {
   CandidateResourceManifestError,
   prepareCandidateRevisionPayload,
 } from '@repo/engine/serialization';
-import { AtomicError, type WorkspaceDoc, type WorkspacePage } from '@repo/workspace';
+import {
+  AtomicError,
+  type WorkspaceDoc,
+  type WorkspacePage,
+} from '@repo/workspace';
 import {
   CanvasCandidateCommitRefusedError,
   type CanvasCandidateCommitAuthorizer,
@@ -35,24 +43,50 @@ export type CanvasGenerationOutcome =
       rootIds: readonly string[];
     }>
   /**
-   * The work ended on the SERVER's authority — a durable design run committed
-   * (or finished with a reviewed preview) — so there is no local proof of an
-   * application and no root ids this client inserted.
+   * A durable design run persisted a commit. This does not prove brief coverage.
    */
   | Readonly<{
       kind: 'committed';
       runId: string;
       transactionId?: string;
       committedRevision?: string;
+      report: CanvasWorkReport;
     }>
   | Readonly<{
-      kind: 'failed' | 'cancelled' | 'timed-out' | 'disconnected';
+      kind: 'preview-ready';
+      runId: string;
+      report: CanvasWorkReport;
+    }>
+  | Readonly<{
+      kind: 'partial-valid';
+      runId: string;
+      report: CanvasWorkReport;
+    }>
+  | Readonly<{
+      kind: 'failed';
+      failure?: CanvasWorkFailure;
+    }>
+  | Readonly<{
+      kind: 'cancelled' | 'timed-out' | 'disconnected';
     }>;
 
+export type CanvasSteeringResult = 'accepted' | 'unavailable' | 'rejected';
+
 export interface CanvasGenerationRun {
+  /** Only durable adapters with verified persisted conversation/run ownership
+   * implement this seam. Never used while an invocation is active. */
+  steerRestoredOwnedBy?(
+    conversationId: string,
+    userText: string,
+  ): Promise<CanvasSteeringResult>;
+  steer?(userText: string): Promise<CanvasSteeringResult>;
   execute(input: {
+    invocationId?: string;
+    rootRunId?: string;
     prompt: string;
     model: string;
+    conversationId?: string;
+    canvasTargetId?: string;
     signal?: AbortSignal;
   }): Promise<CanvasGenerationOutcome>;
   terminate(

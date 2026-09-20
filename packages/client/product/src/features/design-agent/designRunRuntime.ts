@@ -235,6 +235,9 @@ export class DesignRunStartBlockedError extends Error {
 
 export interface DesignRunRuntimeInputV2 {
   readonly gateway: DesignRunGatewayV2;
+  readonly suspendAutomaticGeometry?: (
+    scope: DesignRunDocumentScopeV2,
+  ) => () => void;
   readonly renderPreview?: DesignRunPreviewRendererV2;
   readonly authority: DesignRunAuthorityV2;
   readonly workspaceHead: DesignRunWorkspaceHeadSourceV2;
@@ -356,6 +359,9 @@ export function createDesignRunProductRuntime(
           return input.resolveApprovalGrantId(view);
         },
         projection: projectionFor(scope),
+        suspendAutomaticGeometry: input.suspendAutomaticGeometry
+          ? () => input.suspendAutomaticGeometry!(scope)
+          : undefined,
       }),
   );
 
@@ -499,6 +505,8 @@ export function createDesignRunProductRuntime(
         return Object.freeze({
           status: good.stale ? ('STALE' as const) : ('PROJECTED' as const),
           bounds: projected.bounds,
+          regionBounds: projected.regionBounds,
+          activityTargets: projected.activityTargets,
           runId: good.runId,
           checkpointId: good.checkpointId,
           checkpointHash: good.checkpointHash,
@@ -912,7 +920,11 @@ export function createDesignRunProductRuntime(
         throw new DesignRunStartBlockedError('NOT_AUTHENTICATED');
       }
       const observation = input.documentObserver.getSnapshot(scope);
-      if (observation.destinations.length === 0) {
+      if (
+        observation.destinations.length === 0 ||
+        (startInput.logicalPageId !== undefined &&
+          observation.logicalPageId !== startInput.logicalPageId)
+      ) {
         throw new DesignRunStartBlockedError('DESTINATION_REQUIRED');
       }
       const evidence = input.evidence.getSnapshot(scope);
@@ -948,6 +960,8 @@ export function createDesignRunProductRuntime(
       const request = buildRunRequest(
         {
           requestId: evidence.requestId,
+          canvasInvocation: startInput.canvasInvocation,
+          applicationMode: startInput.applicationMode,
           workspaceId: scope.workspaceId,
           ...(observation.projectId === undefined
             ? {}
@@ -976,6 +990,9 @@ export function createDesignRunProductRuntime(
           latencyPriority: startInput.latencyPriority,
           requestedDiversity: startInput.requestedDiversity,
           explanationDepth: startInput.explanationDepth,
+          ...(startInput.requestedModel === undefined
+            ? {}
+            : { requestedModel: startInput.requestedModel }),
           startPolicy: policy,
           clientCapabilities: input.clientCapabilities,
         } satisfies DesignRunRequestSnapshotV1,

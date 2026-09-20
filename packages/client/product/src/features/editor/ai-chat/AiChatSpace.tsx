@@ -1,5 +1,6 @@
+import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
 import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
-import { useRef, useState } from 'react';
+import { useRef, useState, type SetStateAction } from 'react';
 import type {
   AgentModelSummary,
   AgentTranscriptItem,
@@ -19,7 +20,7 @@ import { getClientHost } from '@/platform/clientHostRegistry';
 import type { LocalFileReference } from '@/platform/ClientHost';
 import { AiChatTranscript } from './AiChatTranscript';
 import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
-import type { PendingAgentMessage } from './useAiChatTasks';
+import type { PendingAgentMessage, AiChatDraft } from './useAiChatTasks';
 
 const DOUBLE_ESCAPE_WINDOW_MS = 700;
 
@@ -49,6 +50,10 @@ function latestUserMessage(task: AiTask): string | undefined {
 
 export interface AiChatSpaceProps {
   task: AiTask;
+  recoverySaveError?: string | null;
+  onReviewPendingMessage?(messageId: string): void;
+  draft?: AiChatDraft;
+  onDraftChange?(update: SetStateAction<AiChatDraft>): void;
   readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
@@ -101,6 +106,10 @@ function overlayNativeTranscript(
 
 export function AiChatSpace({
   task,
+  recoverySaveError,
+  onReviewPendingMessage,
+  draft,
+  onDraftChange,
   pendingMessages = [],
   availableModels,
   onSelectModel,
@@ -109,10 +118,27 @@ export function AiChatSpace({
   agentRun,
   demo,
 }: AiChatSpaceProps) {
-  const [value, setValue] = useState('');
-  const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
-    [],
-  );
+  const [localDraft, setLocalDraft] = useState<AiChatDraft>({
+    text: '',
+    attachments: [],
+  });
+  const { text: value, attachments } = draft ?? localDraft;
+  const unsupportedAttachments =
+    attachments.length > 0 &&
+    !(value.trim() === '/ai-flow' && demo && onRecordLocalPrompt);
+  const updateDraft = onDraftChange ?? setLocalDraft;
+  const setValue = (update: SetStateAction<string>) =>
+    updateDraft((current) => ({
+      ...current,
+      text: typeof update === 'function' ? update(current.text) : update,
+    }));
+  const setAttachments = (update: SetStateAction<readonly AiAttachmentRef[]>) =>
+    updateDraft((current) => ({
+      ...current,
+      attachmentNotice: undefined,
+      attachments:
+        typeof update === 'function' ? update(current.attachments) : update,
+    }));
   const [dropActive, setDropActive] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [submissionKind, setSubmissionKind] = useState<
@@ -146,14 +172,10 @@ export function AiChatSpace({
   const stopRunRef = useRef(stopRun);
   const lastGlobalEscapeAtRef = useRef<number | null>(null);
   stopRunRef.current = stopRun;
-  const activeRootCanDirectInput =
-    runStarted && rootNode?.capabilities.directInput === true;
   const submissionDisabled =
     submissionKind === 'active' ||
-    (submissionKind === 'initial' && !activeRootCanDirectInput) ||
-    (runStarted
-      ? !activeRootCanDirectInput
-      : task.conversationCanSubmit === false);
+    (submissionKind === 'initial' && !runStarted) ||
+    (!runStarted && task.conversationCanSubmit === false);
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     runStarted ||
@@ -197,7 +219,7 @@ export function AiChatSpace({
           kind: 'delegation',
           id: `${selectedNode.id}-active-children-fallback`,
           childNodeIds: fallbackChildNodeIds,
-          label: 'Active subagents',
+          label: 'Active agents',
           status: 'in-progress',
         }
       : null;
@@ -305,14 +327,15 @@ export function AiChatSpace({
       );
       if (!accepted) return;
       setValue('');
-      setAttachments([]);
+      setAttachments((current) => (current === attachments ? [] : current));
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
       return;
     }
 
-    const nextSubmissionKind = activeRootCanDirectInput ? 'active' : 'initial';
+    if (attachments.length > 0) return;
+    const nextSubmissionKind = runStarted ? 'active' : 'initial';
     const submissionId = ++nextSubmissionId.current;
     activeSubmissionId.current = submissionId;
     setSubmissionKind(nextSubmissionKind);
@@ -326,7 +349,7 @@ export function AiChatSpace({
         restoreSubmittedContent = true;
         return;
       }
-      setAttachments([]);
+      setAttachments((current) => (current === attachments ? [] : current));
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
@@ -341,7 +364,9 @@ export function AiChatSpace({
         activeSubmissionId.current = null;
         if (restoreSubmittedContent) {
           setValue((currentValue) =>
-            currentValue.length === 0 ? content : currentValue,
+            currentValue.length === 0
+              ? content
+              : `${content}\n\n${currentValue}`,
           );
         }
         if (nextSubmissionError !== null) {
@@ -361,9 +386,31 @@ export function AiChatSpace({
       <AiChatTranscript
         items={transcriptItems}
         localMessages={task.messages}
-        notices={task.conversationNotices}
+        notices={[
+          ...(task.conversationNotices ?? []),
+          ...pendingMessages
+            .filter((message) => message.delivery)
+            .map((message) => ({
+              id: `${message.id}-delivery`,
+              afterMessageId: message.id,
+              kind:
+                message.delivery === 'failed' ||
+                message.delivery === 'recovered'
+                  ? ('failed' as const)
+                  : ('pending' as const),
+              message:
+                message.delivery === 'failed' ||
+                message.delivery === 'recovered'
+                  ? (message.error ?? 'Message could not be sent')
+                  : 'Queued — will send when the current turn finishes',
+            })),
+        ]}
         nodeLabel={(nodeId) => projection?.nodes[nodeId]?.label ?? 'Agent'}
         onOpenNode={setSelectedNodeId}
+        onReviewPendingMessage={onReviewPendingMessage}
+        recoverableMessageIds={pendingMessages
+          .filter((message) => message.delivery === 'recovered')
+          .map((message) => message.id)}
         nodes={projection?.nodes}
         onStopNode={runStarted ? agentRun?.stop : undefined}
         runTiming={
@@ -381,10 +428,14 @@ export function AiChatSpace({
                 ? { timing: agentRun.state.timing, status: 'stopped' }
                 : undefined
         }
-        review={!childSelected ? <DesignRunConversationReview /> : null}
+        review={
+          !childSelected ? (
+            <DesignRunConversationReview conversationId={task.id} />
+          ) : null
+        }
         endRef={bottomRef}
       />
-      <div className='shrink-0 px-3 pb-3 pt-2'>
+      <div className='shrink-0 px-3 pb-3 pt-3'>
         {parentNode ? (
           <div className='mb-2'>
             <button
@@ -408,7 +459,7 @@ export function AiChatSpace({
           <div
             role='status'
             aria-label='Agent diagnostics'
-            className='mb-2 space-y-1 px-1 text-section-label leading-5 text-foreground-muted'
+            className='mb-3 space-y-2 px-2 text-label leading-5 text-app-label-muted'
           >
             {visibleDiagnostics.map((diagnostic, index) => (
               <p
@@ -432,7 +483,7 @@ export function AiChatSpace({
         {agentRun?.state.kind === 'failed' ? (
           <div
             role='alert'
-            className='mb-2 flex items-start justify-between gap-3 px-1 text-section-label leading-5 text-foreground-muted'
+            className='mb-3 flex items-start justify-between gap-3 px-2 text-label leading-5 text-app-label-muted'
           >
             <span>{agentRun.state.message}</span>
             <button
@@ -445,12 +496,45 @@ export function AiChatSpace({
           </div>
         ) : null}
         {submissionError ? (
-          <p role='alert' className='pb-2 text-section-label text-danger'>
+          <p role='alert' className='pb-3 text-label leading-5 text-danger'>
             {submissionError}
+          </p>
+        ) : null}
+        {recoverySaveError ? (
+          <p role='alert' className='pb-3 text-label leading-5 text-danger'>
+            {recoverySaveError}
+          </p>
+        ) : null}
+        {draft?.attachmentNotice ? (
+          <p
+            role='status'
+            className='pb-3 text-label leading-5 text-foreground-muted'
+          >
+            {draft.attachmentNotice}
+          </p>
+        ) : null}
+        {unsupportedAttachments ? (
+          <p
+            id='editor-ai-chat-attachment-notice'
+            role='status'
+            className='pb-3 text-label leading-5 text-foreground-muted'
+          >
+            Attachments cannot be sent in this chat yet. Remove them to send
+            your message.
           </p>
         ) : null}
         <AiChatInput
           id='editor-ai-chat-composer'
+          attachmentActions={
+            <DesignApprovalModeSelect
+              disabled={
+                runStarted ||
+                submissionKind !== null ||
+                demoRunning ||
+                childSelected
+              }
+            />
+          }
           value={value}
           previousValue={latestUserMessage(task)}
           onValueChange={setValue}
@@ -459,9 +543,6 @@ export function AiChatSpace({
           onStop={stopRun}
           actionLeading={
             <div className='flex min-w-0 items-center gap-1'>
-              <span className='text-section-label text-foreground-secondary'>
-                Model
-              </span>
               <Select
                 aria-label='AI model'
                 value={task.selectedModel}
@@ -474,13 +555,22 @@ export function AiChatSpace({
                 )}
                 disabled={modelSelectionDisabled}
                 appearance='plain'
-                className='max-w-40'
+                menuSurface='floating'
+                menuMinWidth={280}
+                className='min-w-0 max-w-56 focus-visible:outline-foreground'
               />
             </div>
           }
           cancelOnDoubleEscape={stoppableRun}
-          inputDisabled={submissionDisabled || childSelected}
-          submitDisabled={submissionDisabled || childSelected}
+          inputDisabled={childSelected}
+          submitDisabled={
+            submissionDisabled || childSelected || unsupportedAttachments
+          }
+          descriptionId={
+            unsupportedAttachments
+              ? 'editor-ai-chat-attachment-notice'
+              : undefined
+          }
           attachments={attachments}
           onAddAttachments={pickLocalFiles ? handleAddAttachments : undefined}
           onRemoveAttachment={handleRemoveAttachment}

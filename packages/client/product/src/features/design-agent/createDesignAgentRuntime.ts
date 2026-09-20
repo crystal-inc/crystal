@@ -30,6 +30,7 @@ import {
   createNoEvidenceAttachmentSource,
 } from './editorDocumentObserver';
 import { createPresentedCanonicalRenderer } from './presentedCanonicalRenderer';
+import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 
 /**
  * The renderer capability this product can project a checkpoint for.
@@ -142,6 +143,8 @@ export function createDesignAgentRuntime(
 
   return createDesignRunProductRuntime({
     gateway,
+    suspendAutomaticGeometry: (scope) =>
+      suspendAutomaticGeometry(scope.documentId),
     authority,
     workspaceHead: createRegistryWorkspaceHeadSource(),
     checkpointProjection: {

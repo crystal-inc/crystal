@@ -14,7 +14,7 @@ export function AiFlowTimingRow({
     <div
       role='timer'
       aria-live='off'
-      className='-mb-2 w-full border-b border-border/50 pb-3 text-label leading-relaxed text-foreground-subtle'
+      className='w-full text-title leading-6 tabular-nums text-app-label-muted'
     >
       {label}
     </div>

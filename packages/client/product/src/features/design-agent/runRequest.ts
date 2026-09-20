@@ -27,7 +27,10 @@ export type AuthoritativeWorkspaceHeadV1 = Readonly<{
  * locally invented budget.
  */
 export type DesignRunRequestSnapshotV1 = Readonly<{
+  requestedModel?: string;
+  applicationMode?: RunRequestV1['applicationMode'];
   requestId: string;
+  canvasInvocation?: RunRequestV1['canvasInvocation'];
   workspaceId: string;
   projectId?: string;
   documentId: string;
@@ -123,8 +126,14 @@ export function buildRunRequest(
   }
 
   return RunRequestSchema.parse({
+    ...(snapshot.applicationMode === undefined
+      ? {}
+      : { applicationMode: snapshot.applicationMode }),
     schemaVersion: 1,
     requestId: snapshot.requestId,
+    ...(snapshot.canvasInvocation
+      ? { canvasInvocation: snapshot.canvasInvocation }
+      : {}),
     workspaceId: snapshot.workspaceId,
     ...(snapshot.projectId === undefined
       ? {}
@@ -137,6 +146,9 @@ export function buildRunRequest(
     observedDocumentHead: snapshot.authoritativeHead,
     requestedScope: snapshot.requestedScope,
     userText,
+    ...(snapshot.requestedModel === undefined
+      ? {}
+      : { requestedModel: snapshot.requestedModel }),
     selectedEntityIds: [...snapshot.selectedEntityIds],
     gestureInputs: [...snapshot.gestureInputs],
     attachments: [...snapshot.attachments],

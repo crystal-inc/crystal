@@ -1,3 +1,5 @@
+import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
+import type { DesignRunStartOptionsV2 } from '@/features/design-agent/ui/types';
 import {
   RUN_COMMAND_KINDS,
   type CommandReceiptV1,
@@ -104,6 +106,44 @@ function accepted(nextSnapshot: RunSnapshotV1 = snapshot()): RunAcceptedV1 {
     acceptedAt: '2026-08-31T12:00:00.000Z',
     snapshot: nextSnapshot,
   };
+}
+
+function located(nextSnapshot: RunSnapshotV1): ResumableRunLocatorResultV1 {
+  return {
+    schemaVersion: 1,
+    kind: 'FOUND',
+    record: {
+      kind: 'ACTIVE',
+      runId: nextSnapshot.runId,
+      requestId: nextSnapshot.requestId,
+      workspaceId: nextSnapshot.workspaceId,
+      documentId: nextSnapshot.documentId,
+      snapshot: nextSnapshot,
+      durableEventHeadSequence: nextSnapshot.durableEventHeadSequence,
+      durableEventHeadHash: nextSnapshot.durableEventHeadHash,
+      acknowledgedSequence: nextSnapshot.acknowledgedSequence,
+      authoritativeCommit: nextSnapshot.authoritativeCommit,
+      retainedFrom: '2026-08-31T12:00:00.000Z',
+      retentionExpiresAt: '2026-09-01T12:00:00.000Z',
+      actionableReasons: [],
+    },
+  };
+}
+
+function terminalSnapshot(): RunSnapshotV1 {
+  const event = terminalEvent(1);
+  if (event.payload.kind !== 'RUN_TERMINATED')
+    throw new Error('terminal fixture required');
+  return snapshot({
+    applicationMode: 'LIVE',
+    status: 'RECONCILING',
+    outcome: event.payload.outcome,
+    terminalSequence: 1,
+    snapshotSequence: 1,
+    durableEventHeadSequence: 1,
+    durableEventHeadHash: event.eventHash,
+    fences: event.fences,
+  });
 }
 
 function request(): StartRunInputV1 {
@@ -220,6 +260,268 @@ function dependencies(
 }
 
 describe('DesignRunSessionV2 lifecycle', () => {
+  it.each(['LIVE', 'REVIEW', undefined] as const)(
+    'protects an unknown locator synchronously, then honors restored %s mode',
+    async (applicationMode) => {
+      const pending = deferred<ResumableRunLocatorResultV1>();
+      const transport = gateway({ locateResumable: () => pending.promise });
+      const release = vi.fn();
+      const suspendAutomaticGeometry = vi.fn(() => release);
+      const session = createDesignRunSessionRegistry({
+        ...dependencies(transport, fakeStreamFactory()),
+        suspendAutomaticGeometry,
+      }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      const restoring = session.restore();
+      try {
+        expect(suspendAutomaticGeometry).toHaveBeenCalledOnce();
+        pending.resolve(located(snapshot({ applicationMode })));
+        await restoring;
+        expect(release).toHaveBeenCalledTimes(
+          applicationMode === 'REVIEW' ? 1 : 0,
+        );
+      } finally {
+        pending.resolve(located(snapshot({ applicationMode })));
+        await restoring;
+        await session.disposeApplication();
+      }
+      expect(release).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('retains protection after uncertain start and locator failures until the locator confirms no run', async () => {
+    const release = vi.fn();
+    const suspendAutomaticGeometry = vi.fn(() => release);
+    const transport = gateway({
+      start: async () => {
+        throw new Error('start response lost');
+      },
+      locateResumable: vi
+        .fn<DesignRunGatewayV2['locateResumable']>()
+        .mockRejectedValueOnce(new Error('locator offline'))
+        .mockResolvedValue({ schemaVersion: 1, kind: 'NONE' }),
+    });
+    const session = createDesignRunSessionRegistry({
+      ...dependencies(transport, fakeStreamFactory()),
+      suspendAutomaticGeometry,
+    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    try {
+      await expect(
+        session.start({ ...request(), applicationMode: 'LIVE' }),
+      ).rejects.toThrow('start response lost');
+      await expect(session.restore()).rejects.toThrow('locator offline');
+      expect(release).not.toHaveBeenCalled();
+      await session.restore();
+      expect(release).toHaveBeenCalledOnce();
+      expect(suspendAutomaticGeometry).toHaveBeenCalledOnce();
+    } finally {
+      await session.disposeApplication();
+    }
+  });
+
+  it.each(['NONE', 'FOUND'] as const)(
+    'reconciles uncertain LIVE admission before a replacement REVIEW start when locator returns %s',
+    async (result) => {
+      const pending = deferred<ResumableRunLocatorResultV1>();
+      const release = vi.fn();
+      const transport = gateway({
+        start: vi
+          .fn<DesignRunGatewayV2['start']>()
+          .mockRejectedValueOnce(new Error('start response lost'))
+          .mockResolvedValue(
+            accepted(
+              snapshot({
+                applicationMode: 'REVIEW',
+                requestId: 'request-2',
+                runId: 'run-2',
+              }),
+            ),
+          ),
+        locateResumable: () => pending.promise,
+      });
+      const session = createDesignRunSessionRegistry({
+        ...dependencies(transport, fakeStreamFactory()),
+        suspendAutomaticGeometry: () => release,
+      }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      try {
+        await expect(
+          session.start({ ...request(), applicationMode: 'LIVE' }),
+        ).rejects.toThrow('start response lost');
+        const replacing = session.start({
+          ...request(),
+          requestId: 'request-2',
+          applicationMode: 'REVIEW',
+        });
+        const settled = replacing.then(
+          () => 'STARTED',
+          (error: unknown) => error,
+        );
+        expect(release).not.toHaveBeenCalled();
+        expect(transport.start).toHaveBeenCalledOnce();
+        pending.resolve(
+          result === 'NONE'
+            ? { schemaVersion: 1, kind: 'NONE' }
+            : located(snapshot({ applicationMode: 'LIVE' })),
+        );
+        if (result === 'NONE') {
+          expect(await settled).toBe('STARTED');
+          expect(transport.start).toHaveBeenCalledTimes(2);
+          expect(release).toHaveBeenCalledOnce();
+        } else {
+          expect(await settled).toMatchObject({ code: 'RUN_ALREADY_ACTIVE' });
+          expect(transport.start).toHaveBeenCalledOnce();
+          expect(release).not.toHaveBeenCalled();
+        }
+      } finally {
+        pending.resolve({ schemaVersion: 1, kind: 'NONE' });
+        await session.disposeApplication();
+      }
+    },
+  );
+
+  it.each(['initial', 'reconnect'] as const)(
+    'releases on authoritative terminal %s snapshot even if projection fails',
+    async (delivery) => {
+      const streams = fakeStreamFactory();
+      const transport = gateway({
+        start: async () =>
+          accepted(
+            delivery === 'initial'
+              ? terminalSnapshot()
+              : snapshot({ applicationMode: 'LIVE' }),
+          ),
+      });
+      const deps = dependencies(transport, streams);
+      const reconcileSnapshot =
+        vi.fn<DesignRunDependenciesV2['projection']['reconcileSnapshot']>();
+      if (delivery === 'reconnect')
+        reconcileSnapshot.mockResolvedValueOnce(undefined);
+      reconcileSnapshot.mockRejectedValue(new Error('projection unavailable'));
+      const release = vi.fn();
+      const session = createDesignRunSessionRegistry({
+        ...deps,
+        suspendAutomaticGeometry: () => release,
+        projection: { ...deps.projection, reconcileSnapshot },
+      }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      try {
+        const starting = session.start({
+          ...request(),
+          applicationMode: 'LIVE',
+        });
+        if (delivery === 'initial')
+          await expect(starting).rejects.toThrow('projection unavailable');
+        else {
+          await starting;
+          await expect(
+            streams.options[0]!.onSnapshot!(
+              terminalSnapshot(),
+              new AbortController().signal,
+            ),
+          ).rejects.toThrow('projection unavailable');
+        }
+        expect(release).toHaveBeenCalledOnce();
+      } finally {
+        await session.disposeApplication();
+      }
+    },
+  );
+
+  it('does not suspend a new REVIEW run', async () => {
+    const suspendAutomaticGeometry = vi.fn(() => vi.fn());
+    const session = createDesignRunSessionRegistry({
+      ...dependencies(
+        gateway({
+          start: async () => accepted(snapshot({ applicationMode: 'REVIEW' })),
+        }),
+        fakeStreamFactory(),
+      ),
+      suspendAutomaticGeometry,
+    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    try {
+      await session.start({ ...request(), applicationMode: 'REVIEW' });
+      expect(suspendAutomaticGeometry).not.toHaveBeenCalled();
+    } finally {
+      await session.disposeApplication();
+    }
+  });
+
+  it('keeps protection when a LIVE receipt contradicts a REVIEW mode', async () => {
+    const streams = fakeStreamFactory();
+    const release = vi.fn();
+    const suspendAutomaticGeometry = vi.fn(() => release);
+    const session = createDesignRunSessionRegistry({
+      ...dependencies(gateway(), streams),
+      suspendAutomaticGeometry,
+    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    const checkpoint = commandSnapshot().activeCheckpoint!;
+    const live = snapshot({
+      applicationMode: 'REVIEW',
+      activeCheckpoint: {
+        ...checkpoint,
+        liveApplication: {
+          applicationId: 'application-1',
+          runId: 'run-1',
+          checkpointId: checkpoint.checkpointId,
+          checkpointHash: checkpoint.checkpointHash,
+          branchId: checkpoint.branchId,
+          documentId: 'document-1',
+          logicalPageId: 'page-1',
+          serverSequence: 12,
+          stateHash: digest('a'),
+          rootIds: ['canonical-root'],
+        },
+      },
+    });
+    try {
+      await session.start({ ...request(), applicationMode: 'REVIEW' });
+      streams.options[0]!.onViewStateChange!(createDesignRunViewState(live));
+      expect(suspendAutomaticGeometry).toHaveBeenCalledOnce();
+      await streams.options[0]!.onSnapshot!(
+        snapshot({ applicationMode: 'REVIEW' }),
+        new AbortController().signal,
+      );
+      expect(release).not.toHaveBeenCalled();
+    } finally {
+      await session.disposeApplication();
+    }
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('suspends automatic geometry before LIVE admission and retains ownership through reconnect and view detach', async () => {
+    const pending = deferred<RunAcceptedV1>();
+    const transport = gateway({ start: vi.fn(() => pending.promise) });
+    const streams = fakeStreamFactory();
+    const release = vi.fn();
+    const suspendAutomaticGeometry = vi.fn(() => release);
+    const session = createDesignRunSessionRegistry({
+      ...dependencies(transport, streams),
+      suspendAutomaticGeometry,
+    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    const started = session.start({ ...request(), applicationMode: 'LIVE' });
+    try {
+      expect(suspendAutomaticGeometry).toHaveBeenCalledOnce();
+      pending.resolve(accepted(snapshot({ applicationMode: 'LIVE' })));
+      await started;
+      await session.acquireView('canvas');
+      session.disposeView('canvas');
+      streams.options[0]!.onConnectionStatus?.('FATAL');
+      await session.restore();
+      expect(release).not.toHaveBeenCalled();
+      const payload = terminalEvent(1).payload;
+      if (payload.kind !== 'RUN_TERMINATED')
+        throw new Error('terminal fixture required');
+      streams.options[0]!.onViewStateChange?.({
+        ...createDesignRunViewState(snapshot()),
+        outcome: payload.outcome,
+      });
+      expect(release).toHaveBeenCalledOnce();
+    } finally {
+      pending.resolve(accepted(snapshot({ applicationMode: 'LIVE' })));
+      await started;
+      await session.disposeApplication();
+    }
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('installs CONNECTING synchronously, starts once, and attaches many subscribers', async () => {
     const pending = deferred<RunAcceptedV1>();
     const transport = gateway({ start: vi.fn(() => pending.promise) });
@@ -432,8 +734,12 @@ describe('DesignRunSessionV2 lifecycle', () => {
     expect(streams.options[0]?.onReplayableEvent).toBe(
       deps.projection.applyReplayableEvent,
     );
-    expect(streams.options[0]?.onSnapshot).toBe(
-      deps.projection.reconcileSnapshot,
+    const refreshed = commandSnapshot();
+    const signal = new AbortController().signal;
+    await streams.options[0]?.onSnapshot?.(refreshed, signal);
+    expect(deps.projection.reconcileSnapshot).toHaveBeenLastCalledWith(
+      refreshed,
+      signal,
     );
 
     await session.acquireView('editor-1');
@@ -841,46 +1147,57 @@ describe('document attachment ownership', () => {
 });
 
 describe('session delivery recovery', () => {
-  it('restarts real event delivery after FATAL without starting new provider work', async () => {
-    const transport = gateway({
-      events: vi.fn(() => (async function* () {})()),
-    });
-    const deps = dependencies(transport, fakeStreamFactory());
-    const session = createDesignRunSessionRegistry({
-      ...deps,
-      createEventStream: (options) =>
-        createDesignRunEventStream({
-          ...options,
-          maximumConsecutiveFailures: 0,
+  it.each(['command', 'restore'] as const)(
+    'restarts real event delivery after FATAL through %s without starting new provider work',
+    async (recovery) => {
+      const transport = gateway({
+        events: vi.fn(() => (async function* () {})()),
+      });
+      const deps = dependencies(transport, fakeStreamFactory());
+      const session = createDesignRunSessionRegistry({
+        ...deps,
+        createEventStream: (options) =>
+          createDesignRunEventStream({
+            ...options,
+            maximumConsecutiveFailures: 0,
+          }),
+      }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      await session.start(request());
+      await vi.waitFor(() =>
+        expect(session.getState().connectionStatus).toBe('FATAL'),
+      );
+      vi.mocked(transport.events).mockImplementation(() =>
+        (async function* () {
+          yield terminalEvent(1);
+        })(),
+      );
+      vi.mocked(transport.acknowledge).mockImplementation(async (input) => ({
+        schemaVersion: 1,
+        runId: input.runId,
+        acknowledgedSequence: input.acknowledgedSequence,
+        durableEventHeadSequence: input.acknowledgedSequence,
+        eventId: input.eventId,
+        eventHash: input.eventHash,
+      }));
+      if (recovery === 'command')
+        await session.dispatchCommand({ kind: 'RECONNECT' });
+      else {
+        const restoring = session.restore();
+        expect(session.restore()).toBe(restoring);
+        await restoring;
+        expect(transport.command).not.toHaveBeenCalled();
+        expect(transport.locateResumable).not.toHaveBeenCalled();
+      }
+      await vi.waitFor(() =>
+        expect(session.getState()).toMatchObject({
+          phase: 'TERMINAL',
+          connectionStatus: 'CLOSED',
         }),
-    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
-    await session.start(request());
-    await vi.waitFor(() =>
-      expect(session.getState().connectionStatus).toBe('FATAL'),
-    );
-    vi.mocked(transport.events).mockImplementation(() =>
-      (async function* () {
-        yield terminalEvent(1);
-      })(),
-    );
-    vi.mocked(transport.acknowledge).mockImplementation(async (input) => ({
-      schemaVersion: 1,
-      runId: input.runId,
-      acknowledgedSequence: input.acknowledgedSequence,
-      durableEventHeadSequence: input.acknowledgedSequence,
-      eventId: input.eventId,
-      eventHash: input.eventHash,
-    }));
-    await session.dispatchCommand({ kind: 'RECONNECT' });
-    await vi.waitFor(() =>
-      expect(session.getState()).toMatchObject({
-        phase: 'TERMINAL',
-        connectionStatus: 'CLOSED',
-      }),
-    );
-    expect(transport.start).toHaveBeenCalledOnce();
-    await session.disposeApplication();
-  });
+      );
+      expect(transport.start).toHaveBeenCalledOnce();
+      await session.disposeApplication();
+    },
+  );
 
   it('retries linked rollback attachment from the accepted receipt without resending the command', async () => {
     const linked = snapshot({
@@ -956,5 +1273,133 @@ it('rejects command preparation if its intent fences changed on the same run', a
   identity.resolve({ intentRevisionId: 'intent-3', intentHash: digest('e') });
   expect(await sending).toMatchObject({ code: 'COMMAND_BINDING_UNAVAILABLE' });
   expect(transport.command).not.toHaveBeenCalled();
+  await session.disposeApplication();
+});
+
+function startOptions(): DesignRunStartOptionsV2 {
+  return {
+    policy: {
+      schemaVersion: 1,
+      policyVersion: 4,
+      policyHash: digest('b'),
+      policyDefaultsHash: digest('c'),
+      budget: {
+        wallClockMs: 60_000,
+        providerAttempts: 3,
+        generatedCandidates: 2,
+        outputBytes: 1_000_000,
+      },
+      autonomyOptions: ['DRAFT'],
+      latencyOptions: ['BALANCED'],
+      diversityOptions: ['MEDIUM'],
+      explanationOptions: ['EXPANDED'],
+      maxEvidenceCount: 4,
+    },
+    destinations: [
+      {
+        optionId: 'artboard-1',
+        label: 'New artboard',
+        destination: { kind: 'NEW_ARTBOARD', parentId: null },
+      },
+    ],
+  };
+}
+
+it.each(['accepted', 'uncertain'] as const)(
+  'rebinds only an unsent Stop to current fences and awaits terminal outcome after an %s receipt',
+  async (receipt) => {
+    const transport = gateway();
+    if (receipt === 'uncertain')
+      vi.mocked(transport.command).mockRejectedValue(
+        new Error('response lost'),
+      );
+    const streams = fakeStreamFactory();
+    const registry = createDesignRunSessionRegistry(
+      dependencies(transport, streams),
+    );
+    const session = registry.forDocument({
+      workspaceId: 'workspace-1',
+      documentId: 'document-1',
+    });
+    const generation = createDesignRunCanvasGeneration({
+      session,
+      start: async () => {
+        await session.start(request());
+        return true;
+      },
+      getSnapshot: () => ({
+        startReadiness: { status: 'READY', message: null },
+        startOptions: startOptions(),
+        evidence: {
+          selected: [],
+          available: [],
+          onSelect: () => undefined,
+          onRemove: () => undefined,
+        },
+      }),
+    });
+    const settled = vi.fn();
+    const result = generation
+      .execute({ prompt: 'Generate', model: 'm', conversationId: 'chat' })
+      .then((ending) => {
+        settled(ending);
+        return ending;
+      });
+    await vi.waitFor(() => expect(session.getState().phase).toBe('ACTIVE'));
+    expect(generation.terminate('cancelled')).toBe(true);
+    streams.options[0]?.onViewStateChange?.(
+      createDesignRunViewState(
+        snapshot({ fences: fences({ branchVersion: 1 }) }),
+      ),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    const beforeTerminal = {
+      sent: vi.mocked(transport.command).mock.calls.length,
+      settled: settled.mock.calls.length,
+    };
+    streams.options[0]?.onViewStateChange?.(
+      createDesignRunViewState(terminalSnapshot()),
+    );
+    await expect(result).resolves.toEqual({ kind: 'cancelled' });
+    await registry.disposeApplication();
+    expect(beforeTerminal).toEqual({ sent: 1, settled: 0 });
+    expect(transport.command).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        command: expect.objectContaining({
+          kind: 'CANCEL',
+          expectedBranchVersion: 1,
+        }),
+      }),
+      expect.any(AbortSignal),
+    );
+  },
+);
+
+it('retains an uncertain sent Stop across view reattachment and retries its original identity and fences', async () => {
+  const transport = gateway();
+  vi.mocked(transport.command).mockRejectedValueOnce(new Error('receipt lost'));
+  const streams = fakeStreamFactory();
+  const session = createDesignRunSessionRegistry(
+    dependencies(transport, streams),
+  ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+  await session.start(request());
+  await session.acquireView('first-view');
+  await expect(
+    session.dispatchCommand({ kind: 'CANCEL', reason: 'Stop' }),
+  ).rejects.toMatchObject({ commandId: 'command-1' });
+  session.disposeView('first-view');
+  streams.options[0]?.onViewStateChange?.(
+    createDesignRunViewState(
+      snapshot({ fences: fences({ branchVersion: 2 }) }),
+    ),
+  );
+  await session.acquireView('second-view');
+  expect(transport.command).toHaveBeenCalledTimes(1);
+  expect(session.getState().retryableCommandIds).toEqual(['command-1']);
+  await session.retryCommand('command-1');
+  const calls = vi.mocked(transport.command).mock.calls;
+  expect(calls).toHaveLength(2);
+  expect(calls[1]?.[0]).toEqual(calls[0]?.[0]);
+  expect(calls[1]?.[0].command.expectedBranchVersion).toBe(0);
   await session.disposeApplication();
 });

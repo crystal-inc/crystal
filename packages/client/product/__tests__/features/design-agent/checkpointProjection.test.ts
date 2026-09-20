@@ -1,3 +1,4 @@
+import { createDesignRunEventConsumer } from '@/features/design-agent/eventStream';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -35,6 +36,7 @@ import {
   digest,
   snapshot,
   statusEvent,
+  terminalEvent,
 } from './_eventFixtures';
 
 function publication(
@@ -168,6 +170,66 @@ function setup(
 }
 
 describe('checkpoint LocalScene projection', () => {
+  it.each(['event', 'snapshot'] as const)(
+    'removes a rejected REVIEW checkpoint through %s and never reprojects it',
+    async (delivery) => {
+      const { projection, localScene, readCheckpoint } = setup();
+      const signal = new AbortController().signal;
+      const checkpoint = checkpointEvent(1);
+      if (checkpoint.payload.kind !== 'SEMANTIC_CHECKPOINT_READY') throw new Error('Expected checkpoint fixture');
+      const view = reduceDesignRunEvent(createDesignRunViewState(snapshot()), checkpoint);
+      await projection.applyReplayableEvent(checkpoint, view, signal);
+      expect(localScene.getEffectiveNode('root-1')).toBeDefined();
+      const terminal = terminalEvent(2);
+      if (terminal.payload.kind !== 'RUN_TERMINATED' || terminal.payload.outcome.code !== 'CANCELLED_NO_COMMIT') throw new Error('Expected terminal fixture');
+      const rejected: ReplayableRunEventV1 = {
+        ...terminal,
+        branchId: checkpoint.branchId,
+        checkpointId: checkpoint.checkpointId,
+        fences: {
+          ...checkpoint.fences,
+          outcomeId: terminal.fences.outcomeId,
+          outcomeHash: terminal.fences.outcomeHash,
+        },
+        payload: {
+          kind: 'RUN_TERMINATED',
+          outcome: {
+            ...terminal.payload.outcome,
+            code: 'REJECTED',
+            payload: { rejectionReasonCode: 'USER_REJECTED' },
+          },
+        },
+      };
+      const ended = reduceDesignRunEvent(view, rejected);
+      const rejectedSnapshot = snapshot({
+        snapshotSequence: 2,
+        terminalSequence: 2,
+        lastCheckpointSequence: 1,
+        activeCheckpoint: {
+          ...checkpoint.payload,
+          branchId: 'branch-1',
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
+        },
+        outcome: ended.outcome,
+        fences: ended.fences,
+      });
+      try {
+        if (delivery === 'event') await projection.applyReplayableEvent(rejected, ended, signal);
+        else await projection.reconcileSnapshot(rejectedSnapshot, signal);
+        expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+        expect(projection.getSnapshot().lastGoodCheckpoint).toBeNull();
+        projection.releaseViews();
+        await projection.reconcileSnapshot(rejectedSnapshot, signal);
+        await projection.reprojectLastGood(null, signal);
+        expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+        expect(readCheckpoint).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+      }
+    },
+  );
+
   it('projects the retained review when the renderer binds the active page after the page store changes', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'delayed-renderer-review',
@@ -613,4 +675,187 @@ describe('checkpoint LocalScene projection', () => {
       branchId: 'branch-1',
     });
   });
+});
+
+it('uses canonical LIVE layers instead of ghosts, and waits for actual document delivery', async () => {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+  const request = publication('checkpoint-1', 1);
+  const live = {
+    applicationId: 'application-1',
+    runId: request.runId,
+    checkpointId: request.checkpointId,
+    checkpointHash: request.checkpointHash,
+    branchId: request.branchId,
+    documentId: 'document-1',
+    logicalPageId: 'page-1',
+    serverSequence: 12,
+    stateHash: digest('a'),
+    rootIds: ['canonical-root'],
+  };
+  const target = {
+    localScene,
+    documentId: 'document-1',
+    logicalPageId: 'page-1',
+    getCanonicalBounds: () =>
+      graph.getNode('canonical-root')
+        ? { x: 100, y: 200, width: 300, height: 400 }
+        : null,
+  };
+  const projection = createCheckpointProjection({
+    gateway: { readCheckpoint: async () => fakeArtifact('checkpoint-1') },
+    artifactPreparer: { prepare: async () => prepared(request) },
+    getTarget: () => target,
+    subscribeTarget: (listener) =>
+      graph.subscribeAll(() => listener('canonical')),
+    initialViewActive: true,
+  });
+  try {
+    await projection.publishCheckpoint(
+      { ...request, liveApplication: live },
+      new AbortController().signal,
+    );
+    expect(localScene.size().ghosts).toBe(0);
+    expect(projection.getSnapshot().viewProjected).toBe(false);
+    const root = createTestNode('frame');
+    root.id = 'canonical-root';
+    graph.addNode(root, null);
+    expect(projection.getSnapshot()).toMatchObject({
+      viewProjected: true,
+      bounds: { x: 100, y: 200, width: 300, height: 400 },
+    });
+    projection.releaseViews();
+    expect(graph.getNode('canonical-root')).toBeDefined();
+    expect(localScene.size().ghosts).toBe(0);
+    await expect(
+      projection.publishCheckpoint(
+        { ...request, liveApplication: { ...live, runId: 'other-run' } },
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: 'UNVERIFIABLE_CHECKPOINT_IDENTITY' });
+  } finally {
+    projection.dispose();
+    graph.destroy();
+  }
+});
+
+it('retains the current REVIEW snapshot when historical checkpoint delivery is replayed for ACK', async () => {
+  const { projection, localScene } = setup();
+  const signal = new AbortController().signal;
+  const second = publication('checkpoint-2', 2);
+  const current = snapshot({
+    snapshotSequence: 2,
+    durableEventHeadSequence: 2,
+    durableEventHeadHash: digest('2'),
+    acknowledgedSequence: 0,
+    lastCheckpointSequence: 2,
+    fences: second.fences,
+    activeCheckpoint: {
+      checkpointId: second.checkpointId,
+      checkpointHash: second.checkpointHash,
+      candidateId: second.candidateId,
+      candidateHash: second.candidateHash,
+      artifactId: second.artifactId,
+      branchId: second.branchId,
+      placementHash: digest('a'),
+      rendererCapabilityId: 'native-scene-v4',
+    },
+  });
+  await projection.reconcileSnapshot(current, signal);
+  expect(localScene.getEffectiveNode('root-2')).toBeDefined();
+  const consumer = createDesignRunEventConsumer({
+    initialSnapshot: current,
+    onReplayableEvent: projection.applyReplayableEvent,
+    gateway: {
+      acknowledge: async (input) => ({
+        schemaVersion: 1,
+        runId: input.runId,
+        acknowledgedSequence: input.acknowledgedSequence,
+        durableEventHeadSequence: 2,
+        eventId: input.eventId,
+        eventHash: input.eventHash,
+      }),
+    },
+  });
+  await consumer.consume(checkpointEvent(1), signal);
+  expect(consumer.getCursors().lastAppliedCheckpoint?.checkpointId).toBe(
+    'checkpoint-2',
+  );
+  await projection.reprojectLastGood(
+    consumer.getCursors().lastAppliedCheckpoint,
+    signal,
+  );
+  const observed = {
+    view: consumer.getViewState().activeCheckpoint?.checkpointId,
+    projected: projection.currentCheckpointId(),
+    hasLatest: !!localScene.getEffectiveNode('root-2'),
+  };
+  projection.dispose();
+  expect(observed).toEqual({
+    view: 'checkpoint-2',
+    projected: 'checkpoint-2',
+    hasLatest: true,
+  });
+});
+
+it('continues preparing and acknowledging historical LIVE checkpoints after reconciling a newer snapshot', async () => {
+  const { projection, readCheckpoint } = setup();
+  const signal = new AbortController().signal;
+  const second = publication('checkpoint-2', 2);
+  const current = snapshot({
+    snapshotSequence: 2,
+    durableEventHeadSequence: 2,
+    durableEventHeadHash: digest('2'),
+    acknowledgedSequence: 0,
+    lastCheckpointSequence: 2,
+    fences: second.fences,
+    activeCheckpoint: {
+      checkpointId: second.checkpointId,
+      checkpointHash: second.checkpointHash,
+      candidateId: second.candidateId,
+      candidateHash: second.candidateHash,
+      artifactId: second.artifactId,
+      branchId: second.branchId,
+      placementHash: digest('a'),
+      rendererCapabilityId: 'native-scene-v4',
+    },
+  });
+  const liveFor = (checkpoint: CheckpointPublicationV2) => ({
+    applicationId: `application-${checkpoint.sequence}`,
+    runId: checkpoint.runId,
+    checkpointId: checkpoint.checkpointId,
+    checkpointHash: checkpoint.checkpointHash,
+    branchId: checkpoint.branchId,
+    documentId: 'document-1',
+    logicalPageId: 'page-1',
+    serverSequence: checkpoint.sequence,
+    stateHash: digest('a'),
+    rootIds: ['canonical-root'],
+  });
+  if (!current.activeCheckpoint) throw new Error('Expected active checkpoint');
+  current.applicationMode = 'LIVE';
+  current.activeCheckpoint.liveApplication = liveFor(second);
+  await projection.reconcileSnapshot(current, signal);
+  const acknowledge = vi.fn(async (input) => ({
+    schemaVersion: 1 as const,
+    runId: input.runId,
+    acknowledgedSequence: input.acknowledgedSequence,
+    durableEventHeadSequence: 2,
+    eventId: input.eventId,
+    eventHash: input.eventHash,
+  }));
+  const consumer = createDesignRunEventConsumer({
+    initialSnapshot: current,
+    onReplayableEvent: projection.applyReplayableEvent,
+    gateway: { acknowledge },
+  });
+  const event = checkpointEvent(1);
+  if (event.payload.kind !== 'SEMANTIC_CHECKPOINT_READY')
+    throw new Error('Expected checkpoint');
+  event.payload.liveApplication = liveFor(publication('checkpoint-1', 1));
+  await consumer.consume(event, signal);
+  projection.dispose();
+  expect(readCheckpoint).toHaveBeenCalledTimes(2);
+  expect(acknowledge).toHaveBeenCalledOnce();
+  expect(consumer.getCursors().lastAcknowledgedRunSequence).toBe(1);
 });

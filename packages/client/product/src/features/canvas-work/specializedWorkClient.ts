@@ -107,51 +107,69 @@ export async function runSpecializedWorkClient(
   const taskFailure: {
     current: Readonly<{ value: unknown }> | null;
   } = { current: null };
-  let observerFailure: Readonly<{ value: unknown }> | null = null;
+  let scopeRevoked = false;
   try {
-    const stream = await transport.observe(
-      opened.capability,
-      connection.signal,
-    );
-    for await (const event of stream) {
-      if (event.kind === 'terminate') {
-        executor.terminate(event.invocationId, event.terminal);
-        continue;
-      }
-      const { request } = event;
-      if (inFlight.has(request.invocationId)) continue;
-      const task = executor
-        .execute(request, connection.signal)
-        .catch(
-          (): SpecializedWorkTerminalResult => ({
-            kind: 'failed',
-            invocationId: request.invocationId,
-          }),
-        )
-        .then(async (result) => {
-          const accepted = await settleWithRetry(
-            transport,
-            opened.capability,
-            result,
-            connection.signal,
-          );
-          if (accepted === false) {
-            executor.terminate(request.invocationId, 'disconnected');
+    while (!connection.signal.aborted) {
+      try {
+        const stream = await transport.observe(
+          opened.capability,
+          connection.signal,
+        );
+        for await (const event of stream) {
+          if (event.kind === 'terminate') {
+            executor.terminate(event.invocationId, event.terminal);
+            continue;
           }
-        })
-        .finally(() => inFlight.delete(request.invocationId));
-      inFlight.set(request.invocationId, task);
-      void task.catch((error: unknown) => {
-        taskFailure.current ??= { value: error };
-        if (!connection.signal.aborted) connection.abort(error);
-      });
+          const { request } = event;
+          if (inFlight.has(request.invocationId)) continue;
+          const task = executor
+            .execute(request, connection.signal)
+            .catch(
+              (): SpecializedWorkTerminalResult => ({
+                kind: 'failed',
+                invocationId: request.invocationId,
+              }),
+            )
+            .then(async (result) => {
+              const accepted = await settleWithRetry(
+                transport,
+                opened.capability,
+                result,
+                connection.signal,
+              );
+              if (accepted === false) {
+                executor.terminate(request.invocationId, 'disconnected');
+              }
+            })
+            .finally(() => inFlight.delete(request.invocationId));
+          inFlight.set(request.invocationId, task);
+          void task.catch((error: unknown) => {
+            taskFailure.current ??= { value: error };
+            if (!connection.signal.aborted) connection.abort(error);
+          });
+        }
+        // A clean HTTP EOF can be a transport detach while the scope still
+        // owns active work. Reconnect to receive replay and later controls.
+        await waitToRetry(connection.signal);
+      } catch (error) {
+        if (connection.signal.aborted) break;
+        const code =
+          typeof error === 'object' && error !== null && 'code' in error
+            ? error.code
+            : null;
+        if (
+          code === 'CANVAS_WORK_ACCESS_DENIED' ||
+          code === 'UNAUTHORIZED' ||
+          code === 'FORBIDDEN'
+        ) {
+          scopeRevoked = true;
+          connection.abort('disconnected');
+          break;
+        }
+        await waitToRetry(connection.signal);
+      }
     }
-  } catch (error) {
-    observerFailure = { value: error };
   } finally {
-    if (observerFailure !== null && !connection.signal.aborted) {
-      connection.abort('disconnected');
-    }
     if (connection.signal.aborted) {
       const terminal = forcedTerminalFor(connection.signal.reason);
       for (const invocationId of inFlight.keys()) {
@@ -163,6 +181,8 @@ export async function runSpecializedWorkClient(
     options.lifetime?.removeEventListener('abort', endLifetime);
     if (!connection.signal.aborted) connection.abort('disconnected');
   }
-  if (taskFailure.current !== null) throw taskFailure.current.value;
-  if (observerFailure !== null) throw observerFailure.value;
+  // Revocation also aborts an outstanding settlement request; that expected
+  // detach must not turn a normally closed scope into a client failure.
+  if (taskFailure.current !== null && !scopeRevoked)
+    throw taskFailure.current.value;
 }

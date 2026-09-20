@@ -1,5 +1,6 @@
 import type {
   AuthoritativeCommitV1,
+  DesignRunProgressV1,
   PendingInteractionV1,
   PresenceTickV1,
   ReplayableRunEventPayloadV1,
@@ -25,6 +26,7 @@ export type DurableEventIdentityV2 = Readonly<{
 }>;
 
 export type DesignRunCheckpointViewV2 = Readonly<{
+  liveApplication?: import('@repo/api-contracts').LiveCheckpointApplicationV1;
   sequence: number;
   checkpointId: string;
   checkpointHash: string;
@@ -43,6 +45,7 @@ export type DesignRunCommandViewV2 = Readonly<{
 }>;
 
 export type DesignRunActivityV2 = Readonly<{
+  progress?: DesignRunProgressV1;
   fresh: boolean;
   connectionId: string | null;
   presenceOrdinal: number | null;
@@ -133,6 +136,7 @@ function checkpointFromSnapshot(
   if (snapshot.activeCheckpoint === null) return null;
   return Object.freeze({
     sequence: snapshot.lastCheckpointSequence ?? snapshot.snapshotSequence,
+    liveApplication: snapshot.activeCheckpoint.liveApplication,
     checkpointId: snapshot.activeCheckpoint.checkpointId,
     checkpointHash: snapshot.activeCheckpoint.checkpointHash,
     candidateId: snapshot.activeCheckpoint.candidateId,
@@ -286,6 +290,7 @@ export function reduceDesignRunEvent(
     case 'SEMANTIC_CHECKPOINT_READY': {
       activeCheckpoint = Object.freeze({
         sequence: event.sequence,
+        liveApplication: payload.liveApplication,
         checkpointId: payload.checkpointId,
         checkpointHash: payload.checkpointHash,
         candidateId: payload.candidateId,
@@ -409,6 +414,9 @@ export function reduceDesignRunEvent(
   return freezeState({
     ...state,
     status,
+    activity: sameFences(state.fences, event.fences)
+      ? state.activity
+      : Object.freeze({ ...state.activity, fresh: false }),
     fences: Object.freeze({ ...event.fences }),
     lastDurableSequence: event.sequence,
     lastDurableEventId: event.eventId,
@@ -477,6 +485,7 @@ export function reduceDesignRunPresence(
       presenceOrdinal: presence.presenceOrdinal,
       observedRunSequence: presence.observedRunSequence,
       stage: presence.stage,
+      progress: presence.progress,
       scope: presence.scope,
       emittedAt: presence.emittedAt,
     }),

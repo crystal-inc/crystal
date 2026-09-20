@@ -1,3 +1,7 @@
+import { DesignRunProgress } from './DesignRunProgress';
+import { designRunActivityMessage } from '../designRunActivity';
+import { useDesignRunConversationOwner } from '../designRunConversationOwnership';
+import { useDesignApprovalMode } from '../designApprovalMode';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
@@ -10,17 +14,25 @@ import { useDesignRunCommands } from './useDesignRunCommands';
 import { revealDesignProposal } from './DesignRunCanvasReview';
 
 /** The document's pending design, reviewed inside the AI conversation. */
-export function DesignRunConversationReview() {
+export function DesignRunConversationReview({
+  conversationId,
+}: Readonly<{ conversationId?: string }> = {}) {
   const panel = useDesignRunWorkspacePanel();
   if (panel === null) return null;
-  return <BoundDesignRunConversationReview panel={panel} />;
+  return (
+    <BoundDesignRunConversationReview
+      panel={panel}
+      conversationId={conversationId}
+    />
+  );
 }
 
 const REJECT_REASON = 'Rejected in the conversation';
 
 function BoundDesignRunConversationReview({
   panel,
-}: Readonly<{ panel: DesignRunWorkspacePanelV2 }>) {
+  conversationId,
+}: Readonly<{ panel: DesignRunWorkspacePanelV2; conversationId?: string }>) {
   'use no memo';
   // Authority changes when the preview is presented, without replacing the
   // session. React Compiler must not cache its imperative availability reads.
@@ -32,12 +44,20 @@ function BoundDesignRunConversationReview({
   );
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   const view = state.viewState;
+  const approvalMode = useDesignApprovalMode(
+    (store) => store.runs[state.runId ?? '']?.mode,
+  );
+
+  const owner = useDesignRunConversationOwner(panel.session, state.runId);
+  if (conversationId !== undefined && owner !== conversationId) return null;
 
   if (state.phase === 'FAILED' || state.connectionStatus === 'FATAL') {
     return (
       <Frame label='Design run connection'>
-        <p className='text-label text-foreground'>
-          The AI connection needs attention.
+        <p className='text-title leading-6 text-foreground'>
+          {view?.activeCheckpoint?.liveApplication
+            ? 'The AI connection needs attention. Saved layers remain in the document.'
+            : 'The AI connection needs attention.'}
         </p>
         <Button
           variant='ghost'
@@ -58,7 +78,7 @@ function BoundDesignRunConversationReview({
     if (view.authoritativeCommit !== null) {
       return panel.canonicalSyncStatus === 'SYNCED' ? null : (
         <Frame label='Design synchronization'>
-          <p role='status' className='text-label text-foreground-secondary'>
+          <p role='status' className='text-title leading-6 text-foreground-secondary'>
             Accepted — syncing the canvas…
           </p>
         </Frame>
@@ -67,7 +87,7 @@ function BoundDesignRunConversationReview({
     if (dismissedRunId === view.runId) return null;
     return (
       <Frame label='Design run result'>
-        <p className='text-label text-foreground'>
+        <p className='text-title leading-6 text-foreground'>
           {surface.terminal ?? 'The design run has ended.'}
         </p>
         <Button variant='ghost' onClick={() => setDismissedRunId(view.runId)}>
@@ -95,7 +115,7 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'SELECTION') {
     return (
       <Frame label='Choose a design direction' failure={failure}>
-        <p className='text-label text-foreground'>Choose a direction</p>
+        <p className='text-title leading-6 text-foreground'>Choose a direction</p>
         <div className='flex flex-wrap gap-1'>
           {interaction.candidateIds.map((candidateId, index) => {
             const intent = { kind: 'SELECT_CANDIDATE' as const, candidateId };
@@ -128,7 +148,9 @@ function BoundDesignRunConversationReview({
       <Frame label='Review proposed design' failure={failure}>
         <p role='status' className='text-label text-app-label-muted'>
           {projected
-            ? 'Ready to review on the canvas'
+            ? approvalMode === 'full'
+              ? 'Design on canvas · Full'
+              : 'Ready to review on the canvas'
             : presentation?.status === 'BLOCKED'
               ? 'The design could not be shown on the canvas.'
               : 'Preparing the design on the canvas…'}
@@ -157,7 +179,7 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'CONFLICT') {
     return (
       <Frame label='Design conflict' failure={failure}>
-        <p className='text-label text-foreground'>
+        <p className='text-title leading-6 text-foreground'>
           The document changed while this design was being made.
         </p>
         <Button
@@ -177,14 +199,50 @@ function BoundDesignRunConversationReview({
     );
   }
 
+  const progressFresh =
+    view.activity.fresh &&
+    state.connectionStatus !== 'CONNECTION_DEGRADED' &&
+    state.connectionStatus !== 'RECONCILING';
+
   return (
     <Frame label='Design run activity' failure={failure}>
-      <p role='status' className='text-label text-foreground'>
-        {interaction?.kind === 'MANUAL_REVIEW'
-          ? 'This design needs a manual review.'
-          : `${surface.stage}…`}
-      </p>
-      {retry}
+      <DesignRunProgress
+        message={
+          interaction?.kind === 'MANUAL_REVIEW'
+            ? 'This design needs a manual review.'
+            : designRunActivityMessage(
+                view,
+                state.connectionStatus === 'CONNECTION_DEGRADED' ||
+                  state.connectionStatus === 'RECONCILING',
+              )
+        }
+        awaitingDraft={
+          view.activeCheckpoint === null && view.pendingInteraction === null
+        }
+        progress={view.activity.progress}
+        fresh={progressFresh}
+        actions={
+          <>
+            {commands.allowed.has('PAUSE') || commands.allowed.has('RESUME') ? (
+              <Button
+                variant='ghost'
+                className='h-7 text-label font-normal'
+                disabled={commands.commandDisabled}
+                onClick={() =>
+                  void commands.dispatch(
+                    commands.allowed.has('RESUME')
+                      ? { kind: 'RESUME' }
+                      : { kind: 'PAUSE', reason: 'Paused in the conversation' },
+                  )
+                }
+              >
+                {commands.allowed.has('RESUME') ? 'Resume' : 'Pause'}
+              </Button>
+            ) : null}
+            {retry}
+          </>
+        }
+      />
     </Frame>
   );
 }
@@ -224,11 +282,11 @@ function Frame({
     <div className='w-full min-w-0'>
       <section
         aria-label={label}
-        className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1'
+        className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-title leading-6'
       >
         {children}
         {failure ? (
-          <p role='alert' className='basis-full text-label text-danger'>
+          <p role='alert' className='basis-full text-label leading-5 text-danger'>
             {failure}
           </p>
         ) : null}

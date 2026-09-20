@@ -1,3 +1,4 @@
+import { waitForRunDelivery } from './eventStreamWait';
 import {
   AckReceiptSchema,
   RunEventSchema,
@@ -83,7 +84,11 @@ export type DesignRunEventConsumerOptionsV2 = Readonly<{
 }>;
 
 export interface DesignRunEventConsumerV2 {
-  consume(event: RunEventV1, signal: AbortSignal): Promise<void>;
+  consume(
+    event: RunEventV1,
+    signal: AbortSignal,
+    observedState?: DesignRunViewStateV2,
+  ): Promise<void>;
   reconcile(snapshot: RunSnapshotV1, signal: AbortSignal): Promise<void>;
   markConnectionDegraded(): void;
   getViewState(): DesignRunViewStateV2;
@@ -198,12 +203,20 @@ export function createDesignRunEventConsumer(
       await options.onReplayableEvent?.(event, state, signal);
       signal.throwIfAborted();
       if (event.payload.kind === 'SEMANTIC_CHECKPOINT_READY') {
+        const currentReview =
+          !event.payload.liveApplication &&
+          state.activeCheckpoint !== null &&
+          state.activeCheckpoint.sequence > event.sequence
+            ? state.activeCheckpoint
+            : null;
         cursors = frozenCursors({
           ...cursors,
           lastAppliedCheckpoint: {
-            checkpointId: event.payload.checkpointId,
-            checkpointHash: event.payload.checkpointHash,
-            sequence: event.sequence,
+            checkpointId:
+              currentReview?.checkpointId ?? event.payload.checkpointId,
+            checkpointHash:
+              currentReview?.checkpointHash ?? event.payload.checkpointHash,
+            sequence: currentReview?.sequence ?? event.sequence,
           },
         });
       }
@@ -228,9 +241,20 @@ export function createDesignRunEventConsumer(
 
     const duplicate = nextState === state;
     if (!duplicate) {
+      const previousActivity = state.activity;
       await options.onReplayableEvent?.(event, nextState, signal);
       signal.throwIfAborted();
-      state = nextState;
+      state = Object.freeze({
+        ...nextState,
+        activity:
+          state.activity === previousActivity &&
+          !(
+            state.activity.fresh &&
+            (state.activity.observedRunSequence ?? -1) >= event.sequence
+          )
+            ? nextState.activity
+            : state.activity,
+      });
       options.onViewStateChange?.(state);
       cursors = frozenCursors({
         ...cursors,
@@ -253,13 +277,16 @@ export function createDesignRunEventConsumer(
     lastValidActivityAt = now();
   };
 
-  const applyPresence = (presence: PresenceTickV1): void => {
+  const applyPresence = (
+    presence: PresenceTickV1,
+    observedState = state,
+  ): void => {
     const nextState = reduceDesignRunPresence(
-      state,
+      { ...observedState, activity: state.activity },
       presence,
       cursors.lastPresenceOrdinalByConnection,
     );
-    state = nextState;
+    state = Object.freeze({ ...state, activity: nextState.activity });
     options.onViewStateChange?.(state);
     if (
       nextState.activity.fresh &&
@@ -278,7 +305,7 @@ export function createDesignRunEventConsumer(
   };
 
   const consumer: DesignRunEventConsumerV2 = {
-    async consume(rawEvent, signal) {
+    async consume(rawEvent, signal, observedState) {
       signal.throwIfAborted();
       const parsed = RunEventSchema.safeParse(rawEvent);
       if (!parsed.success) {
@@ -297,7 +324,7 @@ export function createDesignRunEventConsumer(
         }
         await applyReplayable(parsed.data, signal);
       } else {
-        applyPresence(parsed.data);
+        applyPresence(parsed.data, observedState);
       }
     },
     async reconcile(rawSnapshot, signal) {
@@ -451,13 +478,13 @@ export function createDesignRunEventStream(
           const linked = childAbortController(signal);
           const streamSignal = linked.controller.signal;
           let iterator: AsyncIterator<RunEventV1> | null = null;
-          let onAbort = () => {};
-          const aborted = new Promise<Readonly<{ kind: 'ABORT' }>>(
-            (resolve) => {
-              onAbort = () => resolve({ kind: 'ABORT' });
-              streamSignal.addEventListener('abort', onAbort, { once: true });
-            },
-          );
+          // Durable projection/ACK is ordered, but never holds up incoming
+          // presence. Bound the backlog instead of retaining unbounded frames.
+          let observedState = consumer.getViewState();
+          let delivery: Promise<void> = Promise.resolve();
+          const pending = new Set<Promise<void>>();
+          let deliveryFailure: unknown;
+          const deliveryFailed = new AbortController();
           try {
             setStatus(failures === 0 ? 'CONNECTING' : 'RECONCILING');
             iterator = options.gateway
@@ -492,20 +519,73 @@ export function createDesignRunEventStream(
               const next = iterator
                 .next()
                 .then((result) => ({ kind: 'EVENT' as const, result }));
-              const raced = await Promise.race([
-                next,
-                silence,
-                aborted,
-              ]).finally(() => clearTimeout(timer));
+              const raced = await waitForRunDelivery(
+                Promise.race([next, silence]),
+                streamSignal,
+                deliveryFailed.signal,
+              ).finally(() => clearTimeout(timer));
               if (raced.kind === 'ABORT') return;
+              if (raced.kind === 'DELIVERY_FAILED') throw deliveryFailure;
               if (raced.kind === 'SILENCE') {
                 setStatus('CONNECTION_DEGRADED');
                 consumer.markConnectionDegraded();
                 break;
               }
-              if (raced.result.done === true) break;
-              await consumer.consume(raced.result.value, streamSignal);
-              failures = 0;
+              if (raced.result.done === true) {
+                await waitForRunDelivery(
+                  delivery,
+                  streamSignal,
+                  deliveryFailed.signal,
+                );
+                if (deliveryFailure) throw deliveryFailure;
+                if (deliveryComplete()) return;
+                break;
+              }
+              const parsed = RunEventSchema.parse(raced.result.value);
+              if (parsed.durable) {
+                // Snapshots may already contain historical replay; the ordered
+                // consumer still validates those identities before acknowledging.
+                if (parsed.runId !== observedState.runId)
+                  throw new Error('RUN_ID_MISMATCH');
+                if (parsed.sequence > observedState.lastDurableSequence)
+                  observedState = reduceDesignRunEvent(observedState, parsed);
+                const task = delivery.then(async () => {
+                  const acknowledged =
+                    consumer.getCursors().lastAcknowledgedRunSequence;
+                  await consumer.consume(parsed, streamSignal);
+                  // Receiving or enqueueing another copy is not progress.
+                  if (
+                    !streamSignal.aborted &&
+                    consumer.getCursors().lastAcknowledgedRunSequence > acknowledged
+                  )
+                    failures = 0;
+                });
+                pending.add(task);
+                delivery = task.catch((error: unknown) => {
+                  deliveryFailure = error;
+                  deliveryFailed.abort(error);
+                  throw error;
+                });
+                void delivery.catch(() => undefined);
+                void task.then(
+                  () => pending.delete(task),
+                  () => pending.delete(task),
+                );
+                if (
+                  pending.size >= 32 ||
+                  parsed.payload.kind === 'RUN_TERMINATED'
+                ) {
+                  const drained = await waitForRunDelivery(
+                    delivery.then(() => ({ kind: 'DRAINED' as const })),
+                    streamSignal,
+                    deliveryFailed.signal,
+                  );
+                  if (drained.kind === 'DELIVERY_FAILED') throw deliveryFailure;
+                  if (drained.kind === 'ABORT') return;
+                }
+              } else {
+                await consumer.consume(parsed, streamSignal, observedState);
+              }
               if (deliveryComplete()) return;
             }
           } catch {
@@ -515,7 +595,6 @@ export function createDesignRunEventStream(
             linked.controller.abort(
               new DOMException('event subscription closed', 'AbortError'),
             );
-            streamSignal.removeEventListener('abort', onAbort);
             linked.unlink();
             // An async iterator may queue return() behind a stuck next(). Abort
             // is the network cancellation boundary; cleanup must not hold it open.

@@ -1,24 +1,26 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import {
   createCanvasGenerationRun,
   type CanvasGenerationDependencies,
   type CanvasGenerationRun,
+  type CanvasSteeringResult,
 } from './canvasGenerationRun';
-import { createCanvasWorkExecutor } from './canvasWorkExecutor';
-import { canvasWorkScopeOwnsTarget } from './canvasWorkTargetOwnership';
 import {
-  runSpecializedWorkClient,
-  type SpecializedWorkExecutor,
-} from './specializedWorkClient';
+  createCanvasWorkExecutor,
+  type CanvasWorkExecutor,
+} from './canvasWorkExecutor';
+import { canvasWorkScopeOwnsTarget } from './canvasWorkTargetOwnership';
+import { runSpecializedWorkClient } from './specializedWorkClient';
 
 export function useCanvasWorkExecutor(
   dependencies: CanvasGenerationDependencies,
   /**
    * The generation the executor drives. Absent, the client-side draft
    * pipeline; a composition with a durable design runtime supplies the run
-   * that executes on the server instead. Read once, on mount.
+   * that executes on the server instead. Creates a fresh run for each mounted
+   * lifetime, including React's development setup/cleanup replay.
    */
   createRun?: () => CanvasGenerationRun,
 ): Readonly<{
@@ -27,46 +29,64 @@ export function useCanvasWorkExecutor(
     signal: AbortSignal,
   ): Promise<void>;
   cancelOwnedBy(conversationId: string): boolean;
+  steerOwnedBy(
+    conversationId: string,
+    userText: string,
+  ): Promise<CanvasSteeringResult>;
   reset(): Promise<void>;
 }> {
-  const [run] = useState(
-    () => createRun?.() ?? createCanvasGenerationRun(dependencies),
-  );
-  const [executor] = useState(() =>
-    createCanvasWorkExecutor({
-      run,
-      ownsTarget: (scope) =>
-        canvasWorkScopeOwnsTarget(dependencies.getCommitTarget(), scope),
-    }),
-  );
-  const lifetimeRef = useRef(new AbortController());
-  const [specializedWorkExecutor] = useState<SpecializedWorkExecutor>(() => ({
-    execute: executor.execute,
-    terminate: executor.terminate,
-  }));
+  const lifetimeRef = useRef<{
+    executor: CanvasWorkExecutor;
+    signal: AbortSignal;
+  } | null>(null);
 
   const connectScope = useCallback(
-    (opened: SpecializedWorkScopeOpenedEvent, signal: AbortSignal) =>
-      runSpecializedWorkClient(opened, specializedWorkExecutor, signal, {
-        lifetime: lifetimeRef.current.signal,
-      }),
-    [specializedWorkExecutor],
+    (opened: SpecializedWorkScopeOpenedEvent, signal: AbortSignal) => {
+      const lifetime = lifetimeRef.current;
+      if (lifetime === null) return Promise.resolve();
+      return runSpecializedWorkClient(opened, lifetime.executor, signal, {
+        lifetime: lifetime.signal,
+      });
+    },
+    [],
   );
   const cancelOwnedBy = useCallback(
-    (conversationId: string) => executor.cancelOwnedBy(conversationId),
-    [executor],
+    (conversationId: string) =>
+      lifetimeRef.current?.executor.cancelOwnedBy(conversationId) ?? false,
+    [],
   );
-  const reset = useCallback(() => executor.reset(), [executor]);
+  const steerOwnedBy = useCallback(
+    (conversationId: string, userText: string): Promise<CanvasSteeringResult> =>
+      lifetimeRef.current?.executor.steerOwnedBy(conversationId, userText) ??
+      Promise.resolve('unavailable'),
+    [],
+  );
+  const reset = useCallback(
+    () => lifetimeRef.current?.executor.reset() ?? Promise.resolve(),
+    [],
+  );
 
   useMountEffect(() => {
-    if (lifetimeRef.current.signal.aborted) {
-      lifetimeRef.current = new AbortController();
-    }
+    // The executor and its cancellation signal share a lifetime. A disposed
+    // generation cannot be revived by replacing only its AbortController.
+    const controller = new AbortController();
+    const executor = createCanvasWorkExecutor({
+      run: createRun?.() ?? createCanvasGenerationRun(dependencies),
+      ownsTarget: (scope) =>
+        canvasWorkScopeOwnsTarget(dependencies.getCommitTarget(), scope),
+    });
+    lifetimeRef.current = { executor, signal: controller.signal };
     return () => {
-      lifetimeRef.current.abort('executor-disposed');
+      lifetimeRef.current = null;
+      controller.abort('executor-disposed');
       void executor.dispose();
     };
   });
 
-  return { connectScope, cancelOwnedBy, reset };
+  return {
+    connectScope,
+    cancelOwnedBy,
+    steerOwnedBy,
+    reset,
+  };
 }

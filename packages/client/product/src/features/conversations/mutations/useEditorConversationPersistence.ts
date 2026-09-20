@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { AgentRunEvent } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
+import type { SubmitPromptOptions } from '../application/createConversationApplication';
 import { useConversationService } from '../context/ConversationContext';
 import {
   compareConversationActivity,
@@ -13,6 +14,7 @@ import { conversationToAiTask } from '../ui/conversationToAiTask';
 
 /** Conversation writes and initial projection owned by the editor chat shell. */
 export interface EditorConversationPersistence {
+  readonly workspaceId?: string;
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;
   sendMessage(
@@ -25,6 +27,7 @@ export interface EditorConversationPersistence {
     ) => void,
     clientMessageId?: string,
     signal?: AbortSignal,
+    delivery?: Pick<SubmitPromptOptions, 'onQueued' | 'steerCanvasWork'>,
   ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
   delete(conversationId: string, onDeleted: () => void): Promise<void>;
@@ -71,6 +74,7 @@ export function useEditorConversationPersistence({
       ) => void,
       clientMessageId?: string,
       signal?: AbortSignal,
+      delivery?: Pick<SubmitPromptOptions, 'onQueued' | 'steerCanvasWork'>,
     ) => {
       if (canvasTargetId === null) throw new Error('Canvas target unavailable');
       let acceptedNewTurn = false;
@@ -83,6 +87,7 @@ export function useEditorConversationPersistence({
           text,
         },
         {
+          ...delivery,
           onAccepted: (accepted) => {
             acceptedNewTurn = true;
             publishHistory(accepted);
@@ -98,10 +103,11 @@ export function useEditorConversationPersistence({
           ...(signal ? { signal } : {}),
         },
       );
-      if (acceptedNewTurn && (await application.read(completed.id))) {
-        publishHistory(completed);
-      }
-      return conversationToAiTask(completed);
+      const latest = await application.read(completed.id);
+      if (latest) publishHistory(latest);
+      return conversationToAiTask(latest ?? completed, {
+        pendingIsLive: !acceptedNewTurn,
+      });
     },
     [application, canvasTargetId, publishHistory, workspaceId],
   );
@@ -131,12 +137,20 @@ export function useEditorConversationPersistence({
 
   return useMemo(
     () => ({
+      workspaceId,
       initialTasks,
       selectedConversationId,
       sendMessage,
       rename,
       delete: remove,
     }),
-    [initialTasks, selectedConversationId, sendMessage, rename, remove],
+    [
+      workspaceId,
+      initialTasks,
+      selectedConversationId,
+      sendMessage,
+      rename,
+      remove,
+    ],
   );
 }

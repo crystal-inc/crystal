@@ -98,6 +98,18 @@ function snapshot(): DesignRunRequestSnapshotV1 {
 }
 
 describe('buildRunRequest', () => {
+  it('binds explicit live application to the run request, with old requests staying review-only', () => {
+    expect(
+      buildRunRequest(
+        { ...snapshot(), applicationMode: 'LIVE', logicalPageId: 'page-1', requestedDiversity: 'NONE', destination: { kind: 'NEW_ARTBOARD', parentId: null } },
+        'Design a page',
+      ).applicationMode,
+    ).toBe('LIVE');
+    expect(
+      buildRunRequest(snapshot(), 'Design a page').applicationMode,
+    ).toBeUndefined();
+    expect(() => buildRunRequest({ ...snapshot(), applicationMode: 'LIVE' }, 'Design a page')).toThrow();
+  });
   it('preserves the observed logical page instead of deriving a first page', () => {
     expect(
       buildRunRequest(
@@ -248,5 +260,17 @@ describe('buildRunRequest', () => {
       expect(request).not.toHaveProperty('model');
       expect(request).not.toHaveProperty('provider');
     },
+  );
+});
+
+it('carries the selected native model through the validated start request', () => {
+  expect(
+    buildRunRequest(
+      { ...snapshot(), requestedModel: 'gpt-5.6-luna' },
+      'Create a page',
+    ),
+  ).toMatchObject({ requestedModel: 'gpt-5.6-luna' });
+  expect(buildRunRequest(snapshot(), 'Legacy request')).not.toHaveProperty(
+    'requestedModel',
   );
 });

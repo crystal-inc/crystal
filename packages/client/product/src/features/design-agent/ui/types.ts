@@ -178,6 +178,11 @@ export type DesignRunReviewDataV2 = Readonly<{
  * arbitrary local default. Published recommendations and unambiguous lawful choices may prefill these fields.
  */
 export type DesignRunStartInputV2 = Readonly<{
+  canvasInvocation?: RunRequestV1['canvasInvocation'];
+  /** Original canvas-work target, checked again at admission. */
+  logicalPageId?: string;
+  requestedModel?: string;
+  applicationMode?: RunRequestV1['applicationMode'];
   prompt: string;
   evidenceIds: readonly string[];
   destination: RunDestinationV1;
@@ -236,6 +241,8 @@ export type DesignRunCheckpointPresentationV2 =
   | Readonly<{
       status: 'PROJECTED' | 'STALE';
       bounds?: Bounds | null;
+      regionBounds?: Readonly<Record<string, Bounds>>;
+      activityTargets?: import('../checkpointActivityTargets').CheckpointActivityTargets;
       runId: string;
       checkpointId: string;
       checkpointHash: string;

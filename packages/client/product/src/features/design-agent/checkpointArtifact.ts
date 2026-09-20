@@ -20,6 +20,7 @@ import {
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { canonicalJsonStringify, hashCanonicalJsonValue } from '@repo/shared';
+import type { CheckpointActivityNode } from './checkpointActivityTargets';
 
 /**
  * A cheap ceiling checked before `JSON.parse` ever sees the string, so a
@@ -140,6 +141,8 @@ export interface PreparedCheckpointArtifactV2 {
   readonly manifest: SemanticCheckpointManifestV1;
   readonly ghosts: readonly ProjectedCheckpointGhostV2[];
   readonly bounds: Bounds | null;
+  readonly regionBounds?: Readonly<Record<string, Bounds>>;
+  readonly activityNodes?: Readonly<Record<string, CheckpointActivityNode>>;
   readonly resources: PreparedCheckpointResourcesV2;
   readonly placementHash: string;
   readonly rendererCapabilityId: string;
@@ -277,6 +280,8 @@ function projectParentFirst(
 ): Readonly<{
   ghosts: readonly ProjectedCheckpointGhostV2[];
   bounds: Bounds | null;
+  regionBounds: Readonly<Record<string, Bounds>>;
+  activityNodes: Readonly<Record<string, CheckpointActivityNode>>;
 }> {
   if (!exactStrings(snapshot.rootIds, expectedRootIds)) {
     fail('ROOT_IDENTITY_MISMATCH');
@@ -337,8 +342,38 @@ function projectParentFirst(
           )
         : getNodeRotatedVisualBounds(graph, id);
     };
+    const sourceNodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+    const activityNodes: Record<string, CheckpointActivityNode> = {};
+    for (const { node, parentId } of ghosts) {
+      const bounds = getNodeRotatedVisualBounds(graph, node.id);
+      if (!bounds) continue;
+      activityNodes[node.id] = Object.freeze({
+        parentId,
+        contentHash: hashCanonicalJsonValue(sourceNodes.get(node.id)!),
+        bounds: Object.freeze(bounds),
+        visible: bounds.width > 0 && bounds.height > 0 &&
+          node.components.appearance?.visible !== false &&
+          node.components.appearance?.opacity !== 0 &&
+          (parentId === null || activityNodes[parentId]?.visible === true),
+      });
+    }
     return Object.freeze({
       ghosts: Object.freeze(ghosts),
+      activityNodes: Object.freeze(activityNodes),
+      regionBounds: Object.freeze(
+        Object.fromEntries(
+          [...graph.getAllNodes().values()]
+            .filter(
+              (node) =>
+                node.components.children !== undefined ||
+                expectedRootIds.includes(node.id),
+            )
+            .flatMap((node) => {
+              const bounds = getNodeRotatedVisualBounds(graph, node.id);
+              return bounds ? [[node.id, Object.freeze(bounds)]] : [];
+            }),
+        ),
+      ),
       bounds: unionBounds(
         expectedRootIds
           .map(reviewBounds)
@@ -437,7 +472,7 @@ export async function prepareCheckpointArtifact(
   verifyArtifactIdentity(artifact, input.expectations);
   verifyUniqueManifestIdentity(artifact);
   const snapshot = parseDocument(artifact.serializedDocument);
-  const { ghosts, bounds } = projectParentFirst(
+  const { ghosts, bounds, regionBounds, activityNodes } = projectParentFirst(
     snapshot,
     artifact.manifest.rootIds,
   );
@@ -510,6 +545,8 @@ export async function prepareCheckpointArtifact(
       manifest: Object.freeze(artifact.manifest),
       ghosts,
       bounds,
+      regionBounds,
+      activityNodes,
       resources,
       placementHash,
       rendererCapabilityId: input.renderer.capabilityId,

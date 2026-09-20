@@ -11,6 +11,8 @@ import {
 } from '@/features/design-agent/editorDocumentObserver';
 import type { DesignRunGatewayV2 } from '@/features/design-agent/designRunGateway';
 import type { DesignRunProjectionTargetSourceV2 } from '@/features/design-agent/checkpointProjection';
+import { canCommitAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
+import type { ResumableRunLocatorResultV1 } from '@repo/api-contracts';
 
 const SCOPE = Object.freeze({
   workspaceId: 'workspace-1',
@@ -57,6 +59,31 @@ const START = {
 } as const;
 
 describe('design agent runtime composition', () => {
+  it('wires session suspension to the canonical document identity during restoration', async () => {
+    let resolveLookup!: (result: ResumableRunLocatorResultV1) => void;
+    const pending = new Promise<ResumableRunLocatorResultV1>((resolve) => {
+      resolveLookup = resolve;
+    });
+    const input = runtimeInput();
+    const runtime = createDesignAgentRuntime({
+      ...input,
+      gateway: { ...input.gateway!, locateResumable: () => pending },
+    });
+    const restoring = runtime.registry.forDocument(SCOPE).restore();
+    try {
+      expect(canCommitAutomaticGeometry(SCOPE.documentId)).toBe(false);
+      expect(canCommitAutomaticGeometry(SCOPE.workspaceId)).toBe(true);
+      expect(canCommitAutomaticGeometry('another-document')).toBe(true);
+      resolveLookup({ schemaVersion: 1, kind: 'NONE' });
+      await restoring;
+      expect(canCommitAutomaticGeometry(SCOPE.documentId)).toBe(true);
+    } finally {
+      resolveLookup({ schemaVersion: 1, kind: 'NONE' });
+      await restoring;
+      await runtime.disposeApplication();
+    }
+  });
+
   it('binds a document and exposes no canonical mutation capability', () => {
     const runtime = createDesignAgentRuntime(runtimeInput());
     const session = runtime.registry.forDocument(SCOPE);

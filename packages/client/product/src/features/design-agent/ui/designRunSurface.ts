@@ -91,6 +91,10 @@ function outcomeLabel(state: DesignRunViewStateV2): string | null {
   }
 
   switch (outcome.code) {
+    case 'LIVE_APPLIED':
+      return outcome.payload.stopReason === 'completed'
+        ? 'Design saved to canvas'
+        : 'Work stopped · saved layers retained';
     case 'COMMITTED':
       return 'Committed';
     case 'PREVIEW_READY':
@@ -159,6 +163,11 @@ function canonicalTruth(
   ) {
     return 'Canonical persistence unknown · reconciling';
   }
+  if (
+    state.outcome?.code === 'LIVE_APPLIED' ||
+    state.activeCheckpoint?.liveApplication
+  )
+    return 'Layers saved to the document';
   const persisted =
     state.authoritativeCommit !== null ||
     state.outcome?.derivedCanonicalVersionChanged === true;
@@ -215,6 +224,8 @@ function primaryAction(
       return 'Review rollback options';
     }
     switch (outcome.code) {
+      case 'LIVE_APPLIED':
+        return 'Continue editing saved layers';
       case 'COMMITTED':
         return syncStatus === 'SYNCED'
           ? 'Review canonical design'

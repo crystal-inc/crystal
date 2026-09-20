@@ -302,14 +302,21 @@ describe('descriptor-backed native canvas work vertical', () => {
           scope,
         };
         const settled = deferred<SpecializedWorkTerminalResult>();
+        let scopeClosed = false;
         const specializedTransport: SpecializedWorkClientTransport = {
           observe: vi.fn(async (observedCapability) => {
             expect(observedCapability).toBe(capability);
+            if (scopeClosed) {
+              throw Object.assign(new Error('Scope revoked'), {
+                code: 'CANVAS_WORK_ACCESS_DENIED',
+              });
+            }
             return specializedEvents([{ kind: 'execute', request }]);
           }),
           settle: vi.fn(async (settledCapability, terminal) => {
             expect(settledCapability).toBe(capability);
             lifecycle.push('completed terminal');
+            scopeClosed = true;
             settled.resolve(terminal);
             return true;
           }),
@@ -416,9 +423,15 @@ describe('descriptor-backed native canvas work vertical', () => {
                 });
                 input.onSpecializedWorkScopeOpened?.(opened);
                 const terminal = await settled.promise;
-                expect(terminal).toEqual({
-                  kind: 'completed',
+                expect(terminal).toMatchObject({
+                  kind: 'applied',
                   invocationId: request.invocationId,
+                  runId: 'generation-run-1',
+                  rootIds: ['generated:root'],
+                  report: {
+                    completion: 'unverified',
+                    missingRequirements: null,
+                  },
                 });
                 publish?.({
                   kind: 'transcript.upserted',
@@ -480,7 +493,7 @@ describe('descriptor-backed native canvas work vertical', () => {
                     {
                       kind: 'text',
                       phase: 'final',
-                      text: 'The canvas work is complete.',
+                      text: 'The design was applied; coverage of the full brief remains unverified.',
                     },
                   ],
                 };
@@ -555,9 +568,7 @@ describe('descriptor-backed native canvas work vertical', () => {
         ]);
         expect(agentRun.isRecursivelyTerminal()).toBe(true);
 
-        expect(
-          conversation.turns.flatMap(({ entries }) => entries),
-        ).toEqual([
+        expect(conversation.turns.flatMap(({ entries }) => entries)).toEqual([
           expect.objectContaining({
             kind: 'user-message',
             text: request.prompt,
@@ -568,7 +579,7 @@ describe('descriptor-backed native canvas work vertical', () => {
               {
                 kind: 'text',
                 phase: 'final',
-                text: 'The canvas work is complete.',
+                text: 'The design was applied; coverage of the full brief remains unverified.',
               },
             ],
           }),

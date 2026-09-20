@@ -72,6 +72,7 @@ const DesignRunApplicationContext =
 export type DesignRunWorkspacePanelV2 = DesignRunPanelProps & {
   composer: DesignRunComposerV2;
   launchRequested: boolean;
+  getSnapshot(): DesignRunWorkspaceUiSnapshotV2;
 };
 type WorkspacePanel = DesignRunWorkspacePanelV2;
 const DesignRunWorkspaceContext = createContext<WorkspacePanel | null>(null);
@@ -238,6 +239,7 @@ function ActiveDesignRunWorkspaceProvider({
     launchRequested,
     session,
     composer,
+    getSnapshot: binding.getSnapshot,
     ...snapshot,
     onStart: (input: DesignRunStartInputV2) => binding.start(input),
   });

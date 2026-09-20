@@ -15,6 +15,8 @@
 /** Registry of editor storage keys — no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
   canvasAccessibility: 'canvasAccessibility',
+  chatRecovery: 'chatRecovery',
+  designApprovalMode: 'designApprovalMode',
   sidebarView: 'sidebarView',
   sidebarWidth: 'panel:sidebar:width',
   sidebarTasksWidth: 'panel:sidebar:tasks:width',
