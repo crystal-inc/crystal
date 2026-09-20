@@ -494,6 +494,59 @@ just select more nodes" — the two are conflated by the current
 `gates.json` entry is declared for this until that script exists and is
 independently verified to hold its selected count flat.
 
+## Negative control — what was proven to actually move
+
+A metric that never moves is worse than no metric: it sits in a results table
+counted among "unchanged" and tells nobody anything true.
+`__tests__/negativeControl.test.ts` is the committed, fast half of a full
+manual sweep (see `task-14-report.md`, local-only) that planted a real,
+plausible regression directly in `@repo/renderer` production code for every
+one of the eleven MEASURED metrics — one at a time, run, measured, reverted,
+confirmed clean via `git diff` — and recorded whether the metric moved. All
+eleven did, under at least one mutation. Three findings from that sweep are
+worth keeping here rather than only in the (gitignored) task report:
+
+- **`hostBulkCount` is always `0` across every phase of every one of the ten
+  committed scripts, and that is a scenario-coverage gap, not a dead
+  counter.** `runScenario` settles and resets counters immediately after the
+  scene's own bulk load (`collect.ts`'s `SETTLE_FRAMES_AFTER_LOAD` +
+  `resetCounters()`), and no committed script does anything mid-run — a page
+  switch, a mirror-recovery re-BULK — that would trigger a SECOND bulk push.
+  The counting site itself is alive: forcing `RenderCoreGraphBinding.pushDelta`
+  to always take the bulk branch moved `resize.json`'s total `hostBulkCount`
+  from `0` to `22` in one run, and `negativeControl.test.ts` separately proves
+  the scene's own first load sets it to exactly `1` before the settle/reset
+  zeroes it for phase attribution. No `gates.json` entry exists on this metric
+  — correctly, since an `O(1)` gate on a permanent `0` would pass trivially
+  and prove nothing (see `evaluateScalingSeries`'s own "zero-to-zero passes
+  trivially" case in `scaling.test.ts`).
+- **The committed `effectiveSceneGraph`/`marquee` gate does not cover the
+  container-label cache.** Defeating `ContainerLabelPreparation`'s cache-hit
+  check moved `effectiveSceneGraph` cleanly on `resize.json` (+1 to +22 per
+  phase, depending on phase length) but produced ZERO movement on
+  `marquee.json` at any committed size: `marquee.json`'s camera sets
+  `scale: 0.04`, at which container labels are hidden by LOD, so
+  `ChromeProducer.build()` never calls `ContainerLabelPreparation.read()` at
+  all during that script. The gate is real and correctly flat for the ONE
+  unconditional `effectiveSceneGraph` call at the top of `build()` (which
+  does run every frame regardless of zoom) — it just cannot see a regression
+  in a code path its own script never reaches. A gate or added phase on a
+  script that keeps labels visible would be needed to cover that cache
+  specifically.
+- **`resolveSceneTarget`'s lower-bound property (see above) was confirmed by
+  measurement, not merely documented.** Bypassing the counted wrapper at
+  `resolveSelectedTargets` (`selection/projectSceneSelection.ts`) — calling
+  `@repo/engine/scene`'s `resolveSceneTarget` directly instead of
+  `countedResolveSceneTarget` — dropped `resize.json`'s totals by exactly `1`
+  per phase while every other metric (bytes, render calls, `hitTestGrab`, …)
+  stayed identical: the real selection-chrome work still happened, only the
+  count of it silently disappeared. Separately, the memoization inside
+  `hitTestGrab`'s `boxById` cache could not be shown to move
+  `resolveSceneTarget` at all on any committed `mixed-*` scene, because none
+  of them contain a component-instance node — the one case that cache
+  actually protects. Neither result changes anything in this package; both
+  are recorded because they bound what this metric can be trusted to mean.
+
 ## How to run it
 
 ```bash
