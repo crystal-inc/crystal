@@ -88,6 +88,65 @@ const OutcomeCommonFields = {
   outcomeHash: Sha256Schema,
 };
 
+/** Receipt for an actual durable incremental document write, not preview readiness. */
+export const LiveCheckpointApplicationSchema = z
+  .object({
+    applicationId: IdSchema,
+    runId: IdSchema,
+    checkpointId: IdSchema,
+    checkpointHash: Sha256Schema,
+    branchId: IdSchema,
+    documentId: IdSchema,
+    logicalPageId: IdSchema,
+    serverSequence: SequenceSchema,
+    stateHash: Sha256Schema,
+    rootIds: z.array(IdSchema).min(1).max(64),
+  })
+  .strict();
+export type LiveCheckpointApplicationV1 = z.infer<
+  typeof LiveCheckpointApplicationSchema
+>;
+
+export const LiveCanonicalVersionTruthSchema = z
+  .object({
+    kind: z.literal('LIVE_APPLIED'),
+    application: LiveCheckpointApplicationSchema,
+  })
+  .strict();
+
+const LiveAppliedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('LIVE_APPLIED'),
+    canonicalVersionTruth: LiveCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(true),
+    payload: z
+      .object({
+        kind: z.literal('LIVE_APPLICATION'),
+        completion: z.enum(['complete', 'partial', 'unverified']),
+        stopReason: z.enum(['completed', 'failed', 'cancelled']),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.canonicalVersionTruth.application.runId !== value.runId)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['canonicalVersionTruth'],
+        message: 'live application belongs to another run',
+      });
+    if (
+      value.payload.completion === 'complete' &&
+      value.payload.stopReason !== 'completed'
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['payload'],
+        message: 'an interrupted run cannot assert complete design coverage',
+      });
+  });
+
 export const ChangedCanonicalVersionTruthSchema = z
   .object({
     commitId: IdSchema,
@@ -132,6 +191,7 @@ export const UnknownCanonicalVersionTruthSchema = z
   .strict();
 
 export const CanonicalVersionTruthSchema = z.union([
+  LiveCanonicalVersionTruthSchema,
   ChangedCanonicalVersionTruthSchema,
   UnchangedCanonicalVersionTruthSchema,
   UnknownCanonicalVersionTruthSchema,
@@ -475,6 +535,7 @@ const bridgePartialOutcome = (
     .strict();
 
 export const RunOutcomeSchema = z.union([
+  LiveAppliedRunOutcomeSchema,
   DesignCommittedRunOutcomeSchema,
   NonDesignCommittedRunOutcomeSchema,
   PreviewReadyRunOutcomeSchema,
@@ -621,6 +682,7 @@ const StatusChangedEventPayloadSchema = z
 const SemanticCheckpointReadyEventPayloadSchema = z
   .object({
     kind: z.literal('SEMANTIC_CHECKPOINT_READY'),
+    liveApplication: LiveCheckpointApplicationSchema.optional(),
     checkpointId: IdSchema,
     checkpointHash: Sha256Schema,
     candidateId: IdSchema,
@@ -806,6 +868,23 @@ export const ReplayableRunEventSchema = z
   })
   .strict()
   .superRefine((event, context) => {
+    if (
+      event.payload.kind === 'SEMANTIC_CHECKPOINT_READY' &&
+      event.payload.liveApplication
+    ) {
+      const application = event.payload.liveApplication;
+      if (
+        application.runId !== event.runId ||
+        application.branchId !== event.branchId ||
+        application.checkpointId !== event.payload.checkpointId ||
+        application.checkpointHash !== event.payload.checkpointHash
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['payload', 'liveApplication'],
+          message: 'live application does not match checkpoint identity',
+        });
+    }
     const expectedClassification = previewPayloadKinds.has(event.payload.kind)
       ? 'PREVIEW'
       : 'DURABLE';
@@ -923,6 +1002,46 @@ export const ReplayableRunEventSchema = z
     }
   });
 
+/** Bounded observations, never an estimate of percentage completion or ETA. */
+export const DesignRunProgressSchema = z
+  .object({
+    stage: RunStageSchema,
+    message: z.string().max(500),
+    workUnits: z
+      .array(
+        z
+          .object({
+            workUnitId: IdSchema,
+            label: z.string().max(200),
+            status: z.enum([
+              'QUEUED',
+              'RUNNING',
+              'WAITING',
+              'COMPLETED',
+              'FAILED',
+              'SKIPPED',
+            ]),
+            scope: z.string().max(1_000),
+            branchId: IdSchema.nullable(),
+            targetEntityIds: z.array(IdSchema).max(64).optional(),
+          })
+          .strict(),
+      )
+      .max(64),
+    completedWorkUnits: z.number().int().nonnegative(),
+    totalWorkUnits: z.number().int().nonnegative().nullable(),
+    waitingReason: z.string().max(500).nullable(),
+    observedAt: z.string().datetime(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.totalWorkUnits === null ||
+      value.completedWorkUnits <= value.totalWorkUnits,
+    { message: 'completed work cannot exceed the known total' },
+  );
+export type DesignRunProgressV1 = z.infer<typeof DesignRunProgressSchema>;
+
 export const PresenceTickSchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -940,6 +1059,7 @@ export const PresenceTickSchema = z
     classification: z.literal('TELEMETRY'),
     stage: RunStageSchema,
     scope: z.string().max(1_000),
+    progress: DesignRunProgressSchema.optional(),
     emittedAt: z.string().datetime(),
   })
   .strict()
