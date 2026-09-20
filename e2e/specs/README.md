@@ -19,9 +19,9 @@ a real test account and the deployed provider. It is excluded from ordinary suit
 
 | test | what it checks |
 | --- | --- |
-| `LIVE-AI-001 — a simple prompt produces a reviewed and presented native document` | one dashboard submission creates a real document, displays the actual proposal, requires explicit approval and ends with the current native scene presented |
-| `LIVE-AI-002 — a composed design reaches review and canonical native presentation` | a complex real request passes the same review, canonical commit and native presentation boundaries |
-| `LIVE-AI-003 — cancelling a real run leaves the document uncommitted` | normal cancellation stops an actual request before canonical commit and removes approval availability |
+| `LIVE-AI-001 — create rect delegates and persists a native design through reload` | the normal Full-mode AI composer delegates to a real provider; a completed LIVE application has visible canonical layers and native presentation before and after reload |
+| `LIVE-AI-002 — a Netflix-like app delegates and persists a complete composed design through reload` | the same real path creates a composed design with at least ten layers; a saved partial result cannot pass |
+| `LIVE-AI-003 — cancelling real delegated work records cancellation without claiming completion` | normal cancellation produces either an uncommitted cancellation or an honestly cancelled LIVE application retaining earlier saved work |
 
 ## editor / creation — making a shape
 
