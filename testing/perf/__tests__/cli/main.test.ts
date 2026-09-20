@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { runAll } from '../../src/cli/runAll';
 
 const CWD = resolve(import.meta.dirname, '../..');
 
@@ -43,6 +44,22 @@ describe('cli', () => {
     expect(parsed.results.length).toBeGreaterThan(0);
     expect(parsed.results.every((r: { scene: string }) => r.scene === 'mixed-1506')).toBe(true);
     expect(parsed.timing).toBeUndefined();
+  }, 60_000);
+
+  it('reproduces the same numbers the in-process suite (runAll) produces for the identical (script, scene) pair', async () => {
+    // The acceptance claim this closes: "the same command reproduces the
+    // suite's numbers" is not just an argument that the CLI and the test
+    // suite share one module graph (`runAll` -> `runScenario` -> `bootEditor`
+    // either way) — it is a CHECKED property. Without this, the CLI-vs-suite
+    // host-equality argument in `cli/main.ts`'s doc comment was sound but
+    // unverified.
+    const { status, stdout } = runCli(['--script', 'hover', '--scene', 'mixed-1506']);
+    expect(status).toBe(0);
+    const fromCli = JSON.parse(stdout);
+
+    const inProcess = await runAll({ scriptIds: ['hover'], sceneIds: ['mixed-1506'] });
+
+    expect(fromCli.results).toEqual(inProcess.results);
   }, 60_000);
 
   it('--json <path> writes the JSON to a file, leaves stdout empty, and confirms on stderr', () => {

@@ -100,8 +100,7 @@ export interface MeasuredPerfResult extends PerfResultCommon {
  * `collect.ts`'s `UNAVAILABLE_METRICS` for which metrics this applies to and
  * why — always exactly `geometryPatches` / `geometryPasses` / `dirtyNodes` /
  * `dirtyTouches` as of this harness, per the package README's "What is
- * always 0 here, and why" (that section is now inaccurate by its title —
- * these are no longer reported AS `0`).
+ * UNAVAILABLE here, and why — not a measured `0`".
  */
 export interface UnavailablePerfResult extends PerfResultCommon {
   value: null;

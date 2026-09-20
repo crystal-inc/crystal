@@ -45,7 +45,17 @@ export interface HostCounts {
   chromeBytes: number;
   /** `render` invocations. */
   renderCalls: number;
-  /** `setViewport` invocations. */
+  /**
+   * `setViewport` invocations. Counted for host-seam completeness — every
+   * call the engine makes across this boundary has a field here — but NOT
+   * one of the closed `PERF_METRICS` `collect.ts` reports: no committed
+   * script's phase has needed "how many times did the viewport get pushed"
+   * distinct from `framesSignalled` (the frame-loop wake count `camera` and
+   * every other step kind already drives), and this harness does not invent
+   * a metric a script does not yet need. It stays on `HostCounts` rather
+   * than being dropped so a future viewport-focused script/metric has a
+   * value to read without adding a new counting site at this seam.
+   */
   viewportPushes: number;
 }
 

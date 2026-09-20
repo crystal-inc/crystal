@@ -5,12 +5,15 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> In progress. The editor boots, its frames are steppable and counted, a
-> scenario script can drive real input through it, and `runScenario` loads a
-> scene, runs a script, and turns the result into `PerfResult[]` — one record
-> per (phase, metric). One class of CI gate is wired: scaling gates, below —
-> they need no stored baseline. A gate comparing a run against a committed
-> "last known good" baseline is a later task.
+> In progress. The editor boots, its frames are steppable and counted, ten
+> committed scenario scripts drive real input through it, and `runScenario`
+> loads a scene, runs a script, and turns the result into `PerfResult[]` —
+> one record per (phase, metric). One class of CI gate is committed: scaling
+> gates, below — they need no stored baseline. `pnpm perf` (see "Running the
+> CLI") is the local command that reproduces those same numbers, and its
+> `--compare <ref>` diffs the current tree against a real checkout of another
+> commit on one machine. A gate comparing a run against a committed "last
+> known good" baseline in CI is a later task.
 
 ## Why counters, not timings
 
@@ -89,7 +92,10 @@ callbacks are queued but not yet run — 0 means the loop went back to sleep),
 `setViewport(viewport)` (moves the camera through the exact
 `CanvasStateProvider` the engine was `init`-ed with — the same interface a real
 wheel/pinch gesture calls, invoked directly instead of synthesizing wheel
-deltas), a counter reset, and a `destroy()`.
+deltas), `setTool(tool, subTool?)` (selects a tool through the same
+`CanvasStateProvider.setActiveTool`/`setActiveSubTool` seam `useToolShortcuts`
+writes through, one layer lower — that hook is a React effect `bootEditor`
+never mounts), a counter reset, and a `destroy()`.
 
 Everything the harness supplies there is an injected interface. It constructs
 no engine internal: the delta serializer, chrome producer, presence bridge,
@@ -187,7 +193,7 @@ the other two.
 ## Scenario scripts
 
 `src/script/types.ts` defines a `Script` (`{ id, scene, steps }`) as DATA — a
-`Step` union of `pointer`, `key`, `camera`, `idle`, and `settle`. `scene` names
+`Step` union of `pointer`, `key`, `camera`, `tool`, `idle`, and `settle`. `scene` names
 a `SCENE_MANIFEST` id; it is inert to the interpreter itself, read by whatever
 loads the scene before running the script (a later task's scenario runner),
 not by `runScript`.
@@ -200,7 +206,17 @@ step, in order:
   `pointermove`s ending EXACTLY at `to` (the last move IS `to`, not a point
   approaching it), then `pointerup` at `to` — `flushFrames(1)` after each, so a
   20-step drag drives 22 real frames, the same granularity a real pointer
-  stream drives the engine at.
+  stream drives the engine at. `hover?: boolean` (default false) changes the
+  shape entirely: `true` dispatches ONLY the interpolated `pointermove`s — no
+  bracketing `pointerdown`/`pointerup` — because a real hover never fires
+  either; a browser only emits `pointermove` while no button is held.
+  `InteractionLayer.dispatch`'s `pointermove` branch already has a path for
+  exactly that (no `activeHandler` claimed the stream, so every plugin's own
+  hover-update runs instead of an active gesture continuing), so `hover: true`
+  reaches an existing engine behavior rather than adding a new one. `buttons`
+  is ignored when `hover` is true, and `from` itself is visited by a real
+  `pointermove` (there is no `pointerdown` to carry it otherwise). Omitted,
+  every existing script's click/drag/release shape is unchanged byte-for-byte.
 - **`key`** dispatches `keydown` (`repeat` times, each `flushFrames(1)`
   between, `event.repeat` true after the first) then one `keyup`, on `window`
   — where `KeyboardEmitter` (`@repo/renderer`) listens, live under headless
@@ -213,6 +229,15 @@ step, in order:
   camera to an EXACT target through the same `CanvasStateProvider.setViewport`
   a real wheel/pinch gesture calls, rather than synthesizing the wheel deltas
   that would be needed to land on a precise value — then `flushFrames(frames)`.
+- **`tool`** selects `tool` (and optionally `subTool`) through
+  `BootedEditor.setTool` — the same `CanvasStateProvider.setActiveTool`/
+  `setActiveSubTool` seam `useToolShortcuts` (the real `r` → rectangle
+  keybinding) writes through, one layer lower. That hook is a React effect
+  mounted only by `Toolbar.tsx`, which `bootEditor` never renders, so a `key`
+  step cannot reach it — `tool` reaches the same store one layer down instead
+  of bypassing it, since every tool id the renderer/engine ever sees came from
+  that same store either way. One `flushFrames(1)` lets anything the tool
+  change wakes (hover reset, editing exit) run before the next step.
 - **`idle`** is `flushFrames(frames)` with no input: silence, on purpose. It is
   a first-class step because the silent tail after a gesture is where "the
   loop never went back to sleep" lives, and a script that stops at the last
@@ -229,6 +254,36 @@ as an explicit `{ executed: false, skipReason }` rather than silently doing
 nothing. Silent skipping is the dangerous failure mode: a target that quietly
 skips work emits a SMALLER count, which reads as an improvement. `runScript`
 never throws.
+
+### Script naming: consequence, not mechanism — `zoom` and `pan`
+
+A committed script's id should say what a human reads it as measuring, the
+same rule `metrics/labels.ts`'s `METRIC_LABELS` states for metrics
+(`src/script/scriptLabels.ts`'s `SCRIPT_LABELS` is the scenario-side half of
+that same map, read alongside the id rather than replacing it — see that
+module's own doc comment for the full reasoning and why the ids were kept
+stable). `zoom.json` and `pan.json` are the two places this matters: both are
+built ENTIRELY from `camera` steps (above) — one exact
+`CanvasStateProvider.setViewport` call per step — never a routed
+wheel/pinch/scroll pointer event. A real wheel/pinch gesture drives many
+clamped, per-event `setViewport` calls through
+`NavigationHandler.handleWheel`; these two scripts land the camera at each
+target in one call and let `flushFrames(frames)` run whatever that landing
+WAKES. What they measure is therefore the settling cost of a camera already
+at an exact position or scale — layout, chrome, LOD, culling reacting once —
+not the cost of ROUTING a real gesture's stream of intermediate events. Their
+ids still read as if they drove that stream; `SCRIPT_LABELS.zoom` and
+`SCRIPT_LABELS.pan` say the consequence instead, and
+`__tests__/script/scriptLabels.test.ts` checks that every committed script id
+has a label and that these two specifically describe settling rather than
+naming the gesture.
+
+Renaming the ids outright was the other option and was rejected: `gates.json`
+declares a scaling gate keyed on the `pan` script id, and this package's own
+`scriptCatalog.test.ts` / `scaling.test.ts` key off both ids by name — a
+rename would touch a committed gate declaration and multiple tests for a
+naming-accuracy fix with no behavioral change behind it, exactly the kind of
+collateral diff this rule (see `SCRIPT_LABELS`'s doc comment) exists to avoid.
 
 ## Counter collection: `runScenario`
 
@@ -540,7 +595,7 @@ worth keeping here rather than only in the (gitignored) task report:
   actually protects. Neither result changes anything in this package; both
   are recorded because they bound what this metric can be trusted to mean.
 
-## How to run it
+## Running the test suite
 
 ```bash
 pnpm --filter @repo/perf test
@@ -557,3 +612,94 @@ pnpm lint
 Tests run under `vitest` with a `jsdom` environment, matching the DOM surface
 the harness's headless host needs to satisfy the product's browser
 assumptions without a real browser.
+
+## Running the CLI
+
+```bash
+pnpm perf [options]
+```
+
+Root `package.json` wires `perf` to `pnpm --filter @repo/perf perf`, which runs
+`testing/perf/cli/main.ts` (`tsx cli/main.ts`) — a thin argv/console wrapper
+over the same `runAll` / `runScenario` the test suite calls in-process (see
+`cli/main.ts`'s own doc comment for why the product modules it eventually
+reaches are imported dynamically, after installing the same jsdom environment
+vitest installs). `__tests__/cli/main.test.ts` checks this directly: it runs
+the CLI as a real subprocess AND `runAll` in-process for the identical
+(script, scene) pair and asserts the two `results` arrays are equal — the
+same numbers, reached through two different processes. This is the
+mechanism the "reproduces locally" claim above rests on.
+
+```
+Usage: pnpm perf [options]
+
+Options:
+  --script <id>    Run only this script. Repeatable. Default: every
+                   committed script (testing/perf/scripts/*.json).
+  --scene <id>     Run the selected script(s) against this scene instead of
+                   each script's own declared scene. Repeatable — with
+                   multiple values, every selected script runs against
+                   every given scene. This is the deliberately OPT-IN
+                   expensive path: mixed-15006 costs 25-55s PER SCRIPT in
+                   this headless harness.
+  --repeat <n>     Run each (script, scene) pair n times and report
+                   wall-clock timing (totalMs/meanMs) alongside the
+                   counters. Timing is a human signal only — never gated,
+                   never diffed by --compare. Omitted: counters only.
+  --compare <ref>  Run the CURRENT tree and a real, isolated
+                   `git worktree` checkout of <ref>, then print a
+                   before/after diff of the counters (never the timing).
+                   Meaningful only on one constant machine — see
+                   "Why counters, not timings" above.
+  --json <path>    Write JSON to this file instead of stdout.
+  -h, --help       Show this help.
+```
+
+`--json <path>` writes the JSON there and leaves stdout empty; every other
+message (progress, the write confirmation, errors) goes to stderr, so
+`pnpm perf | jq .` never has to filter progress noise out of stdout. A plain
+run's output is `{ target: 'node-headless', harnessVersion, results:
+PerfResult[], timing?: TimingResult[] }` — `timing` is present only when
+`--repeat` was given. `--compare <ref>` instead prints `{ target,
+harnessVersion, compare: { ref, baseCommit, headCommit }, before, after,
+diff, note }`, where `before`/`after` are each a plain-run output for the
+other ref / the current tree, and `diff` is `ComparisonRow[]` matched by
+`(script, scene, phase, metric)` — see `src/cli/diffResults.ts`. `--repeat`'s
+timing is run and reported unmodified on BOTH sides of a `--compare` when
+given, but `diffResults` never reads it: a wall-clock number stays a human
+signal even inside a diff, for the same reason it is never gated (see "Why
+counters, not timings" above).
+
+**What a default run costs — measured, not estimated:**
+
+```
+$ time pnpm exec tsx cli/main.ts   # no flags — all 10 scripts, each at its own declared scene
+...
+73.54s user 2.16s system 106% cpu 1:11.41 total
+```
+
+All 10 committed scripts ran (3 of them against `mixed-15006`: `draw-rect`,
+`idle`, `marquee`), producing 525 `PerfResult` records, in **~74 seconds**.
+That is the cost the per-script scene defaults were chosen to bound (see
+"Scaling gates" above for why `mixed-15006` itself is excluded from the
+committed gates) — no special-casing was needed in the CLI to keep the
+default run sane. `--scene` is the deliberately opt-in expensive path: it
+crosses every selected script with every given scene rather than each
+script's own default.
+
+`--compare <ref>` is heavier, and deliberately so rather than hidden: a
+self-comparison (`--compare HEAD --script hover --scene mixed-1506`) took
+**~45 seconds total** — worktree creation, `pnpm install --frozen-lockfile
+--filter @repo/perf...` against an already-warm pnpm content store, a full
+subprocess CLI run at the other ref, the diff itself, and worktree cleanup —
+and reported `0` nonzero deltas across all 45 rows, confirming the pipeline
+is honest (identical trees produce an identical diff) as well as functional.
+Comparing more scripts/scenes scales the same way the plain run does, on top
+of that fixed worktree/install overhead.
+
+```bash
+pnpm perf
+pnpm perf --script marquee --scene mixed-1506
+pnpm perf --repeat 5 --json out.json
+pnpm perf --compare main
+```

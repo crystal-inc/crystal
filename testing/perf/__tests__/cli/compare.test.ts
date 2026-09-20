@@ -5,6 +5,39 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { repoRoot, runAtCommit } from '../../src/cli/compare';
 
+/**
+ * `runAtCommit`'s real success-path test is opt-in, gated by
+ * `CRYSTAL_LIVE_PERF_COMPARE=1` — the repo's established convention for a
+ * test that reaches outside its own process (see
+ * `testing/e2e/harness/design-agent/liveRunConfiguration.ts`'s
+ * `CRYSTAL_LIVE_AI`, `testing/e2e/__tests__/cli/liveMacosOrchestration.test.ts`'s
+ * `CRYSTAL_LIVE_MACOS_E2E`), applied here for the first time inside
+ * `@repo/perf`.
+ *
+ * Unlike the failure-path test above (a throwaway fixture repo it creates
+ * and destroys itself), this one runs `git worktree add` against the ACTUAL
+ * repository this file lives in, then `pnpm install --frozen-lockfile`
+ * inside that worktree — under a 120s timeout, with cleanup that is only a
+ * best-effort `finally` (a SIGKILL mid-run leaves a registered worktree
+ * behind). It also assumes HEAD already contains `testing/perf/cli/main.ts`
+ * and a warm pnpm content store. None of that is true of every checkout this
+ * suite runs in, and `turbo run test` at the repo root includes this
+ * package — so left ungated, every `pnpm test` anywhere in the monorepo
+ * would mutate the caller's real git worktree list on disk, which is the one
+ * thing a machine-independent harness cannot let depend on the machine.
+ *
+ * `describe.skipIf` (not excluding the file from `vitest.config.ts`'s
+ * `include` glob) is the chosen gate specifically so the skip is VISIBLE:
+ * vitest's default reporter lists a skipped test by its full title, so the
+ * env var needed to opt in is right there in `pnpm --filter @repo/perf test`
+ * output. Moving the file out of the default `test` script (a `.live.test.ts`
+ * suffix excluded from `include`) was the other option on the table and was
+ * rejected for exactly that reason: an excluded file is invisible to the
+ * default run rather than visibly skipped, so a developer who never opts in
+ * would never learn this coverage exists at all.
+ */
+const liveCompareEnabled = process.env.CRYSTAL_LIVE_PERF_COMPARE === '1';
+
 /** Every `crystal-perf-compare-*` directory currently sitting under the OS
  *  temp dir — a snapshot taken before/after a `runAtCommit` call proves it
  *  neither leaves one behind nor removes an unrelated one it didn't create. */
@@ -53,35 +86,38 @@ describe('runAtCommit — missing CLI at ref (fast, repo-independent failure pat
   }, 30_000);
 });
 
-describe('runAtCommit — real success path (one script, cheapest scene)', () => {
-  it('runs the CLI at a real ref in an isolated worktree, and the worktree + temp directory are both gone afterward', async () => {
-    // The one test in this file that pays real wall-clock for `--compare`'s
-    // worktree + `pnpm install` + subprocess machinery — deliberately kept
-    // to exactly ONE (script, scene) pair so it stays well under a minute.
-    // `compareAgainstRef` itself is not called here specifically to avoid
-    // ALSO paying for its in-process "after" run on top of this — this test
-    // isolates `runAtCommit`'s own success-path cleanup.
-    const root = repoRoot();
-    const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+describe.skipIf(!liveCompareEnabled)(
+  'runAtCommit — real success path (one script, cheapest scene) [requires CRYSTAL_LIVE_PERF_COMPARE=1]',
+  () => {
+    it('runs the CLI at a real ref in an isolated worktree, and the worktree + temp directory are both gone afterward', async () => {
+      // The one test in this file that pays real wall-clock for `--compare`'s
+      // worktree + `pnpm install` + subprocess machinery — deliberately kept
+      // to exactly ONE (script, scene) pair so it stays well under a minute.
+      // `compareAgainstRef` itself is not called here specifically to avoid
+      // ALSO paying for its in-process "after" run on top of this — this test
+      // isolates `runAtCommit`'s own success-path cleanup.
+      const root = repoRoot();
+      const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 
-    const tempDirsBefore = compareTempDirs();
-    const worktreesBefore = worktreeCount(root);
-    const progress: string[] = [];
+      const tempDirsBefore = compareTempDirs();
+      const worktreesBefore = worktreeCount(root);
+      const progress: string[] = [];
 
-    const output = await runAtCommit(
-      headSha,
-      root,
-      { scriptIds: ['hover'], sceneIds: ['mixed-1506'] },
-      (msg) => progress.push(msg),
-    );
+      const output = await runAtCommit(
+        headSha,
+        root,
+        { scriptIds: ['hover'], sceneIds: ['mixed-1506'] },
+        (msg) => progress.push(msg),
+      );
 
-    expect(output.target).toBe('node-headless');
-    expect(Array.isArray(output.results)).toBe(true);
-    expect(output.results.length).toBeGreaterThan(0);
-    expect(output.results.every((r) => r.scene === 'mixed-1506' && r.script === 'hover')).toBe(true);
-    expect(progress.some((m) => m.includes('pnpm install'))).toBe(true);
+      expect(output.target).toBe('node-headless');
+      expect(Array.isArray(output.results)).toBe(true);
+      expect(output.results.length).toBeGreaterThan(0);
+      expect(output.results.every((r) => r.scene === 'mixed-1506' && r.script === 'hover')).toBe(true);
+      expect(progress.some((m) => m.includes('pnpm install'))).toBe(true);
 
-    expect(compareTempDirs()).toEqual(tempDirsBefore);
-    expect(worktreeCount(root)).toBe(worktreesBefore);
-  }, 120_000);
-});
+      expect(compareTempDirs()).toEqual(tempDirsBefore);
+      expect(worktreeCount(root)).toBe(worktreesBefore);
+    }, 120_000);
+  },
+);
