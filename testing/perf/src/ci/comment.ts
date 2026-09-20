@@ -5,6 +5,7 @@
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
 
+import { PERF_HARNESS_VERSION } from '../index';
 import type { PerfResult } from '../metrics/result';
 import { SCRIPT_LABELS } from '../script/scriptLabels';
 import type { Comparison, Delta } from './compare';
@@ -89,12 +90,54 @@ function renderTiming(timing: { label: string; totalMs: number }[]): string {
   ].join('\n');
 }
 
-function encodeResults(results: PerfResult[]): string {
-  return gzipSync(Buffer.from(JSON.stringify(results), 'utf8')).toString('base64');
+interface EmbeddedPayload {
+  harnessVersion: number;
+  results: PerfResult[];
 }
 
-function decodeResults(encoded: string): PerfResult[] {
-  return JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8')) as PerfResult[];
+function encodeResults(results: PerfResult[]): string {
+  const payload: EmbeddedPayload = { harnessVersion: PERF_HARNESS_VERSION, results };
+  return gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64');
+}
+
+/** Every field the comparator reads, plus a coherent measured/unavailable discriminant. */
+function isValidPerfResult(value: unknown): value is PerfResult {
+  if (typeof value !== 'object' || value === null) return false;
+  const r = value as Record<string, unknown>;
+  if (
+    typeof r.target !== 'string' ||
+    typeof r.scene !== 'string' ||
+    typeof r.script !== 'string' ||
+    typeof r.phase !== 'string' ||
+    typeof r.metric !== 'string' ||
+    typeof r.label !== 'string' ||
+    typeof r.unit !== 'string' ||
+    r.lowerIsBetter !== true
+  ) {
+    return false;
+  }
+  if (r.unavailable === false) return typeof r.value === 'number';
+  if (r.unavailable === true) return r.value === null && typeof r.reason === 'string';
+  return false;
+}
+
+/**
+ * This block may be read back weeks later, from a comment a PAST version of
+ * this renderer wrote — never trust it structurally. A version mismatch or
+ * a malformed record returns `null`, same as a comment with no embed at all.
+ */
+function decodeResults(encoded: string): PerfResult[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(gunzipSync(Buffer.from(encoded, 'base64')).toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null) return null;
+  const payload = parsed as Record<string, unknown>;
+  if (payload.harnessVersion !== PERF_HARNESS_VERSION) return null;
+  if (!Array.isArray(payload.results) || !payload.results.every(isValidPerfResult)) return null;
+  return payload.results;
 }
 
 function renderBody(opts: RenderCommentOptions): string {

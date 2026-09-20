@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
 import { compare } from '../../src/ci/compare';
 import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
+import { PERF_HARNESS_VERSION } from '../../src/index';
 import { PERF_METRICS, type MeasuredPerfResult, type PerfResult, type UnavailablePerfResult } from '../../src/metrics/result';
+
+/** Builds a raw `<!-- perf-bot-results:... -->` line from an arbitrary
+ *  payload — lets a test embed a wrong version or shape without going
+ *  through `renderComment`, which always stamps the running version. */
+function embedRaw(payload: unknown): string {
+  const b64 = gzipSync(Buffer.from(JSON.stringify(payload), 'utf8')).toString('base64');
+  return `<!-- perf-bot-results:${b64} -->`;
+}
 
 const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
   target: 'node-headless',
@@ -76,6 +86,17 @@ describe('renderComment', () => {
 
   it('returns null for a comment with no embedded block', () => {
     expect(extractEmbeddedResults('hello')).toBeNull();
+  });
+
+  it('returns null when the embedded harnessVersion does not match the running version', () => {
+    const wrongVersion = PERF_HARNESS_VERSION + 1;
+    const comment = `${COMMENT_MARKER}\n\n${embedRaw({ harnessVersion: wrongVersion, results: [rec()] })}\n`;
+    expect(extractEmbeddedResults(comment)).toBeNull();
+  });
+
+  it('returns null for a structurally wrong record even at the right version', () => {
+    const comment = `${COMMENT_MARKER}\n\n${embedRaw({ harnessVersion: PERF_HARNESS_VERSION, results: [{ target: 'node-headless', value: 5 }] })}\n`;
+    expect(extractEmbeddedResults(comment)).toBeNull();
   });
 
   it('lists a sub-threshold move without flagging it', () => {
