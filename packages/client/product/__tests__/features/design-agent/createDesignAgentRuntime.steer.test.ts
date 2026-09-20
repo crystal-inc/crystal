@@ -1,37 +1,40 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { DesignRunGatewayV2 } from '@/features/design-agent/designRunGateway';
-import type { createDesignRunProductRuntime } from '@/features/design-agent/designRunRuntime';
-import type { createCheckpointProjection } from '@/features/design-agent/checkpointProjection';
+import type { DesignRunGatewayV2 } from '@/features/design-agent/transport/designRunGateway';
+import type { createDesignRunProductRuntime } from '@/features/design-agent/runtime/designRunRuntime';
+import type { createCheckpointProjection } from '@/features/design-agent/checkpoints/checkpointProjection';
 
 const captured = vi.hoisted(() => ({
   projection: null as Parameters<typeof createCheckpointProjection>[0] | null,
   input: null as Parameters<typeof createDesignRunProductRuntime>[0] | null,
 }));
-vi.mock('@/features/design-agent/designRunRuntime', async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import('@/features/design-agent/designRunRuntime')
-    >();
-  return {
-    ...actual,
-    createDesignRunProductRuntime: (
-      input: Parameters<typeof createDesignRunProductRuntime>[0],
-    ) => {
-      captured.input = input;
-      return {
-        registry: {},
-        bindDocument: vi.fn(),
-        disposeApplication: vi.fn(),
-      };
-    },
-  };
-});
 vi.mock(
-  '@/features/design-agent/checkpointProjection',
+  '@/features/design-agent/runtime/designRunRuntime',
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import('@/features/design-agent/checkpointProjection')
+        typeof import('@/features/design-agent/runtime/designRunRuntime')
+      >();
+    return {
+      ...actual,
+      createDesignRunProductRuntime: (
+        input: Parameters<typeof createDesignRunProductRuntime>[0],
+      ) => {
+        captured.input = input;
+        return {
+          registry: {},
+          bindDocument: vi.fn(),
+          disposeApplication: vi.fn(),
+        };
+      },
+    };
+  },
+);
+vi.mock(
+  '@/features/design-agent/checkpoints/checkpointProjection',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('@/features/design-agent/checkpoints/checkpointProjection')
       >();
     return {
       ...actual,
@@ -47,7 +50,7 @@ vi.mock(
 import {
   createDesignAgentRuntime,
   type DesignAgentRuntimeInput,
-} from '@/features/design-agent/createDesignAgentRuntime';
+} from '@/features/design-agent/composition/createDesignAgentRuntime';
 
 describe('design agent runtime STEER identity and projection scope', () => {
   it('composes a document-scoped projection with mandatory server page identity', () => {

@@ -2,7 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
-import { useDesignApprovalMode } from '@/features/design-agent/designApprovalMode';
+import { useDesignApprovalMode } from '@/features/design-agent/ui/designApprovalMode';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 
 afterEach(() => {

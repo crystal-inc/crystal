@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   activeDesignRegions,
   designRunActivityMessage,
-} from '@/features/design-agent/designRunActivity';
-import { createDesignRunViewState } from '@/features/design-agent/designRunReducer';
+} from '@/features/design-agent/ui/designRunActivity';
+import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
 import { snapshot } from './_eventFixtures';
 
 function view() {

@@ -6,9 +6,9 @@ import {
   designRunDraftRequirements,
   resolveDesignRunDraft,
   type DesignRunComposerV2,
-} from '../designRunComposer';
-import type { DesignRunSessionV2 } from '../designRunSession';
-import { useDesignRun } from '../useDesignRun';
+} from './designRunComposer';
+import type { DesignRunSessionV2 } from '../runtime/designRunSession';
+import { useDesignRun } from './useDesignRun';
 import { useDesignRunCommands } from './useDesignRunCommands';
 import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';

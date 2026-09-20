@@ -85,7 +85,7 @@ describe('specialized canvas work client', () => {
         .mockRejectedValue(scopeRevoked());
       const executor = {
         execute: vi.fn(async () => ({
-          kind: 'completed' as const,
+          kind: 'cancelled' as const,
           invocationId: request.invocationId,
         })),
         terminate: vi.fn(() => false),
@@ -230,7 +230,7 @@ describe('specialized canvas work client', () => {
       expect(observe).toHaveBeenCalledTimes(2);
       expect(executor.execute).toHaveBeenCalledTimes(1);
       expect(executor.terminate).not.toHaveBeenCalled();
-      finish({ kind: 'completed', invocationId: request.invocationId });
+      finish({ kind: 'cancelled', invocationId: request.invocationId });
       await vi.advanceTimersByTimeAsync(100);
       await running;
       expect(transport.settle).toHaveBeenCalledTimes(1);
@@ -257,7 +257,7 @@ describe('specialized canvas work client', () => {
     const executor = {
       execute: vi.fn(async () => {
         order.push('execute');
-        return { kind: 'completed' as const, invocationId: 'invocation-1' };
+        return { kind: 'cancelled' as const, invocationId: 'invocation-1' };
       }),
       terminate: vi.fn(() => true),
     };
@@ -276,7 +276,7 @@ describe('specialized canvas work client', () => {
     );
     expect(transport.settle).toHaveBeenCalledExactlyOnceWith(
       capability,
-      { kind: 'completed', invocationId: 'invocation-1' },
+      { kind: 'cancelled', invocationId: 'invocation-1' },
       expect.any(AbortSignal),
     );
   });
@@ -285,7 +285,7 @@ describe('specialized canvas work client', () => {
     vi.useFakeTimers();
     try {
       const terminal = {
-        kind: 'completed' as const,
+        kind: 'cancelled' as const,
         invocationId: 'invocation-1',
       };
       let releaseObservation!: () => void;
@@ -337,7 +337,7 @@ describe('specialized canvas work client', () => {
     vi.useFakeTimers();
     try {
       const terminal = {
-        kind: 'completed' as const,
+        kind: 'cancelled' as const,
         invocationId: 'invocation-1',
       };
       let releaseObservation!: () => void;
@@ -372,14 +372,14 @@ describe('specialized canvas work client', () => {
         { transport },
       );
       const completed = running.then(
-        () => ({ kind: 'completed' as const }),
+        () => ({ kind: 'cancelled' as const }),
         (error: unknown) => ({ kind: 'failed' as const, error }),
       );
 
       await vi.waitFor(() => expect(settle).toHaveBeenCalledOnce());
       await vi.advanceTimersByTimeAsync(200);
 
-      expect(await completed).toEqual({ kind: 'completed' });
+      expect(await completed).toEqual({ kind: 'cancelled' });
       expect(settle).toHaveBeenCalledTimes(2);
       expect(settle.mock.calls[0]?.slice(0, 2)).toEqual([capability, terminal]);
       expect(settle.mock.calls[1]?.slice(0, 2)).toEqual([capability, terminal]);
@@ -414,7 +414,7 @@ describe('specialized canvas work client', () => {
         opened,
         {
           execute: vi.fn(async () => ({
-            kind: 'completed' as const,
+            kind: 'cancelled' as const,
             invocationId: 'invocation-1',
           })),
           terminate: vi.fn(() => true),

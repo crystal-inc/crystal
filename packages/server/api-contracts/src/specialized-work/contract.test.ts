@@ -129,10 +129,6 @@ describe('specialized work public request and terminal contract', () => {
   });
 
   it.each([
-    {
-      kind: 'completed',
-      invocationId: 'invocation-1',
-    },
     { kind: 'failed', invocationId: 'invocation-1' },
     { kind: 'cancelled', invocationId: 'invocation-1' },
     { kind: 'timed-out', invocationId: 'invocation-1' },
@@ -231,15 +227,29 @@ describe('specialized work public request and terminal contract', () => {
     },
   );
 
-  it('accepts completed work and rejects the former candidate proof', () => {
-    const completed = {
-      kind: 'completed',
-      invocationId: 'canvas-invocation-1',
-    } as const;
-
-    expect(SpecializedWorkTerminalResultSchema.parse(completed)).toEqual(
-      completed,
-    );
+  it('rejects retired client-side completion and candidate proof formats', () => {
+    for (const retiredResult of [
+      { kind: 'completed', invocationId: 'canvas-invocation-1' },
+      {
+        kind: 'applied',
+        invocationId: 'canvas-invocation-1',
+        runId: 'run-1',
+        rootIds: ['root-1'],
+        report: {
+          completion: 'unverified',
+          requirementCoverage: 'unavailable',
+          missingRequirements: null,
+          visualVerification: 'unavailable',
+          resultIds: ['root-1'],
+          diagnosticIds: [],
+          humanReviewRequirementIds: [],
+        },
+      },
+    ]) {
+      expect(
+        SpecializedWorkTerminalResultSchema.safeParse(retiredResult).success,
+      ).toBe(false);
+    }
     expect(
       SpecializedWorkTerminalResultSchema.safeParse({
         kind: 'candidate-ready',

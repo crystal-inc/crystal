@@ -1,5 +1,5 @@
 import type { RunStatusV1 } from '@repo/api-contracts';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 import type {
   DesignRunCanonicalSyncStatusV2,
   DesignRunSurfaceV2,

@@ -1,9 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LocalScene } from '@repo/engine/scene';
-import {
-  prepareCandidateRevisionPayload,
-  type CandidateResourceManifestV1,
-} from '@repo/engine/serialization';
 import {
   SpecializedWorkExecutorCapabilitySchema,
   type SpecializedWorkExecutorEvent,
@@ -13,21 +8,10 @@ import {
 } from '@repo/api-contracts/specialized-work';
 import { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { applyPreparedCanvasCandidate } from '@/features/canvas-work/applyCanvasCandidate';
-import { createCandidateResourcePreparer } from '@/features/canvas-work/candidateResourcePreparer';
-import type { CanvasCandidateProjection } from '@/features/canvas-work/canvasCandidateProjection';
-import type {
-  CanvasCandidateRevision,
-  CanvasGenerationTransport,
-} from '@/features/canvas-work/canvasGenerationContract';
-import { createCanvasGenerationGateway } from '@/features/canvas-work/canvasGenerationGateway';
-import {
-  createCanvasGenerationRun,
-  type CanvasGenerationDependencies,
-} from '@/features/canvas-work/canvasGenerationRun';
+import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
+import { designSource } from './_designSource';
 import { createCanvasWorkExecutor } from '@/features/canvas-work/canvasWorkExecutor';
 import { canvasWorkScopeOwnsTarget } from '@/features/canvas-work/canvasWorkTargetOwnership';
-import { createLocalSceneCanvasProjection } from '@/features/canvas-work/localSceneCanvasProjection';
 import {
   runSpecializedWorkClient,
   type SpecializedWorkClientTransport,
@@ -37,26 +21,6 @@ import {
   createConversationApplication,
   InMemoryConversationRepository,
 } from '@/features/conversations';
-
-const EMPTY_RESOURCES: CandidateResourceManifestV1 = {
-  schemaVersion: 1,
-  blobs: [],
-  fonts: [],
-  images: [],
-  tokenSets: [],
-  tokenSetOrder: [],
-  tokenSetStatuses: {},
-  themes: [],
-  themeGroups: [],
-  activeThemes: [],
-};
-
-const APPEARANCE = {
-  opacity: 1,
-  visible: true,
-  locked: false,
-  blendMode: 'normal' as const,
-};
 
 const nativeCanvasReleaseContractFixtures = [
   {
@@ -87,113 +51,9 @@ async function* specializedEvents(
   yield* events;
 }
 
-function generatedRevision(): CanvasCandidateRevision {
-  const operations = [
-    {
-      kind: 'insertNode' as const,
-      node: {
-        id: 'generated:root',
-        type: 'frame' as const,
-        name: 'Generated canvas',
-        parentId: null,
-        components: {
-          transform: {
-            x: 10,
-            y: 20,
-            width: 360,
-            height: 240,
-            rotation: 0,
-          },
-          appearance: { ...APPEARANCE },
-        },
-      },
-    },
-    {
-      kind: 'insertNode' as const,
-      node: {
-        id: 'generated:card',
-        type: 'rect' as const,
-        name: 'Generated card',
-        parentId: 'generated:root',
-        components: {
-          transform: {
-            x: 24,
-            y: 32,
-            width: 180,
-            height: 96,
-            rotation: 0,
-          },
-          appearance: { ...APPEARANCE },
-        },
-      },
-    },
-  ];
-  const prepared = prepareCandidateRevisionPayload({
-    rootIds: ['generated:root'],
-    operations,
-    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
-    resources: EMPTY_RESOURCES,
-  });
-  return {
-    kind: 'candidate-revision',
-    runId: 'generation-run-1',
-    seq: 2,
-    itemId: 'generation-run-1:candidate-1:revision:1',
-    provenance: 'model',
-    candidateId: 'candidate-1',
-    revision: 1,
-    baseRevision: null,
-    sourceHash: `sha256:${'5'.repeat(64)}`,
-    revisionDigest: prepared.revisionDigest,
-    plannedSectionCount: 1,
-    sectionPreviews: [
-      {
-        sectionId: 'section-1',
-        ordinal: 0,
-        attemptId: 'attempt-section-1',
-        fragmentHash: `sha256:${'6'.repeat(64)}`,
-        rootNodeId: 'generated:root',
-        sectionComplete: true,
-      },
-    ],
-    ...prepared.payload,
-    diagnostics: [],
-  };
-}
-
-function generationTransport(
-  revision: CanvasCandidateRevision,
-): CanvasGenerationTransport {
-  return {
-    async generate() {
-      return (async function* () {
-        yield {
-          kind: 'planned',
-          runId: revision.runId,
-          seq: 1,
-          itemId: `${revision.runId}:plan`,
-          provenance: 'host',
-          sections: [{ id: 'section-1', intent: 'Build the canvas' }],
-        };
-        yield revision;
-        yield {
-          kind: 'candidate-ready',
-          runId: revision.runId,
-          seq: 3,
-          itemId: `${revision.runId}:terminal`,
-          provenance: 'host',
-          candidateId: revision.candidateId,
-          revision: revision.revision,
-          revisionDigest: revision.revisionDigest,
-        };
-      })();
-    },
-  };
-}
-
 describe('descriptor-backed native canvas work vertical', () => {
   it.each(nativeCanvasReleaseContractFixtures)(
-    '$provider dispatches a scoped canvas child that projects and applies before completion',
+    '$provider dispatches a scoped canvas child and forwards durable commit evidence',
     async ({ rootNodeId, childNodeId, continuationReference }) => {
       if (process.env.NODE_ENV === 'production') {
         expect(import.meta.env.PROD).toBe(true);
@@ -204,50 +64,9 @@ describe('descriptor-backed native canvas work vertical', () => {
       const doc = await WorkspaceTesting.open({ workspaceId });
       try {
         const page = doc.getPages()[0]!;
-        const localScene = new LocalScene(page.sceneGraph);
         const lifecycle: string[] = [];
-        const revision = generatedRevision();
-        const resourcePreparer = createCandidateResourcePreparer({
-          ensureResident: async () => {},
-          findByDigest: () => null,
-          findCanonicalDigest: () => null,
-          subscribeCanonicalRegistrations: () => () => {},
-        });
-        const realProjection = createLocalSceneCanvasProjection({
-          getTarget: () => ({ doc, localScene, sourcePage: page }),
-          subscribeTarget: () => () => {},
-          resourcePreparer,
-        });
-        const showProjection = vi.fn<CanvasCandidateProjection['show']>(
-          async (input) => {
-            const projected = await realProjection.show(input);
-            lifecycle.push('candidate projected');
-            return projected;
-          },
-        );
-        const clearProjection = vi.fn(() => realProjection.clear());
-        const projection: CanvasCandidateProjection = {
-          show: showProjection,
-          clear: clearProjection,
-        };
-        const frontierTransport = generationTransport(revision);
-        const generate = vi.fn(frontierTransport.generate);
-        const applyCandidate = vi.fn<
-          CanvasGenerationDependencies['applyCandidate']
-        >(async (input) => {
-          const roots = await applyPreparedCanvasCandidate(input);
-          lifecycle.push('candidate applied');
-          return roots;
-        });
-        const run = createCanvasGenerationRun({
-          gateway: createCanvasGenerationGateway({ generate }),
-          projection,
-          getCommitTarget: () => ({ doc, page }),
-          getPlacement: () => ({ x: 700, y: 0, width: 960 }),
-          applyCandidate,
-          select: vi.fn(),
-          focus: vi.fn(),
-        });
+        const { source, start } = designSource();
+        const run = createDesignRunCanvasGeneration(source);
 
         const scope = {
           conversationId: 'conversation-integrated',
@@ -284,13 +103,9 @@ describe('descriptor-backed native canvas work vertical', () => {
           kind: 'failed',
           invocationId: 'mismatched-canvas-invocation',
         });
-        expect(generate).not.toHaveBeenCalled();
-        expect(showProjection).not.toHaveBeenCalled();
-        expect(clearProjection).not.toHaveBeenCalled();
-        expect(applyCandidate).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
         expect(doc.getRevision()).toBe(revisionBeforeMismatch);
         expect([...page.sceneGraph.getAllNodes().keys()]).toEqual([]);
-        expect(localScene.size().ghosts).toBe(0);
         const capability = SpecializedWorkExecutorCapabilitySchema.parse(
           'executor-capability-canvas-work-production',
         );
@@ -424,10 +239,11 @@ describe('descriptor-backed native canvas work vertical', () => {
                 input.onSpecializedWorkScopeOpened?.(opened);
                 const terminal = await settled.promise;
                 expect(terminal).toMatchObject({
-                  kind: 'applied',
+                  kind: 'committed',
                   invocationId: request.invocationId,
-                  runId: 'generation-run-1',
-                  rootIds: ['generated:root'],
+                  runId: 'run-1',
+                  transactionId: 'transaction-1',
+                  committedRevision: 'revision-8',
                   report: {
                     completion: 'unverified',
                     missingRequirements: null,
@@ -493,7 +309,7 @@ describe('descriptor-backed native canvas work vertical', () => {
                     {
                       kind: 'text',
                       phase: 'final',
-                      text: 'The design was applied; coverage of the full brief remains unverified.',
+                      text: 'The design was committed; coverage of the full brief remains unverified.',
                     },
                   ],
                 };
@@ -533,18 +349,20 @@ describe('descriptor-backed native canvas work vertical', () => {
         expect(lifecycle).toEqual([
           'scope opened',
           'execute',
-          'candidate projected',
-          'candidate applied',
           'completed terminal',
         ]);
-        expect([...page.sceneGraph.getAllNodes().keys()].sort()).toEqual([
-          'generated:card',
-          'generated:root',
-        ]);
-        expect(
-          page.sceneGraph.getNode('generated:root')?.components.transform.x,
-        ).toBe(700);
-        expect(localScene.size().ghosts).toBe(0);
+        expect(start).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            prompt: request.prompt,
+            requestedModel: request.model,
+            canvasInvocation: expect.objectContaining({
+              conversationId: scope.conversationId,
+            }),
+          }),
+        );
+        // The client reports server persistence; it does not apply candidates locally.
+        expect(doc.getRevision()).toBe(revisionBeforeMismatch);
+        expect([...page.sceneGraph.getAllNodes().keys()]).toEqual([]);
 
         const projectionState = agentRun.getProjection();
         expect(projectionState?.nodes[childNodeId]).toMatchObject({
@@ -579,7 +397,7 @@ describe('descriptor-backed native canvas work vertical', () => {
               {
                 kind: 'text',
                 phase: 'final',
-                text: 'The design was applied; coverage of the full brief remains unverified.',
+                text: 'The design was committed; coverage of the full brief remains unverified.',
               },
             ],
           }),
@@ -604,7 +422,7 @@ describe('descriptor-backed native canvas work vertical', () => {
         try {
           expect(
             [...reopened.getPages()[0]!.sceneGraph.getAllNodes().keys()].sort(),
-          ).toEqual(['generated:card', 'generated:root']);
+          ).toEqual([]);
         } finally {
           await reopened.destroy();
         }

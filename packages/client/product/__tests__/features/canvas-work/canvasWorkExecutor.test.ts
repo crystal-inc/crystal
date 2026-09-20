@@ -1,13 +1,26 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SpecializedWorkExecutionRequest } from '@repo/api-contracts/specialized-work';
+import type {
+  SpecializedWorkExecutionRequest,
+  CanvasWorkReport,
+} from '@repo/api-contracts/specialized-work';
 import {
   createCanvasWorkExecutor,
   type CanvasWorkExecutorDependencies,
 } from '@/features/canvas-work/canvasWorkExecutor';
 import type {
-  CanvasGenerationOutcome,
-  CanvasGenerationRun,
-} from '@/features/canvas-work/canvasGenerationRun';
+  CanvasWorkOutcome,
+  CanvasWorkRun,
+} from '@/features/canvas-work/canvasWorkRun';
+
+const unavailableReport: CanvasWorkReport = {
+  completion: 'unverified',
+  requirementCoverage: 'unavailable',
+  missingRequirements: null,
+  visualVerification: 'unavailable',
+  resultIds: [],
+  diagnosticIds: [],
+  humanReviewRequirementIds: [],
+};
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -37,10 +50,10 @@ function request(
 }
 
 function createRun(
-  execute: CanvasGenerationRun['execute'] = vi.fn(async () => ({
+  execute: CanvasWorkRun['execute'] = vi.fn(async () => ({
     kind: 'failed' as const,
   })),
-): CanvasGenerationRun {
+): CanvasWorkRun {
   return {
     execute: vi.fn(execute),
     terminate: vi.fn(() => true),
@@ -50,7 +63,7 @@ function createRun(
 }
 
 function createExecutor(
-  run: CanvasGenerationRun,
+  run: CanvasWorkRun,
   ownsTarget: CanvasWorkExecutorDependencies['ownsTarget'] = () => true,
 ) {
   return createCanvasWorkExecutor({ run, ownsTarget });
@@ -71,7 +84,7 @@ describe('canvas work executor', () => {
     );
   });
   it('routes steering only to the conversation owning the active target', async () => {
-    const pending = deferred<CanvasGenerationOutcome>();
+    const pending = deferred<CanvasWorkOutcome>();
     const run = createRun(() => pending.promise);
     run.steer = vi.fn(async () => 'accepted' as const);
     const executor = createExecutor(run);
@@ -108,7 +121,7 @@ describe('canvas work executor', () => {
   });
 
   it('preserves a failed design report through task settlement and replay', async () => {
-    const outcome: CanvasGenerationOutcome = {
+    const outcome: CanvasWorkOutcome = {
       kind: 'failed',
       failure: {
         runId: 'run-1',
@@ -139,24 +152,20 @@ describe('canvas work executor', () => {
     expect(run.execute).toHaveBeenCalledOnce();
   });
 
-  it('preserves application evidence without claiming the complete brief was satisfied', async () => {
+  it('preserves persistence evidence without claiming the complete brief was satisfied', async () => {
     const run = createRun(async () => ({
-      kind: 'applied',
-      proof: {
-        runId: 'run-1',
-        candidateId: 'candidate-1',
-        revision: 2,
-        revisionDigest: 'digest-2',
-      },
-      rootIds: ['root-1'],
+      kind: 'committed',
+      runId: 'run-1',
+      committedRevision: 'revision-2',
+      report: unavailableReport,
     }));
     const executor = createExecutor(run);
 
     await expect(executor.execute(request('invocation-1'))).resolves.toEqual({
-      kind: 'applied',
+      kind: 'committed',
       invocationId: 'invocation-1',
       runId: 'run-1',
-      rootIds: ['root-1'],
+      committedRevision: 'revision-2',
       report: {
         completion: 'unverified',
         requirementCoverage: 'unavailable',
@@ -208,7 +217,7 @@ describe('canvas work executor', () => {
     'maps a %s generation outcome to the same terminal',
     async (kind) => {
       const run = createRun(
-        async (): Promise<CanvasGenerationOutcome> => ({
+        async (): Promise<CanvasWorkOutcome> => ({
           kind,
         }),
       );
@@ -223,23 +232,19 @@ describe('canvas work executor', () => {
 
   it('replays an identical completion and rejects a conflicting reuse', async () => {
     const run = createRun(async () => ({
-      kind: 'applied',
-      proof: {
-        runId: 'run-1',
-        candidateId: 'candidate-1',
-        revision: 1,
-        revisionDigest: 'digest-1',
-      },
-      rootIds: ['root-1'],
+      kind: 'committed',
+      runId: 'run-1',
+      committedRevision: 'revision-2',
+      report: unavailableReport,
     }));
     const executor = createExecutor(run);
     const firstRequest = request('invocation-1');
 
     await expect(executor.execute(firstRequest)).resolves.toEqual({
-      kind: 'applied',
+      kind: 'committed',
       invocationId: 'invocation-1',
       runId: 'run-1',
-      rootIds: ['root-1'],
+      committedRevision: 'revision-2',
       report: {
         completion: 'unverified',
         requirementCoverage: 'unavailable',
@@ -251,10 +256,10 @@ describe('canvas work executor', () => {
       },
     });
     await expect(executor.execute(firstRequest)).resolves.toEqual({
-      kind: 'applied',
+      kind: 'committed',
       invocationId: 'invocation-1',
       runId: 'run-1',
-      rootIds: ['root-1'],
+      committedRevision: 'revision-2',
       report: {
         completion: 'unverified',
         requirementCoverage: 'unavailable',
@@ -272,7 +277,7 @@ describe('canvas work executor', () => {
   });
 
   it('shares an identical active invocation and refuses a different one', async () => {
-    const outcome = deferred<CanvasGenerationOutcome>();
+    const outcome = deferred<CanvasWorkOutcome>();
     const run = createRun(() => outcome.promise);
     const executor = createExecutor(run);
     const firstRequest = request('invocation-1');
@@ -352,7 +357,7 @@ describe('canvas work executor', () => {
 });
 
 it('uses restored ownership only with no active invocation and never falls back for a foreign active conversation', async () => {
-  const pending = deferred<CanvasGenerationOutcome>();
+  const pending = deferred<CanvasWorkOutcome>();
   const run = createRun(() => pending.promise);
   run.steerRestoredOwnedBy = vi.fn(async () => 'accepted' as const);
   const executor = createExecutor(run);

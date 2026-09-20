@@ -12,13 +12,7 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
-import type {
-  AiChatAgentActivity,
-  AiChatMessage,
-  AiChatTimingActivity,
-  AiTask,
-} from '@/features/ai-agent/domain/aiTask';
-import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import {
   useAiChatTasks,
@@ -60,25 +54,6 @@ export interface WorkSpaceValue {
   updateDraft(taskId: string, update: SetStateAction<AiChatDraft>): void;
   pendingMessages(taskId: string): readonly PendingAgentMessage[];
   agentRun(taskId: string): ConversationAgentRun;
-  recordPrompt(
-    taskId: string,
-    content: string,
-    attachments?: readonly AiAttachmentRef[],
-  ): void;
-  recordAssistantMessage(
-    taskId: string,
-    message: Readonly<Pick<AiChatMessage, 'id' | 'content' | 'activity'>>,
-  ): void;
-  updateAgentActivity(
-    taskId: string,
-    messageId: string,
-    agents: AiChatAgentActivity['agents'],
-  ): void;
-  updateTimingActivity(
-    taskId: string,
-    messageId: string,
-    activity: AiChatTimingActivity,
-  ): void;
   reset(): void;
 }
 
@@ -203,10 +178,6 @@ export function useWorkSpaceValue({
       draft: chatTasks.draft,
       updateDraft: chatTasks.updateDraft,
       agentRun: chatTasks.agentRun,
-      recordPrompt: chatTasks.recordPrompt,
-      recordAssistantMessage: chatTasks.recordAssistantMessage,
-      updateAgentActivity: chatTasks.updateAgentActivity,
-      updateTimingActivity: chatTasks.updateTimingActivity,
       reset,
     }),
     [

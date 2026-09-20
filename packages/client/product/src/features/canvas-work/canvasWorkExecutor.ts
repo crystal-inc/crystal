@@ -5,10 +5,10 @@ import type {
   SpecializedWorkTerminalResult,
 } from '@repo/api-contracts/specialized-work';
 import type {
-  CanvasGenerationOutcome,
-  CanvasGenerationRun,
+  CanvasWorkOutcome,
+  CanvasWorkRun,
   CanvasSteeringResult,
-} from './canvasGenerationRun';
+} from './canvasWorkRun';
 
 export interface CanvasWorkExecutor {
   steerOwnedBy(
@@ -29,7 +29,7 @@ export interface CanvasWorkExecutor {
 }
 
 export interface CanvasWorkExecutorDependencies {
-  readonly run: CanvasGenerationRun;
+  readonly run: CanvasWorkRun;
   readonly ownsTarget: (scope: SpecializedWorkScope) => boolean;
 }
 
@@ -63,25 +63,8 @@ function sameRequest(
 
 function mapOutcome(
   invocationId: string,
-  outcome: CanvasGenerationOutcome,
+  outcome: CanvasWorkOutcome,
 ): SpecializedWorkTerminalResult {
-  if (outcome.kind === 'applied') {
-    return Object.freeze({
-      kind: 'applied',
-      invocationId,
-      runId: outcome.proof.runId,
-      rootIds: [...outcome.rootIds],
-      report: {
-        completion: 'unverified',
-        requirementCoverage: 'unavailable',
-        missingRequirements: null,
-        visualVerification: 'unavailable',
-        resultIds: [],
-        diagnosticIds: [],
-        humanReviewRequirementIds: [],
-      },
-    } satisfies SpecializedWorkTerminalResult);
-  }
   if (outcome.kind === 'partial-valid') {
     return Object.freeze({
       ...outcome,

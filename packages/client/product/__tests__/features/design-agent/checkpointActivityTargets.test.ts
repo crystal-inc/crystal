@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceCheckpointActivityTargets,
   type CheckpointActivityNode,
-} from '@/features/design-agent/checkpointActivityTargets';
+} from '@/features/design-agent/checkpoints/checkpointActivityTargets';
 
 const bounds = (x: number, y = 0) => ({ x, y, width: 40, height: 20 });
 const node = (

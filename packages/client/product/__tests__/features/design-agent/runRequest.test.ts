@@ -8,7 +8,7 @@ import {
   DesignRunRequestError,
   buildRunRequest,
   type DesignRunRequestSnapshotV1,
-} from '../../../src/features/design-agent/runRequest';
+} from '../../../src/features/design-agent/runtime/runRequest';
 
 const digest = (hex: string): string => `sha256:${hex.repeat(64)}`;
 
@@ -101,14 +101,25 @@ describe('buildRunRequest', () => {
   it('binds explicit live application to the run request, with old requests staying review-only', () => {
     expect(
       buildRunRequest(
-        { ...snapshot(), applicationMode: 'LIVE', logicalPageId: 'page-1', requestedDiversity: 'NONE', destination: { kind: 'NEW_ARTBOARD', parentId: null } },
+        {
+          ...snapshot(),
+          applicationMode: 'LIVE',
+          logicalPageId: 'page-1',
+          requestedDiversity: 'NONE',
+          destination: { kind: 'NEW_ARTBOARD', parentId: null },
+        },
         'Design a page',
       ).applicationMode,
     ).toBe('LIVE');
     expect(
       buildRunRequest(snapshot(), 'Design a page').applicationMode,
     ).toBeUndefined();
-    expect(() => buildRunRequest({ ...snapshot(), applicationMode: 'LIVE' }, 'Design a page')).toThrow();
+    expect(() =>
+      buildRunRequest(
+        { ...snapshot(), applicationMode: 'LIVE' },
+        'Design a page',
+      ),
+    ).toThrow();
   });
   it('preserves the observed logical page instead of deriving a first page', () => {
     expect(

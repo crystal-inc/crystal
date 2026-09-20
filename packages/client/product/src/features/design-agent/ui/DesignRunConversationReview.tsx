@@ -1,14 +1,14 @@
 import { DesignRunProgress } from './DesignRunProgress';
-import { designRunActivityMessage } from '../designRunActivity';
-import { useDesignRunConversationOwner } from '../designRunConversationOwnership';
-import { useDesignApprovalMode } from '../designApprovalMode';
+import { designRunActivityMessage } from './designRunActivity';
+import { useDesignRunConversationOwner } from '../runtime/designRunConversationOwnership';
+import { useDesignApprovalMode } from './designApprovalMode';
 import { useState, type ReactNode } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   useDesignRunWorkspacePanel,
   type DesignRunWorkspacePanelV2,
-} from '../DesignRunWorkspaceProvider';
-import { useDesignRun } from '../useDesignRun';
+} from '../composition/DesignRunWorkspaceProvider';
+import { useDesignRun } from './useDesignRun';
 import { projectDesignRunSurface } from './designRunSurface';
 import { useDesignRunCommands } from './useDesignRunCommands';
 import { revealDesignProposal } from './DesignRunCanvasReview';
@@ -78,7 +78,10 @@ function BoundDesignRunConversationReview({
     if (view.authoritativeCommit !== null) {
       return panel.canonicalSyncStatus === 'SYNCED' ? null : (
         <Frame label='Design synchronization'>
-          <p role='status' className='text-title leading-6 text-foreground-secondary'>
+          <p
+            role='status'
+            className='text-title leading-6 text-foreground-secondary'
+          >
             Accepted — syncing the canvas…
           </p>
         </Frame>
@@ -115,7 +118,9 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'SELECTION') {
     return (
       <Frame label='Choose a design direction' failure={failure}>
-        <p className='text-title leading-6 text-foreground'>Choose a direction</p>
+        <p className='text-title leading-6 text-foreground'>
+          Choose a direction
+        </p>
         <div className='flex flex-wrap gap-1'>
           {interaction.candidateIds.map((candidateId, index) => {
             const intent = { kind: 'SELECT_CANDIDATE' as const, candidateId };
@@ -286,7 +291,10 @@ function Frame({
       >
         {children}
         {failure ? (
-          <p role='alert' className='basis-full text-label leading-5 text-danger'>
+          <p
+            role='alert'
+            className='basis-full text-label leading-5 text-danger'
+          >
             {failure}
           </p>
         ) : null}

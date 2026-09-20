@@ -58,10 +58,6 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
-  onRecordLocalPrompt?(
-    content: string,
-    attachments: readonly AiAttachmentRef[],
-  ): void;
   readonly agentRun?:
     | Readonly<{
         state: LiveAgentRunState;
@@ -70,11 +66,6 @@ export interface AiChatSpaceProps {
         stop?(nodeId: string): boolean | Promise<boolean>;
       }>
     | undefined;
-  readonly demo?: Readonly<{
-    running: boolean;
-    start(onAccepted: () => void): boolean;
-    cancel(): void;
-  }>;
 }
 
 function overlayNativeTranscript(
@@ -114,18 +105,14 @@ export function AiChatSpace({
   availableModels,
   onSelectModel,
   onSendMessage,
-  onRecordLocalPrompt,
   agentRun,
-  demo,
 }: AiChatSpaceProps) {
   const [localDraft, setLocalDraft] = useState<AiChatDraft>({
     text: '',
     attachments: [],
   });
   const { text: value, attachments } = draft ?? localDraft;
-  const unsupportedAttachments =
-    attachments.length > 0 &&
-    !(value.trim() === '/ai-flow' && demo && onRecordLocalPrompt);
+  const unsupportedAttachments = attachments.length > 0;
   const updateDraft = onDraftChange ?? setLocalDraft;
   const setValue = (update: SetStateAction<string>) =>
     updateDraft((current) => ({
@@ -165,10 +152,9 @@ export function AiChatSpace({
     : undefined;
   const childSelected = selectedNode?.parentId != null;
   const runStarted = agentRun?.state.kind === 'running';
-  const demoRunning = demo?.running === true;
   const providerRunning = runStarted && agentRun?.cancel !== undefined;
-  const stoppableRun = demoRunning || providerRunning;
-  const stopRun = providerRunning ? agentRun.cancel : demo?.cancel;
+  const stoppableRun = providerRunning;
+  const stopRun = providerRunning ? agentRun.cancel : undefined;
   const stopRunRef = useRef(stopRun);
   const lastGlobalEscapeAtRef = useRef<number | null>(null);
   stopRunRef.current = stopRun;
@@ -177,10 +163,7 @@ export function AiChatSpace({
     (submissionKind === 'initial' && !runStarted) ||
     (!runStarted && task.conversationCanSubmit === false);
   const modelSelectionDisabled =
-    availableModels.length === 0 ||
-    runStarted ||
-    submissionKind !== null ||
-    demoRunning;
+    availableModels.length === 0 || runStarted || submissionKind !== null;
   const localMessageItems: readonly AgentTranscriptItem[] = task.messages.map(
     (message) => ({
       kind: 'message',
@@ -320,20 +303,6 @@ export function AiChatSpace({
   };
 
   const handleSubmit = async (content: string) => {
-    if (content.trim() === '/ai-flow') {
-      if (!demo || !onRecordLocalPrompt) return;
-      const accepted = demo.start(() =>
-        onRecordLocalPrompt(content, attachments),
-      );
-      if (!accepted) return;
-      setValue('');
-      setAttachments((current) => (current === attachments ? [] : current));
-      requestAnimationFrame(() => {
-        bottomRef.current?.scrollIntoView?.({ block: 'end' });
-      });
-      return;
-    }
-
     if (attachments.length > 0) return;
     const nextSubmissionKind = runStarted ? 'active' : 'initial';
     const submissionId = ++nextSubmissionId.current;
@@ -527,12 +496,7 @@ export function AiChatSpace({
           id='editor-ai-chat-composer'
           attachmentActions={
             <DesignApprovalModeSelect
-              disabled={
-                runStarted ||
-                submissionKind !== null ||
-                demoRunning ||
-                childSelected
-              }
+              disabled={runStarted || submissionKind !== null || childSelected}
             />
           }
           value={value}

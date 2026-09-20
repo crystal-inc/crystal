@@ -1,5 +1,5 @@
 import { DesignRunCanvasActivity } from './DesignRunCanvasActivity';
-import { useDesignApprovalMode } from '../designApprovalMode';
+import { useDesignApprovalMode } from './designApprovalMode';
 import { useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -12,8 +12,8 @@ import {
 import {
   useDesignRunWorkspacePanel,
   type DesignRunWorkspacePanelV2,
-} from '../DesignRunWorkspaceProvider';
-import { useDesignRun } from '../useDesignRun';
+} from '../composition/DesignRunWorkspaceProvider';
+import { useDesignRun } from './useDesignRun';
 import { designRunCanvasApprovalGate } from './reviewArtifactState';
 import { useDesignRunCommands } from './useDesignRunCommands';
 

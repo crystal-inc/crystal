@@ -9,9 +9,9 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DesignRunWorkspacePanelV2 } from '@/features/design-agent/DesignRunWorkspaceProvider';
+import type { DesignRunWorkspacePanelV2 } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import type { DesignRunCanvasGenerationSourceV2 } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
-import { publishCurrentDesignRunPanel } from '@/features/design-agent/currentDesignRunPanel';
+import { publishCurrentDesignRunPanel } from '@/features/design-agent/ui/currentDesignRunPanel';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
@@ -67,17 +67,26 @@ const canvasWork = vi.hoisted(() => {
   };
   return {
     ...value,
-    useCanvasWorkExecutor: vi.fn((_dependencies: unknown, _create?: () => unknown) => value),
+    useCanvasWorkExecutor: vi.fn(
+      (_dependencies: unknown, _create?: () => unknown) => value,
+    ),
   };
 });
-const aiFlowCanvasSetup = vi.hoisted(() => ({ fail: false }));
-vi.mock('@/features/design-agent/DesignRunWorkspaceProvider', async (importOriginal) => ({
-  ...await importOriginal<typeof import('@/features/design-agent/DesignRunWorkspaceProvider')>(),
-  useDesignRunWorkspacePanel: () => designRun.panel,
-}));
-vi.mock('@/features/design-agent/canvas-work/designRunCanvasGeneration', () => ({
-  createDesignRunCanvasGeneration: designRun.create,
-}));
+vi.mock(
+  '@/features/design-agent/composition/DesignRunWorkspaceProvider',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@/features/design-agent/composition/DesignRunWorkspaceProvider')
+    >()),
+    useDesignRunWorkspacePanel: () => designRun.panel,
+  }),
+);
+vi.mock(
+  '@/features/design-agent/canvas-work/designRunCanvasGeneration',
+  () => ({
+    createDesignRunCanvasGeneration: designRun.create,
+  }),
+);
 vi.mock('@/features/design-agent/ui/DesignRunCanvasReview', () => ({
   DesignRunCanvasReview: () => null,
 }));
@@ -136,16 +145,6 @@ const conversationPersistence = vi.hoisted(() => ({
   delete: vi.fn(async (_taskId: string, onDeleted: () => void) => {
     onDeleted();
   }),
-}));
-
-vi.mock('@/features/editor/ai-chat/aiFlowDemoCanvas', () => ({
-  createAiFlowDemoCanvasSession: () => {
-    if (aiFlowCanvasSetup.fail) throw new Error('setup failed');
-    return {
-      play: () => new Promise<void>(() => undefined),
-      dispose: () => undefined,
-    };
-  },
 }));
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
@@ -233,7 +232,7 @@ vi.mock('@/navigation/RouterProvider', () => ({
 }));
 
 vi.mock('@/features/canvas-work', () => ({
-  canvasGenerationDependencies: () => ({}),
+  currentCanvasWorkTarget: () => null,
   useCanvasWorkExecutor: canvasWork.useCanvasWorkExecutor,
 }));
 
@@ -344,7 +343,6 @@ afterEach(() => {
     activePageId: 'page-1',
   };
   sceneRootIds.current = [];
-  aiFlowCanvasSetup.fail = false;
   designRun.panel = null;
   publishCurrentDesignRunPanel(null);
 });
@@ -353,7 +351,8 @@ describe('editor work space', () => {
   it('keeps a generation source bound to its document after navigation while following local panel updates', () => {
     let snapshot: DesignRunWorkspacePanelV2;
     const first = {
-      session: {}, onStart: vi.fn(() => true),
+      session: {},
+      onStart: vi.fn(() => true),
       getSnapshot: () => snapshot,
     } as unknown as DesignRunWorkspacePanelV2;
     snapshot = first;
@@ -369,12 +368,15 @@ describe('editor work space', () => {
     expect(source.getSnapshot()).toBe(updated);
 
     const other = {
-      session: {}, onStart: vi.fn(() => true),
+      session: {},
+      onStart: vi.fn(() => true),
     } as unknown as DesignRunWorkspacePanelV2;
     designRun.panel = other;
     mounted.rerender(<PrimaryLayout workspaceId='workspace-2' />);
     publishCurrentDesignRunPanel(other);
-    const input = { prompt: 'Original document' } as Parameters<typeof source.start>[0];
+    const input = { prompt: 'Original document' } as Parameters<
+      typeof source.start
+    >[0];
     source.start(input);
     expect(source.getSnapshot()).toBe(updated);
     expect(updated.onStart).toHaveBeenCalledWith(input);
@@ -414,56 +416,6 @@ describe('editor work space', () => {
     releaseReset();
     await act(async () => reset);
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-  });
-
-  it('runs /ai-flow locally and exposes its live UI without starting a real draft', async () => {
-    const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      '/ai-flow{Enter}',
-    );
-
-    expect(canvasWork.connectScope).not.toHaveBeenCalled();
-    expect(conversationPersistence.sendMessage).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole('button', { name: 'Stop generation' }),
-    ).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
-    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Stopped. Changes already added to the canvas were kept.',
-      ),
-    ).toBeTruthy();
-  });
-
-  it('saves a fresh /ai-flow task before reporting a canvas setup failure', async () => {
-    const user = userEvent.setup();
-    aiFlowCanvasSetup.fail = true;
-    render(<PrimaryLayout workspaceId='workspace-1' />);
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      '/ai-flow{Enter}',
-    );
-
-    const transcript =
-      screen.getByRole('log', { name: 'Conversation' }).textContent ?? '';
-    const failureCopy =
-      'The test flow stopped because the canvas could not be updated.';
-    expect(transcript).toContain('/ai-flow');
-    expect(transcript).toContain(failureCopy);
-    expect(transcript.indexOf('/ai-flow')).toBeLessThan(
-      transcript.indexOf(failureCopy),
-    );
-    expect(
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
-        .value,
-    ).toBe('');
   });
 
   it('shows only a contextual close control while Tokens or AI is open', async () => {

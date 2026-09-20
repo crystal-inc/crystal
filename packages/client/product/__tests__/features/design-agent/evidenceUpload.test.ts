@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   EvidenceUploadError,
   createEvidenceUploader,
-} from '../../../src/features/design-agent/evidenceUpload';
-import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/designRunGateway';
+} from '../../../src/features/design-agent/transport/evidenceUpload';
+import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/transport/designRunGateway';
 
 const digest = (hex: string): string => `sha256:${hex.repeat(64)}`;
 
