@@ -28,11 +28,33 @@ export interface GitHubCommentsApi {
   updateComment(commentId: number, body: string): Promise<void>;
 }
 
-export interface RediffOutcome {
-  prNumber: number;
-  status: 'updated' | 'skipped' | 'failed';
-  /** Present for `'skipped'` and `'failed'` — absent for `'updated'`. */
-  reason?: string;
+// Discriminated on `status` so `reason` is compiler-enforced: required for
+// `'skipped'`/`'failed'`, absent for `'updated'`.
+export type RediffOutcome =
+  | { prNumber: number; status: 'updated' }
+  | { prNumber: number; status: 'skipped'; reason: string }
+  | { prNumber: number; status: 'failed'; reason: string };
+
+export interface RediffSummary {
+  updated: number;
+  skipped: number;
+  failed: number;
+  total: number;
+  /** Every non-skipped pull request failed and at least one was attempted —
+   *  ten-out-of-ten, not one flaky call. Skips carry no signal either way. */
+  systemicFailure: boolean;
+}
+
+export function summarizeOutcomes(outcomes: readonly RediffOutcome[]): RediffSummary {
+  const updated = outcomes.filter((o) => o.status === 'updated').length;
+  const skipped = outcomes.filter((o) => o.status === 'skipped').length;
+  const failed = outcomes.filter((o) => o.status === 'failed').length;
+  const attempted = updated + failed;
+  return { updated, skipped, failed, total: outcomes.length, systemicFailure: attempted > 0 && updated === 0 };
+}
+
+export function formatSummaryLine(summary: RediffSummary): string {
+  return `[rediff] summary: ${summary.updated} updated, ${summary.skipped} skipped, ${summary.failed} failed (of ${summary.total} open pull requests)`;
 }
 
 /**
@@ -46,13 +68,11 @@ export function findStickyComment(comments: readonly RawComment[]): RawComment |
 }
 
 /**
- * Re-diffs every open pull request's sticky comment against `baseline`.
- * A comment with no usable embed — missing entirely, a stale
- * `PERF_HARNESS_VERSION`, or structurally invalid — is a SKIP with a logged
- * reason (R-4): that pull request predates this feature, or its embed did,
- * and refreshes on its next push. A per-pull-request failure (a broken
- * `GitHubCommentsApi` call) does not stop the remaining pull requests; it is
- * recorded as `'failed'` and the caller decides how to report it.
+ * Re-diffs every open pull request's sticky comment against `baseline`. A
+ * missing/stale/invalid embed is a SKIP (normal outcome, not a failure). A
+ * per-pull-request error is a `::warning::`-annotated `'failed'` outcome and
+ * the loop continues — `summarizeOutcomes` decides whether the whole run is
+ * a systemic failure (see its own doc comment).
  */
 export async function rediffOpenPullRequests(
   api: GitHubCommentsApi,
@@ -103,7 +123,7 @@ export async function rediffOpenPullRequests(
       outcomes.push({ prNumber: pr.number, status: 'updated' });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      log(`[rediff] pull request #${pr.number}: failed — ${reason}`);
+      log(`::warning title=perf rediff failed for pull request #${pr.number}::${reason}`);
       outcomes.push({ prNumber: pr.number, status: 'failed', reason });
     }
   }
