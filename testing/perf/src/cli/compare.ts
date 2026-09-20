@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PERF_HARNESS_VERSION } from '../index';
+import { PERF_HARNESS_VERSION } from '../version';
 import { diffResults, type ComparisonRow } from './diffResults';
 import { buildOutput, type PerfCliOutput } from './output';
 import { runAll, type RunAllOptions } from './runAll';
