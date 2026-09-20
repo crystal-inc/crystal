@@ -193,6 +193,9 @@ export interface CanvasStateProvider {
    */
   commitEphemeral(fn: () => void): void;
 
+  /** Gate background geometry persistence without disabling explicit user edits. */
+  canCommitDerivedGeometry?(): boolean;
+
   // Selection mutations
   select(
     targets: readonly SceneTarget[],
