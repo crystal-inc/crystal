@@ -33,13 +33,13 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import | What |
-| --- | --- |
-| `@repo/product/ProductApp` | the whole application, rendered by a host |
-| `@repo/product/composition` | service composition for the running app |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set |
-| `@repo/product/platform` | `ClientHost` contract + registry |
-| `@repo/product/styles.css` | the product stylesheet |
+| Import                                     | What                                      |
+| ------------------------------------------ | ----------------------------------------- |
+| `@repo/product/ProductApp`                 | the whole application, rendered by a host |
+| `@repo/product/composition`                | service composition for the running app   |
+| `@repo/product/createLocalProductServices` | the local (browser/native) service set    |
+| `@repo/product/platform`                   | `ClientHost` contract + registry          |
+| `@repo/product/styles.css`                 | the product stylesheet                    |
 
 ## `ClientHost` — the one platform seam
 
@@ -59,7 +59,7 @@ interface ClientHost {
 ```
 
 A host is installed once, at startup, by its application. Product code reads
-capabilities off the host; it never asks *which* platform it is running on.
+capabilities off the host; it never asks _which_ platform it is running on.
 
 For the rarer case where the difference is in the module itself rather than in a
 capability, resolution picks a platform-suffixed file:
@@ -108,9 +108,9 @@ web-import            — captured web page → design tree conversion
 design-agent          — the server-run design agent: durable design runs behind
                         the AI panel's canvas work, the on-canvas review, and
                         the full run panel as a devtools tab (see below)
-assisted-draft        — assisted generation
-frontier-dev · frontier-render · frontier-evaluator — generation program surfaces
-e2e-fixtures          — deterministic scenarios the E2E suite prepares
+canvas-work           — scoped conversation-to-design-run dispatch and cancellation
+e2e-fixtures          — deterministic scenarios the E2E suite prepares, including
+                        candidate-render regression fixtures
 ```
 
 ### Inside `features/editor`
@@ -142,9 +142,9 @@ core/                 — the editor's domain layer (no JSX)
 
 The AI panel is a conversation and stays one. When the agent runtime delegates
 canvas work to the client, an editor composed with a design runtime executes
-it as a durable, server-owned design run (`frontierRun` v2) rather than the
-client-side draft pipeline: `createDesignRunCanvasGeneration` is the
-`CanvasGenerationRun` the canvas-work executor drives, and the client never
+it as a durable, server-owned design run (`frontierRun` v2).
+`createDesignRunCanvasGeneration` is the
+`CanvasWorkRun` the canvas-work executor drives, and the client never
 writes a candidate into the document. The run is bound once per open document
 by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
 
@@ -160,8 +160,22 @@ through `currentDesignRunPanel`.
 The runtime itself is composed by `createEditorDesignAgentRuntime` and joins
 the authenticated stack: the local composition supplies it, together with
 `auth`, when the host names an identity provider (`VITE_AUTH_SIGN_IN_URL`).
-Without one the editor runs unauthenticated and keeps the client-side draft
-pipeline.
+Without one the editor runs unauthenticated: local editing remains available,
+and delegated AI canvas work reports `DESIGN_RUNTIME_UNAVAILABLE` without
+changing the document.
+
+The feature is split by ownership:
+
+- `composition/` binds the authenticated runtime to application and document lifetimes.
+- `runtime/` owns request admission, sessions, reducers, and conversation ownership.
+- `transport/` owns RPC access, event streams, and evidence uploads.
+- `checkpoints/` verifies resources and projects checkpoints through canonical handoff.
+- `review/` verifies review artifacts and prepares decision previews.
+- `canvas-work/` adapts conversation delegations to durable runs.
+- `ui/` contains the conversation, canvas, and devtools presentation.
+
+`@repo/product/design-agent` is the public surface. Protocol types come directly
+from `@repo/api-contracts`; the product does not forward shared contract types.
 
 ## The three layers, and the rule that keeps them apart
 

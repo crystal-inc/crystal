@@ -1,28 +1,22 @@
 import { useCallback, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
-import {
-  createCanvasGenerationRun,
-  type CanvasGenerationDependencies,
-  type CanvasGenerationRun,
-  type CanvasSteeringResult,
-} from './canvasGenerationRun';
+import { type CanvasWorkRun, type CanvasSteeringResult } from './canvasWorkRun';
 import {
   createCanvasWorkExecutor,
   type CanvasWorkExecutor,
 } from './canvasWorkExecutor';
-import { canvasWorkScopeOwnsTarget } from './canvasWorkTargetOwnership';
+import {
+  canvasWorkScopeOwnsTarget,
+  type CanvasWorkTargetIdentity,
+} from './canvasWorkTargetOwnership';
+import { createUnavailableCanvasWorkRun } from './unavailableCanvasWorkRun';
 import { runSpecializedWorkClient } from './specializedWorkClient';
 
 export function useCanvasWorkExecutor(
-  dependencies: CanvasGenerationDependencies,
-  /**
-   * The generation the executor drives. Absent, the client-side draft
-   * pipeline; a composition with a durable design runtime supplies the run
-   * that executes on the server instead. Creates a fresh run for each mounted
-   * lifetime, including React's development setup/cleanup replay.
-   */
-  createRun?: () => CanvasGenerationRun,
+  getTarget: () => CanvasWorkTargetIdentity | null,
+  /** Creates a fresh durable run for each mounted editor lifetime. */
+  createRun?: () => CanvasWorkRun,
 ): Readonly<{
   connectScope(
     opened: SpecializedWorkScopeOpenedEvent,
@@ -71,9 +65,8 @@ export function useCanvasWorkExecutor(
     // generation cannot be revived by replacing only its AbortController.
     const controller = new AbortController();
     const executor = createCanvasWorkExecutor({
-      run: createRun?.() ?? createCanvasGenerationRun(dependencies),
-      ownsTarget: (scope) =>
-        canvasWorkScopeOwnsTarget(dependencies.getCommitTarget(), scope),
+      run: createRun?.() ?? createUnavailableCanvasWorkRun(),
+      ownsTarget: (scope) => canvasWorkScopeOwnsTarget(getTarget(), scope),
     });
     lifetimeRef.current = { executor, signal: controller.signal };
     return () => {

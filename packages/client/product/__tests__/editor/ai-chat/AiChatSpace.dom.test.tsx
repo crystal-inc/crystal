@@ -167,10 +167,9 @@ afterEach(cleanup);
 function AttachedDraftHarness({
   text,
   ...props
-}: Pick<
-  ComponentProps<typeof AiChatSpace>,
-  'onSendMessage' | 'demo' | 'onRecordLocalPrompt'
-> & { text: string }) {
+}: Pick<ComponentProps<typeof AiChatSpace>, 'onSendMessage'> & {
+  text: string;
+}) {
   const [draft, setDraft] = useState<AiChatDraft>({
     text,
     attachments: [
@@ -229,34 +228,6 @@ describe('AiChatSpace', () => {
     expect(input.hasAttribute('aria-describedby')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(send).toHaveBeenCalledExactlyOnceWith('Use the attached reference');
-  });
-
-  it('keeps attachment submission available for the existing local demo', async () => {
-    const send = vi.fn(() => true);
-    const record = vi.fn();
-    const { user } = await renderWithDoc(
-      <AttachedDraftHarness
-        text='/ai-flow'
-        onSendMessage={send}
-        onRecordLocalPrompt={record}
-        demo={{
-          running: false,
-          start: (accepted) => {
-            accepted();
-            return true;
-          },
-          cancel: vi.fn(),
-        }}
-      />,
-    );
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(record).toHaveBeenCalledWith('/ai-flow', [
-      expect.objectContaining({ id: 'reference-1' }),
-    ]);
-    expect(send).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole('button', { name: 'Remove reference.png' }),
-    ).toBeNull();
   });
 
   it.each([true, false])(

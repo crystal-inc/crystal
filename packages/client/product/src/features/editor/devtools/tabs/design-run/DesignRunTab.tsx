@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import {
   getCurrentDesignRunPanel,
   subscribeCurrentDesignRunPanel,
-} from '@/features/design-agent/currentDesignRunPanel';
+} from '@/features/design-agent/ui/currentDesignRunPanel';
 import { DesignRunPanel } from '@/features/design-agent/ui/DesignRunPanel';
 import { DesignRunDiagnostics } from './DesignRunDiagnostics';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
@@ -33,7 +33,9 @@ export function DesignRunTab() {
       <DesignRunDiagnostics
         session={panel.session}
         startReadiness={panel.startReadiness}
-        documentHead={workspaceHeadRegistry.storeFor(panel.session.getState().scope.documentId).getSnapshot()}
+        documentHead={workspaceHeadRegistry
+          .storeFor(panel.session.getState().scope.documentId)
+          .getSnapshot()}
       />
       <DesignRunPanel {...panel} />
     </div>

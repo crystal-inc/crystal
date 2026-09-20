@@ -1,11 +1,11 @@
 import type { RunSnapshotV1 } from '@repo/api-contracts';
-import { waitForRunDelivery } from '@/features/design-agent/eventStreamWait';
+import { waitForRunDelivery } from '@/features/design-agent/transport/eventStreamWait';
 import { describe, expect, it, vi } from 'vitest';
-import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/designRunGateway';
+import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/transport/designRunGateway';
 import {
   createDesignRunEventConsumer,
   createDesignRunEventStream,
-} from '../../../src/features/design-agent/eventStream';
+} from '../../../src/features/design-agent/transport/eventStream';
 import {
   checkpointEvent,
   fences,

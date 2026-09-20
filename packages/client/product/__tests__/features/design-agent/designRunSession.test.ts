@@ -10,22 +10,22 @@ import {
   type ResumableRunLocatorResultV1,
 } from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
-import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/designRunGateway';
+import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/transport/designRunGateway';
 import type {
   DesignRunDependenciesV2,
   DesignRunEventStreamFactoryV2,
-} from '../../../src/features/design-agent/designRunDependencies';
+} from '../../../src/features/design-agent/runtime/designRunDependencies';
 import {
   DesignRunCommandDispatchError,
   createDesignRunSessionRegistry,
   type DesignRunCommandIntentV2,
-} from '../../../src/features/design-agent/designRunSession';
+} from '../../../src/features/design-agent/runtime/designRunSession';
 import {
   createDesignRunEventStream,
   type DesignRunConnectionStatusV2,
   type DesignRunEventStreamOptionsV2,
-} from '../../../src/features/design-agent/eventStream';
-import { createDesignRunViewState } from '../../../src/features/design-agent/designRunReducer';
+} from '../../../src/features/design-agent/transport/eventStream';
+import { createDesignRunViewState } from '../../../src/features/design-agent/runtime/designRunReducer';
 import { digest, fences, snapshot, terminalEvent } from './_eventFixtures';
 
 function deferred<T>() {

@@ -7,7 +7,7 @@ import type {
   RunStartPolicyV1,
   RunStatusV1,
 } from '@repo/api-contracts';
-import type { DesignRunDestinationOptionV2 } from '../designRunRuntime';
+import type { DesignRunDestinationOptionV2 } from '../runtime/designRunRuntime';
 
 export type DesignRunCanonicalSyncStatusV2 = 'SYNCED' | 'SYNCING' | 'UNKNOWN';
 
@@ -227,7 +227,7 @@ export type DesignRunPreviewStateV2 =
       status: 'READY' | 'PRESENTED';
       reviewArtifactHash: string;
       sceneArtifactHash: string;
-      image: import('../decisionPreview').DesignRunPreviewImageV2;
+      image: import('../review/decisionPreview').DesignRunPreviewImageV2;
     }>;
 
 /**
@@ -242,7 +242,7 @@ export type DesignRunCheckpointPresentationV2 =
       status: 'PROJECTED' | 'STALE';
       bounds?: Bounds | null;
       regionBounds?: Readonly<Record<string, Bounds>>;
-      activityTargets?: import('../checkpointActivityTargets').CheckpointActivityTargets;
+      activityTargets?: import('../checkpoints/checkpointActivityTargets').CheckpointActivityTargets;
       runId: string;
       checkpointId: string;
       checkpointHash: string;

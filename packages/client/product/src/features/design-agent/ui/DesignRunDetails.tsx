@@ -1,5 +1,5 @@
 import type { RollbackResultV1 } from '@repo/api-contracts';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 
 export interface DesignRunDetailsProps {
   view: DesignRunViewStateV2;

@@ -1,6 +1,6 @@
 import { Shield } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { useDesignApprovalMode } from '../designApprovalMode';
+import { useDesignApprovalMode } from './designApprovalMode';
 
 export function DesignApprovalModeSelect({
   disabled = false,

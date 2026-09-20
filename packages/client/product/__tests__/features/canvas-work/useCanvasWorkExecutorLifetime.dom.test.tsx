@@ -12,7 +12,7 @@ import type {
   SpecializedWorkExecutorCapability,
   SpecializedWorkScopeOpenedEvent,
 } from '@repo/api-contracts/specialized-work';
-import type { CanvasGenerationDependencies } from '@/features/canvas-work/canvasGenerationRun';
+import type { CanvasWorkRun } from '@/features/canvas-work/canvasWorkRun';
 import { useCanvasWorkExecutor } from '@/features/canvas-work/useCanvasWorkExecutor';
 
 const apiBoundary = vi.hoisted(() => ({
@@ -59,28 +59,18 @@ const opened: SpecializedWorkScopeOpenedEvent = {
   },
 };
 
-const dependencies: CanvasGenerationDependencies = {
-  gateway: {
-    async *generate() {
-      yield { kind: 'failed' } as const;
-    },
-  },
-  projection: {
-    show: async () => {
-      throw new Error('no canvas execution is delivered');
-    },
-    clear: vi.fn(),
-  },
-  getCommitTarget: () => null,
-  getPlacement: () => ({ x: 0, y: 0, width: 960 }),
-  applyCandidate: async () => [],
-  select: () => undefined,
-  focus: () => undefined,
-};
+const dispose = vi.fn(async () => {});
+const createRun = (): CanvasWorkRun => ({
+  execute: async () => ({ kind: 'failed' }),
+  terminate: () => false,
+  reset: async () => {},
+  dispose,
+});
+const getTarget = () => null;
 
 function RuntimeOwner() {
   const [showPresentation, setShowPresentation] = useState(true);
-  const canvasWork = useCanvasWorkExecutor(dependencies);
+  const canvasWork = useCanvasWorkExecutor(getTarget, createRun);
 
   return (
     <>
@@ -115,8 +105,7 @@ describe('useCanvasWorkExecutor runtime ownership', () => {
     async (reactStrictMode) => {
       const view = render(<RuntimeOwner />, { reactStrictMode });
       const user = userEvent.setup();
-      const initialClears = vi.mocked(dependencies.projection.clear).mock.calls
-        .length;
+      const initialClears = dispose.mock.calls.length;
 
       await user.click(screen.getByRole('button', { name: 'Connect runtime' }));
       await waitFor(() => expect(apiBoundary.observe).toHaveBeenCalledOnce());
@@ -135,20 +124,17 @@ describe('useCanvasWorkExecutor runtime ownership', () => {
 
       expect(connectionSignal?.aborted).toBe(true);
       expect(connectionSignal?.reason).toBe('executor-disposed');
-      expect(dependencies.projection.clear).toHaveBeenCalledTimes(
-        initialClears + 1,
-      );
+      expect(dispose).toHaveBeenCalledTimes(initialClears + 1);
     },
   );
 
   it('does not reconnect or revive generation through callbacks retained after unmount', async () => {
-    const view = renderHook(() => useCanvasWorkExecutor(dependencies), {
+    const view = renderHook(() => useCanvasWorkExecutor(getTarget, createRun), {
       reactStrictMode: true,
     });
     const canvas = view.result.current;
     view.unmount();
-    const clearsAfterUnmount = vi.mocked(dependencies.projection.clear).mock
-      .calls.length;
+    const clearsAfterUnmount = dispose.mock.calls.length;
 
     await canvas.connectScope(opened, new AbortController().signal);
     expect(canvas.cancelOwnedBy('conversation-1')).toBe(false);
@@ -158,8 +144,6 @@ describe('useCanvasWorkExecutor runtime ownership', () => {
     await canvas.reset();
 
     expect(apiBoundary.observe).not.toHaveBeenCalled();
-    expect(dependencies.projection.clear).toHaveBeenCalledTimes(
-      clearsAfterUnmount,
-    );
+    expect(dispose).toHaveBeenCalledTimes(clearsAfterUnmount);
   });
 });

@@ -1,9 +1,9 @@
 import {
   bindDesignRunConversation,
   getDesignRunConversationOwner,
-} from '@/features/design-agent/designRunConversationOwnership';
+} from '@/features/design-agent/runtime/designRunConversationOwnership';
 import { StrictMode } from 'react';
-import { useDesignApprovalMode } from '@/features/design-agent/designApprovalMode';
+import { useDesignApprovalMode } from '@/features/design-agent/ui/designApprovalMode';
 import {
   act,
   cleanup,
@@ -19,11 +19,11 @@ import {
   DesignRunWorkspaceProvider,
   type DesignRunProductRuntimeV2,
   type DesignRunWorkspaceUiSnapshotV2,
-} from '@/features/design-agent/DesignRunWorkspaceProvider';
+} from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import type {
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '@/features/design-agent/designRunSession';
+} from '@/features/design-agent/runtime/designRunSession';
 import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';

@@ -5,19 +5,19 @@ import {
 import {
   bindDesignRunConversation,
   getDesignRunConversationOwner,
-} from '../designRunConversationOwnership';
-import { useDesignApprovalMode } from '../designApprovalMode';
+} from '../runtime/designRunConversationOwnership';
+import { useDesignApprovalMode } from '../ui/designApprovalMode';
 import type {
-  CanvasGenerationOutcome,
-  CanvasGenerationRun,
+  CanvasWorkOutcome,
+  CanvasWorkRun,
   CanvasSteeringResult,
-} from '@/features/canvas-work/canvasGenerationRun';
-import { resolveDesignRunDraft } from '../designRunComposer';
+} from '@/features/canvas-work/canvasWorkRun';
+import { resolveDesignRunDraft } from '../ui/designRunComposer';
 import type {
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '../designRunSession';
-import type { DesignRunWorkspaceUiSnapshotV2 } from '../DesignRunWorkspaceProvider';
+} from '../runtime/designRunSession';
+import type { DesignRunWorkspaceUiSnapshotV2 } from '../composition/DesignRunWorkspaceProvider';
 import { EMPTY_DESIGN_RUN_DRAFT } from '../ui/designRunDraft';
 import type { DesignRunStartInputV2 } from '../ui/types';
 
@@ -53,7 +53,7 @@ function readinessFailure(
   status: ReturnType<
     DesignRunCanvasGenerationSourceV2['getSnapshot']
   >['startReadiness']['status'],
-): CanvasGenerationOutcome {
+): CanvasWorkOutcome {
   const code =
     status === 'DOCUMENT_UNAVAILABLE'
       ? 'DOCUMENT_NOT_SYNCED'
@@ -87,9 +87,7 @@ function readinessFailure(
  *
  * Keep document persistence separate from preview readiness and brief coverage.
  */
-function outcomeOf(
-  state: DesignRunSessionStateV2,
-): CanvasGenerationOutcome | null {
+function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
   const view = state.viewState;
   if (view === null) {
     return state.phase === 'FAILED' ? { kind: 'failed' } : null;
@@ -198,7 +196,7 @@ function outcomeOf(
 export function createDesignRunCanvasGeneration(
   source: DesignRunCanvasGenerationSourceV2,
   options: DesignRunCanvasGenerationOptions = {},
-): CanvasGenerationRun {
+): CanvasWorkRun {
   const boundScope = { ...source.session.getState().scope };
   let disposed = false;
   const readinessTimeoutMs =
@@ -351,7 +349,7 @@ export function createDesignRunCanvasGeneration(
       let cancellation: Promise<void> | null = null;
       let settled = false;
       let unsubscribe = () => {};
-      let settle!: (value: CanvasGenerationOutcome) => void;
+      let settle!: (value: CanvasWorkOutcome) => void;
       const cancelOwnedRun = () => {
         if (
           !ownedRunId ||
@@ -394,7 +392,7 @@ export function createDesignRunCanvasGeneration(
             : 'cancelled',
         );
       };
-      const outcome = new Promise<CanvasGenerationOutcome>((resolve) => {
+      const outcome = new Promise<CanvasWorkOutcome>((resolve) => {
         settle = (value) => {
           if (settled) return;
           settled = true;

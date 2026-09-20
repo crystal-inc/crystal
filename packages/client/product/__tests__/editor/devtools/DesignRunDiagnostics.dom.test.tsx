@@ -3,14 +3,17 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DesignRunDiagnostics } from '@/features/editor/devtools/tabs/design-run/DesignRunDiagnostics';
-import type { DesignRunSessionStateV2 } from '@/features/design-agent/designRunSession';
-import { createDesignRunViewState } from '@/features/design-agent/designRunReducer';
+import type { DesignRunSessionStateV2 } from '@/features/design-agent/runtime/designRunSession';
+import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
 import {
   snapshot,
   terminalEvent,
 } from '../../features/design-agent/_eventFixtures';
 
-function sessionFixture(live?: { completion: 'partial' | 'unverified'; stopReason: 'failed' | 'cancelled' | 'completed' }) {
+function sessionFixture(live?: {
+  completion: 'partial' | 'unverified';
+  stopReason: 'failed' | 'cancelled' | 'completed';
+}) {
   const payload = terminalEvent(1).payload;
   if (payload.kind !== 'RUN_TERMINATED')
     throw new Error('Terminal fixture expected');
@@ -22,18 +25,29 @@ function sessionFixture(live?: { completion: 'partial' | 'unverified'; stopReaso
     viewState: createDesignRunViewState(
       snapshot({
         outcome: {
-          ...(live ? RunOutcomeSchema.parse({
-            ...payload.outcome,
-            code: 'LIVE_APPLIED',
-            canonicalVersionTruth: { kind: 'LIVE_APPLIED', application: {
-              applicationId: 'application-1', runId: 'run-1', checkpointId: 'checkpoint-1',
-              checkpointHash: `sha256:${'a'.repeat(64)}`, branchId: 'branch-1',
-              documentId: 'document-1', logicalPageId: 'page-1', serverSequence: 1,
-              stateHash: `sha256:${'b'.repeat(64)}`, rootIds: ['root-1'],
-            } },
-            derivedCanonicalVersionChanged: true,
-            payload: { kind: 'LIVE_APPLICATION', ...live },
-          }) : payload.outcome),
+          ...(live
+            ? RunOutcomeSchema.parse({
+                ...payload.outcome,
+                code: 'LIVE_APPLIED',
+                canonicalVersionTruth: {
+                  kind: 'LIVE_APPLIED',
+                  application: {
+                    applicationId: 'application-1',
+                    runId: 'run-1',
+                    checkpointId: 'checkpoint-1',
+                    checkpointHash: `sha256:${'a'.repeat(64)}`,
+                    branchId: 'branch-1',
+                    documentId: 'document-1',
+                    logicalPageId: 'page-1',
+                    serverSequence: 1,
+                    stateHash: `sha256:${'b'.repeat(64)}`,
+                    rootIds: ['root-1'],
+                  },
+                },
+                derivedCanonicalVersionChanged: true,
+                payload: { kind: 'LIVE_APPLICATION', ...live },
+              })
+            : payload.outcome),
           diagnosticIds: ['INVALID_PROVIDER_RESPONSE'],
         },
       }),
@@ -122,18 +136,40 @@ it('exposes a selectable report when the clipboard is denied', async () => {
 
 it('includes admission and document connectivity evidence even when no run was created', async () => {
   const user = userEvent.setup();
-  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+  const write = vi
+    .spyOn(navigator.clipboard, 'writeText')
+    .mockResolvedValue(undefined);
   const session = sessionFixture();
   session.reset();
-  render(<DesignRunDiagnostics session={session}
-    startReadiness={{ status: 'DOCUMENT_UNAVAILABLE', message: 'Waiting for this document to sync.' }}
-    documentHead={{ documentId: 'document-1', connectivity: 'offline', generation: null, serverSequence: null, stateHash: null, lastDesignAgentReceipt: null }}
-  />);
-  await user.click(screen.getByRole('button', { name: 'Copy diagnostic JSON' }));
+  render(
+    <DesignRunDiagnostics
+      session={session}
+      startReadiness={{
+        status: 'DOCUMENT_UNAVAILABLE',
+        message: 'Waiting for this document to sync.',
+      }}
+      documentHead={{
+        documentId: 'document-1',
+        connectivity: 'offline',
+        generation: null,
+        serverSequence: null,
+        stateHash: null,
+        lastDesignAgentReceipt: null,
+      }}
+    />,
+  );
+  await user.click(
+    screen.getByRole('button', { name: 'Copy diagnostic JSON' }),
+  );
   expect(JSON.parse(write.mock.calls[0]![0])).toMatchObject({
     runId: null,
     startReadiness: 'DOCUMENT_UNAVAILABLE',
-    documentHead: { connectivity: 'offline', generation: null, serverSequence: null, stateHash: null },
+    documentHead: {
+      connectivity: 'offline',
+      generation: null,
+      serverSequence: null,
+      stateHash: null,
+    },
   });
   expect(write.mock.calls[0]![0]).not.toContain('credentials');
 });
@@ -143,12 +179,21 @@ it.each([
   { completion: 'unverified', stopReason: 'completed' },
   { completion: 'partial', stopReason: 'failed' },
   { completion: 'partial', stopReason: 'cancelled' },
-] as const)('copies LIVE completion and stop reason: $completion/$stopReason', async (live) => {
-  const user = userEvent.setup();
-  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
-  render(<DesignRunDiagnostics session={sessionFixture(live)} />);
-  await user.click(screen.getByRole('button', {name: 'Copy diagnostic JSON'}));
-  expect(JSON.parse(write.mock.calls[0]![0])).toMatchObject({
-    outcome: 'LIVE_APPLIED', canonicalVersionChanged: true, ...live,
-  });
-});
+] as const)(
+  'copies LIVE completion and stop reason: $completion/$stopReason',
+  async (live) => {
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockResolvedValue(undefined);
+    render(<DesignRunDiagnostics session={sessionFixture(live)} />);
+    await user.click(
+      screen.getByRole('button', { name: 'Copy diagnostic JSON' }),
+    );
+    expect(JSON.parse(write.mock.calls[0]![0])).toMatchObject({
+      outcome: 'LIVE_APPLIED',
+      canonicalVersionChanged: true,
+      ...live,
+    });
+  },
+);

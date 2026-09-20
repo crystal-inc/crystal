@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
+import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
 import type { BrowserAuthSnapshot } from '@/features/auth/authSession';
 
 function fixture() {

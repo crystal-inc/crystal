@@ -14,9 +14,6 @@ import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specia
 import {
   createAiTask,
   selectAiTaskModel,
-  type AiChatAgentActivity,
-  type AiChatMessage,
-  type AiChatTimingActivity,
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -37,25 +34,6 @@ interface AiChatTaskCollection {
   rename(taskId: string, title: string): void;
   duplicate(taskId: string): void;
   selectModel(taskId: string, model: string): void;
-  recordPrompt(
-    taskId: string,
-    content: string,
-    attachments?: readonly AiAttachmentRef[],
-  ): void;
-  recordAssistantMessage(
-    taskId: string,
-    message: Readonly<Pick<AiChatMessage, 'id' | 'content' | 'activity'>>,
-  ): void;
-  updateAgentActivity(
-    taskId: string,
-    messageId: string,
-    agents: AiChatAgentActivity['agents'],
-  ): void;
-  updateTimingActivity(
-    taskId: string,
-    messageId: string,
-    activity: AiChatTimingActivity,
-  ): void;
   remove(
     taskId: string,
     onRemoved: (fallbackTaskId: string | null) => void,
@@ -434,125 +412,6 @@ export function useAiChatTasks({
     [availableModels, setTasks],
   );
 
-  const recordPrompt = useCallback(
-    (
-      taskId: string,
-      content: string,
-      attachments: readonly AiAttachmentRef[] = [],
-    ) => {
-      const nextContent = content.trim();
-      if (!nextContent && attachments.length === 0) return;
-      setTasks((current) =>
-        current.map((task) => {
-          if (task.id !== taskId) return task;
-          const messageId = `message-${generateId()}`;
-          return {
-            ...task,
-            messages: [
-              ...task.messages,
-              {
-                id: messageId,
-                turnId: `local-turn-${messageId}`,
-                role: 'user',
-                content: nextContent,
-                ...(attachments.length > 0
-                  ? {
-                      attachments: attachments.map((attachment) => ({
-                        ...attachment,
-                      })),
-                    }
-                  : {}),
-              },
-            ],
-          };
-        }),
-      );
-    },
-    [setTasks],
-  );
-
-  const recordAssistantMessage = useCallback(
-    (
-      taskId: string,
-      message: Readonly<Pick<AiChatMessage, 'id' | 'content' | 'activity'>>,
-    ) => {
-      setTasks((current) =>
-        current.map((task) => {
-          if (task.id !== taskId) return task;
-          const latestUserTurnId = [...task.messages]
-            .reverse()
-            .find((candidate) => candidate.role === 'user')?.turnId;
-          return {
-            ...task,
-            messages: [
-              ...task.messages,
-              {
-                id: message.id,
-                turnId: latestUserTurnId ?? `local-turn-${message.id}`,
-                role: 'assistant',
-                content: message.content,
-                ...(message.activity ? { activity: message.activity } : {}),
-              },
-            ],
-          };
-        }),
-      );
-    },
-    [setTasks],
-  );
-
-  const updateAgentActivity = useCallback(
-    (
-      taskId: string,
-      messageId: string,
-      agents: AiChatAgentActivity['agents'],
-    ) => {
-      setTasks((current) =>
-        current.map((task) =>
-          task.id !== taskId
-            ? task
-            : {
-                ...task,
-                messages: task.messages.map((message) =>
-                  message.id !== messageId ||
-                  message.activity?.kind !== 'agent-progress'
-                    ? message
-                    : {
-                        ...message,
-                        activity: {
-                          kind: 'agent-progress',
-                          agents: agents.map((agent) => ({ ...agent })),
-                        },
-                      },
-                ),
-              },
-        ),
-      );
-    },
-    [setTasks],
-  );
-
-  const updateTimingActivity = useCallback(
-    (taskId: string, messageId: string, activity: AiChatTimingActivity) => {
-      setTasks((current) =>
-        current.map((task) =>
-          task.id !== taskId
-            ? task
-            : {
-                ...task,
-                messages: task.messages.map((message) =>
-                  message.id !== messageId ||
-                  message.activity?.kind !== 'run-timing'
-                    ? message
-                    : { ...message, activity: { ...activity } },
-                ),
-              },
-        ),
-      );
-    },
-    [setTasks],
-  );
-
   const remove = useCallback(
     async (
       taskId: string,
@@ -927,10 +786,6 @@ export function useAiChatTasks({
     rename,
     duplicate,
     selectModel,
-    recordPrompt,
-    recordAssistantMessage,
-    updateAgentActivity,
-    updateTimingActivity,
     remove,
     sendMessage,
     pendingMessages,

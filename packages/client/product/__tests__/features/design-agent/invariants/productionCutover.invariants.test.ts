@@ -115,7 +115,7 @@ describe('design-agent production cutover', () => {
       panelConsumers.map((path) => relative(sourceRoot, path)).sort(),
     ).toEqual([
       // The provider names the panel's PROPS type; the barrel exports the panel.
-      'features/design-agent/DesignRunWorkspaceProvider.tsx',
+      'features/design-agent/composition/DesignRunWorkspaceProvider.tsx',
       'features/design-agent/index.ts',
     ]);
 
@@ -136,7 +136,7 @@ describe('design-agent production cutover', () => {
         )
         .map(({ path }) => path)
         .sort(),
-    ).toEqual(['checkpointProjection.ts']);
+    ).toEqual(['checkpoints/checkpointProjection.ts']);
   });
 
   it('owns authentication, realtime collaboration and the design registry above the editor route', () => {

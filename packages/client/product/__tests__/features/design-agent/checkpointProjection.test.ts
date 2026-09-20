@@ -1,4 +1,4 @@
-import { createDesignRunEventConsumer } from '@/features/design-agent/eventStream';
+import { createDesignRunEventConsumer } from '@/features/design-agent/transport/eventStream';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -19,18 +19,18 @@ import {
 import type {
   CheckpointArtifactExpectationsV2,
   PreparedCheckpointArtifactV2,
-} from '@/features/design-agent/checkpointArtifact';
+} from '@/features/design-agent/checkpoints/checkpointArtifact';
 import {
   CheckpointProjectionError,
   createDocumentCheckpointProjectionTarget,
   createCurrentLocalSceneProjectionTarget,
   createCheckpointProjection,
   type CheckpointPublicationV2,
-} from '@/features/design-agent/checkpointProjection';
+} from '@/features/design-agent/checkpoints/checkpointProjection';
 import {
   createDesignRunViewState,
   reduceDesignRunEvent,
-} from '@/features/design-agent/designRunReducer';
+} from '@/features/design-agent/runtime/designRunReducer';
 import {
   checkpointEvent,
   digest,
@@ -176,12 +176,20 @@ describe('checkpoint LocalScene projection', () => {
       const { projection, localScene, readCheckpoint } = setup();
       const signal = new AbortController().signal;
       const checkpoint = checkpointEvent(1);
-      if (checkpoint.payload.kind !== 'SEMANTIC_CHECKPOINT_READY') throw new Error('Expected checkpoint fixture');
-      const view = reduceDesignRunEvent(createDesignRunViewState(snapshot()), checkpoint);
+      if (checkpoint.payload.kind !== 'SEMANTIC_CHECKPOINT_READY')
+        throw new Error('Expected checkpoint fixture');
+      const view = reduceDesignRunEvent(
+        createDesignRunViewState(snapshot()),
+        checkpoint,
+      );
       await projection.applyReplayableEvent(checkpoint, view, signal);
       expect(localScene.getEffectiveNode('root-1')).toBeDefined();
       const terminal = terminalEvent(2);
-      if (terminal.payload.kind !== 'RUN_TERMINATED' || terminal.payload.outcome.code !== 'CANCELLED_NO_COMMIT') throw new Error('Expected terminal fixture');
+      if (
+        terminal.payload.kind !== 'RUN_TERMINATED' ||
+        terminal.payload.outcome.code !== 'CANCELLED_NO_COMMIT'
+      )
+        throw new Error('Expected terminal fixture');
       const rejected: ReplayableRunEventV1 = {
         ...terminal,
         branchId: checkpoint.branchId,
@@ -215,7 +223,8 @@ describe('checkpoint LocalScene projection', () => {
         fences: ended.fences,
       });
       try {
-        if (delivery === 'event') await projection.applyReplayableEvent(rejected, ended, signal);
+        if (delivery === 'event')
+          await projection.applyReplayableEvent(rejected, ended, signal);
         else await projection.reconcileSnapshot(rejectedSnapshot, signal);
         expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
         expect(projection.getSnapshot().lastGoodCheckpoint).toBeNull();

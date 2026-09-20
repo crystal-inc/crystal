@@ -1,5 +1,5 @@
-import { designRunReviewBindingMatches } from '../reviewArtifact';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import { designRunReviewBindingMatches } from '../review/reviewArtifact';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 import type {
   DesignRunCheckpointPresentationV2,
   DesignRunReviewStateV2,

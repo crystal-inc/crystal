@@ -3,14 +3,14 @@ import {
   createDesignAgentRuntime,
   DesignAgentCompositionError,
   type DesignAgentRuntimeInput,
-} from '@/features/design-agent/createDesignAgentRuntime';
+} from '@/features/design-agent/composition/createDesignAgentRuntime';
 import {
   createEditorDocumentObserver,
   createNoEvidenceAttachmentSource,
   createUnobservedCanonicalRenderer,
-} from '@/features/design-agent/editorDocumentObserver';
-import type { DesignRunGatewayV2 } from '@/features/design-agent/designRunGateway';
-import type { DesignRunProjectionTargetSourceV2 } from '@/features/design-agent/checkpointProjection';
+} from '@/features/design-agent/composition/editorDocumentObserver';
+import type { DesignRunGatewayV2 } from '@/features/design-agent/transport/designRunGateway';
+import type { DesignRunProjectionTargetSourceV2 } from '@/features/design-agent/checkpoints/checkpointProjection';
 import { canCommitAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 import type { ResumableRunLocatorResultV1 } from '@repo/api-contracts';
 

@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
+import type { DesignRunSessionV2 } from '@/features/design-agent/runtime/designRunSession';
 import type { DesignRunPanelProps } from '@/features/design-agent/ui/DesignRunPanel';
 import type { WorkspaceHeadSnapshotV1 } from '@/features/editor/core/workspace/workspaceHead';
 
@@ -38,17 +38,25 @@ export function DesignRunDiagnostics({
       connectionStatus: state.connectionStatus,
       viewReady: state.viewReady,
       startReadiness: startReadiness?.status ?? null,
-      documentHead: documentHead ? {
-        connectivity: documentHead.connectivity,
-        generation: documentHead.generation,
-        serverSequence: documentHead.serverSequence,
-        stateHash: documentHead.stateHash,
-      } : null,
+      documentHead: documentHead
+        ? {
+            connectivity: documentHead.connectivity,
+            generation: documentHead.generation,
+            serverSequence: documentHead.serverSequence,
+            stateHash: documentHead.stateHash,
+          }
+        : null,
       serverStatus: view?.status ?? null,
       durableSequence: view?.lastDurableSequence ?? null,
       outcome: view?.outcome?.code ?? null,
-      completion: view?.outcome?.code === 'LIVE_APPLIED' ? view.outcome.payload.completion : null,
-      stopReason: view?.outcome?.code === 'LIVE_APPLIED' ? view.outcome.payload.stopReason : null,
+      completion:
+        view?.outcome?.code === 'LIVE_APPLIED'
+          ? view.outcome.payload.completion
+          : null,
+      stopReason:
+        view?.outcome?.code === 'LIVE_APPLIED'
+          ? view.outcome.payload.stopReason
+          : null,
       canonicalVersionChanged:
         view?.outcome?.derivedCanonicalVersionChanged ?? null,
       diagnosticIds: view?.outcome?.diagnosticIds ?? [],

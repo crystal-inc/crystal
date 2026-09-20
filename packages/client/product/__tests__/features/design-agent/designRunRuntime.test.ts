@@ -15,8 +15,8 @@ import {
   createDesignRunProductRuntime,
   DesignRunRuntimeCompositionError,
   type DesignRunRuntimeInputV2,
-} from '@/features/design-agent/designRunRuntime';
-import type { DesignRunGatewayV2 } from '@/features/design-agent/designRunGateway';
+} from '@/features/design-agent/runtime/designRunRuntime';
+import type { DesignRunGatewayV2 } from '@/features/design-agent/transport/designRunGateway';
 import type { DesignRunStartInputV2 } from '@/features/design-agent/ui/types';
 import { digest, snapshot } from './_eventFixtures';
 
@@ -633,7 +633,6 @@ it('disposes cached document sessions and creates a fresh owner for a later sign
   expect(nextBinding).not.toBe(binding);
   expect(nextBinding.composer?.getSnapshot().draft.prompt).toBe('');
 });
-
 
 it('refuses canvas work when its originating page changes while admission policy is loading', async () => {
   const input = runtimeInput();

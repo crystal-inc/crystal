@@ -4,7 +4,7 @@ import type {
   DesignRunCommandIntentV2,
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '../designRunSession';
+} from '../runtime/designRunSession';
 import type { DesignRunAllowedCommandsV2 } from './types';
 
 export interface DesignRunCommandsV2 {

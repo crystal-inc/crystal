@@ -12,7 +12,7 @@ import type {
   ProductMutationOptions,
   ProductQueryOptions,
 } from './shared/types/productDataOptions';
-import type { DesignRunProductRuntimeV2 } from './features/design-agent/DesignRunWorkspaceProvider';
+import type { DesignRunProductRuntimeV2 } from './features/design-agent/composition/DesignRunWorkspaceProvider';
 import type { BrowserAuthSession } from './features/auth/authSession';
 
 export type { ConversationService } from './features/conversations/service';

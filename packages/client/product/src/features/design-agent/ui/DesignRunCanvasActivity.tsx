@@ -5,9 +5,9 @@ import {
   activeDesignRegions,
   designRunActivityMessage,
   latestChangedDesignElements,
-} from '../designRunActivity';
-import type { DesignRunWorkspacePanelV2 } from '../DesignRunWorkspaceProvider';
-import { useDesignRun } from '../useDesignRun';
+} from './designRunActivity';
+import type { DesignRunWorkspacePanelV2 } from '../composition/DesignRunWorkspaceProvider';
+import { useDesignRun } from './useDesignRun';
 import { DesignRunElementHighlights } from './DesignRunElementHighlights';
 
 /** Presence is presentation only; the renderer owns all verified draft changes. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 
 /** Quiet, monochrome progress within the conversation's reading column. */
 export function DesignRunProgress({
@@ -21,7 +21,9 @@ export function DesignRunProgress({
         <span className='text-label leading-5 text-app-label-muted'>
           Canvas design
         </span>
-        <div className='flex min-w-0 flex-wrap items-center gap-1'>{actions}</div>
+        <div className='flex min-w-0 flex-wrap items-center gap-1'>
+          {actions}
+        </div>
       </div>
       <div className='flex flex-col gap-1'>
         <p role='status' className='text-title leading-6 text-foreground'>
@@ -47,8 +49,8 @@ export function DesignRunProgress({
           ) : null}
           {progress.totalWorkUnits !== null ? (
             <p className='tabular-nums text-app-label-muted'>
-              {progress.completedWorkUnits} of {progress.totalWorkUnits} tasks
-              {' '}completed
+              {progress.completedWorkUnits} of {progress.totalWorkUnits} tasks{' '}
+              completed
             </p>
           ) : null}
           <ul className='m-0 flex list-none flex-col p-0'>
@@ -57,7 +59,10 @@ export function DesignRunProgress({
                 key={unit.workUnitId}
                 className='flex min-h-7 min-w-0 items-baseline justify-between gap-3 py-1'
               >
-                <span className='min-w-0 truncate text-foreground' title={unit.label}>
+                <span
+                  className='min-w-0 truncate text-foreground'
+                  title={unit.label}
+                >
                   {unit.label}
                 </span>
                 <span className='shrink-0 text-app-label-muted'>

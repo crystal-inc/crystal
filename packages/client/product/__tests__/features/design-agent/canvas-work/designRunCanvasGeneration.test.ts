@@ -1,11 +1,11 @@
-import { bindDesignRunConversation } from '@/features/design-agent/designRunConversationOwnership';
-import { useDesignApprovalMode } from '@/features/design-agent/designApprovalMode';
+import { bindDesignRunConversation } from '@/features/design-agent/runtime/designRunConversationOwnership';
+import { useDesignApprovalMode } from '@/features/design-agent/ui/designApprovalMode';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
 import type {
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '@/features/design-agent/designRunSession';
+} from '@/features/design-agent/runtime/designRunSession';
 import type { DesignRunStartOptionsV2 } from '@/features/design-agent/ui/types';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;

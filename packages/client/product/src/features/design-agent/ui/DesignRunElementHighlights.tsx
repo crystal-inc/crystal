@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { CheckpointActivityTarget } from '../checkpointActivityTargets';
+import type { CheckpointActivityTarget } from '../checkpoints/checkpointActivityTargets';
 import './designRunCanvasActivity.css';
 
 /** Remount only for changed checkpoint content, never for presence heartbeats. */

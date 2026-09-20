@@ -165,11 +165,6 @@ export const SpecializedWorkTerminalResultSchema = z
       committedRevision: z.string().min(1).optional(),
     }).strict(),
     SpecializedWorkTerminalEnvelopeSchema.extend({
-      kind: z.literal('applied'),
-      ...CanvasWorkResultFields,
-      rootIds: z.array(z.string().min(1)),
-    }).strict(),
-    SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('preview-ready'),
       ...CanvasWorkResultFields,
     }).strict(),
@@ -179,10 +174,6 @@ export const SpecializedWorkTerminalResultSchema = z
       report: CanvasWorkReportSchema.extend({
         completion: z.literal('partial'),
       }),
-    }).strict(),
-    // Compatibility only: this legacy terminal supplies no application or completion proof.
-    SpecializedWorkTerminalEnvelopeSchema.extend({
-      kind: z.literal('completed'),
     }).strict(),
     SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('failed'),
