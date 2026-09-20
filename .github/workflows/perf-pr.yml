@@ -1,0 +1,124 @@
+name: perf
+
+on: pull_request
+
+concurrency:
+  group: perf-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  bench:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # Job-level step, never `on: paths` — see the binding constraint this
+      # workflow was reviewed against: an `on:`-level filter would leave a
+      # required check permanently pending on out-of-scope pull requests.
+      - name: Skip unless perf-relevant paths changed
+        id: scope
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          if echo "$CHANGED" | grep -qE '^(packages/(engine|renderer|render-core)|testing/perf)/'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Fetch baseline branch
+        if: steps.scope.outputs.run == 'true'
+        run: git fetch origin perf-baselines:perf-baselines || echo "no baseline branch yet"
+
+      # No baseline is a normal state (before the first `perf-baseline` run
+      # on main), not a failure — outputs stay empty and compare.ts reports
+      # "no baseline found" rather than erroring.
+      - name: Resolve nearest baseline
+        id: baseline
+        if: steps.scope.outputs.run == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          if git rev-parse --verify --quiet refs/heads/perf-baselines >/dev/null; then
+            DIR="$GITHUB_WORKSPACE/.perf-baselines-checkout"
+            mkdir -p "$DIR"
+            git archive perf-baselines | tar -x -C "$DIR"
+            MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+            CANDIDATES=$(git rev-list "$MERGE_BASE" | head -n 500 | paste -sd, -)
+            echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+            echo "candidates=$CANDIDATES" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=" >> "$GITHUB_OUTPUT"
+            echo "candidates=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Measure HEAD
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm --filter @repo/perf perf --json head.json
+
+      - name: Compare and render
+        if: steps.scope.outputs.run == 'true'
+        env:
+          BASELINE_DIR: ${{ steps.baseline.outputs.dir }}
+          BASELINE_CANDIDATES: ${{ steps.baseline.outputs.candidates }}
+        run: |
+          ARGS=(--head head.json --out comment.md)
+          if [ -n "$BASELINE_DIR" ]; then
+            ARGS+=(--baselines-dir "$BASELINE_DIR" --candidates "$BASELINE_CANDIDATES")
+          fi
+          pnpm --filter @repo/perf exec tsx cli/compare.ts "${ARGS[@]}"
+
+      # `gh` needs its own credential — `persist-credentials: false` above
+      # deliberately leaves plain `git` unauthenticated for every other step.
+      # Reporting never blocks: a post/patch failure here must not fail the
+      # check (R-4), so this step is allowed to fail without failing the job.
+      - name: Post or update PR comment
+        if: steps.scope.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '[.[] | select((.body // "") | contains("<!-- perf-bot -->"))][0].id // empty')
+          if [ -n "$ID" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -f body=@testing/perf/comment.md
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -f body=@testing/perf/comment.md
+          fi
+
+      - name: Upload results artifact
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: testing/perf/head.json
+          retention-days: 7
