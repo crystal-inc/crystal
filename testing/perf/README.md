@@ -433,20 +433,59 @@ grid and one seeded LCG sequence, so the region each script's absolute
 pointer/camera coordinates sweep is byte-identical across scene sizes — only
 how much MORE scene exists off-screen differs.
 
-**A real finding, not committed as a gate**: `resolveSceneTarget` during the
-SAME `marquee` drag that leaves `effectiveSceneGraph` flat grows almost
-EXACTLY in proportion to scene size — `2010 → 6010` (mixed-1506 →
-mixed-4506), a ratio of 2.990 against a size ratio of 2.992. That is
-`resolveSceneTarget`'s own README caveat made concrete: it is a LOWER BOUND
-because not every call site is counted, and unlike the same metric during
-`hover` (flat, `90 / 90`), the marquee/box-select path evidently resolves a
-target proportional to total scene size rather than only the candidates a
-spatial-index query for the drag rectangle would return. This is NOT wired
-as a committed gate — doing so would fail every routine test run over a
-pre-existing product characteristic this task did not introduce and is not
-scoped to fix — but it IS proven with real measured data in
-`__tests__/scaling.test.ts`'s `real scenario execution` suite, which asserts
-the gate mechanism reports `pass: false` for it. Worth a follow-up.
+### The marquee/resolveSceneTarget confound (corrected finding)
+
+An earlier version of this section reported `resolveSceneTarget` during the
+`marquee` script as a product defect — its count grows almost exactly in
+proportion to scene size (`2010 → 6010`, mixed-1506 → mixed-4506, a ratio of
+2.990 against a size ratio of 2.992) — and wired that as an asserted-failing
+test. **That was wrong and has been refuted by tracing the actual source**,
+not merely re-measured:
+
+- `place(i)`'s grid (`buildBenchScene.ts`) has a FIXED width — `GRID = 40`
+  columns × 140 = 5600 world units — and a HEIGHT that GROWS with node
+  count: mixed-1506 is ~3660 tall, mixed-4506 is ~10660 tall, mixed-15006 is
+  ~35160 tall.
+- `marquee.json`'s camera (`x:30, y:30, scale:0.04`) and pointer sweep
+  (screen `(5,5) → (250,720)`) are ABSOLUTE — nothing in the script derives
+  from scene size — and resolve to a FIXED world rectangle,
+  `screenToWorld`'d as `x ∈ [-625, 5500]`, `y ∈ [-625, 17250]`.
+- **Both mixed-1506 and mixed-4506 fit ENTIRELY inside that swept
+  rectangle.** At both sizes this marquee selects essentially the WHOLE
+  scene (twice — cold and warm). Only `mixed-15006` (~35160 tall) exceeds
+  the sweep, and only there does the marquee actually select roughly HALF
+  the scene — `marquee.json`'s own "drag on empty canvas across half the
+  scene" description (see the ten-scripts task report) is accurate ONLY at
+  that largest size, not at mixed-1506 or mixed-4506.
+- `resolveSceneTarget` is genuinely called once per SELECTED node —
+  `resolveSelectedTargets` in
+  `packages/renderer/src/selection/projectSceneSelection.ts`, invoked from
+  `ChromeProducer` on every chrome rebuild — which is legitimate O(selected)
+  work, not a scan of the whole scene. Selecting ~100% of the scene at both
+  measured sizes therefore costs ~100% of the scene, twice over: the
+  near-exact tracking of node count is the EXPECTED signature of "we
+  selected ~everything," not evidence of missing culling.
+- The hypothesized defect (marquee not using the spatial index) is directly
+  contradicted: `MarqueeInteraction` DOES call
+  `spatialIndex.search(marqueeBounds)` for candidate selection
+  (`packages/renderer/src/interactions/gestures/MarqueeInteraction.ts`).
+- The `hover`/`resolveSceneTarget` gate (flat, `90 / 90`) was never a fair
+  contrast either: a point hit test structurally resolves at most ONE
+  target regardless of scene size, so it could never have shown this
+  confound even if marquee's selected-fraction problem were fixed.
+
+**What a valid test of the original hypothesis would need** (recorded here,
+not built this round — new scope): a marquee script whose SELECTED COUNT
+stays roughly CONSTANT across scene sizes, rather than one that selects
+virtually everything at every size tested. Concretely: a small, fixed-world
+footprint (say, one that always covers a handful of grid cells near the
+origin, well inside `place(i)`'s densest region at every committed scene
+size) so growth in `resolveSceneTarget` would then isolate "does the cost
+per selected node grow with UNRELATED off-screen scene size" from "did we
+just select more nodes" — the two are conflated by the current
+`marquee.json` at the two sizes cheap enough to run routinely. No
+`gates.json` entry is declared for this until that script exists and is
+independently verified to hold its selected count flat.
 
 ## How to run it
 
