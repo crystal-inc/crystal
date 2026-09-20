@@ -63,23 +63,40 @@ function dispatchPointer(
  * A FIXED microtask-tick count is not a safe margin for it, though — this
  * was tried first (`for (let i=0;i<4;i++) await Promise.resolve()`) and
  * measured to fail on exactly the case this harness most needs: a SECOND
- * gesture that re-grabs the same handle right after the first commits.
- * `TransformInteraction.onPointerUp`'s `finally` block — the one that resets
- * `this.state = null` so the NEXT `onPointerDown` is even willing to start a
- * gesture — runs only after `await gesture.commit(...)` resolves, and that
- * chain (`doc.atomic` -> `transact` -> the Yjs transaction plus undo/index
- * bookkeeping) is several `await` hops deep. Four `Promise.resolve()` ticks
- * drain fewer hops than that chain needs: measured on a resize script, a
- * grow-then-shrink-back pair left the SECOND (shrink) drag's `pointerdown`
- * landing while `this.state` was still non-null, so `onPointerDown` returned
- * `false` without starting a resize at all — the shrink silently no-opped
- * and the node stayed at its grown size. Same shape on a rotate script (a
- * +90/-90 pair left the node at +90) and on a translate drag repeated twice
- * in a row (the second drag produced zero delta bytes). Bumping the tick
- * count higher would only ever be papering over the same race with a bigger
- * constant, because nothing here bounds how many hops any given commit chain
- * needs — a boolean op or an undo/redo could legitimately need more than a
- * resize does.
+ * gesture that re-grabs the same handle or body right after the first
+ * commits. The re-entrancy gate that blocks a too-early second gesture is
+ * SHARED across every interaction, not particular to one: `SelectionHandler`
+ * — the handler `InteractionLayer` dispatches every `pointerdown`/`pointerup`
+ * through — wraps whatever `Promise` a claimed interaction's `onPointerUp`
+ * returns in its own `terminalTask` (`trackTerminalTask`, clearing the field
+ * only in that promise's `.finally()`), and its `onPointerDown` bails
+ * (`if (this.terminalTask !== null) return;`) as the VERY FIRST thing it
+ * does, before any interaction — resize, rotate, or a body drag — is even
+ * asked whether it wants the press. `TransformInteraction.onPointerUp` (the
+ * resize/rotate path) additionally has its OWN `this.state = null` guard in
+ * its `finally` block, redundant behind `terminalTask` since
+ * `SelectionHandler` never reaches it while the gate is closed;
+ * `NodeDragInteraction` (the body-drag path, `drag-one`/`drag-many`) has NO
+ * such guard of its own — `terminalTask` is the ONLY thing blocking its
+ * second gesture, which is why the bug reproduced on a plain translate drag
+ * too, not only on resize/rotate. Both guards clear only after the same
+ * `await gesture.commit(...)` resolves (`gesture.commit` -> `doc.atomic` ->
+ * the Yjs transaction plus undo/index bookkeeping — several `await` hops
+ * deep), which is exactly why one macrotask tick unblocks either: whichever
+ * guard is in play, it is downstream of the identical chain. Four
+ * `Promise.resolve()` ticks drain fewer hops than that chain needs: measured
+ * on a resize script, a grow-then-shrink-back pair left the SECOND (shrink)
+ * drag's `pointerdown` landing while `terminalTask` was still non-null, so
+ * `SelectionHandler.onPointerDown` returned before TransformInteraction was
+ * ever asked — the shrink silently no-opped and the node stayed at its grown
+ * size. Same shape on a rotate script (a +90/-90 pair left the node at +90)
+ * and on a translate drag repeated twice in a row (the second drag produced
+ * zero delta bytes, blocked by the SAME `terminalTask` gate with no
+ * `TransformInteraction`-specific mechanism involved at all). Bumping the
+ * tick count higher would only ever be papering over the same race with a
+ * bigger constant, because nothing here bounds how many hops any given
+ * commit chain needs — a boolean op or an undo/redo could legitimately need
+ * more than a resize does.
  *
  * A single macrotask boundary is the actual fix, not a bigger microtask
  * count: the JS microtask queue is drained EXHAUSTIVELY — including every
