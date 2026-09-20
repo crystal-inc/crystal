@@ -11,7 +11,7 @@ afterEach(async () => {
 describe('runScript', () => {
   it('dispatches one pointer sequence and reports each phase once', async () => {
     booted = await bootEditor({ workspaceId: 'script', width: 1200, height: 800, dpr: 1 });
-    const outcomes = runScript(booted, {
+    const outcomes = await runScript(booted, {
       id: 't',
       scene: 'mixed-1k',
       steps: [
@@ -25,7 +25,7 @@ describe('runScript', () => {
 
   it('records an explicit skip rather than passing silently', async () => {
     booted = await bootEditor({ workspaceId: 'skip', width: 1200, height: 800, dpr: 1 });
-    const outcomes = runScript(booted, {
+    const outcomes = await runScript(booted, {
       id: 't',
       scene: 'mixed-1k',
       steps: [{ kind: 'remote', phase: 'mp', frames: 1 } as never],
@@ -54,7 +54,7 @@ describe('runScript', () => {
       booted.canvas.addEventListener(type, record);
     }
     try {
-      const outcomes = runScript(booted, {
+      const outcomes = await runScript(booted, {
         id: 't',
         scene: 'mixed-1k',
         steps: [
@@ -86,7 +86,7 @@ describe('runScript', () => {
     window.addEventListener('keydown', onDown);
     window.addEventListener('keyup', onUp);
     try {
-      const outcomes = runScript(booted, {
+      const outcomes = await runScript(booted, {
         id: 't',
         scene: 'mixed-1k',
         steps: [{ kind: 'key', phase: 'nudge', key: 'ArrowRight', ctrl: true, repeat: 3 }],
@@ -109,7 +109,7 @@ describe('runScript', () => {
     booted.flushFrames(3);
     booted.resetCounters();
 
-    const outcomes = runScript(booted, {
+    const outcomes = await runScript(booted, {
       id: 't',
       scene: 'mixed-1k',
       steps: [{ kind: 'camera', phase: 'pan', x: 500, y: -300, scale: 2, frames: 3 }],
@@ -124,7 +124,7 @@ describe('runScript', () => {
 
   it('settle stops as soon as the loop quiesces and reports which fact ended it', async () => {
     booted = await bootEditor({ workspaceId: 'settle-quiesce', width: 1200, height: 800, dpr: 1 });
-    const outcomes = runScript(booted, {
+    const outcomes = await runScript(booted, {
       id: 't',
       scene: 'mixed-1k',
       steps: [{ kind: 'settle', phase: 'settle', maxFrames: 20 }],
@@ -144,7 +144,7 @@ describe('runScript', () => {
     booted = await bootEditor({ workspaceId: 'settle-cap', width: 1200, height: 800, dpr: 1 });
     expect(booted.pending()).toBeGreaterThan(0);
 
-    const outcomes = runScript(booted, {
+    const outcomes = await runScript(booted, {
       id: 't',
       scene: 'mixed-1k',
       steps: [{ kind: 'settle', phase: 'settle', maxFrames: 0 }],

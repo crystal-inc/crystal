@@ -150,6 +150,16 @@ function withFrameTally(booted: BootedEditor): {
  * ONLY step naming some phase, that phase is simply absent from the result,
  * rather than reported as zero work that never ran.
  *
+ * ## Awaiting a step's async commit
+ *
+ * Steps run in sequence, each fully AWAITED before the next starts — a
+ * `pointer`/`key` step that completes a gesture (drag, resize, rotate,
+ * creation, a committing shortcut) has to let that gesture's async commit
+ * settle before the snapshot below reads counters or the next step's
+ * `pointerdown` re-enters a handler still mid-commit. `runScript` owns that
+ * wait (`settleMicrotasks`, in its own doc comment) — this module only has
+ * to await it, once per step, in order.
+ *
  * ## The interaction-cost trap
  *
  * `effectiveSceneGraph` / `resolveSceneTarget` / `hitTestGrab` are recorded by
@@ -251,10 +261,10 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
     return totals;
   }
 
-  function runOneStep(step: Step): void {
+  async function runOneStep(step: Step): Promise<void> {
     const { instrumented, framesTicked } = withFrameTally(booted);
     const before = snapshotHostCounts(booted);
-    const [outcome] = runScript(instrumented, { ...opts.script, steps: [step] });
+    const [outcome] = await runScript(instrumented, { ...opts.script, steps: [step] });
     const after = snapshotHostCounts(booted);
     const interactionEvents = drainInteractionEventCosts();
 
@@ -291,7 +301,7 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
     booted.resetCounters();
     drainInteractionEventCosts();
 
-    for (const step of opts.script.steps) runOneStep(step);
+    for (const step of opts.script.steps) await runOneStep(step);
   } finally {
     setInteractionCostRecording(wasRecording);
     await booted.destroy();

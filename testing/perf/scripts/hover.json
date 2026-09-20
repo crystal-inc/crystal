@@ -1,0 +1,9 @@
+{
+  "id": "hover",
+  "scene": "mixed-4506",
+  "steps": [
+    { "kind": "pointer", "phase": "cold", "from": [10, 10], "to": [700, 700], "steps": 60, "hover": true },
+    { "kind": "pointer", "phase": "warm", "from": [10, 10], "to": [700, 700], "steps": 60, "hover": true },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}
