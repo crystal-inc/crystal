@@ -5,9 +5,9 @@
  */
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import { PERF_HARNESS_VERSION } from '../index';
 import type { PerfResult } from '../metrics/result';
 import { SCRIPT_LABELS } from '../script/scriptLabels';
+import { PERF_HARNESS_VERSION } from '../version';
 import type { Comparison, Delta } from './compare';
 
 export const COMMENT_MARKER = '<!-- perf-bot -->';

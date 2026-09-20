@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { compare } from '../../src/ci/compare';
 import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
-import { PERF_HARNESS_VERSION } from '../../src/index';
+import { PERF_HARNESS_VERSION } from '../../src/version';
 import { PERF_METRICS, type MeasuredPerfResult, type PerfResult, type UnavailablePerfResult } from '../../src/metrics/result';
 
 /** Builds a raw `<!-- perf-bot-results:... -->` line from an arbitrary
