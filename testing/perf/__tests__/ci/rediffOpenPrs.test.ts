@@ -12,7 +12,15 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
-import { findStickyComment, rediffOpenPullRequests, type GitHubCommentsApi, type RawComment } from '../../src/ci/rediff';
+import {
+  findStickyComment,
+  formatSummaryLine,
+  rediffOpenPullRequests,
+  summarizeOutcomes,
+  type GitHubCommentsApi,
+  type RawComment,
+  type RediffOutcome,
+} from '../../src/ci/rediff';
 import { PERF_HARNESS_VERSION } from '../../src/version';
 import type { BaselineRecord } from '../../src/ci/baselineStore';
 import type { MeasuredPerfResult } from '../../src/metrics/result';
@@ -180,7 +188,7 @@ describe('rediffOpenPullRequests', () => {
     expect(api.updates).toHaveLength(1);
   });
 
-  it('records a failure for one pull request without stopping the rest', async () => {
+  it('records a failure for one pull request without stopping the rest, logged as a ::warning::', async () => {
     const goodBody = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
       baselineSha: 'old-sha',
@@ -204,13 +212,17 @@ describe('rediffOpenPullRequests', () => {
       },
     };
 
-    const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
+    const messages: string[] = [];
+    const outcomes = await rediffOpenPullRequests(api, baseline, (m) => messages.push(m));
 
     expect(outcomes).toEqual([
       { prNumber: 1, status: 'failed', reason: 'rate limited' },
       { prNumber: 2, status: 'updated' },
     ]);
     expect(api.updates).toHaveLength(1);
+    expect(messages.some((m) => m.startsWith('::warning') && m.includes('#1') && m.includes('rate limited'))).toBe(
+      true,
+    );
   });
 
   it('propagates a failure to list pull requests as a thrown error, before any per-PR work', async () => {
@@ -229,5 +241,61 @@ describe('rediffOpenPullRequests', () => {
     const api = fakeApi({});
     const outcomes = await rediffOpenPullRequests(api, baseline, () => {});
     expect(outcomes).toEqual([]);
+  });
+});
+
+describe('summarizeOutcomes', () => {
+  const updated = (n: number): RediffOutcome => ({ prNumber: n, status: 'updated' });
+  const skipped = (n: number): RediffOutcome => ({ prNumber: n, status: 'skipped', reason: 'no embed' });
+  const failed = (n: number): RediffOutcome => ({ prNumber: n, status: 'failed', reason: 'boom' });
+
+  it('is not systemic when every attempted pull request failed but none were attempted (all skipped)', () => {
+    const summary = summarizeOutcomes([skipped(1), skipped(2), skipped(3)]);
+    expect(summary).toEqual({ updated: 0, skipped: 3, failed: 0, total: 3, systemicFailure: false });
+  });
+
+  it('is not systemic for an empty outcome list', () => {
+    expect(summarizeOutcomes([]).systemicFailure).toBe(false);
+  });
+
+  it('is not systemic for a partial failure — at least one update succeeded', () => {
+    const summary = summarizeOutcomes([updated(1), updated(2), failed(3), skipped(4)]);
+    expect(summary).toEqual({ updated: 2, skipped: 1, failed: 1, total: 4, systemicFailure: false });
+  });
+
+  it('IS systemic when every attempted pull request failed and at least one was attempted', () => {
+    const summary = summarizeOutcomes([failed(1), failed(2), failed(3), skipped(4)]);
+    expect(summary).toEqual({ updated: 0, skipped: 1, failed: 3, total: 4, systemicFailure: true });
+  });
+
+  it('IS systemic for a single failed attempt with no successes and no skips', () => {
+    expect(summarizeOutcomes([failed(1)]).systemicFailure).toBe(true);
+  });
+
+  it('skips never count toward the failure tally, however many there are', () => {
+    const allSkipped = Array.from({ length: 10 }, (_, i) => skipped(i));
+    const summary = summarizeOutcomes(allSkipped);
+    expect(summary.failed).toBe(0);
+    expect(summary.systemicFailure).toBe(false);
+  });
+});
+
+describe('formatSummaryLine', () => {
+  it('reports the exact counts in the documented one-line format', () => {
+    const summary = summarizeOutcomes([
+      { prNumber: 1, status: 'updated' },
+      { prNumber: 2, status: 'updated' },
+      { prNumber: 3, status: 'skipped', reason: 'no embed' },
+      { prNumber: 4, status: 'failed', reason: 'boom' },
+    ]);
+    expect(formatSummaryLine(summary)).toBe(
+      '[rediff] summary: 2 updated, 1 skipped, 1 failed (of 4 open pull requests)',
+    );
+  });
+
+  it('reports all-zero for an empty run', () => {
+    expect(formatSummaryLine(summarizeOutcomes([]))).toBe(
+      '[rediff] summary: 0 updated, 0 skipped, 0 failed (of 0 open pull requests)',
+    );
   });
 });

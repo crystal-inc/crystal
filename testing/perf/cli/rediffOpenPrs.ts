@@ -32,7 +32,7 @@ import { readFileSync } from 'node:fs';
 import { CliArgsError } from '../src/cli/args';
 import { baselinePath, parseBaseline, type BaselineRecord } from '../src/ci/baselineStore';
 import type { GitHubCommentsApi, OpenPullRequest, RawComment } from '../src/ci/rediff';
-import { rediffOpenPullRequests } from '../src/ci/rediff';
+import { formatSummaryLine, rediffOpenPullRequests, summarizeOutcomes } from '../src/ci/rediff';
 
 interface RediffCliArgs {
   sha: string | null;
@@ -94,11 +94,18 @@ function readBaseline(sha: string): BaselineRecord {
 
 /** `spawnSync` (not `execFileSync`) so a failing `gh` call's stderr is
  *  captured for the thrown error rather than only its exit code. */
+// `-f body=<markdown>` can be tens of KB — never let a failure message
+// (which rides a `::warning::` annotation) inline the whole comment body.
+function redactArg(arg: string): string {
+  return arg.startsWith('body=') ? `body=<${arg.length - 5} chars omitted>` : arg;
+}
+
 function runGh(args: string[]): string {
   const result = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`gh ${args.join(' ')} exited ${result.status}: ${(result.stderr ?? '').trim()}`);
+    const shown = args.map(redactArg).join(' ');
+    throw new Error(`gh ${shown} exited ${result.status}: ${(result.stderr ?? '').trim()}`);
   }
   return result.stdout ?? '';
 }
@@ -193,12 +200,12 @@ async function main(): Promise<void> {
     return;
   }
 
-  const updated = outcomes.filter((o) => o.status === 'updated').length;
-  const skipped = outcomes.filter((o) => o.status === 'skipped').length;
-  const failed = outcomes.filter((o) => o.status === 'failed').length;
-  console.error(`[rediff] ${updated} updated, ${skipped} skipped, ${failed} failed (of ${outcomes.length} open pull requests)`);
+  const summary = summarizeOutcomes(outcomes);
+  console.error(formatSummaryLine(summary));
 
-  if (failed > 0) process.exitCode = 1;
+  // One or two failures out of ten is flakiness; every attempted pull
+  // request failing is a broken token/permission — see summarizeOutcomes.
+  if (summary.systemicFailure) process.exitCode = 1;
 }
 
 await main();
