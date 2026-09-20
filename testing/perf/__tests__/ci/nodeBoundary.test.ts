@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { baselinePath } from '../../src/ci/baselineStore';
 import { COMMENT_MARKER } from '../../src/ci/comment';
 import { COUNTER_THRESHOLD, compare } from '../../src/ci/compare';
+import { findStickyComment, rediffOpenPullRequests } from '../../src/ci/rediff';
 
 describe('ci modules import cleanly under a node environment (no DOM)', () => {
   it('comment.ts', () => {
@@ -20,5 +21,19 @@ describe('ci modules import cleanly under a node environment (no DOM)', () => {
 
   it('baselineStore.ts', () => {
     expect(baselinePath('abc123')).toBe('baselines/abc123.json');
+  });
+
+  it('rediff.ts', async () => {
+    expect(findStickyComment([])).toBeNull();
+    const outcomes = await rediffOpenPullRequests(
+      {
+        listOpenPullRequests: async () => [],
+        listComments: async () => [],
+        updateComment: async () => {},
+      },
+      { sha: 'abc123', harnessVersion: 1, results: [] },
+      () => {},
+    );
+    expect(outcomes).toEqual([]);
   });
 });
