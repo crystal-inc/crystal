@@ -32,6 +32,16 @@ export interface BootedEditor {
    * `ViewportManager` reads it back on the next frame, same as a real gesture.
    */
   setViewport(viewport: Partial<ViewportState>): void;
+  /**
+   * Select a tool directly, through the exact `CanvasStateProvider` the
+   * engine was `init`-ed with — the same interface `useToolShortcuts` (the
+   * real `r` -> rectangle keybinding) would write through, one layer lower.
+   * That hook is mounted only by `Toolbar.tsx` (React), which `bootEditor`
+   * never renders, so this is the seam a headless caller has to use instead
+   * — not a bypass, since `setActiveTool`/`setActiveSubTool` are the same
+   * calls the hook itself makes.
+   */
+  setTool(tool: string, subTool?: string): void;
   /** Zero every counter in place, so a later flush measures only what follows. */
   resetCounters(): void;
   destroy(): Promise<void>;
@@ -145,6 +155,10 @@ export async function bootEditor(opts: {
     flushFrames: (n = 1) => frameQueue.flushFrames(n),
     pending: () => frameQueue.pending(),
     setViewport: (viewport) => state.setViewport(viewport),
+    setTool: (tool, subTool) => {
+      state.setActiveTool(tool);
+      if (subTool !== undefined) state.setActiveSubTool(tool, subTool);
+    },
     resetCounters: reset,
     async destroy(): Promise<void> {
       if (destroyed) return;
