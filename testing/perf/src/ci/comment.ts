@@ -122,6 +122,12 @@ function renderBody(opts: RenderCommentOptions): string {
     );
   }
 
+  // A footnote, never a table row — see `Comparison.notMeasured`'s doc comment.
+  if (comparison.notMeasured > 0) {
+    const n = comparison.notMeasured;
+    sections.push('', `${n} metric${n === 1 ? ' is' : 's are'} not measured by this harness.`);
+  }
+
   if (gates.length > 0) sections.push('', renderGates(gates));
   if (timing !== null && timing.length > 0) sections.push('', renderTiming(timing));
 

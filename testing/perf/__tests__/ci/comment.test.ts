@@ -36,7 +36,7 @@ const unavailableRec = (over: Partial<UnavailablePerfResult> = {}): UnavailableP
 });
 
 const base = {
-  comparison: { deltas: [], unchanged: 41 },
+  comparison: { deltas: [], unchanged: 41, notMeasured: 0 },
   baselineSha: 'abc1234',
   baselineDistance: 0,
   gates: [] as { label: string; expected: string; ratio: number; passed: boolean }[],
@@ -104,13 +104,14 @@ describe('renderComment', () => {
     expect(renderComment({ ...base, comparison: unknown })).toContain('totally-unknown-script');
   });
 
-  it('shows unavailable, never a number or ratio, for a metric unavailable on both sides', () => {
+  // A metric unavailable on both sides carries no information — it must not
+  // become a table row, only a one-line footnote (see compare.ts's `notMeasured`).
+  it('does not list a metric unavailable on both sides — reports it as a footnote instead', () => {
     const comparison = compare([unavailableRec()], [unavailableRec()]);
     const md = renderComment({ ...base, comparison });
-    const row = md.split('\n').find((line) => line.includes('elements considered changed'));
-    expect(row).toBeDefined();
-    expect(row).toContain('unavailable');
-    expect(row).not.toMatch(/\d/);
+    expect(md).not.toContain('| Action |');
+    expect(md).not.toContain('elements considered changed');
+    expect(md).toContain('1 metric is not measured by this harness.');
   });
 
   it('shows new, not a number, for a metric that only exists on head', () => {
@@ -118,6 +119,35 @@ describe('renderComment', () => {
     const md = renderComment({ ...base, comparison });
     const row = md.split('\n').find((line) => line.includes('interface data (chrome)'));
     expect(row).toContain('new');
+  });
+
+  it('still lists a metric unavailable on exactly one side — that is real information', () => {
+    const comparison = compare([unavailableRec()], [rec({ metric: 'dirtyNodes', label: 'elements considered changed', value: 12 })]);
+    const md = renderComment({ ...base, comparison });
+    const row = md.split('\n').find((line) => line.includes('elements considered changed'));
+    expect(row).toBeDefined();
+    expect(row).toContain('unavailable'); // before column: was unavailable
+    expect(row).toContain('12'); // after column: now measured
+  });
+
+  // The realistic case: 4 metrics per phase are always unavailable in this
+  // harness, so "collapses to one line" has to survive them being present.
+  it('collapses to one line when nothing moved, even with always-unavailable metrics present', () => {
+    const build = (): PerfResult[] =>
+      PERF_METRICS.map((metric) =>
+        ALWAYS_UNAVAILABLE.has(metric)
+          ? unavailableRec({ metric, label: `${metric} label` })
+          : rec({ metric, label: `${metric} label`, value: 42 }),
+      );
+    const comparison = compare(build(), build());
+    expect(comparison.deltas).toHaveLength(0);
+    expect(comparison.unchanged).toBe(PERF_METRICS.length - ALWAYS_UNAVAILABLE.size);
+    expect(comparison.notMeasured).toBe(ALWAYS_UNAVAILABLE.size);
+
+    const md = renderComment({ ...base, comparison });
+    expect(md).toContain(`no change (${PERF_METRICS.length - ALWAYS_UNAVAILABLE.size} measurements)`);
+    expect(md).not.toContain('| Action |');
+    expect(md).toContain(`${ALWAYS_UNAVAILABLE.size} metrics are not measured by this harness.`);
   });
 
   it('renders scaling gates in their own details block, without baseline text', () => {

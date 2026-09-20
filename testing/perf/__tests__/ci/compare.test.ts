@@ -94,11 +94,29 @@ describe('compare', () => {
     expect(out.unchanged).toBe(1);
   });
 
-  it('reports a metric unavailable on both sides without flagging or counting it unchanged', () => {
+  // A metric unavailable on both sides carries no information — nothing was
+  // measured either time, so it is neither a delta nor "unchanged". Left as
+  // a delta, 4 always-unavailable metrics x 35 phases makes every real PR
+  // comment 140 rows of "unavailable | unavailable | unavailable".
+  it('does not list or count a metric unavailable on both sides — nothing to compare', () => {
     const out = compare([unavailableRec()], [unavailableRec()]);
-    expect(out.deltas).toHaveLength(1);
-    expect(out.deltas[0]).toMatchObject({ before: null, after: null, ratio: null, flagged: false });
+    expect(out.deltas).toHaveLength(0);
     expect(out.unchanged).toBe(0);
+    expect(out.notMeasured).toBe(1);
+  });
+
+  it('still lists a metric unavailable on exactly one side — that is real information', () => {
+    const out = compare([unavailableRec()], [rec({ metric: 'dirtyNodes', value: 12 })]);
+    expect(out.deltas).toHaveLength(1);
+    expect(out.deltas[0]).toMatchObject({ before: null, after: 12 });
+    expect(out.notMeasured).toBe(0);
+  });
+
+  it('keeps unchanged and notMeasured as distinct counts — neither absorbs the other', () => {
+    const out = compare([rec({ value: 5 }), unavailableRec()], [rec({ value: 5 }), unavailableRec()]);
+    expect(out.deltas).toHaveLength(0);
+    expect(out.unchanged).toBe(1);
+    expect(out.notMeasured).toBe(1);
   });
 
   it('reports a metric that went unavailable this run without flagging or counting it unchanged', () => {
