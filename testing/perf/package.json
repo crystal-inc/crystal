@@ -8,7 +8,8 @@
     "test": "vitest run",
     "check-types": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "scenes:generate": "tsx cli/generateScenes.ts"
+    "scenes:generate": "tsx cli/generateScenes.ts",
+    "perf": "tsx cli/main.ts"
   },
   "dependencies": {
     "@repo/engine": "workspace:*",

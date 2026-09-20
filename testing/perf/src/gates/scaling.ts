@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runScenario } from '../metrics/collect';
 import { UNAVAILABLE_METRICS } from '../metrics/collect';
 import { PERF_METRICS, type PerfMetric, type PerfResult } from '../metrics/result';
 import { SCENE_MANIFEST } from '../scene/sceneManifest';
-import type { Script } from '../script/types';
+import { loadScriptFile } from '../script/scriptCatalog';
 
 /**
  * A scaling gate compares the SAME metric across scene sizes within ONE run
@@ -147,36 +147,6 @@ function validateGateShape(gate: ScalingGate): asserts gate is ScalingGate & {
   if (typeof gate.script !== 'string' || gate.script.length === 0) {
     throw new Error(`scaling gate: "script" must be a non-empty script id`);
   }
-}
-
-const SCRIPTS_DIR = resolve(import.meta.dirname, '../../scripts');
-
-function listScriptIds(): string[] {
-  return readdirSync(SCRIPTS_DIR)
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => f.slice(0, -'.json'.length));
-}
-
-/**
- * Load `scripts/<scriptId>.json` (the committed action scripts — see the
- * package README's "Scenario scripts"), failing loudly when the id does not
- * resolve to a committed file rather than letting `runScenario` fail deep
- * inside a scenario run with a less legible error.
- */
-function loadScriptFile(scriptId: string): Script {
-  const path = resolve(SCRIPTS_DIR, `${scriptId}.json`);
-  if (!existsSync(path)) {
-    throw new Error(
-      `scaling gate: no script "${scriptId}.json" under ${SCRIPTS_DIR} — known scripts: ${listScriptIds().join(', ')}`,
-    );
-  }
-  const script = JSON.parse(readFileSync(path, 'utf8')) as Script;
-  if (script.id !== scriptId) {
-    throw new Error(
-      `scaling gate: scripts/${scriptId}.json declares id "${script.id}" — filename and id must match`,
-    );
-  }
-  return script;
 }
 
 /**
