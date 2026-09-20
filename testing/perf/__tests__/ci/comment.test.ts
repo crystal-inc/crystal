@@ -1,0 +1,173 @@
+import { randomUUID } from 'node:crypto';
+
+import { describe, expect, it } from 'vitest';
+
+import { compare } from '../../src/ci/compare';
+import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
+import { PERF_METRICS, type MeasuredPerfResult, type PerfResult, type UnavailablePerfResult } from '../../src/metrics/result';
+
+const rec = (over: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult => ({
+  target: 'node-headless',
+  scene: 'mixed-1506',
+  script: 'marquee',
+  phase: 'cold',
+  metric: 'deltaBytes',
+  label: 'data sent to the renderer',
+  value: 100,
+  unit: 'bytes',
+  lowerIsBetter: true,
+  unavailable: false,
+  ...over,
+});
+
+const unavailableRec = (over: Partial<UnavailablePerfResult> = {}): UnavailablePerfResult => ({
+  target: 'node-headless',
+  scene: 'mixed-1506',
+  script: 'marquee',
+  phase: 'cold',
+  metric: 'dirtyNodes',
+  label: 'elements considered changed',
+  unit: 'count',
+  lowerIsBetter: true,
+  value: null,
+  unavailable: true,
+  reason: 'not readable from outside the engine',
+  ...over,
+});
+
+const base = {
+  comparison: { deltas: [], unchanged: 41 },
+  baselineSha: 'abc1234',
+  baselineDistance: 0,
+  gates: [] as { label: string; expected: string; ratio: number; passed: boolean }[],
+  timing: null,
+  headResults: [] as PerfResult[],
+};
+
+// The four metrics `collect.ts`'s `UNAVAILABLE_METRICS` always reports as
+// unavailable — see result.ts / result's `UnavailablePerfResult` doc comment.
+const ALWAYS_UNAVAILABLE = new Set(['geometryPatches', 'geometryPasses', 'dirtyNodes', 'dirtyTouches']);
+
+describe('renderComment', () => {
+  it('collapses to one line when nothing moved', () => {
+    const md = renderComment(base);
+    expect(md).toContain('no change (41 measurements)');
+    expect(md).not.toContain('| Action |');
+  });
+
+  it('says so when the baseline is not the exact merge base', () => {
+    expect(renderComment({ ...base, baselineDistance: 3 })).toContain('3 commits back');
+  });
+
+  it('marks timing as not compared, with no delta, ratio, or emoji', () => {
+    const md = renderComment({ ...base, timing: [{ label: 'Marquee · 10k', totalMs: 4200 }] });
+    expect(md).toContain('not compared');
+    const timingBlock = md.slice(md.indexOf('<summary>Timing'));
+    expect(timingBlock).not.toMatch(/[🔺✅❌]/u);
+    expect(timingBlock).not.toContain('%');
+  });
+
+  it('round-trips the embedded results, including an unavailable record', () => {
+    const results: PerfResult[] = [rec({ scene: 'mixed-4506', value: 5 }), unavailableRec({ scene: 'mixed-4506' })];
+    const md = renderComment({ ...base, headResults: results });
+    expect(md).toContain(COMMENT_MARKER);
+    expect(extractEmbeddedResults(md)).toEqual(results);
+  });
+
+  it('returns null for a comment with no embedded block', () => {
+    expect(extractEmbeddedResults('hello')).toBeNull();
+  });
+
+  it('lists a sub-threshold move without flagging it', () => {
+    const comparison = compare([rec({ value: 100 })], [rec({ value: 101 })]);
+    const md = renderComment({ ...base, comparison });
+    expect(md).toContain('data sent to the renderer');
+    expect(md).not.toMatch(/🔺/u);
+  });
+
+  it('flags a move beyond the threshold', () => {
+    const comparison = compare([rec({ value: 100 })], [rec({ value: 120 })]);
+    const md = renderComment({ ...base, comparison });
+    expect(md).toMatch(/🔺/u);
+  });
+
+  it('uses SCRIPT_LABELS for the action column, falling back to the raw id', () => {
+    const known = compare([rec({ value: 100 })], [rec({ value: 120 })]);
+    expect(renderComment({ ...base, comparison: known })).toContain(
+      'a marquee drag selecting elements on the canvas',
+    );
+
+    const unknown = compare(
+      [rec({ value: 100, script: 'totally-unknown-script' })],
+      [rec({ value: 120, script: 'totally-unknown-script' })],
+    );
+    expect(renderComment({ ...base, comparison: unknown })).toContain('totally-unknown-script');
+  });
+
+  it('shows unavailable, never a number or ratio, for a metric unavailable on both sides', () => {
+    const comparison = compare([unavailableRec()], [unavailableRec()]);
+    const md = renderComment({ ...base, comparison });
+    const row = md.split('\n').find((line) => line.includes('elements considered changed'));
+    expect(row).toBeDefined();
+    expect(row).toContain('unavailable');
+    expect(row).not.toMatch(/\d/);
+  });
+
+  it('shows new, not a number, for a metric that only exists on head', () => {
+    const comparison = compare([], [rec({ metric: 'chromeBytes', label: 'interface data (chrome)' })]);
+    const md = renderComment({ ...base, comparison });
+    const row = md.split('\n').find((line) => line.includes('interface data (chrome)'));
+    expect(row).toContain('new');
+  });
+
+  it('renders scaling gates in their own details block, without baseline text', () => {
+    const md = renderComment({
+      ...base,
+      gates: [
+        { label: 'effectiveSceneGraph · marquee', expected: 'O(1)', ratio: 1.0, passed: true },
+        { label: 'resolveSceneTarget · hover', expected: 'O(1)', ratio: 2.9, passed: false },
+      ],
+    });
+    expect(md).toContain('<summary>Scaling gates</summary>');
+    expect(md).toContain('✅ pass');
+    expect(md).toContain('❌ fail');
+    const gatesBlock = md.slice(md.indexOf('<summary>Scaling gates'));
+    expect(gatesBlock).not.toContain('merge base');
+  });
+
+  it('keeps a realistic 525-record embed under GitHub\'s comment limit', () => {
+    const scripts = ['drag-many', 'drag-one', 'draw-rect', 'hover', 'idle'];
+    const phases = ['cold', 'warm', 'settle', 'tail1', 'tail2', 'tail3', 'tail4'];
+    const results: PerfResult[] = [];
+    let i = 0;
+    for (const script of scripts) {
+      for (const phase of phases) {
+        for (const metric of PERF_METRICS) {
+          i += 1;
+          results.push(
+            ALWAYS_UNAVAILABLE.has(metric)
+              ? unavailableRec({ script, phase, metric, label: `${metric} label` })
+              : rec({ script, phase, metric, label: `${metric} label`, value: i * 7 }),
+          );
+        }
+      }
+    }
+    expect(results).toHaveLength(525);
+
+    const md = renderComment({ ...base, headResults: results });
+    expect(md.length).toBeLessThanOrEqual(65_536);
+    expect(extractEmbeddedResults(md)).toEqual(results);
+  });
+
+  it('drops the embedded block and says so when the comment would exceed the limit', () => {
+    // High-entropy per-record ids so gzip can't collapse this the way the
+    // realistic run's repetitive values do — forces the size past the limit.
+    const results: PerfResult[] = Array.from({ length: 6000 }, () => rec({ scene: `mixed-${randomUUID()}` }));
+
+    const md = renderComment({ ...base, headResults: results });
+    expect(md.length).toBeLessThanOrEqual(65_536);
+    expect(md).toContain('omitted');
+    expect(md).not.toContain('perf-bot-results:');
+    expect(extractEmbeddedResults(md)).toBeNull();
+  });
+});
