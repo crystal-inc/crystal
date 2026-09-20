@@ -2,6 +2,7 @@
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
   "globalEnv": [
+    "CRYSTAL_LIVE_PERF_COMPARE",
     "NODE_ENV",
     "PERF_GATE",
     "UPDATE_FIXTURES",
