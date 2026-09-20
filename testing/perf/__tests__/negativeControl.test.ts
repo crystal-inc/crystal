@@ -96,7 +96,15 @@ describe('negative control', () => {
       expect(small).toBeGreaterThan(0);
       expect(large).toBeGreaterThan(small);
     },
-    30_000,
+    // Two full editor boots plus TWO real scene loads (mixed-1506 AND
+    // mixed-4506, sequentially) make this the heaviest test in this file —
+    // measured max 15,690ms across three full-suite runs, which leaves under
+    // 2x headroom under `vitest.config.ts`'s package-wide 30_000
+    // `testTimeout` (30000 / 15690 ≈ 1.9x). 60_000 restores real margin
+    // (≈3.8x over the measured max) rather than running this specific test
+    // at the same thin margin that already produced a flake elsewhere in
+    // this package.
+    60_000,
   );
 
   /**
@@ -137,7 +145,6 @@ describe('negative control', () => {
       }
       expect(dead, `metrics that never moved off zero across resize.json: ${dead.join(', ')}`).toEqual([]);
     },
-    30_000,
   );
 
   /**
@@ -177,7 +184,6 @@ describe('negative control', () => {
         await booted.destroy();
       }
     },
-    30_000,
   );
 
   /**
@@ -213,7 +219,6 @@ describe('negative control', () => {
         expect(inPhase('cold', metric), `cold.${metric} should not be silent`).toBeGreaterThan(0);
       }
     },
-    30_000,
   );
 
   /**
@@ -239,7 +244,6 @@ describe('negative control', () => {
         expect(total, `${gate.metric}/${gate.script} at ${gate.scenes[0]} was zero`).toBeGreaterThan(0);
       }
     },
-    60_000,
   );
 
   /**

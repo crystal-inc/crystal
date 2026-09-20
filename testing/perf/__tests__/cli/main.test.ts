@@ -34,6 +34,15 @@ function runCli(args: string[]): { status: number; stdout: string; stderr: strin
 }
 
 describe('cli', () => {
+  // Only the first two tests below keep an explicit timeout override. Both
+  // spawn a REAL subprocess (`runCli`, above) — `pnpm exec tsx cli/main.ts`
+  // pays its own Node/tsx/pnpm startup cost on top of the scenario itself,
+  // which nothing else measured in this package does. Measured across three
+  // full-suite runs, their max was 10,160ms and 10,735ms respectively —
+  // under 3x headroom under `vitest.config.ts`'s package-wide 30_000
+  // `testTimeout` (30000 / 10735 ≈ 2.8x), so they keep 60_000. The other
+  // four tests in this file measured comfortably inside the package default
+  // (max 4,862ms, ≥6x headroom) and had their overrides removed.
   it('prints parseable results for one script on stdout', () => {
     const { status, stdout } = runCli(['--script', 'marquee', '--scene', 'mixed-1506']);
     expect(status).toBe(0);
@@ -76,7 +85,7 @@ describe('cli', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 60_000);
+  });
 
   it('--repeat adds a timing section alongside the counters', () => {
     const { status, stdout } = runCli(['--script', 'hover', '--scene', 'mixed-1506', '--repeat', '2']);
@@ -86,18 +95,18 @@ describe('cli', () => {
     expect(parsed.timing).toHaveLength(1);
     expect(parsed.timing[0]).toMatchObject({ script: 'hover', scene: 'mixed-1506', iterations: 2 });
     expect(parsed.timing[0].totalMs).toBeGreaterThan(0);
-  }, 60_000);
+  });
 
   it('exits nonzero with a legible error and no stdout JSON for an unknown script', () => {
     const { status, stdout, stderr } = runCli(['--script', 'not-a-real-script']);
     expect(status).not.toBe(0);
     expect(stdout).toBe('');
     expect(stderr).toMatch(/no script "not-a-real-script\.json"/);
-  }, 30_000);
+  });
 
   it('exits 0 and prints usage for --help, without running anything', () => {
     const { status, stdout } = runCli(['--help']);
     expect(status).toBe(0);
     expect(stdout).toMatch(/Usage: pnpm perf/);
-  }, 15_000);
+  });
 });

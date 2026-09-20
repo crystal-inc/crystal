@@ -23,19 +23,19 @@ describe('runAll', () => {
       expect(metricsForPhase).toEqual(new Set(PERF_METRICS));
     }
     expect(timing).toBeUndefined();
-  }, 30_000);
+  });
 
   it('crosses every selected script with every explicit scene', async () => {
     const { results } = await runAll({ scriptIds: ['hover', 'drag-one'], sceneIds: ['mixed-1506'] });
     const pairs = new Set(results.map((r) => `${r.script}|${r.scene}`));
     expect(pairs).toEqual(new Set(['hover|mixed-1506', 'drag-one|mixed-1506']));
-  }, 30_000);
+  });
 
   it('defaults to a script\'s own declared scene when none is given', async () => {
     // drag-one.json bakes `"scene": "mixed-1506"` — see scripts/drag-one.json.
     const { results } = await runAll({ scriptIds: ['drag-one'] });
     expect(new Set(results.map((r) => r.scene))).toEqual(new Set(['mixed-1506']));
-  }, 30_000);
+  });
 
   it('reports onProgress once per (script, scene) pair, 1-based and against the true total', async () => {
     const calls: Array<{ target: RunTarget; index: number; total: number }> = [];
@@ -48,7 +48,7 @@ describe('runAll', () => {
     expect(calls.map((c) => c.index)).toEqual([1, 2]);
     expect(calls.every((c) => c.total === 2)).toBe(true);
     expect(calls.map((c) => c.target.script)).toEqual(['hover', 'drag-one']);
-  }, 30_000);
+  });
 
   it('--repeat runs the scenario multiple times and reports timing, never touching the counters', async () => {
     const once = await runAll({ scriptIds: ['hover'], sceneIds: ['mixed-1506'] });
@@ -64,7 +64,7 @@ describe('runAll', () => {
     // editor" determinism claim) — running the scenario a second time for
     // timing purposes must not change what it measured.
     expect(twice.results).toEqual(once.results);
-  }, 30_000);
+  });
 
   it('rejects an unknown script id before booting anything', async () => {
     await expect(runAll({ scriptIds: ['does-not-exist'] })).rejects.toThrow(/no script "does-not-exist\.json"/);
