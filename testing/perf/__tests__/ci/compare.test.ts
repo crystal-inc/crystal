@@ -52,7 +52,7 @@ describe('compare', () => {
   });
 
   // A real cross-target case needs a second `PerfResult.target` value, which
-  // doesn't exist yet — this pins the key mechanism instead (see R-B).
+  // doesn't exist yet, so this pins the key mechanism instead.
   it('composes the row key with target leading', () => {
     const row: ComparisonRow = {
       target: 'node-headless',
