@@ -72,10 +72,25 @@ describe('baseline store', () => {
     expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
-  it('serializes to stable, key-sorted JSON — re-serializing an identical record produces byte-identical output', () => {
+  it('serializes to stable, key-sorted JSON — object identity and key insertion order do not affect the output', () => {
     const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [measured, unavailable] };
-    expect(serializeBaseline(record)).toBe(serializeBaseline(record));
+
+    // A freshly constructed object carrying the same content, not the same
+    // reference, serializes identically — rules out a cache or memo keyed on
+    // object identity rather than on content.
     expect(serializeBaseline({ ...record })).toBe(serializeBaseline(record));
+
+    // The actual "key-sorted" claim: the SAME content with its keys inserted
+    // in the OPPOSITE order must produce BYTE-IDENTICAL output. This is the
+    // assertion that would actually fail without key sorting — a plain
+    // `JSON.stringify` preserves insertion order, so an unsorted serializer
+    // would emit `results` before `sha` here and disagree with `record`.
+    const reordered: BaselineRecord = {
+      results: record.results,
+      harnessVersion: record.harnessVersion,
+      sha: record.sha,
+    };
+    expect(serializeBaseline(reordered)).toBe(serializeBaseline(record));
   });
 
   it('computes the baseline path as baselines/<sha>.json', () => {

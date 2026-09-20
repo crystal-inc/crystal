@@ -83,7 +83,10 @@ describe('runAtCommit — missing CLI at ref (fast, repo-independent failure pat
     } finally {
       rmSync(fixtureRepo, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
+  // No `it(...)` timeout above: this path fails before any install or
+  // scenario runs (measured max 306ms across three full-suite runs), well
+  // inside `vitest.config.ts`'s package-wide `testTimeout`.
 });
 
 describe.skipIf(!liveCompareEnabled)(
@@ -96,6 +99,13 @@ describe.skipIf(!liveCompareEnabled)(
       // `compareAgainstRef` itself is not called here specifically to avoid
       // ALSO paying for its in-process "after" run on top of this — this test
       // isolates `runAtCommit`'s own success-path cleanup.
+      //
+      // Its own `120_000` override (below) is deliberately kept ABOVE
+      // `vitest.config.ts`'s package-wide `testTimeout` (30_000): a fresh
+      // `git worktree add` plus `pnpm install --frozen-lockfile` is real
+      // network/disk work no other test in this package does, categorically
+      // heavier than an in-process editor boot — the package default was
+      // never meant to size for it.
       const root = repoRoot();
       const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 

@@ -336,6 +336,14 @@ describe('real scenario execution', () => {
       );
       expect(verdict.pass).toBe(true);
     },
+    // Measured (three full-suite runs) at up to 20,819ms — consistently
+    // 4-6x heavier than the `hover`/`pan` tests below even though all three
+    // run the identical pair of scenes (`mixed-1506`, `mixed-4506`); the
+    // `marquee` script itself does more work per run. That leaves under 1.5x
+    // headroom under `vitest.config.ts`'s package-wide 30_000 `testTimeout`
+    // (30000 / 20819 ≈ 1.44x), so this test keeps its own larger override —
+    // `hover` and `pan` measured with ≥5x headroom under the same default
+    // and had theirs removed.
     60_000,
   );
 
@@ -359,7 +367,6 @@ describe('real scenario execution', () => {
       );
       expect(verdict.pass).toBe(true);
     },
-    60_000,
   );
 
   /**
@@ -383,6 +390,5 @@ describe('real scenario execution', () => {
       );
       expect(verdict.pass).toBe(true);
     },
-    60_000,
   );
 });
