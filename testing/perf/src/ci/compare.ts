@@ -30,6 +30,9 @@ export interface Delta {
 export interface Comparison {
   deltas: Delta[];
   unchanged: number;
+  /** Unavailable on BOTH sides — nothing was measured either time, so there
+   *  is nothing to have changed. Neither a delta nor `unchanged`. */
+  notMeasured: number;
 }
 
 /** Exported for `compare.test.ts`: asserts `target` is part of the key
@@ -61,15 +64,21 @@ function toDelta(row: ComparisonRow): Delta {
 }
 
 /**
- * Threshold/flag policy over `diffResults(base, head)`. Unavailable/absent
- * rows are reported but never flagged; unchanged rows are counted, not listed.
+ * Threshold/flag policy over `diffResults(base, head)`. Unavailable on both
+ * sides carries no information (`notMeasured`, never listed); an exact match
+ * is `unchanged`; anything else is a `Delta`, flagged past `COUNTER_THRESHOLD`.
  */
 export function compare(base: PerfResult[], head: PerfResult[]): Comparison {
   const rows = diffResults(base, head);
 
   const deltas: Delta[] = [];
   let unchanged = 0;
+  let notMeasured = 0;
   for (const row of rows) {
+    if (row.beforeUnavailable && row.afterUnavailable) {
+      notMeasured += 1;
+      continue;
+    }
     if (row.before !== null && row.after !== null && row.before === row.after) {
       unchanged += 1;
       continue;
@@ -77,5 +86,5 @@ export function compare(base: PerfResult[], head: PerfResult[]): Comparison {
     deltas.push(toDelta(row));
   }
 
-  return { deltas, unchanged };
+  return { deltas, unchanged, notMeasured };
 }
