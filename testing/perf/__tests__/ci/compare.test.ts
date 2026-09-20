@@ -94,10 +94,8 @@ describe('compare', () => {
     expect(out.unchanged).toBe(1);
   });
 
-  // A metric unavailable on both sides carries no information — nothing was
-  // measured either time, so it is neither a delta nor "unchanged". Left as
-  // a delta, 4 always-unavailable metrics x 35 phases makes every real PR
-  // comment 140 rows of "unavailable | unavailable | unavailable".
+  // Both sides unavailable = nothing to compare — left as a delta, this was
+  // 140 "unavailable" rows per real PR comment (4 metrics x 35 phases).
   it('does not list or count a metric unavailable on both sides — nothing to compare', () => {
     const out = compare([unavailableRec()], [unavailableRec()]);
     expect(out.deltas).toHaveLength(0);
