@@ -60,6 +60,42 @@ describe('diffResults', () => {
     });
   });
 
+  it('never renders a null as a zero delta when only ONE side is unavailable', () => {
+    // `before` measured a real value; `after` could not measure it at all
+    // (e.g. the metric became structurally unavailable in a later commit).
+    // `null` must win over "0" for both `after` and `delta` — a naive
+    // `after ?? 0` would silently report a false "-7" improvement here.
+    const rows = diffResults(
+      [measured({ metric: 'dirtyNodes', value: 7 })],
+      [unavailable({ metric: 'dirtyNodes', reason: 'went dark this commit' })],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      presence: 'both',
+      before: 7,
+      after: null,
+      beforeUnavailable: false,
+      afterUnavailable: true,
+      delta: null,
+      percent: null,
+    });
+  });
+
+  it('never renders a null as a zero delta when only the OTHER side is unavailable', () => {
+    const rows = diffResults(
+      [unavailable({ metric: 'dirtyNodes' })],
+      [measured({ metric: 'dirtyNodes', value: 3 })],
+    );
+    expect(rows[0]).toMatchObject({
+      before: null,
+      after: 3,
+      beforeUnavailable: true,
+      afterUnavailable: false,
+      delta: null,
+      percent: null,
+    });
+  });
+
   it('does not divide by zero when before is exactly 0', () => {
     const rows = diffResults([measured({ value: 0 })], [measured({ value: 5 })]);
     expect(rows[0]!.delta).toBe(5);

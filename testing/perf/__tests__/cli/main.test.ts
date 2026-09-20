@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,18 +12,24 @@ const CWD = resolve(import.meta.dirname, '../..');
  *  `runAll.test.ts`, `diffResults.test.ts`). Kept to a handful of cases,
  *  every one pinned to the cheapest scene, because each spawn pays real
  *  `tsx`/Node startup cost on top of the scenario itself.
+ *
+ * `spawnSync` (not `execFileSync`) deliberately: `execFileSync` returns ONLY
+ * stdout on a successful (exit 0) run — its stderr is discarded rather than
+ * captured, and is only ever populated on the thrown-error object taken for
+ * a NONZERO exit. A `try { execFileSync(...) } catch` helper therefore looks
+ * like it captures stderr but silently returns `''` for it on every success
+ * path, which is exactly the shape that would make a stderr assertion on a
+ * successful run always fail for the wrong reason. `spawnSync` returns
+ * `{ stdout, stderr, status }` uniformly whether the process exits zero or
+ * not, so there is one code path instead of a success path that quietly
+ * drops a stream.
  */
 function runCli(args: string[]): { status: number; stdout: string; stderr: string } {
-  try {
-    const stdout = execFileSync('pnpm', ['exec', 'tsx', 'cli/main.ts', ...args], {
-      cwd: CWD,
-      encoding: 'utf8',
-    });
-    return { status: 0, stdout, stderr: '' };
-  } catch (err) {
-    const e = err as { status: number | null; stdout: string; stderr: string };
-    return { status: e.status ?? 1, stdout: e.stdout, stderr: e.stderr };
-  }
+  const result = spawnSync('pnpm', ['exec', 'tsx', 'cli/main.ts', ...args], {
+    cwd: CWD,
+    encoding: 'utf8',
+  });
+  return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
 }
 
 describe('cli', () => {
@@ -39,13 +45,14 @@ describe('cli', () => {
     expect(parsed.timing).toBeUndefined();
   }, 60_000);
 
-  it('--json <path> writes the JSON to a file and leaves stdout for a human status line only', () => {
+  it('--json <path> writes the JSON to a file, leaves stdout empty, and confirms on stderr', () => {
     const dir = mkdtempSync(join(tmpdir(), 'perf-cli-json-'));
     try {
       const outPath = join(dir, 'out.json');
-      const { status, stdout } = runCli(['--script', 'hover', '--scene', 'mixed-1506', '--json', outPath]);
+      const { status, stdout, stderr } = runCli(['--script', 'hover', '--scene', 'mixed-1506', '--json', outPath]);
       expect(status).toBe(0);
-      expect(() => JSON.parse(stdout)).toThrow(); // stdout is NOT the JSON payload
+      expect(stdout).toBe(''); // the JSON payload went to the file, not stdout
+      expect(stderr).toMatch(new RegExp(`wrote results to ${outPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
       const written = JSON.parse(readFileSync(outPath, 'utf8'));
       expect(written.target).toBe('node-headless');
       expect(Array.isArray(written.results)).toBe(true);
