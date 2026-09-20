@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffResults } from '../../src/cli/diffResults';
+import { diffResults, rowKey } from '../../src/cli/diffResults';
 import type { MeasuredPerfResult, UnavailablePerfResult } from '../../src/metrics/result';
 
 function measured(overrides: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult {
@@ -112,6 +112,12 @@ describe('diffResults', () => {
     const rows = diffResults([measured({ phase: 'removed-phase' })], []);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ presence: 'before-only', before: 10, after: null, delta: null, percent: null });
+  });
+
+  // A real cross-target case needs a second `PerfResult.target` value, which
+  // doesn't exist yet — this pins the key mechanism instead (see R-B).
+  it('includes target as the leading key segment', () => {
+    expect(rowKey(measured())).toBe('node-headless|hover|mixed-1506|hover|resolveSceneTarget');
   });
 
   it('matches rows by the full (script, scene, phase, metric) key, not metric alone', () => {
