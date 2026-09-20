@@ -1,3 +1,5 @@
+import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
+import { createCanvasWorkExecutor } from '@/features/canvas-work/canvasWorkExecutor';
 import { ORPCError } from '@orpc/client';
 import { describe, expect, it, vi } from 'vitest';
 import type {
@@ -433,15 +435,16 @@ describe('design run product runtime fail-closed start', () => {
     );
   });
 
-  it('sends the server budget and bound digest, never a local one', async () => {
+  it('sends the selected model with the server budget and bound digest', async () => {
     const input = runtimeInput();
     const { binding } = bind(input);
 
-    await binding.start(startInput);
+    await binding.start({ ...startInput, requestedModel: 'gpt-5.6-luna' });
 
     const start = vi.mocked(input.gateway.start);
     expect(start).toHaveBeenCalledTimes(1);
     const request = start.mock.calls[0]?.[0];
+    expect(request?.requestedModel).toBe('gpt-5.6-luna');
     expect(request?.budget).toEqual(policy().budget);
     expect(request?.policyDefaultsHash).toBe(digest('c'));
     expect(request?.observedDocumentHead).toEqual({
@@ -629,4 +632,65 @@ it('disposes cached document sessions and creates a fresh owner for a later sign
   const nextBinding = runtime.bindDocument(SCOPE, nextSession);
   expect(nextBinding).not.toBe(binding);
   expect(nextBinding.composer?.getSnapshot().draft.prompt).toBe('');
+});
+
+
+it('refuses canvas work when its originating page changes while admission policy is loading', async () => {
+  const input = runtimeInput();
+  let page = 'page-A';
+  const performStart = vi.mocked(input.gateway.start).getMockImplementation()!;
+  let admitted!: () => void;
+  const admission = new Promise<void>((resolve) => {
+    admitted = resolve;
+  });
+  vi.mocked(input.gateway.start).mockImplementation(async (request, signal) => {
+    admitted();
+    return performStart(request, signal);
+  });
+  let releasePolicy!: () => void;
+  const policyGate = new Promise<void>((resolve) => {
+    releasePolicy = resolve;
+  });
+  vi.mocked(input.gateway.readStartPolicy).mockImplementation(async () => {
+    await policyGate;
+    return policy();
+  });
+  const baseObserve = input.documentObserver.getSnapshot;
+  const { runtime, session, binding } = bind({
+    ...input,
+    documentObserver: {
+      ...input.documentObserver,
+      getSnapshot: (scope) => ({ ...baseObserve(scope), logicalPageId: page }),
+    },
+  });
+  const generation = createDesignRunCanvasGeneration({
+    session,
+    getSnapshot: binding.getSnapshot,
+    start: binding.start,
+  });
+  const executor = createCanvasWorkExecutor({
+    run: generation,
+    ownsTarget: (scope) => scope.target.canvasTargetId === page,
+  });
+  const result = executor.execute({
+    invocationId: 'invocation-page-A',
+    kind: 'canvas-generation',
+    model: 'luna',
+    prompt: 'Draw on A',
+    scope: {
+      workspaceId: SCOPE.workspaceId,
+      conversationId: 'chat-1',
+      rootRunId: 'root-1',
+      target: { kind: 'canvas', canvasTargetId: 'page-A' },
+    },
+  });
+  page = 'page-B';
+  releasePolicy();
+  // Observe admission without waiting forever for a mistakenly started server run.
+  await Promise.race([admission, result.then(() => undefined)]);
+  const requests = vi.mocked(input.gateway.start).mock.calls;
+  await generation.dispose();
+  await result;
+  await runtime.disposeApplication();
+  expect(requests).toHaveLength(0);
 });

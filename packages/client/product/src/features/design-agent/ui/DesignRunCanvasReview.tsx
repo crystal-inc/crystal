@@ -1,3 +1,5 @@
+import { DesignRunCanvasActivity } from './DesignRunCanvasActivity';
+import { useDesignApprovalMode } from '../designApprovalMode';
 import { useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
@@ -50,13 +52,18 @@ export function DesignRunCanvasReview() {
     !width ||
     !height
   )
-    return null;
+    return panel && width && height ? (
+      <DesignRunCanvasActivity panel={panel} />
+    ) : null;
   return (
-    <CanvasProposal
-      panel={panel}
-      bounds={presentation.bounds}
-      checkpointHash={presentation.checkpointHash}
-    />
+    <>
+      <DesignRunCanvasActivity panel={panel} />
+      <CanvasProposal
+        panel={panel}
+        bounds={presentation.bounds}
+        checkpointHash={presentation.checkpointHash}
+      />
+    </>
   );
 }
 
@@ -94,7 +101,12 @@ function CanvasProposal({
         height: visible.height,
       }}
     >
-      <FocusProposal key={checkpointHash} bounds={bounds} />
+      <FocusProposal
+        key={view.runId}
+        session={panel.session}
+        runId={view.runId}
+        bounds={bounds}
+      />
       {gate.approvable ? (
         <PresentedCheckpoint
           key={`${checkpointHash}:${panel.reviewState?.status === 'READY' ? panel.reviewState.artifactHash : ''}`}
@@ -111,15 +123,32 @@ function CanvasProposal({
           }}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <ApprovalActions panel={panel} />
+          <ApprovalActions
+            key={view.pendingInteraction.approvalId}
+            panel={panel}
+          />
         </div>
       ) : null}
     </div>
   );
 }
 
-function FocusProposal({ bounds }: Readonly<{ bounds: Bounds }>) {
+const revealedRuns = new WeakMap<
+  DesignRunWorkspacePanelV2['session'],
+  string
+>();
+function FocusProposal({
+  bounds,
+  session,
+  runId,
+}: Readonly<{
+  bounds: Bounds;
+  session: DesignRunWorkspacePanelV2['session'];
+  runId: string;
+}>) {
   useMountEffect(() => {
+    if (revealedRuns.get(session) === runId) return;
+    revealedRuns.set(session, runId);
     revealDesignProposal(bounds);
   });
   return null;
@@ -145,6 +174,12 @@ function ApprovalActions({
     state,
     panel.allowedCommands,
   );
+  const runApproval = useDesignApprovalMode(
+    (store) => store.runs[state.runId ?? ''],
+  );
+  const [automaticState, setAutomaticState] = useState<
+    'idle' | 'pending' | 'accepted' | 'failed'
+  >('idle');
   const [acknowledgements, setAcknowledgements] = useState<{
     hash: string;
     ids: readonly string[];
@@ -209,6 +244,42 @@ function ApprovalActions({
         : approveBinding.enabled
           ? undefined
           : approveBinding.reason;
+    const attempted =
+      runApproval?.attempted.includes(interaction.approvalId) ?? false;
+    const automatic = runApproval?.mode === 'full' && requirements.length === 0;
+    if (
+      automatic &&
+      panel.reviewState?.status !== 'FAILED' &&
+      !failure &&
+      automaticState !== 'failed' &&
+      (!attempted ||
+        automaticState === 'pending' ||
+        automaticState === 'accepted')
+    ) {
+      return (
+        <Frame label='Applying design' failure={null}>
+          <span role='status' className='px-2 py-1 text-foreground-secondary'>
+            {gate.approvable ? 'Applying design…' : 'Preparing design…'}
+          </span>
+          {canApprove && !attempted ? (
+            <AutomaticApproval
+              start={() => {
+                if (
+                  !useDesignApprovalMode
+                    .getState()
+                    .claim(view.runId, interaction.approvalId)
+                )
+                  return;
+                setAutomaticState('pending');
+                void commands.dispatch(approveIntent).then((accepted) => {
+                  setAutomaticState(accepted ? 'accepted' : 'failed');
+                });
+              }}
+            />
+          ) : null}
+        </Frame>
+      );
+    }
     return (
       <Frame label='Review proposed design' failure={failure}>
         {requirements.map((item) => (
@@ -259,6 +330,11 @@ function ApprovalActions({
 
   return null;
 }
+function AutomaticApproval({ start }: Readonly<{ start(): void }>) {
+  useMountEffect(start);
+  return null;
+}
+
 function DiscardButton({
   commands,
 }: Readonly<{ commands: ReturnType<typeof useDesignRunCommands> }>) {

@@ -1,4 +1,13 @@
-import type { Bounds } from '@repo/engine/geometry';
+import { liveDesignNodeId } from '@repo/workspace';
+import {
+  getNodeRotatedVisualBounds,
+  unionBounds,
+  type Bounds,
+} from '@repo/engine/geometry';
+import {
+  advanceCheckpointActivityTargets,
+  type CheckpointActivityTargets,
+} from './checkpointActivityTargets';
 import {
   getCurrentDoc,
   subscribeCurrentDoc,
@@ -34,11 +43,12 @@ export type DesignRunProjectionTargetV2 = Readonly<{
   localScene: LocalSceneView;
   documentId?: string;
   logicalPageId?: string;
+  getCanonicalBounds?(rootIds: readonly string[]): Bounds | null;
 }>;
 
 export interface DesignRunProjectionTargetSourceV2 {
   getTarget(): DesignRunProjectionTargetV2 | null;
-  subscribeTarget(listener: () => void): () => void;
+  subscribeTarget(listener: (change?: 'canonical') => void): () => void;
 }
 
 /**
@@ -64,12 +74,29 @@ export function createCurrentLocalSceneProjectionTarget(): DesignRunProjectionTa
         !localScene.isBasedOn(graph)
       )
         return null;
-      return Object.freeze({ localScene, documentId: doc.id, logicalPageId });
+      return Object.freeze({
+        localScene,
+        documentId: doc.id,
+        logicalPageId,
+        getCanonicalBounds: (rootIds: readonly string[]) => {
+          if (!rootIds.every((id) => graph.getNode(id))) return null;
+          return unionBounds(
+            rootIds
+              .map((id) => getNodeRotatedVisualBounds(graph, id))
+              .filter((value): value is Bounds => value !== null),
+          );
+        },
+      });
     },
-    subscribeTarget: (listener: () => void) => {
+    subscribeTarget: (listener: (change?: 'canonical') => void) => {
       let offScene: (() => void) | undefined;
+      let offGraph: (() => void) | undefined;
       const observeScene = (): void => {
         offScene?.();
+        offGraph?.();
+        offGraph = useSceneStore
+          .getState()
+          .graph?.subscribeAll(() => listener('canonical'));
         offScene = getCurrentLocalScene()?.subscribe((change) => {
           // The renderer binds the new graph on a later frame than the page
           // stores. That rebind is when a previously unavailable target is ready.
@@ -84,11 +111,15 @@ export function createCurrentLocalSceneProjectionTarget(): DesignRunProjectionTa
           listener();
         }),
         subscribeCurrentDoc(listener),
-        useActivePageStore.subscribe(listener),
-        useSceneStore.subscribe(listener),
+        useActivePageStore.subscribe(() => listener()),
+        useSceneStore.subscribe(() => {
+          observeScene();
+          listener();
+        }),
       ];
       return () => {
         offScene?.();
+        offGraph?.();
         off.forEach((fn) => fn());
       };
     },
@@ -105,11 +136,13 @@ export function createDocumentCheckpointProjectionTarget(
       const target = source.getTarget();
       return target?.documentId === documentId ? target : null;
     },
-    subscribeTarget: (listener: () => void) => source.subscribeTarget(listener),
+    subscribeTarget: (listener: (change?: 'canonical') => void) =>
+      source.subscribeTarget(listener),
   });
 }
 
 export type CheckpointPublicationV2 = Readonly<{
+  liveApplication?: import('@repo/api-contracts').LiveCheckpointApplicationV1;
   runId: string;
   sequence: number;
   checkpointId: string;
@@ -146,6 +179,8 @@ export type CheckpointProjectionSnapshotV2 = Readonly<{
   blockedCheckpoint: BlockedCheckpointV2 | null;
   viewProjected: boolean;
   bounds: Bounds | null;
+  regionBounds?: Readonly<Record<string, Bounds>>;
+  activityTargets?: CheckpointActivityTargets;
 }>;
 
 export type CheckpointProjectionErrorCode =
@@ -280,6 +315,7 @@ type InstalledOwner = Readonly<{
 type RetainedCheckpoint = Readonly<{
   cursor: LastGoodCheckpointV2;
   prepared: PreparedCheckpointArtifactV2;
+  activityTargets: CheckpointActivityTargets;
 }>;
 
 export function createCheckpointProjection(
@@ -287,7 +323,7 @@ export function createCheckpointProjection(
     gateway: Pick<DesignRunGatewayV2, 'readCheckpoint'>;
     artifactPreparer: CheckpointArtifactPreparerV2;
     getTarget: () => DesignRunProjectionTargetV2 | null;
-    subscribeTarget: (listener: () => void) => () => void;
+    subscribeTarget: (listener: (change?: 'canonical') => void) => () => void;
     retry?: CheckpointProjectionRetryV2;
     /** Tests/adapters with an already-acquired canvas may opt in explicitly. */
     initialViewActive?: boolean;
@@ -308,13 +344,60 @@ export function createCheckpointProjection(
   let disposed = false;
   let viewActive = input.initialViewActive ?? false;
 
-  const snapshot = (): CheckpointProjectionSnapshotV2 =>
-    Object.freeze({
+  const snapshot = (): CheckpointProjectionSnapshotV2 => {
+    const live = lastGood?.cursor.liveApplication;
+    const target = input.getTarget();
+    const liveBounds =
+      live &&
+      viewActive &&
+      target?.documentId === live.documentId &&
+      target.logicalPageId === live.logicalPageId
+        ? (target.getCanonicalBounds?.(live.rootIds) ?? null)
+        : null;
+    const liveRegions: Record<string, Bounds> = {};
+    const liveTargets: Record<string, CheckpointActivityTargets[string]> = {};
+    if (liveBounds && live && target?.getCanonicalBounds && lastGood) {
+      for (const sourceId of Object.keys(
+        lastGood.prepared.regionBounds ?? {},
+      )) {
+        const bounds = target.getCanonicalBounds([
+          liveDesignNodeId(live.runId, live.branchId, sourceId),
+        ]);
+        if (bounds) liveRegions[sourceId] = bounds;
+      }
+      for (const [sourceId, activity] of Object.entries(
+        lastGood.activityTargets,
+      )) {
+        const nodeId = liveDesignNodeId(
+          live.runId,
+          live.branchId,
+          activity.nodeId,
+        );
+        const bounds = target.getCanonicalBounds([nodeId]);
+        if (bounds) liveTargets[sourceId] = { ...activity, nodeId, bounds };
+      }
+    }
+    return Object.freeze({
       lastGoodCheckpoint: lastGood?.cursor ?? null,
       blockedCheckpoint: blocked,
-      viewProjected: installed !== null,
-      bounds: installed !== null ? (lastGood?.prepared.bounds ?? null) : null,
+      viewProjected: live ? liveBounds !== null : installed !== null,
+      bounds: live
+        ? liveBounds
+        : installed !== null
+          ? (lastGood?.prepared.bounds ?? null)
+          : null,
+      regionBounds: liveBounds
+        ? liveRegions
+        : !live && installed !== null
+          ? lastGood?.prepared.regionBounds
+          : undefined,
+      activityTargets: liveBounds
+        ? liveTargets
+        : !live && installed !== null
+          ? lastGood?.activityTargets
+          : undefined,
     });
+  };
 
   const notify = (): void => {
     for (const listener of [...listeners]) listener();
@@ -333,7 +416,12 @@ export function createCheckpointProjection(
   const installPrepared = (
     prepared: PreparedCheckpointArtifactV2,
     requestGeneration: number,
+    liveApplication?: CheckpointPublicationV2['liveApplication'],
   ): void => {
+    if (liveApplication) {
+      clearInstalled();
+      return;
+    }
     const target = input.getTarget();
     // Preparing/retaining delivery is independent of whether its canvas is open.
     if (target === null) return;
@@ -375,10 +463,15 @@ export function createCheckpointProjection(
     }
   };
 
-  const unsubscribeTarget = input.subscribeTarget(() => {
+  const unsubscribeTarget = input.subscribeTarget((change) => {
+    if (change === 'canonical' && !lastGood?.cursor.liveApplication) return;
     clearInstalled();
     if (viewActive && lastGood !== null)
-      installPrepared(lastGood.prepared, generation);
+      installPrepared(
+        lastGood.prepared,
+        generation,
+        lastGood.cursor.liveApplication,
+      );
     notify();
   });
 
@@ -389,6 +482,15 @@ export function createCheckpointProjection(
   ): Promise<CheckpointProjectionResultV2> => {
     if (disposed) throw new CheckpointProjectionError('PROJECTION_FAILED');
     if (signal.aborted) throw new CheckpointProjectionError('ABORTED');
+    const live = checkpoint.liveApplication;
+    if (
+      live &&
+      (live.runId !== checkpoint.runId ||
+        live.branchId !== checkpoint.branchId ||
+        live.checkpointId !== checkpoint.checkpointId ||
+        live.checkpointHash !== checkpoint.checkpointHash)
+    )
+      throw new CheckpointProjectionError('UNVERIFIABLE_CHECKPOINT_IDENTITY');
     const immutable = clonePublication(checkpoint);
     const requestGeneration = ++generation;
     const expectations: CheckpointArtifactExpectationsV2 = Object.freeze({
@@ -443,14 +545,34 @@ export function createCheckpointProjection(
           });
         }
 
-        if (viewActive) installPrepared(prepared, requestGeneration);
+        if (viewActive)
+          installPrepared(
+            prepared,
+            requestGeneration,
+            immutable.liveApplication,
+          );
         const previousRetained = lastGood;
         const cursor: LastGoodCheckpointV2 = Object.freeze({
           ...immutable,
           artifactHash: prepared.manifest.artifactHash,
           stale: false,
         });
-        lastGood = Object.freeze({ cursor, prepared });
+        const activityTargets = advanceCheckpointActivityTargets(
+          previousRetained === null
+            ? null
+            : {
+                runId: previousRetained.cursor.runId,
+                sequence: previousRetained.cursor.sequence,
+                nodes: previousRetained.prepared.activityNodes,
+                targets: previousRetained.activityTargets,
+              },
+          {
+            runId: cursor.runId,
+            sequence: cursor.sequence,
+            nodes: prepared.activityNodes,
+          },
+        );
+        lastGood = Object.freeze({ cursor, prepared, activityTargets });
         completedGeneration = Math.max(completedGeneration, requestGeneration);
         prepared = null;
         if (blockedGeneration <= requestGeneration) {
@@ -532,14 +654,42 @@ export function createCheckpointProjection(
       throw new CheckpointProjectionError('CHECKPOINT_CURSOR_MISMATCH');
     }
     const requestGeneration = generation;
-    installPrepared(retained.prepared, requestGeneration);
+    installPrepared(
+      retained.prepared,
+      requestGeneration,
+      retained.cursor.liveApplication,
+    );
     notify();
+  };
+
+  const discardRejectedReview = (
+    state: RunSnapshotV1 | DesignRunViewStateV2,
+  ): boolean => {
+    if (
+      state.outcome?.code !== 'REJECTED' ||
+      state.activeCheckpoint?.liveApplication ||
+      state.authoritativeCommit
+    )
+      return false;
+    // Rejection only withdraws this run's temporary review resources.
+    // Canonical LIVE layers belong to document persistence.
+    if (lastGood && lastGood.cursor.runId !== state.runId) return true;
+    invalidatedThroughGeneration = generation;
+    clearInstalled();
+    const retained = lastGood;
+    lastGood = null;
+    blocked = null;
+    blockedGeneration = 0;
+    if (retained) safeCleanup(() => retained.prepared.dispose());
+    notify();
+    return true;
   };
 
   const reconcileSnapshot = async (
     runSnapshot: RunSnapshotV1,
     signal: AbortSignal,
   ): Promise<void> => {
+    if (signal.aborted || discardRejectedReview(runSnapshot)) return;
     const checkpoint = runSnapshot.activeCheckpoint;
     if (checkpoint === null) return;
     const sequence =
@@ -569,6 +719,7 @@ export function createCheckpointProjection(
     await publishCheckpoint(
       {
         runId: runSnapshot.runId,
+        liveApplication: checkpoint.liveApplication,
         sequence,
         checkpointId: checkpoint.checkpointId,
         checkpointHash: checkpoint.checkpointHash,
@@ -595,16 +746,27 @@ export function createCheckpointProjection(
     currentCheckpointId: () => lastGood?.cursor.checkpointId ?? null,
     applyReplayableEvent: async (
       event: ReplayableRunEventV1,
-      _nextState: DesignRunViewStateV2,
+      nextState: DesignRunViewStateV2,
       signal: AbortSignal,
     ) => {
+      if (signal.aborted || discardRejectedReview(nextState)) return;
       if (event.payload.kind !== 'SEMANTIC_CHECKPOINT_READY') return;
+      // Snapshot reconciliation has already projected the current REVIEW view.
+      // Historical delivery still earns its ACK, but cannot replace that view.
+      // LIVE events retain their durable side-effect path.
+      if (
+        !event.payload.liveApplication &&
+        nextState.activeCheckpoint !== null &&
+        event.sequence < nextState.activeCheckpoint.sequence
+      )
+        return;
       if (event.branchId === null) {
         throw new CheckpointProjectionError('UNVERIFIABLE_CHECKPOINT_IDENTITY');
       }
       await publishCheckpoint(
         {
           runId: event.runId,
+          liveApplication: event.payload.liveApplication,
           sequence: event.sequence,
           checkpointId: event.payload.checkpointId,
           checkpointHash: event.payload.checkpointHash,

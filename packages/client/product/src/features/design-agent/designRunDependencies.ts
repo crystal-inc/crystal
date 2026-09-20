@@ -47,6 +47,8 @@ export interface DesignRunDependenciesV2 {
     state: DesignRunViewStateV2,
   ) => string | null;
   readonly projection: DesignRunProjectionLifecycleV2;
+  /** Hold the document's background geometry writer independently of canvas views. */
+  readonly suspendAutomaticGeometry?: () => () => void;
   readonly onCommandReceipt?: (receipt: CommandReceiptV1) => void;
 }
 

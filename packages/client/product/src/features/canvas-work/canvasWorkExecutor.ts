@@ -7,9 +7,14 @@ import type {
 import type {
   CanvasGenerationOutcome,
   CanvasGenerationRun,
+  CanvasSteeringResult,
 } from './canvasGenerationRun';
 
 export interface CanvasWorkExecutor {
+  steerOwnedBy(
+    conversationId: string,
+    userText: string,
+  ): Promise<CanvasSteeringResult>;
   execute(
     request: SpecializedWorkExecutionRequest,
     signal?: AbortSignal,
@@ -60,13 +65,34 @@ function mapOutcome(
   invocationId: string,
   outcome: CanvasGenerationOutcome,
 ): SpecializedWorkTerminalResult {
-  return Object.freeze({
-    kind:
-      outcome.kind === 'applied' || outcome.kind === 'committed'
-        ? 'completed'
-        : outcome.kind,
-    invocationId,
-  });
+  if (outcome.kind === 'applied') {
+    return Object.freeze({
+      kind: 'applied',
+      invocationId,
+      runId: outcome.proof.runId,
+      rootIds: [...outcome.rootIds],
+      report: {
+        completion: 'unverified',
+        requirementCoverage: 'unavailable',
+        missingRequirements: null,
+        visualVerification: 'unavailable',
+        resultIds: [],
+        diagnosticIds: [],
+        humanReviewRequirementIds: [],
+      },
+    } satisfies SpecializedWorkTerminalResult);
+  }
+  if (outcome.kind === 'partial-valid') {
+    return Object.freeze({
+      ...outcome,
+      invocationId,
+      report: { ...outcome.report, completion: 'partial' },
+    } satisfies SpecializedWorkTerminalResult);
+  }
+  if (outcome.kind === 'preview-ready') {
+    return Object.freeze({ ...outcome, kind: 'preview-ready', invocationId });
+  }
+  return Object.freeze({ ...outcome, invocationId });
 }
 
 function forcedTerminalFor(reason: unknown): SpecializedWorkForcedTerminal {
@@ -153,7 +179,15 @@ export function createCanvasWorkExecutor(
     const stopListeningSignal = () =>
       signal?.removeEventListener('abort', abortExecution);
     const result = dependencies.run
-      .execute({ prompt: request.prompt, model: request.model })
+      .execute({
+        invocationId: request.invocationId,
+        rootRunId: request.scope.rootRunId,
+        prompt: request.prompt,
+        model: request.model,
+        conversationId: request.scope.conversationId,
+        canvasTargetId: request.scope.target.canvasTargetId,
+        ...(signal ? { signal } : {}),
+      })
       .then(
         (outcome) => mapOutcome(request.invocationId, outcome),
         () =>
@@ -184,6 +218,22 @@ export function createCanvasWorkExecutor(
   return {
     execute,
     terminate,
+    async steerOwnedBy(conversationId, userText) {
+      const invocation = active;
+      if (!invocation) {
+        return (
+          dependencies.run.steerRestoredOwnedBy?.(conversationId, userText) ??
+          'unavailable'
+        );
+      }
+      if (
+        invocation.request.scope.conversationId !== conversationId ||
+        !dependencies.ownsTarget(invocation.request.scope) ||
+        !dependencies.run.steer
+      )
+        return 'unavailable';
+      return dependencies.run.steer(userText);
+    },
     cancelOwnedBy(conversationId) {
       const invocation = active;
       return invocation?.request.scope.conversationId === conversationId

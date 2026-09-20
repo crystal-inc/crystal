@@ -390,6 +390,12 @@ describe('checkpoint artifact validation', () => {
     ]);
     expect(prepared.ghosts[0]?.node.components.transform.x).toBe(20);
     expect(prepared.bounds).toEqual({ x: 20, y: 0, width: 100, height: 100 });
+    expect(prepared.activityNodes?.root).toMatchObject({
+      parentId: null, visible: true,
+      bounds: { x: 20, y: 0, width: 100, height: 100 },
+      contentHash: expect.stringMatching(/^sha256:/),
+    });
+    expect(prepared.activityNodes?.child?.parentId).toBe('root');
     expect(prepared.manifest.fences).toEqual(checkpoint.manifest.fences);
     expect(prepared.placementHash).toBe(
       hashNativeScenePlacement(

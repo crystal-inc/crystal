@@ -30,12 +30,10 @@ import {
 import {
   DesignRunWorkspaceProvider,
   useDesignRunWorkspacePanel,
-  type DesignRunWorkspacePanelV2,
 } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
 import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
-import { getCurrentDesignRunPanel } from '@/features/design-agent/currentDesignRunPanel';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -129,14 +127,6 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 };
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
-
-/** The panel is bound for the document's lifetime; losing it mid-run is a bug, not a state. */
-function requirePanel(
-  panel: DesignRunWorkspacePanelV2 | null,
-): DesignRunWorkspacePanelV2 {
-  if (panel === null) throw new Error('DESIGN_RUN_PANEL_UNBOUND');
-  return panel;
-}
 
 export function PrimaryLayout({
   workspaceId,
@@ -289,8 +279,8 @@ function PrimaryEditorBody({
     workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
   );
   // With a composed design runtime the agent's canvas work runs as a durable
-  // server-owned design run; the adapter reads the panel through a ref so the
-  // run created on mount follows the binding's live snapshot.
+  // server-owned design run. The document binding supplies live reads without
+  // consulting whichever document happens to be open when admission finishes.
   const designRunPanel = useDesignRunWorkspacePanel();
   const canvasWork = useCanvasWorkExecutor(
     canvasGenerationDependencies(),
@@ -299,11 +289,8 @@ function PrimaryEditorBody({
       : () =>
           createDesignRunCanvasGeneration({
             session: designRunPanel.session,
-            // The provider publishes its live panel; reading it there keeps the
-            // run created on mount on the binding's current snapshot.
-            getSnapshot: () => requirePanel(getCurrentDesignRunPanel()),
-            start: (input) =>
-              requirePanel(getCurrentDesignRunPanel()).onStart(input),
+            getSnapshot: designRunPanel.getSnapshot,
+            start: designRunPanel.onStart,
           }),
   );
   // The space's own panel context is scoped to the work row. Chrome that lives
@@ -315,6 +302,7 @@ function PrimaryEditorBody({
     agentAvailabilityDiagnostics,
     conversationPersistence: persistedConversations,
     connectCanvasWorkScope: canvasWork.connectScope,
+    steerCanvasWork: canvasWork.steerOwnedBy,
   });
   const activeView = workSpace.view;
   const activeTask =
@@ -356,12 +344,6 @@ function PrimaryEditorBody({
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
     '--app-shell-panel-entry-width': '0px',
-  };
-  const submitCanvasAiPrompt = (content: string): boolean => {
-    const taskId = workSpace.createTask();
-    if (taskId === null) return false;
-    workSpace.recordPrompt(taskId, content);
-    return true;
   };
 
   return (
@@ -554,6 +536,17 @@ function PrimaryEditorBody({
                               <AiChatSpace
                                 key={activeTask.id}
                                 task={activeTask}
+                                draft={workSpace.draft(activeTask.id)}
+                                recoverySaveError={workSpace.recoverySaveError}
+                                onReviewPendingMessage={(messageId) =>
+                                  workSpace.reviewPendingMessage(
+                                    activeTask.id,
+                                    messageId,
+                                  )
+                                }
+                                onDraftChange={(update) =>
+                                  workSpace.updateDraft(activeTask.id, update)
+                                }
                                 availableModels={availableModels}
                                 onSelectModel={(model) =>
                                   workSpace.selectTaskModel(
@@ -645,7 +638,7 @@ function PrimaryEditorBody({
                               <PrimaryToolbar
                                 key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
                                 forceAiOpen={showEmptyCanvasIntro}
-                                onSubmitAiPrompt={submitCanvasAiPrompt}
+                                onSubmitAiPrompt={workSpace.createTaskAndSend}
                               />
                             </div>
                           </div>

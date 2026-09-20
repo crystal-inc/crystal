@@ -7,6 +7,7 @@ import {
   type CommandReceiptV1,
   type CommandRunInputV1,
   type RunAcceptedV1,
+  type RunSnapshotV1,
   type RunCommandV1,
   type StartRunInputV1,
 } from '@repo/api-contracts';
@@ -523,11 +524,44 @@ function createSession(
   let startRequestId: string | null = null;
   let startPromise: Promise<DesignRunSessionStateV2> | null = null;
   let restorePromise: Promise<DesignRunSessionStateV2> | null = null;
+  let applicationMode: 'LIVE' | 'REVIEW' | null = null;
+  let liveApplicationObserved = false;
+  let terminalObserved = false;
+  let releaseAutomaticGeometry: (() => void) | null = null;
+
+  const reconcileAutomaticGeometry = () => {
+    // Transport failure cannot prove that an admitted run stopped writing.
+    // An unknown restored run stays protected until its mode or terminal truth arrives.
+    const suspended =
+      (liveApplicationObserved || applicationMode !== 'REVIEW') &&
+      !terminalObserved &&
+      state.phase !== 'IDLE' &&
+      state.phase !== 'TERMINAL' &&
+      state.phase !== 'DISPOSED' &&
+      state.viewState?.outcome == null;
+    if (suspended) {
+      releaseAutomaticGeometry ??=
+        dependencies.suspendAutomaticGeometry?.() ?? null;
+    } else if (releaseAutomaticGeometry) {
+      const release = releaseAutomaticGeometry;
+      releaseAutomaticGeometry = null;
+      release();
+    }
+  };
+  const observeSnapshotMode = (snapshot: RunSnapshotV1) => {
+    applicationMode = snapshot.applicationMode ?? applicationMode;
+    liveApplicationObserved ||=
+      snapshot.activeCheckpoint?.liveApplication != null;
+    // Canonical terminal truth does not depend on successful canvas projection.
+    terminalObserved ||= snapshot.outcome !== null;
+    reconcileAutomaticGeometry();
+  };
 
   const publish = (patch: Partial<DesignRunSessionStateV2>) => {
     if (applicationController.signal.aborted && patch.phase !== 'DISPOSED')
       return;
     state = Object.freeze({ ...state, ...patch });
+    reconcileAutomaticGeometry();
     for (const listener of [...listeners]) listener();
   };
   const requireLive = () => {
@@ -558,6 +592,8 @@ function createSession(
       retainedCheckpoint: null,
     };
     attachment = owner;
+    liveApplicationObserved = false;
+    terminalObserved = false;
     commands.clear();
     dispatches.clear();
     receipts.clear();
@@ -610,6 +646,7 @@ function createSession(
     ) {
       throw new DesignRunSessionError('LOCATOR_SCOPE_MISMATCH');
     }
+    observeSnapshotMode(initialSnapshot);
     await dependencies.projection.reconcileSnapshot(
       initialSnapshot,
       owner.signal,
@@ -631,13 +668,20 @@ function createSession(
       initialSnapshot,
       connectionId,
       onReplayableEvent: dependencies.projection.applyReplayableEvent,
-      onSnapshot: dependencies.projection.reconcileSnapshot,
+      onSnapshot: async (snapshot, signal) => {
+        if (current(owner)) observeSnapshotMode(snapshot);
+        await dependencies.projection.reconcileSnapshot(snapshot, signal);
+      },
       onViewStateChange: (view) => {
-        if (current(owner))
+        if (current(owner)) {
+          liveApplicationObserved ||=
+            view.activeCheckpoint?.liveApplication != null;
+          terminalObserved ||= view.outcome !== null;
           publish({
             viewState: view,
             phase: view.outcome === null ? 'ACTIVE' : 'TERMINAL',
           });
+        }
       },
       onConnectionStatus: (connectionStatus) => {
         if (current(owner))
@@ -670,6 +714,7 @@ function createSession(
     );
     await owner.delivery;
     requireOwner(owner);
+    publish({ connectionStatus: 'CONNECTING', failure: null });
     runDelivery(owner);
   };
 
@@ -781,6 +826,16 @@ function createSession(
           ? startPromise
           : Promise.reject(new DesignRunSessionError('RUN_ALREADY_ACTIVE'));
       if (
+        state.phase === 'FAILED' &&
+        state.runId === null &&
+        !terminalObserved &&
+        (liveApplicationObserved || applicationMode !== 'REVIEW')
+      ) {
+        // A lost admission response can leave the server writing. Locate that
+        // run before a replacement request can change the document policy.
+        return session.restore().then(() => session.start(request));
+      }
+      if (
         state.runId !== null &&
         (state.requestId === request.requestId || state.phase !== 'TERMINAL')
       ) {
@@ -789,6 +844,7 @@ function createSession(
           : Promise.reject(new DesignRunSessionError('RUN_ALREADY_ACTIVE'));
       }
       startRequestId = request.requestId;
+      applicationMode = request.applicationMode ?? 'REVIEW';
       const owner = beginAttachment();
       publish({
         phase: 'CONNECTING',
@@ -824,7 +880,22 @@ function createSession(
       requireLive();
       if (startPromise !== null) return startPromise;
       if (restorePromise !== null) return restorePromise;
-      if (state.runId !== null) return Promise.resolve(state);
+      if (state.runId !== null) {
+        if (
+          attachment?.stream &&
+          (state.connectionStatus === 'FATAL' ||
+            (state.connectionStatus === 'CLOSED' && state.phase !== 'TERMINAL'))
+        ) {
+          restorePromise = recoverDelivery(attachment)
+            .then(() => state)
+            .finally(() => {
+              restorePromise = null;
+            });
+          return restorePromise;
+        }
+        return Promise.resolve(state);
+      }
+      applicationMode = null;
       const owner = beginAttachment();
       publish({ phase: 'LOCATING', failure: null });
       restorePromise = (async () => {
@@ -883,7 +954,7 @@ function createSession(
         ]),
       });
       try {
-        const command = await buildCommand(
+        let command = await buildCommand(
           intent,
           commandId,
           view,
@@ -902,7 +973,20 @@ function createSession(
               latest.fences[key as keyof typeof view.fences],
           )
         ) {
-          throw new DesignRunCommandBindingError('RUN_UNAVAILABLE');
+          if (
+            intent.kind !== 'CANCEL' ||
+            latest === null ||
+            latest.runId !== view.runId ||
+            latest.outcome !== null
+          ) {
+            throw new DesignRunCommandBindingError('RUN_UNAVAILABLE');
+          }
+          // This command has not entered sendStored or the transport. Rebind
+          // this same Stop intent synchronously; never recreate a sent command.
+          command = RunCommandSchema.parse({
+            ...commandFence(latest, commandId),
+            ...intent,
+          });
         }
         const input: CommandRunInputV1 = Object.freeze({
           schemaVersion: 1,

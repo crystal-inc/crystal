@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { bindDesignRunConversation } from '@/features/design-agent/designRunConversationOwnership';
+import { useDesignApprovalMode } from '@/features/design-agent/designApprovalMode';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
 import type {
   DesignRunSessionStateV2,
@@ -99,7 +101,7 @@ function activeView(overrides: Record<string, unknown> = {}) {
 function source(
   fake: ReturnType<typeof fakeSession>,
   options: {
-    readiness?: 'READY' | 'LOADING' | 'POLICY_FAILED';
+    readiness?: 'READY' | 'LOADING' | 'POLICY_FAILED' | 'DOCUMENT_UNAVAILABLE';
     start?: (input: unknown) => boolean | Promise<boolean>;
   } = {},
 ) {
@@ -126,7 +128,240 @@ function source(
   };
 }
 
+afterEach(() => {
+  useDesignApprovalMode.setState({ preferred: 'accept', runs: {} });
+  vi.useRealTimers();
+});
+
 describe('design-run canvas generation', () => {
+  it.each(['cancelled', 'failed', 'timed-out', 'disconnected'] as const)(
+    'retains the caller abort reason %s during admission',
+    async (reason) => {
+      const fake = fakeSession();
+      const { source: run, start } = source(fake, { readiness: 'LOADING' });
+      const generation = createDesignRunCanvasGeneration(run);
+      const controller = new AbortController();
+      const result = generation.execute({
+        prompt: 'A page',
+        model: 'm',
+        signal: controller.signal,
+      });
+      controller.abort(reason);
+      await expect(result).resolves.toEqual({ kind: reason });
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
+
+  it('waits for an authoritative cancellation outcome after its receipt before completing reset', async () => {
+    const fake = fakeSession();
+    let acceptCancel!: () => void;
+    fake.dispatchCommand.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          acceptCancel = () =>
+            resolve({ accepted: true, commandId: 'cancel-1' });
+        }),
+    );
+    const { source: run, start } = source(fake);
+    const generation = createDesignRunCanvasGeneration(run);
+    const result = generation.execute({ prompt: 'A page', model: 'm' });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    fake.set({ phase: 'ACTIVE', runId: 'run-1', viewState: activeView() });
+    let resetCompleted = false;
+    const resetting = generation.reset().then(() => {
+      resetCompleted = true;
+    });
+    await Promise.resolve();
+    expect(resetCompleted).toBe(false);
+    acceptCancel();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(resetCompleted).toBe(false);
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({ outcome: { code: 'CANCELLED_NO_COMMIT' } }),
+    });
+    await resetting;
+    await expect(result).resolves.toEqual({ kind: 'cancelled' });
+  });
+
+  it.each(['terminate', 'signal', 'reset', 'dispose'] as const)(
+    'prevents admission when %s ends the invocation while readiness is loading',
+    async (ending) => {
+      vi.useFakeTimers();
+      const fake = fakeSession();
+      const options = { readiness: 'LOADING' as 'LOADING' | 'READY' };
+      const { source: run, start } = source(fake, options);
+      const generation = createDesignRunCanvasGeneration(run);
+      const controller = new AbortController();
+      const result = generation.execute({
+        prompt: 'Create a page',
+        model: 'm',
+        signal: controller.signal,
+      });
+      if (ending === 'signal') controller.abort('cancelled');
+      else if (ending === 'terminate')
+        expect(generation.terminate('cancelled')).toBe(true);
+      else await generation[ending]();
+      options.readiness = 'READY';
+      await vi.advanceTimersByTimeAsync(100);
+      expect(start).not.toHaveBeenCalled();
+      await expect(result).resolves.toEqual({
+        kind: ending === 'dispose' ? 'disconnected' : 'cancelled',
+      });
+      if (ending === 'dispose') {
+        await expect(
+          generation.execute({ prompt: 'Too late', model: 'm' }),
+        ).resolves.toEqual({ kind: 'disconnected' });
+        expect(start).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(['terminate', 'signal'] as const)(
+    'cancels a late accepted server start after %s',
+    async (ending) => {
+      const fake = fakeSession();
+      let accept!: () => void;
+      fake.dispatchCommand.mockImplementation(async () => {
+        // Production dispatch publishes command progress synchronously.
+        fake.set({ pendingCommandIds: ['cancel-1'] });
+        return { accepted: true, commandId: 'cancel-1' };
+      });
+      const pending = new Promise<void>((resolve) => {
+        accept = resolve;
+      });
+      const { source: run, start } = source(fake, {
+        start: async () => {
+          await pending;
+          fake.set({
+            phase: 'ACTIVE',
+            runId: 'run-1',
+            viewState: activeView(),
+          });
+          return true;
+        },
+      });
+      const generation = createDesignRunCanvasGeneration(run);
+      const controller = new AbortController();
+      const result = generation.execute({
+        prompt: 'Create a page',
+        model: 'm',
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      if (ending === 'signal') controller.abort('cancelled');
+      else if (ending === 'terminate')
+        expect(generation.terminate('cancelled')).toBe(true);
+      accept();
+      await vi.waitFor(() =>
+        expect(fake.dispatchCommand).toHaveBeenCalledOnce(),
+      );
+      fake.set({
+        phase: 'TERMINAL',
+        viewState: activeView({ outcome: { code: 'CANCELLED_NO_COMMIT' } }),
+      });
+      await expect(result).resolves.toEqual({
+        kind: 'cancelled',
+      });
+      expect(fake.dispatchCommand).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ kind: 'CANCEL' }),
+      );
+    },
+  );
+
+  it('does not cancel a late accepted start when its view disconnects', async () => {
+    const fake = fakeSession();
+    let accept!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      accept = resolve;
+    });
+    const { source: run, start } = source(fake, {
+      start: async () => {
+        await pending;
+        fake.set({ phase: 'ACTIVE', runId: 'run-1', viewState: activeView() });
+        return true;
+      },
+    });
+    const generation = createDesignRunCanvasGeneration(run);
+    const result = generation.execute({ prompt: 'Create a page', model: 'm' });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    await generation.dispose();
+    accept();
+    await expect(result).resolves.toEqual({ kind: 'disconnected' });
+    expect(fake.dispatchCommand).not.toHaveBeenCalled();
+    expect(fake.session.getState().phase).toBe('ACTIVE');
+  });
+
+  it('steers only its owned active design run and reports authoritative rejection', async () => {
+    const fake = fakeSession();
+    const { source: run, start } = source(fake);
+    const generation = createDesignRunCanvasGeneration(run);
+    await expect(generation.steer?.('Change the hero')).resolves.toBe(
+      'unavailable',
+    );
+    const outcome = generation.execute({
+      prompt: 'Create a page',
+      model: 'gpt-5.6-luna',
+    });
+    await vi.waitFor(() => expect(start).toHaveBeenCalled());
+    fake.set({
+      phase: 'ACTIVE',
+      viewState: activeView({ allowedCommands: ['STEER'] }),
+    });
+    await expect(generation.steer?.('  Change the hero  ')).resolves.toBe(
+      'accepted',
+    );
+    expect(fake.dispatchCommand).toHaveBeenCalledWith({
+      kind: 'STEER',
+      userText: 'Change the hero',
+    });
+    fake.dispatchCommand.mockResolvedValueOnce({
+      accepted: false,
+      commandId: 'command-2',
+    });
+    await expect(generation.steer?.('Change the footer')).resolves.toBe(
+      'rejected',
+    );
+    fake.set({
+      phase: 'ACTIVE',
+      viewState: activeView({
+        runId: 'another-run',
+        allowedCommands: ['STEER'],
+      }),
+    });
+    await expect(generation.steer?.('Do not touch another run')).resolves.toBe(
+      'unavailable',
+    );
+    await generation.dispose();
+    await outcome;
+  });
+
+  it('captures the approval mode for this run and clears it when execution settles', async () => {
+    const fake = fakeSession();
+    const { source: run, start } = source(fake);
+    useDesignApprovalMode.getState().choose('full');
+    const generation = createDesignRunCanvasGeneration(run);
+    const outcome = generation.execute({
+      prompt: 'Create a page',
+      model: 'gpt-5.6-luna',
+    });
+    await vi.waitFor(() => expect(start).toHaveBeenCalled());
+    useDesignApprovalMode.getState().choose('accept');
+    fake.set({ phase: 'ACTIVE', runId: 'run-1', viewState: activeView() });
+    expect(useDesignApprovalMode.getState().runs['run-1']?.mode).toBe('full');
+    expect(start.mock.calls[0]?.[0]).toMatchObject({
+      autonomy: 'DRAFT',
+      applicationMode: 'LIVE',
+    });
+    generation.terminate('cancelled');
+    expect(useDesignApprovalMode.getState().runs['run-1']?.mode).toBe('full');
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({ outcome: { code: 'CANCELLED_NO_COMMIT' } }),
+    });
+    await outcome;
+    expect(useDesignApprovalMode.getState().runs['run-1']).toBeUndefined();
+  });
   it.each(['signal', 'terminate'] as const)(
     'keeps a completed proposal available for human review after the agent connection ends (%s)',
     async (ending) => {
@@ -161,11 +396,20 @@ describe('design-run canvas generation', () => {
 
     const outcome = generation.execute({
       prompt: 'A pricing page',
-      model: 'ignored',
+      model: 'gpt-5.6-luna',
+      invocationId: 'invocation-1',
+      rootRunId: 'root-run-1',
+      conversationId: 'conversation-1',
     });
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(start.mock.calls[0]![0]).toMatchObject({
       prompt: 'A pricing page',
+      requestedModel: 'gpt-5.6-luna',
+      canvasInvocation: {
+        invocationId: 'invocation-1',
+        rootRunId: 'root-run-1',
+        conversationId: 'conversation-1',
+      },
       destination: { kind: 'NEW_ARTBOARD', parentId: null },
       autonomy: 'DRAFT',
       latencyPriority: 'BALANCED',
@@ -188,7 +432,75 @@ describe('design-run canvas generation', () => {
       runId: 'run-1',
       transactionId: 'transaction-1',
       committedRevision: 'revision-9',
+      report: {
+        completion: 'unverified',
+        requirementCoverage: 'unavailable',
+        missingRequirements: null,
+        visualVerification: 'unavailable',
+        resultIds: [],
+        diagnosticIds: [],
+        humanReviewRequirementIds: [],
+      },
     });
+  });
+
+  it.each([
+    ['PREVIEW_READY', 'preview-ready', 'unverified'],
+    ['PARTIAL_VALID', 'partial-valid', 'partial'],
+  ])(
+    'preserves %s without claiming application or full completion',
+    async (code, kind, completion) => {
+      const fake = fakeSession();
+      const { source: run, start } = source(fake);
+      const generation = createDesignRunCanvasGeneration(run);
+      const result = generation.execute({
+        prompt: 'A complete website',
+        model: 'm',
+      });
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      fake.set({
+        phase: 'TERMINAL',
+        viewState: activeView({
+          outcome: {
+            code,
+            resultIds: ['result-1'],
+            diagnosticIds: ['diagnostic-1'],
+            humanReviewRequirementIds: ['review-1'],
+          },
+        }),
+      });
+      await expect(result).resolves.toMatchObject({
+        kind,
+        runId: 'run-1',
+        report: {
+          completion,
+          requirementCoverage: 'unavailable',
+          missingRequirements: null,
+          visualVerification: 'unavailable',
+          resultIds: ['result-1'],
+          diagnosticIds: ['diagnostic-1'],
+          humanReviewRequirementIds: ['review-1'],
+        },
+      });
+    },
+  );
+
+  it('does not claim a canvas commit for a non-design resource commit', async () => {
+    const fake = fakeSession();
+    const { source: run, start } = source(fake);
+    const generation = createDesignRunCanvasGeneration(run);
+    const result = generation.execute({ prompt: 'Create a page', model: 'm' });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({
+        outcome: {
+          code: 'COMMITTED',
+          payload: { kind: 'NON_DESIGN_RESOURCE_COMMIT' },
+        },
+      }),
+    });
+    await expect(result).resolves.toEqual({ kind: 'failed' });
   });
 
   it('reports a discarded design as cancelled and a run that could not finish as failed', async () => {
@@ -212,8 +524,54 @@ describe('design-run canvas generation', () => {
       phase: 'TERMINAL',
       viewState: activeView({ runId: 'run-2', outcome: { code: 'BLOCKED' } }),
     });
-    await expect(blocked).resolves.toEqual({ kind: 'failed' });
+    await expect(blocked).resolves.toMatchObject({
+      kind: 'failed',
+      failure: { runId: 'run-2', code: 'BLOCKED', canonicalChange: 'unknown' },
+    });
   });
+
+  it.each(['NOT_STARTED', 'UNKNOWN'])(
+    'preserves authoritative failure diagnostics and %s persistence evidence',
+    async (canonicalKind) => {
+      const fake = fakeSession();
+      const { source: run, start } = source(fake);
+      const result = createDesignRunCanvasGeneration(run).execute({
+        prompt: 'Create a page',
+        model: 'm',
+      });
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      fake.set({
+        phase: 'TERMINAL',
+        viewState: activeView({
+          outcome: {
+            code: 'FAILED_NO_COMMIT',
+            diagnosticIds: [
+              'CANDIDATE_COMPILER_REJECTED: BUTTON_LABEL_REQUIRES_EXPLICIT_TEXT_CHILD',
+            ],
+            resultIds: ['candidate-set-1'],
+            canonicalVersionTruth: { kind: canonicalKind },
+          },
+        }),
+      });
+      await expect(result).resolves.toMatchObject({
+        kind: 'failed',
+        failure: {
+          runId: 'run-1',
+          code: 'FAILED_NO_COMMIT',
+          canonicalChange: canonicalKind === 'NOT_STARTED' ? 'none' : 'unknown',
+          report: {
+            completion: 'unverified',
+            requirementCoverage: 'unavailable',
+            diagnosticIds: [
+              'CANDIDATE_COMPILER_REJECTED: BUTTON_LABEL_REQUIRES_EXPLICIT_TEXT_CHILD',
+            ],
+            resultIds: ['candidate-set-1'],
+            missingRequirements: null,
+          },
+        },
+      });
+    },
+  );
 
   it('cancels the run on the server when the agent terminates the work', async () => {
     const fake = fakeSession();
@@ -223,6 +581,14 @@ describe('design-run canvas generation', () => {
     fake.set({ phase: 'ACTIVE', viewState: activeView() });
 
     expect(generation.terminate('cancelled')).toBe(true);
+    const settled = vi.fn();
+    void outcome.then(settled);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(settled).not.toHaveBeenCalled();
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({ outcome: { code: 'CANCELLED_NO_COMMIT' } }),
+    });
     await expect(outcome).resolves.toEqual({ kind: 'cancelled' });
     expect(fake.dispatchCommand).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'CANCEL' }),
@@ -238,8 +604,66 @@ describe('design-run canvas generation', () => {
     });
     await expect(
       generation.execute({ prompt: 'Four', model: 'm' }),
-    ).resolves.toEqual({ kind: 'failed' });
+    ).resolves.toMatchObject({
+      kind: 'failed',
+      failure: {
+        runId: null,
+        code: 'START_POLICY_UNAVAILABLE',
+        canonicalChange: 'none',
+      },
+    });
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['DOCUMENT_UNAVAILABLE', 'DOCUMENT_NOT_SYNCED'],
+    ['LOADING', 'START_POLICY_TIMEOUT'],
+  ] as const)(
+    'reports %s when rectangle admission times out before any run starts',
+    async (readiness, code) => {
+      vi.useFakeTimers();
+      const fake = fakeSession();
+      const { source: run, start } = source(fake, { readiness });
+      const generation = createDesignRunCanvasGeneration(run);
+      const result = generation.execute({
+        prompt: 'add rect to canvas',
+        model: 'gpt-5.6-luna',
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      await expect(result).resolves.toMatchObject({
+        kind: 'failed',
+        failure: {
+          runId: null,
+          code,
+          canonicalChange: 'none',
+        },
+      });
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
+
+  it('starts once the document reconnects during admission', async () => {
+    vi.useFakeTimers();
+    const fake = fakeSession();
+    const options = {
+      readiness: 'DOCUMENT_UNAVAILABLE' as 'DOCUMENT_UNAVAILABLE' | 'READY',
+    };
+    const { source: run, start } = source(fake, options);
+    const generation = createDesignRunCanvasGeneration(run);
+    const result = generation.execute({
+      prompt: 'add rect to canvas',
+      model: 'gpt-5.6-luna',
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(start).not.toHaveBeenCalled();
+    options.readiness = 'READY';
+    await vi.advanceTimersByTimeAsync(100);
+    expect(start).toHaveBeenCalledOnce();
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({ outcome: { code: 'REJECTED' } }),
+    });
+    await expect(result).resolves.toEqual({ kind: 'cancelled' });
   });
 
   it('refuses a second invocation while one is in flight', async () => {
@@ -253,4 +677,212 @@ describe('design-run canvas generation', () => {
     await generation.dispose();
     await expect(first).resolves.toEqual({ kind: 'disconnected' });
   });
+});
+
+it('steers a restored run only for its persisted conversation and matching bound document', async () => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  const original = fakeSession();
+  bindDesignRunConversation(
+    original.session,
+    'run-restored',
+    'conversation-owner',
+  );
+  const restored = fakeSession();
+  restored.set({
+    phase: 'ACTIVE',
+    runId: 'run-restored',
+    viewState: activeView({
+      runId: 'run-restored',
+      workspaceId: 'workspace-1',
+      documentId: 'document-1',
+      allowedCommands: ['STEER'],
+    }),
+  });
+  const generation = createDesignRunCanvasGeneration(source(restored).source);
+  try {
+    await expect(
+      generation.steerRestoredOwnedBy?.(
+        'conversation-other',
+        'Change the hero',
+      ),
+    ).resolves.toBe('unavailable');
+    expect(restored.dispatchCommand).not.toHaveBeenCalled();
+    await expect(
+      generation.steerRestoredOwnedBy?.(
+        'conversation-owner',
+        '  Change the hero  ',
+      ),
+    ).resolves.toBe('accepted');
+    expect(restored.dispatchCommand).toHaveBeenCalledExactlyOnceWith({
+      kind: 'STEER',
+      userText: 'Change the hero',
+    });
+    vi.spyOn(restored.session, 'commandAvailability').mockReturnValueOnce({
+      enabled: false,
+      reason: 'RUN_UNAVAILABLE',
+    });
+    await expect(
+      generation.steerRestoredOwnedBy?.(
+        'conversation-owner',
+        'Revoked authority',
+      ),
+    ).resolves.toBe('rejected');
+    expect(restored.dispatchCommand).toHaveBeenCalledTimes(1);
+    restored.set({ runId: 'another-run' });
+    await expect(
+      generation.steerRestoredOwnedBy?.('conversation-owner', 'Mismatched run'),
+    ).resolves.toBe('unavailable');
+    restored.set({ runId: 'run-restored' });
+    await generation.dispose();
+    await expect(
+      generation.steerRestoredOwnedBy?.(
+        'conversation-owner',
+        'Disposed adapter',
+      ),
+    ).resolves.toBe('unavailable');
+    const rebound = createDesignRunCanvasGeneration(source(restored).source);
+    restored.set({
+      viewState: activeView({
+        runId: 'run-restored',
+        workspaceId: 'workspace-1',
+        documentId: 'other-document',
+        allowedCommands: ['STEER'],
+      }),
+    });
+    await expect(
+      rebound.steerRestoredOwnedBy?.('conversation-owner', 'Wrong document'),
+    ).resolves.toBe('unavailable');
+    expect(restored.dispatchCommand).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each(['unverified', 'partial'] as const)(
+  'reports persisted LIVE layers with %s completion rather than no commit',
+  async (completion) => {
+    const fake = fakeSession();
+    const { source: run, start } = source(fake);
+    const result = createDesignRunCanvasGeneration(run).execute({
+      prompt: 'Create a page',
+      model: 'm',
+    });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({
+        outcome: {
+          code: 'LIVE_APPLIED',
+          canonicalVersionTruth: {
+            kind: 'LIVE_APPLIED',
+            application: {
+              applicationId: 'saved-checkpoint-1',
+              serverSequence: 42,
+            },
+          },
+          payload: {
+            kind: 'LIVE_APPLICATION',
+            completion,
+            stopReason: completion === 'partial' ? 'failed' : 'completed',
+          },
+          diagnosticIds:
+            completion === 'partial' ? ['FINAL_VALIDATION_FAILED'] : [],
+        },
+      }),
+    });
+    await expect(result).resolves.toMatchObject({
+      kind: 'committed',
+      runId: 'run-1',
+      transactionId: 'saved-checkpoint-1',
+      committedRevision: '42',
+      report: {
+        completion,
+        requirementCoverage: 'unavailable',
+        visualVerification: 'unavailable',
+      },
+    });
+  },
+);
+
+it('retains acknowledged LIVE persistence in the agent result when the transport stops', async () => {
+  const fake = fakeSession();
+  const { source: run, start } = source(fake);
+  const generation = createDesignRunCanvasGeneration(run);
+  const result = generation.execute({ prompt: 'Create a page', model: 'm' });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  fake.set({
+    phase: 'ACTIVE',
+    runId: 'run-1',
+    viewState: activeView({
+      activeCheckpoint: {
+        liveApplication: { applicationId: 'saved-1', serverSequence: 17 },
+      },
+    }),
+  });
+  generation.terminate('disconnected');
+  await expect(result).resolves.toMatchObject({
+    kind: 'committed',
+    transactionId: 'saved-1',
+    committedRevision: '17',
+    report: { completion: 'partial' },
+  });
+});
+
+it('can detach the view while an earlier Stop is still awaiting an authoritative outcome', async () => {
+  const fake = fakeSession();
+  const { source: run, start } = source(fake);
+  const generation = createDesignRunCanvasGeneration(run);
+  const result = generation.execute({ prompt: 'Page', model: 'm' });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  fake.set({ phase: 'ACTIVE', runId: 'run-1', viewState: activeView() });
+  generation.terminate('cancelled');
+  const detached = vi.fn();
+  const disposing = generation.dispose().then(detached);
+  await new Promise((resolve) => setImmediate(resolve));
+  const completedBeforeTerminal = detached.mock.calls.length;
+  fake.set({
+    phase: 'TERMINAL',
+    viewState: activeView({ outcome: { code: 'CANCELLED_NO_COMMIT' } }),
+  });
+  await disposing;
+  const ending = await result;
+  expect(completedBeforeTerminal).toBe(1);
+  expect(ending).toEqual({ kind: 'disconnected' });
+  expect(fake.dispatchCommand).toHaveBeenCalledTimes(1);
+});
+
+it('detaches promptly when Stop is followed by disposal during an unconfirmed admission', async () => {
+  const fake = fakeSession();
+  let accept!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    accept = resolve;
+  });
+  const { source: run, start } = source(fake, {
+    start: async () => {
+      await pending;
+      fake.set({ phase: 'ACTIVE', runId: 'run-1', viewState: activeView() });
+      return true;
+    },
+  });
+  const generation = createDesignRunCanvasGeneration(run);
+  const result = generation.execute({ prompt: 'Page', model: 'm' });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  generation.terminate('cancelled');
+  const detached = vi.fn();
+  const disposing = generation.dispose().then(detached);
+  await new Promise((resolve) => setImmediate(resolve));
+  const completedBeforeAdmission = detached.mock.calls.length;
+  accept();
+  await vi.waitFor(() => expect(fake.dispatchCommand).toHaveBeenCalledOnce());
+  fake.set({
+    phase: 'TERMINAL',
+    viewState: activeView({ outcome: { code: 'CANCELLED_NO_COMMIT' } }),
+  });
+  await disposing;
+  await result;
+  expect(completedBeforeAdmission).toBe(1);
 });

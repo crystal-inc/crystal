@@ -2,9 +2,12 @@ import {
   useCallback,
   useReducer,
   useRef,
+  useMemo,
   useState,
+  useSyncExternalStore,
   type SetStateAction,
 } from 'react';
+import { createChatRecovery } from './chatRecovery';
 import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
@@ -17,6 +20,7 @@ import {
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import type { SteerCanvasWork } from '@/features/conversations/application/createConversationApplication';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import {
   useConversationAgentRuns,
@@ -26,7 +30,10 @@ import {
 interface AiChatTaskCollection {
   readonly tasks: readonly AiTask[];
   readonly initialSelectedTaskId?: string;
+  readonly recoverySaveError: string | null;
+  reviewPendingMessage(taskId: string, messageId: string): void;
   create(): string | null;
+  createAndSend(content: string): string | null;
   rename(taskId: string, title: string): void;
   duplicate(taskId: string): void;
   selectModel(taskId: string, model: string): void;
@@ -54,12 +61,23 @@ interface AiChatTaskCollection {
     onRemoved: (fallbackTaskId: string | null) => void,
   ): Promise<boolean>;
   sendMessage(taskId: string, content: string): Promise<boolean>;
+  draft(taskId: string): AiChatDraft;
+  updateDraft(taskId: string, update: SetStateAction<AiChatDraft>): void;
   pendingMessages(taskId: string): readonly PendingAgentMessage[];
   agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
 }
 
+export interface AiChatDraft {
+  readonly attachmentNotice?: string;
+  readonly text: string;
+  readonly attachments: readonly AiAttachmentRef[];
+}
+const EMPTY_DRAFT: AiChatDraft = { text: '', attachments: [] };
+
 export interface PendingAgentMessage {
+  readonly delivery?: 'queued' | 'failed' | 'recovered';
+  readonly error?: string;
   readonly id: string;
   readonly role: 'user';
   readonly content: string;
@@ -89,7 +107,12 @@ type AiChatTasksAction =
     }
   | { readonly type: 'mark-persisted'; readonly taskId: string }
   | { readonly type: 'remove-task'; readonly taskId: string }
-  | { readonly type: 'reset' };
+  | { readonly type: 'reset' }
+  | {
+      readonly type: 'replace-scope';
+      readonly tasks: readonly AiTask[];
+      readonly localTasks: readonly AiTask[];
+    };
 
 function reconcilePersistedTasks(
   current: readonly AiTask[],
@@ -154,6 +177,16 @@ function reduceAiChatTasks(
         persistedTaskIds,
       };
     }
+    case 'replace-scope': {
+      const ids = new Set(action.tasks.map((task) => task.id));
+      return {
+        ...initialAiChatTasksState(action.tasks),
+        tasks: [
+          ...action.localTasks.filter((task) => !ids.has(task.id)),
+          ...action.tasks,
+        ],
+      };
+    }
     case 'reset':
       return {
         tasks: [],
@@ -178,9 +211,11 @@ export function useAiChatTasks({
   availableModels,
   conversationPersistence,
   connectCanvasWorkScope,
+  steerCanvasWork,
 }: {
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
+  steerCanvasWork?: SteerCanvasWork;
   connectCanvasWorkScope?: (
     opened: SpecializedWorkScopeOpenedEvent,
     signal: AbortSignal,
@@ -188,10 +223,36 @@ export function useAiChatTasks({
 }): AiChatTaskCollection {
   const observedPersistedTasks =
     conversationPersistence?.initialTasks ?? EMPTY_PERSISTED_TASKS;
+  const knownTasksRef = useRef(observedPersistedTasks);
+  knownTasksRef.current = observedPersistedTasks;
+  const recovery = useMemo(
+    () =>
+      createChatRecovery(
+        conversationPersistence?.workspaceId,
+        () => knownTasksRef.current,
+      ),
+    [conversationPersistence?.workspaceId],
+  );
+  const [observedRecovery, setObservedRecovery] = useState(recovery);
+  const recoveryState = useSyncExternalStore(
+    recovery.subscribe,
+    recovery.getSnapshot,
+    recovery.getSnapshot,
+  );
   const [taskState, dispatchTasks] = useReducer(
     reduceAiChatTasks,
     observedPersistedTasks,
-    initialAiChatTasksState,
+    (observed) => {
+      const initial = initialAiChatTasksState(observed);
+      const ids = new Set(observed.map((task) => task.id));
+      return {
+        ...initial,
+        tasks: [
+          ...recoveryState.localTasks.filter((task) => !ids.has(task.id)),
+          ...initial.tasks,
+        ],
+      };
+    },
   );
   const { tasks, persistedTaskIds } = taskState;
   const setTasks = useCallback(
@@ -202,12 +263,35 @@ export function useAiChatTasks({
   const pendingPersistenceByTaskId = useRef(
     new Map<string, PendingTaskPersistence>(),
   );
+  const deliveryControllersByTaskId = useRef(
+    new Map<string, Set<AbortController>>(),
+  );
   const submissionControllersByTaskId = useRef(
     new Map<string, AbortController>(),
   );
-  const [pendingMessagesByTaskId, setPendingMessagesByTaskId] = useState<
-    Readonly<Record<string, readonly PendingAgentMessage[]>>
-  >({});
+  const pendingMessagesByTaskId = recoveryState.pending;
+  const setPendingMessagesByTaskId = recovery.setPending;
+  const drafts = recoveryState.drafts;
+  const setDrafts = recovery.setDrafts;
+  const draft = useCallback(
+    (taskId: string) => drafts[taskId] ?? EMPTY_DRAFT,
+    [drafts],
+  );
+  const updateDraft = useCallback(
+    (taskId: string, update: SetStateAction<AiChatDraft>) => {
+      const task = tasks.find((candidate) => candidate.id === taskId);
+      if (!task) return;
+      recovery.rememberTask(task, !persistedTaskIds.has(taskId));
+      setDrafts((current) => ({
+        ...current,
+        [taskId]:
+          typeof update === 'function'
+            ? update(current[taskId] ?? EMPTY_DRAFT)
+            : update,
+      }));
+    },
+    [tasks, persistedTaskIds, recovery, setDrafts],
+  );
   const agentRuns = useConversationAgentRuns();
   const removePendingMessage = useCallback(
     (taskId: string, messageId: string) => {
@@ -227,10 +311,17 @@ export function useAiChatTasks({
         return next;
       });
     },
-    [],
+    [setPendingMessagesByTaskId],
   );
 
-  if (taskState.observedPersistedTasks !== observedPersistedTasks) {
+  if (observedRecovery !== recovery) {
+    setObservedRecovery(recovery);
+    dispatchTasks({
+      type: 'replace-scope',
+      tasks: observedPersistedTasks,
+      localTasks: recoveryState.localTasks,
+    });
+  } else if (taskState.observedPersistedTasks !== observedPersistedTasks) {
     dispatchTasks({
       type: 'observe-persisted',
       tasks: observedPersistedTasks,
@@ -269,15 +360,17 @@ export function useAiChatTasks({
       ? selectedConversationId
       : undefined;
 
-  const create = useCallback(() => {
+  const createTask = useCallback(() => {
     const task = createAiTask({
       id: `task-${generateId()}`,
       availableModels,
     });
     if (task === null) return null;
     setTasks((current) => [task, ...current]);
-    return task.id;
+    return task;
   }, [availableModels, setTasks]);
+
+  const create = useCallback(() => createTask()?.id ?? null, [createTask]);
 
   const rename = useCallback(
     (taskId: string, title: string) => {
@@ -474,6 +567,11 @@ export function useAiChatTasks({
       const pendingPersistence = pendingPersistenceByTaskId.current.get(taskId);
       if (pendingPersistence) await pendingPersistence.local;
       const removeProjection = () => {
+        for (const controller of deliveryControllersByTaskId.current.get(
+          taskId,
+        ) ?? [])
+          controller.abort('conversation-removed');
+        deliveryControllersByTaskId.current.delete(taskId);
         submissionControllersByTaskId.current
           .get(taskId)
           ?.abort('conversation-removed');
@@ -485,6 +583,7 @@ export function useAiChatTasks({
           delete next[taskId];
           return next;
         });
+        recovery.removeTask(taskId);
         dispatchTasks({ type: 'remove-task', taskId });
         onRemoved(fallbackTaskId);
       };
@@ -498,30 +597,34 @@ export function useAiChatTasks({
       removeProjection();
       return true;
     },
-    [agentRuns, conversationPersistence, persistedTaskIds, tasks],
+    [
+      agentRuns,
+      conversationPersistence,
+      persistedTaskIds,
+      tasks,
+      recovery,
+      setPendingMessagesByTaskId,
+    ],
   );
 
-  const sendMessage = useCallback(
-    async (taskId: string, content: string) => {
+  const sendToTask = useCallback(
+    async (task: AiTask, content: string) => {
+      const taskId = task.id;
       const nextContent = content.trim();
-      const task = tasks.find((candidate) => candidate.id === taskId);
-      if (!nextContent || !task || !conversationPersistence) return false;
+      if (!nextContent || !conversationPersistence) return false;
+      recovery.rememberTask(task, !persistedTaskIds.has(taskId));
       const liveState = agentRuns.get(taskId).state;
       const startsNewRun = liveState.kind !== 'running';
-      const submissionController = startsNewRun
-        ? new AbortController()
-        : undefined;
-      if (submissionController) {
+      const submissionController = new AbortController();
+      const deliveries =
+        deliveryControllersByTaskId.current.get(taskId) ??
+        new Set<AbortController>();
+      deliveries.add(submissionController);
+      deliveryControllersByTaskId.current.set(taskId, deliveries);
+      if (startsNewRun) {
         submissionControllersByTaskId.current.set(taskId, submissionController);
       }
-      const liveRoot =
-        liveState.kind === 'running' && liveState.projection !== null
-          ? liveState.projection.nodes[liveState.projection.rootNodeId]
-          : undefined;
-      const clientMessageId =
-        liveRoot?.capabilities.directInput === true
-          ? `message-${generateId()}`
-          : undefined;
+      const clientMessageId = `message-${generateId()}`;
       if (clientMessageId) {
         setPendingMessagesByTaskId((current) => ({
           ...current,
@@ -538,6 +641,11 @@ export function useAiChatTasks({
       let resolveLocal!: () => void;
       const local = new Promise<void>((resolve) => {
         resolveLocal = resolve;
+      });
+      let queued = false;
+      let notifyQueued!: (accepted: boolean) => void;
+      const queuedAcceptance = new Promise<boolean>((resolve) => {
+        notifyQueued = resolve;
       });
       const operation = (async () => {
         let sawTerminalEvent = false;
@@ -564,6 +672,11 @@ export function useAiChatTasks({
             nextContent,
             (acceptedTask) => {
               acceptedNewTurn = true;
+              recovery.rememberTask(acceptedTask, false);
+              submissionControllersByTaskId.current.set(
+                taskId,
+                submissionController,
+              );
               if (clientMessageId) {
                 removePendingMessage(taskId, clientMessageId);
               }
@@ -606,28 +719,46 @@ export function useAiChatTasks({
               );
             },
             clientMessageId,
-            submissionController?.signal,
+            submissionController.signal,
+            {
+              steerCanvasWork,
+              onQueued: () => {
+                queued = true;
+                setPendingMessagesByTaskId((current) => ({
+                  ...current,
+                  [taskId]: (current[taskId] ?? []).map((message) =>
+                    message.id === clientMessageId
+                      ? { ...message, delivery: 'queued' }
+                      : message,
+                  ),
+                }));
+                notifyQueued(true);
+              },
+            },
           );
           setTasks((current) =>
             current.map((candidate) => {
               if (candidate.id !== taskId) return candidate;
-              if (acceptedNewTurn) {
-                const completedMessageIds = new Set(
-                  completedTask.messages.map((message) => message.id),
-                );
-                return {
-                  ...completedTask,
-                  messages: [
-                    ...completedTask.messages,
-                    ...candidate.messages.filter(
-                      (message) => !completedMessageIds.has(message.id),
-                    ),
-                  ],
-                };
-              }
-              return candidate;
+              const ids = new Set(
+                completedTask.messages.map((message) => message.id),
+              );
+              return {
+                ...completedTask,
+                messages: [
+                  ...completedTask.messages,
+                  ...candidate.messages.filter(
+                    (message) => !ids.has(message.id),
+                  ),
+                ],
+              };
             }),
           );
+          if (
+            completedTask.messages.some(
+              (message) => message.id === clientMessageId,
+            )
+          )
+            removePendingMessage(taskId, clientMessageId);
           if (acceptedNewTurn && !sawTerminalEvent) {
             agentRuns.fail(
               taskId,
@@ -638,7 +769,25 @@ export function useAiChatTasks({
           return true;
         } catch (error) {
           resolveLocal();
-          if (clientMessageId) removePendingMessage(taskId, clientMessageId);
+          if (clientMessageId) {
+            if (queued) {
+              setPendingMessagesByTaskId((current) => ({
+                ...current,
+                [taskId]: (current[taskId] ?? []).map((message) =>
+                  message.id === clientMessageId
+                    ? {
+                        ...message,
+                        delivery: 'failed',
+                        error:
+                          error instanceof Error
+                            ? error.message
+                            : 'Queued message could not be sent',
+                      }
+                    : message,
+                ),
+              }));
+            } else removePendingMessage(taskId, clientMessageId);
+          }
           if (acceptedNewTurn) {
             agentRuns.fail(
               taskId,
@@ -647,8 +796,15 @@ export function useAiChatTasks({
                 : 'Agent run failed. Try again.',
             );
           }
+          if (queued) return false;
           throw error;
         } finally {
+          deliveries.delete(submissionController);
+          if (
+            deliveries.size === 0 &&
+            deliveryControllersByTaskId.current.get(taskId) === deliveries
+          )
+            deliveryControllersByTaskId.current.delete(taskId);
           if (
             submissionController &&
             submissionControllersByTaskId.current.get(taskId) ===
@@ -666,32 +822,84 @@ export function useAiChatTasks({
           await Promise.allSettled(specializedWorkConnectionTasks);
         }
       })();
-      return trackPersistence(taskId, local, operation);
+      return Promise.race([
+        trackPersistence(taskId, local, operation),
+        queuedAcceptance,
+      ]);
     },
     [
       agentRuns,
       conversationPersistence,
+      recovery,
+      persistedTaskIds,
+      setPendingMessagesByTaskId,
       setTasks,
       connectCanvasWorkScope,
+      steerCanvasWork,
       removePendingMessage,
-      tasks,
       trackPersistence,
     ],
   );
 
+  const sendMessage = useCallback(
+    async (taskId: string, content: string) => {
+      const task = tasks.find((candidate) => candidate.id === taskId);
+      return task ? sendToTask(task, content) : false;
+    },
+    [tasks, sendToTask],
+  );
+
+  const createAndSend = useCallback(
+    (content: string): string | null => {
+      if (!content.trim() || !conversationPersistence) return null;
+      const task = createTask();
+      if (task === null) return null;
+      // The new task is not in this render's state yet. Deliver the task itself
+      // through the normal persistence/runtime path in the submitting event.
+      void sendToTask(task, content).catch((error: unknown) => {
+        setDrafts((current) => ({
+          ...current,
+          [task.id]: {
+            ...(current[task.id] ?? EMPTY_DRAFT),
+            text: current[task.id]?.text || content,
+          },
+        }));
+        agentRuns.fail(
+          task.id,
+          error instanceof Error ? error.message : 'Message could not be sent',
+        );
+      });
+      return task.id;
+    },
+    [conversationPersistence, createTask, sendToTask, setDrafts, agentRuns],
+  );
+
   const reset = useCallback(() => {
+    for (const controllers of deliveryControllersByTaskId.current.values())
+      for (const controller of controllers) controller.abort('workspace-reset');
+    deliveryControllersByTaskId.current.clear();
     for (const controller of submissionControllersByTaskId.current.values()) {
       controller.abort('workspace-reset');
     }
     submissionControllersByTaskId.current.clear();
     dispatchTasks({ type: 'reset' });
     agentRuns.resetAll();
-    setPendingMessagesByTaskId({});
-  }, [agentRuns]);
+    recovery.clear();
+  }, [agentRuns, recovery]);
 
   const pendingMessages = useCallback(
-    (taskId: string) => pendingMessagesByTaskId[taskId] ?? [],
-    [pendingMessagesByTaskId],
+    (taskId: string) => {
+      const deliveredIds = new Set(
+        tasks
+          .find((task) => task.id === taskId)
+          ?.messages.filter((message) => message.role === 'user')
+          .map((message) => message.id),
+      );
+      return (pendingMessagesByTaskId[taskId] ?? []).filter(
+        (message) => !deliveredIds.has(message.id),
+      );
+    },
+    [pendingMessagesByTaskId, tasks],
   );
 
   const cancelRun = useCallback((taskId: string) => {
@@ -712,7 +920,10 @@ export function useAiChatTasks({
   return {
     tasks,
     initialSelectedTaskId,
+    recoverySaveError: recoveryState.saveError,
+    reviewPendingMessage: recovery.reviewMessage,
     create,
+    createAndSend,
     rename,
     duplicate,
     selectModel,
@@ -723,6 +934,8 @@ export function useAiChatTasks({
     remove,
     sendMessage,
     pendingMessages,
+    draft,
+    updateDraft,
     agentRun,
     reset,
   };

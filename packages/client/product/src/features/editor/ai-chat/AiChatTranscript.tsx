@@ -71,6 +71,8 @@ function runningChildProgress(
 
 export interface AiChatTranscriptProps {
   items: readonly AgentTranscriptItem[];
+  recoverableMessageIds?: readonly string[];
+  onReviewPendingMessage?(messageId: string): void;
   nodeLabel(nodeId: string): string;
   onOpenNode(nodeId: string): void;
   nodes?: AgentRunProjection['nodes'];
@@ -87,9 +89,12 @@ export interface AiChatTranscriptProps {
 
 export function AiChatTranscript({
   items,
+  recoverableMessageIds = [],
+  onReviewPendingMessage,
   nodeLabel,
   onOpenNode,
   nodes = {},
+  onStopNode,
   runTiming,
   notices = [],
   localMessages = [],
@@ -129,7 +134,8 @@ export function AiChatTranscript({
       // already a text field, and everything outside this panel stays locked.
       className='relative z-[60] min-h-0 flex-1 select-text'
     >
-      <div className='flex min-h-full flex-col gap-5 px-4 py-5'>
+      {/* The timer belongs to the answer below: 20px before it, 4px after. */}
+      <div className='flex min-h-full flex-col px-5 py-5 [&>*+*]:mt-3 [&>*+[role=timer]]:mt-5 [&>[role=timer]+*]:mt-1'>
         {runTiming && lastUserMessageIndex < 0 ? timingRow : null}
         {items.map((item, itemIndex) => {
           const appendTiming = itemIndex === lastUserMessageIndex;
@@ -143,8 +149,8 @@ export function AiChatTranscript({
                   data-message-role={item.role}
                   className={
                     item.role === 'user'
-                      ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[12px] bg-[var(--panel-input-bg)] px-3 py-2.5 text-label leading-relaxed text-foreground'
-                      : 'max-w-full whitespace-pre-wrap text-label leading-relaxed text-foreground'
+                      ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-2xl bg-[var(--panel-input-bg)] px-3.5 py-2.5 text-title leading-6 text-foreground'
+                      : 'max-w-full whitespace-pre-wrap break-words text-title leading-6 text-foreground'
                   }
                 >
                   {localMessage?.attachments?.length ? (
@@ -170,11 +176,21 @@ export function AiChatTranscript({
                     key={notice.id}
                     role={notice.kind === 'pending' ? 'status' : 'alert'}
                     data-conversation-status={notice.kind}
-                    className='max-w-full whitespace-pre-wrap text-section-label text-foreground-muted'
+                    className='max-w-full whitespace-pre-wrap text-label leading-5 text-app-label-muted'
                   >
                     {notice.message}
                   </p>
                 ))}
+                {recoverableMessageIds.includes(item.id) &&
+                onReviewPendingMessage ? (
+                  <button
+                    type='button'
+                    className='self-end text-section-label underline'
+                    onClick={() => onReviewPendingMessage(item.id)}
+                  >
+                    Review message
+                  </button>
+                ) : null}
                 {appendTiming ? timingRow : null}
               </Fragment>
             );
@@ -213,11 +229,15 @@ export function AiChatTranscript({
                 key={item.id}
                 data-transcript-item-kind='delegation'
                 data-transcript-item-id={item.id}
-                className='text-label text-foreground'
+                className='min-w-0 text-title leading-6 text-foreground'
               >
                 <AiAgentActivityCard
                   activity={{ kind: 'agent-progress', agents }}
                   onOpenAgent={onOpenNode}
+                  onStopAgent={onStopNode}
+                  canStopAgent={(nodeId) =>
+                    nodes[nodeId]?.capabilities.targetedStop === true
+                  }
                 />
               </div>
             );
@@ -229,11 +249,11 @@ export function AiChatTranscript({
               data-transcript-item-kind='activity'
               data-transcript-item-id={item.id}
               data-agent-activity-status={item.status}
-              className='-mt-4 flex min-h-6 min-w-0 items-center gap-1.5 px-0.5 text-section-label leading-5 text-app-label-muted'
+              className='flex min-h-6 min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted'
             >
               <span
                 aria-hidden='true'
-                className='block h-3 w-3 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent motion-reduce:animate-none'
+                className='block size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent motion-reduce:animate-none'
               />
               <span className='min-w-0 truncate' title={item.label}>
                 {item.label}

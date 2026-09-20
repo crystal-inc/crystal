@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   SpecializedWorkExecutorCapability,
@@ -7,30 +14,27 @@ import type {
 } from '@repo/api-contracts/specialized-work';
 import type { CanvasGenerationDependencies } from '@/features/canvas-work/canvasGenerationRun';
 import { useCanvasWorkExecutor } from '@/features/canvas-work/useCanvasWorkExecutor';
-import { renderWithDoc } from '../../_test-utils';
 
 const apiBoundary = vi.hoisted(() => ({
   connectionSignal: null as AbortSignal | null,
-  observe: vi.fn(
-    async (_input: unknown, options: { signal: AbortSignal }) => {
-      apiBoundary.connectionSignal = options.signal;
-      return {
-        [Symbol.asyncIterator]() {
-          return {
-            next: () =>
-              new Promise<IteratorResult<never>>((resolve) => {
-                const finish = () => resolve({ done: true, value: undefined });
-                if (options.signal.aborted) finish();
-                else
-                  options.signal.addEventListener('abort', finish, {
-                    once: true,
-                  });
-              }),
-          };
-        },
-      } satisfies AsyncIterable<never>;
-    },
-  ),
+  observe: vi.fn(async (_input: unknown, options: { signal: AbortSignal }) => {
+    apiBoundary.connectionSignal = options.signal;
+    return {
+      [Symbol.asyncIterator]() {
+        return {
+          next: () =>
+            new Promise<IteratorResult<never>>((resolve) => {
+              const finish = () => resolve({ done: true, value: undefined });
+              if (options.signal.aborted) finish();
+              else
+                options.signal.addEventListener('abort', finish, {
+                  once: true,
+                });
+            }),
+        };
+      },
+    } satisfies AsyncIterable<never>;
+  }),
   settle: vi.fn(async () => true),
 }));
 
@@ -83,10 +87,7 @@ function RuntimeOwner() {
       <button
         type='button'
         onClick={() =>
-          void canvasWork.connectScope(
-            opened,
-            new AbortController().signal,
-          )
+          void canvasWork.connectScope(opened, new AbortController().signal)
         }
       >
         Connect runtime
@@ -109,28 +110,56 @@ afterEach(() => {
 });
 
 describe('useCanvasWorkExecutor runtime ownership', () => {
-  it('survives presentation unmount and disconnects only with its runtime owner', async () => {
-    const view = await renderWithDoc(<RuntimeOwner />);
+  it.each([false, true])(
+    'survives presentation unmount and disconnects with its runtime owner (StrictMode: %s)',
+    async (reactStrictMode) => {
+      const view = render(<RuntimeOwner />, { reactStrictMode });
+      const user = userEvent.setup();
+      const initialClears = vi.mocked(dependencies.projection.clear).mock.calls
+        .length;
 
-    await view.user.click(
-      screen.getByRole('button', { name: 'Connect runtime' }),
-    );
-    await waitFor(() => expect(apiBoundary.observe).toHaveBeenCalledOnce());
-    const connectionSignal = apiBoundary.connectionSignal;
-    expect(connectionSignal?.aborted).toBe(false);
+      await user.click(screen.getByRole('button', { name: 'Connect runtime' }));
+      await waitFor(() => expect(apiBoundary.observe).toHaveBeenCalledOnce());
+      const connectionSignal = apiBoundary.connectionSignal;
+      expect(connectionSignal?.aborted).toBe(false);
 
-    await view.user.click(
-      screen.getByRole('button', { name: 'Toggle presentation' }),
-    );
-    expect(
-      screen.queryByRole('region', { name: 'Agent presentation' }),
-    ).toBeNull();
-    expect(connectionSignal?.aborted).toBe(false);
+      await user.click(
+        screen.getByRole('button', { name: 'Toggle presentation' }),
+      );
+      expect(
+        screen.queryByRole('region', { name: 'Agent presentation' }),
+      ).toBeNull();
+      expect(connectionSignal?.aborted).toBe(false);
 
+      view.unmount();
+
+      expect(connectionSignal?.aborted).toBe(true);
+      expect(connectionSignal?.reason).toBe('executor-disposed');
+      expect(dependencies.projection.clear).toHaveBeenCalledTimes(
+        initialClears + 1,
+      );
+    },
+  );
+
+  it('does not reconnect or revive generation through callbacks retained after unmount', async () => {
+    const view = renderHook(() => useCanvasWorkExecutor(dependencies), {
+      reactStrictMode: true,
+    });
+    const canvas = view.result.current;
     view.unmount();
+    const clearsAfterUnmount = vi.mocked(dependencies.projection.clear).mock
+      .calls.length;
 
-    expect(connectionSignal?.aborted).toBe(true);
-    expect(connectionSignal?.reason).toBe('executor-disposed');
-    expect(dependencies.projection.clear).toHaveBeenCalledOnce();
+    await canvas.connectScope(opened, new AbortController().signal);
+    expect(canvas.cancelOwnedBy('conversation-1')).toBe(false);
+    await expect(
+      canvas.steerOwnedBy('conversation-1', 'More contrast'),
+    ).resolves.toBe('unavailable');
+    await canvas.reset();
+
+    expect(apiBoundary.observe).not.toHaveBeenCalled();
+    expect(dependencies.projection.clear).toHaveBeenCalledTimes(
+      clearsAfterUnmount,
+    );
   });
 });
