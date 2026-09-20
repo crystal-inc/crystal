@@ -2,7 +2,11 @@ import { describe, expect, it, afterEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Select, type SelectNode } from '../../src/inputs/Select';
+import {
+  Select,
+  type SelectNode,
+  type SelectProps,
+} from '../../src/inputs/Select';
 
 const FLAT: SelectNode[] = [
   { value: 'normal', label: 'Normal' },
@@ -20,10 +24,12 @@ function Harness({
   options,
   initial,
   menuZIndex,
+  menuSurface,
 }: {
   options: SelectNode[];
   initial: string;
   menuZIndex?: number;
+  menuSurface?: SelectProps['menuSurface'];
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -33,6 +39,7 @@ function Harness({
       onChange={setValue}
       options={options}
       menuZIndex={menuZIndex}
+      menuSurface={menuSurface}
     />
   );
 }
@@ -105,36 +112,46 @@ describe('Select (custom dropdown)', () => {
     expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
   });
 
-  it('arrow-key navigation + Enter selects', async () => {
-    const user = userEvent.setup();
-    render(<Harness options={FLAT} initial='normal' />);
+  it.each(['panel', 'floating'] as const)(
+    'arrow-key navigation + Enter selects in the %s menu',
+    async (menuSurface) => {
+      const user = userEvent.setup();
+      render(
+        <Harness options={FLAT} initial='normal' menuSurface={menuSurface} />,
+      );
 
-    await user.click(trigger());
-    // Opening highlights the CURRENT value, but Floating UI moves that focus
-    // asynchronously — wait for it, or the first arrow key races the open and
-    // is spent landing on the list instead of stepping through it.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('option', { name: 'Normal' }),
-      ),
-    );
-    // active starts on the selected option (Normal); step down twice → Screen.
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+      await user.click(trigger());
+      // Opening highlights the CURRENT value, but Floating UI moves that focus
+      // asynchronously — wait for it, or the first arrow key races the open and
+      // is spent landing on the list instead of stepping through it.
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole('option', { name: 'Normal' }),
+        ),
+      );
+      // active starts on the selected option (Normal); step down twice → Screen.
+      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
 
-    expect(trigger().textContent).toContain('Screen');
-  });
+      expect(trigger().textContent).toContain('Screen');
+    },
+  );
 
-  it('Escape closes without selecting', async () => {
-    const user = userEvent.setup();
-    render(<Harness options={FLAT} initial='normal' />);
+  it.each(['panel', 'floating'] as const)(
+    'Escape closes the %s menu without selecting',
+    async (menuSurface) => {
+      const user = userEvent.setup();
+      render(
+        <Harness options={FLAT} initial='normal' menuSurface={menuSurface} />,
+      );
 
-    await user.click(trigger());
-    expect(screen.getByRole('listbox')).toBeTruthy();
+      await user.click(trigger());
+      expect(screen.getByRole('listbox')).toBeTruthy();
 
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('listbox')).toBeNull();
-    expect(trigger().textContent).toContain('Normal');
-  });
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(trigger().textContent).toContain('Normal');
+    },
+  );
 
   it('renders nested groups; trigger shows the selection breadcrumb', async () => {
     const user = userEvent.setup();
