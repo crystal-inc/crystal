@@ -37,6 +37,9 @@ export function createFakeAuthServer(
   const resetTokens = new Map<string, Account>();
   const mailbox: MailedLink[] = [];
   const registrations: Record<string, unknown>[] = [];
+  // What reached the server, as `METHOD /path` — the server's own record, so a test can say "no
+  // link was spent just by opening the page" without spying on the client.
+  const received: string[] = [];
   const jar: { session: string | null } = { session: null };
   let sequence = 0;
   let offline = false;
@@ -75,6 +78,7 @@ export function createFakeAuthServer(
         ? (JSON.parse(init.body) as Record<string, unknown>)
         : {};
     const method = init.method ?? 'GET';
+    received.push(`${method} ${url.pathname}`);
 
     const reply = (
       status: number,
@@ -118,7 +122,11 @@ export function createFakeAuthServer(
         return reply(200, { providers });
       case 'POST /auth/password/register': {
         registrations.push(body);
-        if (!email.includes('@')) return fail(400, 'AUTH_EMAIL_INVALID');
+        // Stricter than the browser's own `type=email` check, as the server is: an address with
+        // no dot in its domain gets past the form and is refused here.
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+          return fail(400, 'AUTH_EMAIL_INVALID');
+        }
         // Same answer whether the address is new or taken.
         if (!accounts.has(email)) {
           const account: Account = {
@@ -184,6 +192,7 @@ export function createFakeAuthServer(
     jar,
     mailbox,
     registrations,
+    received,
     /** A verified account with a password, as if it had confirmed long ago. */
     addAccount(email: string, password: string, verified = true) {
       accounts.set(email, {
