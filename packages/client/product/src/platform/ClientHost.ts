@@ -263,12 +263,36 @@ export type RendererHost =
       }): NativeRenderCoreHost;
     };
 
+/**
+ * How this host carries the signed-in session to the server.
+ *
+ * `cookie` — the HttpOnly cookie pair plus the CSRF proof: the browser attaches the cookie on its
+ * own, which is exactly why every request also has to prove it was made on purpose.
+ *
+ * `bearer` — a host whose document the server does not hand cookies to (a packaged shell served
+ * from its own scheme). The access token is attached deliberately and lives only in memory; the
+ * refresh token is kept by the HOST, in storage the webview's script cannot enumerate (the macOS
+ * Keychain), because the webview's own storage — `localStorage`, `sessionStorage`, IndexedDB — is
+ * readable by any script that ever runs in the page. The host decides which carrier applies; the
+ * product never infers it from the platform.
+ */
+export type SessionCarrier =
+  | Readonly<{ kind: 'cookie' }>
+  | Readonly<{
+      kind: 'bearer';
+      loadRefreshToken(): Promise<string | null>;
+      /** Replaces whatever token was kept before: only the newest one is ever valid. */
+      saveRefreshToken(token: string): Promise<void>;
+      clearRefreshToken(): Promise<void>;
+    }>;
+
 export interface ClientHost {
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
+  sessionCarrier: SessionCarrier;
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */

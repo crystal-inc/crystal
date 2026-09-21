@@ -7,8 +7,13 @@ const snapshot = {
   revision: '1',
   update: new Uint8Array([1, 2, 3]),
 };
+const cookie = (proof: string) => ({
+  credential: proof,
+  credentials: 'include' as const,
+  headers: { 'x-crystal-csrf': proof },
+});
 const session = () => ({
-  getCsrfToken: async () => 'test-csrf',
+  getRequestAuthorization: async () => cookie('test-csrf'),
   invalidate: vi.fn(),
 });
 describe('authenticated local document connection', () => {
@@ -24,7 +29,7 @@ describe('authenticated local document connection', () => {
     });
     await createLocalDocumentConnection({
       baseUrl: 'http://localhost:5172',
-      session: { getCsrfToken: async () => proof, invalidate },
+      session: { getRequestAuthorization: async () => cookie(proof), invalidate },
       fetch,
     })(snapshot);
     expect(fetch).toHaveBeenCalledTimes(2);

@@ -39,6 +39,7 @@ describe('saveFile', () => {
           },
         },
         configureViewport: () => () => {},
+        sessionCarrier: { kind: 'cookie' as const },
       }),
     );
 
@@ -98,5 +99,6 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
       },
     },
     configureViewport: () => () => {},
+    sessionCarrier: { kind: 'cookie' as const },
   };
 }

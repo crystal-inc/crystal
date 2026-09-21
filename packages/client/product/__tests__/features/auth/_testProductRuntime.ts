@@ -16,15 +16,22 @@ const authenticatedSnapshot = Object.freeze({
   providers: Object.freeze([]),
 });
 
+const testAuthorization = Object.freeze({
+  credential: 'test-csrf-proof',
+  credentials: 'include' as const,
+  headers: Object.freeze({ 'x-crystal-csrf': 'test-csrf-proof' }),
+});
+
 const signedInSession: BrowserAuthSession = Object.freeze({
   getSnapshot: () => authenticatedSnapshot,
   getProviders: () => [],
   subscribe: () => () => undefined,
   bootstrap: async () => undefined,
   refresh: async () => undefined,
+  establish: async () => undefined,
   signOut: async () => undefined,
-  getCsrfToken: async () => 'test-csrf-proof',
-  requireCsrfToken: () => 'test-csrf-proof',
+  getRequestAuthorization: async () => testAuthorization,
+  requireRequestAuthorization: () => testAuthorization,
   requireRealtimeProtocols: async () =>
     ['crystal-workspace-v1', 'test-csrf-proof'] as const,
   invalidate: () => undefined,

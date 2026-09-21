@@ -62,6 +62,7 @@ const cleanupHost = installClientHost({
     },
   },
   configureViewport: () => () => {},
+  sessionCarrier: { kind: 'cookie' },
 });
 
 if (import.meta.hot) import.meta.hot.dispose(cleanupHost);

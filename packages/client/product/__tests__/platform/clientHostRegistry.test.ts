@@ -28,6 +28,7 @@ function fakeHost(): ClientHost {
       },
     },
     configureViewport: () => () => {},
+    sessionCarrier: { kind: 'cookie' as const },
   };
 }
 

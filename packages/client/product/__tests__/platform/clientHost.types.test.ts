@@ -37,6 +37,7 @@ const requiredCapabilities = {
   },
   files: { save: async () => 'saved' as const },
   configureViewport: () => () => {},
+  sessionCarrier: { kind: 'cookie' as const },
 };
 
 describe('ClientHost render capability contracts', () => {

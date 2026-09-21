@@ -297,4 +297,27 @@ describe('createNativeHost', () => {
       viewportH: 900,
     });
   });
+
+  it('keeps the dev-served document on the cookie carrier', () => {
+    const host = createNativeHost({ documentLocation: { protocol: 'http:' } });
+
+    expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
+  });
+
+  it('carries the packaged document as a bearer session kept in the Keychain plugin', async () => {
+    const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
+    const carrier = host.sessionCarrier;
+    if (carrier.kind !== 'bearer') throw new Error('expected a bearer carrier');
+    vi.mocked(invoke).mockResolvedValueOnce('refresh-kept');
+
+    await expect(carrier.loadRefreshToken()).resolves.toBe('refresh-kept');
+    await carrier.saveRefreshToken('refresh-next');
+    await carrier.clearRefreshToken();
+
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ['plugin:crystal-credentials|load_refresh_token'],
+      ['plugin:crystal-credentials|save_refresh_token', { token: 'refresh-next' }],
+      ['plugin:crystal-credentials|clear_refresh_token'],
+    ]);
+  });
 });

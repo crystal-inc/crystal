@@ -2,6 +2,7 @@ import { act, cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderAuthHooks } from './_renderAuthHook';
 import { createFakeAuthServer } from '../../_fakeAuthServer';
+import { createMemorySessionCarrier } from '../../_memorySessionCarrier';
 
 const PASSWORD = 'correct horse battery';
 
@@ -157,6 +158,109 @@ describe('useAuthActions', () => {
     ]);
 
     expect(answers).toEqual(Array(5).fill({ ok: true }));
+  });
+
+  describe('on a host that carries the session as a bearer token', () => {
+    /** Every value the webview itself persisted, as one string a token could hide in. */
+    async function everythingTheWebviewPersisted(): Promise<string> {
+      const dump: unknown[] = [];
+      for (const storage of [localStorage, sessionStorage]) {
+        for (let index = 0; index < storage.length; index += 1) {
+          const key = storage.key(index)!;
+          dump.push(key, storage.getItem(key));
+        }
+      }
+      for (const { name } of await indexedDB.databases()) {
+        if (!name) continue;
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const request = indexedDB.open(name);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        for (const storeName of Array.from(db.objectStoreNames)) {
+          const records = await new Promise<unknown[]>((resolve, reject) => {
+            const request = db
+              .transaction(storeName, 'readonly')
+              .objectStore(storeName)
+              .getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          dump.push(name, storeName, records);
+        }
+        db.close();
+      }
+      return JSON.stringify(dump);
+    }
+
+    async function bearerVisitor() {
+      const server = createFakeAuthServer({ origin: 'native' });
+      server.addAccount('ada@example.com', PASSWORD);
+      const keychain = createMemorySessionCarrier();
+      const rendered = renderAuthHooks(server, server.fetch, keychain.carrier);
+      await act(() => rendered.session.bootstrap());
+      return { ...rendered, keychain };
+    }
+
+    it('signing in keeps the refresh token in the host and neither token in webview storage', async () => {
+      const { hook, session, keychain } = await bearerVisitor();
+
+      let result: unknown;
+      await act(async () => {
+        result = await hook.result.current.actions.signIn({
+          email: 'ada@example.com',
+          password: PASSWORD,
+        });
+      });
+
+      expect(result).toEqual({ ok: true });
+      expect(hook.result.current.session.status).toBe('authenticated');
+      const accessToken = session.requireRequestAuthorization().credential;
+      const refreshToken = keychain.stored();
+      expect(refreshToken).not.toBeNull();
+      const persisted = await everythingTheWebviewPersisted();
+      expect(persisted).not.toContain(accessToken);
+      expect(persisted).not.toContain(refreshToken);
+    });
+
+    it('confirming the mailed link signs the reader in with a kept token', async () => {
+      const { hook, server, keychain } = await bearerVisitor();
+      await act(() =>
+        hook.result.current.actions.register({
+          email: 'grace@example.com',
+          displayName: 'Grace',
+        }),
+      );
+
+      await act(() =>
+        hook.result.current.actions.confirm({
+          token: server.mailbox[0]!.token,
+          password: PASSWORD,
+        }),
+      );
+
+      expect(hook.result.current.session).toMatchObject({
+        status: 'authenticated',
+        principal: { email: 'grace@example.com' },
+      });
+      expect(keychain.stored()).not.toBeNull();
+    });
+
+    it('signing out ends the server session and forgets the kept token', async () => {
+      const { hook, server, keychain } = await bearerVisitor();
+      await act(() =>
+        hook.result.current.actions.signIn({
+          email: 'ada@example.com',
+          password: PASSWORD,
+        }),
+      );
+
+      await act(() => hook.result.current.actions.signOut());
+
+      expect(hook.result.current.session.status).toBe('anonymous');
+      expect(server.liveSessionCount()).toBe(0);
+      expect(keychain.stored()).toBeNull();
+    });
   });
 
   it('resets a forgotten password with the mailed token', async () => {

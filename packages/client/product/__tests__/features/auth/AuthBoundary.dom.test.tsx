@@ -10,6 +10,12 @@ import type {
   BrowserAuthSnapshot,
 } from '@/features/auth/authSession';
 
+const authorization = Object.freeze({
+  credential: 'csrf-proof',
+  credentials: 'include' as const,
+  headers: Object.freeze({ 'x-crystal-csrf': 'csrf-proof' }),
+});
+
 function createSession(initial: BrowserAuthSnapshot) {
   let snapshot = initial;
   const listeners = new Set<() => void>();
@@ -22,9 +28,10 @@ function createSession(initial: BrowserAuthSnapshot) {
     },
     bootstrap: vi.fn(async () => undefined),
     refresh: vi.fn(async () => undefined),
+    establish: vi.fn(async () => undefined),
     signOut: vi.fn(async () => undefined),
-    getCsrfToken: async () => 'test-csrf-proof',
-    requireCsrfToken: () => 'csrf-proof',
+    getRequestAuthorization: async () => authorization,
+    requireRequestAuthorization: () => authorization,
     requireRealtimeProtocols: async () => [
       'crystal-workspace-v1',
       'csrf-proof',
