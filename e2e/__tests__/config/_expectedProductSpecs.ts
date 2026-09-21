@@ -75,6 +75,7 @@ export const DESIGN_AGENT_SPECS = [
 
 export const AUTH_SPECS = [
   'specs/auth/session-survives-reset.e2e.ts',
+  'specs/auth/sign-up-journey.e2e.ts',
 ] as const;
 
 export const ORDINARY_PRODUCT_SPECS = [

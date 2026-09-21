@@ -18,12 +18,16 @@ export const E2E_ACCOUNT_ENV = {
   apiOrigin: 'CRYSTAL_E2E_API_ORIGIN',
   email: 'CRYSTAL_E2E_ACCOUNT_EMAIL',
   password: 'CRYSTAL_E2E_ACCOUNT_PASSWORD',
+  // A spec that walks sign-up through the UI reads the mail the server sent, exactly as the
+  // provisioning step does, so it needs the same Mailpit the stack started.
+  mailpitApiOrigin: 'CRYSTAL_E2E_MAILPIT_ORIGIN',
 } as const;
 
 export interface E2EAccountSession {
   readonly apiOrigin: string;
   readonly email: string;
   readonly password: string;
+  readonly mailpitApiOrigin: string;
 }
 
 type SpecEntries = readonly (string | readonly string[])[];
@@ -94,6 +98,7 @@ export async function prepareE2EAccount(
     input.env[E2E_ACCOUNT_ENV.apiOrigin] = stack.apiOrigin;
     input.env[E2E_ACCOUNT_ENV.email] = account.email;
     input.env[E2E_ACCOUNT_ENV.password] = account.password;
+    input.env[E2E_ACCOUNT_ENV.mailpitApiOrigin] = stack.mailpitApiOrigin;
   } catch (error) {
     // The caller never receives a handle for a stack whose account failed, so its
     // onComplete cannot stop it: the stack this call started is released here or not at all.
@@ -109,7 +114,13 @@ export function readE2EAccount(
   const apiOrigin = env[E2E_ACCOUNT_ENV.apiOrigin];
   const email = env[E2E_ACCOUNT_ENV.email];
   const password = env[E2E_ACCOUNT_ENV.password];
-  if (apiOrigin === undefined || email === undefined || password === undefined) {
+  const mailpitApiOrigin = env[E2E_ACCOUNT_ENV.mailpitApiOrigin];
+  if (
+    apiOrigin === undefined ||
+    email === undefined ||
+    password === undefined ||
+    mailpitApiOrigin === undefined
+  ) {
     const missing = Object.values(E2E_ACCOUNT_ENV).filter(
       (name) => env[name] === undefined,
     );
@@ -117,5 +128,5 @@ export function readE2EAccount(
       `The E2E account was not handed to this worker (missing ${missing.join(', ')}). The web target's onPrepare provisions it; run the suite through \`pnpm e2e:web\`.`,
     );
   }
-  return { apiOrigin, email, password };
+  return { apiOrigin, email, password, mailpitApiOrigin };
 }

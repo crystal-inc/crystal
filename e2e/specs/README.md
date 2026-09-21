@@ -438,6 +438,7 @@ specs bring their own stack and are not signed in.
 | test | what it checks |
 | --- | --- |
 | `survives the cheap scenario reset` | the session the page signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out |
+| `takes a new account from sign-up to sign-out through the UI` | a visitor with no session signs up with an address and a name, opens the link the server actually mailed, chooses a password and lands in the product as that account; a display name changed on the profile is still there after a reload; signing out draws the sign-in screen and the chosen password opens the product again. Afterwards the run's own account is signed back in for the specs that follow |
 
 ## design-agent — a prompt reaching the document, and everything that can stop it
 
