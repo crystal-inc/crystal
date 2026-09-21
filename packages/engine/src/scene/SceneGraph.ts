@@ -849,15 +849,22 @@ export class SceneGraph {
     // and `onNodeRemoved` fires second (untracking old), the common case of
     // "same paths before+after" produces track→untrack = empty index. Fire
     // removes first so a recreated node ends up net-tracked.
+    const removedNodes: BaseNode[] = [];
     for (const [id, op] of batch.nodeOps) {
       if (op === 'removed' || op === 'recreated') {
         const prev = this.removedShadows.get(id);
         if (prev) {
+          removedNodes.push(prev);
           safeCall(`[SceneGraph] onNodeRemoved hook failed for ${id}`, () =>
             hooks.onNodeRemoved?.(id, prev),
           );
         }
       }
+    }
+    if (removedNodes.length > 0) {
+      safeCall('[SceneGraph] onNodesRemoved hook failed', () =>
+        hooks.onNodesRemoved?.(removedNodes),
+      );
     }
     for (const [id, op] of batch.nodeOps) {
       if (op === 'added' || op === 'recreated') {

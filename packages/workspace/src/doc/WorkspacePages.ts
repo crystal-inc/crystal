@@ -297,7 +297,8 @@ export class WorkspacePages {
       () => page.sceneGraph,
     );
     const pluginDataHooks: NodeLifecycleHooks = {
-      onNodeRemoved: (nodeId) => this.host.pluginData.removeTarget(nodeId),
+      onNodesRemoved: (nodes) =>
+        this.host.pluginData.removeTargets(nodes.map((node) => node.id)),
     };
     page.setHooks(
       mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks),
@@ -356,6 +357,10 @@ function mergeHooks(
     onNodeRemoved: (id, node) => {
       a.onNodeRemoved?.(id, node);
       b.onNodeRemoved?.(id, node);
+    },
+    onNodesRemoved: (nodes) => {
+      a.onNodesRemoved?.(nodes);
+      b.onNodesRemoved?.(nodes);
     },
     onComponentChanged: (id, key) => {
       a.onComponentChanged?.(id, key);

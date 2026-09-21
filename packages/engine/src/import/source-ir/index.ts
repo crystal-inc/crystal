@@ -5,7 +5,6 @@ export type {
   ImportWarning,
 } from './types';
 export {
-  SOURCE_IMPORT_LIMITS,
   validateSourceIR,
   type SourceIRProblem,
   type SourceIRValidationResult,

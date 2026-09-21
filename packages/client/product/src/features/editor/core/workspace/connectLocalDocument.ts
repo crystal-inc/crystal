@@ -9,11 +9,6 @@ export function createLocalDocumentConnection(input: {
   const unavailable =
     'Could not connect this workspace to the local server. Check that the local server is running, then retry.';
   return async ({ workspaceId, update }) => {
-    if (update.byteLength > 8 * 1024 * 1024) {
-      throw new Error(
-        'This document exceeds the 8 MiB local connection limit.',
-      );
-    }
     const chunks: string[] = [];
     for (let offset = 0; offset < update.byteLength; offset += 32768) {
       chunks.push(
