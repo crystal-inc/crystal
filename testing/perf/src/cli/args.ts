@@ -8,17 +8,12 @@ export interface CliArgs {
   /** `--script` values, in the order given. Empty means "not specified" —
    *  the caller (`runAll`) defaults to every committed script. */
   scripts: string[];
-  /** `--scene` values, in the order given. Empty means "not specified" —
-   *  each selected script runs against its OWN declared `.scene` instead.
-   *  Non-empty is the deliberately opt-in expensive path: every selected
-   *  script runs against every given scene. */
+  /** Empty means "not specified" — each script runs against its OWN declared `.scene`.
+   *  Non-empty is the deliberately opt-in expensive path: crossed with every script. */
   scenes: string[];
   /** `--json <path>` — write results there instead of stdout. */
   jsonPath: string | null;
-  /** `--repeat <n>` — run each (script, scene) pair `n` times and report
-   *  wall-clock timing alongside the counters. `undefined` (the flag was
-   *  never given) means counters only, no timing field at all — see the
-   *  package README's "Why counters, not timings". */
+  /** `undefined` (flag never given) means counters only, no timing field at all. */
   repeat: number | undefined;
   /** `--compare <ref>` — a git ref to diff the current tree against. */
   compareRef: string | null;

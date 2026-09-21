@@ -22,20 +22,10 @@ describe('loadScene', () => {
   });
 
   /**
-   * The coordinator's ruling on the artifact format (see `task-9-report.md`)
-   * traded `NativeSceneSnapshotV4` for a raw `WorkspaceDoc.captureSnapshot()`
-   * capture, which carries the Yjs client id embedded in every scalar write
-   * instead of interning it away — the exact mechanism Task 4 pinned
-   * `clientId: 1` to control. `loadScene` reconstructs the committed capture
-   * into an ISOLATED reader document (whose own client id is uncontrolled)
-   * and replays its nodes into the caller's document via `SceneGraph.addNode`
-   * rather than merging the raw update in — see `loadScene`'s doc comment.
-   * That design means the reader's client id should never reach anything the
-   * caller's document later writes. This test is the proof rather than the
-   * argument: two independent boot → load → write runs must move
-   * `deltaBytes` by the SAME amount, because a leaked random client id would
-   * change the varint width of every subsequent write and make the two
-   * disagree.
+   * `loadScene` replays the reader document's nodes into the caller's document via
+   * `SceneGraph.addNode` rather than merging the raw update in, so the reader's own
+   * (uncontrolled) client id should never reach the caller's writes. Proof, not argument: a
+   * leaked client id would change the varint width of a subsequent write and move `deltaBytes`.
    */
   it('preserves the harness clientId pin: a write after loading produces identical deltaBytes across two loads', async () => {
     async function loadThenWriteDeltaBytes(workspaceId: string): Promise<number> {
