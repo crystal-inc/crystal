@@ -86,9 +86,7 @@ describe('rediffOpenPullRequests', () => {
     const headResults = [rec({ value: 130 })];
     const original = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
-      baselineSha: 'old-sha',
-      baselineDistance: 0,
-      gates: [],
+      baseline: { kind: 'merge-base', sha: 'old-sha', distance: 0 },
       timing: null,
       headResults,
     });
@@ -165,9 +163,7 @@ describe('rediffOpenPullRequests', () => {
   it('handles multiple open pull requests independently', async () => {
     const goodBody = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
-      baselineSha: 'old-sha',
-      baselineDistance: 0,
-      gates: [],
+      baseline: { kind: 'merge-base', sha: 'old-sha', distance: 0 },
       timing: null,
       headResults: [rec({ value: 100 })],
     });
@@ -188,9 +184,7 @@ describe('rediffOpenPullRequests', () => {
   it('records a failure for one pull request without stopping the rest, logged as a ::warning::', async () => {
     const goodBody = renderComment({
       comparison: { deltas: [], unchanged: 1, notMeasured: 0 },
-      baselineSha: 'old-sha',
-      baselineDistance: 0,
-      gates: [],
+      baseline: { kind: 'merge-base', sha: 'old-sha', distance: 0 },
       timing: null,
       headResults: [rec({ value: 100 })],
     });
