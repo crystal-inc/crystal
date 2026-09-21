@@ -423,6 +423,24 @@ async function waitForUniquePropertyOption(
   );
 }
 
+async function belongsToOpenWebMultiselect(
+  option: WebdriverIO.Element,
+): Promise<boolean> {
+  try {
+    return Boolean(
+      await browser.execute(
+        (element: HTMLElement) =>
+          element
+            .closest('[role="listbox"]')
+            ?.getAttribute('aria-multiselectable') === 'true',
+        option as unknown as HTMLElement,
+      ),
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function readEnabled(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -612,6 +630,50 @@ export async function createPropertyControl(
         await selectOptionByValue(control, value);
         return;
       }
+      const initialValue = await readValue(
+        target,
+        automationProfile,
+        name,
+        scope,
+      );
+      const waitForEmbeddedChooserOpen = async (): Promise<boolean> => {
+        try {
+          await browser.waitUntil(
+            async () =>
+              (
+                await requireUniqueControl(
+                  target,
+                  automationProfile,
+                  name,
+                  scope,
+                )
+              )
+                .getAttribute('aria-expanded')
+                .then((expanded) => expanded === 'true'),
+            { timeout: 500, interval: 50 },
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const waitForEmbeddedControlValueChange = async (): Promise<boolean> => {
+        try {
+          await browser.waitUntil(
+            async () =>
+              (await readValue(
+                target,
+                automationProfile,
+                name,
+                scope,
+              )) !== initialValue,
+            { timeout: 500, interval: 50 },
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      };
       // Opening a chooser only activates it. The trigger is a button, and a
       // click never leaves a button holding focus on either route — what
       // receives the filter text is the popup's own search field, which focuses
@@ -622,30 +684,7 @@ export async function createPropertyControl(
         propertyPressOptions(target, automationProfile),
       );
       if (automationProfile.id === 'macos-embedded') {
-        const waitForChooserOpen = async (): Promise<boolean> => {
-          try {
-            await browser.waitUntil(
-              async () =>
-                (
-                  await requireUniqueControl(
-                    target,
-                    automationProfile,
-                    name,
-                    scope,
-                  )
-                )
-                  .getAttribute('aria-expanded')
-                  .then((value) => value === 'true'),
-              { timeout: 500, interval: 50 },
-            );
-            return true;
-          } catch {
-            // The bounded retry/fallback below owns the diagnosis through the
-            // normal option lookup, so a swallowed click is not a test failure.
-            return false;
-          }
-        };
-        let opened = await waitForChooserOpen();
+        let opened = await waitForEmbeddedChooserOpen();
         if (!opened) {
           // WebKit can acknowledge a real native pointer click without
           // delivering the chooser activation. Confirm the observable popup
@@ -653,7 +692,7 @@ export async function createPropertyControl(
           await activateControl(() =>
             propertyPressOptions(target, automationProfile),
           );
-          opened = await waitForChooserOpen();
+          opened = await waitForEmbeddedChooserOpen();
         }
         if (!opened) {
           const refreshedControl = await requireUniqueControl(
@@ -675,9 +714,19 @@ export async function createPropertyControl(
       // The option list is portalled to the document body, so the Inspector is
       // not its scroll container and naming it would fire wheels into a panel
       // under an open popup — moving the anchor the popup is positioned against.
-      await input.clickControl(
-        await waitForUniquePropertyOption(target, automationProfile, value),
+      const option = await waitForUniquePropertyOption(
+        target,
+        automationProfile,
+        value,
       );
+      const multiselectStaysOpen =
+        automationProfile.id === 'macos-embedded' &&
+        (await belongsToOpenWebMultiselect(option));
+      const optionWasUnselected =
+        automationProfile.id === 'macos-embedded' &&
+        typeof option.getAttribute === 'function' &&
+        (await option.getAttribute('aria-selected')) === 'false';
+      await input.clickControl(option);
       if (automationProfile.id === 'macos-embedded') {
         let closed = false;
         try {
@@ -700,10 +749,69 @@ export async function createPropertyControl(
           // The retry below is bounded; the caller's value assertion remains
           // the final proof that the selected option was applied.
         }
-        if (!closed) {
+        if (!closed && !multiselectStaysOpen) {
           await input.clickControl(
             await waitForUniquePropertyOption(target, automationProfile, value),
           );
+        } else if (closed && optionWasUnselected) {
+          const changed = await waitForEmbeddedControlValueChange();
+          if (!changed) {
+            await activateControl(() =>
+              propertyPressOptions(target, automationProfile),
+            );
+            if (!(await waitForEmbeddedChooserOpen())) {
+              const refreshedControl = await requireUniqueControl(
+                target,
+                automationProfile,
+                name,
+                scope,
+              );
+              await browser.execute(
+                (element: HTMLElement) => element.click(),
+                refreshedControl as unknown as HTMLElement,
+              );
+            }
+            const retryOption = await waitForUniquePropertyOption(
+              target,
+              automationProfile,
+              value,
+            );
+            await input.clickControl(retryOption);
+            if (!(await waitForEmbeddedControlValueChange())) {
+              // The native runtime confirmed both pointer programs, but WebKit
+              // can still dismiss a low, flipped popup before React receives
+              // the option's click. Two physical attempts remain the primary
+              // route. Only after both leave the controlled value untouched do
+              // we use the driver's DOM activation, matching the bounded
+              // fallback used for native <select> controls above.
+              if (!(await waitForEmbeddedChooserOpen())) {
+                await activateControl(() =>
+                  propertyPressOptions(target, automationProfile),
+                );
+                if (!(await waitForEmbeddedChooserOpen())) {
+                  const refreshedControl = await requireUniqueControl(
+                    target,
+                    automationProfile,
+                    name,
+                    scope,
+                  );
+                  await browser.execute(
+                    (element: HTMLElement) => element.click(),
+                    refreshedControl as unknown as HTMLElement,
+                  );
+                }
+              }
+              const directOption = await waitForUniquePropertyOption(
+                target,
+                automationProfile,
+                value,
+              );
+              await browser.execute(
+                (element: HTMLElement) => element.click(),
+                directOption as unknown as HTMLElement,
+              );
+            }
+          }
         }
       }
     },

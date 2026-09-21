@@ -1298,6 +1298,50 @@ test('Mac2 refuses to click a control that remains outside the window after scro
   assert.equal(performCalls, 0);
 });
 
+test('Mac2 names a control after document scrolling even when XCTest retains its old bounds', async () => {
+  let runtimeScrollCalls = 0;
+  let clickCalls = 0;
+  let performCalls = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getElementRect(elementId: string) {
+        if (elementId === 'layer-tree') {
+          return { x: 136, y: 121, width: 256, height: 388 };
+        }
+        // Mac2 can retain the pre-scroll AX geometry for this element id even
+        // though the page runtime has centered the DOM row.
+        return { x: 140, y: 481, width: 248, height: 32 };
+      },
+      async getElementAttribute() {
+        return 'Main component';
+      },
+      async crystalScrollAccessibleControlIntoView() {
+        runtimeScrollCalls += 1;
+      },
+      async execute(command: string) {
+        if (command === 'macos: click') clickCalls += 1;
+      },
+      async performActions() {
+        performCalls += 1;
+      },
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'stale-layer-row' } as WebdriverIO.Element,
+    {
+      scrollContainer: { elementId: 'layer-tree' } as WebdriverIO.Element,
+    },
+  );
+
+  assert.equal(runtimeScrollCalls, 1);
+  assert.equal(clickCalls, 1);
+  assert.equal(performCalls, 0);
+});
+
 test('Mac2 still clicks a named control no scroll can bring into the window', async () => {
   // The app's own top bar is not scrollable content: a tab there stays where it
   // is however far the surface under it moves. Refusing it would be refusing a
