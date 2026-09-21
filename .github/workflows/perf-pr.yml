@@ -40,7 +40,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: |
           CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
-          if echo "$CHANGED" | grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/'; then
+          # Herestring, never `echo |`: `grep -q` closes the pipe on its first
+          # match, and under pipefail that SIGPIPE reads as "no match".
+          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/' <<< "$CHANGED"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -72,7 +74,7 @@ jobs:
               echo "exists=error" >> "$GITHUB_OUTPUT"
               echo "message=$MSG" >> "$GITHUB_OUTPUT"
             fi
-          elif echo "$REF_OUT" | grep -q "HTTP 404"; then
+          elif grep -q "HTTP 404" <<< "$REF_OUT"; then
             echo "exists=false" >> "$GITHUB_OUTPUT"
           else
             MSG=$(echo "$REF_OUT" | tr '\n' ' ')
@@ -92,16 +94,29 @@ jobs:
         run: |
           set -o pipefail
           DIR="$GITHUB_WORKSPACE/.perf-baselines-checkout"
-          mkdir -p "$DIR"
-          git archive perf-baselines | tar -x -C "$DIR"
           MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
-          TOTAL=$(git rev-list "$MERGE_BASE" | wc -l | tr -d ' ')
-          CANDIDATES=$(git rev-list "$MERGE_BASE" | head -n 500 | paste -sd, -)
-          if [ "$TOTAL" -gt 500 ]; then
-            echo "::warning title=Baseline candidate walk truncated::merge-base $MERGE_BASE has $TOTAL ancestor commits; only the nearest 500 were checked for a recorded baseline"
+          TOTAL=$(git rev-list --count "$MERGE_BASE")
+          # --max-count bounds the walk at the PRODUCER. `| head -n 500` kills
+          # git with SIGPIPE, and pipefail turns that into a failed step.
+          ANCESTORS=$(git rev-list --max-count=500 "$MERGE_BASE")
+          WALKED=$(grep -c '' <<< "$ANCESTORS")
+          if [ "$TOTAL" -gt "$WALKED" ]; then
+            echo "::warning title=Baseline candidate walk truncated::merge-base $MERGE_BASE has $TOTAL ancestor commits; only the nearest $WALKED were checked for a recorded baseline"
           fi
+          # Extract only the nearest recorded baseline. The orphan branch keeps
+          # one file per merge forever; `git archive | tar -x` materialised all
+          # of them on every run to read one.
+          mkdir -p "$DIR/baselines"
+          RECORDED=$(git ls-tree -r --name-only perf-baselines baselines/)
+          for SHA in $ANCESTORS; do
+            if grep -qxF "baselines/${SHA}.json" <<< "$RECORDED"; then
+              git show "perf-baselines:baselines/${SHA}.json" > "$DIR/baselines/${SHA}.json"
+              echo "resolved baseline $SHA"
+              break
+            fi
+          done
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "candidates=$CANDIDATES" >> "$GITHUB_OUTPUT"
+          echo "candidates=$(paste -sd, - <<< "$ANCESTORS")" >> "$GITHUB_OUTPUT"
 
       - name: Measure HEAD
         if: steps.scope.outputs.run == 'true'
