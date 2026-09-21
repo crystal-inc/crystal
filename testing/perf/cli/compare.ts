@@ -11,7 +11,7 @@ import type { PerfCliOutput } from '../src/cli/output';
 import type { TimingResult } from '../src/cli/runAll';
 import { baselinePath, findNearestBaseline, parseBaseline, type BaselineRecord } from '../src/ci/baselineStore';
 import { compare } from '../src/ci/compare';
-import { renderComment } from '../src/ci/comment';
+import { renderComment, type CommentBaseline } from '../src/ci/comment';
 import { SCRIPT_LABELS } from '../src/script/scriptLabels';
 
 interface CompareCliArgs {
@@ -221,12 +221,14 @@ async function main(): Promise<void> {
   const baselineResults = resolved?.record?.results ?? [];
   const comparison = compare(baselineResults, head.results);
 
+  const baseline: CommentBaseline = resolved?.record
+    ? { kind: 'merge-base', sha: resolved.sha, distance: resolved.distance }
+    : { kind: 'none' };
+
   const markdown = withFetchErrorBanner(
     renderComment({
       comparison,
-      baselineSha: resolved?.record ? resolved.sha : null,
-      baselineDistance: resolved?.record ? resolved.distance : 0,
-      gates: [],
+      baseline,
       timing: renderTiming(head.timing),
       headResults: head.results,
     }),

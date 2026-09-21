@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 import { compare } from '../../src/ci/compare';
-import { COMMENT_MARKER, extractEmbeddedResults, renderComment } from '../../src/ci/comment';
+import { COMMENT_MARKER, extractEmbeddedResults, renderComment, type CommentBaseline } from '../../src/ci/comment';
 import { PERF_HARNESS_VERSION } from '../../src/version';
 import { PERF_METRICS, type MeasuredPerfResult, type PerfResult, type UnavailablePerfResult } from '../../src/metrics/result';
 
@@ -47,9 +47,7 @@ const unavailableRec = (over: Partial<UnavailablePerfResult> = {}): UnavailableP
 
 const base = {
   comparison: { deltas: [], unchanged: 41, notMeasured: 0 },
-  baselineSha: 'abc1234',
-  baselineDistance: 0,
-  gates: [] as { label: string; expected: string; ratio: number; passed: boolean }[],
+  baseline: { kind: 'merge-base', sha: 'abc1234', distance: 0 } as CommentBaseline,
   timing: null,
   headResults: [] as PerfResult[],
 };
@@ -66,7 +64,38 @@ describe('renderComment', () => {
   });
 
   it('says so when the baseline is not the exact merge base', () => {
-    expect(renderComment({ ...base, baselineDistance: 3 })).toContain('3 commits back');
+    const md = renderComment({ ...base, baseline: { kind: 'merge-base', sha: 'abc1234', distance: 3 } });
+    expect(md).toContain('3 commits back');
+    expect(md).toContain('abc1234');
+  });
+
+  // Spec §6 "the baseline is named". The distance-0 case once printed no
+  // provenance line at all, which made the main-tip case below invisible.
+  it('names the baseline even at the exact merge base', () => {
+    const md = renderComment(base);
+    expect(md).toContain('abc1234');
+    expect(md).toContain('exact merge base');
+  });
+
+  it('says the baseline MOVED, and to what, when re-diffed against the main tip', () => {
+    const md = renderComment({ ...base, baseline: { kind: 'main-tip', sha: 'newmain9' } });
+    expect(md).toContain('newmain9');
+    expect(md).toMatch(/baseline moved/i);
+    expect(md).toContain('not this pull request');
+    // Never asserts the merge-base basis it does not have.
+    expect(md).not.toContain('exact merge base');
+    expect(md).not.toContain('back from the merge base');
+  });
+
+  it('says there is nothing to compare against when no baseline exists', () => {
+    const md = renderComment({ ...base, baseline: { kind: 'none' } });
+    expect(md).toContain('No baseline found');
+  });
+
+  it('pluralizes the unchanged count', () => {
+    const one = compare([rec({ value: 100 })], [rec({ value: 120 })]);
+    expect(renderComment({ ...base, comparison: { ...one, unchanged: 1 } })).toContain('1 measurement unchanged.');
+    expect(renderComment({ ...base, comparison: { ...one, unchanged: 2 } })).toContain('2 measurements unchanged.');
   });
 
   it('marks timing as not compared, with no delta, ratio, or emoji', () => {
@@ -171,20 +200,6 @@ describe('renderComment', () => {
     expect(md).toContain(`${ALWAYS_UNAVAILABLE.size} metrics are not measured by this harness.`);
   });
 
-  it('renders scaling gates in their own details block, without baseline text', () => {
-    const md = renderComment({
-      ...base,
-      gates: [
-        { label: 'effectiveSceneGraph · marquee', expected: 'O(1)', ratio: 1.0, passed: true },
-        { label: 'resolveSceneTarget · hover', expected: 'O(1)', ratio: 2.9, passed: false },
-      ],
-    });
-    expect(md).toContain('<summary>Scaling gates</summary>');
-    expect(md).toContain('✅ pass');
-    expect(md).toContain('❌ fail');
-    const gatesBlock = md.slice(md.indexOf('<summary>Scaling gates'));
-    expect(gatesBlock).not.toContain('merge base');
-  });
 
   it('keeps a realistic 525-record embed under GitHub\'s comment limit', () => {
     const scripts = ['drag-many', 'drag-one', 'draw-rect', 'hover', 'idle'];

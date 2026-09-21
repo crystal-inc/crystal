@@ -99,11 +99,11 @@ export async function rediffOpenPullRequests(
       }
 
       const comparison = compare(baseline.results, headResults);
+      // `main-tip`, never `merge-base`: this baseline is a DESCENDANT of the
+      // pull request's merge base, so the delta is no longer its effect alone.
       const markdown = renderComment({
         comparison,
-        baselineSha: baseline.sha,
-        baselineDistance: 0,
-        gates: [],
+        baseline: { kind: 'main-tip', sha: baseline.sha },
         timing: null,
         headResults,
       });

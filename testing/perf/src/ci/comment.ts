@@ -19,11 +19,19 @@ const RESULTS_PREFIX = '<!-- perf-bot-results:';
 const RESULTS_SUFFIX = ' -->';
 const RESULTS_LINE_PATTERN = /<!-- perf-bot-results:(\S+) -->/;
 
+/**
+ * WHICH commit the head run was compared against, and how it was chosen. A
+ * union so `main-tip` cannot carry a merge-base distance it does not have —
+ * that pairing is what once let the post-merge re-diff swap basis in silence.
+ */
+export type CommentBaseline =
+  | { kind: 'none' }
+  | { kind: 'merge-base'; sha: string; distance: number }
+  | { kind: 'main-tip'; sha: string };
+
 export interface RenderCommentOptions {
   comparison: Comparison;
-  baselineSha: string | null;
-  baselineDistance: number;
-  gates: { label: string; expected: string; ratio: number; passed: boolean }[];
+  baseline: CommentBaseline;
   timing: { label: string; totalMs: number }[] | null;
   headResults: PerfResult[];
 }
@@ -56,22 +64,6 @@ function renderDeltaTable(deltas: readonly Delta[]): string {
     '| Action | Metric | Phase | Before | After | Change |',
     '| --- | --- | --- | --- | --- | --- |',
     ...rows,
-  ].join('\n');
-}
-
-function renderGates(gates: RenderCommentOptions['gates']): string {
-  const rows = gates.map(
-    (g) => `| ${g.label} | ${g.expected} | ${g.ratio.toFixed(3)} | ${g.passed ? '✅ pass' : '❌ fail'} |`,
-  );
-  return [
-    '<details>',
-    '<summary>Scaling gates</summary>',
-    '',
-    '| Gate | Expected | Ratio | Result |',
-    '| --- | --- | --- | --- |',
-    ...rows,
-    '',
-    '</details>',
   ].join('\n');
 }
 
@@ -140,29 +132,32 @@ function decodeResults(encoded: string): PerfResult[] | null {
   return payload.results;
 }
 
-function renderBody(opts: RenderCommentOptions): string {
-  const { comparison, baselineSha, baselineDistance, gates, timing } = opts;
-  const sections: string[] = [COMMENT_MARKER, '', '## Performance'];
-
-  if (baselineSha === null) {
-    sections.push('', '_No baseline found — nothing to compare against yet._');
-  } else if (baselineDistance > 0) {
-    const n = baselineDistance;
-    sections.push(
-      '',
-      `_Baseline \`${baselineSha}\` is ${n} commit${n === 1 ? '' : 's'} back from the merge base — the nearest ancestor with a recorded run._`,
-    );
+/** Spec §6: the baseline is ALWAYS named. A reader must never be unable to
+ *  tell which commit a number is a delta against. */
+function renderBaseline(baseline: CommentBaseline): string {
+  switch (baseline.kind) {
+    case 'none':
+      return '_No baseline found — nothing to compare against yet._';
+    case 'merge-base': {
+      const n = baseline.distance;
+      return n === 0
+        ? `_Baseline \`${baseline.sha}\` — exact merge base._`
+        : `_Baseline \`${baseline.sha}\` is ${n} commit${n === 1 ? '' : 's'} back from the merge base — the nearest ancestor with a recorded run._`;
+    }
+    case 'main-tip':
+      return `_Baseline moved to \`${baseline.sha}\`, the new \`main\` tip — **not this pull request's merge base**, so these deltas now include whatever merged to \`main\` since. The next push re-measures against the merge base._`;
   }
+}
+
+function renderBody(opts: RenderCommentOptions): string {
+  const { comparison, baseline, timing } = opts;
+  const sections: string[] = [COMMENT_MARKER, '', '## Performance', '', renderBaseline(baseline)];
 
   if (comparison.deltas.length === 0) {
     sections.push('', `no change (${comparison.unchanged} measurements)`);
   } else {
-    sections.push(
-      '',
-      renderDeltaTable(comparison.deltas),
-      '',
-      `${comparison.unchanged} measurements unchanged.`,
-    );
+    const n = comparison.unchanged;
+    sections.push('', renderDeltaTable(comparison.deltas), '', `${n} measurement${n === 1 ? '' : 's'} unchanged.`);
   }
 
   // A footnote, never a table row — see `Comparison.notMeasured`'s doc comment.
@@ -171,7 +166,6 @@ function renderBody(opts: RenderCommentOptions): string {
     sections.push('', `${n} metric${n === 1 ? ' is' : 's are'} not measured by this harness.`);
   }
 
-  if (gates.length > 0) sections.push('', renderGates(gates));
   if (timing !== null && timing.length > 0) sections.push('', renderTiming(timing));
 
   return sections.join('\n');
