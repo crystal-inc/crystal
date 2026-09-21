@@ -157,7 +157,8 @@ function formatPhaseChange(delta: Delta): string {
 function renderGroupTable(groups: readonly DeltaGroup[], disambiguateScene: ReadonlySet<string>): string {
   const rows = groups.map((group) => {
     const action = actionLabel(group, disambiguateScene);
-    const change = group.phases.map((delta) => `${delta.phase} ${formatPhaseChange(delta)}`).join(' · ');
+    // `<br>`, not a newline: a real line break inside a cell ends the table.
+    const change = group.phases.map((delta) => `${delta.phase} ${formatPhaseChange(delta)}`).join('<br>');
     return `| ${action} | ${group.label} | ${change} |`;
   });
   return ['| Action | What | Change |', '| --- | --- | --- |', ...rows].join('\n');
