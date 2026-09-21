@@ -2,9 +2,9 @@
 
 The registry of the request/response API contracts (oRPC + zod) that the **public product** consumes — the typed boundary shared between the **server** (which _implements_ each contract) and the **web client** (which _calls_ it with full type inference, **zero codegen**). `apiContract` is the namespaced map the server mounts and the client is typed off. Today that is `capture`; `web-import` and `plugin-network` are shared vocabulary exported alongside it.
 
-**Scope — not every backend contract belongs here.** A contract lands in this package when the public product is a consumer of it. A contract that belongs to a **server-private feature** lives with that feature instead, under `apps/server/src/contracts/`, because this package ships in the public `crystal` repo and a contract's contents describe the feature's design — its procedures, payload shapes and enumerations. `apps/server/src/contracts/frontier-run/` is the current example: publishing it would leak the frontier generation program's artifact kinds, outcome reasons and cost model to anyone reading the repo. See **Where a new contract goes** below.
+**Scope — not every backend contract belongs here.** A contract lands in this package when the public product is a consumer of it. A contract that belongs to a **server-private feature** lives with that feature instead, under `apps/server/src/contracts/`, because this package ships in the `crystal` repo, shared with everyone working there, and a contract's contents describe the feature's design — its procedures, payload shapes and enumerations. `apps/server/src/contracts/frontier-run/` is the current example: publishing it would leak the frontier generation program's artifact kinds, outcome reasons and cost model to anyone reading the repo. See **Where a new contract goes** below.
 
-**The two homes are now two repositories.** This package is public. `apps/server` is a symlink into the private `crystal-server` submodule (`.private/crystal-server`), so a file written under `apps/server/src/contracts/` is a commit in that private repo, not in `crystal` — staging it here finds nothing. That makes the split below sharper than when both trees were public: choosing "server-private" is choosing a different repository, and moving a contract across the boundary later is a two-repo change.
+**The two homes are now two repositories.** This package lives in `crystal`. `apps/server` is a symlink into the separate `crystal-server` submodule (`.private/crystal-server`), so a file written under `apps/server/src/contracts/` is a commit in that private repo, not in `crystal` — staging it here finds nothing. That makes the split below sharper than when both trees lived here: choosing "server-private" is choosing a different repository, and moving a contract across the boundary later is a two-repo change.
 
 It's also an **anti-corruption boundary**: volatile third-party shapes (e.g. capture's `@builder.io/html-to-figma` output) are normalized into OUR types here, so no vendor shape leaks past this package.
 
@@ -46,7 +46,7 @@ Answer one question first: **does the public product call this endpoint?**
 | Answer | Home | Why |
 | --- | --- | --- |
 | Yes — the web/native client calls it | this package (`packages/server/api-contracts/src/<feature>/`) — public `crystal` repo | the client needs the types; one typed client off the whole `apiContract` |
-| No — it is server-private | `apps/server/src/contracts/<feature>/` — private `crystal-server` repo, via the `.private/crystal-server` submodule | this package is public; the contract's procedures and payload shapes describe the feature's design |
+| No — it is server-private | `apps/server/src/contracts/<feature>/` — the `crystal-server` repo, via the `.private/crystal-server` submodule | this package is shared with everyone working in `crystal`; the contract's procedures and payload shapes describe the feature's design |
 
 If you are unsure, put it in `apps/server/src/contracts/` — moving a contract out to the public package later is a mechanical change, while un-publishing a design is not.
 
