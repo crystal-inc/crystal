@@ -220,8 +220,8 @@ describe('renderComment', () => {
     expect(md).toContain('better metric');
   });
 
-  // Even a one-count move is a regression now — there is no threshold left
-  // to absorb it (compare.ts no longer computes one).
+  // A one-count move is a regression: these are deterministic work counts,
+  // so there is no noise for a threshold to absorb.
   it('treats even a one-count increase as a visible regression', () => {
     const comparison = compare([rec({ value: 100 })], [rec({ value: 101 })]);
     const md = renderComment({ ...base, comparison });
