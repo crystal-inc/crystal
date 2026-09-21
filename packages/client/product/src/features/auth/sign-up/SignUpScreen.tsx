@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { PROFILE_DISPLAY_NAME_MAX_LENGTH } from '@repo/api-contracts';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { useAuthActions } from '../core/hooks/useAuthActions';
+import { useAuthActions } from '../mutations/useAuthActions';
 import type { AuthErrorView } from '../core/authErrors';
 import {
   AuthAlert,

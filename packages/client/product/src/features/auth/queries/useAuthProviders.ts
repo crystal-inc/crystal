@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import type { BrowserAuthProvider } from '../../authSession';
-import { useAuthServices } from '../authServices';
+import type { BrowserAuthProvider } from '../authSession';
+import { useAuthServices } from '../core/authServices';
 
 const NO_PROVIDERS: readonly BrowserAuthProvider[] = Object.freeze([]);
 

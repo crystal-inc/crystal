@@ -79,17 +79,10 @@ export function createAuthenticatedRpcLink(
  * `createORPCClient(rpcLink)`, typed off its own (sub-)contract. The base URL +
  * transport live here once; each feature owns only its own procedures + error map.
  *
- * Authenticated when the host names an identity provider (the same switch the
- * local composition uses to join the authenticated stack); the plain link
- * otherwise, so a local deployment's calls are not held to a session it has no
- * way to establish.
+ * Always authenticated: the whole product sits behind the session, so there is no caller for a
+ * link that sends requests without it.
  */
-export const rpcLink = env.VITE_AUTH_SIGN_IN_URL
-  ? createAuthenticatedRpcLink({
-      url: `${env.VITE_API_URL}/rpc`,
-      session: browserAuthSession,
-    })
-  : new RPCLink({
-      url: `${env.VITE_API_URL}/rpc`,
-      headers: (_options, path) => rpcRequestHeaders(path),
-    });
+export const rpcLink = createAuthenticatedRpcLink({
+  url: `${env.VITE_API_URL}/rpc`,
+  session: browserAuthSession,
+});

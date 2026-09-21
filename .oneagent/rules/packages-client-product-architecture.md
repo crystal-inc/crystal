@@ -95,6 +95,8 @@ src/
 ```
 editor                — the canvas editor (by far the largest; see below)
 ai-agent              — the agent surface and its transport
+auth                  — the auth boundary, sign-in/sign-up/recovery screens, account menu
+profile               — the signed-in account's profile
 text-editor           — ProseMirror text editing surface
 tokens                — the Token manager: Sets, Themes, the picker, binding UI,
                         the canvas-side module, import/export
@@ -157,11 +159,24 @@ evidence, steering, review facts, conflicts, rollback — is the **Design run**
 tab of the development-only editor devtools, reading the same bound panel
 through `currentDesignRunPanel`.
 
-The runtime itself is composed by `createEditorDesignAgentRuntime` and joins
-the authenticated stack: the local composition supplies it, together with
-`auth`, when the host names an identity provider (`VITE_AUTH_SIGN_IN_URL`).
-Without one the editor runs unauthenticated and keeps the client-side draft
-pipeline.
+The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
+the same session as the rest of the product: every composition supplies it
+together with `auth`.
+
+## Behind one auth boundary
+
+There is no unauthenticated product. `ProductApp` wraps everything in
+`AuthBoundary`, which is a SWITCH rather than a navigation: signed out, an
+`/auth/*` address draws its screen and any other address draws sign-in, in
+place; signed in, the auth routes do not exist and draw the dashboard. It
+never pushes or replaces a history entry, so signing in or out leaves the
+address where it was. The query client sits above the boundary, because the
+auth screens use (and clear) the same cache as the product.
+
+`features/auth` holds the screens (sign-in, sign-up with no password,
+check-inbox, confirm — choose the password from the mailed link — forgot and
+reset), the session hooks and the account menu; `features/profile` edits the
+signed-in account's profile through `apiContract.profile`.
 
 ## The three layers, and the rule that keeps them apart
 

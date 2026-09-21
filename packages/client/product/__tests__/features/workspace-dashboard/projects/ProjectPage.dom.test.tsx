@@ -24,6 +24,7 @@ import {
   fakeTeamId,
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
@@ -126,6 +127,7 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          auth: signedInProductAuth(),
           conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,

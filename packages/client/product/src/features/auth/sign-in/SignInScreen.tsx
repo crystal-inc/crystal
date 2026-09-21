@@ -1,7 +1,7 @@
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { useAuthActions } from '../core/hooks/useAuthActions';
-import { useAuthProviders } from '../core/hooks/useAuthProviders';
+import { useAuthActions } from '../mutations/useAuthActions';
+import { useAuthProviders } from '../queries/useAuthProviders';
 import { AuthScreenFrame, AuthStatus } from '../components/AuthScreenFrame';
 import { SignInForm } from './SignInForm';
 

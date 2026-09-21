@@ -2,6 +2,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
+import { signedInProductAuth } from './features/auth/_testProductRuntime';
 
 vi.mock('@/features/e2e-fixtures/E2EWorkspaceLauncher', () => ({
   E2EWorkspaceLauncher: () => <button type='button'>Open E2E workspace</button>,
@@ -27,6 +28,7 @@ describe('ProductApp E2E fixture composition', () => {
         composition={{
           screens: {},
           services: {
+            auth: signedInProductAuth(),
             conversations: localServices.conversations,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,

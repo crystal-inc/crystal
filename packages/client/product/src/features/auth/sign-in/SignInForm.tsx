@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import type { AuthActionResult } from '../core/hooks/useAuthActions';
+import type { AuthActionResult } from '../mutations/useAuthActions';
 import type { AuthErrorView } from '../core/authErrors';
 import { AuthAlert, AuthTextField } from '../components/AuthScreenFrame';
 

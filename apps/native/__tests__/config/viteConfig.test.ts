@@ -57,20 +57,14 @@ describe('native Vite runtime dependency boundary', () => {
     );
   });
 
-  it('returns local OIDC callbacks to the native app through the API proxy', () => {
+  it('sends auth requests through the dev server, so the session cookie stays same-origin', () => {
     if (typeof nativeViteConfig === 'function') {
       throw new Error('Expected a static Vite configuration');
     }
     const env = loadEnv('development', resolve(__dirname, '../..'));
-    const signInUrl = new URL(env.VITE_AUTH_SIGN_IN_URL!);
-    expect(signInUrl.origin).toBe('http://localhost:5172');
-    expect(signInUrl.pathname).toBe('/auth/oidc/local/start');
-    expect(env.VITE_API_URL).toBe(signInUrl.origin);
+    expect(env.VITE_API_URL).toBe('http://localhost:5172');
     expect(nativeViteConfig.server?.proxy?.['/auth']).toMatchObject({
       target: 'http://localhost:3011',
     });
-    expect(
-      loadEnv('production', resolve(__dirname, '../..')),
-    ).not.toHaveProperty('VITE_AUTH_SIGN_IN_URL');
   });
 });

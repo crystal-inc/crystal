@@ -1,5 +1,5 @@
 export { AuthBoundary } from './AuthBoundary';
-export { SignInSurface } from './SignInSurface';
+export { AuthServicesProvider } from './core/authServices';
 export {
   AuthSessionUnavailableError,
   browserAuthSession,
