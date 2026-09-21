@@ -79,7 +79,9 @@ test('composeServerEnv overrides the auth stack endpoints, port, and web origin'
   assert.equal(env.SMTP_URL, ENDPOINTS.smtpUrl);
   assert.equal(env.PORT, String(API_PORT));
   assert.equal(env.CORS_ORIGINS, WEB_ORIGIN);
-  assert.equal(env.AUTH_OIDC_PROVIDERS_JSON, '[]');
+  // Absent, not '[]': the server reads an unset variable as zero providers but rejects an
+  // explicit empty array at boot (its schema demands at least one entry when the var is set).
+  assert.equal('AUTH_OIDC_PROVIDERS_JSON' in env, false);
   assert.equal(env.AUTH_APP_CONFIRM_URL, `${WEB_ORIGIN}/auth/confirm`);
   assert.equal(env.AUTH_APP_RESET_URL, `${WEB_ORIGIN}/auth/reset`);
   assert.equal(env.NODE_ENV, 'production');
@@ -117,7 +119,6 @@ test('composeServerEnv result matches exactly, key for key', () => {
     DESIGN_ARTIFACT_ACCESS_KEY_ID: ENDPOINTS.s3.accessKey,
     DESIGN_ARTIFACT_SECRET_ACCESS_KEY: ENDPOINTS.s3.secretKey,
     SMTP_URL: ENDPOINTS.smtpUrl,
-    AUTH_OIDC_PROVIDERS_JSON: '[]',
     AUTH_APP_CONFIRM_URL: `${WEB_ORIGIN}/auth/confirm`,
     AUTH_APP_RESET_URL: `${WEB_ORIGIN}/auth/reset`,
     SOME_QUOTED_JSON: '{"a":1}',
