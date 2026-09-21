@@ -9,7 +9,7 @@ function measured(overrides: Partial<MeasuredPerfResult> = {}): MeasuredPerfResu
     script: 'hover',
     phase: 'hover',
     metric: 'resolveSceneTarget',
-    label: 'times we looked for the element under the cursor',
+    label: 'raw hits resolved to a target element — input events only, never frame work',
     unit: 'count',
     lowerIsBetter: true,
     value: 10,
