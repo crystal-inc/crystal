@@ -36,34 +36,169 @@ export interface RenderCommentOptions {
   headResults: PerfResult[];
 }
 
-function formatValue(value: number | null): string {
-  return value === null ? 'unavailable' : String(value);
+/**
+ * The only four phases a committed script ever reports — verified against
+ * `scripts/*.json` — in the order a reader thinks about a gesture: before it
+ * starts, the first frame, the frames after, then the quiet tail. A phase
+ * outside this set (none exist today) sorts after all four rather than
+ * breaking the render.
+ */
+const PHASE_ORDER = ['setup', 'cold', 'warm', 'idle'] as const;
+
+function phaseRank(phase: string): number {
+  const index = PHASE_ORDER.indexOf(phase as (typeof PHASE_ORDER)[number]);
+  return index === -1 ? PHASE_ORDER.length : index;
 }
 
-/** `before`/`after` never render as a number or ratio when either is `null` (R-4). */
-function formatChange(delta: Delta): string {
-  if (delta.before === null && delta.after === null) return 'unavailable';
-  if (delta.before === null) return 'new';
-  if (delta.after === null) return 'unavailable';
-  if (delta.ratio === null) {
-    const text = `0 → ${delta.after}`;
-    return delta.flagged ? `🔺 ${text}` : text;
+/** A counter regressed when it went up, by any amount — these are
+ *  deterministic work counts, not noisy timings, so there is no threshold to
+ *  clear (see `compare.ts`'s doc comment). `before`/`after` both real is
+ *  required: a brand-new or newly-unmeasured metric has nothing to have
+ *  gone UP from. */
+function phaseWentUp(delta: Delta): boolean {
+  return delta.before !== null && delta.after !== null && delta.after > delta.before;
+}
+
+/** One (target, scene, script, metric) row — the phases that make up a
+ *  single action's single counter, collapsed into one table row instead of
+ *  one row per phase. */
+interface DeltaGroup {
+  key: string;
+  script: string;
+  scene: string;
+  label: string;
+  phases: Delta[];
+  /** Any phase in this group went up — decides which section the group
+   *  renders in, never a per-phase choice: the reader sees the whole action
+   *  together, including the phases that improved alongside it. */
+  regressed: boolean;
+}
+
+function groupDeltas(deltas: readonly Delta[]): DeltaGroup[] {
+  const groups = new Map<string, DeltaGroup>();
+  for (const delta of deltas) {
+    const key = [delta.target, delta.scene, delta.script, delta.metric].join(' · ');
+    let group = groups.get(key);
+    if (!group) {
+      group = { key, script: delta.script, scene: delta.scene, label: delta.label, phases: [], regressed: false };
+      groups.set(key, group);
+    }
+    group.phases.push(delta);
+    if (phaseWentUp(delta)) group.regressed = true;
   }
+  for (const group of groups.values()) {
+    group.phases.sort((a, b) => phaseRank(a.phase) - phaseRank(b.phase));
+  }
+  return [...groups.values()];
+}
+
+/** Which scripts this comment names more than once, under different scenes
+ *  — `--scene` can cross one script over several scenes, and only THEN does
+ *  the scene belong in the row; naming it every time would be noise. */
+function scriptsWithMultipleScenes(groups: readonly DeltaGroup[]): ReadonlySet<string> {
+  const scenesByScript = new Map<string, Set<string>>();
+  for (const group of groups) {
+    let scenes = scenesByScript.get(group.script);
+    if (!scenes) {
+      scenes = new Set();
+      scenesByScript.set(group.script, scenes);
+    }
+    scenes.add(group.scene);
+  }
+  const ambiguous = new Set<string>();
+  for (const [script, scenes] of scenesByScript) {
+    if (scenes.size > 1) ambiguous.add(script);
+  }
+  return ambiguous;
+}
+
+function actionLabel(group: DeltaGroup, disambiguateScene: ReadonlySet<string>): string {
+  const action = SCRIPT_LABELS[group.script] ?? group.script;
+  return disambiguateScene.has(group.script) ? `${action} (${group.scene})` : action;
+}
+
+/** Three significant digits at or above 10,000; the exact integer below it
+ *  — that boundary is where an exact value stops being readable inline and
+ *  starts being the only thing that matters (see the module doc). */
+const COMPACT_UNITS: readonly (readonly [threshold: number, suffix: string])[] = [
+  [1e12, 'T'],
+  [1e9, 'B'],
+  [1e6, 'M'],
+  [1e3, 'K'],
+];
+
+function formatCompact(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  const abs = Math.abs(value);
+  if (abs < 10_000) return `${sign}${abs}`;
+  for (const [threshold, suffix] of COMPACT_UNITS) {
+    if (abs >= threshold) {
+      const scaled = abs / threshold;
+      const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+      return `${sign}${scaled.toFixed(digits)}${suffix}`;
+    }
+  }
+  return `${sign}${abs}`;
+}
+
+/** One phase's contribution to a group's `Change` cell. `before`/`after`
+ *  `null` never renders as a number or a ratio (R-4) — only as `unavailable`
+ *  or `new`. */
+function formatPhaseChange(delta: Delta): string {
+  if (delta.after === null) return 'unavailable';
+  if (delta.before === null) return `new ${formatCompact(delta.after)}`;
+  const arrow = `${formatCompact(delta.before)} → ${formatCompact(delta.after)}`;
+  if (delta.ratio === null) return arrow; // grew from exactly zero — the arrow already says it
   const pct = (delta.ratio - 1) * 100;
   const sign = pct >= 0 ? '+' : '';
-  const text = `${sign}${pct.toFixed(1)}%`;
-  return delta.flagged ? `🔺 ${text}` : text;
+  return `${arrow} ${sign}${pct.toFixed(1)}%`;
 }
 
-function renderDeltaTable(deltas: readonly Delta[]): string {
-  const rows = deltas.map((delta) => {
-    const action = SCRIPT_LABELS[delta.script] ?? delta.script;
-    return `| ${action} | ${delta.label} | ${delta.phase} | ${formatValue(delta.before)} | ${formatValue(delta.after)} | ${formatChange(delta)} |`;
+function renderGroupTable(groups: readonly DeltaGroup[], disambiguateScene: ReadonlySet<string>): string {
+  const rows = groups.map((group) => {
+    const action = actionLabel(group, disambiguateScene);
+    const change = group.phases.map((delta) => `${delta.phase} ${formatPhaseChange(delta)}`).join(' · ');
+    return `| ${action} | ${group.label} | ${change} |`;
   });
+  return ['| Action | What | Change |', '| --- | --- | --- |', ...rows].join('\n');
+}
+
+/** Everything that is not a regression: the collapsed half of the comment.
+ *  `null` when there is truly nothing to hide (no other groups, nothing
+ *  unchanged, nothing unmeasured) — a `<details>` with nothing behind it is
+ *  worse than no `<details>` at all. */
+function renderElseSection(
+  otherGroups: readonly DeltaGroup[],
+  disambiguateScene: ReadonlySet<string>,
+  unchanged: number,
+  notMeasured: number,
+): string | null {
+  if (otherGroups.length === 0 && unchanged === 0 && notMeasured === 0) return null;
+
+  const summaryParts: string[] = [];
+  if (otherGroups.length > 0) {
+    summaryParts.push(`${otherGroups.length} other change${otherGroups.length === 1 ? '' : 's'}`);
+  }
+  if (unchanged > 0) summaryParts.push(`${unchanged} unchanged`);
+  if (notMeasured > 0) summaryParts.push(`${notMeasured} not measured`);
+
+  const content: string[] = [];
+  if (otherGroups.length > 0) content.push(renderGroupTable(otherGroups, disambiguateScene));
+  const counts: string[] = [];
+  if (unchanged > 0) counts.push(`${unchanged} measurement${unchanged === 1 ? '' : 's'} unchanged.`);
+  if (notMeasured > 0) counts.push(`${notMeasured} metric${notMeasured === 1 ? ' is' : 's are'} not measured by this harness.`);
+  if (counts.length > 0) {
+    if (content.length > 0) content.push('');
+    content.push(...counts);
+  }
+
   return [
-    '| Action | Metric | Phase | Before | After | Change |',
-    '| --- | --- | --- | --- | --- | --- |',
-    ...rows,
+    '<details>',
+    `<summary>${summaryParts.join(' · ')}</summary>`,
+    '',
+    ...content,
+    '',
+    '</details>',
   ].join('\n');
 }
 
@@ -159,17 +294,26 @@ function renderBody(opts: RenderCommentOptions): string {
   if (baseline.kind === 'none') {
     const n = comparison.deltas.length;
     sections.push('', `${n} measurement${n === 1 ? '' : 's'} recorded; nothing to compare against yet.`);
-  } else if (comparison.deltas.length === 0) {
-    sections.push('', `no change (${comparison.unchanged} measurements)`);
   } else {
-    const n = comparison.unchanged;
-    sections.push('', renderDeltaTable(comparison.deltas), '', `${n} measurement${n === 1 ? '' : 's'} unchanged.`);
-  }
+    const groups = groupDeltas(comparison.deltas);
+    const regressedGroups = groups.filter((g) => g.regressed);
+    const otherGroups = groups.filter((g) => !g.regressed);
+    const disambiguateScene = scriptsWithMultipleScenes(groups);
 
-  // A footnote, never a table row — see `Comparison.notMeasured`'s doc comment.
-  if (comparison.notMeasured > 0) {
-    const n = comparison.notMeasured;
-    sections.push('', `${n} metric${n === 1 ? ' is' : 's are'} not measured by this harness.`);
+    if (regressedGroups.length === 0) {
+      sections.push('', 'Nothing got slower.');
+    } else {
+      const n = regressedGroups.length;
+      sections.push(
+        '',
+        `**${n} action${n === 1 ? '' : 's'} got more expensive.**`,
+        '',
+        renderGroupTable(regressedGroups, disambiguateScene),
+      );
+    }
+
+    const elseSection = renderElseSection(otherGroups, disambiguateScene, comparison.unchanged, comparison.notMeasured);
+    if (elseSection !== null) sections.push('', elseSection);
   }
 
   if (timing !== null && timing.length > 0) sections.push('', renderTiming(timing));
