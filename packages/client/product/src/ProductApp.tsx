@@ -55,6 +55,17 @@ const E2EWorkspaceLauncher =
         ),
       )
     : null;
+// Same build-kind fold as the launcher above. The auth bridge lives beside the auth boundary,
+// not behind it: it is how the E2E harness signs a packaged app in, which has to happen while the
+// boundary still draws the sign-in screen.
+const E2EAuthBridge =
+  import.meta.env.VITE_E2E === 'true'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/E2EAuthBridge').then((module) => ({
+          default: module.E2EAuthBridge,
+        })),
+      )
+    : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
@@ -323,6 +334,11 @@ function ProductRuntime({ composition }: ProductAppProps) {
       <ApiProvider>
         <AuthServicesProvider session={auth.session} api={auth.api}>
           <AuthBoundary>{product}</AuthBoundary>
+          {E2EAuthBridge ? (
+            <Suspense fallback={null}>
+              <E2EAuthBridge />
+            </Suspense>
+          ) : null}
         </AuthServicesProvider>
       </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product

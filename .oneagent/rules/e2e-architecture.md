@@ -156,8 +156,9 @@ At the workspace level:
 
 ## Auth stack
 
-Any `web` run whose specs are served by the static E2E server needs a signed-in page, so
-`pnpm e2e:web` raises one isolated, throwaway server stack in the launcher's `onPrepare`:
+Any run whose specs use the E2E account needs a signed-in application, so `pnpm e2e:web`
+and `pnpm e2e:macos` each raise one isolated, throwaway server stack in the launcher's
+`onPrepare` (one per profile run on macOS):
 its own Postgres, Redis, MinIO and Mailpit containers on random host ports (via
 `testcontainers`), and the real production API server process in front of them, bound to
 loopback only on `CRYSTAL_E2E_API_PORT` (default `3021`). This is why the target needs
@@ -189,10 +190,25 @@ it: `specEntriesNeedE2EAccount` checks every spec in the run and only starts the
 when at least one of them is actually served by the static E2E server. A run selecting only
 own-session specs needs no Docker for this stack at all.
 
-The `macos` target does not sign in yet. The native app loads from a `tauri://…` origin the
-server does not admit, and a session cookie does not cross from the WebView to the API
-without the Vite proxy the E2E build lacks — until the native build carries its own session
-token.
+### The packaged macOS app
+
+The `macos` build bakes the same `VITE_API_URL` as web, and the stack admits the app's
+`tauri://localhost` origin through `AUTH_NATIVE_ORIGINS`. There the session is a BEARER
+session: sign-in answers with tokens in the response body, and the product keeps the refresh
+token in the macOS Keychain through its host. A `fetch` from the harness could not put it
+there, so the macOS profiles sign in through the **product's own** sign-in instead: the E2E
+build mounts an auth bridge beside the auth boundary (`E2EAuthBridge`, E2E builds only), and
+the harness fills its credentials field and presses its sign-in control through the native
+page runtime (`harness/core/lifecycle/productAuth.ts`). The same bridge refreshes and signs
+out, which is how a spec checks the session — through the product, never a raw request. The
+tauri configurations set no CSP (`csp: null`), so nothing in the webview blocks the requests
+to `http://localhost:3021` or the realtime websocket.
+
+The E2E app runs under the worktree's persistent development identifier, so its Keychain
+entry is the developer's. A run therefore empties it before the app first launches, signs out
+through the product when a worker ends (the app's own `clear_refresh_token`), and empties it
+again in `onComplete` as the backstop for a crashed app or a killed worker
+(`config/nativeKeychain.ts`, `/usr/bin/security`). A run never leaves a session behind.
 
 ## Test lifecycle
 

@@ -75,7 +75,7 @@ test("the public taxonomy includes the editor domains and isolated renderer pari
   ]);
   assert.deepEqual(PRIMARY_SUITES.auth, {
     dir: "specs/auth",
-    platforms: ["web"],
+    platforms: ["web", "macos"],
     cost: "cheap",
     expectedRed: false,
     execution: "resettable",
@@ -169,6 +169,7 @@ test("creation profile metadata and explicit native gates are registered", () =>
     ...NATIVE_GATES,
     LIVE_AI_SPEC,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+    "specs/auth/sign-up-journey.e2e.ts",
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
@@ -249,17 +250,30 @@ test("design-agent specs bring their own session; every other spec uses the E2E 
   }
 });
 
-test("auth is a web-only suite owned by Chromium alone", () => {
+test("auth runs on web and on macOS, where the session travels as a bearer token", () => {
+  const SESSION_SPEC = "specs/auth/session-survives-reset.e2e.ts";
+  const SIGN_UP_SPEC = "specs/auth/sign-up-journey.e2e.ts";
   assert.deepEqual(
     resolveSpecSelection({ kind: "suites", names: ["auth"] }, WEB_TARGET),
     AUTH_SPECS,
   );
   for (const spec of AUTH_SPECS) {
     assert.equal(isSpecProfileEligible(WEB_TARGET, WEB_CHROMIUM_PROFILE, spec), true);
-    assert.equal(isSpecTargetEligible(MACOS_TARGET, spec), false);
   }
-  assert.throws(
-    () => resolveSpecSelection({ kind: "suites", names: ["auth"] }, MACOS_TARGET),
-    /auth.*no available specs/i,
+  // The session spec asks the product, so it means the same thing on every profile; embedded owns
+  // it by default and Mac2 can be forced to prove its own sign-in path.
+  assert.deepEqual(
+    resolveSpecSelection({ kind: "suites", names: ["auth"] }, MACOS_TARGET),
+    [SESSION_SPEC],
   );
+  assert.equal(
+    isSpecProfileEligible(MACOS_TARGET, MACOS_EMBEDDED_PROFILE, SESSION_SPEC),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(MACOS_TARGET, MACOS_MAC2_PROFILE, SESSION_SPEC),
+    true,
+  );
+  // Sign-up opens a mailed link in the page and reads a real browser's cookie session.
+  assert.equal(isSpecTargetEligible(MACOS_TARGET, SIGN_UP_SPEC), false);
 });

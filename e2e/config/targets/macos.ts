@@ -35,6 +35,10 @@ import {
   NATIVE_E2E_PROFILE,
 } from '../nativeE2EArtifact.ts';
 import { terminateExactExecutableProcessSet } from '../nativeAppProcess.ts';
+import {
+  nativeAccountLifecycle,
+  nativeSessionWorkerHooks,
+} from '../nativeSession.ts';
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   'appium:appPath': string;
@@ -102,12 +106,36 @@ export const session = composeSessionConfig({
   appCapability: 'appium:appPath',
 });
 
+const initializeWorker = baseConfig.before;
+if (typeof initializeWorker !== 'function') {
+  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+}
+const nativeAccount = nativeAccountLifecycle();
+const nativeSession = nativeSessionWorkerHooks(target);
+
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
-  ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
+  async onPrepare(launcherConfig): Promise<void> {
+    await session.onPrepare?.();
+    await nativeAccount.prepare(launcherConfig.specs ?? []);
+  },
   async onComplete(): Promise<void> {
-    await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+    try {
+      await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+    } finally {
+      await nativeAccount.complete();
+    }
+  },
+  async before(capabilities, specs, browser): Promise<void> {
+    await initializeWorker(capabilities, specs, browser);
+    nativeSession.rememberSpecs(specs);
+  },
+  async beforeSuite(): Promise<void> {
+    await nativeSession.ensureSignedIn();
+  },
+  async after(): Promise<void> {
+    await nativeSession.signOut();
   },
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
   services: [

@@ -94,6 +94,13 @@ test('composeServerEnv binds the server to loopback even when .env.example binds
   assert.equal(compose().BIND_ADDRESS, '127.0.0.1');
 });
 
+test('composeServerEnv admits the packaged native app as a bearer origin', () => {
+  // The E2E macOS build loads from tauri://localhost. The server hands tokens in a response
+  // body only to an origin listed here, so without it the native app could never sign in.
+  // It is harmless to a web run: a browser page cannot claim a non-http(s) Origin.
+  assert.equal(compose().AUTH_NATIVE_ORIGINS, 'tauri://localhost');
+});
+
 test('composeServerEnv includes every per-run secret', () => {
   const env = compose();
   assert.equal(
@@ -129,6 +136,7 @@ test('composeServerEnv result matches exactly, key for key', () => {
     AUTH_APP_CONFIRM_URL: `${WEB_ORIGIN}/auth/confirm`,
     AUTH_APP_RESET_URL: `${WEB_ORIGIN}/auth/reset`,
     SOME_QUOTED_JSON: '{"a":1}',
+    AUTH_NATIVE_ORIGINS: 'tauri://localhost',
     AUTH_OIDC_STATE_SIGNING_KEY: SECRETS.AUTH_OIDC_STATE_SIGNING_KEY,
   });
 });

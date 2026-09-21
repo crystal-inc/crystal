@@ -30,6 +30,14 @@ const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
  */
 export const AUTH_CONFIRM_PAGE_PATH = '/auth/confirm';
 
+/**
+ * The origin the packaged macOS app's webview sends. The server returns session tokens in a
+ * response body — the bearer carrier — only to an origin in `AUTH_NATIVE_ORIGINS`, and a
+ * browser page cannot claim a non-http(s) Origin, so admitting it on every run changes nothing
+ * for a web run while letting a native run sign in at all.
+ */
+export const E2E_NATIVE_APP_ORIGIN = 'tauri://localhost';
+
 export interface AuthStackEndpoints {
   readonly databaseUrl: string;
   readonly redisUrl: string;
@@ -103,6 +111,7 @@ export function composeServerEnv(
     CORS_ORIGINS: webOrigin,
     AUTH_APP_CONFIRM_URL: `${webOrigin}${AUTH_CONFIRM_PAGE_PATH}`,
     AUTH_APP_RESET_URL: `${webOrigin}/auth/reset`,
+    AUTH_NATIVE_ORIGINS: E2E_NATIVE_APP_ORIGIN,
     // main/compose.ts and main/api.ts only mount the auth + realtime surfaces under
     // `production` — see the NODE_ENV comment in apps/server/.env.example.
     NODE_ENV: 'production',

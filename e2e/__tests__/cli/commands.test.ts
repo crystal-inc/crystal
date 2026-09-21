@@ -60,10 +60,8 @@ function expectedBuild(target: 'web' | 'macos'): ChildCommand {
       target === 'web' ? 'e2e:build:web' : 'e2e:build:macos',
     ],
     cwd: repoRoot,
-    // Only the web build talks to the E2E API server; see the dedicated test below.
-    ...(target === 'web'
-      ? { env: { VITE_API_URL: 'http://localhost:3021' } }
-      : {}),
+    // Both builds talk to the E2E API server; see the dedicated test below.
+    env: { VITE_API_URL: 'http://localhost:3021' },
   };
 }
 
@@ -241,7 +239,7 @@ test('visual baseline updates are forwarded to the automatically owned runner', 
   ]);
 });
 
-test('the web build bakes the E2E API origin and macOS gets none', async () => {
+test('both builds bake the E2E API origin', async () => {
   const web = await compile('web');
   assert.deepEqual(web.build?.env, { VITE_API_URL: 'http://localhost:3021' });
 
@@ -253,10 +251,10 @@ test('the web build bakes the E2E API origin and macOS gets none', async () => {
     VITE_API_URL: 'http://localhost:3055',
   });
 
-  // The native app loads from a tauri:// origin the server does not admit, so baking an
-  // API URL there would suggest a sign-in path that cannot work.
+  // The packaged app has no dev-server proxy: its webview at tauri://localhost calls the API
+  // directly, so the origin has to be baked in exactly as it is for the web page.
   const macos = await compile('macos');
-  assert.equal(macos.build?.env, undefined);
+  assert.deepEqual(macos.build?.env, { VITE_API_URL: 'http://localhost:3021' });
 });
 
 test('builds invoke pnpm.cjs through Node and require npm_execpath', async () => {
