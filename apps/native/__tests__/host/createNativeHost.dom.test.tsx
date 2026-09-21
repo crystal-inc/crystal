@@ -251,6 +251,12 @@ describe('createNativeHost', () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
 
     expect(host.navigation.currentPath()).toBe('/editor/native');
+    expect(host.navigation.currentQuery()).toBe('');
+
+    // A mailed auth link carries its token in the query, which the path alone would drop.
+    host.navigation.push('/auth/confirm?token=from-mail');
+    expect(host.navigation.currentPath()).toBe('/auth/confirm');
+    expect(host.navigation.currentQuery()).toBe('?token=from-mail');
     expect(listener).toHaveBeenCalledOnce();
     unsubscribe();
   });

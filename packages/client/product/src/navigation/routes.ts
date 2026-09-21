@@ -8,7 +8,50 @@ export type Route =
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-integration' }
   | { screen: 'spike-rendercore-engine' }
-  | { screen: 'spike-flip-gate' };
+  | { screen: 'spike-flip-gate' }
+  | { screen: 'sign-in' }
+  | { screen: 'sign-up' }
+  // The address rides in memory only, handed over by an in-app navigation right after sign-up —
+  // an address in the URL would land in history, logs and `Referer`. A cold load has none.
+  | { screen: 'check-inbox'; email?: string }
+  // The mailed links open these two pages with the token in the QUERY; the server builds them
+  // from `AUTH_APP_CONFIRM_URL` / `AUTH_APP_RESET_URL`, which must keep naming these paths.
+  // `null` is a truncated or hand-typed link: the screen says so instead of sending a request
+  // the server would refuse anyway.
+  | { screen: 'confirm'; token: string | null }
+  | { screen: 'forgot-password' }
+  | { screen: 'reset-password'; token: string | null }
+  | { screen: 'profile' };
+
+export type AuthRoute = Extract<
+  Route,
+  {
+    screen:
+      | 'sign-in'
+      | 'sign-up'
+      | 'check-inbox'
+      | 'confirm'
+      | 'forgot-password'
+      | 'reset-password';
+  }
+>;
+
+const AUTH_SCREENS: ReadonlySet<Route['screen']> = new Set<AuthRoute['screen']>([
+  'sign-in',
+  'sign-up',
+  'check-inbox',
+  'confirm',
+  'forgot-password',
+  'reset-password',
+]);
+
+/**
+ * The screens that exist only for a visitor WITHOUT a session. `profile` is not one of them: it
+ * belongs to a signed-in account, so it is a product screen like any other.
+ */
+export function isAuthRoute(route: Route): route is AuthRoute {
+  return AUTH_SCREENS.has(route.screen);
+}
 
 export type DashboardRoute = Extract<
   Route,
@@ -16,17 +59,39 @@ export type DashboardRoute = Extract<
 >;
 
 interface RoutePattern {
-  match(path: string): Route | null;
+  match(path: string, query: string): Route | null;
 }
 
 const exact = <T extends Route>(path: string, route: T): RoutePattern => ({
   match: (candidate) => (candidate === path ? route : null),
 });
 
+const withToken = (
+  path: string,
+  screen: 'confirm' | 'reset-password',
+): RoutePattern => ({
+  match: (candidate, query) =>
+    candidate === path
+      ? { screen, token: new URLSearchParams(query).get('token') }
+      : null,
+});
+
+const tokenPath = (path: string, token: string | null): string =>
+  token === null ? path : `${path}?${new URLSearchParams({ token })}`;
+
 const routePatterns: RoutePattern[] = [
   exact('/spike-integration', { screen: 'spike-integration' }),
   exact('/spike-rendercore-engine', { screen: 'spike-rendercore-engine' }),
   exact('/spike-flip-gate', { screen: 'spike-flip-gate' }),
+  // `/auth/*` and `/profile` come before `editor`/`bench`/`projects` so none of those greedier
+  // patterns can ever shadow them.
+  exact('/auth/sign-in', { screen: 'sign-in' }),
+  exact('/auth/sign-up', { screen: 'sign-up' }),
+  exact('/auth/check-inbox', { screen: 'check-inbox' }),
+  withToken('/auth/confirm', 'confirm'),
+  exact('/auth/forgot-password', { screen: 'forgot-password' }),
+  withToken('/auth/reset', 'reset-password'),
+  exact('/profile', { screen: 'profile' }),
   {
     match: (path) => {
       const match = path.match(/^\/spike-tiling\/(.+)$/);
@@ -72,9 +137,13 @@ const routePatterns: RoutePattern[] = [
   exact('/', { screen: 'dashboard' }),
 ];
 
-export function parseRoute(path: string): Route {
+/**
+ * `query` is the raw query string, leading `?` optional. Only the mailed-link screens read it;
+ * every other route parses identically with or without one.
+ */
+export function parseRoute(path: string, query: string = ''): Route {
   for (const pattern of routePatterns) {
-    const route = pattern.match(path);
+    const route = pattern.match(path, query);
     if (route) return route;
   }
   return { screen: 'dashboard' };
@@ -100,6 +169,20 @@ export function routeToPath(route: Route): string {
       return '/spike-rendercore-engine';
     case 'spike-flip-gate':
       return '/spike-flip-gate';
+    case 'sign-in':
+      return '/auth/sign-in';
+    case 'sign-up':
+      return '/auth/sign-up';
+    case 'check-inbox':
+      return '/auth/check-inbox';
+    case 'confirm':
+      return tokenPath('/auth/confirm', route.token);
+    case 'forgot-password':
+      return '/auth/forgot-password';
+    case 'reset-password':
+      return tokenPath('/auth/reset', route.token);
+    case 'profile':
+      return '/profile';
   }
 
   return assertNeverRoute(route);

@@ -29,6 +29,7 @@ type ExpectedWebRenderCoreLoad = (
 const requiredCapabilities = {
   navigation: {
     currentPath: () => '/',
+    currentQuery: () => '',
     push: () => {},
     back: () => {},
     forward: () => {},

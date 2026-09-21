@@ -198,6 +198,19 @@ function AppRoutes({
           <FlipGateSpikeScreen />
         </Suspense>
       );
+    case 'sign-in':
+    case 'sign-up':
+    case 'check-inbox':
+    case 'confirm':
+    case 'forgot-password':
+    case 'reset-password':
+      // The product only renders for a visitor the boundary has let through, and for them the
+      // auth screens do not exist: the address falls through to the dashboard, drawn in place
+      // rather than navigated to, so no history entry is invented on their behalf.
+      return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
+    case 'profile':
+      // TODO(unified-auth task 6): the profile screen replaces this dashboard fallback.
+      return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
   }
 
   return assertNeverRoute(route);

@@ -20,6 +20,7 @@ describe('saveFile', () => {
       installClientHost({
         navigation: {
           currentPath: () => '/',
+          currentQuery: () => '',
           push: () => {},
           back: () => {},
           forward: () => {},
@@ -78,6 +79,7 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
   return {
     navigation: {
       currentPath: () => '/',
+      currentQuery: () => '',
       push: () => {},
       back: () => {},
       forward: () => {},

@@ -35,6 +35,12 @@ export type LocalFileDragEvent =
 
 export interface NavigationHost {
   currentPath(): string;
+  /**
+   * The current address's raw query string, leading `?` included, or empty. A mailed auth link
+   * lands with its token here, so the router has to read it from the host rather than assume a
+   * path is the whole address.
+   */
+  currentQuery(): string;
   push(path: string): void;
   /** Step one entry back in the host's history stack. */
   back(): void;

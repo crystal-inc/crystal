@@ -7,6 +7,7 @@ import { loadRenderCore } from './loadRenderCore.web';
 function createBrowserNavigation(): NavigationHost {
   return {
     currentPath: () => window.location.pathname,
+    currentQuery: () => window.location.search,
     push(path) {
       window.history.pushState(null, '', path);
     },

@@ -32,6 +32,7 @@ export function resetLocalFileDrag(): void {
 const cleanupHost = installClientHost({
   navigation: {
     currentPath: () => window.location.pathname,
+    currentQuery: () => window.location.search,
     push: (path) => window.history.pushState(null, '', path),
     back: () => window.history.back(),
     forward: () => window.history.forward(),
