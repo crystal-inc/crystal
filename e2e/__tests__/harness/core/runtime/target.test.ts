@@ -579,7 +579,9 @@ test('native base WDIO config initializes the shared font fixture without the we
 test("web WDIO config binds the built app to a fixed Chromium window", async () => {
   const { config } = await import("../../../../config/targets/web.ts");
 
-  assert.equal(config.baseUrl, "http://127.0.0.1:4173");
+  // localhost, not 127.0.0.1: the server's origin policy admits `http:` only for hostname
+  // `localhost` (see webServer.ts), so the E2E web origin follows suit.
+  assert.equal(config.baseUrl, "http://localhost:4173");
   assert.deepEqual(config.services?.at(2), [
     "static-server",
     {

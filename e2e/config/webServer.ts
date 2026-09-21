@@ -15,5 +15,8 @@ export function resolveWebE2EServer(
       `CRYSTAL_E2E_WEB_PORT must be an integer between 1 and 65535; received ${JSON.stringify(rawPort)}`,
     );
   }
-  return { port, baseUrl: `http://127.0.0.1:${port}` };
+  // localhost, not 127.0.0.1: the server's origin policy (origin-policy.ts, exactOrigins)
+  // admits `http:` only for hostname `localhost`, so 127.0.0.1 would be rejected as the
+  // login request's origin once this page starts signing in against a real server.
+  return { port, baseUrl: `http://localhost:${port}` };
 }
