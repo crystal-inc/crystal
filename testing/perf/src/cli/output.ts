@@ -5,13 +5,8 @@ import type { TimingResult } from './runAll';
  *  node-headless today; a future target adds a value here, not a second field. */
 export const CLI_TARGET = 'node-headless' as const;
 
-/**
- * The CLI's plain-run output contract: `{ target, harnessVersion, results }`
- * — stated as a contract in the task brief because a later CI plan consumes
- * exactly those three fields. `timing` is additive and OMITTED unless
- * `--repeat` was given, so a consumer that destructures only the three
- * contract fields never has to special-case its presence.
- */
+/** The CLI's output contract: `{ target, harnessVersion, results }`. `timing` is additive
+ *  and OMITTED unless `--repeat` was given. */
 export interface PerfCliOutput {
   target: typeof CLI_TARGET;
   harnessVersion: number;

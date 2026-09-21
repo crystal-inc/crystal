@@ -1,11 +1,8 @@
 // @vitest-environment node
 /**
- * `cli/rediffOpenPrs.ts` is a thin wrapper (argv parsing, the baseline file
- * read, and a `gh api`-backed `GitHubCommentsApi`) around the orchestration
- * this file exercises directly: `rediffOpenPullRequests` from
- * `src/ci/rediff.ts`. The GitHub calls are injected — no subprocess, no
- * network — per the task's own instruction; fixture comment bodies stand in
- * for what a real pull request's sticky comment would contain.
+ * Exercises `rediffOpenPullRequests` (`src/ci/rediff.ts`) directly — `cli/rediffOpenPrs.ts` is
+ * only a thin argv/`gh api` wrapper around it. GitHub calls are injected, no subprocess, no
+ * network; fixture comment bodies stand in for a real pull request's sticky comment.
  */
 import { gzipSync } from 'node:zlib';
 
