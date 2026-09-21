@@ -32,7 +32,7 @@ export const PERF_METRICS = [
 export type PerfMetric = (typeof PERF_METRICS)[number];
 
 /** Every metric in the closed set is a plain count or a byte total. */
-export type PerfUnit = 'count' | 'bytes' | 'ms';
+export type PerfUnit = 'count' | 'bytes';
 
 /** The unit each metric in `PERF_METRICS` is reported in. Exhaustive over `PerfMetric`. */
 export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {

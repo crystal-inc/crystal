@@ -29,14 +29,14 @@ function readBaseline(sha: string): BaselineRecord {
   return parseBaseline(text);
 }
 
-/** `spawnSync` (not `execFileSync`) so a failing `gh` call's stderr is
- *  captured for the thrown error rather than only its exit code. */
-// `-f body=<markdown>` can be tens of KB — never let a failure message
-// (which rides a `::warning::` annotation) inline the whole comment body.
+/** `-f body=<markdown>` can be tens of KB — never let a failure message
+ *  (which rides a `::warning::` annotation) inline the whole comment body. */
 function redactArg(arg: string): string {
   return arg.startsWith('body=') ? `body=<${arg.length - 5} chars omitted>` : arg;
 }
 
+/** `spawnSync` (not `execFileSync`) so a failing `gh` call's stderr is
+ *  captured for the thrown error rather than only its exit code. */
 function runGh(args: string[]): string {
   const result = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.error) throw result.error;
@@ -140,8 +140,9 @@ async function main(): Promise<void> {
   const summary = summarizeOutcomes(outcomes);
   console.error(formatSummaryLine(summary));
 
-  // One or two failures out of ten is flakiness; every attempted pull
-  // request failing is a broken token/permission — see summarizeOutcomes.
+  // Every attempted pull request failing reads as a broken token/permission.
+  // With exactly one open pull request that is a single failed `gh` call, which
+  // reddens `main` — the price of the rule, see summarizeOutcomes.
   if (summary.systemicFailure) process.exitCode = 1;
 }
 

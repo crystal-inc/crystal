@@ -1,13 +1,9 @@
 /**
- * CI policy on top of `diffResults` — decides what counts as "moved" for a
- * pull-request comment. `diffResults` does the matching/unavailable-handling;
- * this module only adds the unchanged count.
- *
- * No threshold band: these counters are deterministic (no timing noise — see
- * the package README's "Why counters, not timings"), so there is no noise
- * for a threshold to absorb. Any increase, of any size, is a real regression
- * — `after > before`, callers ask that directly off `before`/`after` rather
- * than reading a precomputed judgement off `Delta`.
+ * CI policy over `diffResults`, which owns the matching and the per-side
+ * unavailability: this module sorts its rows into moved / unchanged /
+ * not-measured, and gives each moved row a key and a ratio. No threshold band
+ * — these counters are deterministic, so any increase is a real regression,
+ * which callers read off `before`/`after` rather than off a precomputed flag.
  */
 import { diffResults, type ComparisonRow } from '../cli/diffResults';
 import type { PerfResult } from '../metrics/result';

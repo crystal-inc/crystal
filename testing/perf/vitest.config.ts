@@ -12,7 +12,8 @@ export default defineConfig({
     include: ['__tests__/**/*.test.ts'],
     // Runs before `@repo/product` loads — closes environment gaps a per-boot stub reaches too late.
     setupFiles: ['./src/env/setupEnv.ts'],
-    // Every test boots a real editor, so this is a package property, not per-file.
+    // Sized for the tests that boot a real editor and build a scene in-process, and
+    // set package-wide rather than per-file because which tests those are keeps moving.
     testTimeout: 30_000,
   },
 });
