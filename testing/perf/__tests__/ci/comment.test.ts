@@ -344,7 +344,7 @@ describe('renderComment', () => {
     expect(md).toContain('<details>');
   });
 
-  it('keeps a realistic 525-record embed under GitHub\'s comment limit', () => {
+  it('keeps a realistic full-run embed under GitHub\'s comment limit', () => {
     const scripts = ['drag-many', 'drag-one', 'draw-rect', 'hover', 'idle'];
     const phases = ['cold', 'warm', 'settle', 'tail1', 'tail2', 'tail3', 'tail4'];
     const results: PerfResult[] = [];
@@ -361,7 +361,7 @@ describe('renderComment', () => {
         }
       }
     }
-    expect(results).toHaveLength(525);
+    expect(results).toHaveLength(scripts.length * phases.length * PERF_METRICS.length);
 
     const md = renderComment({ ...base, headResults: results });
     expect(md.length).toBeLessThanOrEqual(65_536);

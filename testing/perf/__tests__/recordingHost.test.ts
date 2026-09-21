@@ -54,6 +54,10 @@ describe('recording host', () => {
     host.setChrome(new Uint8Array(5));
     host.render(0, 8);
     host.setViewport(0, 0, 1, 100, 100, 1);
+    host.setModifier(1, 2, 3);
+    host.setModifierBox(1, 0, 0, 10, 10, 0, 0, false);
+    host.setModifierCorner(1, 1, 1, 1, 1);
+    host.cleanModifiers();
 
     expect(counts).toEqual({
       applyCalls: 2,
@@ -63,6 +67,8 @@ describe('recording host', () => {
       chromeBytes: 5,
       renderCalls: 1,
       viewportPushes: 1,
+      modifierPushes: 3,
+      modifierCleans: 1,
     });
 
     reset();
@@ -75,6 +81,8 @@ describe('recording host', () => {
       chromeBytes: 0,
       renderCalls: 0,
       viewportPushes: 0,
+      modifierPushes: 0,
+      modifierCleans: 0,
     });
   });
 });

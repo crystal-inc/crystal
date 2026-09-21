@@ -39,6 +39,14 @@ export interface HostCounts {
    *  `collect.ts`'s `PERF_METRICS` — no committed script needs it distinct from
    *  `framesSignalled`. Kept on `HostCounts` for a future viewport-focused metric to read. */
   viewportPushes: number;
+  /** `setModifier` + `setModifierBox` + `setModifierCorner` invocations — one per node whose
+   *  live-gesture override changed this frame. Summed across the three because a gesture's kind
+   *  fixes which one it uses, so no script can move two of them at once. */
+  modifierPushes: number;
+  /** `cleanModifiers` invocations. Counted for seam completeness but NOT one of `PERF_METRICS`:
+   *  it reads exactly 1 per gesture whatever the scene or selection size, and an extra clean
+   *  forces a reapply-everything pass that `modifierPushes` already registers. */
+  modifierCleans: number;
 }
 
 /** The single source of truth for `HostCounts`' shape, at zero. */
@@ -51,6 +59,8 @@ function zeroCounts(): HostCounts {
     chromeBytes: 0,
     renderCalls: 0,
     viewportPushes: 0,
+    modifierPushes: 0,
+    modifierCleans: 0,
   };
 }
 
@@ -100,7 +110,9 @@ export function createRecordingHost(): {
       counts.chromeBytes += bytes.byteLength;
     },
     setBackground(_bgColor: number, _dotColor: number, _pattern: number): void {},
-    setModifier(_internedId: number, _tx: number, _ty: number): void {},
+    setModifier(_internedId: number, _tx: number, _ty: number): void {
+      counts.modifierPushes += 1;
+    },
     setModifierBox(
       _internedId: number,
       _x: number,
@@ -110,15 +122,21 @@ export function createRecordingHost(): {
       _rotation: number,
       _skew: number,
       _flipHorizontal: boolean,
-    ): void {},
+    ): void {
+      counts.modifierPushes += 1;
+    },
     setModifierCorner(
       _internedId: number,
       _r0: number,
       _r1: number,
       _r2: number,
       _r3: number,
-    ): void {},
-    cleanModifiers(): void {},
+    ): void {
+      counts.modifierPushes += 1;
+    },
+    cleanModifiers(): void {
+      counts.modifierCleans += 1;
+    },
     registerFont(): void {},
     registerAsset(): void {},
     layoutSnapshot(_nodeId: number): Uint8Array | null {
