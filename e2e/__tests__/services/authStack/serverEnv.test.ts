@@ -60,7 +60,6 @@ function compose() {
 test('composeServerEnv passes through .env.example keys the stack does not override', () => {
   const env = compose();
   assert.equal(env.FOO, 'bar');
-  assert.equal(env.BIND_ADDRESS, '0.0.0.0');
 });
 
 test('composeServerEnv unwraps single-quoted .env.example values it does not override', () => {
@@ -87,6 +86,14 @@ test('composeServerEnv overrides the auth stack endpoints, port, and web origin'
   assert.equal(env.NODE_ENV, 'production');
 });
 
+test('composeServerEnv binds the server to loopback even when .env.example binds every interface', () => {
+  // The synthetic .env.example says 0.0.0.0, like the real one (which serves deployments).
+  // A test stack holding an account with a known password must not be reachable from the
+  // local network for the length of a run.
+  assert.match(SYNTHETIC_ENV_EXAMPLE, /^BIND_ADDRESS=0\.0\.0\.0$/m);
+  assert.equal(compose().BIND_ADDRESS, '127.0.0.1');
+});
+
 test('composeServerEnv includes every per-run secret', () => {
   const env = compose();
   assert.equal(
@@ -110,7 +117,7 @@ test('composeServerEnv result matches exactly, key for key', () => {
     NODE_ENV: 'production',
     FOO: 'bar',
     PORT: '3021',
-    BIND_ADDRESS: '0.0.0.0',
+    BIND_ADDRESS: '127.0.0.1',
     CORS_ORIGINS: WEB_ORIGIN,
     DATABASE_URL: ENDPOINTS.databaseUrl,
     REDIS_URL: ENDPOINTS.redisUrl,
