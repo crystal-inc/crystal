@@ -1,11 +1,6 @@
 /**
- * A scenario script, as data.
- *
- * Every step carries a `phase` label — the name a `StepOutcome` reports back
- * under, and the axis a caller groups counters by (e.g. "how many bytes did
- * the `drag` phase alone cost"). It is NOT an id: nothing requires it unique
- * within a script, and a caller that wants per-occurrence attribution reads
- * `StepOutcome[]` positionally instead.
+ * A scenario script, as data. Every step carries a `phase` label — the axis a caller groups
+ * counters by. It is NOT an id: nothing requires it unique within a script.
  */
 export type Step =
   | {
@@ -17,17 +12,9 @@ export type Step =
       buttons?: number;
       shift?: boolean;
       /**
-       * When true, dispatch ONLY the interpolated `pointermove`s — no
-       * bracketing `pointerdown`/`pointerup`. This is what a real hover is:
-       * a browser never fires a down/up pair while no button is held, and
-       * `InteractionLayer.dispatch`'s `pointermove` branch already has a
-       * path for exactly that (no `activeHandler` claimed the stream, so
-       * every plugin's `onPointerMove` runs — the hover-update path,
-       * distinct from an active gesture). Omitted (default false) preserves
-       * every existing script's click/drag/release shape byte-for-byte —
-       * see `runScript.ts`'s `runPointer`. `buttons` is ignored when this
-       * is true (a hover never has one held); `from` itself is visited by a
-       * real `pointermove` too, since there is no `pointerdown` to carry it.
+       * When true, dispatches ONLY the interpolated `pointermove`s — no bracketing down/up,
+       * matching how a real hover never fires either. `buttons` is ignored; `from` itself is
+       * visited by a real `pointermove` since there is no `pointerdown` to carry it.
        */
       hover?: boolean;
     }
@@ -50,16 +37,9 @@ export type Step =
   | {
       kind: 'tool';
       phase: string;
-      /**
-       * A pure delegation through the injected `CanvasStateProvider` — the
-       * exact seam `camera` already uses for `setViewport`. `useToolShortcuts`
-       * (the real `r` -> rectangle keybinding) is a React hook mounted only in
-       * `Toolbar.tsx`, which `bootEditor` never renders, so a `key` step
-       * cannot reach it; this step reaches the SAME store the hook would have
-       * written to, one layer lower, through `state.setActiveTool` /
-       * `state.setActiveSubTool` — never a bypass, since every tool id the
-       * renderer/engine ever sees came from that same store either way.
-       */
+      /** Delegates through the injected `CanvasStateProvider`, the same seam `camera` uses —
+       *  `useToolShortcuts` is a React hook `bootEditor` never mounts, so this reaches the
+       *  same store one layer lower instead. */
       tool: string;
       subTool?: string;
     }
@@ -80,13 +60,7 @@ export interface StepOutcome {
   executed: boolean;
   /** Why an unexecuted step was skipped instead of run. */
   skipReason?: string;
-  /**
-   * An executed step's own kind-specific fact about HOW it completed, beyond
-   * plain success. Today only `settle` emits one — whether it reached
-   * quiescence (`pending() === 0`) or exhausted `maxFrames` with queued work
-   * still pending are two different facts, and a caller measuring "time to
-   * quiescence" must be able to tell which one it got rather than read a
-   * capped run as a fast one.
-   */
+  /** Kind-specific fact about HOW a step completed. Today only `settle` emits one — quiesced
+   *  vs. hit `maxFrames` — so a capped run can't be misread as a fast one. */
   note?: string;
 }

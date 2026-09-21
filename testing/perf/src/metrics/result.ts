@@ -1,16 +1,9 @@
 /**
- * The closed v1 counter set this harness reports.
- *
- * Closed on purpose: a later CI gate reads these records by `metric` string,
- * so the set a scenario CAN emit has to be fixed and small, not whatever a
- * scenario happened to touch. Adding a sixteenth counter is a deliberate
- * change to this array (and to `labels.ts`'s exhaustive map), not something a
- * new scenario script can do on its own by inventing a new field.
- *
- * Every metric here is a COUNT or a BYTE total — never a duration. See the
- * package README's "Why counters, not timings" for why: a count is a
- * function of the scene and the script, reproducible on any machine; a
- * millisecond is also a function of the machine that happened to run it.
+ * The closed v1 counter set this harness reports. Closed on purpose: a CI gate reads these
+ * records by `metric` string, so adding a sixteenth counter is a deliberate change to this
+ * array (and `labels.ts`'s exhaustive map), not something a script can invent on its own.
+ * Every metric is a COUNT or a BYTE total, never a duration — see the package README's
+ * "Why counters, not timings".
  */
 export const PERF_METRICS = [
   // What crossed the RenderCoreHost seam — see `host/recordingHost.ts`.
@@ -20,12 +13,8 @@ export const PERF_METRICS = [
   'hostApplyCalls',
   'hostBulkCount',
   'hostRenderCalls',
-  // What the engine's per-frame systems did. `geometryPatches` /
-  // `geometryPasses` / `dirtyNodes` / `dirtyTouches` are always reported as
-  // UNAVAILABLE (`UnavailablePerfResult`, never a measured `0`) in this
-  // harness today — see `collect.ts`'s `UNAVAILABLE_METRICS` for why there is
-  // no safe external read of them yet, and why that is a recorded gap rather
-  // than a fabricated number.
+  // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
+  // (never a measured `0`) — see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
   'geometryPatches',
   'geometryPasses',
   'dirtyNodes',
@@ -86,21 +75,11 @@ export interface MeasuredPerfResult extends PerfResultCommon {
 }
 
 /**
- * A metric in the closed `PERF_METRICS` set that this run did NOT measure —
- * distinct from a measured zero, and distinguishable without inspecting
- * anything but this record.
- *
- * `value` is `null` (never `0`) and `unavailable` is `true` on every such
- * record — both fields REQUIRED, never omitted — so a consumer cannot read
- * an unmeasured metric as a measured zero by forgetting to check a flag: a
- * TypeScript reader is forced to narrow on `unavailable` before `value`
- * type-checks as `number`, and a JSON/non-TS reader (a CI gate, a report
- * script) sees an explicit `"unavailable": true` sitting next to `"value":
- * null` rather than a `0` that reads identically to a real one. See
- * `collect.ts`'s `UNAVAILABLE_METRICS` for which metrics this applies to and
- * why — always exactly `geometryPatches` / `geometryPasses` / `dirtyNodes` /
- * `dirtyTouches` as of this harness, per the package README's "What is
- * UNAVAILABLE here, and why — not a measured `0`".
+ * A metric this run did NOT measure — distinct from a measured zero. `value: null` and
+ * `unavailable: true` are both REQUIRED (never omitted) so a consumer cannot read an
+ * unmeasured metric as a measured zero by forgetting to check a flag: TypeScript must narrow
+ * on `unavailable` before `value` type-checks as `number`, and a JSON reader sees an explicit
+ * `"unavailable": true` rather than a `0` that reads identically to a real one.
  */
 export interface UnavailablePerfResult extends PerfResultCommon {
   value: null;
@@ -110,10 +89,6 @@ export interface UnavailablePerfResult extends PerfResultCommon {
   reason: string;
 }
 
-/**
- * One (scene, script, phase, metric) observation — either `MeasuredPerfResult`
- * or `UnavailablePerfResult`. Every metric in `PERF_METRICS` gets exactly one
- * record of one of these two shapes for every phase that ran; which shape is
- * NOT a per-run accident — see `collect.ts`.
- */
+/** One (scene, script, phase, metric) observation — every metric gets exactly one record of
+ *  one of these two shapes for every phase that ran; which shape is not a per-run accident. */
 export type PerfResult = MeasuredPerfResult | UnavailablePerfResult;

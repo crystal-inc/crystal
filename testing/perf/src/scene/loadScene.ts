@@ -4,14 +4,11 @@ import { generateScene, type GeneratedScene } from './generateScene';
 import { SCENE_MANIFEST } from './sceneManifest';
 
 /**
- * Verified scenes, cached IN MEMORY per `sceneId` for the lifetime of THIS
- * PROCESS only — see `loadScene`'s doc comment for why this is safe and why
- * it can never go stale. Deliberately never `destroy()`ed: a cached entry's
- * `doc` must stay alive for as long as this process might still read from
- * it (its nodes — including any live text `Y.XmlFragment` — are only valid
- * while their `Y.Doc` is). The leak is bounded to at most one document per
- * distinct scene id this process ever loads, reclaimed when the process
- * exits.
+ * Verified scenes, cached IN MEMORY per `sceneId` for the lifetime of this process only —
+ * see `loadScene`'s doc comment for why this can never go stale. Deliberately never
+ * `destroy()`ed: a cached entry's `doc` must stay alive as long as its nodes (including any
+ * live text `Y.XmlFragment`) might still be read. Leak bounded to one doc per distinct scene
+ * id this process ever loads, reclaimed at process exit.
  */
 const verifiedSceneCache = new Map<string, Promise<GeneratedScene>>();
 
@@ -47,51 +44,23 @@ function verifiedScene(sceneId: string): Promise<GeneratedScene> {
 }
 
 /**
- * Hydrate scene `sceneId` into the FIRST page of an already-open
- * `WorkspaceDoc`.
+ * Hydrates scene `sceneId` into the FIRST page of an already-open `WorkspaceDoc`.
  *
- * There is no committed scene-BYTES artifact. `NativeSceneSnapshotV4` (the
- * format originally planned) couldn't represent `buildBenchScene`'s flat
- * grids at all (see the block earlier in `task-9-report.md`); a committed
- * raw `WorkspaceDoc` capture could, but at ~28 MB for the largest scene it
- * was ALSO a single JSON line — the entire point of committing bytes was so
- * a scene change would be visible in review, and a one-line 28 MB blob gives
- * a reviewer nothing to read. A committed `sha256` constant
- * (`sceneManifest.ts`) gives the identical guarantee — a scene cannot change
- * silently — in a diff a person can actually read, and fails with a legible
- * message instead of a binary mismatch.
+ * No committed scene-BYTES artifact: a raw `WorkspaceDoc` capture is ~28 MB as a single JSON
+ * line, giving a reviewer nothing to read. A committed `sha256` (`sceneManifest.ts`) gives the
+ * same "cannot silently drift" guarantee in a diff a person can read. The scene is regenerated
+ * fresh, in-process, through the exact pinned path `cli/generateScenes.ts` uses to bless a
+ * hash, and checked against `SCENE_MANIFEST` before use — a mismatch throws naming the scene
+ * id, both hashes, and the re-bless command.
  *
- * The scene is regenerated fresh, in-process, through the exact pinned path
- * `cli/generateScenes.ts` uses to bless a hash (`generateScene`), and its
- * `sha256` is checked against `SCENE_MANIFEST` before any of it is used — a
- * mismatch throws, naming the scene id, both hashes, and the re-bless
- * command, rather than silently hydrating drifted content.
+ * Verified scenes are cached IN MEMORY per `sceneId` (`verifiedSceneCache`, above) so a
+ * scenario loading the same scene twice pays generation+hash once per process. This cannot go
+ * stale: the cache holds no cross-process state, and source code cannot change mid-run.
  *
- * MEASURED generation cost, this process, cold (`generateScene` alone, no
- * hashing/replay): mixed-1506 ~100-140ms, mixed-4506 ~270ms, mixed-15006
- * ~870-880ms — see task-9-report.md for the full measurement, the per-test
- * cost this implies, and the caching decision below. Verified scenes are
- * cached IN MEMORY per `sceneId` (`verifiedSceneCache` above): a scenario
- * that loads the SAME scene more than once — this module's own two-
- * iteration test does, and the clientId-pin proof test loads it twice more —
- * pays the generation + hash cost ONCE per process, not once per call. This
- * cannot go stale: the cache holds no cross-process state, so a code change
- * that alters `buildBenchScene`'s output is picked up the moment a NEW
- * process starts (the very next `pnpm test` invocation acts on the current
- * source), and WITHIN one process the source code cannot change mid-run, so
- * a cached, already-verified result stays valid for the rest of that run by
- * construction — there is no window where a stale cache entry could mask a
- * real drift.
- *
- * Every node this function inserts goes through `doc`'s own
- * `SceneGraph.addNode`, so every new Yjs item this produces is created under
- * `doc.ydoc`'s OWN client id — whichever one the CALLER pinned when it
- * created `doc` (the perf harness pins `clientId: 1`; see
- * `src/boot/bootEditor.ts`). The scene lives on an entirely separate
- * generation document (`generateScene`'s `doc`, cached — see above); only
- * its plain-data nodes cross into `doc` here, never any of its own Yjs
- * items, so that document's own (uncontrolled) client id has no path to
- * reach anything this function's caller later writes.
+ * Every node inserted goes through `doc`'s own `SceneGraph.addNode`, so it's created under
+ * `doc.ydoc`'s OWN pinned client id — only PLAIN-DATA nodes cross from the generation document,
+ * never its own Yjs items, so that document's uncontrolled client id has no path into anything
+ * the caller later writes.
  */
 export async function loadScene(
   doc: WorkspaceDoc,
