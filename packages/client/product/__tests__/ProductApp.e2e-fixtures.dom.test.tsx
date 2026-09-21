@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
@@ -26,6 +26,20 @@ async function freshProductApp() {
   vi.resetModules();
   await import('./_setup/clientHost');
   return (await import('@/ProductApp')).ProductApp;
+}
+
+/**
+ * Returns once the E2E auth bridge's chunk has loaded AND anything waiting on it has rendered: the
+ * test imports the same module the lazy loader would, from the same module graph, then yields a
+ * whole task so the loader's own continuation and React's retry of the suspended boundary have
+ * both run. After this, an E2E build shows the bridge's controls — so a build that does not show
+ * them has not merely been asked too early.
+ */
+async function settleE2EAuthBridge(): Promise<void> {
+  await act(async () => {
+    await import('@/features/e2e-fixtures/E2EAuthBridge');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 describe('ProductApp E2E fixture composition', () => {
@@ -92,8 +106,11 @@ describe('ProductApp E2E fixture composition', () => {
 
     // Signing in is the one thing the harness must do while the boundary is still closed.
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+    await settleE2EAuthBridge();
+    // Read without waiting: the settle alone is what brought the controls in, which is what lets
+    // the build below lean on it to prove their absence.
     expect(
-      await screen.findByRole('button', { name: 'Sign in E2E account' }),
+      screen.getByRole('button', { name: 'Sign in E2E account' }),
     ).toBeTruthy();
   }, 30_000);
 
@@ -125,6 +142,8 @@ describe('ProductApp E2E fixture composition', () => {
     );
 
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+    // Checked only once an E2E build would have drawn the controls (see the test above).
+    await settleE2EAuthBridge();
     expect(screen.queryByRole('button', { name: 'Sign in E2E account' })).toBeNull();
   }, 30_000);
 });
