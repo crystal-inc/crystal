@@ -1,51 +1,19 @@
 /**
- * Re-blesses `src/scene/sceneManifest.ts` — the committed `sha256` (+ node
- * count) per scene id that `loadScene` checks a freshly regenerated scene
- * against before using it. Run EXPLICITLY — this script is never invoked by
- * `test`, `check-types`, `lint`, or any `pre*`/`post*` hook. A scene that
- * changes silently invalidates every stored baseline a later task's CI gate
- * compares against; a hash mismatch failing `loadScene` is exactly the
- * signal that this needs to be run.
+ * Re-blesses `src/scene/sceneManifest.ts` — the committed `sha256` (+ node count) per scene
+ * id that `loadScene` checks a freshly regenerated scene against. Run EXPLICITLY: never
+ * invoked by `test`, `check-types`, `lint`, or any `pre*`/`post*` hook.
  *
  *   pnpm --filter @repo/perf scenes:generate
- *   pnpm --filter @repo/perf exec tsx cli/generateScenes.ts
  *
- * ## Why a committed hash, not committed bytes
+ * Not committed scene bytes: `NativeSceneSnapshotV4` can't represent these flat grids at all
+ * (its root/node caps are a deliberate trust boundary for untrusted payloads, not something to
+ * raise for a fixture), and a raw `WorkspaceDoc.captureSnapshot()` blob is ~28 MB as a single
+ * JSON line — invisible in review either way. A committed `sha256` gives the same
+ * "cannot silently drift" guarantee in a diff a person can read.
  *
- * Two earlier attempts are worth knowing before touching this file — see
- * `task-9-report.md` for the full history and measurements:
- *
- *   1. `NativeSceneSnapshotV4` (`@repo/engine/serialization`) cannot
- *      represent these scenes at all — `NATIVE_SCENE_SNAPSHOT_LIMITS` caps
- *      `maxRoots` at 256 and `maxNodes` at 10,000, and `buildBenchScene`'s
- *      grids are FLAT (mixed-1k alone needs 1,005 roots). Those caps are a
- *      deliberate trust boundary for UNTRUSTED payloads (candidate
- *      operations, checkpoints, `.fig`/native-file import); raising them to
- *      fit a benchmark fixture would weaken a security-relevant limit for a
- *      reason unrelated to it.
- *   2. A committed raw `WorkspaceDoc.captureSnapshot()` JSON blob (base64
- *      update bytes) CAN represent them, with no root/node ceiling — but at
- *      ~28 MB for the largest scene it was also a SINGLE JSON LINE. The
- *      entire point of committing bytes was so a scene change would be
- *      visible in review; git reports "1 line changed" on a one-line 28 MB
- *      blob and no reviewer reads it. That benefit didn't exist.
- *
- * A committed `sha256` constant gives the identical guarantee — a scene
- * cannot change silently — in a diff a person can actually read (a 64-hex-
- * character string plus a node count), and fails with a legible message
- * (scene id, both hashes, this command) instead of a binary mismatch. The
- * generator was already proven byte-identical across runs, so the bytes
- * never carried information the hash doesn't.
- *
- * ## What this script does
- *
- * For each scene in `sceneCatalog.ts`: build it through `generateScene` (the
- * SAME pinned path `loadScene` verifies against — one generation function,
- * not a bless-time copy that could drift), hash the raw
- * `captureSnapshot().update` bytes, print the old vs. new hash so a
- * regeneration that changed nothing is visibly a no-op, and rewrite
- * `sceneManifest.ts` with the freshly computed `{ nodeCount, sha256 }` per
- * scene id.
+ * Builds each scene through `generateScene` — the SAME pinned path `loadScene` verifies
+ * against, not a bless-time copy that could drift — hashes the raw `captureSnapshot().update`
+ * bytes, and rewrites `sceneManifest.ts`.
  */
 import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

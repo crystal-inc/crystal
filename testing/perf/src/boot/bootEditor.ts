@@ -24,23 +24,12 @@ export interface BootedEditor {
   flushFrames(n?: number): number;
   /** Callbacks queued but not yet run — 0 means the loop has gone back to sleep. */
   pending(): number;
-  /**
-   * Move the camera directly, through the exact `CanvasStateProvider` the
-   * engine was `init`-ed with — the same interface `NavigationHandler`'s real
-   * wheel/pinch handling calls, invoked here instead of synthesizing the
-   * wheel deltas that would be needed to land on an EXACT `x`/`y`/`scale`.
-   * `ViewportManager` reads it back on the next frame, same as a real gesture.
-   */
+  /** Moves the camera directly through the `CanvasStateProvider`, rather than synthesizing
+   *  the wheel deltas needed to land on an EXACT `x`/`y`/`scale`. */
   setViewport(viewport: Partial<ViewportState>): void;
-  /**
-   * Select a tool directly, through the exact `CanvasStateProvider` the
-   * engine was `init`-ed with — the same interface `useToolShortcuts` (the
-   * real `r` -> rectangle keybinding) would write through, one layer lower.
-   * That hook is mounted only by `Toolbar.tsx` (React), which `bootEditor`
-   * never renders, so this is the seam a headless caller has to use instead
-   * — not a bypass, since `setActiveTool`/`setActiveSubTool` are the same
-   * calls the hook itself makes.
-   */
+  /** Selects a tool through the same `CanvasStateProvider` seam `useToolShortcuts` writes
+   *  through — that hook is a React mount `bootEditor` never renders, so this is the seam a
+   *  headless caller uses instead. */
   setTool(tool: string, subTool?: string): void;
   /** Zero every counter in place, so a later flush measures only what follows. */
   resetCounters(): void;
@@ -48,27 +37,15 @@ export interface BootedEditor {
 }
 
 /**
- * Boot the REAL editor headlessly: the product's own `CanvasStateProvider`
- * over a real `WorkspaceDoc`, the product's own `PresenceProvider`, the
- * product's own plugin registration, and a `RenderCoreHost` that counts what
- * crosses the seam instead of rasterizing it.
+ * Boots the REAL editor headlessly: the product's own `CanvasStateProvider`, `PresenceProvider`
+ * and plugin registration, with a `RenderCoreHost` that counts instead of rasterizing.
+ * Constructs no engine internal — `createRenderCoreEngine`/`RenderCoreCanvasEngine.init` own
+ * that assembly, so this harness never measures its own wiring instead of the product's.
  *
- * Everything this module supplies is an interface the editor already injects —
- * the host, the canvas, the container. It constructs no engine internal:
- * `createRenderCoreEngine` owns which plugins exist and in what order,
- * and `RenderCoreCanvasEngine.init` owns the delta serializer, the chrome
- * producer, the presence bridge, the graph binding, the dirty tracker and the
- * frame driver. A harness that assembled those itself would be measuring its
- * own assembly.
- *
- * `clientId` is pinned so two runs of the same scenario produce the same Yjs
- * bytes — an unpinned client id changes the varint width baked into every
- * scalar write, which moves delta byte counts without any product change.
- *
- * The document is `createEphemeral`, a PRODUCTION factory (not the test-only
- * `@repo/workspace/testing` subpath): unpooled and unpersisted, so no
- * IndexedDB provider attaches and two boots of the same `workspaceId` are
- * independent documents.
+ * `clientId` is pinned: an unpinned client id changes the varint width baked into every
+ * scalar write, moving delta byte counts with no product change behind it. The document is
+ * `createEphemeral` (production factory, not `@repo/workspace/testing`): unpooled and
+ * unpersisted, so two boots of the same `workspaceId` are independent documents.
  */
 export async function bootEditor(opts: {
   workspaceId: string;
@@ -81,20 +58,14 @@ export async function bootEditor(opts: {
     height: opts.height,
     dpr: opts.dpr,
   });
-  // Before anything READS product state. (`installJsdomStubs` runs first only
-  // because resetting the theme store writes through zustand's `persist`, which
-  // wants a DOM; it touches no product state itself.)
-  //
-  // `destroy()` unwinds only what this module published; the editor's own
-  // module-scoped singletons — the nine stores the engine observes, the
-  // creation-property memory, the theme memo — survive a boot/destroy cycle,
-  // and a vitest worker runs many boots in one process. Measured: without this,
-  // a second run of one script reported chromeBytes 0 where the first reported
-  // 270, purely because it booted into the camera the first run left panned.
+  // Before anything READS product state (`installJsdomStubs` runs first only because
+  // resetting the theme store writes through zustand's `persist`, which wants a DOM).
+  // `destroy()` unwinds only what this module published — the editor's own module-scoped
+  // singletons survive a boot/destroy cycle in the same vitest worker, so this resets them.
+  // Without it, a second run booted into the camera the first run left panned.
   resetModuleGlobals();
   // Installed BEFORE the engine exists: `init` drives a frame and arms the loop
-  // synchronously, so a queue installed afterwards would miss the first
-  // `requestAnimationFrame` and `flushFrames` would never reach that frame.
+  // synchronously, so a queue installed after would miss the first requestAnimationFrame.
   const frameQueue = createFrameQueue();
 
   let doc: WorkspaceDoc;
@@ -110,10 +81,8 @@ export async function bootEditor(opts: {
     throw error;
   }
 
-  // The two module-level publications `useBootstrapWorkspace` makes for the
-  // state provider to resolve a document and a scene. `getActivePageId`
-  // resolves through `findScenePage`, so the active-page store needs no seeding
-  // for the mounted page to be the answer.
+  // The two module-level publications the state provider needs to resolve a document/scene.
+  // `getActivePageId` resolves through `findScenePage`, so no active-page seeding is needed.
   setCurrentDoc(doc);
   const page = doc.getPages()[0];
   if (!page) {
@@ -132,10 +101,9 @@ export async function bootEditor(opts: {
   try {
     engine.init(surface.container, state, presenceProvider);
   } catch (error) {
-    // Unwinds exactly what `destroy()` below unwinds, in the same order. A
-    // partial `init` can have subscribed to presence AND written a local key
-    // before it threw, so skipping `clearLocalPresence` here would leak that
-    // presence into the next boot in this worker.
+    // Unwinds exactly what `destroy()` below unwinds, same order: a partial `init` can have
+    // already subscribed to presence and written a local key, which would leak into the
+    // next boot in this worker if `clearLocalPresence` were skipped here.
     engine.destroy();
     detachScene();
     setCurrentDoc(null);
@@ -164,19 +132,13 @@ export async function bootEditor(opts: {
       if (destroyed) return;
       destroyed = true;
       engine.destroy();
-      // Module-level product state is process-global: a boot that left the
-      // scene attached or the current doc published would poison the next one
-      // in the same process. This unwinds only what THIS module published —
-      // see the README's "What `destroy()` does not unwind" for the rest.
+      // Module-level product state is process-global; this unwinds only what THIS module
+      // published — see the README's "What `destroy()` does not unwind" for the rest.
       detachScene();
       setCurrentDoc(null);
-      // AFTER `engine.destroy()`, and the order is load-bearing.
-      // `clearLocal()` clears `localPresence` and `keyedData` and then calls
-      // `notify()` over its subscriber sets — which it does NOT clear. The
-      // engine's teardown is what drains them (`wireInputAndWakeSources`
-      // collects the `presence.subscribe` / `subscribeKeyed` unsubs into the
-      // disposer `destroy()` runs). Reversed, this would fire a wake into a
-      // live engine listener mid-teardown.
+      // AFTER `engine.destroy()`: `clearLocalPresence` calls `notify()` over subscriber sets
+      // it does NOT clear itself — the engine's own teardown drains those. Reversed, this
+      // would fire a wake into a live engine listener mid-teardown.
       clearLocalPresence();
       await doc.destroy();
       frameQueue.restore();
