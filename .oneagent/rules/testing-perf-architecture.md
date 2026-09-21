@@ -12,15 +12,16 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> In progress. The editor boots, its frames are steppable and counted, ten
-> committed scenario scripts drive real input through it, and `runScenario`
-> loads a scene, runs a script, and turns the result into `PerfResult[]` —
-> one record per (phase, metric). One class of CI gate is committed: scaling
-> gates, below — they need no stored baseline. `pnpm perf` (see "Running the
-> CLI") is the local command that reproduces those same numbers, and its
-> `--compare <ref>` diffs the current tree against a real checkout of another
-> commit on one machine. A gate comparing a run against a committed "last
-> known good" baseline in CI is a later task.
+> The editor boots, its frames are steppable and counted, ten committed
+> scenario scripts drive real input through it, and `runScenario` loads a
+> scene, runs a script, and turns the result into `PerfResult[]` — one record
+> per (phase, metric). Two classes of CI check ride on that: **scaling gates**
+> (below), which compare one run against itself across scene sizes and need
+> no stored number, and the **baseline comparison** (see "The CI layer"),
+> which diffs a pull request against a recorded ancestor and writes the result
+> into one sticky comment. `pnpm perf` (see "Running the CLI") is the local
+> command that reproduces those same numbers, and its `--compare <ref>` diffs
+> the current tree against a real checkout of another commit on one machine.
 
 ## Why counters, not timings
 
@@ -74,8 +75,8 @@ lands in the next flush rather than looping forever within the current one.
 `canvas` package), so the engine's chrome label measurer falls back to zero
 width. The measurer is not injectable from outside the engine, so any counters
 this harness produces that are sensitive to label geometry are not faithful —
-read them accordingly. This is a recorded limitation, not something later tasks
-should attempt to shim.
+read them accordingly. It is a recorded limitation, not something to shim from
+this side.
 
 **Known fidelity gap — cancellation:** `createFrameQueue`'s
 `cancelAnimationFrame` is a no-op. A frame the driver cancels therefore stays
@@ -202,8 +203,8 @@ the other two.
 `src/script/types.ts` defines a `Script` (`{ id, scene, steps }`) as DATA — a
 `Step` union of `pointer`, `key`, `camera`, `tool`, `idle`, and `settle`. `scene` names
 a `SCENE_MANIFEST` id; it is inert to the interpreter itself, read by whatever
-loads the scene before running the script (a later task's scenario runner),
-not by `runScript`.
+loads the scene before running the script (`runScenario`, below), not by
+`runScript`.
 
 `src/script/runScript.ts` interprets one `Script` against a `BootedEditor`,
 returning one `StepOutcome` (`{ phase, executed, skipReason?, note? }`) per
@@ -347,7 +348,32 @@ Recording is restored to whatever it was BEFORE `runScenario` ran, in a
 the scenario throws (an unknown scene id), because a restore contract proven
 only on the happy path is not proven at all.
 
-**`resolveSceneTarget` is a LOWER BOUND, not a complete measurement.**
+**All three count PER ROUTED INPUT EVENT — never per frame.** This is the
+boundary to read them against, and it is a property of the counting site
+rather than of this harness. `noteInteractionOp` writes into the innermost
+open scope and drops the count when there is none, and the only
+`beginInteractionOps()` in the repository is in `InteractionLayer.route`. So
+the identical work done inside a `requestAnimationFrame` callback — which is
+where `RenderCoreCanvasEngine.pushAndRender` → `serializeChrome` →
+`ChromeProducer.build` runs — is counted by nobody. `METRIC_LABELS` says so
+in the three labels themselves, because a pull-request comment shows nothing
+else that would.
+
+Measured rather than reasoned: `zoom` at `mixed-4506` pushes 7,509 chrome
+bytes in its `cold` phase and issues 7 renders, so `ChromeProducer.build()`
+demonstrably ran and it calls `effectiveSceneGraph(graph, ctx.localScene)`
+unconditionally — and the metric reports `0`, in that phase and in every
+other. `zoom` and `pan` are built entirely from `camera` steps, which route
+no DOM event at all, so all three read `0` across both scripts.
+
+Consequently a regression in per-frame chrome projection is invisible to all
+three, and what they do cover is the gesture side: the projections, target
+resolutions and grab hit-tests a real pointer or key stream causes inside its
+own dispatch. Closing the gap is a `@repo/renderer` change (a second scope
+around the frame, or a separate frame-side counter), not something reachable
+from here — the same shape as the four UNAVAILABLE metrics below.
+
+**`resolveSceneTarget` is a LOWER BOUND even within that scope.**
 `noteInteractionOp('resolveSceneTarget')` is called from
 `packages/renderer/src/interactions/helpers/countedResolveSceneTarget.ts`, a
 counting wrapper around the engine's scene-target resolution — every renderer
@@ -355,6 +381,20 @@ call site is expected to go through it, but a call site that imports the
 underlying `@repo/engine` resolver directly instead is invisible to this
 counter (see that file's own doc comment). A number reported here can
 understate the real cost; it can never overstate it.
+
+### Three labels, one number
+
+`framesRendered`, `hostRenderCalls` and `framesSignalled` are byte-identical
+in all 35 phase groups of a full run. `collect.ts` reads the first two off the
+same `renderCalls` delta, and the third matches because every rAF tick that
+runs issues exactly one `render()` and the loop never re-arms:
+`recordingHost.render()` returns `0` — the value meaning "the tile schedule
+drained" — on every call, whereas a real host returns nonzero while tiles
+remain and the frame driver schedules another. So `framesRendered` here means
+"frames the TypeScript side initiated", never "frames the renderer needed",
+the partial-render continuation path is never exercised, and a pull-request
+comment renders one fact as three rows and counts it three times in its
+"N measurements unchanged" tally.
 
 ### What is UNAVAILABLE here, and why — not a measured `0`
 
@@ -482,7 +522,7 @@ against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 All three are genuinely flat, not merely within a wide tolerance — `tolerance:
 1.3` on every gate. `mixed-15006` is deliberately excluded from the committed
 gates: it costs 25–55s to operate on PER SCRIPT in this headless jsdom
-harness (see "Scene-size decisions" in the ten-scripts task report), and a
+harness, and a
 committed gate that runs on every `pnpm --filter @repo/perf test` invocation
 has to stay in the single-digit-seconds range to be worth running by default.
 `marquee.json` and `hover.json` both carry their OWN baked `scene` field
@@ -516,9 +556,9 @@ not merely re-measured:
   rectangle.** At both sizes this marquee selects essentially the WHOLE
   scene (twice — cold and warm). Only `mixed-15006` (~35160 tall) exceeds
   the sweep, and only there does the marquee actually select roughly HALF
-  the scene — `marquee.json`'s own "drag on empty canvas across half the
-  scene" description (see the ten-scripts task report) is accurate ONLY at
-  that largest size, not at mixed-1506 or mixed-4506.
+  the scene — reading `marquee.json` as "a drag on empty canvas across half
+  the scene" is accurate ONLY at that largest size, not at mixed-1506 or
+  mixed-4506.
 - `resolveSceneTarget` is genuinely called once per SELECTED node —
   `resolveSelectedTargets` in
   `packages/renderer/src/selection/projectSceneSelection.ts`, invoked from
@@ -549,17 +589,168 @@ just select more nodes" — the two are conflated by the current
 `gates.json` entry is declared for this until that script exists and is
 independently verified to hold its selected count flat.
 
+## The CI layer
+
+The other class of check: diff a pull request's run against a recorded
+ancestor and say so in one comment. Everything deciding WHAT changed is pure
+and lives in `src/ci/`; the three CLIs under `cli/` are argv, filesystem and
+`gh`; the two workflows are the schedule.
+
+```
+src/version.ts          — PERF_HARNESS_VERSION, and nothing else (see "A leaf, on purpose")
+src/ci/baselineStore.ts — the BaselineRecord format + the nearest-ancestor lookup
+src/ci/compare.ts       — the policy over diffResults: moved / unchanged / not-measured
+src/ci/comment.ts       — the rendered comment, its marker, and the embedded head run
+src/ci/rediff.ts        — re-render every open pull request against a new baseline
+src/cli/*Args.ts        — one pure argv parser per CLI (compare, recordBaseline, rediff)
+
+cli/recordBaseline.ts   — run everything at one sha, write baselines/<sha>.json
+cli/compare.ts          — diff a head run against the nearest baseline, write comment.md
+cli/rediffOpenPrs.ts    — the gh-backed driver for src/ci/rediff.ts
+```
+
+### Where a baseline lives
+
+A baseline is one commit's complete run — every `PerfResult` `runAll`
+produced — stored as `baselines/<sha>.json` on a dedicated **`perf-baselines`
+orphan branch**, never on a source branch. The orphan branch rather than
+`actions/cache` because cache entries evict on 7 days or LRU, while a
+baseline has to stay addressable by SHA indefinitely: a pull request off a
+long-lived branch looks for the nearest ANCESTOR that has one.
+`findNearestBaseline` walks a nearest-first candidate list and reports the
+`distance` it had to travel, which the comment then names — a fallback past
+the merge base means intervening commits could have moved counters this pull
+request would otherwise be blamed for.
+
+`serializeBaseline` writes through `@repo/shared`'s `canonicalJsonStringify`,
+so re-recording an identical result set produces a byte-identical file and a
+no-op re-run never dirties the branch. `parseBaseline` refuses a record whose
+`harnessVersion` is not the running `PERF_HARNESS_VERSION`: the branch keeps
+every file forever, so an ancestor walk can legitimately land on one written
+several schema versions ago, and diffing across that silently is the failure
+the field exists to prevent. A refused record is reported exactly like a
+missing one — there is no usable basis either way.
+
+### What the comment says
+
+`compare(base, head)` is policy over `src/cli/diffResults.ts`, which already
+owns matching by `(target, scene, script, phase, metric)` and the
+unavailable-on-either-side rules. It sorts each row into one of three
+outcomes, and the third is the one worth stating: a row **unavailable on both
+sides** carries no information at all, so it is counted in `notMeasured` and
+never listed. Four metrics per phase are always unavailable and a full run
+has 35 phases, so without that rule every comment would carry ~140 rows
+reading `unavailable | unavailable | unavailable`. Unavailable on exactly ONE
+side stays listed: a metric becoming or ceasing to be measurable is real news.
+
+There is **no threshold band**. These are deterministic work counts, not
+timings, so there is no noise for a threshold to absorb and any increase is a
+regression. The comment is organised around that: groups whose any phase went
+up lead, under "**N actions got more expensive**", and everything else —
+groups that only improved, the unchanged tally, the not-measured tally —
+collapses into one `<details>`. A group is one (target, scene, script,
+metric) with its phases stacked in one cell, so a reader sees a whole action
+at once rather than one row per phase. Actions are named through
+`SCRIPT_LABELS` and metrics through `METRIC_LABELS`, never by identifier.
+
+### The embedded head run
+
+Every comment carries the head run's complete `PerfResult[]`, gzipped and
+base64'd, in a trailing `<!-- perf-bot-results:… -->` line. That is what makes
+the post-merge re-diff free: when `main` records a new baseline, every open
+pull request can be re-rendered against it without running the benchmark
+again.
+
+The encoding is not decoration. A real 525-record run is 152,618 bytes raw
+against GitHub's 65,536-character comment limit — the design fails at runtime
+on the first pull request that reaches it. Measured on that same run: compact
+tuples 26,986; gzip+base64 of the full records **5,461**. The full records
+won over a compact projection because the re-diff then needs no
+reconstruction of `label` / `unit` / `unavailable` / `reason`, which would be
+a second place stating what `labels.ts` already owns. `renderComment` still
+checks the assembled body against the limit and drops the whole block, in
+words, rather than truncating it — a truncated block would deserialize into
+wrong numbers, which is worse than none.
+
+`decodeResults` therefore treats that block as untrusted: it may have been
+written weeks earlier by a past version of this renderer, so a version
+mismatch or a structurally wrong record returns `null`, indistinguishable
+from a comment with no embed. `rediff.ts` reads that as a SKIP — the comment
+refreshes on its next push — never as a failure.
+
+### Sticky by marker, in both directions
+
+Both workflows identify the comment the same way: search the pull request's
+comments for `COMMENT_MARKER` and PATCH that id, else POST a new one. Not
+`gh pr comment --edit-last`, which means "the last comment by the current
+user" and under `GITHUB_TOKEN` that user is `github-actions[bot]`, shared
+with every other workflow that ever comments. Not a sticky-comment action
+either, because the post-merge job iterates every open pull request and an
+action only addresses the current one — two mechanisms with two notions of
+identity produce two comments on one pull request.
+
+The opt-in A/B timing job writes a SEPARATE comment under
+`<!-- perf-timing-bot -->`: rendering it through `renderComment` would stamp
+the counters comment's own marker, and whichever job ran second would
+overwrite the other. Neither marker is a substring of the other.
+
+### The two workflows
+
+| Workflow | Trigger | What it does |
+| --- | --- | --- |
+| `.github/workflows/perf-pr.yml` | `pull_request` | `bench`: probe the baseline branch, resolve the nearest ancestor baseline, measure HEAD, render, post/update the sticky comment. `timing`: opt-in behind the `perf-timing` label — a paired base-vs-head `--repeat 200` run on ONE runner, reported and never compared. |
+| `.github/workflows/perf-baseline.yml` | push to `main` | Record `baselines/<sha>.json`, publish it to the `perf-baselines` orphan branch, then re-diff every open pull request off its embedded results. |
+| `.github/workflows/test.yml` | `pull_request`, push to `main` | This package's own `test` / `check-types` / `lint`. |
+
+All three scope themselves with a step-level path check rather than
+`on: paths`, which would leave a required check permanently pending on an
+out-of-scope pull request. The check **fails open**: only a range that
+resolved AND diffed can narrow it to a skip, so a `git diff` that errors runs
+the job and says why. The path regex includes `packages/client/product`,
+because `bootEditor` boots the product's own engine composition and a change
+there moves these counters directly.
+
+Two shell rules the workflows are written to, both learned by running them:
+never let a pipe's CONSUMER bound a walk (`git rev-list | head -n 500` kills
+git with SIGPIPE, which `pipefail` turns into a failed step —
+`--max-count=500` bounds it at the producer instead), and never inline a
+command substitution into an `echo` argument, where a failure keeps echo's
+exit 0 and the empty result reads as a normal outcome.
+
+The baseline fetch is authenticated: `crystal` is private, so an anonymous
+fetch fails on every run, and `|| echo "no baseline branch yet"` would
+collapse that into the same signal as a repository that has simply never
+recorded one. A 404 from the refs API means "not recorded yet" and is silent;
+anything else is a `::error::`, and rides into the comment as a loud banner
+above the ordinary text.
+
+### A leaf, on purpose
+
+`src/ci/*` must import **no product module**. `cli/compare.ts` is a plain
+node process that reads two JSON files and renders markdown; it installs no
+jsdom. Importing `PERF_HARNESS_VERSION` from `src/index.ts` would pull in
+`collect.ts` → `bootEditor` → `@repo/product`, which touches `document` at
+module scope — so the constant lives in its own importless
+`src/version.ts`.
+
+The durable part is not the extraction but
+`__tests__/ci/nodeBoundary.test.ts`, which imports all three `src/ci` modules
+under `// @vitest-environment node`. This package's default is `jsdom`, which
+masks the breakage completely: without that one test the defect returns the
+first time somebody adds a convenient barrel import, and it returns as a CI
+crash after the expensive measurement step has already run, with a green test
+suite behind it.
+
 ## Negative control — what was proven to actually move
 
 A metric that never moves is worse than no metric: it sits in a results table
 counted among "unchanged" and tells nobody anything true.
 `__tests__/negativeControl.test.ts` is the committed, fast half of a full
-manual sweep (see `task-14-report.md`, local-only) that planted a real,
-plausible regression directly in `@repo/renderer` production code for every
-one of the eleven MEASURED metrics — one at a time, run, measured, reverted,
-confirmed clean via `git diff` — and recorded whether the metric moved. All
-eleven did, under at least one mutation. Three findings from that sweep are
-worth keeping here rather than only in the (gitignored) task report:
+manual sweep that planted a real, plausible regression directly in
+`@repo/renderer` production code for every one of the eleven MEASURED metrics
+— one at a time, run, measured, reverted, confirmed clean via `git diff` —
+and recorded whether the metric moved. All eleven did, under at least one
+mutation. Three findings from that sweep are worth keeping here:
 
 - **`hostBulkCount` is always `0` across every phase of every one of the ten
   committed scripts, and that is a scenario-coverage gap, not a dead
@@ -582,12 +773,15 @@ worth keeping here rather than only in the (gitignored) task report:
   `marquee.json` at any committed size: `marquee.json`'s camera sets
   `scale: 0.04`, at which container labels are hidden by LOD, so
   `ChromeProducer.build()` never calls `ContainerLabelPreparation.read()` at
-  all during that script. The gate is real and correctly flat for the ONE
-  unconditional `effectiveSceneGraph` call at the top of `build()` (which
-  does run every frame regardless of zoom) — it just cannot see a regression
-  in a code path its own script never reaches. A gate or added phase on a
-  script that keeps labels visible would be needed to cover that cache
-  specifically.
+  all during that script. But `build()`'s own unconditional
+  `effectiveSceneGraph` call is not what the gate covers either, and cannot
+  be: it happens on a frame, outside any routed event, where nothing counts
+  it (see "The interaction-cost trap"). What the gate measures is the
+  gesture side — 12 projections built while routing `marquee.json`'s 82
+  pointer events, `5` in `cold` plus `7` in `warm`, identical at
+  `mixed-1506` and `mixed-4506`. That is a real and genuinely flat claim
+  about the marquee gesture; it is not a claim about chrome production per
+  frame, and no committed gate is.
 - **`resolveSceneTarget`'s lower-bound property (see above) was confirmed by
   measurement, not merely documented.** Bypassing the counted wrapper at
   `resolveSelectedTargets` (`selection/projectSceneSelection.ts`) — calling
@@ -618,7 +812,8 @@ pnpm lint
 
 Tests run under `vitest` with a `jsdom` environment, matching the DOM surface
 the harness's headless host needs to satisfy the product's browser
-assumptions without a real browser.
+assumptions without a real browser. One file opts out with
+`// @vitest-environment node`, and has to — see "A leaf, on purpose".
 
 ## Running the CLI
 
@@ -710,3 +905,33 @@ pnpm perf --script marquee --scene mixed-1506
 pnpm perf --repeat 5 --json out.json
 pnpm perf --compare main
 ```
+
+### The CI CLIs
+
+The three the workflows drive. Each has its own `--help`, and
+`__tests__/cli/usageDrift.test.ts` holds every declared `parseArgs` option to
+appearing in its `USAGE` text, so a flag cannot exist undocumented. They are
+runnable by hand, which is how the shell around them was verified.
+
+```bash
+# Record one commit's baseline; prints the written path on stdout, nothing else.
+pnpm --filter @repo/perf exec tsx cli/recordBaseline.ts --sha "$SHA"
+
+# Diff a head run against the nearest recorded ancestor; writes the markdown.
+# Exits 0 once the arguments are valid — a missing, distant, or unusable
+# baseline is reported IN the output, never as a process failure.
+pnpm --filter @repo/perf exec tsx cli/compare.ts \
+  --head head.json --out comment.md \
+  --baselines-dir <perf-baselines checkout> --candidates <sha,sha,…>
+
+# Re-render every open pull request against baselines/<sha>.json.
+# Needs GH_TOKEN and GITHUB_REPOSITORY. Writes to live pull requests.
+pnpm --filter @repo/perf exec tsx cli/rediffOpenPrs.ts --sha "$SHA"
+```
+
+`rediffOpenPrs` is the one with a failure policy worth knowing: a pull
+request with no sticky comment, or no usable embed, is a SKIP and carries no
+signal. A per-pull-request error is a `::warning::` and the loop continues.
+The process exits nonzero only when the listing itself failed, or when every
+pull request it ATTEMPTED failed — a broken token rather than a flaky call,
+except at one open pull request, where the two are the same event.
