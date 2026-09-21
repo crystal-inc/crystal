@@ -90,31 +90,42 @@ function epochMs(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-function parseProviders(value: unknown): readonly BrowserAuthProvider[] {
-  if (!Array.isArray(value) || value.length > 16) {
-    throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
-  }
-  return Object.freeze(
-    value.map((entry) => {
-      if (!entry || typeof entry !== 'object') {
-        throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
-      }
-      const fields = entry as Record<string, unknown>;
-      if (
-        !hasExactKeys(fields, ['provider', 'displayName', 'startUrl']) ||
-        !nonEmptyString(fields.provider) ||
-        !nonEmptyString(fields.displayName) ||
-        !nonEmptyString(fields.startUrl)
-      ) {
-        throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
-      }
-      return Object.freeze({
+/**
+ * The ONE reading of a server-published provider list, shared by the session payload and the
+ * signed-out `GET /auth/providers` answer so the two can never accept different shapes. `null`
+ * for anything the server did not shape exactly — a caller reports it rather than guessing.
+ */
+export function parseAuthProviders(
+  value: unknown,
+): readonly BrowserAuthProvider[] | null {
+  if (!Array.isArray(value) || value.length > 16) return null;
+  const providers: BrowserAuthProvider[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') return null;
+    const fields = entry as Record<string, unknown>;
+    if (
+      !hasExactKeys(fields, ['provider', 'displayName', 'startUrl']) ||
+      !nonEmptyString(fields.provider) ||
+      !nonEmptyString(fields.displayName) ||
+      !nonEmptyString(fields.startUrl)
+    ) {
+      return null;
+    }
+    providers.push(
+      Object.freeze({
         provider: fields.provider,
         displayName: fields.displayName,
         startUrl: fields.startUrl,
-      });
-    }),
-  );
+      }),
+    );
+  }
+  return Object.freeze(providers);
+}
+
+function parseProviders(value: unknown): readonly BrowserAuthProvider[] {
+  const providers = parseAuthProviders(value);
+  if (providers === null) throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
+  return providers;
 }
 
 function parseSessionPayload(value: unknown): Readonly<{
