@@ -23,17 +23,9 @@ jobs:
           submodules: false
           fetch-depth: 0
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      # Step-level, never `on: paths` — that would leave a required check
-      # permanently pending on out-of-scope pull requests.
+      # Before the toolchain, not after: a scoped-out run then pays for the
+      # checkout alone. Step-level, never `on: paths` — that would leave a
+      # required check permanently pending on out-of-scope pull requests.
       - name: Skip unless perf-relevant paths changed
         id: scope
         env:
@@ -47,6 +39,17 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Setup pnpm
+        if: steps.scope.outputs.run == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
 
       - name: Install
         if: steps.scope.outputs.run == 'true'
@@ -65,6 +68,9 @@ jobs:
           set -o pipefail
           if REF_OUT=$(gh api "repos/$REPO/git/ref/heads/perf-baselines" 2>&1); then
             CRED=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+            # Actions masks the token, not its base64 encoding, and this rides
+            # in argv. Register the derived form before it is ever used.
+            echo "::add-mask::$CRED"
             if git -c http.extraheader="AUTHORIZATION: basic ${CRED}" \
                 fetch origin perf-baselines:perf-baselines; then
               echo "exists=true" >> "$GITHUB_OUTPUT"
@@ -74,13 +80,20 @@ jobs:
               echo "exists=error" >> "$GITHUB_OUTPUT"
               echo "message=$MSG" >> "$GITHUB_OUTPUT"
             fi
-          elif grep -q "HTTP 404" <<< "$REF_OUT"; then
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          else
-            MSG=$(echo "$REF_OUT" | tr '\n' ' ')
+          elif ! grep -q "HTTP 404" <<< "$REF_OUT"; then
+            MSG=$(tr '\n' ' ' <<< "$REF_OUT")
             echo "::error title=Baseline fetch failed::gh api could not confirm perf-baselines: $MSG"
             echo "exists=error" >> "$GITHUB_OUTPUT"
             echo "message=could not confirm the perf-baselines branch: $MSG" >> "$GITHUB_OUTPUT"
+          # A missing REF and an unreadable REPO both surface as HTTP 404, so
+          # confirm the repo itself answers before reading one as "not yet".
+          elif gh api "repos/$REPO" >/dev/null 2>&1; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            MSG="the repository itself is not readable with this token — the perf-baselines 404 says nothing about whether a baseline exists"
+            echo "::error title=Baseline fetch failed::$MSG"
+            echo "exists=error" >> "$GITHUB_OUTPUT"
+            echo "message=$MSG" >> "$GITHUB_OUTPUT"
           fi
 
       # Bounds the ancestor walk so existence checks stay cheap on a
@@ -139,7 +152,8 @@ jobs:
           pnpm --filter @repo/perf exec tsx cli/compare.ts "${ARGS[@]}"
 
       # `gh` needs its own credential; reporting never blocks (R-4), so a
-      # post/patch failure here must not fail the job.
+      # post/patch failure here must not fail the job — but it must SAY so,
+      # or an auth/rate-limit failure is a green job with no comment.
       - name: Post or update PR comment
         if: steps.scope.outputs.run == 'true'
         continue-on-error: true
@@ -149,18 +163,22 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
+          warn() { echo "::warning title=perf comment not posted::$1"; exit 1; }
           MARKER=$(head -n 1 testing/perf/comment.md)
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
             | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select((.body // "") | contains($marker))][0].id // empty')
+              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+            || warn "could not list comments on #$PR (auth, rate limit, or API error)"
           # -F, not -f: only `--field` expands `@path` to file contents. `-f` would
           # post the literal string "@testing/perf/comment.md" as the whole comment.
           if [ -n "$ID" ]; then
-            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@testing/perf/comment.md
+            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@testing/perf/comment.md \
+              || warn "could not update comment $ID on #$PR"
           else
-            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@testing/perf/comment.md
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@testing/perf/comment.md \
+              || warn "could not post a new comment on #$PR"
           fi
 
       - name: Upload results artifact
@@ -255,17 +273,23 @@ jobs:
             echo ""
             echo "| Script · scene | Base ms | Head ms |"
             echo "| --- | --- | --- |"
+            # Joined on (script, scene), never by index: the two sides are
+            # separate checkouts, so a catalogue change between base and head
+            # would otherwise pair the wrong rows or divide by a null.
             jq -n --slurpfile b "$BASE_JSON" --slurpfile h "$HEAD_JSON" -r '
-              ($b[0].timing // []) as $bt | ($h[0].timing // []) as $ht
-              | range(0; ($bt | length))
-              | "| \($bt[.].script) · \($bt[.].scene) | \($bt[.].totalMs | round) | \($ht[.].totalMs | round) |"
+              ($h[0].timing // []) | INDEX("\(.script)|\(.scene)") as $head
+              | ($b[0].timing // [])[]
+              | . as $row
+              | ($head["\(.script)|\(.scene)"] | if . then (.totalMs | round | tostring) else "not measured" end) as $after
+              | "| \($row.script) · \($row.scene) | \($row.totalMs | round) | \($after) |"
             '
             echo ""
             echo "</details>"
           } > "$TIMING_MD"
 
       # `gh` needs its own credential; a post/patch failure here must not
-      # fail the job (same rule as the counters job's equivalent step).
+      # fail the job (same rule as the counters job's equivalent step), but
+      # it must say so rather than leaving a green job with no comment.
       - name: Post or update timing comment
         continue-on-error: true
         env:
@@ -274,17 +298,21 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
+          warn() { echo "::warning title=perf timing comment not posted::$1"; exit 1; }
           MARKER=$(head -n 1 "$TIMING_MD")
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
             | jq -s -r --arg marker "$MARKER" \
-              '[.[] | select((.body // "") | contains($marker))][0].id // empty')
+              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+            || warn "could not list comments on #$PR (auth, rate limit, or API error)"
           # -F, not -f: only `--field` expands `@path` to file contents.
           if [ -n "$ID" ]; then
-            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$TIMING_MD"
+            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$TIMING_MD" \
+              || warn "could not update comment $ID on #$PR"
           else
-            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$TIMING_MD"
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$TIMING_MD" \
+              || warn "could not post a new comment on #$PR"
           fi
 
       - name: Upload timing artifacts
