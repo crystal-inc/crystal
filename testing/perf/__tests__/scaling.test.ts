@@ -26,10 +26,6 @@ function point(scene: string, value: number): ScalingPoint {
   return { scene, nodeCount: SCENE_MANIFEST[scene]!.nodeCount, value };
 }
 
-// ---------------------------------------------------------------------------
-// allowedBand — pure band arithmetic. Per the task brief.
-// ---------------------------------------------------------------------------
-
 describe('allowedBand', () => {
   it('permits no growth for O(1)', () => {
     const band = allowedBand('O(1)', 10, 1.3);
@@ -59,21 +55,15 @@ describe('allowedBand', () => {
   });
 
   it('guards a same-size comparison (sizeRatio 1) against a nonsensical log2(1) === 0 demand', () => {
-    // log2(1) === 0 — without the `|| 1` guard in GROWTH['O(log n)'], a
-    // same-size comparison would demand the metric shrink to nothing.
+    // log2(1) === 0 — without the `|| 1` guard, this would demand the metric shrink to nothing.
     const band = allowedBand('O(log n)', 1, 1.3);
     expect(band.max).toBeCloseTo(1.3, 5);
     expect(band.min).toBeCloseTo(1 / 1.3, 5);
   });
 });
 
-// ---------------------------------------------------------------------------
-// evaluateScalingSeries — the pure verdict function. Synthetic points, no
-// scenario execution, so these run in milliseconds and pin the exact
-// pass/fail boundary the way `allowedBand` alone cannot (a real ratio has to
-// clear BOTH the band arithmetic and the point-alignment/ordering checks).
-// ---------------------------------------------------------------------------
-
+// Synthetic points, no scenario execution — pins the exact pass/fail boundary the way
+// `allowedBand` alone cannot (a real ratio must clear both band arithmetic and point ordering).
 describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => {
   const flatGate: ScalingGate = {
     metric: 'effectiveSceneGraph',
@@ -92,16 +82,8 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
   });
 
   it('FAILS when a value declared O(1) actually grows with scene size — proving the gate can catch a regression', () => {
-    // Synthetic numbers, chosen to match a real measurement this task took
-    // (resolveSceneTarget/marquee — see the task report's correction): a
-    // metric that grows almost exactly in proportion to node count. That
-    // specific measurement turned out to be a SCENARIO ARTEFACT, not a
-    // regression (a fixed-footprint marquee selects ~all of both scenes
-    // tested — see "The marquee/resolveSceneTarget confound" in the task
-    // report and README), so it is reused here purely as a plausible
-    // magnitude for the arithmetic, not as a claim about the product.
-    // sizeRatio here is 4506/1506 ≈ 2.992; a value that also roughly
-    // triples is nowhere near the O(1) band [1/1.3, 1.3] ≈ [0.77, 1.3].
+    // Synthetic magnitude only, not a claim about product behaviour — a value that roughly
+    // triples (sizeRatio ≈ 2.992) is nowhere near the O(1) band [1/1.3, 1.3] ≈ [0.77, 1.3].
     const verdict = evaluateScalingSeries(flatGate, [point('mixed-1506', 2010), point('mixed-4506', 6010)]);
     expect(verdict.pass).toBe(false);
     expect(verdict.checks[0]!.pass).toBe(false);
@@ -157,11 +139,6 @@ describe('evaluateScalingSeries — the mechanism can PASS and can FAIL', () => 
     expect(verdict.pass).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Declaration validation — a gate must fail LOUDLY, not silently skip or
-// silently pass, on every malformed or unmeasurable declaration.
-// ---------------------------------------------------------------------------
 
 describe('a gate declaration fails loudly rather than silently skipping', () => {
   const base: ScalingGate = {
@@ -224,15 +201,10 @@ describe('a gate declaration fails loudly rather than silently skipping', () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// gates.json — the committed declarations must parse, validate, and name
-// real scripts and scenes. Fast: no scenario execution.
-// ---------------------------------------------------------------------------
-
 describe('gates.json', () => {
   it('loads and validates every committed gate', () => {
     const gates = loadScalingGates(GATES_PATH);
-    expect(gates.length).toBeGreaterThanOrEqual(2); // the brief's floor: "start with two"
+    expect(gates.length).toBeGreaterThanOrEqual(2);
     for (const gate of gates) {
       expect(gate.scenes.length).toBeGreaterThanOrEqual(2);
       expect(gate.tolerance).toBeGreaterThan(1);
@@ -267,54 +239,13 @@ describe('gates.json', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Real scenario execution — this is the part the plan's task-12 brief
-// omitted: the declared gates have to actually RUN against `runScenario` and
-// have their measured ratio checked against the band, not merely be
-// arithmetic-tested in isolation. See task-12-report.md for full numbers and
-// wall-clock.
-// ---------------------------------------------------------------------------
-
 describe('real scenario execution', () => {
   /**
-   * `marquee`'s own script targets `mixed-15006` ("half the scene" is only
-   * meaningful at that size — see below) but its pointer/camera coordinates
-   * are absolute, so re-pointing `opts.scene` at a smaller "mixed" scene is
-   * mechanically valid: `buildMixed` / `buildBenchScene` share the same
-   * `place(i)` grid and the same LCG seed, so the region this drag sweeps is
-   * byte-identical across scene sizes — only how much MORE scene exists
-   * off-screen differs.
-   *
-   * CORRECTED (task-12 fix round 1 — see task-12-report.md and the package
-   * README's "The marquee/resolveSceneTarget confound"): an earlier version
-   * of this test ALSO measured `resolveSceneTarget` here and asserted a
-   * scaling-gate FAIL for it, reading its near-exact growth with node count
-   * (2010 → 6010 across mixed-1506 → mixed-4506) as a product defect — a
-   * missing spatial-index query during marquee/box-select. That reading was
-   * wrong and has been refuted:
-   *
-   * - `place(i)`'s grid has a FIXED width (5600 world units) and a HEIGHT
-   *   that grows with node count. At this script's camera (x:30, y:30,
-   *   scale:0.04) and pointer sweep ((5,5) → (250,720)), the swept WORLD
-   *   rectangle is y ∈ [-625, 17250] — fixed, independent of scene size.
-   * - mixed-1506 is ~3660 tall; mixed-4506 is ~10660 tall. BOTH fit entirely
-   *   inside that sweep — so at both sizes this marquee selects essentially
-   *   the WHOLE scene (twice: cold + warm).
-   * - `resolveSceneTarget` is genuinely called once per SELECTED node
-   *   (`resolveSelectedTargets` in `packages/renderer/src/selection/projectSceneSelection.ts`,
-   *   invoked from `ChromeProducer` on every chrome rebuild) — legitimate
-   *   O(selected) work. Selecting ~everything therefore costs ~everything;
-   *   the near-exact growth is the EXPECTED signature of that, not evidence
-   *   of missing culling.
-   * - `MarqueeInteraction` DOES call `spatialIndex.search(marqueeBounds)`
-   *   for candidate selection (`packages/renderer/src/interactions/gestures/MarqueeInteraction.ts`)
-   *   — the hypothesized missing query was never missing.
-   *
-   * So this was a SCENARIO ARTEFACT (a fixed-footprint box whose selected
-   * count happens to track total node count at the two sizes measured), not
-   * a defect, and the failing assertion was removed rather than repointed —
-   * see "What a valid test of the original hypothesis would need" in the
-   * README for what replacing it correctly would require.
+   * `marquee.json`'s own scene is `mixed-15006`, but its pointer/camera coordinates are
+   * absolute and `buildMixed`/`buildBenchScene` share one grid+seed, so re-pointing `scene` at
+   * a smaller `mixed-*` scene is mechanically valid. Only `effectiveSceneGraph` is asserted —
+   * see the package README's "marquee/resolveSceneTarget confound" for why asserting
+   * `resolveSceneTarget` is O(1) here would be invalid at these two scene sizes.
    */
   it(
     'marquee: effectiveSceneGraph is genuinely flat (the committed gate passes)',
@@ -336,14 +267,8 @@ describe('real scenario execution', () => {
       );
       expect(verdict.pass).toBe(true);
     },
-    // Measured (three full-suite runs) at up to 20,819ms — consistently
-    // 4-6x heavier than the `hover`/`pan` tests below even though all three
-    // run the identical pair of scenes (`mixed-1506`, `mixed-4506`); the
-    // `marquee` script itself does more work per run. That leaves under 1.5x
-    // headroom under `vitest.config.ts`'s package-wide 30_000 `testTimeout`
-    // (30000 / 20819 ≈ 1.44x), so this test keeps its own larger override —
-    // `hover` and `pan` measured with ≥5x headroom under the same default
-    // and had theirs removed.
+    // marquee does more work per run than hover/pan (below), despite running the identical
+    // pair of scenes; needs its own larger override on top of the package-wide default.
     60_000,
   );
 
@@ -369,14 +294,8 @@ describe('real scenario execution', () => {
     },
   );
 
-  /**
-   * The one test that exercises the FULL public pipeline end to end —
-   * `runScalingGate` itself, not just `evaluateScalingSeries` fed
-   * pre-computed points: it loads `scripts/pan.json` from disk, runs
-   * `runScenario` per declared scene, sums the metric, and evaluates the
-   * verdict — proving the whole mechanism the other two tests only exercise
-   * in halves.
-   */
+  /** The one test exercising the FULL pipeline — `runScalingGate` itself, not
+   *  `evaluateScalingSeries` fed pre-computed points like the other two. */
   it(
     'pan: framesSignalled stays flat across scene sizes via the full runScalingGate pipeline',
     async () => {

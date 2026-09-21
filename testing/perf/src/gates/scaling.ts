@@ -7,20 +7,10 @@ import { SCENE_MANIFEST } from '../scene/sceneManifest';
 import { loadScriptFile } from '../script/scriptCatalog';
 
 /**
- * A scaling gate compares the SAME metric across scene sizes within ONE run
- * and asserts the ratio it measures lands inside the band its declared
- * complexity class predicts. It needs NO stored baseline — no committed
- * "last known good" number, no CI machinery, no bootstrap run — so it works
- * on the very first pull request this harness ever gates, and it keeps
- * working on any PR where a baseline artifact is missing or stale.
- *
- * It is also immune to the failure mode that makes curve-fitting approaches
- * (Google Benchmark's `BigO` complexity fit, notably) unreliable: rather than
- * fitting a curve to noisy wall-clock TIMINGS and inferring a complexity
- * class from the fit, this harness's counters are deterministic (see the
- * package README's "Why counters, not timings") — the same script against
- * the same scene produces the exact same count on any machine, so the ratio
- * between two runs is exact, not a regression estimate.
+ * Compares the SAME metric across scene sizes within ONE run — no stored baseline needed.
+ * Unlike curve-fitting approaches (e.g. Google Benchmark's `BigO` fit) that infer complexity
+ * from noisy wall-clock timings, this harness's counters are deterministic, so the ratio
+ * between two runs is exact, not an estimate.
  */
 export type ComplexityClass =
   | 'O(1)'
@@ -30,41 +20,27 @@ export type ComplexityClass =
   | 'O(n^2)';
 
 /**
- * A DECLARED scaling gate — an executable statement of intended complexity
- * for one metric under one script, checked across a sequence of scene sizes.
- *
- * `metric` and `script` are plain `string` (not `PerfMetric` / a literal
- * union) because gates are authored as JSON in `gates.json` — an untyped,
- * data-only artifact a reviewer can read without a TypeScript toolchain —
- * and `loadScalingGates` is what turns that JSON into something this module
- * will actually run, validating every field on the way in. `runScalingGate`
- * and `evaluateScalingSeries` re-validate a gate handed to them directly too,
- * so a hand-built `ScalingGate` object gets the exact same checks as one
- * loaded from disk.
+ * A DECLARED scaling gate for one metric under one script, checked across scene sizes.
+ * `metric`/`script` are plain `string` because gates are authored as JSON in `gates.json`;
+ * `loadScalingGates`, `runScalingGate` and `evaluateScalingSeries` each validate independently,
+ * so a hand-built gate gets the same checks as one loaded from disk.
  */
 export interface ScalingGate {
-  /** A `PerfMetric` identifier (`result.ts`) — never one of the four
-   *  structurally-unavailable metrics (`UNAVAILABLE_METRICS`, below). */
+  /** Never one of the four structurally-unavailable metrics (`UNAVAILABLE_METRICS`). */
   metric: string;
   /** A script id resolving to `scripts/<script>.json`. */
   script: string;
-  /** Scene ids (`SCENE_MANIFEST` keys), smallest first, at least two. Each
-   *  ADJACENT pair is checked as its own ratio — three scenes produce two
-   *  checks, not one big one — so a regression between the second and third
-   *  point is visible even if the first-to-second ratio still passes. */
+  /** Scene ids, smallest first, at least two. Each ADJACENT pair is its own check, so a
+   *  regression between the 2nd and 3rd scene is visible even if the 1st-to-2nd ratio passes. */
   scenes: string[];
   expected: ComplexityClass;
-  /** How far the measured ratio may drift from the expected growth factor,
-   *  as a multiplicative band: `[centre / tolerance, centre * tolerance]`.
-   *  Must be `> 1`. */
+  /** Multiplicative band half-width: `[centre / tolerance, centre * tolerance]`. Must be `> 1`. */
   tolerance: number;
 }
 
-/** How many times bigger the metric is expected to get for a scene
- *  `sizeRatio` times bigger, for each declared complexity class.
- *  `Math.log2(r) || 1` guards `sizeRatio === 1` (log2(1) === 0, which would
- *  demand the metric shrink to nothing — the fallback keeps a same-size
- *  comparison neutral instead of nonsensical). */
+/** Expected growth factor per complexity class for a scene `sizeRatio` times bigger.
+ *  `Math.log2(r) || 1` guards `sizeRatio === 1` (log2(1) === 0 would demand the metric
+ *  shrink to nothing; the fallback keeps a same-size comparison neutral). */
 const GROWTH: Record<ComplexityClass, (sizeRatio: number) => number> = {
   'O(1)': () => 1,
   'O(log n)': (r) => Math.log2(r) || 1,
@@ -73,12 +49,8 @@ const GROWTH: Record<ComplexityClass, (sizeRatio: number) => number> = {
   'O(n^2)': (r) => r * r,
 };
 
-/**
- * The multiplicative band a measured value-ratio must land in for
- * `expected` to hold at this `sizeRatio`, given `tolerance`. Pure arithmetic,
- * no measurement — see `evaluateScalingSeries` for where a real ratio is
- * checked against it.
- */
+/** Multiplicative band a measured value-ratio must land in for `expected` to hold. Pure
+ *  arithmetic — see `evaluateScalingSeries` for where a real ratio is checked against it. */
 export function allowedBand(
   expected: ComplexityClass,
   sizeRatio: number,
@@ -93,14 +65,10 @@ function isPerfMetric(value: string): value is PerfMetric {
 }
 
 /**
- * Structural checks a `ScalingGate` must pass BEFORE anything is measured —
- * deliberately cheap (no scenario run, no file read past `gates.json`
- * itself) so a typo fails in milliseconds rather than after a 30-second
- * scenario run discovers it. Both `runScalingGate` (the real executor) and
- * `evaluateScalingSeries` (the pure verdict function, reachable with
- * hand-built points that bypass the executor entirely) call this, so neither
- * entry point can be used to smuggle a gate on an unmeasurable metric past
- * validation.
+ * Structural checks a `ScalingGate` must pass BEFORE anything is measured — deliberately
+ * cheap, so a typo fails fast rather than after a real scenario run. Both `runScalingGate`
+ * and `evaluateScalingSeries` call this, so neither entry point can smuggle a gate on an
+ * unmeasurable metric past validation.
  */
 function validateGateShape(gate: ScalingGate): asserts gate is ScalingGate & {
   metric: PerfMetric;
@@ -110,12 +78,6 @@ function validateGateShape(gate: ScalingGate): asserts gate is ScalingGate & {
       `scaling gate: "${gate.metric}" is not a known PerfMetric — known: ${PERF_METRICS.join(', ')}`,
     );
   }
-  // Correction from execution: geometryPatches / geometryPasses / dirtyNodes
-  // / dirtyTouches carry `unavailable: true` and `value: null` on every
-  // `runScenario` result — see `collect.ts`'s `UNAVAILABLE_METRICS`. A gate
-  // must never be declared on one of these, and this check is what makes
-  // that a load-time failure rather than a scenario silently reporting a
-  // "measured" ratio built from a metric it never measured.
   const unavailableReason = UNAVAILABLE_METRICS.get(gate.metric);
   if (unavailableReason !== undefined) {
     throw new Error(
@@ -149,14 +111,8 @@ function validateGateShape(gate: ScalingGate): asserts gate is ScalingGate & {
   }
 }
 
-/**
- * One (scene, measured value) point in a gate's series. `value` is `metric`
- * SUMMED across every phase the script ran — `ScalingGate` names no phase
- * (unlike `PerfResult`, which is keyed by one), so this module reports the
- * script's TOTAL cost for that metric at that scene size, the same way a
- * reviewer reading `gates.json` would read "the `pan` script, run against
- * this scene, costs this many `deltaRecords` end to end."
- */
+/** One (scene, measured value) point in a gate's series. `value` is `metric` SUMMED across
+ *  every phase the script ran — `ScalingGate` names no phase, unlike `PerfResult`. */
 export interface ScalingPoint {
   scene: string;
   nodeCount: number;
@@ -182,17 +138,9 @@ export interface ScalingGateVerdict {
 }
 
 /**
- * Sum `metric`'s value across every phase in one `runScenario` result,
- * throwing rather than silently reading a `0` if the metric turns out to be
- * `unavailable` on this run (a defence-in-depth check: `validateGateShape`
- * already refuses a gate declared on a metric in `UNAVAILABLE_METRICS`
- * statically, but this is the one place that would notice if a FIFTH metric
- * ever went dark without `UNAVAILABLE_METRICS` being updated to match — see
- * `collect.ts`'s own doc comment on why that map is the single source).
- *
- * Exported so a test (or a future report tool) can turn a raw `runScenario`
- * result into the same single number `runScalingGate` would, without
- * duplicating this reduction.
+ * Sums `metric` across every phase, throwing rather than silently reading `0` if the metric
+ * comes back `unavailable` on this run — defence-in-depth if a fifth metric goes dark without
+ * `UNAVAILABLE_METRICS` being updated to match. Exported so tests can reuse this reduction.
  */
 export function sumMetricAcrossPhases(results: PerfResult[], metric: PerfMetric): number {
   let total = 0;
@@ -217,13 +165,9 @@ export function sumMetricAcrossPhases(results: PerfResult[], metric: PerfMetric)
 }
 
 /**
- * The pure half of a scaling gate: given a gate declaration and its already-
- * measured `points` (one per `gate.scenes` entry, in the same order), decide
- * whether every adjacent pair's ratio lands inside `allowedBand`. No I/O, no
- * scenario run — this is what `runScalingGate` calls after it has finished
- * measuring, and it is also what a test exercises directly with synthetic
- * points to prove the gate mechanism itself can both pass and fail without
- * paying for a real scenario run every time.
+ * The pure half of a scaling gate: given already-measured `points` (one per `gate.scenes`
+ * entry, in order), decides whether every adjacent pair's ratio lands inside `allowedBand`.
+ * No I/O — also exercised directly by tests with synthetic points.
  */
 export function evaluateScalingSeries(
   gate: ScalingGate,
@@ -249,10 +193,8 @@ export function evaluateScalingSeries(
     const curr = points[i]!;
     const sizeRatio = curr.nodeCount / prev.nodeCount;
     const band = allowedBand(gate.expected, sizeRatio, gate.tolerance);
-    // A zero baseline has no ratio — 0/0 is not a number, and curr/0 is not
-    // finite. Growing from a genuine zero to a genuine zero is flat (passes
-    // any class); growing from zero to anything nonzero is infinite relative
-    // growth, which no finite complexity class's band ever contains.
+    // A zero baseline has no ratio: zero-to-zero is flat (passes any class); zero-to-nonzero
+    // is infinite relative growth, which no finite band contains.
     const valueRatio =
       prev.value === 0 ? (curr.value === 0 ? 1 : Number.POSITIVE_INFINITY) : curr.value / prev.value;
     const pass = valueRatio >= band.min && valueRatio <= band.max;
@@ -263,13 +205,9 @@ export function evaluateScalingSeries(
 }
 
 /**
- * Run one declared gate for real: load its script, run `runScenario` against
- * each of `gate.scenes` IN ORDER (sequentially — `runScenario` boots and
- * destroys a real editor per call, and this package's module-level product
- * singletons are not safe to interleave across concurrent boots; see the
- * README's "What `destroy()` does not unwind" section), sum `gate.metric`
- * across every phase each run reports, and hand the resulting series to
- * `evaluateScalingSeries`.
+ * Runs `runScenario` against each of `gate.scenes` IN ORDER, sequentially — module-level
+ * product singletons are not safe to interleave across concurrent boots (see the README's
+ * "What `destroy()` does not unwind") — then hands the summed series to `evaluateScalingSeries`.
  */
 export async function runScalingGate(gate: ScalingGate): Promise<ScalingGateVerdict> {
   validateGateShape(gate);
@@ -289,13 +227,9 @@ export async function runScalingGate(gate: ScalingGate): Promise<ScalingGateVerd
 const DEFAULT_GATES_PATH = resolve(import.meta.dirname, '../../gates.json');
 
 /**
- * Parse and validate `gates.json` (or an explicit `path`, for tests) into
- * `ScalingGate[]` — every entry checked by `validateGateShape` before it is
- * returned, so a malformed or stale declaration (a metric that no longer
- * exists, a scene id nobody generates, a script file nobody committed) fails
- * here, at load time, rather than surfacing as a confusing failure deep
- * inside a scenario run — or worse, silently passing because a field was
- * missing and a permissive reader defaulted it away.
+ * Parses and validates `gates.json` (or an explicit `path`) into `ScalingGate[]` — every entry
+ * checked by `validateGateShape` so a malformed or stale declaration fails at load time, not
+ * deep inside a scenario run.
  */
 export function loadScalingGates(path: string = DEFAULT_GATES_PATH): ScalingGate[] {
   const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
