@@ -1,17 +1,13 @@
 /**
- * The local command: `pnpm perf`. Thin argv-parsing/console-I/O wrapper over `src/cli/*`,
- * which holds the actual logic so it stays unit-testable without spawning a process per case.
+ * The local command: `pnpm perf`. Thin argv-parsing/console-I/O wrapper over `src/cli/*`.
  *
- * `@repo/product` assumes a jsdom-shaped `window`/`document` exists at IMPORT time (a module
- * load side effect, not inside a called function), so anything reaching it —
- * `src/cli/runAll` -> `collect` -> `bootEditor` -> `@repo/product/editor-engine` — is imported
- * DYNAMICALLY, after `installGlobalJsdom()` resolves; static ESM imports are hoisted before
- * this file's body runs. `args.ts` has no such dependency and stays a top-level import, so
- * `--help` and a bad flag are answered without paying the jsdom-install cost.
+ * `@repo/product` needs a jsdom-shaped `window`/`document` at IMPORT time (a module load side
+ * effect), so anything reaching it is imported DYNAMICALLY after `installGlobalJsdom()`
+ * resolves — static ESM imports are hoisted before this file's body runs. `args.ts` has no
+ * such dependency and stays top-level, so `--help` skips the jsdom-install cost.
  *
- * `console.log` is used for exactly ONE thing — the final JSON (or `--help`'s usage) — so
- * piping stdout into `jq` never needs to filter progress noise; everything else goes to
- * `console.error`.
+ * `console.log` carries only the final JSON (or `--help` usage); everything else — progress,
+ * `--json` confirmation, errors — goes to `console.error`.
  */
 import { writeFileSync } from 'node:fs';
 import { parseArgs, CliArgsError, USAGE } from '../src/cli/args';
