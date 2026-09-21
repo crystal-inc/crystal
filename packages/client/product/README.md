@@ -67,6 +67,14 @@ revokes the whole session when a spent refresh token comes back. Request sites
 never branch on the carrier: they apply the session's `RequestAuthorization`
 (credentials mode plus headers) as given.
 
+A bearer carrier also runs provider sign-in (`openProviderSignIn`): the product
+makes a PKCE pair, the host opens the server's start URL with
+`client=native&code_challenge=…` in the system browser and returns the one-time
+code from the `crystal-auth://callback` deep link, and the product redeems it at
+`/auth/native/exchange` with the verifier it held in memory for at most five
+minutes. On a cookie carrier the provider button stays a plain link to the
+server's start URL.
+
 For the rarer case where the difference is in the module itself rather than in a
 capability, resolution picks a platform-suffixed file:
 

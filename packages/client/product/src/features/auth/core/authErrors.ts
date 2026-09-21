@@ -36,6 +36,7 @@ export type AuthErrorKind =
   | 'display-name-invalid'
   | 'link-invalid'
   | 'request-forbidden'
+  | 'provider-abandoned'
   | 'unknown';
 
 export interface AuthErrorView {
@@ -73,6 +74,12 @@ const VIEWS: Readonly<Record<string, AuthErrorView>> = Object.freeze({
     `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
   ),
   AUTH_EMAIL_INVALID: view('email-invalid', 'Enter a valid email address.'),
+  // Minted by the client, not the server: the browser never brought a sign-in back — the user
+  // closed it, or took longer than the attempt is held open.
+  AUTH_PROVIDER_SIGN_IN_ABANDONED: view(
+    'provider-abandoned',
+    'Sign-in was not finished in the browser. Try again.',
+  ),
   // Its own message: telling someone their EMAIL is wrong when it is their NAME sends them to fix
   // the field that was fine.
   AUTH_DISPLAY_NAME_INVALID: view('display-name-invalid', 'That name is too long.'),

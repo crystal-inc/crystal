@@ -60,6 +60,10 @@ tauri-plugin-crystal-e2e-runtime = { path = "plugins/tauri-plugin-crystal-e2e-ru
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+# Provider sign-in runs in the system browser (opener) and returns to the app
+# through the `crystal-auth://` scheme (deep-link) with a one-time code.
+tauri-plugin-deep-link = "2.4.10"
+tauri-plugin-opener = "2.5.5"
 raw-window-handle = "0.6"
 
 # render-core consumed as a path dependency (crate name `render-core`), with the
