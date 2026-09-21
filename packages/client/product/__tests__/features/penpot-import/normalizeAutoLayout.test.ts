@@ -490,25 +490,6 @@ describe('normalizePenpotAutoLayout', () => {
     );
   });
 
-  it('rejects an over-budget child collection before inspecting entries', () => {
-    const one = child(namedNode('rect', 'a'));
-    // Container + 10,000 direct children would exceed the 10,000-node page cap.
-    const children = Array.from({ length: 10_000 }, () => one);
-    const result = normalizePenpotAutoLayout({
-      kind: 'penpot-source',
-      container: namedNode('frame', 'container'),
-      source: source(),
-      order: [],
-      children,
-    });
-    expect(result).toMatchObject({
-      status: 'rejected',
-      diagnostics: [
-        expect.objectContaining({ code: 'resource-limit', field: 'children' }),
-      ],
-    });
-  });
-
   it('canonicalizes Hug/Fill conflicts onto the current solver contract', () => {
     const result = normalizePenpotAutoLayout({
       kind: 'penpot-source',

@@ -362,20 +362,20 @@ export function convertLayout(
     ['verticalPadding', nc.verticalPadding],
   ] as const)
     assertImportNumber(value, field);
-  const counterGap =
-    nc.counterAxisSpacing !== undefined
+  const counterGap = wrap
+    ? nc.counterAxisSpacing !== undefined
       ? nc.counterAxisSpacing
-      : nc.stackCounterSpacing;
-  assertImportNonNegativeNumber(
-    nc.counterAxisSpacing,
-    'counterAxisSpacing',
-    true,
-  );
-  assertImportNonNegativeNumber(
-    nc.stackCounterSpacing,
-    'stackCounterSpacing',
-    true,
-  );
+      : nc.stackCounterSpacing
+    : undefined;
+  if (wrap) {
+    assertImportNonNegativeNumber(
+      counterGap,
+      nc.counterAxisSpacing !== undefined
+        ? 'counterAxisSpacing'
+        : 'stackCounterSpacing',
+      true,
+    );
+  }
   if (
     (nc.strokesIncludedInLayout !== undefined &&
       typeof nc.strokesIncludedInLayout !== 'boolean') ||

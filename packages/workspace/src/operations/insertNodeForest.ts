@@ -23,7 +23,7 @@
  * archive, paste, …): every bulk importer routes its insert step through here
  * so the batch / cleanup shape lives in exactly one place.
  */
-import { maybeCleanupNode } from '@repo/engine/operations';
+import { maybeCleanupNode, shouldCleanupNode } from '@repo/engine/operations';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 
@@ -32,11 +32,12 @@ export function insertNodeForest(
   nodes: readonly BaseNode[],
   parentId?: string,
 ): void {
+  const cleanupCandidates = nodes.filter(shouldCleanupNode);
   scene.batchUpdate(() => {
     for (const node of nodes) {
       scene.addNode(node, node.parentId ?? parentId ?? null);
     }
-    for (const node of nodes) {
+    for (const node of cleanupCandidates) {
       maybeCleanupNode(scene, node.id);
     }
   });

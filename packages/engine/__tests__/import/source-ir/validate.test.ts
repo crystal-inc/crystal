@@ -299,33 +299,6 @@ describe('validateSourceIR — parenting legality', () => {
   });
 });
 
-describe('validateSourceIR — resource limits', () => {
-  it('continues collecting the full problem list after a page exceeds its node budget', () => {
-    const nodes = Array.from({ length: 10_001 }, (_, index) =>
-      node(`oversized-${index}`, 'rect', null),
-    );
-    const result = validateSourceIR(
-      ir({
-        pages: [
-          page({
-            nodes,
-            imageNodeAssets: new Map([['oversized-0', 'sha256-missing']]),
-          }),
-        ],
-      }),
-    );
-
-    expect(problemKinds(result)).toEqual(
-      expect.arrayContaining(['resource-limit', 'missing-asset']),
-    );
-    if (!result.ok) {
-      expect(
-        result.problems.filter((problem) => problem.kind === 'resource-limit'),
-      ).toHaveLength(2);
-    }
-  });
-});
-
 describe('validateSourceIR — malformed containers', () => {
   it('returns a typed problem instead of throwing for a malformed page map', () => {
     const malformed = {

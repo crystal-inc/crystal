@@ -59,4 +59,19 @@ describe('insertNodeForest', () => {
     insertNodeForest(scene, [makeFrame('f1'), makeRect('r1', 'f1'), makeRect('r2', 'f1')]);
     expect(scene.getVersion()).toBe(before + 1);
   });
+
+  it('removes degenerate leaves without deleting a degenerate container subtree', () => {
+    const scene = createStandaloneSceneGraph();
+    const container = makeFrame('container');
+    container.components.transform.width = 0;
+    const child = makeRect('child', container.id);
+    const emptyLeaf = makeRect('empty-leaf');
+    emptyLeaf.components.transform.height = 0;
+
+    insertNodeForest(scene, [container, child, emptyLeaf]);
+
+    expect(scene.getNode(container.id)).toBeDefined();
+    expect(scene.getNode(child.id)?.parentId).toBe(container.id);
+    expect(scene.getNode(emptyLeaf.id)).toBeUndefined();
+  });
 });

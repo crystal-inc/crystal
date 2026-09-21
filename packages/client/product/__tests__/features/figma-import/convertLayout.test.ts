@@ -212,6 +212,15 @@ describe('convertLayout — primary axis distribution', () => {
     ).toBeUndefined();
   });
 
+  it('ignores the unused counter-axis gap when wrap is off', () => {
+    const layout = convertLayout(
+      nc({ stackWrap: 'NO_WRAP', stackCounterSpacing: Number.NaN }),
+    );
+
+    expect(layout?.wrap).toBe(false);
+    expect(layout?.counterAxis.gap).toBeUndefined();
+  });
+
   it('[AL-IMPORT-023] decodes raw Kiwi physical padding overrides on all four edges', () => {
     expect(
       convertLayout(
@@ -453,11 +462,11 @@ describe('convertLayout — primary axis distribution', () => {
       convertLayout(nc({ stackCounterAlignContent: 'CENTER' })),
     ).toThrow('Invalid Figma Auto Layout stackCounterAlignContent');
     expect(() =>
-      convertLayout(nc({ stackCounterSpacing: Number.NaN })),
+      convertLayout(nc({ stackWrap: 'WRAP', stackCounterSpacing: Number.NaN })),
     ).toThrow('Invalid Figma Auto Layout stackCounterSpacing');
-    expect(() => convertLayout(nc({ stackCounterSpacing: -1 }))).toThrow(
-      'Invalid Figma Auto Layout stackCounterSpacing',
-    );
+    expect(() =>
+      convertLayout(nc({ stackWrap: 'WRAP', stackCounterSpacing: -1 })),
+    ).toThrow('Invalid Figma Auto Layout stackCounterSpacing');
     expect(() =>
       convertLayout(nc({ stackMode: 'VERTICAL', stackWrap: 'WRAP' })),
     ).toThrow('Invalid Figma Auto Layout stackWrap');

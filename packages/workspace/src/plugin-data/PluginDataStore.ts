@@ -118,7 +118,18 @@ export class PluginDataStore {
   }
 
   removeTarget(targetId: string): void {
-    this.ydoc.transact(() => this.targets.delete(targetId), this.origin);
+    this.removeTargets([targetId]);
+  }
+
+  removeTargets(targetIds: Iterable<string>): void {
+    const existing = new Set<string>();
+    for (const targetId of targetIds) {
+      if (this.targets.has(targetId)) existing.add(targetId);
+    }
+    if (existing.size === 0) return;
+    this.ydoc.transact(() => {
+      for (const targetId of existing) this.targets.delete(targetId);
+    }, this.origin);
   }
 
   subscribe(listener: () => void): () => void {
