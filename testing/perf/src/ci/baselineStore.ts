@@ -13,13 +13,14 @@ import { dirname } from 'node:path';
 
 import { canonicalJsonStringify } from '@repo/shared';
 import type { PerfResult } from '../metrics/result';
+import { PERF_HARNESS_VERSION } from '../version';
 
 /** One commit's complete recorded run — every `PerfResult` `runAll` produced,
  *  addressed by the commit it was measured at. */
 export interface BaselineRecord {
   sha: string;
-  /** `PERF_HARNESS_VERSION` at record time — lets a reader tell an older-schema baseline
-   *  apart from a same-version one instead of silently diffing across a format change. */
+  /** `PERF_HARNESS_VERSION` at record time. `parseBaseline` REFUSES a record written by a
+   *  different one, so a schema bump cannot be diffed across in silence. */
   harnessVersion: number;
   results: PerfResult[];
 }
@@ -39,9 +40,12 @@ export function serializeBaseline(record: BaselineRecord): string {
 }
 
 /**
- * The inverse of `serializeBaseline`. Validates only the record's own three fields, failing
+ * The inverse of `serializeBaseline`. Validates the record's own three fields, failing
  * loudly at load time; individual `PerfResult` entries are NOT re-validated — they were
- * written by this package's own `serializeBaseline`.
+ * written by this package's own `serializeBaseline`. The orphan branch keeps every
+ * `baselines/<sha>.json` forever, so an ancestor walk can legitimately land on a file
+ * written months and several schema versions ago: a foreign `harnessVersion` is refused
+ * here, the same rule `comment.ts`'s `decodeResults` applies to the embedded block.
  */
 export function parseBaseline(text: string): BaselineRecord {
   const raw: unknown = JSON.parse(text);
@@ -54,6 +58,11 @@ export function parseBaseline(text: string): BaselineRecord {
   }
   if (typeof record.harnessVersion !== 'number') {
     throw new Error('baseline record missing number "harnessVersion"');
+  }
+  if (record.harnessVersion !== PERF_HARNESS_VERSION) {
+    throw new Error(
+      `baseline record was written by harness version ${record.harnessVersion}, this harness is version ${PERF_HARNESS_VERSION}`,
+    );
   }
   if (!Array.isArray(record.results)) {
     throw new Error('baseline record missing array "results"');

@@ -2,7 +2,7 @@
  * Pure argv parser for `cli/compare.ts` — no filesystem, no process exit, no
  * console output, so every branch is a cheap in-process unit test.
  */
-import { runParseArgs } from './args';
+import { CliArgsError, runParseArgs } from './args';
 
 export interface CompareCliArgs {
   head: string | null;
@@ -35,8 +35,8 @@ Options:
                               per baselineStore.ts's baselinePath). Omit for
                               "no baseline found".
   --candidates <sha,sha,…>  Comma-separated ancestor SHAs, nearest first.
-                             Required together with --baselines-dir; ignored
-                             alone.
+                             Required, and non-empty, whenever
+                             --baselines-dir is given; ignored alone.
   --baseline-error <msg>     The workflow's OWN baseline-fetch step failed
                               (not merely "branch absent") — rendered as a
                               loud banner instead of the ordinary
@@ -62,6 +62,13 @@ export function parseCompareArgs(argv: string[]): CompareCliArgs {
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
+
+  // A directory with nothing to look up in it resolves to "no baseline found",
+  // which is the signal for a repository that has never recorded one. A caller
+  // error must not be able to wear it.
+  if (values['baselines-dir'] !== undefined && candidates.length === 0) {
+    throw new CliArgsError('--baselines-dir requires a non-empty --candidates <sha,sha,…>');
+  }
 
   return {
     head: values.head ?? null,

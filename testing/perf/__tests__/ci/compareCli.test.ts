@@ -156,6 +156,36 @@ describe('cli/compare.ts', () => {
     }
   });
 
+  it('treats a baseline from another harness version as no baseline, exits 0, and logs why', () => {
+    const dir = tmp();
+    try {
+      const baselinesDir = join(dir, 'baselines-checkout');
+      const path = join(baselinesDir, baselinePath('sha1'));
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, JSON.stringify({ sha: 'sha1', harnessVersion: 99, results: [rec()] }), 'utf8');
+
+      const headPath = join(dir, 'head.json');
+      writeJson(headPath, headOutput([rec({ value: 120 })]));
+      const outPath = join(dir, 'comment.md');
+
+      const { status, stderr } = runCli([
+        '--head', headPath,
+        '--out', outPath,
+        '--baselines-dir', baselinesDir,
+        '--candidates', 'sha1',
+      ]);
+
+      expect(status).toBe(0);
+      const md = readFileSync(outPath, 'utf8');
+      expect(md).toContain('No baseline found');
+      // Never a delta: comparing across versions is the thing being refused.
+      expect(md).not.toContain('100 → 120');
+      expect(stderr).toContain('harness version 99');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('treats a malformed baseline file as no baseline, exits 0, and logs why', () => {
     const dir = tmp();
     try {
@@ -179,13 +209,13 @@ describe('cli/compare.ts', () => {
       const md = readFileSync(outPath, 'utf8');
       expect(md).toContain('No baseline found');
       expect(stderr).toContain('sha1');
-      expect(stderr).toContain('malformed');
+      expect(stderr).toContain('is unusable');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('a structurally invalid baseline (missing required fields) is also treated as malformed', () => {
+  it('a structurally invalid baseline (missing required fields) is also treated as unusable', () => {
     const dir = tmp();
     try {
       const baselinesDir = join(dir, 'baselines-checkout');
@@ -242,6 +272,29 @@ describe('cli/compare.ts', () => {
       const { status, stderr } = runCli(['--out', outPath]);
       expect(status).not.toBe(0);
       expect(stderr).toContain('--head and --out are required');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // A caller error must stay a caller error: collapsing it into the ordinary
+  // no-baseline comment is the signal a never-recorded repository legitimately
+  // gets, and it would be indistinguishable.
+  it('exits nonzero when --baselines-dir is given without candidates, rather than reporting no baseline', () => {
+    const dir = tmp();
+    try {
+      const headPath = join(dir, 'head.json');
+      writeJson(headPath, headOutput([rec()]));
+      const outPath = join(dir, 'comment.md');
+
+      for (const args of [
+        ['--baselines-dir', join(dir, 'baselines-checkout')],
+        ['--baselines-dir', join(dir, 'baselines-checkout'), '--candidates', ''],
+      ]) {
+        const { status, stderr } = runCli(['--head', headPath, '--out', outPath, ...args]);
+        expect(status).not.toBe(0);
+        expect(stderr).toContain('--baselines-dir requires a non-empty --candidates');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

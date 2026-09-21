@@ -8,6 +8,7 @@ import {
   type BaselineRecord,
 } from '../../src/ci/baselineStore';
 import type { MeasuredPerfResult, UnavailablePerfResult } from '../../src/metrics/result';
+import { PERF_HARNESS_VERSION } from '../../src/version';
 
 const measured: MeasuredPerfResult = {
   target: 'node-headless',
@@ -84,6 +85,25 @@ describe('baseline store', () => {
       sha: record.sha,
     };
     expect(serializeBaseline(reordered)).toBe(serializeBaseline(record));
+  });
+
+  // The orphan branch keeps every baseline forever, so an ancestor walk can land on one
+  // written several schema versions ago — diffing across that is the thing the field exists
+  // to prevent, and it only prevents it if the parser refuses.
+  it('refuses a record written by a different harness version, naming both', () => {
+    const stale = serializeBaseline({
+      sha: 'abc123',
+      harnessVersion: PERF_HARNESS_VERSION + 1,
+      results: [measured],
+    });
+    expect(() => parseBaseline(stale)).toThrow(
+      new RegExp(`harness version ${PERF_HARNESS_VERSION + 1}.*version ${PERF_HARNESS_VERSION}`),
+    );
+  });
+
+  it('accepts a record at the running harness version', () => {
+    const record: BaselineRecord = { sha: 'abc123', harnessVersion: PERF_HARNESS_VERSION, results: [measured] };
+    expect(parseBaseline(serializeBaseline(record))).toEqual(record);
   });
 
   it('computes the baseline path as baselines/<sha>.json', () => {
