@@ -1,14 +1,16 @@
 /**
  * CI policy on top of `diffResults` — decides what counts as "moved" for a
  * pull-request comment. `diffResults` does the matching/unavailable-handling;
- * this module only adds the threshold, `flagged`, and the unchanged count.
+ * this module only adds the unchanged count.
+ *
+ * No threshold band: these counters are deterministic (no timing noise — see
+ * the package README's "Why counters, not timings"), so there is no noise
+ * for a threshold to absorb. Any increase, of any size, is a real regression
+ * — `after > before`, callers ask that directly off `before`/`after` rather
+ * than reading a precomputed judgement off `Delta`.
  */
 import { diffResults, type ComparisonRow } from '../cli/diffResults';
 import type { PerfResult } from '../metrics/result';
-
-/** Counters are deterministic (no timing noise), so the band can be tight —
- *  contrast Figma's 20% margin on noisy GPU CI. */
-export const COUNTER_THRESHOLD = 0.02;
 
 export interface Delta {
   key: string;
@@ -22,9 +24,11 @@ export interface Delta {
   before: number | null;
   /** `null` when unavailable on either side or absent from `head`. */
   after: number | null;
-  /** `after / before`. `null` when either side is `null`, or `before` is `0`. */
+  /** `after / before`. `null` when either side is `null`, or `before` is `0`
+   *  — a counter that grew from exactly zero has no percentage, but
+   *  `after > before` still holds, so callers must not read a `null` ratio
+   *  as "no change". */
   ratio: number | null;
-  flagged: boolean;
 }
 
 export interface Comparison {
@@ -44,9 +48,6 @@ export function deltaKey(row: ComparisonRow): string {
 function toDelta(row: ComparisonRow): Delta {
   const { before, after } = row;
   const ratio = before !== null && after !== null && before !== 0 ? after / before : null;
-  // 0 -> positive is a real regression even though ratio/percent are undefined there.
-  const grewFromZero = before === 0 && after !== null && after > 0;
-  const flagged = grewFromZero || (ratio !== null && ratio > 1 + COUNTER_THRESHOLD);
 
   return {
     key: deltaKey(row),
@@ -59,14 +60,14 @@ function toDelta(row: ComparisonRow): Delta {
     before,
     after,
     ratio,
-    flagged,
   };
 }
 
 /**
- * Threshold/flag policy over `diffResults(base, head)`. Unavailable on both
- * sides carries no information (`notMeasured`, never listed); an exact match
- * is `unchanged`; anything else is a `Delta`, flagged past `COUNTER_THRESHOLD`.
+ * Policy over `diffResults(base, head)`. Unavailable on both sides carries no
+ * information (`notMeasured`, never listed); an exact match is `unchanged`;
+ * anything else is a `Delta` — including a counter that merely moved, up or
+ * down, by one.
  */
 export function compare(base: PerfResult[], head: PerfResult[]): Comparison {
   const rows = diffResults(base, head);
