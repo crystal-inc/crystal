@@ -9,7 +9,9 @@ export type Route =
   | { screen: 'spike-integration' }
   | { screen: 'spike-rendercore-engine' }
   | { screen: 'spike-flip-gate' }
-  | { screen: 'sign-in' }
+  // `notice` rides in memory only, like `check-inbox`'s address: it is what the reset screen hands
+  // over on success, and a reload of the sign-in page has nothing left to announce.
+  | { screen: 'sign-in'; notice?: 'password-changed' }
   | { screen: 'sign-up' }
   // The address rides in memory only, handed over by an in-app navigation right after sign-up —
   // an address in the URL would land in history, logs and `Referer`. A cold load has none.
