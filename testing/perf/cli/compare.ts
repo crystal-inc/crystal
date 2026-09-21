@@ -33,10 +33,11 @@ function readHeadOutput(path: string): PerfCliOutput {
 interface ResolvedBaseline {
   sha: string;
   distance: number;
-  /** `null` when the file exists but failed to parse — reported on stderr,
-   *  treated as no baseline (see `main`'s malformed-baseline branch). */
+  /** `null` when the file exists but `parseBaseline` refused it — malformed,
+   *  or written by another harness version. Reported on stderr and treated as
+   *  no baseline: either way there is no usable basis to diff against. */
   record: BaselineRecord | null;
-  malformedReason: string | null;
+  unusableReason: string | null;
 }
 
 /** Nearest candidate with a file (existence check only, never a git call);
@@ -50,13 +51,13 @@ function resolveBaseline(baselinesDir: string | null, candidates: string[]): Res
   const filePath = join(baselinesDir, baselinePath(found.sha));
   try {
     const record = parseBaseline(readFileSync(filePath, 'utf8'));
-    return { sha: found.sha, distance: found.distance, record, malformedReason: null };
+    return { sha: found.sha, distance: found.distance, record, unusableReason: null };
   } catch (err) {
     return {
       sha: found.sha,
       distance: found.distance,
       record: null,
-      malformedReason: err instanceof Error ? err.message : String(err),
+      unusableReason: err instanceof Error ? err.message : String(err),
     };
   }
 }
@@ -109,9 +110,9 @@ async function main(): Promise<void> {
   }
 
   const resolved = resolveBaseline(args.baselinesDir, args.candidates);
-  if (resolved !== null && resolved.malformedReason !== null) {
+  if (resolved !== null && resolved.unusableReason !== null) {
     console.error(
-      `[compare] baseline ${resolved.sha} (distance ${resolved.distance}) is malformed: ${resolved.malformedReason} — treating as no baseline found`,
+      `[compare] baseline ${resolved.sha} (distance ${resolved.distance}) is unusable: ${resolved.unusableReason} — treating as no baseline found`,
     );
   }
 
