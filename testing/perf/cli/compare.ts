@@ -7,116 +7,13 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { CliArgsError } from '../src/cli/args';
+import { parseCompareArgs, USAGE, type CompareCliArgs } from '../src/cli/compareArgs';
 import type { PerfCliOutput } from '../src/cli/output';
 import type { TimingResult } from '../src/cli/runAll';
 import { baselinePath, findNearestBaseline, parseBaseline, type BaselineRecord } from '../src/ci/baselineStore';
 import { compare } from '../src/ci/compare';
 import { renderComment, type CommentBaseline } from '../src/ci/comment';
 import { SCRIPT_LABELS } from '../src/script/scriptLabels';
-
-interface CompareCliArgs {
-  head: string | null;
-  out: string | null;
-  baselinesDir: string | null;
-  /** Ancestor SHAs, nearest first — the workflow's own `git rev-list` walk,
-   *  passed through rather than recomputed here. */
-  candidates: string[];
-  /** Set when the workflow's OWN baseline-fetch step failed (not merely
-   *  "branch absent") — surfaced as a loud banner, never silently folded
-   *  into the ordinary no-baseline comment. */
-  baselineError: string | null;
-  help: boolean;
-}
-
-const USAGE = `Usage: pnpm --filter @repo/perf exec tsx cli/compare.ts --head <path> --out <path> [options]
-
-Diffs a HEAD perf run against the nearest recorded baseline and writes the
-rendered pull-request comment as markdown. Exits 0 once arguments are valid —
-a missing, distant, or malformed baseline is reported in the output, never a
-process failure.
-
-Options:
-  --head <path>             Path to the harness's --json output
-                             ({ target, harnessVersion, results, timing? }).
-                             Required.
-  --out <path>               Where to write the rendered markdown. Required.
-  --baselines-dir <path>     Directory the orphan perf-baselines branch was
-                              checked out into (holds baselines/<sha>.json,
-                              per baselineStore.ts's baselinePath). Omit for
-                              "no baseline found".
-  --candidates <sha,sha,…>  Comma-separated ancestor SHAs, nearest first.
-                             Required together with --baselines-dir; ignored
-                             alone.
-  --baseline-error <msg>     The workflow's OWN baseline-fetch step failed
-                              (not merely "branch absent") — rendered as a
-                              loud banner instead of the ordinary
-                              no-baseline text.
-  -h, --help                 Show this help.
-`;
-
-function takeValue(argv: string[], flag: string, i: number): { value: string; next: number } {
-  const value = argv[i + 1];
-  if (value === undefined) throw new CliArgsError(`${flag} requires a value`);
-  return { value, next: i + 2 };
-}
-
-function parseCompareArgs(argv: string[]): CompareCliArgs {
-  let head: string | null = null;
-  let out: string | null = null;
-  let baselinesDir: string | null = null;
-  let candidates: string[] = [];
-  let baselineError: string | null = null;
-  let help = false;
-
-  let i = 0;
-  while (i < argv.length) {
-    const arg = argv[i]!;
-    switch (arg) {
-      case '--help':
-      case '-h':
-        help = true;
-        i += 1;
-        break;
-      case '--head': {
-        const { value, next } = takeValue(argv, arg, i);
-        head = value;
-        i = next;
-        break;
-      }
-      case '--out': {
-        const { value, next } = takeValue(argv, arg, i);
-        out = value;
-        i = next;
-        break;
-      }
-      case '--baselines-dir': {
-        const { value, next } = takeValue(argv, arg, i);
-        baselinesDir = value;
-        i = next;
-        break;
-      }
-      case '--candidates': {
-        const { value, next } = takeValue(argv, arg, i);
-        candidates = value
-          .split(',')
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0);
-        i = next;
-        break;
-      }
-      case '--baseline-error': {
-        const { value, next } = takeValue(argv, arg, i);
-        baselineError = value;
-        i = next;
-        break;
-      }
-      default:
-        throw new CliArgsError(`unknown flag "${arg}"`);
-    }
-  }
-
-  return { head, out, baselinesDir, candidates, baselineError, help };
-}
 
 /** The harness's own `--json` output is `{ target, harnessVersion, results,
  *  timing? }` (`src/cli/output.ts`'s `buildOutput`) — never a bare array. */
