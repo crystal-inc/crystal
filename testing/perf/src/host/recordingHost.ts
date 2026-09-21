@@ -3,23 +3,16 @@ import type { RenderCoreHost } from '@repo/renderer/render-core/RenderCoreHost';
 import { HEADER_FLAGS, HEADER_SIZE } from '@repo/renderer/render-core/generated/deltaLayoutV2';
 
 /**
- * Byte offset of the delta header's `flags` u16 — the last 2 bytes of the 12 B
- * header (`magic` u8x4 + `version` u16 + `count` u32 + `flags` u16), per
- * `schema/delta-v2.json` and `encodeDeltaBuffer.ts#writeHeaderV2`. There is no
- * generated offset constant for the top-level delta header (only the bit
- * mask, `HEADER_FLAGS.BULK`), so the offset is pinned here against the same
- * schema the writer and every other reader are pinned against.
+ * Byte offset of the delta header's `flags` u16, per `schema/delta-v2.json`. No generated
+ * offset constant exists for the top-level header (only the bit mask `HEADER_FLAGS.BULK`), so
+ * this is pinned here against the same schema the writer is pinned against.
  */
 const DELTA_HEADER_FLAGS_OFFSET = 10;
 
 /**
- * Byte offset of the delta header's `count` u32 — the total UPSERT + REMOVE +
- * REORDER record count `encodeDeltaBuffer.ts#writeHeaderV2` writes at
- * `view.setUint32(6, records.length, true)`. `DeltaSerializerV2` computes this
- * count internally and only ever surfaces it inside a `devTrace(...)` closure
- * (never a return value), so it is not readable from the serializer itself —
- * it is readable from the SAME bytes this host already receives, at this
- * fixed offset, pinned against the same schema `DELTA_HEADER_FLAGS_OFFSET` is.
+ * Byte offset of the delta header's `count` u32. `DeltaSerializerV2` computes this internally
+ * but only ever surfaces it inside a `devTrace(...)` closure, never a return value — so it's
+ * read here from the same bytes this host already receives, at this fixed offset.
  */
 const DELTA_HEADER_COUNT_OFFSET = 6;
 
@@ -35,27 +28,16 @@ export interface HostCounts {
   bulkCalls: number;
   /** Summed `byteLength` across every `applyDeltas` buffer. */
   deltaBytes: number;
-  /**
-   * Summed record `count` (UPSERT + REMOVE + REORDER, per the header's u32)
-   * across every `applyDeltas` buffer — how many elements/reorders the
-   * renderer was told about, distinct from how many BYTES that cost.
-   */
+  /** Summed record `count` (UPSERT + REMOVE + REORDER) across every `applyDeltas` buffer —
+   *  distinct from `deltaBytes`. */
   deltaRecords: number;
   /** Summed `byteLength` across every `setChrome` push. */
   chromeBytes: number;
   /** `render` invocations. */
   renderCalls: number;
-  /**
-   * `setViewport` invocations. Counted for host-seam completeness — every
-   * call the engine makes across this boundary has a field here — but NOT
-   * one of the closed `PERF_METRICS` `collect.ts` reports: no committed
-   * script's phase has needed "how many times did the viewport get pushed"
-   * distinct from `framesSignalled` (the frame-loop wake count `camera` and
-   * every other step kind already drives), and this harness does not invent
-   * a metric a script does not yet need. It stays on `HostCounts` rather
-   * than being dropped so a future viewport-focused script/metric has a
-   * value to read without adding a new counting site at this seam.
-   */
+  /** `setViewport` invocations. Counted for host-seam completeness but deliberately NOT one of
+   *  `collect.ts`'s `PERF_METRICS` — no committed script needs it distinct from
+   *  `framesSignalled`. Kept on `HostCounts` for a future viewport-focused metric to read. */
   viewportPushes: number;
 }
 
@@ -73,31 +55,13 @@ function zeroCounts(): HostCounts {
 }
 
 /**
- * A `RenderCoreHost` that performs no rasterization and instead counts what
- * crossed the seam. This is the measuring instrument the perf harness reads,
- * not a stub built only to let the engine boot — an implementation that
- * returned zeros for everything would silently measure half the system.
- *
- * Required (non-optional) `RenderCoreHost` members are all implemented, so
- * the engine's normal frame loop (scene delta → viewport → chrome → render →
- * gesture-modifier cleanup → font/asset registration → readback) runs
- * end-to-end without a missing-member crash. Members left off are the
- * OPTIONAL ones the engine already degrades gracefully without, and which
- * this harness's scene-and-frame-counting job never reaches:
- *
- * - `resizeSurface`, `setDebugTiles`, `setPhantomCheck`, `gpuTiming` — dev
- *   tooling and surface-resize concerns; unused headless.
- * - `awaitPresentedScene`, `frameMetrics`, `textLayoutSnapshotAvailability`,
- *   `readFrameMetrics`, `textLayoutSnapshot`, `registerAssetRgba`,
- *   `rasterExport`, `exportTransport` — every call site in
- *   `RenderCoreCanvasEngine` guards these behind `core?.member` /
- *   `if (core.member)` before use, so an absent member is read as "this host
- *   doesn't offer that", never called.
- * - `textLayoutMetrics` — deliberately absent (not merely unimplemented).
- *   With no metrics transport installed, the engine's text-intrinsic
- *   geometry stage returns an empty plan before touching a node, which is
- *   the exact semantics later fixed-size-text-only measurement tasks need.
- *   Adding it here would fake a capability nothing in this harness backs.
+ * A `RenderCoreHost` that counts what crossed the seam instead of rasterizing — the measuring
+ * instrument this harness reads, not a stub (zeros for everything would silently measure half
+ * the system). Every REQUIRED member is implemented so the engine's frame loop runs end to
+ * end; every member left off is OPTIONAL and already guarded by callers (`core?.member`).
+ * `textLayoutMetrics` is DELIBERATELY absent, not merely unimplemented: with no metrics
+ * transport installed, the engine's text-intrinsic geometry stage returns an empty plan rather
+ * than faking a capability nothing here backs.
  */
 export function createRecordingHost(): {
   host: RenderCoreHost;
@@ -158,9 +122,8 @@ export function createRecordingHost(): {
     registerFont(): void {},
     registerAsset(): void {},
     layoutSnapshot(_nodeId: number): Uint8Array | null {
-      // Honest cache-miss: no render-core pre-pass ever runs against this
-      // host, so a synchronous snapshot is never available. Callers already
-      // fall back to in-thread layout on a miss.
+      // Honest cache-miss: no render-core pre-pass runs against this host; callers
+      // already fall back to in-thread layout on a miss.
       return null;
     },
     samplePixel(_x: number, _y: number): RGBA | null {
@@ -177,11 +140,8 @@ export function createRecordingHost(): {
     host,
     counts,
     reset(): void {
-      // Reassigns every field FROM `zeroCounts()` — the same function that
-      // defines the shape at construction — so `reset` cannot drift from
-      // `HostCounts` as fields are added. Mutates the existing `counts`
-      // object in place (never replaces the reference) because the caller
-      // destructured it once and keeps reading through that binding.
+      // Mutates `counts` in place via `zeroCounts()` rather than replacing the
+      // reference — the caller destructured it once and reads through that binding.
       Object.assign(counts, zeroCounts());
     },
   };
