@@ -128,8 +128,12 @@ jobs:
               break
             fi
           done
+          # Its own statement, never inlined into `echo`: a substitution that
+          # fails inside an argument keeps echo's exit 0, and an empty
+          # candidate list renders as the ordinary "no baseline found".
+          CANDIDATES=$(paste -sd, - <<< "$ANCESTORS")
           echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "candidates=$(paste -sd, - <<< "$ANCESTORS")" >> "$GITHUB_OUTPUT"
+          echo "candidates=$CANDIDATES" >> "$GITHUB_OUTPUT"
 
       - name: Measure HEAD
         if: steps.scope.outputs.run == 'true'
@@ -164,7 +168,8 @@ jobs:
         run: |
           set -o pipefail
           warn() { echo "::warning title=perf comment not posted::$1"; exit 1; }
-          MARKER=$(head -n 1 testing/perf/comment.md)
+          MARKER=$(head -n 1 testing/perf/comment.md) \
+            || warn "could not read the rendered comment at testing/perf/comment.md"
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
@@ -299,7 +304,7 @@ jobs:
         run: |
           set -o pipefail
           warn() { echo "::warning title=perf timing comment not posted::$1"; exit 1; }
-          MARKER=$(head -n 1 "$TIMING_MD")
+          MARKER=$(head -n 1 "$TIMING_MD") || warn "could not read the rendered timing comment at $TIMING_MD"
           # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
           # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
           ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
