@@ -476,6 +476,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(debug_assertions)]
+            commands::dev_file_picker_override_path,
+            #[cfg(debug_assertions)]
+            commands::dev_read_file_picker_override,
             commands::frame_commit,
             commands::read_presentation_state,
             commands::resize_surface,

@@ -92,6 +92,7 @@ describe('test-only embedded WebDriver', () => {
               permissions: [
                 'core:default',
                 'dialog:default',
+                'fs:allow-read-file',
                 'fs:allow-write-file',
                 'wdio:default',
                 'wdio-webdriver:default',

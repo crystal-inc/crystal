@@ -1,9 +1,10 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import type { PenpotImportResult } from './importPenpotFile';
 import { useImportPenpotFileMutation } from './mutations/useImportPenpotFileMutation';
 
@@ -20,7 +21,6 @@ export function ImportPenpotButton({
   const pendingRef = useRef<PenpotImportResult | null>(null);
   const mountedRef = useRef(true);
   const generationRef = useRef(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const mutation = useImportPenpotFileMutation(location);
 
   useMountEffect(() => {
@@ -47,13 +47,18 @@ export function ImportPenpotButton({
     onImported(result.workspaceId);
   };
 
-  const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const generation = ++generationRef.current;
-    discard();
-    mutation.reset();
+  const handleImport = async () => {
+    let generation: number | null = null;
     try {
+      const files = await pickFilesWithFeedback({
+        selection: 'single',
+        filters: [{ label: 'Penpot', extensions: ['penpot'] }],
+      });
+      if (!files) return;
+      const file = await files[0].toFile();
+      generation = ++generationRef.current;
+      discard();
+      mutation.reset();
       const result = await mutation.mutateAsync(file);
       if (!mountedRef.current || generation !== generationRef.current) {
         result.dispose();
@@ -64,16 +69,11 @@ export function ImportPenpotButton({
         onImported(result.workspaceId);
       }
     } catch (error) {
-      if (mountedRef.current && generation === generationRef.current) {
-        console.error('.penpot import error:', error);
-      }
-    } finally {
       if (
         mountedRef.current &&
-        generation === generationRef.current &&
-        inputRef.current
+        (generation === null || generation === generationRef.current)
       ) {
-        inputRef.current.value = '';
+        console.error('.penpot import error:', error);
       }
     }
   };
@@ -82,18 +82,11 @@ export function ImportPenpotButton({
     <>
       <Button
         icon={<FileUp aria-hidden='true' size={15} />}
-        onClick={() => inputRef.current?.click()}
+        onClick={() => void handleImport()}
         disabled={mutation.isPending}
       >
         {mutation.isPending ? 'Importing…' : 'Import .penpot'}
       </Button>
-      <input
-        ref={inputRef}
-        type='file'
-        accept='.penpot'
-        onChange={(event) => void handleImport(event)}
-        className='hidden'
-      />
       {mutation.isError ? (
         <p role='alert' className='text-section-label text-foreground-muted'>
           {mutation.error instanceof Error

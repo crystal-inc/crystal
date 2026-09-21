@@ -15,8 +15,9 @@ import type { LiveAgentRunState } from '@/features/ai-agent/agentRunState';
 import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiChatInput } from '@/features/editor/ui/ai';
-import { getClientHost } from '@/platform/clientHostRegistry';
+import { getClientHost } from '@/platform';
 import type { LocalFileReference } from '@/platform/ClientHost';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import { AiChatTranscript } from './AiChatTranscript';
 import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
 import type { PendingAgentMessage } from './useAiChatTasks';
@@ -124,7 +125,7 @@ export function AiChatSpace({
   const panelRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileHost = getClientHost().files;
-  const pickLocalFiles = fileHost.pickLocalFiles;
+  const canPickLocalFiles = fileHost.exposesLocalFileReferences === true;
   const projection =
     agentRun?.state.kind === 'running' ||
     agentRun?.state.kind === 'terminal' ||
@@ -283,10 +284,17 @@ export function AiChatSpace({
   });
 
   const handleAddAttachments = async () => {
-    if (!pickLocalFiles) return;
+    if (!canPickLocalFiles) return;
     try {
-      addLocalFiles(await pickLocalFiles());
-    } catch {
+      const files = await pickFilesWithFeedback({ selection: 'multiple' });
+      if (!files) return;
+      addLocalFiles(
+        files.flatMap((file) =>
+          file.localReference ? [file.localReference] : [],
+        ),
+      );
+    } catch (error) {
+      console.error('Attachment selection failed', error);
       // Closing or failing the native picker leaves the composer untouched.
     }
   };
@@ -482,7 +490,9 @@ export function AiChatSpace({
           inputDisabled={submissionDisabled || childSelected}
           submitDisabled={submissionDisabled || childSelected}
           attachments={attachments}
-          onAddAttachments={pickLocalFiles ? handleAddAttachments : undefined}
+          onAddAttachments={
+            canPickLocalFiles ? handleAddAttachments : undefined
+          }
           onRemoveAttachment={handleRemoveAttachment}
           autoFocus
         />

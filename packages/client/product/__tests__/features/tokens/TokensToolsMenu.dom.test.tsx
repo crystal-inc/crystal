@@ -24,11 +24,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { addTestSet } from '../../_tokenTestUtils';
+import { pickFiles as hostPickFiles } from '../../_setup/clientHost';
 
 vi.mock('@/platform/saveFile', () => ({ saveFile: vi.fn() }));
 
@@ -217,37 +220,41 @@ describe('Tokens panel — tools menu', () => {
   });
 
   it('Import opens the file picker and replaces the store from the chosen file', async () => {
-    const pickerOpened = vi.spyOn(HTMLInputElement.prototype, 'click');
-    const { user, container, doc } = await openToolsMenu();
+    const file = new File(
+      [
+        JSON.stringify({
+          kind: 'crystal-token-store',
+          schemaVersion: 1,
+          tokens: {},
+          tokenSets: { imported: { id: 'imported', name: 'Imported' } },
+          themes: {},
+          themeGroups: {},
+          activeThemes: {},
+          tokenSetOrder: ['imported'],
+          tokenSetStatuses: { imported: 'enabled' },
+        }),
+      ],
+      'tokens.crystal.json',
+      { type: 'application/json' },
+    );
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: file.name,
+          size: file.size,
+          mediaType: file.type,
+          toFile: async () => file,
+        },
+      ],
+    });
+    const { user, doc } = await openToolsMenu();
 
     await user.click(toolsEntry('Import'));
 
-    expect(pickerOpened).toHaveBeenCalled();
-
-    const picker = container.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!picker) throw new Error('The panel renders no file picker for Import');
-    await userEvent.upload(
-      picker,
-      new File(
-        [
-          JSON.stringify({
-            kind: 'crystal-token-store',
-            schemaVersion: 1,
-            tokens: {},
-            tokenSets: { imported: { id: 'imported', name: 'Imported' } },
-            themes: {},
-            themeGroups: {},
-            activeThemes: {},
-            tokenSetOrder: ['imported'],
-            tokenSetStatuses: { imported: 'enabled' },
-          }),
-        ],
-        'tokens.crystal.json',
-        { type: 'application/json' },
-      ),
+    await waitFor(() =>
+      expect(doc.tokenStore.getSetOrder()).toEqual(['imported']),
     );
-
-    await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual(['imported']));
   });
 
   /**
@@ -258,16 +265,23 @@ describe('Tokens panel — tools menu', () => {
    */
   it('reports a rejected import as a toast, leaving the store alone', async () => {
     const alerted = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    const { user, container, doc } = await openToolsMenu();
+    const file = new File(['{ not json'], 'broken.json', {
+      type: 'application/json',
+    });
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: file.name,
+          size: file.size,
+          mediaType: file.type,
+          toFile: async () => file,
+        },
+      ],
+    });
+    const { user, doc } = await openToolsMenu();
 
     await user.click(toolsEntry('Import'));
-
-    const picker = container.querySelector<HTMLInputElement>('input[type="file"]');
-    if (!picker) throw new Error('The panel renders no file picker for Import');
-    await userEvent.upload(
-      picker,
-      new File(['{ not json'], 'broken.json', { type: 'application/json' }),
-    );
 
     await waitFor(() => {
       const [toast] = getToastsSnapshot();

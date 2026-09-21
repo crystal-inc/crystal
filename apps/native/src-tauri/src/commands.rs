@@ -62,6 +62,34 @@ use crate::native_profile_trace::{
 };
 use crate::AppState;
 
+#[cfg(debug_assertions)]
+const DEV_FILE_PICKER_PATH_ENV: &str = "CRYSTAL_DEV_FILE_PICKER_PATH";
+
+/// Development-only escape hatch for exercising importers when macOS's shared
+/// Open/Save Panel service is unhealthy. Production never exposes this path.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub fn dev_file_picker_override_path() -> Option<String> {
+    std::env::var(DEV_FILE_PICKER_PATH_ENV)
+        .ok()
+        .filter(|path| !path.is_empty())
+}
+
+/// Return the opted-in fixture as binary IPC instead of JSON-expanding a
+/// multi-megabyte design file.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn dev_read_file_picker_override() -> Result<Response, String> {
+    let path = std::env::var(DEV_FILE_PICKER_PATH_ENV)
+        .map_err(|_| format!("{DEV_FILE_PICKER_PATH_ENV} is not configured"))?;
+    let display_path = path.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(path))
+        .await
+        .map_err(|error| format!("development file read task failed: {error}"))?
+        .map_err(|error| format!("failed to read development file {display_path:?}: {error}"))?;
+    Ok(Response::new(bytes))
+}
+
 // ── integration-proof instrument (dev and release-derived E2E) ───────────────
 
 /// Log the FIRST time each command name is invoked. In a headless native session,
