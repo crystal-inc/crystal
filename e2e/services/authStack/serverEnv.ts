@@ -24,6 +24,12 @@ const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   'AUTH_OIDC_PROVIDERS_JSON',
 ]);
 
+/**
+ * The application page a confirmation mail links to. Exported so the account provisioning that
+ * reads the mail looks for exactly the path this module told the server to mail.
+ */
+export const AUTH_CONFIRM_PAGE_PATH = '/auth/confirm';
+
 export interface AuthStackEndpoints {
   readonly databaseUrl: string;
   readonly redisUrl: string;
@@ -95,7 +101,7 @@ export function composeServerEnv(
     // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
     CORS_ORIGINS: webOrigin,
-    AUTH_APP_CONFIRM_URL: `${webOrigin}/auth/confirm`,
+    AUTH_APP_CONFIRM_URL: `${webOrigin}${AUTH_CONFIRM_PAGE_PATH}`,
     AUTH_APP_RESET_URL: `${webOrigin}/auth/reset`,
     // main/compose.ts and main/api.ts only mount the auth + realtime surfaces under
     // `production` — see the NODE_ENV comment in apps/server/.env.example.
