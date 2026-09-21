@@ -50,18 +50,51 @@ afterEach(() => {
 });
 
 describe('AutoLayout baseline cross-align cell', () => {
-  it('shows the Baseline cell for a HORIZONTAL layout and writes vertical alignment', async () => {
+  it('reveals horizontal text baseline alignment only through advanced settings', async () => {
     const { user, readCross } = await renderDetails('horizontal');
 
-    const baseline = screen.getByRole('button', { name: 'Baseline' });
-    expect(baseline).toBeTruthy();
+    expect(
+      screen.queryByRole('checkbox', { name: 'Text baseline alignment' }),
+    ).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Distribution' })).toBeTruthy();
+    expect(
+      screen.queryByRole('combobox', { name: 'Inside stroke' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Canvas stacking' }),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
+
+    const baseline = screen.getByRole('checkbox', {
+      name: 'Text baseline alignment',
+    });
+    expect(
+      screen.getByRole('combobox', { name: 'Inside stroke' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('combobox', { name: 'Canvas stacking' }),
+    ).toBeTruthy();
 
     await user.click(baseline);
     await waitFor(() => expect(readCross()).toBe('baseline'));
   });
 
-  it('hides the Baseline cell for a VERTICAL layout (host gating)', async () => {
-    await renderDetails('vertical');
-    expect(screen.queryByRole('button', { name: 'Baseline' })).toBeNull();
+  it('keeps text baseline alignment unavailable for a vertical layout', async () => {
+    const { user } = await renderDetails('vertical');
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
+
+    expect(
+      screen.queryByRole('checkbox', { name: 'Text baseline alignment' }),
+    ).toBeNull();
   });
 });

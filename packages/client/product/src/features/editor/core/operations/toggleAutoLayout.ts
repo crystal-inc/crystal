@@ -51,7 +51,7 @@ async function _toggleAutoLayout(
     }
   }
 
-  // Shift+A follows the same common-contract rule as the property panel. A
+  // The toggle operation follows the property panel's common-contract rule. A
   // mixed selection has no single reversible intent: removing one subgroup
   // while wrapping the other would silently combine two destructive commands.
   // Reject before either operation receives a graph it could mutate.
@@ -84,7 +84,7 @@ async function _toggleAutoLayout(
 }
 
 /**
- * Canonical toggleAutoLayout — Shift+A semantic. Thin dispatcher over
+ * Programmatic toggleAutoLayout. Thin dispatcher over
  * `applyAutoLayout` (ADD) and `removeAutoLayout` (REMOVE) based on the
  * current state of each selected node.
  *

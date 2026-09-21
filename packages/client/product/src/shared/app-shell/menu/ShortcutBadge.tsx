@@ -1,12 +1,12 @@
-import { formatShortcutKeys } from '@/shared/utils/keyboard'
+import { formatShortcutKeys } from '@/shared/utils/keyboard';
 
 interface ShortcutBadgeProps {
-  keys: string[]
-  active?: boolean
+  keys: string[];
+  active?: boolean;
 }
 
-/** Displays keyboard shortcut keys with platform-aware symbols. */
-export function ToolbarShortcutBadge({ keys, active }: ShortcutBadgeProps) {
+/** Platform-aware shortcut hint shared by toolbar dropdowns and context menus. */
+export function MenuShortcutBadge({ keys, active }: ShortcutBadgeProps) {
   return (
     <span
       className={`ml-auto flex items-center gap-0.5 text-caption text-app-label-muted ${active ? 'opacity-80' : ''}`}
@@ -17,5 +17,5 @@ export function ToolbarShortcutBadge({ keys, active }: ShortcutBadgeProps) {
         </kbd>
       ))}
     </span>
-  )
+  );
 }

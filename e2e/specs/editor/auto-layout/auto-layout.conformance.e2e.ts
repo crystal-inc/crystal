@@ -1,4 +1,4 @@
-import { expect } from '@wdio/globals';
+import { browser, expect } from '@wdio/globals';
 
 import {
   channelDistance,
@@ -12,6 +12,7 @@ import {
 } from '../../../conformance/autoLayoutConformance.ts';
 import {
   accessibleElementBounds,
+  findAllByAccessibleName,
   readElementEnabled,
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
@@ -144,6 +145,33 @@ async function selectPath(
   path: readonly [string, ...string[]],
 ) {
   await harness.editor.selectLayerPath(path);
+}
+
+async function revealAutoLayoutAdvanced(harness: Harness): Promise<void> {
+  const closedTriggers = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Show advanced auto layout options',
+    browser,
+  );
+  if (closedTriggers.length === 1) {
+    await (
+      await harness.editor.property('Show advanced auto layout options')
+    ).click();
+    return;
+  }
+
+  const openTriggers = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    'Hide advanced auto layout options',
+    browser,
+  );
+  if (closedTriggers.length === 0 && openTriggers.length === 1) return;
+
+  throw new Error(
+    `Expected one auto-layout advanced-settings trigger, found ${closedTriggers.length} closed and ${openTriggers.length} open`,
+  );
 }
 
 function expectDifferentPixel(
@@ -1014,6 +1042,7 @@ describe('Auto Layout current-contract product conformance', () => {
     const wrappedC = await exactBounds(harness, 'AL W C');
     const wrappedA = await exactBounds(harness, 'AL W A');
     expect(wrappedC.y - wrappedA.y).toBe(74);
+    await revealAutoLayoutAdvanced(harness);
     await (
       await harness.editor.property('Row distribution')
     ).chooseOption('Space between rows');
@@ -1503,9 +1532,10 @@ describe('Auto Layout current-contract product conformance', () => {
     await (await harness.editor.property('Padding right')).setNumber(13);
     await (await harness.editor.property('Padding bottom')).setNumber(17);
     await (await harness.editor.property('Padding left')).setNumber(19);
+    await revealAutoLayoutAdvanced(harness);
     await (
-      await harness.editor.property('Include inside stroke in layout')
-    ).waitForValue('true');
+      await harness.editor.property('Inside stroke')
+    ).waitForValue('included');
     await (await harness.editor.property('Width')).setNumber(10);
     const first = await exactBounds(harness, 'AL H A');
     const parent = await exactBounds(harness, 'AL Horizontal');
@@ -1760,9 +1790,10 @@ describe('Auto Layout current-contract product conformance', () => {
       'AL Fill Padded',
     ]);
     await (await harness.editor.property('Padding shorthand')).setNumber(20);
+    await revealAutoLayoutAdvanced(harness);
     await (
-      await harness.editor.property('Include inside stroke in layout')
-    ).waitForValue('true');
+      await harness.editor.property('Inside stroke')
+    ).waitForValue('included');
     const paddedStrokes = harness.editor.appearance('stroke');
     await paddedStrokes.add();
     await (await paddedStrokes.item(1).control('width')).setNumber(5);
@@ -1841,9 +1872,10 @@ describe('Auto Layout current-contract product conformance', () => {
         'AL Nested Inner',
         'AL Fill Padded',
       ]);
+      await revealAutoLayoutAdvanced(harness);
       await (
-        await harness.editor.property('Include inside stroke in layout')
-      ).waitForValue('true');
+        await harness.editor.property('Inside stroke')
+      ).waitForValue('included');
     });
     await evidence('AL-E2E-BOX-003', async () => {
       expect(paddedAfterParentStroke.x).toBeCloseTo(
@@ -2826,7 +2858,10 @@ describe('Auto Layout current-contract product conformance', () => {
     ).click({ at: { x: 0.1, y: 0.5 } });
     await harness.editor.waitForSelectedNames(['AL H B']);
     await selectPath(harness, ['AL Horizontal']);
-    await (await harness.editor.property('First child on top')).click();
+    await revealAutoLayoutAdvanced(harness);
+    await (
+      await harness.editor.property('Canvas stacking')
+    ).chooseOption('First on top');
     await (
       await harness.editor.node('AL H B')
     ).click({ at: { x: 0.1, y: 0.5 } });
@@ -3021,15 +3056,17 @@ describe('Auto Layout current-contract product conformance', () => {
       height: overlapOriginal.height,
     });
     await (await harness.editor.property('Gap')).waitForValue('-40');
+    await revealAutoLayoutAdvanced(harness);
     await (
-      await harness.editor.property('First child on top')
-    ).waitForValue('true');
+      await harness.editor.property('Canvas stacking')
+    ).waitForValue('first-on-top');
     await reloadAt100Percent(harness);
     await selectPath(harness, ['AL Overlap Copy']);
     await (await harness.editor.property('Gap')).waitForValue('-40');
+    await revealAutoLayoutAdvanced(harness);
     await (
-      await harness.editor.property('First child on top')
-    ).waitForValue('true');
+      await harness.editor.property('Canvas stacking')
+    ).waitForValue('first-on-top');
     await evidence('FIG-OBS-056', async () => {
       const copyAfterReload = await exactBounds(harness, 'AL Overlap Copy');
       expect(copyAfterReload.width).toBeCloseTo(overlapOriginal.width, 3);
@@ -4043,9 +4080,10 @@ describe('Auto Layout current-contract product conformance', () => {
     await (
       await conflictStrokes.item(1).control('position')
     ).chooseOption('Inside');
+    await revealAutoLayoutAdvanced(harness);
     await (
-      await harness.editor.property('Include inside stroke in layout')
-    ).waitForValue('true');
+      await harness.editor.property('Inside stroke')
+    ).waitForValue('included');
     await applyTokenFromMenu(harness, 'layout.stroke', ['Stroke Width']);
     await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 

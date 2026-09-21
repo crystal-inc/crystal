@@ -28,10 +28,17 @@ export function buildApplyMenu(
   type: TokenType,
   targets: readonly BindingTarget[],
 ): ApplyMenuNode[] {
+  // Position is editable on the canvas, but is not offered as a token
+  // application target in the Tokens panel's right-click menu.
+  const menuTargets = targets.filter(
+    (target) =>
+      target.kind !== 'transform' ||
+      (target.field !== 'x' && target.field !== 'y'),
+  );
   if (type === 'dimension' || type === 'number') {
-    return buildUmbrellaMenu(targets, type === 'number');
+    return buildUmbrellaMenu(menuTargets, type === 'number');
   }
-  return buildFlatMenu(targets);
+  return buildFlatMenu(menuTargets);
 }
 
 // ─── Label tables ────────────────────────────────────────────────────────────────
@@ -50,8 +57,6 @@ const TEXT_FIELD_LABEL: Record<string, string> = {
 };
 
 const TRANSFORM_FIELD_LABEL: Record<string, string> = {
-  x: 'X',
-  y: 'Y',
   width: 'Width',
   height: 'Height',
   rotation: 'Rotation',
@@ -198,8 +203,6 @@ function buildUmbrellaMenu(
   const bgBlur = targets.find(
     (t) => t.kind === 'effect' && t.field === 'radius',
   );
-  const x = targets.find((t) => t.kind === 'transform' && t.field === 'x');
-  const y = targets.find((t) => t.kind === 'transform' && t.field === 'y');
   const rotation = targets.find(
     (t) => t.kind === 'transform' && t.field === 'rotation',
   );
@@ -281,8 +284,6 @@ function buildUmbrellaMenu(
 
   if (bgBlur)
     out.push({ kind: 'item', label: 'Background blur', target: bgBlur });
-  if (x) out.push({ kind: 'item', label: 'X', target: x });
-  if (y) out.push({ kind: 'item', label: 'Y', target: y });
   if (includeRotation && rotation)
     out.push({ kind: 'item', label: 'Rotation', target: rotation });
 

@@ -5,8 +5,9 @@ import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLa
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
- * Interactive Shift+A behavior — reads from the selection store and delegates
- * to the canonical `toggleAutoLayout` surface op (which handles all the
+ * Interactive toggle for callers that explicitly request toggling. Reads from
+ * the selection store and delegates to the canonical `toggleAutoLayout` surface
+ * op (which handles all the
  * per-cardinality branching). Updates the selection to the resulting frame(s).
  *
  * For programmatic use (AI bridge, tests), call `toggleAutoLayout({ nodeIds })`

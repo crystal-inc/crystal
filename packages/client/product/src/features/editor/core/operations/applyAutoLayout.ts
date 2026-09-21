@@ -76,26 +76,30 @@ export async function _applyAutoLayout(
     }
     if (getAutoLayoutConfig(node).hosts) {
       if (hasAutoLayout(node)) {
-        // Idempotent: already auto-layouted.
+        if (!input.wrapExistingAutoLayout) {
+          return { ok: true, data: { frameIds: [onlyId] } };
+        }
+        // Shift+A adds another layout level around an existing host.
+        // Continue to the shared wrap branch below.
+      } else {
+        const layoutChildIds = hasComponent(node, 'componentSet')
+          ? preserveOverlappingVariants(graph, onlyId)
+          : graph.getChildIds(onlyId);
+        const childBounds = layoutChildIds.map((childId) =>
+          getNodeWorldBounds(graph, childId),
+        );
+        writeLayout(
+          onlyId,
+          input.config,
+          inferCurrentLayoutFromBounds(
+            childBounds,
+            getNodeWorldBounds(graph, onlyId),
+            input.config?.direction,
+          ),
+        );
+        materializeSceneGeometry(graph, [onlyId]);
         return { ok: true, data: { frameIds: [onlyId] } };
       }
-      const layoutChildIds = hasComponent(node, 'componentSet')
-        ? preserveOverlappingVariants(graph, onlyId)
-        : graph.getChildIds(onlyId);
-      const childBounds = layoutChildIds.map((childId) =>
-        getNodeWorldBounds(graph, childId),
-      );
-      writeLayout(
-        onlyId,
-        input.config,
-        inferCurrentLayoutFromBounds(
-          childBounds,
-          getNodeWorldBounds(graph, onlyId),
-          input.config?.direction,
-        ),
-      );
-      materializeSceneGeometry(graph, [onlyId]);
-      return { ok: true, data: { frameIds: [onlyId] } };
     }
     // single non-host (primitive, or container like section) → fall through to wrap branch
   }
@@ -165,7 +169,8 @@ function preserveOverlappingVariants(
  *
  * - empty nodeIds                 → no-op
  * - any instance in the set       → rejects the whole operation pre-write
- * - single frame WITH layout      → no-op (idempotent — already applied)
+ * - single frame WITH layout      → no-op, unless `wrapExistingAutoLayout`
+ *                                   requests a new outer layout frame
  * - single frame WITHOUT layout   → adds layout in place
  * - single primitive              → wraps in new auto-layout frame
  * - multi-selection               → wraps ALL top-level nodes in ONE

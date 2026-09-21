@@ -10,13 +10,16 @@ interface ToggleProps extends Omit<
   /** Selected values disagree. The next activation resolves the batch to on. */
   mixed?: boolean;
   onChange: (checked: boolean) => void;
+  /** Opt into a black checked state; other toggles keep the primary accent. */
+  checkedColor?: 'primary' | 'black';
   className?: string;
 }
 
 /**
  * Panel boolean toggle — a themed checkbox that reads exactly like the rest of
  * the property panel: a subtle {@link `--panel-input-bg`} square when off, the
- * primary accent + a check when on. Built on a real (overlaid, transparent)
+ * primary accent (or an opted-in black fill) + a check when on. Built on a real
+ * (overlaid, transparent)
  * `<input type="checkbox">` so it keeps native checkbox semantics: `role="checkbox"`,
  * a readable `.checked`, keyboard/label toggling, and any forwarded `aria-*`
  * (spread via `...rest`, so callers pass `aria-label` for an accessible name).
@@ -26,6 +29,7 @@ export function Toggle({
   checked,
   mixed = false,
   onChange,
+  checkedColor = 'primary',
   className,
   disabled,
   ...rest
@@ -36,7 +40,9 @@ export function Toggle({
         'relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors',
         disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
         checked
-          ? 'border-primary bg-primary text-primary-foreground'
+          ? checkedColor === 'black'
+            ? 'border-black bg-black text-white'
+            : 'border-primary bg-primary text-primary-foreground'
           : 'border-border text-transparent',
         className,
       )}

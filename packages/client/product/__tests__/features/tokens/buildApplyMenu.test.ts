@@ -275,7 +275,15 @@ describe('buildApplyMenu', () => {
 
         const targets = compatibleTargetsForToken(node, type);
         expect(projectedTargetKeys(buildApplyMenu(type, targets))).toEqual(
-          new Set(targets.map(bindingTargetKey)),
+          new Set(
+            targets
+              .filter(
+                (target) =>
+                  target.kind !== 'transform' ||
+                  (target.field !== 'x' && target.field !== 'y'),
+              )
+              .map(bindingTargetKey),
+          ),
         );
       },
     );
@@ -294,17 +302,22 @@ describe('buildApplyMenu', () => {
   });
 
   describe('miscellaneous flat items', () => {
-    it('background blur, X, Y appear as top-level flat items', () => {
-      const bgBlur: BindingTarget = {
-        kind: 'effect',
-        effectKey: 'e1',
-        field: 'radius',
-      };
-      const x: BindingTarget = { kind: 'transform', field: 'x' };
-      const y: BindingTarget = { kind: 'transform', field: 'y' };
-      const menu = buildApplyMenu('dimension', [bgBlur, x, y]);
-      expect(menu.map((n) => n.label)).toEqual(['Background blur', 'X', 'Y']);
-      expect(menu.every((n) => n.kind === 'item')).toBe(true);
-    });
+    it.each(['dimension', 'spacing'] as const)(
+      'hides position targets from the %s right-click menu',
+      (type) => {
+        const bgBlur: BindingTarget = {
+          kind: 'effect',
+          effectKey: 'e1',
+          field: 'radius',
+        };
+        const x: BindingTarget = { kind: 'transform', field: 'x' };
+        const y: BindingTarget = { kind: 'transform', field: 'y' };
+        const menu = buildApplyMenu(type, [bgBlur, x, y]);
+        expect(projectedTargetKeys(menu)).toEqual(
+          new Set([bindingTargetKey(bgBlur)]),
+        );
+        expect(menu.every((n) => n.kind === 'item')).toBe(true);
+      },
+    );
   });
 });

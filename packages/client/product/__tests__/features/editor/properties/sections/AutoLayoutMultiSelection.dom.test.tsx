@@ -118,25 +118,21 @@ describe('Auto Layout Properties multi-selection', () => {
       (screen.getByLabelText('Padding shorthand') as HTMLInputElement)
         .placeholder,
     ).toBe('Mixed');
-    expect(
-      (screen.getByLabelText('Row gap') as HTMLInputElement).placeholder,
-    ).toBe('60');
     expect(screen.getByRole('group', { name: 'Mixed alignment' })).toBeTruthy();
     const topLeft = screen.getByRole('button', {
       name: 'Top Left alignment',
     });
     expect(topLeft.getAttribute('aria-pressed')).toBe('false');
     expect((topLeft as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Wrap' })).toBeNull();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
     expect(
-      screen
-        .getByRole('checkbox', { name: 'First child on top' })
-        .getAttribute('aria-checked'),
-    ).toBe('mixed');
-    expect(
-      screen
-        .getByRole('checkbox', { name: 'Wrap' })
-        .getAttribute('aria-checked'),
-    ).toBe('mixed');
+      screen.getByRole('combobox', { name: 'Canvas stacking' }).textContent,
+    ).toContain('Mixed');
 
     await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
     expect(

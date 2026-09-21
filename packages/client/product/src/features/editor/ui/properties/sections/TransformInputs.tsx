@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
 import type { FlexContainerSizing } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
@@ -9,7 +9,7 @@ import { PropertyInput } from '../inputs';
 import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 import { HugIcon } from './icons/HugIcon';
 import { FixedIcon } from './icons/FixedIcon';
-import { ConstraintsMiniIcon } from './icons/ConstraintsMiniIcon';
+import { ConstraintsToggleButton } from './ConstraintsToggleButton';
 import { ConstraintsSection } from './ConstraintsSection';
 import { useConstraints } from '../hooks/useConstraints';
 import type { ConstraintValue } from '@repo/engine/nodes';
@@ -98,53 +98,12 @@ function SizingToggle({
   );
 }
 
-/**
- * The "reveal Constraints" toggle shown in the Position header. Constraints are
- * rarely changed, so the section stays hidden until this is clicked (mirrors the
- * mature-tool affordance). Its glyph is a LIVE miniature of the pin widget — it
- * shows the selection's current constraints and updates as they change. The
- * button gets a subtle accent background while the section is open.
- */
-function ConstraintsToggleButton({
-  open,
-  onToggle,
-  horizontal,
-  vertical,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  horizontal: ConstraintValue | undefined;
-  vertical: ConstraintValue | undefined;
-}): ReactNode {
-  return (
-    <button
-      type='button'
-      onClick={onToggle}
-      title={open ? 'Hide constraints' : 'Show constraints'}
-      aria-label='Toggle constraints'
-      aria-pressed={open}
-      className='flex items-center justify-center h-7 w-7 shrink-0 rounded-md transition-colors cursor-pointer hover:bg-surface-hover'
-      style={
-        open
-          ? {
-              background: 'color-mix(in srgb, var(--primary) 12%, transparent)',
-            }
-          : undefined
-      }
-    >
-      <ConstraintsMiniIcon
-        horizontal={horizontal}
-        vertical={vertical}
-        size={14}
-      />
-    </button>
-  );
-}
-
 export function TransformInputs({
   selection,
+  showPosition = true,
 }: {
   selection: PropertyPanelSelection;
+  showPosition?: boolean;
 }) {
   const {
     x,
@@ -173,7 +132,7 @@ export function TransformInputs({
     setWidthSizing,
     setHeightSizing,
   } = useAutoLayout(selection.targets);
-  // Constraints are rarely changed, so they hide behind a toggle beside X/Y.
+  // Constraints are rarely changed, so they hide behind a toggle beside W/H.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
   // toggle AND the revealed section live here — nothing to lift or prop-drill.
   const {
@@ -188,6 +147,7 @@ export function TransformInputs({
     ? undefined
     : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
+  const clipContentInputId = useId();
   const firstId = selection.bindingNodeId;
   const singleSceneTarget =
     selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
@@ -259,7 +219,7 @@ export function TransformInputs({
     >
       <Properties.Stack gap='1.5'>
         {supportsAutoLayout && (
-          <div className='mb-0.5'>
+          <div>
             <PropertyDecisionBoundary
               availability={selection.property(
                 PROPERTY_TARGET.children.flexLayout,
@@ -269,185 +229,149 @@ export function TransformInputs({
             </PropertyDecisionBoundary>
           </div>
         )}
-        <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
-          {/* Constraints keep their existing conditional trigger beside the
-              Position controls; only the surrounding layout is compacted. */}
-          <Properties.Field
-            className='min-w-0 pr-2'
-            gutter={
-              canConstrain ? (
-                <PropertyDecisionBoundary
-                  availability={selection.property(
-                    PROPERTY_TARGET.constraints.horizontal,
-                  )}
-                >
+
+        <Properties.Field
+          className='!items-start'
+          gutter={
+            canConstrain ? (
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.constraints.horizontal,
+                )}
+              >
+                <div>
                   <ConstraintsToggleButton
                     open={constraintsOpen}
                     onToggle={() => setConstraintsOpen((open) => !open)}
                     horizontal={constraintH}
                     vertical={constraintV}
                   />
-                </PropertyDecisionBoundary>
-              ) : undefined
-            }
-          >
-            <div data-transform-column='position'>
-              <Properties.Stack gap='1.5'>
-                <PropertyDecisionBoundary
-                  availability={selection.property(PROPERTY_TARGET.transform.x)}
-                >
-                  <PropertyInput
-                    nodeId={positionReadOnly ? undefined : firstId}
-                    sceneTarget={singleSceneTarget}
-                    target={
-                      positionReadOnly
-                        ? undefined
-                        : { kind: 'transform', field: 'x' }
-                    }
-                    label='X'
-                    value={valueOrFallback<number>(x, 0)}
-                    onChange={setX}
-                    readOnly={positionReadOnly}
-                    mixed={isMixed(x)}
-                    mixedDetails={popover('x')}
-                  />
-                </PropertyDecisionBoundary>
-                <PropertyDecisionBoundary
-                  availability={selection.property(PROPERTY_TARGET.transform.y)}
-                >
-                  <PropertyInput
-                    nodeId={positionReadOnly ? undefined : firstId}
-                    sceneTarget={singleSceneTarget}
-                    target={
-                      positionReadOnly
-                        ? undefined
-                        : { kind: 'transform', field: 'y' }
-                    }
-                    label='Y'
-                    value={valueOrFallback<number>(y, 0)}
-                    onChange={setY}
-                    readOnly={positionReadOnly}
-                    mixed={isMixed(y)}
-                    mixedDetails={popover('y')}
-                  />
-                </PropertyDecisionBoundary>
-              </Properties.Stack>
-            </div>
-          </Properties.Field>
-
-          <div
-            data-transform-column='layout'
-            className='min-w-0 border-l border-[var(--panel-separator)] pl-2'
-          >
+                </div>
+              </PropertyDecisionBoundary>
+            ) : undefined
+          }
+        >
+          <div className='relative'>
+            <div
+              aria-hidden='true'
+              className='pointer-events-none absolute inset-y-0 left-1/2 border-l border-[var(--panel-separator)]'
+            />
             <Properties.Stack gap='1.5'>
-              <PropertyDecisionBoundary
-                availability={selection.property(
-                  PROPERTY_TARGET.transform.width,
-                )}
+              <div
+                data-transform-column='layout'
+                className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
               >
-                <PropertyInput
-                  nodeId={firstId}
-                  sceneTarget={singleSceneTarget}
-                  target={{ kind: 'transform', field: 'width' }}
-                  label={wLabel}
-                  ariaLabel='Width'
-                  value={valueOrFallback<number>(width, 0)}
-                  onChange={setWidth}
-                  editBinding={widthEdit}
-                  readOnly={isLineOrArrow}
-                  min={1}
-                  mixed={isMixed(width)}
-                  mixedDetails={popover('width')}
-                />
-              </PropertyDecisionBoundary>
-              <PropertyDecisionBoundary
-                availability={selection.property(
-                  PROPERTY_TARGET.transform.height,
-                )}
+                <div className='min-w-0 pr-2'>
+                  <PropertyDecisionBoundary
+                    availability={selection.property(
+                      PROPERTY_TARGET.transform.width,
+                    )}
+                  >
+                    <PropertyInput
+                      nodeId={firstId}
+                      sceneTarget={singleSceneTarget}
+                      target={{ kind: 'transform', field: 'width' }}
+                      label={wLabel}
+                      ariaLabel='Width'
+                      value={valueOrFallback<number>(width, 0)}
+                      onChange={setWidth}
+                      editBinding={widthEdit}
+                      readOnly={isLineOrArrow}
+                      min={1}
+                      mixed={isMixed(width)}
+                      mixedDetails={popover('width')}
+                    />
+                  </PropertyDecisionBoundary>
+                </div>
+                <div className='min-w-0 pl-2'>
+                  <PropertyDecisionBoundary
+                    availability={selection.property(
+                      PROPERTY_TARGET.transform.height,
+                    )}
+                  >
+                    <PropertyInput
+                      nodeId={firstId}
+                      sceneTarget={singleSceneTarget}
+                      target={{ kind: 'transform', field: 'height' }}
+                      label={hLabel}
+                      ariaLabel='Height'
+                      value={valueOrFallback<number>(height, 0)}
+                      onChange={setHeight}
+                      editBinding={heightEdit}
+                      readOnly={isLineOrArrow}
+                      min={1}
+                      mixed={isMixed(height)}
+                      mixedDetails={popover('height')}
+                    />
+                  </PropertyDecisionBoundary>
+                </div>
+              </div>
+
+              <div
+                data-transform-actions
+                className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
               >
-                <PropertyInput
-                  nodeId={firstId}
-                  sceneTarget={singleSceneTarget}
-                  target={{ kind: 'transform', field: 'height' }}
-                  label={hLabel}
-                  ariaLabel='Height'
-                  value={valueOrFallback<number>(height, 0)}
-                  onChange={setHeight}
-                  editBinding={heightEdit}
-                  readOnly={isLineOrArrow}
-                  min={1}
-                  mixed={isMixed(height)}
-                  mixedDetails={popover('height')}
-                />
-              </PropertyDecisionBoundary>
+                <div className='min-w-0 pr-2'>
+                  <PropertyDecisionBoundary
+                    availability={selection.property(
+                      PROPERTY_TARGET.transform.rotation,
+                    )}
+                  >
+                    <PropertyInput
+                      // Rotation needs the same source metadata as X/Y and W/H so
+                      // token bindings remain visible and detachable in this panel.
+                      nodeId={firstId}
+                      sceneTarget={singleSceneTarget}
+                      target={{ kind: 'transform', field: 'rotation' }}
+                      label={<RotateCw size={12} />}
+                      ariaLabel='Rotation'
+                      value={valueOrFallback<number>(rotation, 0)}
+                      onChange={setRotation}
+                      suffix='°'
+                      mixed={isMixed(rotation)}
+                      mixedDetails={popover('rotation')}
+                    />
+                  </PropertyDecisionBoundary>
+                </div>
+                <div className='min-w-0 pl-2'>
+                  <div
+                    data-transform-action-buttons
+                    className='flex w-full overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
+                    style={{ background: 'var(--panel-input-bg)' }}
+                  >
+                    <PropertyDecisionBoundary
+                      availability={selection.property(
+                        PROPERTY_TARGET.transform.rotation,
+                      )}
+                    >
+                      <TransformActionButton
+                        onClick={rotate90}
+                        title='Rotate 90°'
+                        icon={<RotateCw size={14} />}
+                      />
+                    </PropertyDecisionBoundary>
+                    <PropertyDecisionBoundary
+                      availability={selection.property(
+                        PROPERTY_TARGET.transform.flipHorizontal,
+                      )}
+                    >
+                      <TransformActionButton
+                        onClick={toggleFlipHorizontal}
+                        title='Flip horizontal'
+                        icon={<FlipHorizontal2 size={14} />}
+                      />
+                      <TransformActionButton
+                        onClick={toggleFlipVertical}
+                        title='Flip vertical'
+                        icon={<FlipVertical2 size={14} />}
+                      />
+                    </PropertyDecisionBoundary>
+                  </div>
+                </div>
+              </div>
             </Properties.Stack>
           </div>
-        </div>
-
-        <div
-          data-transform-actions
-          className='mt-0.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
-        >
-          <div className='min-w-0 pr-2'>
-            <PropertyDecisionBoundary
-              availability={selection.property(
-                PROPERTY_TARGET.transform.rotation,
-              )}
-            >
-              <PropertyInput
-                // Same three as its siblings above. Without them `sourceable`
-                // is false, so the one target a Token can reach here —
-                // `geometry.rotation`, via a `number` Token — could be bound
-                // and then never shown as bound nor detached from the panel.
-                nodeId={firstId}
-                sceneTarget={singleSceneTarget}
-                target={{ kind: 'transform', field: 'rotation' }}
-                label={<RotateCw size={12} />}
-                ariaLabel='Rotation'
-                value={valueOrFallback<number>(rotation, 0)}
-                onChange={setRotation}
-                suffix='°'
-                mixed={isMixed(rotation)}
-                mixedDetails={popover('rotation')}
-              />
-            </PropertyDecisionBoundary>
-          </div>
-          <div className='min-w-0 pl-2'>
-            <div
-              data-transform-action-buttons
-              className='flex w-full overflow-hidden rounded-md [&>button+button]:border-l [&>button+button]:border-[var(--panel-separator)]'
-              style={{ background: 'var(--panel-input-bg)' }}
-            >
-              <PropertyDecisionBoundary
-                availability={selection.property(
-                  PROPERTY_TARGET.transform.rotation,
-                )}
-              >
-                <TransformActionButton
-                  onClick={rotate90}
-                  title='Rotate 90°'
-                  icon={<RotateCw size={14} />}
-                />
-              </PropertyDecisionBoundary>
-              <PropertyDecisionBoundary
-                availability={selection.property(
-                  PROPERTY_TARGET.transform.flipHorizontal,
-                )}
-              >
-                <TransformActionButton
-                  onClick={toggleFlipHorizontal}
-                  title='Flip horizontal'
-                  icon={<FlipHorizontal2 size={14} />}
-                />
-                <TransformActionButton
-                  onClick={toggleFlipVertical}
-                  title='Flip vertical'
-                  icon={<FlipVertical2 size={14} />}
-                />
-              </PropertyDecisionBoundary>
-            </div>
-          </div>
-        </div>
+        </Properties.Field>
 
         {constraintsOpen && (
           <PropertyDecisionBoundary
@@ -460,28 +384,94 @@ export function TransformInputs({
             </Properties.Field>
           </PropertyDecisionBoundary>
         )}
+
         {supportsAutoLayout && (
           <PropertyDecisionBoundary
             availability={selection.property(
               PROPERTY_TARGET.children.flexLayoutLeaf.distribution.gap,
             )}
           >
-            <AutoLayoutDetails selection={selection} />
+            <AutoLayoutDetails
+              selection={selection}
+              hasConstraintsGutter={canConstrain}
+            />
           </PropertyDecisionBoundary>
         )}
+
+        {showPosition && (
+          <Properties.Field>
+            <div
+              data-transform-column='position'
+              className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+            >
+              <div className='min-w-0 pr-2'>
+                <PropertyDecisionBoundary
+                  availability={selection.property(PROPERTY_TARGET.transform.x)}
+                >
+                  <PropertyInput
+                    nodeId={positionReadOnly ? undefined : firstId}
+                    sceneTarget={singleSceneTarget}
+                    target={
+                      positionReadOnly
+                        ? undefined
+                        : { kind: 'transform', field: 'x' }
+                    }
+                    label='X'
+                    showUnboundTokenPicker={false}
+                    value={valueOrFallback<number>(x, 0)}
+                    onChange={setX}
+                    readOnly={positionReadOnly}
+                    mixed={isMixed(x)}
+                    mixedDetails={popover('x')}
+                  />
+                </PropertyDecisionBoundary>
+              </div>
+              <div className='min-w-0 pl-2'>
+                <PropertyDecisionBoundary
+                  availability={selection.property(PROPERTY_TARGET.transform.y)}
+                >
+                  <PropertyInput
+                    nodeId={positionReadOnly ? undefined : firstId}
+                    sceneTarget={singleSceneTarget}
+                    target={
+                      positionReadOnly
+                        ? undefined
+                        : { kind: 'transform', field: 'y' }
+                    }
+                    label='Y'
+                    showUnboundTokenPicker={false}
+                    value={valueOrFallback<number>(y, 0)}
+                    onChange={setY}
+                    readOnly={positionReadOnly}
+                    mixed={isMixed(y)}
+                    mixedDetails={popover('y')}
+                  />
+                </PropertyDecisionBoundary>
+              </div>
+            </div>
+          </Properties.Field>
+        )}
+
         <PropertyDecisionBoundary
           availability={selection.property(
             PROPERTY_TARGET.children.clipContent,
           )}
         >
           <Properties.Field>
-            <Properties.Row label='Clip content'>
+            <div className='inline-flex items-center gap-1.5'>
+              <label
+                htmlFor={clipContentInputId}
+                className='cursor-pointer text-section-label text-foreground-muted'
+              >
+                Clip content
+              </label>
               <Toggle
-                aria-label='Clip content'
+                id={clipContentInputId}
                 checked={valueOrFallback(clipContent, false)}
                 onChange={setClipContent}
+                checkedColor='black'
               />
-            </Properties.Row>
+            </div>
           </Properties.Field>
         </PropertyDecisionBoundary>
       </Properties.Stack>

@@ -36,6 +36,8 @@
     "./list/drag": "./src/list/drag/index.ts",
     "./color": "./src/color/index.ts",
     "./overlays": "./src/overlays/index.ts",
+    "./overlays/menuItemClassName": "./src/overlays/menuItemClassName.ts",
+    "./overlays/menuSurfaceMetrics": "./src/overlays/menuSurfaceMetrics.ts",
     "./hooks": "./src/hooks/index.ts",
     "./icons": "./src/icons/index.tsx"
   },

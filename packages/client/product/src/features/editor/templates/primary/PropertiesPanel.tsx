@@ -17,7 +17,6 @@ import {
   NodeNameInput,
   FramePresetsPanel,
   TransformInputs,
-  LayoutGridSection,
   FillInputs,
   StrokeInputs,
   RadialShapeInputs,
@@ -183,14 +182,11 @@ function SelectionInspector() {
         )}
       {singleTarget && <NodeNameInput selection={selection} />}
       {singleTarget && <ComponentSection selection={selection} />}
-      {has('transform') && <TransformInputs selection={selection} />}
-      {has('layoutGrid') && (
-        <PropertyDecisionBoundary
-          availability={selection.property(PROPERTY_TARGET.layoutGrids)}
-        >
-          <LayoutGridSection selection={selection} />
-        </PropertyDecisionBoundary>
+      {has('transform') && (
+        <TransformInputs selection={selection} showPosition={!singleTarget} />
       )}
+      {/* Layout-grid authoring is unfinished and not needed right now, so its
+          section stays hidden. Keep existing grid data and rendering intact. */}
       {has('radialShape') && (
         <PropertyDecisionBoundary
           availability={selection.property(

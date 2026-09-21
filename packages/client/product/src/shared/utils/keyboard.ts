@@ -52,6 +52,7 @@ const KEY_SYMBOLS: Record<string, string> = {
   ctrl: MOD_KEY_SYMBOL,
   shift: '⇧',
   alt: ALT_KEY_SYMBOL,
+  backspace: isApplePlatform ? '⌫' : 'Backspace',
 };
 
 /**
