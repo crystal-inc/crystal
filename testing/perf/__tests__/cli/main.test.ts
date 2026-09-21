@@ -7,23 +7,13 @@ import { runAll } from '../../src/cli/runAll';
 
 const CWD = resolve(import.meta.dirname, '../..');
 
-/** Spawns the REAL CLI as a subprocess — the only way to prove `cli/main.ts`
- *  itself (argv → process exit code → stdout/stderr shape) works, as opposed
- *  to the pure/in-process pieces it's built from (`args.test.ts`,
- *  `runAll.test.ts`, `diffResults.test.ts`). Kept to a handful of cases,
- *  every one pinned to the cheapest scene, because each spawn pays real
- *  `tsx`/Node startup cost on top of the scenario itself.
- *
- * `spawnSync` (not `execFileSync`) deliberately: `execFileSync` returns ONLY
- * stdout on a successful (exit 0) run — its stderr is discarded rather than
- * captured, and is only ever populated on the thrown-error object taken for
- * a NONZERO exit. A `try { execFileSync(...) } catch` helper therefore looks
- * like it captures stderr but silently returns `''` for it on every success
- * path, which is exactly the shape that would make a stderr assertion on a
- * successful run always fail for the wrong reason. `spawnSync` returns
- * `{ stdout, stderr, status }` uniformly whether the process exits zero or
- * not, so there is one code path instead of a success path that quietly
- * drops a stream.
+/**
+ * Spawns the REAL CLI as a subprocess — the only way to prove `cli/main.ts` itself (argv ->
+ * exit code -> stdout/stderr shape) works, not just the pure pieces it's built from. Uses
+ * `spawnSync`, not `execFileSync`: the latter discards stderr on a successful run and only
+ * populates it on the thrown-error object for a nonzero exit, so a stderr assertion on a
+ * successful run would silently fail for the wrong reason. `spawnSync` returns
+ * `{ stdout, stderr, status }` uniformly either way.
  */
 function runCli(args: string[]): { status: number; stdout: string; stderr: string } {
   const result = spawnSync('pnpm', ['exec', 'tsx', 'cli/main.ts', ...args], {
@@ -34,9 +24,8 @@ function runCli(args: string[]): { status: number; stdout: string; stderr: strin
 }
 
 describe('cli', () => {
-  // All six spawn a real subprocess; the first two also run a full script
-  // against a real scene, measuring ~10s against the package's 30s default.
-  // Hence their 60_000 overrides — the other four measured under 5s.
+  // All six spawn a real subprocess; the first two also run a full script against a real
+  // scene, hence their 60_000 overrides.
   it('prints parseable results for one script on stdout', () => {
     const { status, stdout } = runCli(['--script', 'marquee', '--scene', 'mixed-1506']);
     expect(status).toBe(0);
@@ -50,12 +39,7 @@ describe('cli', () => {
   }, 60_000);
 
   it('reproduces the same numbers the in-process suite (runAll) produces for the identical (script, scene) pair', async () => {
-    // The acceptance claim this closes: "the same command reproduces the
-    // suite's numbers" is not just an argument that the CLI and the test
-    // suite share one module graph (`runAll` -> `runScenario` -> `bootEditor`
-    // either way) — it is a CHECKED property. Without this, the CLI-vs-suite
-    // host-equality argument in `cli/main.ts`'s doc comment was sound but
-    // unverified.
+    // Checks, rather than just argues, that the CLI and the in-process suite share one host.
     const { status, stdout } = runCli(['--script', 'hover', '--scene', 'mixed-1506']);
     expect(status).toBe(0);
     const fromCli = JSON.parse(stdout);

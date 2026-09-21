@@ -4,11 +4,9 @@ import { bootEditor } from '../src/boot/bootEditor';
 import type { HostCounts } from '../src/host/recordingHost';
 
 /**
- * The harness's central claim: counting WORK instead of timing it is only worth
- * doing if the count is reproducible, so two runs of one scenario in one
- * process must agree EXACTLY. `toEqual` on the whole counts object, never field
- * by field — a counter added to `HostCounts` later is then covered by these
- * assertions the day it lands, with no test to remember to update.
+ * The harness's central claim: two runs of one scenario in one process must agree EXACTLY.
+ * `toEqual` on the whole counts object, never field by field, so a counter added to
+ * `HostCounts` later is covered automatically.
  */
 
 async function idleRun(): Promise<HostCounts> {
@@ -32,9 +30,8 @@ function pointer(
   x: number,
   y: number,
 ): void {
-  // jsdom implements MouseEvent but not PointerEvent; the engine reads only
-  // `clientX/Y`, `button` and the pointer identity fields, so a MouseEvent
-  // carrying those is indistinguishable to it.
+  // jsdom implements MouseEvent but not PointerEvent; the engine only reads fields
+  // a MouseEvent already carries, so it's indistinguishable to it.
   const Ctor =
     (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ??
     window.MouseEvent;
@@ -71,18 +68,12 @@ function wheel(canvas: HTMLCanvasElement, deltaX: number, deltaY: number): void 
 }
 
 /**
- * MEASURE, then DISTURB — and in that order, which is the whole design.
- *
- * A scenario that only measures proves nothing about leakage: it would agree
- * with itself whether or not the editor's singletons carry. This one ends by
- * panning the camera hard through real wheel input, so the run AFTER it boots
- * into a deliberately polluted editor. Run 2's numbers matching run 1's is then
- * a statement about `resetModuleGlobals`, not a coincidence.
- *
- * The measured part selects by CLICKING: `chromeBytes` is the counter that
- * responds to a camera, because where the pointer lands in world space is a
- * function of it. Measured before `resetModuleGlobals` existed, this scenario
- * reported `chromeBytes` 270 then 0 — the second click missed the rect entirely.
+ * MEASURE, then DISTURB, in that order: a scenario that only measures proves nothing about
+ * leakage, since it would agree with itself regardless of whether singletons carry over. This
+ * one ends by panning the camera hard through real wheel input, so the NEXT run boots into a
+ * deliberately polluted editor — matching numbers are then a statement about
+ * `resetModuleGlobals`, not a coincidence. Measures via CLICKING because `chromeBytes` responds
+ * to the camera (where the pointer lands in world space depends on it).
  */
 async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCounts> {
   const booted = await bootEditor({
@@ -105,8 +96,7 @@ async function clickSelectRunThenPanAway(workspaceId: string): Promise<HostCount
     booted.flushFrames(3);
     booted.resetCounters();
 
-    // World (200, 200) at the default camera (0, 0 @ 1.25) is screen (250, 250)
-    // — the middle of that rect, and empty canvas under any other camera.
+    // Screen (250, 250) is the rect's middle at the default camera, empty canvas otherwise.
     pointer(booted.canvas, 'pointerdown', 250, 250);
     pointer(booted.canvas, 'pointerup', 250, 250);
     booted.flushFrames(3);
@@ -132,8 +122,7 @@ describe('determinism', () => {
     const second = await clickSelectRunThenPanAway('det-dirty-2');
     const third = await clickSelectRunThenPanAway('det-dirty-3');
 
-    // Asserted rather than merely compared: three equal runs of a scenario that
-    // emitted no chrome at all would satisfy `toEqual` while measuring nothing.
+    // Asserted, not just compared: three equal runs emitting NO chrome would also pass toEqual.
     expect(first.chromeBytes).toBeGreaterThan(0);
     expect(second).toEqual(first);
     expect(third).toEqual(first);
