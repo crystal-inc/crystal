@@ -112,11 +112,13 @@ test('a run that needs the account starts the stack, provisions, and hands the a
     [E2E_ACCOUNT_ENV.apiOrigin]: 'http://localhost:3021',
     [E2E_ACCOUNT_ENV.email]: 'a@crystal.test',
     [E2E_ACCOUNT_ENV.password]: 'secret',
+    [E2E_ACCOUNT_ENV.mailpitApiOrigin]: 'http://localhost:9',
   });
   assert.deepEqual(readE2EAccount(env), {
     apiOrigin: 'http://localhost:3021',
     email: 'a@crystal.test',
     password: 'secret',
+    mailpitApiOrigin: 'http://localhost:9',
   });
   await prepared?.stop();
   assert.deepEqual(events, ['start', 'provision', 'stop']);
@@ -163,6 +165,6 @@ test('a remote session refuses to pretend the local stack is reachable', async (
 test('a worker without a handed-on account names what is missing', () => {
   assert.throws(
     () => readE2EAccount({ [E2E_ACCOUNT_ENV.apiOrigin]: 'http://localhost:3021' }),
-    /CRYSTAL_E2E_ACCOUNT_EMAIL.*CRYSTAL_E2E_ACCOUNT_PASSWORD/,
+    /CRYSTAL_E2E_ACCOUNT_EMAIL.*CRYSTAL_E2E_ACCOUNT_PASSWORD.*CRYSTAL_E2E_MAILPIT_ORIGIN/,
   );
 });

@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import type { StaticServerOptions } from '@wdio/static-server-service';
 import { SevereServiceError } from 'webdriverio';
 
@@ -21,7 +23,10 @@ import {
   resolveRemoteSession,
 } from '../remoteProvider.ts';
 import { parseProfileScope } from '../profileScope.ts';
-import { resolveWebE2EServer } from '../webServer.ts';
+import {
+  historyNavigationFallback,
+  resolveWebE2EServer,
+} from '../webServer.ts';
 import {
   prepareE2EAccount,
   readE2EAccount,
@@ -62,6 +67,16 @@ const staticServerOptions = {
     {
       mount: '/',
       path: webAppBuildOutputPath(),
+    },
+  ],
+  middleware: [
+    {
+      mount: '/',
+      // The service's typings declare `middleware` a string, but it hands the value straight
+      // to `express().use(mount, middleware)`, which needs the function.
+      middleware: historyNavigationFallback(
+        join(webAppBuildOutputPath(), 'index.html'),
+      ) as unknown as string,
     },
   ],
   port: webServer.port,

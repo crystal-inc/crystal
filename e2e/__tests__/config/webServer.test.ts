@@ -3,8 +3,28 @@ import test from 'node:test';
 
 import {
   DEFAULT_WEB_E2E_PORT,
+  isHistoryNavigation,
   resolveWebE2EServer,
 } from '../../config/webServer.ts';
+
+test('an app address is answered with the app, a missing file is not', () => {
+  const html = 'text/html,application/xhtml+xml';
+  assert.equal(
+    isHistoryNavigation({ method: 'GET', url: '/auth/confirm?token=a.b', accept: html }),
+    true,
+  );
+  assert.equal(isHistoryNavigation({ method: 'GET', url: '/profile', accept: html }), true);
+  assert.equal(isHistoryNavigation({ method: 'HEAD', url: '/profile', accept: html }), true);
+  assert.equal(
+    isHistoryNavigation({ method: 'GET', url: '/assets/missing.js', accept: html }),
+    false,
+  );
+  assert.equal(
+    isHistoryNavigation({ method: 'GET', url: '/profile', accept: 'application/json' }),
+    false,
+  );
+  assert.equal(isHistoryNavigation({ method: 'POST', url: '/profile', accept: html }), false);
+});
 
 test('web E2E server defaults to the documented local port', () => {
   assert.deepEqual(resolveWebE2EServer({}), {

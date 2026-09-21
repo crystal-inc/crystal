@@ -15,7 +15,7 @@ export interface E2ETestAccount {
 }
 
 // The subject apps/server's confirmation-mail.ts sends.
-const CONFIRMATION_SUBJECT = 'Confirm your email address';
+export const CONFIRMATION_SUBJECT = 'Confirm your email address';
 const CONFIRMATION_MAIL_TIMEOUT_MS = 30_000;
 
 async function postJson(
