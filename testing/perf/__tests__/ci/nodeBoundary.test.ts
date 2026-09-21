@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { baselinePath } from '../../src/ci/baselineStore';
 import { COMMENT_MARKER } from '../../src/ci/comment';
-import { COUNTER_THRESHOLD, compare } from '../../src/ci/compare';
+import { compare } from '../../src/ci/compare';
 import { findStickyComment, rediffOpenPullRequests } from '../../src/ci/rediff';
 
 describe('ci modules import cleanly under a node environment (no DOM)', () => {
@@ -15,7 +15,6 @@ describe('ci modules import cleanly under a node environment (no DOM)', () => {
   });
 
   it('compare.ts', () => {
-    expect(COUNTER_THRESHOLD).toBeGreaterThan(0);
     expect(compare([], [])).toEqual({ deltas: [], unchanged: 0, notMeasured: 0 });
   });
 
