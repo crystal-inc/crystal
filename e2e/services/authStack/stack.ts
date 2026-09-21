@@ -24,6 +24,7 @@ import { GenericContainer, Wait } from 'testcontainers';
 import { resolveE2EApiServer } from '../../config/apiServer.ts';
 import { resolveWebE2EServer } from '../../config/webServer.ts';
 import { AUTH_STACK_IMAGES } from './images.ts';
+import { killProcessGroupOnExit } from './processGroup.ts';
 import { composeServerEnv } from './serverEnv.ts';
 
 export interface RunningAuthStack {
@@ -287,6 +288,7 @@ export async function startAuthStack(
   log('starting postgres, redis, minio and mailpit containers');
   const containers = await startContainers({ minioUser, minioPassword });
   let child: ChildProcess | undefined;
+  let disarmExitGuard: (() => void) | undefined;
   const spawnErrors: Error[] = [];
   let stopping: Promise<void> | undefined;
 
@@ -295,6 +297,7 @@ export async function startAuthStack(
       if (child !== undefined) {
         await stopServerProcess(child);
       }
+      disarmExitGuard?.();
       await Promise.allSettled(Object.values(containers).map((container) => container.stop()));
       log('auth stack stopped');
     })();
@@ -337,6 +340,9 @@ export async function startAuthStack(
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    if (child.pid !== undefined) {
+      disarmExitGuard = killProcessGroupOnExit(child.pid);
+    }
     const outputTail = captureOutput(child, log);
     // An 'error' event with no listener would crash the whole WDIO launcher; record it so
     // the readiness loop reports it like any other failed start instead.

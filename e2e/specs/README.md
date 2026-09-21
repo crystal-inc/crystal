@@ -428,6 +428,17 @@ left-click road exclusively. A lane, not a gap.
 
 ---
 
+## auth — the page's session against the real server (web only)
+
+Once per web run the harness starts an isolated API server, creates an account the
+real way (register, confirmation mail, confirm with a password), and each worker that
+runs on the static E2E server signs its page in once, before any spec. Design-agent
+specs bring their own stack and are not signed in.
+
+| test | what it checks |
+| --- | --- |
+| `survives the cheap scenario reset` | the session the page signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out |
+
 ## design-agent — a prompt reaching the document, and everything that can stop it
 
 The Design Agent suite covers one vertical — a request becomes candidates, a

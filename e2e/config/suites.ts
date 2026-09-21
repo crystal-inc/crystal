@@ -24,6 +24,8 @@ const CREATION_SPECS_DIR = "specs/editor/creation";
 const TOKEN_SPECS_DIR = "specs/editor/tokens";
 const DESIGN_AGENT_SPECS_DIR = "specs/design-agent";
 const RENDERER_SPECS_DIR = "specs/renderer";
+const AUTH_SPECS_DIR = "specs/auth";
+const EDITOR_DESIGN_AGENT_SPECS_DIR = "specs/editor/design-agent";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const HELD_FRAME_CAPTURE_SPEC =
   "specs/editor/creation/frame-held-capture.e2e.ts";
@@ -46,7 +48,7 @@ export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName = "editor" | "design-agent" | "renderer";
+export type PrimarySuiteName = "editor" | "design-agent" | "renderer" | "auth";
 export type ComposedSuiteName =
   | "full"
   | "components"
@@ -92,12 +94,22 @@ export const PRIMARY_SUITES = {
     expectedRed: false,
     execution: "isolated",
   },
+  // Web only: the native app loads from a tauri:// origin the server does not admit, so
+  // its sign-in waits for the bearer carrier rather than this cookie session.
+  auth: {
+    dir: AUTH_SPECS_DIR,
+    platforms: ["web"],
+    cost: "cheap",
+    expectedRed: false,
+    execution: "resettable",
+  },
 } as const satisfies Record<PrimarySuiteName, PrimarySuiteDef>;
 
 export const PRIMARY_SUITE_NAMES = [
   "editor",
   "design-agent",
   "renderer",
+  "auth",
 ] as const satisfies readonly PrimarySuiteName[];
 
 export const COMPOSED_SUITE_NAMES = [
@@ -118,12 +130,14 @@ export const SUITE_NAMES = [
   "tokens",
   "design-agent",
   "renderer",
+  "auth",
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
   "editor",
   "design-agent",
   "renderer",
+  "auth",
 ] as const satisfies readonly PrimarySuiteName[];
 
 export interface SpecEligibility {
@@ -166,7 +180,42 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: TOKEN_SPECS_DIR,
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
+  {
+    dir: AUTH_SPECS_DIR,
+    automationProfiles: ["web-chromium"],
+  },
 ] as const satisfies readonly SpecProfileDomain[];
+
+/**
+ * Whose session a spec's page runs under.
+ *
+ * - `e2e-account`: the page is served by the static E2E server and is signed in once per
+ *   worker with the account the run provisions against the real API server.
+ * - `own`: the spec authenticates against a stack it brings itself (the design-agent fixture
+ *   control, or the live-AI test account) and navigates to that stack's own application
+ *   origin. Signing such a page in would be actively harmful, not merely redundant: session
+ *   cookies are scoped to the host and not the port, so a `localhost` cookie from our server
+ *   would ride along to theirs; and a run of nothing but these specs must not need Docker.
+ */
+export type PageSession = "e2e-account" | "own";
+
+const OWN_SESSION_SPEC_DIRS = [
+  DESIGN_AGENT_SPECS_DIR,
+  EDITOR_DESIGN_AGENT_SPECS_DIR,
+] as const;
+
+/**
+ * Judged by directory prefix, so a glob that stays inside one own-session directory is
+ * answered the same way as a file in it, while anything wider defaults to the account.
+ */
+export function pageSessionForSpec(spec: string): PageSession {
+  const normalized = spec.split("\\").join("/");
+  return OWN_SESSION_SPEC_DIRS.some(
+    (dir) => normalized === dir || normalized.startsWith(`${dir}/`),
+  )
+    ? "own"
+    : "e2e-account";
+}
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts": {
@@ -539,8 +588,9 @@ export function wdioSuitesForTarget(
     primarySuitePatterns("design-agent", target, automationProfile) ?? [];
   const renderer =
     primarySuitePatterns("renderer", target, automationProfile) ?? [];
+  const auth = primarySuitePatterns("auth", target, automationProfile) ?? [];
   return {
-    full: [...editor, ...designAgent, ...renderer],
+    full: [...editor, ...designAgent, ...renderer, ...auth],
     editor,
     components: domainSuitePatterns(
       COMPONENT_SPECS_DIR,
@@ -556,6 +606,7 @@ export function wdioSuitesForTarget(
     tokens: domainSuitePatterns(TOKEN_SPECS_DIR, target, automationProfile),
     "design-agent": designAgent,
     renderer,
+    auth,
   };
 }
 

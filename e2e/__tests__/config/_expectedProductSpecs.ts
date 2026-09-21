@@ -73,6 +73,10 @@ export const DESIGN_AGENT_SPECS = [
   'specs/design-agent/reconnect-control.e2e.ts',
 ] as const;
 
+export const AUTH_SPECS = [
+  'specs/auth/session-survives-reset.e2e.ts',
+] as const;
+
 export const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
@@ -86,4 +90,5 @@ export const ALL_PRODUCT_SPECS = [
   LIVE_AI_SPEC,
   ...DESIGN_AGENT_SPECS,
   ...RENDERER_SPECS,
+  ...AUTH_SPECS,
 ].toSorted();

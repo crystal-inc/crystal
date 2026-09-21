@@ -60,6 +60,10 @@ function expectedBuild(target: 'web' | 'macos'): ChildCommand {
       target === 'web' ? 'e2e:build:web' : 'e2e:build:macos',
     ],
     cwd: repoRoot,
+    // Only the web build talks to the E2E API server; see the dedicated test below.
+    ...(target === 'web'
+      ? { env: { VITE_API_URL: 'http://localhost:3021' } }
+      : {}),
   };
 }
 
@@ -235,6 +239,24 @@ test('visual baseline updates are forwarded to the automatically owned runner', 
     '--crystal-profile-scope',
     'owned',
   ]);
+});
+
+test('the web build bakes the E2E API origin and macOS gets none', async () => {
+  const web = await compile('web');
+  assert.deepEqual(web.build?.env, { VITE_API_URL: 'http://localhost:3021' });
+
+  const movedPort = compileE2ECommandPlan(
+    await parseE2ECliOptions('web', []),
+    { env: { npm_execpath: NPM_EXEC_PATH, CRYSTAL_E2E_API_PORT: '3055' } },
+  );
+  assert.deepEqual(movedPort.build?.env, {
+    VITE_API_URL: 'http://localhost:3055',
+  });
+
+  // The native app loads from a tauri:// origin the server does not admit, so baking an
+  // API URL there would suggest a sign-in path that cannot work.
+  const macos = await compile('macos');
+  assert.equal(macos.build?.env, undefined);
 });
 
 test('builds invoke pnpm.cjs through Node and require npm_execpath', async () => {
