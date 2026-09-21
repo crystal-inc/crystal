@@ -32,6 +32,7 @@ function createSession(initial: BrowserAuthSnapshot) {
     signOut: vi.fn(async () => undefined),
     getRequestAuthorization: async () => authorization,
     requireRequestAuthorization: () => authorization,
+    reauthorize: async () => null,
     requireRealtimeProtocols: async () => [
       'crystal-workspace-v1',
       'csrf-proof',

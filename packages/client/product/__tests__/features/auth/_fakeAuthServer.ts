@@ -148,6 +148,14 @@ export function createFakeAuthServer(
     const password = (key: string) =>
       typeof body[key] === 'string' ? (body[key] as string) : '';
 
+    if (method === 'POST' && url.pathname.startsWith('/rpc/')) {
+      // Any product procedure: answers only a live bearer or cookie session, as the RPC scope does.
+      const live = native
+        ? bearerSession() !== null
+        : cookie !== null && sessions.has(cookie);
+      return live ? reply(200, { json: { ok: true } }) : fail(401, 'UNAUTHORIZED');
+    }
+
     switch (`${method} ${url.pathname}`) {
       case 'GET /auth/session': {
         if (native) {
@@ -280,6 +288,10 @@ export function createFakeAuthServer(
     },
     passwordOf: (email: string) => accounts.get(email)?.password ?? null,
     isSignedIn: () => jar.session !== null && sessions.has(jar.session),
+    /** Every access token stops verifying, as after a sleep past its expiry; refresh tokens live on. */
+    expireAccessTokens() {
+      accessTokens.clear();
+    },
     /** Live server-side sessions of any carrier — what a sign-out has to leave empty. */
     liveSessionCount: () => sessions.size,
     goOffline() {

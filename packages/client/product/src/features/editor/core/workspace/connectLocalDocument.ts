@@ -44,12 +44,10 @@ export function createLocalDocumentConnection(input: {
     let authorization = await input.session.getRequestAuthorization();
     let response = await send(authorization);
     if (response.status === 401) {
-      const current = await input.session
-        .getRequestAuthorization()
-        .catch(() => null);
-      if (current !== null && current.credential !== authorization.credential) {
-        authorization = current;
-        response = await send(current);
+      const next = await input.session.reauthorize(authorization);
+      if (next !== null) {
+        authorization = next;
+        response = await send(next);
       }
     }
     const body: unknown = response.ok
@@ -63,7 +61,8 @@ export function createLocalDocumentConnection(input: {
       const current = await input.session
         .getRequestAuthorization()
         .catch(() => null);
-      if (current === null || current.credential === authorization.credential)
+      // `null` means the session already ended itself while reauthorizing.
+      if (current !== null && current.credential === authorization.credential)
         input.session.invalidate();
       throw new Error(
         'Your session expired. Sign in to connect this document.',

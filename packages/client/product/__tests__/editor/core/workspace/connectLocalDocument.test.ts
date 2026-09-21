@@ -12,10 +12,38 @@ const cookie = (proof: string) => ({
   credentials: 'include' as const,
   headers: { 'x-crystal-csrf': proof },
 });
-const session = () => ({
-  getRequestAuthorization: async () => cookie('test-csrf'),
-  invalidate: vi.fn(),
-});
+/** A stub with the cookie carrier's recovery rule (see `reauthorize` on the session). */
+function withCookieRecovery<
+  T extends {
+    getRequestAuthorization(): Promise<ReturnType<typeof cookie>>;
+    invalidate(): void;
+  },
+>(stub: T) {
+  return {
+    ...stub,
+    async reauthorize(rejected: { credential: string }) {
+      const current = await stub.getRequestAuthorization().catch(() => null);
+      if (current !== null && current.credential !== rejected.credential) {
+        return current;
+      }
+      stub.invalidate();
+      return null;
+    },
+  };
+}
+const session = () => {
+  // Stateful like the real session: once invalidated, it has no authorization to give.
+  let live = true;
+  return withCookieRecovery({
+    getRequestAuthorization: async () => {
+      if (!live) throw new Error('signed out');
+      return cookie('test-csrf');
+    },
+    invalidate: vi.fn(() => {
+      live = false;
+    }),
+  });
+};
 describe('authenticated local document connection', () => {
   it('retries after credential rotation without revoking the replacement session', async () => {
     let proof = 'old';
@@ -29,7 +57,10 @@ describe('authenticated local document connection', () => {
     });
     await createLocalDocumentConnection({
       baseUrl: 'http://localhost:5172',
-      session: { getRequestAuthorization: async () => cookie(proof), invalidate },
+      session: withCookieRecovery({
+        getRequestAuthorization: async () => cookie(proof),
+        invalidate,
+      }),
       fetch,
     })(snapshot);
     expect(fetch).toHaveBeenCalledTimes(2);
