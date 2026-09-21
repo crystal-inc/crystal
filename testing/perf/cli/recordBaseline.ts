@@ -10,51 +10,7 @@
  * `cli/main.ts`: `@repo/product` needs `installGlobalJsdom()` to have run first.
  */
 import { CliArgsError } from '../src/cli/args';
-
-/** `sha: null` means "not given" — a pure parser reports absence; the caller decides whether
- *  that's an error (it is here, once `help` is ruled out). */
-interface RecordBaselineArgs {
-  sha: string | null;
-  help: boolean;
-}
-
-const USAGE = `Usage: pnpm --filter @repo/perf exec tsx cli/recordBaseline.ts --sha <sha>
-
-Runs every committed script against its own declared scene and writes the
-result as baselines/<sha>.json, printing the written path on stdout.
-
-Options:
-  --sha <sha>   The commit this run's results belong to. Required.
-  -h, --help    Show this help.
-`;
-
-function parseRecordBaselineArgs(argv: string[]): RecordBaselineArgs {
-  let sha: string | null = null;
-  let help = false;
-
-  let i = 0;
-  while (i < argv.length) {
-    const arg = argv[i]!;
-    switch (arg) {
-      case '--help':
-      case '-h':
-        help = true;
-        i += 1;
-        break;
-      case '--sha': {
-        const value = argv[i + 1];
-        if (value === undefined) throw new CliArgsError('--sha requires a value');
-        sha = value;
-        i += 2;
-        break;
-      }
-      default:
-        throw new CliArgsError(`unknown flag "${arg}"`);
-    }
-  }
-
-  return { sha, help };
-}
+import { parseRecordBaselineArgs, USAGE, type RecordBaselineArgs } from '../src/cli/recordBaselineArgs';
 
 async function main(): Promise<void> {
   let args: RecordBaselineArgs;

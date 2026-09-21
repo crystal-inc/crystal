@@ -13,56 +13,10 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 import { CliArgsError } from '../src/cli/args';
+import { parseRediffArgs, USAGE, type RediffCliArgs } from '../src/cli/rediffArgs';
 import { baselinePath, parseBaseline, type BaselineRecord } from '../src/ci/baselineStore';
 import type { GitHubCommentsApi, OpenPullRequest, RawComment } from '../src/ci/rediff';
 import { formatSummaryLine, rediffOpenPullRequests, summarizeOutcomes } from '../src/ci/rediff';
-
-interface RediffCliArgs {
-  sha: string | null;
-  help: boolean;
-}
-
-const USAGE = `Usage: pnpm --filter @repo/perf exec tsx cli/rediffOpenPrs.ts --sha <sha>
-
-Re-renders every open pull request's sticky perf comment against the
-baseline just recorded for <sha> (read from baselines/<sha>.json, the file
-cli/recordBaseline.ts writes), without running the benchmark again.
-
-Requires GH_TOKEN (or another gh-recognized credential) and
-GITHUB_REPOSITORY=<owner>/<repo> in the environment.
-
-Options:
-  --sha <sha>   The commit whose baseline this run re-diffs against. Required.
-  -h, --help    Show this help.
-`;
-
-function parseRediffArgs(argv: string[]): RediffCliArgs {
-  let sha: string | null = null;
-  let help = false;
-
-  let i = 0;
-  while (i < argv.length) {
-    const arg = argv[i]!;
-    switch (arg) {
-      case '--help':
-      case '-h':
-        help = true;
-        i += 1;
-        break;
-      case '--sha': {
-        const value = argv[i + 1];
-        if (value === undefined) throw new CliArgsError('--sha requires a value');
-        sha = value;
-        i += 2;
-        break;
-      }
-      default:
-        throw new CliArgsError(`unknown flag "${arg}"`);
-    }
-  }
-
-  return { sha, help };
-}
 
 function readBaseline(sha: string): BaselineRecord {
   const path = baselinePath(sha);
