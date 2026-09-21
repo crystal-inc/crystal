@@ -210,6 +210,7 @@ type TextKeys = AssertTrue<
     | 'waitForContent'
     | 'type'
     | 'placeCursor'
+    | 'waitForRange'
     | 'selectRange'
     | 'dragSelect'
     | 'moveCursor'

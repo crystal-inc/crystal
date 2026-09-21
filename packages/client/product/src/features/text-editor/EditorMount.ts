@@ -364,8 +364,12 @@ export function mountTextEditor(
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
-        view?.dom.blur();
+        // Capture and leave while the live PM range still describes what the
+        // user selected. WebKit may synchronously collapse the selection when
+        // the contenteditable blurs; blurring first would let that cursor
+        // overwrite a deliberately preserved mixed-range creation snapshot.
         onExit();
+        view?.dom.blur();
         return true;
       },
     }),

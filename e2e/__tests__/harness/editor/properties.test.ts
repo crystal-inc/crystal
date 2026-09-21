@@ -405,6 +405,14 @@ test('a property edit asks to hold focus; opening a chooser does not', async () 
               async getTagName() {
                 return name === 'Opacity' ? 'input' : 'button';
               },
+              async getAttribute(attribute: string) {
+                assert.notEqual(
+                  attribute,
+                  'aria-selected',
+                  'Mac2 must not request web-only ARIA state',
+                );
+                return null;
+              },
               async getValue() {
                 return '100';
               },
@@ -637,6 +645,247 @@ test('falls back to the visible label of a semantic option when the web aria loc
   await variant.chooseOption('Compact');
 
   assert.deepEqual(activated, ['variant-trigger', 'option-compact']);
+});
+
+test('chooseOption does not toggle an embedded multiselect option twice when its menu stays open', async () => {
+  let expanded = true;
+  const trigger = {
+    elementId: 'themes-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      if (name === 'role') return 'combobox';
+      if (name === 'aria-expanded') return String(expanded);
+      return null;
+    },
+    async getValue() {
+      return '';
+    },
+  } as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-first',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      return name === 'role' ? 'option' : null;
+    },
+    async getText() {
+      return 'First';
+    },
+  } as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Active themes')) return [trigger];
+        if (selector === webNameSelector('First')) return [option];
+        return [];
+      },
+      async execute() {
+        return true;
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+    expanded = true;
+  };
+
+  const themes = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+    'Active themes',
+  );
+  await themes.chooseOption('First');
+
+  assert.deepEqual(activated, ['themes-trigger', 'option-first']);
+});
+
+test('chooseOption retries an unselected embedded option when the popup closes without changing the control', async () => {
+  let expanded = false;
+  let value = 'auto-height';
+  let optionActivations = 0;
+  const trigger = {
+    elementId: 'resize-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      if (name === 'role') return 'combobox';
+      if (name === 'aria-expanded') return String(expanded);
+      return null;
+    },
+    async getValue() {
+      return value;
+    },
+  } as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-fixed',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      if (name === 'role') return 'option';
+      if (name === 'aria-selected') return 'false';
+      return null;
+    },
+    async getText() {
+      return 'Fixed size';
+    },
+  } as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Text resize')) return [trigger];
+        if (selector === webNameSelector('Fixed size')) {
+          return expanded ? [option] : [];
+        }
+        return [];
+      },
+      async execute() {
+        return false;
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        throw new Error('fake timeout');
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+    if (element.elementId === trigger.elementId) expanded = true;
+    if (element.elementId === option.elementId) {
+      optionActivations += 1;
+      expanded = false;
+      if (optionActivations === 2) value = 'fixed';
+    }
+  };
+
+  const resize = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+    'Text resize',
+  );
+  await resize.chooseOption('Fixed size');
+
+  assert.deepEqual(activated, [
+    'resize-trigger',
+    'option-fixed',
+    'resize-trigger',
+    'option-fixed',
+  ]);
+  assert.equal(await resize.value(), 'fixed');
+});
+
+test('chooseOption falls back to a DOM activation after two swallowed embedded option presses', async () => {
+  let expanded = false;
+  let value = 'auto-height';
+  let directActivations = 0;
+  const trigger = {
+    elementId: 'resize-trigger',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      if (name === 'role') return 'combobox';
+      if (name === 'aria-expanded') return String(expanded);
+      return null;
+    },
+    async getValue() {
+      return value;
+    },
+  } as WebdriverIO.Element;
+  const option = {
+    elementId: 'option-fixed',
+    async getTagName() {
+      return 'button';
+    },
+    async getAttribute(name: string) {
+      if (name === 'role') return 'option';
+      if (name === 'aria-selected') return 'false';
+      return null;
+    },
+    async getText() {
+      return 'Fixed size';
+    },
+    closest() {
+      return null;
+    },
+    click() {
+      directActivations += 1;
+      expanded = false;
+      value = 'fixed';
+    },
+  } as unknown as WebdriverIO.Element;
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Text resize')) return [trigger];
+        if (selector === webNameSelector('Fixed size')) {
+          return expanded ? [option] : [];
+        }
+        return [];
+      },
+      async execute(
+        callback: (...args: unknown[]) => unknown,
+        ...args: unknown[]
+      ) {
+        return callback(...args);
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        throw new Error('fake timeout');
+      },
+    },
+    false,
+  );
+
+  const activated: string[] = [];
+  const input = recordingInput();
+  input.clickControl = async (element) => {
+    activated.push(element.elementId);
+    if (element.elementId === trigger.elementId) expanded = true;
+    if (element.elementId === option.elementId) expanded = false;
+  };
+
+  const resize = await createPropertyControl(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+    'Text resize',
+  );
+  await resize.chooseOption('Fixed size');
+
+  assert.deepEqual(activated, [
+    'resize-trigger',
+    'option-fixed',
+    'resize-trigger',
+    'option-fixed',
+    'resize-trigger',
+  ]);
+  assert.equal(directActivations, 1);
+  assert.equal(await resize.value(), 'fixed');
 });
 
 test('chooseOption retries swallowed macOS embedded chooser and option activations once', async () => {

@@ -30,6 +30,7 @@ export interface TextEditorHarness {
   waitForContent(expected: string): Promise<void>;
   type(text: string): Promise<void>;
   placeCursor(offset: number): Promise<void>;
+  waitForRange(anchorOffset: number, focusOffset: number): Promise<void>;
   selectRange(anchorOffset: number, focusOffset: number): Promise<void>;
   dragSelect(from: RelativePoint, to: RelativePoint): Promise<void>;
   moveCursor(
@@ -278,6 +279,26 @@ export function createTextEditor(
     );
   }
 
+  async function waitForRange(
+    anchorOffset: number,
+    focusOffset: number,
+  ): Promise<void> {
+    requireNonNegativeInteger(anchorOffset, 'Text range anchor');
+    requireNonNegativeInteger(focusOffset, 'Text range focus');
+    const expectedStart = Math.min(anchorOffset, focusOffset) + 1;
+    const expectedEnd = Math.max(anchorOffset, focusOffset) + 1;
+    await waitUntilValue(
+      async () => observedValue(await readEditingState()),
+      (state) =>
+        state.nodeId !== null &&
+        state.selectionStart === expectedStart &&
+        state.selectionEnd === expectedEnd,
+      {
+        description: `text range from offset ${anchorOffset} to ${focusOffset} (ProseMirror positions ${expectedStart}–${expectedEnd})`,
+      },
+    );
+  }
+
   return {
     waitForActive,
     waitForInactive,
@@ -306,6 +327,7 @@ export function createTextEditor(
       await input.keyboard.type(text);
     },
     placeCursor,
+    waitForRange,
     async dragSelect(from: RelativePoint, to: RelativePoint): Promise<void> {
       const options: BoundsDragOptions = {
         bounds: await activeEditorBounds(),
@@ -313,6 +335,15 @@ export function createTextEditor(
         to,
       };
       await input.dragBounds(options);
+      await waitUntilValue(
+        async () => observedValue(await readEditingState()),
+        (state) =>
+          state.nodeId !== null &&
+          state.selectionStart !== null &&
+          state.selectionEnd !== null &&
+          state.selectionStart !== state.selectionEnd,
+        { description: 'pointer text selection to become an expanded range' },
+      );
     },
     async selectRange(
       anchorOffset: number,
@@ -326,6 +357,8 @@ export function createTextEditor(
         `Shift+Arrow${direction}`,
         Math.abs(focusOffset - anchorOffset),
       );
+      if (anchorOffset === focusOffset) return;
+      await waitForRange(anchorOffset, focusOffset);
     },
     async moveCursor(direction, count = 1): Promise<void> {
       if (!Number.isInteger(count) || count <= 0) {
