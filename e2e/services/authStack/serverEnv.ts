@@ -88,6 +88,10 @@ export function composeServerEnv(
     DESIGN_ARTIFACT_BUCKET: endpoints.s3.bucket,
     SMTP_URL: endpoints.smtpUrl,
     PORT: String(apiPort),
+    // Loopback only. .env.example binds every interface because it serves deployments; a test
+    // stack holding an account with a known password must not be reachable from the local
+    // network while a run lasts.
+    BIND_ADDRESS: '127.0.0.1',
     // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
     CORS_ORIGINS: webOrigin,
