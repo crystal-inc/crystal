@@ -12,9 +12,16 @@
 // The stack never talks to Google: it holds no client secret, and admitting the client id
 // alone would trip the server's own production start gate (`AUTH_GOOGLE_CLIENT_SECRET`
 // becomes required the moment a Google provider is declared) instead of simply doing nothing.
+//
+// AUTH_OIDC_PROVIDERS_JSON goes too, because the E2E stack runs with zero OIDC providers:
+// password sign-in through the real register → confirm flow is the only method it needs, and
+// .env.example's entry points at a Dex this stack does not start. Zero providers has to be
+// spelled as an ABSENT variable — the server rejects an explicit '[]' at boot (its schema
+// demands at least one entry whenever the variable is set).
 const EXCLUDED_KEYS: ReadonlySet<string> = new Set([
   'AUTH_GOOGLE_CLIENT_ID',
   'AUTH_GOOGLE_CLIENT_SECRET',
+  'AUTH_OIDC_PROVIDERS_JSON',
 ]);
 
 export interface AuthStackEndpoints {
@@ -84,9 +91,6 @@ export function composeServerEnv(
     // The web origin doubles as the CORS/CSRF allow-list entry and the auth mail-link host —
     // one value, so the stack can never mail a link to an origin it also refuses at the door.
     CORS_ORIGINS: webOrigin,
-    // The E2E stack runs with zero OIDC providers configured (see EXCLUDED_KEYS above):
-    // password sign-in through the real register → confirm flow is the only method it needs.
-    AUTH_OIDC_PROVIDERS_JSON: '[]',
     AUTH_APP_CONFIRM_URL: `${webOrigin}/auth/confirm`,
     AUTH_APP_RESET_URL: `${webOrigin}/auth/reset`,
     // main/compose.ts and main/api.ts only mount the auth + realtime surfaces under

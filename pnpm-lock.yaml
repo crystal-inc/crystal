@@ -624,9 +624,21 @@ importers:
 
   e2e:
     devDependencies:
+      '@aws-sdk/client-s3':
+        specifier: 3.1121.0
+        version: 3.1121.0
       '@clack/core':
         specifier: 1.4.3
         version: 1.4.3
+      '@testcontainers/minio':
+        specifier: 12.1.0
+        version: 12.1.0
+      '@testcontainers/postgresql':
+        specifier: 12.1.0
+        version: 12.1.0
+      '@testcontainers/redis':
+        specifier: 12.1.0
+        version: 12.1.0
       '@types/mocha':
         specifier: 10.0.10
         version: 10.0.10
@@ -672,6 +684,9 @@ importers:
       pixelmatch:
         specifier: 7.2.0
         version: 7.2.0
+      testcontainers:
+        specifier: 12.1.0
+        version: 12.1.0
       tsx:
         specifier: 'catalog:'
         version: 4.23.1
@@ -9811,7 +9826,7 @@ snapshots:
   '@fast-check/vitest@0.3.0(vitest@3.2.4)':
     dependencies:
       fast-check: 4.7.0
-      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.22.3)(yaml@2.9.0)
+      vitest: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(@vitest/browser@3.2.4)(happy-dom@20.9.0)(jiti@2.7.0)(jsdom@29.0.1)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.23.1)(yaml@2.9.0)
 
   '@fastify/ajv-compiler@4.0.5':
     dependencies:
