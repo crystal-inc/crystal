@@ -36,8 +36,9 @@ export interface RediffSummary {
   skipped: number;
   failed: number;
   total: number;
-  /** Every non-skipped pull request failed and at least one was attempted —
-   *  ten-out-of-ten, not one flaky call. Skips carry no signal either way. */
+  /** Every attempted pull request failed, and at least one was attempted; skips
+   *  carry no signal either way. Ten out of ten is a broken token — but with a
+   *  single open pull request it is one flaky call, and reddens `main` alike. */
   systemicFailure: boolean;
 }
 

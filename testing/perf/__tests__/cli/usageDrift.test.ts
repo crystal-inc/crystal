@@ -18,7 +18,9 @@ describe('every declared parseArgs option is documented in its CLI USAGE', () =>
   for (const { name, options, usage } of CLIS) {
     it(name, () => {
       for (const key of Object.keys(options)) {
-        expect(usage).toContain(`--${key}`);
+        // Word boundary, never `toContain`: a substring match lets the string
+        // `--baselines-dir` stand as documentation for a key named `baseline`.
+        expect(usage).toMatch(new RegExp(`--${key}(?![\\w-])`));
       }
     });
   }
