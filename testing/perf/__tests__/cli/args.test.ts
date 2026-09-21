@@ -44,11 +44,14 @@ describe('parseArgs', () => {
   });
 
   it('rejects an unknown flag', () => {
-    expect(() => parseArgs(['--bogus'])).toThrow(/unknown flag "--bogus"/);
+    expect(() => parseArgs(['--bogus'])).toThrow(CliArgsError);
+    expect(() => parseArgs(['--bogus'])).toThrow(/--bogus/);
   });
 
   it('rejects a flag missing its value', () => {
-    expect(() => parseArgs(['--script'])).toThrow(/--script requires a value/);
-    expect(() => parseArgs(['--repeat'])).toThrow(/--repeat requires a value/);
+    expect(() => parseArgs(['--script'])).toThrow(CliArgsError);
+    expect(() => parseArgs(['--script'])).toThrow(/--script/);
+    expect(() => parseArgs(['--repeat'])).toThrow(CliArgsError);
+    expect(() => parseArgs(['--repeat'])).toThrow(/--repeat/);
   });
 });
