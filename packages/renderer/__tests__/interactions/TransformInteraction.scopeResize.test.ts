@@ -130,6 +130,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence,
+    requestRender: () => {},
     getPlugin: (name: string) =>
       name === 'snap'
         ? { setGuides: vi.fn(), clearGuides: vi.fn() }
