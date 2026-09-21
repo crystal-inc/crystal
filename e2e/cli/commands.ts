@@ -194,13 +194,11 @@ export function compileE2EOrchestrationPlan(
           options.target === 'web' ? 'e2e:build:web' : 'e2e:build:macos',
         ],
         cwd: repoRoot,
-        // Vite bakes VITE_API_URL into the static output, so the web artifact must know the
-        // E2E API origin at build time: the page signs in against that server once per run.
-        // macOS gets none — the native app loads from a tauri:// origin the server does not
-        // admit, so its sign-in belongs to the bearer-carrier plan, not to this URL.
-        ...(options.target === 'web'
-          ? { env: { VITE_API_URL: resolveE2EApiServer(env).origin } }
-          : {}),
+        // Vite bakes VITE_API_URL into the bundle, so each artifact must know the E2E API
+        // origin at build time. The web page signs in against that server from its own origin;
+        // the packaged macOS app has no dev-server proxy, so its tauri://localhost webview calls
+        // the same server directly and carries the session as a bearer token.
+        env: { VITE_API_URL: resolveE2EApiServer(env).origin },
       }
     : undefined;
 

@@ -125,7 +125,7 @@ export function readE2EAccount(
       (name) => env[name] === undefined,
     );
     throw new Error(
-      `The E2E account was not handed to this worker (missing ${missing.join(', ')}). The web target's onPrepare provisions it; run the suite through \`pnpm e2e:web\`.`,
+      `The E2E account was not handed to this worker (missing ${missing.join(', ')}). The target's onPrepare provisions it; run the suite through \`pnpm e2e:web\` or \`pnpm e2e:macos\`.`,
     );
   }
   return { apiOrigin, email, password, mailpitApiOrigin };

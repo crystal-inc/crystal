@@ -94,11 +94,11 @@ export const PRIMARY_SUITES = {
     expectedRed: false,
     execution: "isolated",
   },
-  // Web only: the native app loads from a tauri:// origin the server does not admit, so
-  // its sign-in waits for the bearer carrier rather than this cookie session.
+  // The web page carries a cookie session and the packaged macOS app a bearer session kept in
+  // the Keychain; the specs that hold for both ask the product, not the transport.
   auth: {
     dir: AUTH_SPECS_DIR,
-    platforms: ["web"],
+    platforms: ["web", "macos"],
     cost: "cheap",
     expectedRed: false,
     execution: "resettable",
@@ -180,9 +180,11 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: TOKEN_SPECS_DIR,
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
+  // Every profile: a session spec is about what the product keeps, which Mac2 reaches through
+  // the same page runtime as embedded. Auto ownership still hands it to embedded first.
   {
     dir: AUTH_SPECS_DIR,
-    automationProfiles: ["web-chromium"],
+    automationProfiles: ["web-chromium", "macos-embedded", "macos-mac2"],
   },
 ] as const satisfies readonly SpecProfileDomain[];
 
@@ -250,6 +252,11 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     explicitOnly: true,
   },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
+    platforms: ["web"],
+  },
+  // Opens the server's mailed link in the page and signs back in with a cookie; the packaged
+  // app has no address a mail client can open.
+  "specs/auth/sign-up-journey.e2e.ts": {
     platforms: ["web"],
   },
 };
