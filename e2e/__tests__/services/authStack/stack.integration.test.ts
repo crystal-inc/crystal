@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
 
-import { isPortFree, startAuthStack } from '../../../services/authStack/index.ts';
+import {
+  isPortFree,
+  provisionTestAccount,
+  startAuthStack,
+} from '../../../services/authStack/index.ts';
 import { resolveE2EApiServer } from '../../../config/apiServer.ts';
 
 // This test starts real containers and a real server process, so it needs Docker and several
@@ -14,7 +18,7 @@ const SKIP_REASON =
   'set CRYSTAL_E2E_STACK_TEST=1 to run: starts Docker containers and the real API server';
 
 test(
-  'startAuthStack serves real auth on the fixed API port and frees it on stop',
+  'startAuthStack serves real auth, provisions a usable account, and frees the port on stop',
   { skip: STACK_TEST_ENABLED ? false : SKIP_REASON, timeout: 300_000 },
   async () => {
     const { port } = resolveE2EApiServer();
@@ -34,6 +38,21 @@ test(
         body: JSON.stringify({ email, displayName: 'E2E stack' }),
       });
       assert.equal(register.status, 200, await register.text());
+
+      // The account the E2E run will use, created the real way: register → mail → confirm.
+      // Proven by what it is FOR — a real sign-in that yields a session cookie — rather than
+      // by each provisioning step having answered 200.
+      const account = await provisionTestAccount(stack);
+      const signIn = await fetch(`${stack.apiOrigin}/auth/password/sign-in`, {
+        method: 'POST',
+        headers: { Origin: stack.webOrigin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: account.email, password: account.password }),
+      });
+      assert.equal(signIn.status, 200, await signIn.text());
+      assert.ok(
+        signIn.headers.getSetCookie().some((cookie) => cookie.startsWith('crystal_access_token=')),
+        `sign-in must set crystal_access_token; got ${JSON.stringify(signIn.headers.getSetCookie())}`,
+      );
     } finally {
       await stack.stop();
     }
