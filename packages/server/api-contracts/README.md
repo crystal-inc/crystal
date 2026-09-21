@@ -22,6 +22,9 @@ src/
 ├── web-import/              — shared import vocabulary (capture's output type)
 │   └── layer-tree.ts        — WebImportLayerTree: our normalized, editable design tree
 │                              (kinds: frame/rect/ellipse/text/image/svg) + fills + assets
+├── profile/
+│   └── contract.ts          — profileContract = { get, update }: the signed-in account's profile;
+│                              the account is taken from the request's session, never the input
 ├── plugin-network/
 │   └── contract.ts          — broker claims plus request/response schemas;
 │                              shared vocabulary, not mounted in apiContract yet
@@ -88,6 +91,7 @@ import {
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `server`   | implements each contract published here; consumes the types in its adapters/use-cases (its private contracts live in `src/contracts/`)     |
 | `apps/web` | the unified typed RPC client (off `apiContract`) + shared types (e.g. `WebImportLayerTree` for the client-side LayerTree→engine converter) |
+| `@repo/product` | the profile screen reads and edits the signed-in account through `client.profile.get` / `client.profile.update` |
 
 ## Conventions
 

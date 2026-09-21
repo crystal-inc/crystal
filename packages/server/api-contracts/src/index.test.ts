@@ -9,6 +9,7 @@ describe('public API contract cutover', () => {
       'capture',
       'frontierDev',
       'frontierRun',
+      'profile',
       'specializedWork',
     ]);
     // The draft route is server-private; the legacy accept/commit design write

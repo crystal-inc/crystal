@@ -4,6 +4,7 @@ import { aiContract } from './ai/contract'
 import { specializedWorkContract } from './specialized-work/contract'
 import { frontierRunContractV2 } from './frontier-run/v2/contract'
 import { canvasAutocompleteContract } from './canvas-autocomplete/contract'
+import { profileContract } from './profile/contract'
 
 export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
@@ -15,6 +16,7 @@ export * from './frontier-run/v2'
 export * from './plugin-network/contract'
 export * from './ai/contract'
 export * from './canvas-autocomplete/contract'
+export * from './profile/contract'
 
 /**
  * The namespaced registry of every backend feature's contract — the ONE shape the server mounts
@@ -33,6 +35,7 @@ type ApiContract = {
   frontierDev: typeof frontierDevContract
   frontierRun: typeof frontierRunContractV2
   canvasAutocomplete: typeof canvasAutocompleteContract
+  profile: typeof profileContract
 }
 
 export const apiContract: ApiContract = {
@@ -42,4 +45,5 @@ export const apiContract: ApiContract = {
   frontierDev: frontierDevContract,
   frontierRun: frontierRunContractV2,
   canvasAutocomplete: canvasAutocompleteContract,
+  profile: profileContract,
 }
