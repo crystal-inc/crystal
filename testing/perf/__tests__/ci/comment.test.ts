@@ -253,6 +253,11 @@ describe('renderComment', () => {
     expect(occurrences).toBe(1);
     expect(visible).toContain('cold 100 → 80');
     expect(visible).toContain('warm 100 → 150');
+
+    // Phases stack on their own lines. A raw newline would end the table, so
+    // the break has to be `<br>` and the row has to stay a single line.
+    const row = visible.split('\n').find((line) => line.includes('data sent to the renderer'))!;
+    expect(row).toMatch(/cold 100 → 80[^|]*<br>warm 100 → 150/);
   });
 
   it('orders phases setup, cold, warm, idle regardless of the order deltas arrive in', () => {
