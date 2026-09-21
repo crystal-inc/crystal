@@ -124,6 +124,30 @@ export function selectionScopeBoxes(
     return box ? [{ scope, box }] : [];
   }
 
+  // A committed root-level scope is already expressed in world space:
+  // `resolveScopes` measured the exact union into `scope.bounds`, and its
+  // parent transform is the identity. Re-walking every member to map the same
+  // four corners again is especially costly for large flat imports (10k paths
+  // is a common stress case). Presence and resolved instance geometry keep the
+  // full path below because either can differ from the committed member box.
+  if (
+    presence.getLocalPresence() === null &&
+    (resolvedNodeTargets?.size ?? 0) === 0 &&
+    scopes.every((scope) => scope.parentId === null)
+  ) {
+    return scopes.map((scope) => ({
+      scope,
+      box: {
+        x: scope.bounds.x,
+        y: scope.bounds.y,
+        width: scope.bounds.width,
+        height: scope.bounds.height,
+        rotation: 0,
+        skew: 0,
+      },
+    }));
+  }
+
   type WorldCorners = readonly [Point, Point, Point, Point];
   const cornerCache = new Map<string, WorldCorners | null>();
   const readCorners = (nodeId: string): WorldCorners | null => {

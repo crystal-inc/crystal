@@ -1,15 +1,14 @@
-import { useMemo, useState, type ReactNode, type RefObject } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   LayersContext,
   type LayersContextValue,
 } from '../context/LayersContext';
 import { useLayerCollapse } from '../hooks/useLayerCollapse';
 import { useRenameShortcut } from '../hooks/useRenameShortcut';
-import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
+import { useHasSelectedNodes } from '@/features/editor/core/hooks/useSelection';
 
 interface LayersProviderProps {
   children: ReactNode;
-  scrollContainerRef?: RefObject<HTMLDivElement | null>;
 }
 
 /** Provides layer collapse state + page inline-rename state + layer inline-rename
@@ -18,10 +17,7 @@ interface LayersProviderProps {
  *  Layer rename state mirrors the same shape so F2 / double-click can drive an
  *  inline rename input. `lastInteractedRowId` is UX state (which row was clicked
  *  last) — it belongs here, not in the domain-only selection store. */
-export function LayersProvider({
-  children,
-  scrollContainerRef,
-}: LayersProviderProps) {
+export function LayersProvider({ children }: LayersProviderProps) {
   const { collapsedKeys, setCollapsedKeys, toggleCollapse } =
     useLayerCollapse();
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
@@ -32,10 +28,14 @@ export function LayersProvider({
 
   // When nothing is selected, the "last interacted row" is meaningless (it would
   // only confuse F2 / rename-from-double-click resolution) — DERIVE it as null
-  // rather than syncing state in an effect.
-  const selectionSize = useSelectedIds().size;
-  const effectiveLastInteractedRowId =
-    selectionSize === 0 ? null : lastInteractedRowId;
+  // rather than syncing state in an effect. Reads a boolean rather than the
+  // selected-id set: this provider sits above every row, and projecting the
+  // whole selection here would rebuild a set of all selected ids on every
+  // pointermove of a marquee.
+  const hasSelection = useHasSelectedNodes();
+  const effectiveLastInteractedRowId = hasSelection
+    ? lastInteractedRowId
+    : null;
 
   useRenameShortcut(setRenamingNodeId, effectiveLastInteractedRowId);
 
@@ -54,7 +54,6 @@ export function LayersProvider({
         setRenamingNodeId,
         setLastInteractedRowId,
       },
-      meta: { scrollContainerRef: scrollContainerRef ?? null },
     }),
     [
       collapsedKeys,
@@ -63,7 +62,6 @@ export function LayersProvider({
       editingPageId,
       renamingNodeId,
       effectiveLastInteractedRowId,
-      scrollContainerRef,
     ],
   );
 

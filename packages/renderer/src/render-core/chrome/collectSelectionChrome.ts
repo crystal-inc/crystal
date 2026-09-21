@@ -82,6 +82,15 @@ export interface CollectedSelectionChrome {
   sizeBadges: FlatChromeLabel[];
 }
 
+/**
+ * Per-node outlines are useful for ordinary multi-selection, but become pure
+ * overdraw once the selection is dense enough to read as a field. Keep the
+ * aggregate scope box at every size and bound the expensive light outlines so
+ * a 10k-node marquee does not rebuild, encode, transfer, and draw 10k extra
+ * chrome records on every frame.
+ */
+const MAX_INDIVIDUAL_SELECTION_OUTLINES = 2_000;
+
 function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
 }
@@ -165,14 +174,23 @@ export function collectSelectionChrome(
     transformFrame,
     resolvedNodeTargets,
   });
+  const drawsOutlines = selectionOutlineVisible(gestureVisibility);
+  const drawsIndividualOutlines =
+    drawsOutlines &&
+    selectedIds.size > 1 &&
+    selectedIds.size <= MAX_INDIVIDUAL_SELECTION_OUTLINES;
   const componentAccentByMember = new Map<string, boolean>();
   for (const { scope } of scopeBoxes) {
     const usesComponentAccent = scopeUsesComponentAccent(
       graph,
       scope.members.map(({ id }) => id),
     );
-    for (const member of scope.members) {
-      componentAccentByMember.set(member.id, usesComponentAccent);
+    const first = scope.members[0];
+    if (first) componentAccentByMember.set(first.id, usesComponentAccent);
+    if (drawsIndividualOutlines) {
+      for (const member of scope.members) {
+        componentAccentByMember.set(member.id, usesComponentAccent);
+      }
     }
   }
 
@@ -223,12 +241,10 @@ export function collectSelectionChrome(
   // The drop-target highlight above deliberately sits OUTSIDE the rule: that box
   // is not the selection, it is the destination, and a gesture that stops
   // describing what it carries still has to say where it is putting it.
-  const drawsOutlines = selectionOutlineVisible(gestureVisibility);
-
   // -- per-node light outlines (multi-selection only) ------------------------
   // A single selected node IS its scope's box, so outlining it a second time
   // would just double-stroke one rectangle.
-  if (drawsOutlines && selectedIds.size > 1) {
+  if (drawsIndividualOutlines) {
     for (const id of selectedIds) {
       const node = graph.getNode(id);
       if (!node) continue;

@@ -5,6 +5,7 @@ import {
   createSceneSelection,
   removeSceneSelectionTarget,
   restoreSceneSelection,
+  sceneSelectionEquals,
   sceneSelectionTargets,
   toggleSceneSelectionTarget,
   type SceneSelection,
@@ -55,7 +56,12 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
   },
   setSelection: (targets) => {
     const selection = createSceneSelection(targets);
-    set({ selection });
+    // A marquee re-asserts its selection on every pointermove, and many of
+    // those moves resolve to the selection already held. A fresh reference
+    // would wake every consumer for a write that changed nothing, so an
+    // unchanged selection is not published. Capture still runs — `select`
+    // re-captures on a no-op too, and this is only about who is notified.
+    if (!sceneSelectionEquals(get().selection, selection)) set({ selection });
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
@@ -71,7 +77,7 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
 
   clearSelection: () => {
     const selection = createSceneSelection();
-    set({ selection });
+    if (get().selection.targets.size > 0) set({ selection });
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
 

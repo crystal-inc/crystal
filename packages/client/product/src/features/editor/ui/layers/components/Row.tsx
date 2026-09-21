@@ -22,7 +22,6 @@ import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
 import { PROPERTY_TARGET } from '../../properties/propertyTargets';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -57,20 +56,25 @@ export function LayersRow({
   hasChildren,
   isDropTarget,
 }: LayersRowProps) {
-  const selection = useSceneSelection();
-  const select = useSelectionStore((s) => s.select);
-  const toggleSelect = useSelectionStore((s) => s.toggleSelect);
-  const setHovered = useSelectionStore((s) => s.setHovered);
+  const key = sceneTargetKey(target);
+  // Subscribe to this row's own selected state, not to the selection itself.
+  // The selection object is rebuilt on every write, so reading it whole would
+  // re-render every mounted row on every marquee pointermove — the enclosing
+  // `memo` cannot help, because the subscription lives inside it. A boolean
+  // compares equal, so a row only re-renders when ITS state actually flips.
+  const isSelected = useSelectionStore((s) => s.selection.targets.has(key));
+  // The actions are fixed for the store's lifetime, so subscribing to them
+  // would buy nothing and cost a subscriber per row per write — read them at
+  // the moment they are used instead.
+  const { select, toggleSelect, setHovered } = useSelectionStore.getState();
   const {
     state: { collapsedKeys, renamingNodeId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext();
 
-  const key = sceneTargetKey(target);
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
   const isCollapsed = collapsedKeys.has(key);
-  const isSelected = selection.targets.has(key);
   const nodeId = target.kind === 'node' ? target.nodeId : null;
   const isRenaming = nodeId !== null && renamingNodeId === nodeId;
 
