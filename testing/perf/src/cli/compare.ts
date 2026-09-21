@@ -20,9 +20,8 @@ export interface CompareOutcome {
   note: string;
 }
 
-/** Exported for `compare.test.ts` — the fast failure-path test resolves its
- *  own fixture repo's root independently, but the real-ref success-path
- *  test needs the SAME resolution `compareAgainstRef` uses. */
+/** Exported so `compare.test.ts`'s real-ref success-path test can use the SAME resolution
+ *  `compareAgainstRef` uses. */
 export function repoRoot(): string {
   return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
 }
@@ -49,22 +48,14 @@ function buildPassthroughArgs(opts: RunAllOptions, jsonPath: string): string[] {
 }
 
 /**
- * Run the perf CLI as it existed at `commit`, inside an isolated
- * `git worktree` — never touching the caller's own checkout, branch, or
- * uncommitted changes. This is deliberately the LITERAL "run twice and
- * diff": no cached checkout, no incremental sync, no bespoke dependency
- * wiring beyond what `pnpm install` already gives for free through its
- * content-addressable store (a warm store turns this into local hardlinking
- * rather than a fresh download — seconds, not minutes, on a machine that has
- * already installed this workspace once, which a machine running `pnpm perf`
- * always has).
+ * Runs the perf CLI as it existed at `commit`, inside an isolated `git worktree` — never
+ * touching the caller's own checkout, branch, or uncommitted changes. Deliberately the
+ * LITERAL "run twice and diff": no cached checkout, no incremental sync, just `pnpm install`
+ * against its content-addressable store.
  *
- * Exported for `compare.test.ts`: it is the one function that can be
- * exercised directly against a git ref WITHOUT also paying for
- * `compareAgainstRef`'s in-process "after" run, which is what lets the
- * failure-path (missing CLI at `commit`) test stay fast and independent of
- * this repository's own history — it points `root` at a disposable fixture
- * repo instead.
+ * Exported so `compare.test.ts` can exercise it directly against a git ref, WITHOUT also
+ * paying for `compareAgainstRef`'s in-process "after" run — the failure-path test points
+ * `root` at a disposable fixture repo instead.
  */
 export async function runAtCommit(
   commit: string,
@@ -114,21 +105,17 @@ export async function runAtCommit(
     try {
       execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], { cwd: root, stdio: 'pipe' });
     } catch {
-      // Best-effort fallback: the worktree was never registered (a failure
-      // before `git worktree add` completed) or `remove` itself failed —
-      // either way, delete the temp directory directly so nothing lingers
-      // under the OS tmp dir.
+      // Best-effort fallback: registration may never have completed, or `remove` itself
+      // failed — either way, delete the temp directory directly.
       rmSync(worktreeDir, { recursive: true, force: true });
     }
   }
 }
 
 /**
- * The `--compare <ref>` entry point: run the CURRENT tree (in-process, so it
- * reflects uncommitted changes too — the whole point of a local A/B) and a
- * real checkout of `ref` (via `runAtCommit`, above), then diff their
- * counters. Timing (`--repeat`) is run on both sides if requested and
- * reported unmodified on each side — `diffResults` never touches it.
+ * The `--compare <ref>` entry point: runs the CURRENT tree in-process (so it reflects
+ * uncommitted changes) and a real checkout of `ref` (`runAtCommit`), then diffs their
+ * counters. `--repeat` timing runs on both sides but `diffResults` never touches it.
  */
 export async function compareAgainstRef(
   ref: string,

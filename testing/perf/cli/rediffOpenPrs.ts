@@ -1,30 +1,13 @@
 /**
- * Re-renders every OPEN pull request's sticky perf comment against a
- * freshly recorded baseline — the free re-diff `perf-baseline.yml` runs
- * right after `recordBaseline.ts` and the orphan-branch publish step.
+ * Re-renders every OPEN pull request's sticky perf comment against a freshly recorded
+ * baseline — the free re-diff `perf-baseline.yml` runs right after `recordBaseline.ts`. Plain
+ * node process, no jsdom: everything deciding WHAT changes lives in `../src/ci/rediff.ts`;
+ * this file is argv parsing, the baseline file read, the real `gh api`-backed
+ * `GitHubCommentsApi`, and exit-code bookkeeping.
  *
- * Plain node process: no jsdom, no product, no editor boot. Everything that
- * decides WHAT changes lives in `../src/ci/rediff.ts`; this file is argv
- * parsing, the filesystem read of the baseline this run just wrote, the real
- * `gh api`-backed `GitHubCommentsApi`, and process exit-code bookkeeping —
- * the same split `cli/compare.ts` and `cli/recordBaseline.ts` already use.
- *
- * ## Why `--sha`, not `git rev-parse HEAD`
- *
- * Same reasoning as `recordBaseline.ts`: the caller (the workflow, which
- * already knows `github.sha`) states the identity explicitly, so this file
- * stays a pure function of its arguments plus the injected `gh` calls.
- *
- * ## Why the GitHub calls are shelled out through `gh api`, never a second
- * HTTP client
- *
- * `perf-pr.yml` already authenticates and calls `gh api` for the identical
- * operations (list comments, find the marker, PATCH/POST). Reusing `gh api`
- * here means one authenticated-request idiom for the whole perf CI surface,
- * not a second one reimplemented against `fetch`. `-f`, never `-F`, for the
- * comment body below: the body is a string already in memory, never a file
- * path, so it must never be eligible for `@path` expansion (see `perf-pr.yml`
- * and this task's own commit message for the defect that rule prevents).
+ * `--sha`, not `git rev-parse HEAD`: the caller (the workflow) already knows `github.sha`, so
+ * this stays a pure function of its arguments. GitHub calls are shelled through `gh api`
+ * rather than a second HTTP client, reusing `perf-pr.yml`'s authenticated-request idiom.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

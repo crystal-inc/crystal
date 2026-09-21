@@ -1,40 +1,18 @@
 /**
- * Records ONE commit's complete baseline: runs every committed script
- * against its own declared scene (the same default `runAll()` uses with no
- * `scriptIds`/`sceneIds` given), writes the result as `baselines/<sha>.json`
- * (`src/ci/baselineStore.ts`'s `writeBaselineFile`), and prints the path on
- * stdout — nothing else goes to stdout, so a caller piping it straight into
- * a following `git add "$(…)"` never has to filter progress noise out.
+ * Records ONE commit's complete baseline: runs every committed script against its own
+ * declared scene, writes `baselines/<sha>.json`, and prints the path on stdout — nothing else
+ * goes to stdout, so a caller can pipe it straight into `git add "$(…)"`.
  *
- * Deliberately thin, mirroring `cli/main.ts`'s split against `src/cli/*`:
- * this file is argv parsing and process I/O; `src/ci/baselineStore.ts` holds
- * the format and the filesystem write.
- *
- * ## Why `--sha` is a required flag, never `git rev-parse HEAD`
- *
- * This script keeps git OUT of it on purpose — committing and pushing the
- * written file to the orphan baseline branch is a later task's WORKFLOW
- * step, not this script's, and a script that shells out to git to learn its
- * own identity is a script that can only be tested by controlling the
- * repository state around it. Requiring the caller (a human, or the CI
- * workflow that already knows `github.sha`) to pass `--sha` explicitly keeps
- * this file a pure function of its arguments plus the real editor it boots,
- * exactly like `runScenario` is a pure function of `(scene, script)`.
- *
- * ## Why the product/renderer modules are imported dynamically
- *
- * Same reason as `cli/main.ts`: `@repo/product` assumes a jsdom-shaped
- * `window`/`document` exist at IMPORT time, which a bare `tsx` process does
- * not have until `installGlobalJsdom()` has run. Static top-level imports
- * are hoisted ahead of this file's own body, so everything that reaches
- * product code — including transitively through `runAll` — is imported with
- * a dynamic `import()` AFTER the jsdom install resolves.
+ * `--sha` is required rather than shelling out to `git rev-parse HEAD`: committing/pushing to
+ * the orphan baseline branch is a separate workflow step, and requiring the caller (a human,
+ * or CI, which already knows `github.sha`) to pass `--sha` keeps this a pure function of its
+ * arguments. Product/renderer modules are imported dynamically for the same reason as
+ * `cli/main.ts`: `@repo/product` needs `installGlobalJsdom()` to have run first.
  */
 import { CliArgsError } from '../src/cli/args';
 
-/** `sha: null` means "not given" — mirrors `args.ts`'s `compareRef: string |
- *  null` for the same reason: a pure parser reports absence, and the caller
- *  decides whether that's an error (it is here, once `help` is ruled out). */
+/** `sha: null` means "not given" — a pure parser reports absence; the caller decides whether
+ *  that's an error (it is here, once `help` is ruled out). */
 interface RecordBaselineArgs {
   sha: string | null;
   help: boolean;

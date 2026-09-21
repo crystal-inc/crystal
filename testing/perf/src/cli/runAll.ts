@@ -4,10 +4,8 @@ import { SCENE_MANIFEST } from '../scene/sceneManifest';
 import { listScriptIds, loadScriptFile } from '../script/scriptCatalog';
 import type { Script } from '../script/types';
 
-/** One `--repeat`-driven timing observation for one (script, scene) pair.
- *  Never compared, never gated — see the package README's "Why counters,
- *  not timings". Reported ALONGSIDE the counters, in a field a consumer that
- *  only wants `results` can ignore entirely. */
+/** One `--repeat`-driven timing observation for one (script, scene) pair. Never compared,
+ *  never gated — reported ALONGSIDE the counters, in a field ignorable entirely. */
 export interface TimingResult {
   script: string;
   scene: string;
@@ -28,16 +26,14 @@ export interface RunAllOptions {
   /** Explicit script ids to run. Empty or omitted: every committed script,
    *  sorted (`listScriptIds()`). */
   scriptIds?: string[];
-  /** Explicit scene ids. Non-empty: every selected script runs against
-   *  EVERY given scene (opt-in expensive path). Empty or omitted: each
-   *  script runs once, against its OWN declared `.scene`. */
+  /** Non-empty: every selected script runs against EVERY given scene (opt-in expensive
+   *  path). Empty or omitted: each script runs once, against its own declared `.scene`. */
   sceneIds?: string[];
   /** `undefined`: run each target once, no timing recorded. A number: run
    *  each target that many times and record `TimingResult` for it. */
   repeat?: number;
-  /** Fired before each (script, scene) pair runs — `index` is 1-based. Pure
-   *  progress reporting; `runAll` has no console output of its own so it
-   *  stays usable from a test without polluting stdout. */
+  /** Fired before each pair runs (`index` 1-based) — `runAll` has no console output of its
+   *  own, so this stays usable from a test without polluting stdout. */
   onProgress?: (target: RunTarget, index: number, total: number) => void;
 }
 
@@ -64,12 +60,8 @@ function validateSceneIds(sceneIds: string[]): void {
   }
 }
 
-/**
- * Every (script, scene) pair this run will execute, in order. When
- * `sceneIds` is non-empty every selected script is crossed with every given
- * scene; otherwise each script contributes exactly one pair, using its own
- * `.scene` field — see `RunAllOptions.sceneIds`.
- */
+/** Every (script, scene) pair this run will execute, in order — see `RunAllOptions.sceneIds`
+ *  for the crossed-vs-own-scene rule. */
 function resolveTargets(opts: RunAllOptions): ResolvedTarget[] {
   const scripts = resolveScripts(opts.scriptIds);
   const sceneIds = opts.sceneIds ?? [];
@@ -84,19 +76,10 @@ function resolveTargets(opts: RunAllOptions): ResolvedTarget[] {
 }
 
 /**
- * Run every resolved (script, scene) pair through `runScenario`, in order —
- * sequentially, never concurrently (see the package README's "What
- * `destroy()` does not unwind": this harness boots one real editor per call
- * and module-level product singletons are not safe to interleave across
- * concurrent boots).
- *
- * `opts.repeat` is the timing variant: when given, each pair's `runScenario`
- * runs `repeat` times (timed with `performance.now()`), the LAST iteration's
- * counters are kept (the scene has settled, JIT has warmed — an arbitrary
- * but stated choice; counters are deterministic across iterations by the
- * harness's own contract, so the pick does not change what is reported), and
- * one `TimingResult` per pair is appended. `opts.repeat` omitted runs each
- * pair exactly once and records no timing at all.
+ * Runs every resolved pair through `runScenario`, sequentially — module-level product
+ * singletons are not safe to interleave across concurrent boots. `opts.repeat`, when given,
+ * times `repeat` iterations per pair and keeps the LAST iteration's counters (an arbitrary
+ * choice that doesn't change what's reported: counters are deterministic across iterations).
  */
 export async function runAll(opts: RunAllOptions = {}): Promise<RunAllResult> {
   const targets = resolveTargets(opts);

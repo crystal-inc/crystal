@@ -3,17 +3,9 @@ import { generateId } from '@repo/shared';
 import { withPinnedNonDeterminism } from '../src/env/withPinnedNonDeterminism';
 
 /**
- * `withPinnedNonDeterminism` has shipped, unreviewed at the round-trip level,
- * twice before under this same shape and been wrong both times:
- *
- *   - Task 4: `setIdGenerator` was documented as restored and was not.
- *   - Task 5: `restore()` was documented as reverting the environment and did
- *     not revert `devicePixelRatio` (default 1 → stubbed 2 → after restore
- *     still 2).
- *
- * Both were caught only by a test that captured state, installed, restored,
- * and compared against the capture — never by reading the restore code. This
- * file is that test for this module.
+ * `withPinnedNonDeterminism`'s restore contract has shipped wrong twice before under this same
+ * shape, caught only by a test that captures state, installs, restores, and compares — never
+ * by reading the restore code. This file is that test.
  */
 describe('withPinnedNonDeterminism', () => {
   it('pins every global while active, and restores each one to its exact original function afterward', async () => {
@@ -42,33 +34,21 @@ describe('withPinnedNonDeterminism', () => {
     expect(pinnedNow).toBe(1_700_000_000_000);
     expect(pinnedGeneratedId).toBe('pin-1');
 
-    // Restored — IDENTITY, not just similar behavior: the exact function
-    // reference is back, proving it was put back rather than swapped for a
-    // different function that happens to look unpinned.
+    // IDENTITY, not just similar behavior: the exact function reference is back.
     expect(Math.random).toBe(originalRandom);
     expect(crypto.randomUUID).toBe(originalRandomUUID);
     expect(Date.now).toBe(originalDateNow);
 
-    // Restored — BEHAVIOR too, so identity alone (which a no-op restore of
-    // the wrong variable could also satisfy by accident) isn't the whole
-    // proof.
+    // BEHAVIOR too — identity alone could be satisfied by a no-op restore of the wrong variable.
     const postRandom = Math.random();
     expect(postRandom).toBeGreaterThanOrEqual(0);
     expect(postRandom).toBeLessThan(1);
-    expect(postRandom).not.toBe(0.5); // real Math.random landing on exactly
-    // 0.5 is astronomically unlikely — not a proof by exclusion, but the
-    // strongest cheap signal available without controlling the RNG's seed.
+    expect(postRandom).not.toBe(0.5); // astronomically unlikely for real Math.random
     expect(crypto.randomUUID()).not.toMatch(/^00000000-0000-4000-8000-/);
     expect(Date.now()).toBeGreaterThan(pinnedNow!);
 
-    // `generateId()` cannot be checked by identity — `@repo/shared` exposes
-    // no getter for the currently-installed generator (see this module's own
-    // doc comment for why), so there is no captured "original function" to
-    // compare against, unlike the three globals above. The strongest
-    // assertion available is on its OBSERVABLE OUTPUT SHAPE: the restore
-    // resets to `@repo/shared`'s documented default (bare incrementing
-    // digits), so a post-restore id can be asserted to no longer carry the
-    // pin's `pin-` prefix and to match the default shape instead.
+    // `generateId()` has no identity to check — `@repo/shared` exposes no getter for the
+    // installed generator — so this asserts its OUTPUT SHAPE reverted to the documented default.
     const postId = generateId();
     expect(postId).not.toMatch(/^pin-/);
     expect(postId).toMatch(/^\d+$/);
@@ -110,9 +90,8 @@ describe('withPinnedNonDeterminism', () => {
       secondId = generateId();
     });
 
-    // If the SECOND window silently reused or continued the FIRST window's
-    // counters, its first uuid/id would read "…003" / "pin-3" instead of
-    // restarting at 1 — exactly what a leaked-counter regression looks like.
+    // A leaked counter would show as the SECOND window's first uuid/id reading "…003"/"pin-3"
+    // instead of restarting at 1.
     expect(firstUUIDs).toEqual([
       '00000000-0000-4000-8000-000000000001',
       '00000000-0000-4000-8000-000000000002',
