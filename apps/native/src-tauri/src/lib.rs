@@ -303,6 +303,9 @@ pub fn run() {
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // The session refresh token, kept in the Keychain under this build's
+        // bundle identifier.
+        .plugin(tauri_plugin_crystal_credentials::init())
         .manage(AppState {
             host: Mutex::new(None),
             detached_sessions: production_detached_sessions(),
