@@ -1,4 +1,5 @@
 import type { BrowserAuthProvider } from '@/features/auth/authSession';
+import { pkceChallenge } from '@/features/auth/pkce';
 
 /**
  * An in-memory stand-in for the server's password and session routes, mocked at the one real I/O
@@ -44,6 +45,8 @@ export function createFakeAuthServer(
   const native = options.origin === 'native';
   const accessTokens = new Map<string, string>();
   const refreshTokens = new Map<string, { sessionId: string; spent: boolean }>();
+  // One-time provider sign-in codes, each bound to the PKCE challenge the start URL carried.
+  const nativeCodes = new Map<string, { account: Account; challenge: string }>();
   const accounts = new Map<string, Account>();
   const sessions = new Map<string, Account>();
   const confirmTokens = new Map<string, Account>();
@@ -194,6 +197,20 @@ export function createFakeAuthServer(
         entry.spent = true;
         return issueBearer(sessions.get(entry.sessionId)!, entry.sessionId);
       }
+      case 'POST /auth/native/exchange': {
+        if (!native) return fail(403, 'AUTH_REQUEST_FORBIDDEN');
+        const code = String(body.code ?? '');
+        const entry = nativeCodes.get(code);
+        // Spent on first presentation, right or wrong verifier, as the server does.
+        nativeCodes.delete(code);
+        if (
+          !entry ||
+          (await pkceChallenge(String(body.codeVerifier ?? ''))) !== entry.challenge
+        ) {
+          return fail(401, 'UNAUTHORIZED');
+        }
+        return signIn(entry.account);
+      }
       case 'POST /auth/native/sign-out': {
         if (!native) return fail(403, 'AUTH_REQUEST_FORBIDDEN');
         const sessionId = bearerSession();
@@ -288,6 +305,29 @@ export function createFakeAuthServer(
     },
     passwordOf: (email: string) => accounts.get(email)?.password ?? null,
     isSignedIn: () => jar.session !== null && sessions.has(jar.session),
+    /**
+     * What the system browser and the provider do between the app opening a native start URL and
+     * the deep link coming back: the account signs in at the provider, and the server mints a
+     * one-time code bound to the URL's PKCE challenge. Throws on a start URL the server would
+     * refuse, so a test cannot pass on a malformed one.
+     */
+    completeProviderSignIn(startUrl: string, email: string): string {
+      const url = new URL(startUrl);
+      const challenge = url.searchParams.get('code_challenge') ?? '';
+      if (
+        url.origin !== BASE_URL ||
+        !/^\/auth\/oidc\/[^/]+\/start$/.test(url.pathname) ||
+        url.searchParams.get('client') !== 'native' ||
+        !/^[A-Za-z0-9_-]{43}$/.test(challenge)
+      ) {
+        throw new Error(`the server would refuse ${startUrl}`);
+      }
+      const account = accounts.get(email);
+      if (!account) throw new Error(`no account ${email}`);
+      const code = `native-code-${++sequence}`;
+      nativeCodes.set(code, { account, challenge });
+      return code;
+    },
     /** Every access token stops verifying, as after a sleep past its expiry; refresh tokens live on. */
     expireAccessTokens() {
       accessTokens.clear();

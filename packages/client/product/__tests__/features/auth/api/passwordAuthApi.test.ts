@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { BASE_URL, createFakeAuthServer } from '../_fakeAuthServer';
 import { createMemorySessionCarrier } from '../_memorySessionCarrier';
@@ -194,6 +194,112 @@ describe('passwordAuthApi', () => {
     await expect(api.forgotPassword('ada@example.com')).resolves.toEqual({
       ok: false,
       code: 'AUTH_HTTP_502',
+    });
+  });
+});
+
+describe('provider sign-in through the system browser', () => {
+  const START_URL = `${BASE_URL}/auth/oidc/google/start`;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function bearerHost() {
+    const server = createFakeAuthServer({ origin: 'native' });
+    server.addAccount('ada@example.com', PASSWORD);
+    const keychain = createMemorySessionCarrier();
+    const api = createPasswordAuthApi({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier: () => keychain.carrier,
+    });
+    return { server, keychain, api };
+  }
+
+  it('is not offered where the session rides on cookies: the provider is a plain link there', () => {
+    const { api } = setup();
+
+    expect(api.providerSignIn()).toBeNull();
+  });
+
+  it('opens the start URL as a native PKCE start and redeems the returned code with its verifier', async () => {
+    const { server, keychain, api } = bearerHost();
+    keychain.useBrowser(async (startUrl) => ({
+      code: server.completeProviderSignIn(startUrl, 'ada@example.com'),
+    }));
+
+    const result = await api.providerSignIn()!(START_URL);
+
+    // The fake server redeems the code only when SHA-256(verifier) matches the opened challenge.
+    expect(result).toEqual({
+      ok: true,
+      issued: expect.objectContaining({ refreshToken: expect.stringMatching(/^refresh-/) }),
+    });
+    const opened = new URL(keychain.opened[0]!);
+    expect(opened.searchParams.get('client')).toBe('native');
+    expect(opened.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(server.received.at(-1)).toBe('POST /auth/native/exchange');
+  });
+
+  it('resolves a relative start URL against the API, not against the app document', async () => {
+    const { server, keychain, api } = bearerHost();
+    keychain.useBrowser(async (startUrl) => ({
+      code: server.completeProviderSignIn(startUrl, 'ada@example.com'),
+    }));
+
+    await expect(api.providerSignIn()!('/auth/oidc/google/start')).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(keychain.opened[0]).toMatch(new RegExp(`^${BASE_URL}/auth/oidc/google/start\\?`));
+  });
+
+  it('asks the server nothing when the browser brings no code back', async () => {
+    const { server, api } = bearerHost();
+
+    await expect(api.providerSignIn()!(START_URL)).resolves.toEqual({
+      ok: false,
+      code: 'AUTH_PROVIDER_SIGN_IN_ABANDONED',
+    });
+    expect(server.received).toEqual([]);
+  });
+
+  it('gives up after five minutes and tells the host to stop waiting', async () => {
+    vi.useFakeTimers();
+    const { server, keychain, api } = bearerHost();
+    let signal: AbortSignal | undefined;
+    let browserOpened!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      browserOpened = resolve;
+    });
+    keychain.useBrowser((_startUrl, received) => {
+      signal = received;
+      browserOpened();
+      // The user never comes back from the provider.
+      return new Promise(() => undefined);
+    });
+
+    const pending = api.providerSignIn()!(START_URL);
+    await opened;
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(pending).resolves.toEqual({
+      ok: false,
+      code: 'AUTH_PROVIDER_SIGN_IN_ABANDONED',
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(server.received).toEqual([]);
+  });
+
+  it('reports a code the server will not redeem', async () => {
+    const { keychain, api } = bearerHost();
+    keychain.useBrowser(async () => ({ code: 'native-code-forged' }));
+
+    await expect(api.providerSignIn()!(START_URL)).resolves.toEqual({
+      ok: false,
+      code: 'UNAUTHORIZED',
     });
   });
 });

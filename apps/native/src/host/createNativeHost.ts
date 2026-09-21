@@ -1,7 +1,9 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type {
   ClientHost,
   LocalFileDragEvent,
@@ -18,6 +20,7 @@ import {
   decodeTraceProducerId,
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
+import { createProviderSignIn } from './providerSignIn';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -149,6 +152,12 @@ function createSessionCarrier(
       invoke<void>(`${CREDENTIALS_PLUGIN}|save_refresh_token`, { token }),
     clearRefreshToken: () =>
       invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
+    // The provider's pages run in the system browser, not in this webview, and come back through
+    // the `crystal-auth://` scheme registered with the bundle.
+    openProviderSignIn: createProviderSignIn({
+      openUrl: (url) => openUrl(url),
+      onOpenUrl,
+    }),
   };
 }
 

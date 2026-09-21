@@ -3,6 +3,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createNativeHost } from '../../src/host/createNativeHost';
 
@@ -56,6 +57,20 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn() }));
+const deepLinks = vi.hoisted(() => {
+  const handlers = new Set<(urls: string[]) => void>();
+  return {
+    onOpenUrl: vi.fn(async (handler: (urls: string[]) => void) => {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    }),
+    deliver(url: string) {
+      for (const handler of [...handlers]) handler([url]);
+    },
+  };
+});
+vi.mock('@tauri-apps/plugin-deep-link', () => ({ onOpenUrl: deepLinks.onOpenUrl }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(async () => undefined) }));
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: vi.fn(() => ({
     onDragDropEvent: nativeDragDrop.onDragDropEvent,
@@ -319,5 +334,18 @@ describe('createNativeHost', () => {
       ['plugin:crystal-credentials|save_refresh_token', { token: 'refresh-next' }],
       ['plugin:crystal-credentials|clear_refresh_token'],
     ]);
+  });
+
+  it('runs a provider sign-in in the system browser and takes the code from the deep link', async () => {
+    const host = createNativeHost({ documentLocation: { protocol: 'tauri:' } });
+    const carrier = host.sessionCarrier;
+    if (carrier.kind !== 'bearer') throw new Error('expected a bearer carrier');
+    const startUrl = 'https://api.test/auth/oidc/google/start?client=native';
+
+    const pending = carrier.openProviderSignIn(startUrl, new AbortController().signal);
+    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith(startUrl));
+    deepLinks.deliver('crystal-auth://callback?code=one-time');
+
+    await expect(pending).resolves.toEqual({ code: 'one-time' });
   });
 });

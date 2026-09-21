@@ -306,6 +306,12 @@ pub fn run() {
         // The session refresh token, kept in the Keychain under this build's
         // bundle identifier.
         .plugin(tauri_plugin_crystal_credentials::init())
+        // Provider sign-in: the provider's pages open in the system browser,
+        // where the user's own password manager and passkeys work and the app
+        // never sees the provider credential; the server then hands the result
+        // back through a `crystal-auth://callback` deep link.
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
         .manage(AppState {
             host: Mutex::new(None),
             detached_sessions: production_detached_sessions(),

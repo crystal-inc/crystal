@@ -53,6 +53,8 @@ export function useAuthActions() {
         : Object.freeze({ ok: false, error: mapAuthError(null) });
     };
 
+    const providerSignIn = api.providerSignIn();
+
     return {
       register: async (input: { email: string; displayName: string }) =>
         toActionResult(await api.register(input)),
@@ -60,6 +62,15 @@ export function useAuthActions() {
         openSession(await api.confirm(input)),
       signIn: async (input: { email: string; password: string }) =>
         openSession(await api.signIn(input)),
+      /**
+       * Signs in with a server-published provider inside the app, or `null` where the host has no
+       * such flow — the screen then links to the provider's `startUrl` and the server's redirect
+       * brings the session back as a cookie.
+       */
+      signInWithProvider:
+        providerSignIn === null
+          ? null
+          : async (startUrl: string) => openSession(await providerSignIn(startUrl)),
       forgotPassword: async (email: string) =>
         toActionResult(await api.forgotPassword(email)),
       resetPassword: async (input: { token: string; newPassword: string }) =>

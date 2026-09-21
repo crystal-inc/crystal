@@ -3,6 +3,7 @@ import { useNavigation } from '@/navigation/RouterProvider';
 import { useAuthActions } from '../mutations/useAuthActions';
 import { useAuthProviders } from '../queries/useAuthProviders';
 import { AuthScreenFrame, AuthStatus } from '../components/AuthScreenFrame';
+import { ProviderSignIn } from './ProviderSignIn';
 import { SignInForm } from './SignInForm';
 
 /**
@@ -16,7 +17,7 @@ export function SignInScreen({
   readonly notice?: 'password-changed';
 }) {
   const { navigate } = useNavigation();
-  const { signIn, resendVerification } = useAuthActions();
+  const { signIn, resendVerification, signInWithProvider } = useAuthActions();
   const providers = useAuthProviders();
 
   return (
@@ -29,21 +30,10 @@ export function SignInScreen({
         onResendVerification={resendVerification}
         onForgotPassword={() => navigate({ screen: 'forgot-password' })}
       />
-      {providers.length > 0 ? (
-        <div className='flex flex-col gap-2'>
-          {providers.map((provider) => (
-            // A plain link to the server's own start URL: the provider flow is a full-page
-            // redirect the server drives, and it returns with the session cookie already set.
-            <a
-              key={provider.provider}
-              href={provider.startUrl}
-              className='inline-flex h-[30px] items-center justify-center rounded-md bg-[var(--panel-input-bg)] px-2 text-label font-medium text-foreground transition-colors hover:bg-surface-hover'
-            >
-              Continue with {provider.displayName}
-            </a>
-          ))}
-        </div>
-      ) : null}
+      <ProviderSignIn
+        providers={providers}
+        signInWithProvider={signInWithProvider}
+      />
       <Button
         type='button'
         variant='ghost'

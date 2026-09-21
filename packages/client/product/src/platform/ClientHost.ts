@@ -284,6 +284,18 @@ export type SessionCarrier =
       /** Replaces whatever token was kept before: only the newest one is ever valid. */
       saveRefreshToken(token: string): Promise<void>;
       clearRefreshToken(): Promise<void>;
+      /**
+       * Runs a provider sign-in outside the app: opens `startUrl` in the system browser — where
+       * the user's own password manager and passkeys work and the app never sees the provider
+       * credential — and resolves with the one-time code the server hands back through the
+       * app's deep link. `null` when no code came back: the attempt was aborted through `signal`
+       * or superseded by a newer one. The code is useless on its own; only the PKCE verifier
+       * the product kept can redeem it.
+       */
+      openProviderSignIn(
+        startUrl: string,
+        signal: AbortSignal,
+      ): Promise<Readonly<{ code: string }> | null>;
     }>;
 
 export interface ClientHost {

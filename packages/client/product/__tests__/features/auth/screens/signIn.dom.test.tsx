@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { SignInScreen } from '@/features/auth/sign-in/SignInScreen';
 import { createFakeAuthServer } from '../_fakeAuthServer';
 import { currentRoute, renderAuthScreen } from '../_renderAuthScreen';
+import { createMemorySessionCarrier } from '../_memorySessionCarrier';
 
 const GOOGLE = {
   provider: 'google',
@@ -77,6 +78,39 @@ describe('SignInScreen', () => {
       name: 'Continue with Google',
     });
     expect(link.getAttribute('href')).toBe(GOOGLE.startUrl);
+  });
+
+  describe('where the host runs the provider in the system browser', () => {
+    function packagedApp() {
+      const server = createFakeAuthServer({ origin: 'native', providers: [GOOGLE] });
+      server.addAccount('ada@crystal.test', 'correct horse battery');
+      const keychain = createMemorySessionCarrier();
+      return { keychain, ...renderAuthScreen(<SignInScreen />, server, keychain.carrier) };
+    }
+
+    it('signs in with the provider and keeps the session in the host', async () => {
+      const { server, keychain, user, session } = packagedApp();
+      keychain.useBrowser(async (startUrl) => ({
+        code: server.completeProviderSignIn(startUrl, 'ada@crystal.test'),
+      }));
+
+      await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+
+      await waitFor(() => expect(session.getSnapshot().status).toBe('authenticated'));
+      expect(screen.queryByRole('link', { name: 'Continue with Google' })).toBeNull();
+      expect(keychain.stored()).not.toBeNull();
+    });
+
+    it('says so when the browser never brings the sign-in back', async () => {
+      const { user, session } = packagedApp();
+
+      await user.click(await screen.findByRole('button', { name: 'Continue with Google' }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        'Sign-in was not finished in the browser. Try again.',
+      );
+      expect(session.getSnapshot().status).not.toBe('authenticated');
+    });
   });
 
   it('leads to account creation and password recovery', async () => {

@@ -3,6 +3,8 @@ import {
   parseAuthProviders,
   type BrowserAuthProvider,
 } from '../authSession';
+import { createPkcePair } from '../pkce';
+import type { SessionCarrier } from '@/platform';
 import {
   carrierRequestCredentials,
   COOKIE_SESSION_CARRIER,
@@ -43,6 +45,32 @@ export interface PasswordAuthApi {
   resetPassword(input: { token: string; newPassword: string }): Promise<PasswordAuthResult>;
   resendVerification(email: string): Promise<PasswordAuthResult>;
   listProviders(): Promise<ProviderListResult>;
+  /**
+   * The in-app provider sign-in, or `null` where the host has none — there the provider button
+   * is a plain link to the server's start URL, whose redirect comes back with the cookie set.
+   * Given a provider's `startUrl`, it runs the provider in the system browser and redeems the
+   * code that comes back, bound by PKCE to a verifier held only for this attempt.
+   */
+  providerSignIn(): ((startUrl: string) => Promise<SessionIssuingResult>) | null;
+}
+
+/**
+ * How long one provider attempt holds its PKCE verifier. The server's code lives sixty seconds
+ * from the provider's callback, but the user may spend minutes at the provider first; past this,
+ * an unfinished attempt is dropped with its verifier rather than kept around indefinitely.
+ */
+export const PROVIDER_SIGN_IN_WINDOW_MS = 5 * 60_000;
+
+const PROVIDER_SIGN_IN_ABANDONED = Object.freeze({
+  ok: false,
+  code: 'AUTH_PROVIDER_SIGN_IN_ABANDONED',
+}) satisfies SessionIssuingResult;
+
+function whenAborted(signal: AbortSignal): Promise<null> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
 }
 
 type BrowserFetch = (
@@ -109,7 +137,7 @@ export function createPasswordAuthApi(
   };
 
   const send = (path: string, body: Record<string, string>) =>
-    request(`/auth/password/${path}`, {
+    request(path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -119,13 +147,14 @@ export function createPasswordAuthApi(
     path: string,
     body: Record<string, string>,
   ): Promise<PasswordAuthResult> => {
-    const response = await send(path, body);
+    const response = await send(`/auth/password/${path}`, body);
     if (response === null) return NETWORK_UNAVAILABLE;
     return response.ok
       ? OK
       : Object.freeze({ ok: false, code: await serverCode(response) });
   };
 
+  /** `path` is the full route: the password routes and the native code exchange both issue. */
   const issue = async (
     path: string,
     body: Record<string, string>,
@@ -144,13 +173,53 @@ export function createPasswordAuthApi(
     return Object.freeze({ ok: true, issued });
   };
 
+  const signInThroughSystemBrowser = async (
+    bearer: Extract<SessionCarrier, { kind: 'bearer' }>,
+    startUrl: string,
+  ): Promise<SessionIssuingResult> => {
+    // The verifier lives in this frame only: it is gone when the attempt returns, whether it was
+    // redeemed, refused, abandoned or timed out.
+    const pkce = await createPkcePair();
+    // A server-published start URL may be relative to the API; the app document is not the API.
+    const url = new URL(startUrl, input.baseUrl);
+    url.searchParams.set('client', 'native');
+    url.searchParams.set('code_challenge', pkce.challenge);
+    const attempt = new AbortController();
+    const window = setTimeout(() => attempt.abort(), PROVIDER_SIGN_IN_WINDOW_MS);
+    let returned: Readonly<{ code: string }> | null;
+    try {
+      // Raced here too, so the verifier is dropped on time even if a host ignores the signal.
+      returned = await Promise.race([
+        bearer.openProviderSignIn(url.toString(), attempt.signal),
+        whenAborted(attempt.signal),
+      ]);
+    } catch {
+      returned = null;
+    } finally {
+      clearTimeout(window);
+      attempt.abort();
+    }
+    if (returned === null) return PROVIDER_SIGN_IN_ABANDONED;
+    return issue('/auth/native/exchange', {
+      code: returned.code,
+      codeVerifier: pkce.verifier,
+    });
+  };
+
   const api: PasswordAuthApi = {
     register: ({ email, displayName }) => post('register', { email, displayName }),
-    confirm: ({ token, password }) => issue('confirm', { token, password }),
-    signIn: ({ email, password }) => issue('sign-in', { email, password }),
+    confirm: ({ token, password }) =>
+      issue('/auth/password/confirm', { token, password }),
+    signIn: ({ email, password }) =>
+      issue('/auth/password/sign-in', { email, password }),
     forgotPassword: (email) => post('forgot', { email }),
     resetPassword: ({ token, newPassword }) => post('reset', { token, newPassword }),
     resendVerification: (email) => post('resend-verification', { email }),
+    providerSignIn() {
+      const current = carrier();
+      if (current.kind !== 'bearer') return null;
+      return (startUrl) => signInThroughSystemBrowser(current, startUrl);
+    },
     async listProviders(): Promise<ProviderListResult> {
       const response = await request('/auth/providers', { method: 'GET' });
       if (response === null) return NETWORK_UNAVAILABLE;

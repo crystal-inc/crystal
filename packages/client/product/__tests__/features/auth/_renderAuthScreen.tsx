@@ -6,6 +6,7 @@ import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { RouterProvider, useNavigation } from '@/navigation/RouterProvider';
+import type { SessionCarrier } from '@/platform';
 import { BASE_URL, createFakeAuthServer } from './_fakeAuthServer';
 
 /**
@@ -29,9 +30,19 @@ export function currentRoute(): unknown {
 export function renderAuthScreen(
   ui: ReactElement,
   server = createFakeAuthServer(),
+  sessionCarrier?: SessionCarrier,
 ) {
-  const session = createBrowserAuthSession({ baseUrl: BASE_URL, fetch: server.fetch });
-  const api = createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch });
+  const carrier = sessionCarrier ? () => sessionCarrier : undefined;
+  const session = createBrowserAuthSession({
+    baseUrl: BASE_URL,
+    fetch: server.fetch,
+    sessionCarrier: carrier,
+  });
+  const api = createPasswordAuthApi({
+    baseUrl: BASE_URL,
+    fetch: server.fetch,
+    sessionCarrier: carrier,
+  });
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
