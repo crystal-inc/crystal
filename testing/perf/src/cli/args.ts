@@ -4,6 +4,8 @@
  * is the only caller that turns a `CliArgsError` into a stderr message and a
  * nonzero exit code.
  */
+import { parseArgs as parseNodeArgs, type ParseArgsConfig } from 'node:util';
+
 export interface CliArgs {
   /** `--script` values, in the order given. Empty means "not specified" —
    *  the caller (`runAll`) defaults to every committed script. */
@@ -55,12 +57,6 @@ Examples:
   pnpm perf --compare main
 `;
 
-function takeValue(argv: string[], flag: string, i: number): { value: string; next: number } {
-  const value = argv[i + 1];
-  if (value === undefined) throw new CliArgsError(`${flag} requires a value`);
-  return { value, next: i + 2 };
-}
-
 function parseRepeat(raw: string): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1) {
@@ -69,57 +65,37 @@ function parseRepeat(raw: string): number {
   return n;
 }
 
-export function parseArgs(argv: string[]): CliArgs {
-  const scripts: string[] = [];
-  const scenes: string[] = [];
-  let jsonPath: string | null = null;
-  let repeat: number | undefined;
-  let compareRef: string | null = null;
-  let help = false;
-
-  let i = 0;
-  while (i < argv.length) {
-    const arg = argv[i]!;
-    switch (arg) {
-      case '--help':
-      case '-h':
-        help = true;
-        i += 1;
-        break;
-      case '--script': {
-        const { value, next } = takeValue(argv, arg, i);
-        scripts.push(value);
-        i = next;
-        break;
-      }
-      case '--scene': {
-        const { value, next } = takeValue(argv, arg, i);
-        scenes.push(value);
-        i = next;
-        break;
-      }
-      case '--json': {
-        const { value, next } = takeValue(argv, arg, i);
-        jsonPath = value;
-        i = next;
-        break;
-      }
-      case '--repeat': {
-        const { value, next } = takeValue(argv, arg, i);
-        repeat = parseRepeat(value);
-        i = next;
-        break;
-      }
-      case '--compare': {
-        const { value, next } = takeValue(argv, arg, i);
-        compareRef = value;
-        i = next;
-        break;
-      }
-      default:
-        throw new CliArgsError(`unknown flag "${arg}"`);
-    }
+/** `node:util`'s `parseArgs`, with every thrown error turned into a
+ *  `CliArgsError` — the one shape every CLI in this package turns into a
+ *  stderr message and a nonzero exit. Shared by every `src/cli/*Args.ts`. */
+export function runParseArgs<T extends ParseArgsConfig>(config: T): ReturnType<typeof parseNodeArgs<T>> {
+  try {
+    return parseNodeArgs(config);
+  } catch (err) {
+    throw new CliArgsError(err instanceof Error ? err.message : String(err));
   }
+}
 
-  return { scripts, scenes, jsonPath, repeat, compareRef, help };
+/** Keys double as flag names (`--${key}`) — `usageDrift.test.ts` checks
+ *  every one of them appears in `USAGE`. */
+export const OPTIONS = {
+  script: { type: 'string', multiple: true },
+  scene: { type: 'string', multiple: true },
+  json: { type: 'string' },
+  repeat: { type: 'string' },
+  compare: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const;
+
+export function parseArgs(argv: string[]): CliArgs {
+  const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });
+
+  return {
+    scripts: values.script ?? [],
+    scenes: values.scene ?? [],
+    jsonPath: values.json ?? null,
+    repeat: values.repeat === undefined ? undefined : parseRepeat(values.repeat),
+    compareRef: values.compare ?? null,
+    help: values.help ?? false,
+  };
 }
