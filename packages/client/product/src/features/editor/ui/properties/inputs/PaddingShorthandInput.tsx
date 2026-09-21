@@ -13,6 +13,7 @@ import {
   expandShorthandToSides,
 } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
+import { Square } from '@repo/ui-kit/icons';
 import type { FlexLayout } from '@repo/engine/layout';
 import { useBaseFontSize } from '@/features/editor/core/tokens';
 import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
@@ -104,23 +105,30 @@ export function PaddingShorthandInput({
   });
 
   return (
-    <input
-      type='text'
-      aria-label='Padding shorthand'
-      title={
-        error ?? 'Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'
-      }
-      aria-invalid={error !== null || undefined}
-      {...bindings}
-      placeholder={mixed ? 'Mixed' : undefined}
-      className={`flex items-center h-7 rounded-md px-2 text-label text-foreground w-full focus:outline-none ${
+    <div
+      className={`flex h-7 w-full items-center gap-1 rounded-md px-2 text-label transition-colors ${
         error
-          ? 'ring-1 ring-red-400/60 focus:ring-red-400'
-          : 'focus:ring-1 focus:ring-primary'
+          ? 'ring-1 ring-red-400/60 focus-within:ring-red-400'
+          : 'focus-within:ring-1 focus-within:ring-primary'
       }`}
-      style={{
-        background: 'var(--panel-input-bg)',
-      }}
-    />
+      style={{ background: 'var(--panel-input-bg)' }}
+    >
+      <Square
+        size={12}
+        className='shrink-0 text-foreground-muted'
+        aria-hidden
+      />
+      <input
+        type='text'
+        aria-label='Padding shorthand'
+        title={
+          error ?? 'Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'
+        }
+        aria-invalid={error !== null || undefined}
+        {...bindings}
+        placeholder={mixed ? 'Mixed' : undefined}
+        className='min-w-0 flex-1 border-none bg-transparent text-right text-label tabular-nums text-foreground-secondary placeholder:text-foreground-muted focus:outline-none'
+      />
+    </div>
   );
 }

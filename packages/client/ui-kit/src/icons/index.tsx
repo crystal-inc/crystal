@@ -93,6 +93,7 @@ import {
   ViewColumns3 as IconoirViewColumns3,
   ViewGrid as IconoirViewGrid,
   WarningTriangle as IconoirWarningTriangle,
+  WrapText as IconoirWrapText,
   Xmark as IconoirXmark,
 } from 'iconoir-react';
 
@@ -303,6 +304,7 @@ export const Type = createIcon(IconoirText, 'Type');
 export const Underline = createIcon(IconoirUnderline, 'Underline');
 export const Upload = createIcon(IconoirUpload, 'Upload');
 export const User = createIcon(IconoirUser, 'User');
+export const WrapText = createIcon(IconoirWrapText, 'WrapText');
 export const X = createIcon(IconoirXmark, 'X');
 
 // --- Corner Radius Icons ---

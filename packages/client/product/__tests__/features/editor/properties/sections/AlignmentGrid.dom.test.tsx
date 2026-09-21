@@ -25,7 +25,7 @@ describe('AlignmentGrid accessibility', () => {
     ).toBeTruthy();
   });
 
-  it('disables baseline when the primary alignment is mixed', () => {
+  it('keeps text baseline alignment out of the primary alignment grid', () => {
     render(
       <AlignmentGrid
         direction='horizontal'
@@ -35,9 +35,9 @@ describe('AlignmentGrid accessibility', () => {
       />,
     );
 
+    expect(screen.queryByRole('button', { name: 'Baseline' })).toBeNull();
     expect(
-      (screen.getByRole('button', { name: 'Baseline' }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+      screen.queryByRole('checkbox', { name: 'Text baseline alignment' }),
+    ).toBeNull();
   });
 });

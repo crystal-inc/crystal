@@ -33,6 +33,8 @@ interface SelectBaseProps {
   appearance?: 'surface' | 'plain';
   /** Inline z-index for the portaled menu when nested inside another overlay. */
   menuZIndex?: number;
+  /** Keep an icon-sized trigger while leaving enough room for option labels. */
+  menuMinWidth?: number;
   /** Shown on the trigger when nothing is selected. */
   placeholder?: string;
   /**
@@ -109,6 +111,7 @@ export function Select(props: SelectProps): JSX.Element {
     appearance = 'surface',
     disabled = false,
     menuZIndex,
+    menuMinWidth,
     placeholder = '',
     'aria-label': ariaLabel,
   } = props;
@@ -264,6 +267,7 @@ export function Select(props: SelectProps): JSX.Element {
                 border: '0.5px solid var(--panel-border)',
                 boxShadow: 'var(--panel-shadow)',
                 zIndex: menuZIndex,
+                minWidth: menuMinWidth,
               }}
               className='z-50 rounded-md p-1 outline-none'
             >

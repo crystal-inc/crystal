@@ -948,7 +948,46 @@ export async function createTokenSet(
   name: string,
 ): Promise<void> {
   requireText(name, 'Token Set name');
-  await (await harness.editor.property(ADD_TOKEN_SET)).click();
+  const begin = async () =>
+    (await harness.editor.property(ADD_TOKEN_SET)).click();
+  const waitForCreateInput = () =>
+    waitForUniqueByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      NEW_TOKEN_SET_NAME,
+      { timeout: 500, interval: 50 },
+    );
+  const isMaterializationTimeout = (error: unknown) =>
+    error instanceof Error &&
+    error.message.startsWith('Timed out waiting for one accessible name');
+  await begin();
+  if (harness.automationProfile.id === 'macos-embedded') {
+    try {
+      await waitForCreateInput();
+    } catch (error: unknown) {
+      if (!isMaterializationTimeout(error)) throw error;
+      // WebKit can acknowledge the native pointer program while swallowing
+      // the disclosure click. Re-resolve and retry the user action once; the
+      // observable input state, rather than dispatch success, is the proof.
+      await begin();
+      try {
+        await waitForCreateInput();
+      } catch (retryError: unknown) {
+        if (!isMaterializationTimeout(retryError)) throw retryError;
+        // Only after two real pointer attempts have both left the UI unchanged
+        // use the bounded DOM activation employed by other embedded controls.
+        const addControl = await waitForUniqueByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          ADD_TOKEN_SET,
+        );
+        await browser.execute(
+          (element: HTMLElement) => element.click(),
+          addControl as unknown as HTMLElement,
+        );
+      }
+    }
+  }
   await (await harness.editor.property(NEW_TOKEN_SET_NAME)).setValue(name);
   await waitForUniqueByAccessibleName(
     harness.target,

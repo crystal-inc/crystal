@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCornerRadius } from '../hooks/useCornerRadius';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
+import { PropertyModeButton } from '../components/PropertyModeButton';
 import {
   CornerRadiusIcon,
   LinkCornersIcon,
@@ -11,9 +12,6 @@ import {
 } from '@repo/ui-kit/icons';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { SmoothingSlider } from './SmoothingSlider';
-
-const CORNER_BUTTON_CLASS =
-  'flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]';
 
 /**
  * Corner radius: one value, or four, and how smoothly they turn.
@@ -86,20 +84,12 @@ export function CornerRadiusInputs({
   };
 
   const modeButton = supportsPerCorner ? (
-    <button
-      type='button'
+    <PropertyModeButton
       onClick={toggleMode}
       title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
-      aria-pressed={perCorner}
-      className={`${CORNER_BUTTON_CLASS} ${
-        perCorner
-          ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/30'
-          : 'text-foreground-muted'
-      }`}
-      style={perCorner ? undefined : { background: 'var(--panel-input-bg)' }}
-    >
-      {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-    </button>
+      active={perCorner}
+      icon={perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+    />
   ) : null;
 
   /**
@@ -127,22 +117,12 @@ export function CornerRadiusInputs({
   const offerSmoothing = showPerCorner || !supportsPerCorner || smoothing > 0;
 
   const smoothingButton = offerSmoothing ? (
-    <button
-      type='button'
+    <PropertyModeButton
       onClick={toggleSmoothing}
       title={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
-      aria-pressed={smoothingVisible}
-      className={`${CORNER_BUTTON_CLASS} ${
-        smoothingVisible
-          ? 'bg-primary/10 text-primary ring-1 ring-inset ring-primary/30'
-          : 'text-foreground-muted'
-      }`}
-      style={
-        smoothingVisible ? undefined : { background: 'var(--panel-input-bg)' }
-      }
-    >
-      <SmoothingIcon />
-    </button>
+      active={smoothingVisible}
+      icon={<SmoothingIcon />}
+    />
   ) : null;
 
   const cornerActions =

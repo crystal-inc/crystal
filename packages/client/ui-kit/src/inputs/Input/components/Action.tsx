@@ -8,7 +8,7 @@ export function Action({ children, className, ...props }: ActionProps) {
     <button
       type="button"
       {...props}
-      className={cn('shrink-0 flex items-center', className)}
+      className={cn('flex min-w-0 items-center', className)}
     >
       {children}
     </button>

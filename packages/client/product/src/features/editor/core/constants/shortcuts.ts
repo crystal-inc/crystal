@@ -4,6 +4,10 @@ import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { detachInstanceFromSelection } from '@/features/editor/core/operations/interactive/detachInstanceFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
+import {
+  addAutoLayoutFromSelection,
+  removeAutoLayoutFromSelection,
+} from '@/features/editor/core/operations/interactive/autoLayoutFromSelection';
 
 export interface Shortcut {
   key: string;
@@ -22,6 +26,8 @@ export interface Shortcut {
  * renders no hint at all. One constant makes it one edit.
  */
 export const DETACH_INSTANCE_SHORTCUT_ID = 'detach-instance';
+export const ADD_AUTO_LAYOUT_SHORTCUT_ID = 'add-auto-layout';
+export const REMOVE_AUTO_LAYOUT_SHORTCUT_ID = 'remove-auto-layout';
 
 export const SHORTCUTS: Shortcut[] = [
   { key: 'v', tool: 'move', subTool: 'move' },
@@ -60,6 +66,8 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'g', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: 'wrap-in-frame', onSelect: () => wrapInContainerFromSelection('frame'), action: true },
   { key: 'g', modifiers: ['ctrl', 'shift'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
   { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
+  { key: 'a', modifiers: ['shift'], tool: 'move', subTool: ADD_AUTO_LAYOUT_SHORTCUT_ID, onSelect: addAutoLayoutFromSelection, action: true },
+  { key: 'a', modifiers: ['alt', 'shift'], tool: 'move', subTool: REMOVE_AUTO_LAYOUT_SHORTCUT_ID, onSelect: removeAutoLayoutFromSelection, action: true },
   // Detach is a selection action, like wrap/unwrap above — it needs no engine
   // context, so it belongs in this table rather than the renderer's.
   // `subTool` is the key SHORTCUT_KEYS indexes by; the instance menu reads its

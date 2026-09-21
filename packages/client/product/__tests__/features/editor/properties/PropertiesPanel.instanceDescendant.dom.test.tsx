@@ -181,11 +181,16 @@ describe('PropertiesPanel — instance descendant', () => {
         true,
       );
     }
+    await rendered.user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
     expect(
       isDisabled(await screen.findByRole('combobox', { name: 'Distribution' })),
     ).toBe(true);
     expect(
-      isDisabled(await screen.findByRole('checkbox', { name: 'Wrap' })),
+      isDisabled(await screen.findByRole('button', { name: 'Wrap' })),
     ).toBe(true);
     const gap = (await screen.findByLabelText('Gap')) as HTMLInputElement;
     expect(isDisabled(gap)).toBe(false);

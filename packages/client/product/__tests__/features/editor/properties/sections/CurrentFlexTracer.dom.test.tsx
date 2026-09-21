@@ -95,12 +95,18 @@ describe('current Flex basic authoring', () => {
       },
     );
     const graph = doc.getPages()[0]!.sceneGraph;
-    const included = screen.getByRole('checkbox', {
-      name: 'Include inside stroke in layout',
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
+    const included = screen.getByRole('combobox', {
+      name: 'Inside stroke',
     });
 
-    expect((included as HTMLInputElement).checked).toBe(false);
+    expect(included.textContent).toContain('Excluded');
     await user.click(included);
+    await user.click(screen.getByRole('option', { name: 'Included' }));
 
     await waitFor(() => {
       expect(
@@ -110,11 +116,12 @@ describe('current Flex basic authoring', () => {
       expect(graph.getNode('frame')?.components.transform.width).toBe(100);
     });
 
-    const firstOnTop = screen.getByRole('checkbox', {
-      name: 'First child on top',
+    const stacking = screen.getByRole('combobox', {
+      name: 'Canvas stacking',
     });
-    expect((firstOnTop as HTMLInputElement).checked).toBe(false);
-    await user.click(firstOnTop);
+    expect(stacking.textContent).toContain('Last on top');
+    await user.click(stacking);
+    await user.click(screen.getByRole('option', { name: 'First on top' }));
     await waitFor(() => {
       expect(
         graph.getNode('frame')?.components.children?.flexLayout?.stacking,
@@ -210,14 +217,12 @@ describe('current Flex basic authoring', () => {
       bounds: { horizontal: {}, vertical: {} },
     });
     graph.updateComponent('first', 'appearance', { visible: false });
-    await user.click(screen.getByRole('checkbox', { name: 'Wrap' }));
-    const rowGap = await screen.findByLabelText('Row gap');
+    await user.click(screen.getByRole('button', { name: 'Wrap' }));
+    expect(screen.queryByLabelText('Row gap')).toBeNull();
     expect(
       graph.getNode('first')?.components.layoutChild?.sizing.vertical,
     ).toBe('fixed');
     graph.updateComponent('first', 'appearance', { visible: true });
-    expect((rowGap as HTMLInputElement).value).toBe('');
-    expect((rowGap as HTMLInputElement).placeholder).toBe('8');
     const linkedReload = decodeNativeSceneSnapshot(
       encodeNativeSceneSnapshot(graph, ['frame']),
     );
@@ -231,8 +236,11 @@ describe('current Flex basic authoring', () => {
       linkedReload.getNode('frame')?.components.children?.flexLayout
         ?.counterAxis?.gap,
     ).toBeUndefined();
-    await user.type(rowGap, '20');
-    await user.tab();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
     await user.click(
       screen.getByRole('combobox', { name: 'Row distribution' }),
     );
@@ -244,17 +252,8 @@ describe('current Flex basic authoring', () => {
         graph.getNode('frame')?.components.children?.flexLayout,
       ).toMatchObject({
         wrap: true,
-        counterAxis: { mode: 'space-between', gap: 20 },
+        counterAxis: { mode: 'space-between' },
       });
-    });
-    const explicitReload = decodeNativeSceneSnapshot(
-      encodeNativeSceneSnapshot(graph, ['frame']),
-    );
-    expect(
-      explicitReload.getNode('frame')?.components.children?.flexLayout,
-    ).toMatchObject({
-      wrap: true,
-      counterAxis: { mode: 'space-between', gap: 20 },
     });
     doc.undo.stopCapturing();
     const beforeDirection = doc.undo.undoStackLength;
@@ -278,7 +277,7 @@ describe('current Flex basic authoring', () => {
         graph.getNode('frame')?.components.children?.flexLayout,
       ).toMatchObject({
         direction: 'vertical',
-        distribution: { gap: 20 },
+        distribution: { gap: 8 },
         wrap: false,
         counterAxis: { mode: 'auto' },
       });
@@ -404,8 +403,8 @@ describe('current Flex basic authoring', () => {
       expect((screen.getByLabelText('X') as HTMLInputElement).readOnly).toBe(
         false,
       );
-      expect(screen.getByLabelText('Token binding: X')).not.toBeNull();
-      expect(screen.getByLabelText('Token binding: Y')).not.toBeNull();
+      expect(screen.queryByLabelText('Token binding: X')).toBeNull();
+      expect(screen.queryByLabelText('Token binding: Y')).toBeNull();
       expect(
         screen.getByRole('button', { name: 'Toggle constraints' }),
       ).not.toBeNull();
