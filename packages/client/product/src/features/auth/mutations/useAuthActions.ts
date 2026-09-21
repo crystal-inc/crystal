@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { PasswordAuthResult } from '../../api/passwordAuthApi';
-import { mapAuthError, type AuthErrorView } from '../authErrors';
-import { useAuthServices } from '../authServices';
+import type { PasswordAuthResult } from '../api/passwordAuthApi';
+import { mapAuthError, type AuthErrorView } from '../core/authErrors';
+import { useAuthServices } from '../core/authServices';
 
 export type AuthActionResult =
   | Readonly<{ ok: true }>

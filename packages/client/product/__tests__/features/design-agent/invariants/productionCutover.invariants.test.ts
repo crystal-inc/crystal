@@ -145,10 +145,10 @@ describe('design-agent production cutover', () => {
     expect(app).toContain('<WorkspaceRealtimeProvider');
     expect(app.match(/<WorkspaceRealtimeProvider\b/g)).toHaveLength(1);
     expect(app).toContain('<DesignRunApplicationProvider');
-    expect(app).toContain('authSession={auth?.session}');
-    // The runtime is acquired only together with the session it is bound to.
+    // Every composition supplies the session, so the runtime is always bound to it.
+    expect(app).toContain('authSession={auth.session}');
     expect(app).toMatch(
-      /designAgent && auth\s*\?\s*acquireDesignRunApplication\(/,
+      /designAgent\s*\?\s*acquireDesignRunApplication\(designAgent, auth\.session\)/,
     );
     const layout = read('features/editor/templates/primary/Layout.tsx');
     expect(layout).toMatch(

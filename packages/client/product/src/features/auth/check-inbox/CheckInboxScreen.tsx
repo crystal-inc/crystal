@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
-import { useAuthActions } from '../core/hooks/useAuthActions';
+import { useAuthActions } from '../mutations/useAuthActions';
 import {
   AuthAlert,
   AuthScreenFrame,

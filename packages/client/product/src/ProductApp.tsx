@@ -72,7 +72,8 @@ import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
 import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
-import { AuthBoundary } from '@/features/auth';
+import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
+import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import type {
@@ -119,7 +120,7 @@ function AppRoutes({
   connectLocalDocument,
 }: {
   screens: ProductScreens;
-  auth?: ProductAuthService;
+  auth: ProductAuthService;
   connectLocalDocument?: ProductServices['connectLocalDocument'];
 }) {
   const { route } = useNavigation();
@@ -133,19 +134,8 @@ function AppRoutes({
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
-      // choreography.
-      //
-      // On an authenticated host the editor opens over the realtime document
-      // the server owns; the local composition opens its documents itself.
-      if (auth === undefined) {
-        return (
-          <EditorScreen
-            key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-            workspaceId={route.workspaceId}
-            conversationId={route.conversationId}
-          />
-        );
-      }
+      // choreography. The editor opens over the realtime document the server
+      // owns, on the session the boundary above has already established.
       return (
         <WorkspaceRealtimeProvider
           key={`${route.workspaceId}:${route.conversationId ?? ''}`}
@@ -209,8 +199,7 @@ function AppRoutes({
       // rather than navigated to, so no history entry is invented on their behalf.
       return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
     case 'profile':
-      // TODO(unified-auth task 6): the profile screen replaces this dashboard fallback.
-      return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
+      return <ProfileScreen />;
   }
 
   return assertNeverRoute(route);
@@ -276,12 +265,12 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
-  // The design-agent runtime is acquired for the product's lifetime and only
-  // ever alongside the authenticated session it is bound to. A host that
-  // supplies neither runs without design generation — the editor says so.
+  // The design-agent runtime is acquired for the product's lifetime, bound to
+  // the session every composition supplies. A host without the runtime runs
+  // without design generation — the editor says so.
   const { auth, designAgent = null } = composition.services;
   useMountEffect(() =>
-    designAgent && auth
+    designAgent
       ? acquireDesignRunApplication(designAgent, auth.session)
       : undefined,
   );
@@ -306,36 +295,36 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   const product = (
     <ReactProfilerBoundary id='product'>
-      <ApiProvider>
-        <ConversationProvider service={composition.services.conversations}>
-          <WorkspaceCatalogProvider
-            service={composition.services.workspaceCatalog}
+      <ConversationProvider service={composition.services.conversations}>
+        <WorkspaceCatalogProvider
+          service={composition.services.workspaceCatalog}
+        >
+          <DesignRunApplicationProvider
+            runtime={designAgent}
+            authSession={auth.session}
           >
-            <DesignRunApplicationProvider
-              runtime={designAgent}
-              authSession={auth?.session}
+            <WorkspacePreviewRuntimeProvider
+              service={composition.services.workspacePreview}
             >
-              <WorkspacePreviewRuntimeProvider
-                service={composition.services.workspacePreview}
-              >
-                {routes}
-              </WorkspacePreviewRuntimeProvider>
-            </DesignRunApplicationProvider>
-          </WorkspaceCatalogProvider>
-        </ConversationProvider>
-      </ApiProvider>
+              {routes}
+            </WorkspacePreviewRuntimeProvider>
+          </DesignRunApplicationProvider>
+        </WorkspaceCatalogProvider>
+      </ConversationProvider>
     </ReactProfilerBoundary>
   );
 
   return (
     <RouterProvider>
-      {auth ? (
-        <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
-          {product}
-        </AuthBoundary>
-      ) : (
-        product
-      )}
+      {/* The query client sits ABOVE the boundary: the auth screens it draws in
+          place of the product read and clear the same cache the product uses,
+          so an account change can never leave the previous account's answers
+          behind. */}
+      <ApiProvider>
+        <AuthServicesProvider session={auth.session} api={auth.api}>
+          <AuthBoundary>{product}</AuthBoundary>
+        </AuthServicesProvider>
+      </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
       {import.meta.env.DEV ? <EditorDevtools /> : null}

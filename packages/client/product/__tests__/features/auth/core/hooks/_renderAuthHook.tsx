@@ -5,7 +5,7 @@ import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { useSession } from '@/features/auth/core/hooks/useSession';
-import { useAuthActions } from '@/features/auth/core/hooks/useAuthActions';
+import { useAuthActions } from '@/features/auth/mutations/useAuthActions';
 import { BASE_URL, createFakeAuthServer } from '../../_fakeAuthServer';
 
 /**
