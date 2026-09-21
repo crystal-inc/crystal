@@ -1,7 +1,7 @@
 /**
  * The closed v1 counter set this harness reports. Closed on purpose: a CI gate reads these
- * records by `metric` string, so adding a sixteenth counter is a deliberate change to this
- * array (and `labels.ts`'s exhaustive map), not something a script can invent on its own.
+ * records by `metric` string, so one more counter is a deliberate change to this array (and
+ * `labels.ts`'s exhaustive map), not something a script can invent on its own.
  * Every metric is a COUNT or a BYTE total, never a duration — see the package README's
  * "Why counters, not timings".
  */
@@ -13,6 +13,7 @@ export const PERF_METRICS = [
   'hostApplyCalls',
   'hostBulkCount',
   'hostRenderCalls',
+  'hostModifierPushes',
   // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
   // (never a measured `0`) — see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
   'geometryPatches',
@@ -42,6 +43,7 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   hostApplyCalls: 'count',
   hostBulkCount: 'count',
   hostRenderCalls: 'count',
+  hostModifierPushes: 'count',
   geometryPatches: 'count',
   geometryPasses: 'count',
   dirtyNodes: 'count',

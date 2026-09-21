@@ -26,4 +26,6 @@ export const METRIC_LABELS: Record<PerfMetric, string> = {
   hostApplyCalls: 'pushes to the renderer',
   hostBulkCount: 'full-scene resends',
   hostRenderCalls: 'render requests',
+  hostModifierPushes:
+    'element previews pushed while dragging, resizing, rotating or rounding — one per changed element per frame',
 };
