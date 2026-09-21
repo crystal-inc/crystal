@@ -104,8 +104,8 @@ describe('rediffOpenPullRequests', () => {
     // delta itself (100 -> 130, not "no baseline") is what proves it.
     expect(md).not.toContain('No baseline found');
     expect(md).not.toContain('old-sha');
-    expect(md).toContain('| 100 | 130 |');
-    expect(md).toMatch(/🔺/u); // 100 -> 130 is a flagged regression
+    expect(md).toContain('100 → 130');
+    expect(md).toContain('**1 action got more expensive.**'); // 100 -> 130 is a regression
     // The original head results ride forward so a LATER rediff still works.
     expect(extractEmbeddedResults(md)).toEqual(headResults);
   });

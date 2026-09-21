@@ -52,14 +52,21 @@ const base = {
   headResults: [] as PerfResult[],
 };
 
+/** Slices off everything before the first `<details>` — a reader sees this
+ *  much without expanding anything. */
+function visiblePrefix(md: string): string {
+  const i = md.indexOf('<details>');
+  return i === -1 ? md : md.slice(0, i);
+}
+
 // The four metrics `collect.ts`'s `UNAVAILABLE_METRICS` always reports as
 // unavailable — see result.ts / result's `UnavailablePerfResult` doc comment.
 const ALWAYS_UNAVAILABLE = new Set(['geometryPatches', 'geometryPasses', 'dirtyNodes', 'dirtyTouches']);
 
 describe('renderComment', () => {
-  it('collapses to one line when nothing moved', () => {
+  it('says "nothing got slower" and shows no table when nothing regressed', () => {
     const md = renderComment(base);
-    expect(md).toContain('no change (41 measurements)');
+    expect(md).toContain('Nothing got slower.');
     expect(md).not.toContain('| Action |');
   });
 
@@ -102,12 +109,6 @@ describe('renderComment', () => {
     expect(md.length).toBeLessThan(2000);
   });
 
-  it('pluralizes the unchanged count', () => {
-    const one = compare([rec({ value: 100 })], [rec({ value: 120 })]);
-    expect(renderComment({ ...base, comparison: { ...one, unchanged: 1 } })).toContain('1 measurement unchanged.');
-    expect(renderComment({ ...base, comparison: { ...one, unchanged: 2 } })).toContain('2 measurements unchanged.');
-  });
-
   it('marks timing as not compared, with no delta, ratio, or emoji', () => {
     const md = renderComment({ ...base, timing: [{ label: 'Marquee · 10k', totalMs: 4200 }] });
     expect(md).toContain('not compared');
@@ -138,19 +139,6 @@ describe('renderComment', () => {
     expect(extractEmbeddedResults(comment)).toBeNull();
   });
 
-  it('lists a sub-threshold move without flagging it', () => {
-    const comparison = compare([rec({ value: 100 })], [rec({ value: 101 })]);
-    const md = renderComment({ ...base, comparison });
-    expect(md).toContain('data sent to the renderer');
-    expect(md).not.toMatch(/🔺/u);
-  });
-
-  it('flags a move beyond the threshold', () => {
-    const comparison = compare([rec({ value: 100 })], [rec({ value: 120 })]);
-    const md = renderComment({ ...base, comparison });
-    expect(md).toMatch(/🔺/u);
-  });
-
   it('uses SCRIPT_LABELS for the action column, falling back to the raw id', () => {
     const known = compare([rec({ value: 100 })], [rec({ value: 120 })]);
     expect(renderComment({ ...base, comparison: known })).toContain(
@@ -177,22 +165,26 @@ describe('renderComment', () => {
   it('shows new, not a number, for a metric that only exists on head', () => {
     const comparison = compare([], [rec({ metric: 'chromeBytes', label: 'interface data (chrome)' })]);
     const md = renderComment({ ...base, comparison });
+    expect(md).toContain('interface data (chrome)');
+    // A brand-new metric has nothing to have gone UP from, so it sits with
+    // everything else that is not a regression, not in the visible table.
+    expect(visiblePrefix(md)).not.toContain('interface data (chrome)');
     const row = md.split('\n').find((line) => line.includes('interface data (chrome)'));
     expect(row).toContain('new');
   });
 
+  // Still real information (went from unmeasured to measured), just not a
+  // regression — no prior number for `12` to have grown from.
   it('still lists a metric unavailable on exactly one side — that is real information', () => {
     const comparison = compare([unavailableRec()], [rec({ metric: 'dirtyNodes', label: 'elements considered changed', value: 12 })]);
     const md = renderComment({ ...base, comparison });
     const row = md.split('\n').find((line) => line.includes('elements considered changed'));
     expect(row).toBeDefined();
-    expect(row).toContain('unavailable'); // before column: was unavailable
-    expect(row).toContain('12'); // after column: now measured
+    expect(row).toContain('new');
+    expect(row).toContain('12');
   });
 
-  // The realistic case: 4 metrics per phase are always unavailable in this
-  // harness, so "collapses to one line" has to survive them being present.
-  it('collapses to one line when nothing moved, even with always-unavailable metrics present', () => {
+  it('collapses to a headline plus collapsed sections when nothing regressed, even with always-unavailable metrics present', () => {
     const build = (): PerfResult[] =>
       PERF_METRICS.map((metric) =>
         ALWAYS_UNAVAILABLE.has(metric)
@@ -205,11 +197,147 @@ describe('renderComment', () => {
     expect(comparison.notMeasured).toBe(ALWAYS_UNAVAILABLE.size);
 
     const md = renderComment({ ...base, comparison });
-    expect(md).toContain(`no change (${PERF_METRICS.length - ALWAYS_UNAVAILABLE.size} measurements)`);
+    expect(md).toContain('Nothing got slower.');
     expect(md).not.toContain('| Action |');
+    expect(md).toContain(`${PERF_METRICS.length - ALWAYS_UNAVAILABLE.size} measurements unchanged.`);
     expect(md).toContain(`${ALWAYS_UNAVAILABLE.size} metrics are not measured by this harness.`);
   });
 
+  // --- Redesigned layout ---------------------------------------------------
+
+  it('shows a regressed row in the visible section while an improved row stays collapsed', () => {
+    const comparison = compare(
+      [rec({ metric: 'deltaBytes', label: 'worse metric', value: 100 }), rec({ metric: 'chromeBytes', label: 'better metric', value: 100 })],
+      [rec({ metric: 'deltaBytes', label: 'worse metric', value: 101 }), rec({ metric: 'chromeBytes', label: 'better metric', value: 90 })],
+    );
+    const md = renderComment({ ...base, comparison });
+
+    expect(md).toContain('**1 action got more expensive.**');
+    const visible = visiblePrefix(md);
+    expect(visible).toContain('worse metric');
+    expect(visible).not.toContain('better metric');
+    // The improvement is still present somewhere — just behind the triangle.
+    expect(md).toContain('better metric');
+  });
+
+  // Even a one-count move is a regression now — there is no threshold left
+  // to absorb it (compare.ts no longer computes one).
+  it('treats even a one-count increase as a visible regression', () => {
+    const comparison = compare([rec({ value: 100 })], [rec({ value: 101 })]);
+    const md = renderComment({ ...base, comparison });
+    expect(visiblePrefix(md)).toContain('data sent to the renderer');
+    expect(visiblePrefix(md)).toContain('100 → 101');
+  });
+
+  // R-E: a percentage of zero is undefined, but 0 -> positive is exactly the
+  // shape of an accidental O(n) this harness exists to catch, and its `null`
+  // ratio must not make it fall through and disappear.
+  it('shows a counter that grew from exactly zero as a visible regression with no percentage', () => {
+    const comparison = compare([rec({ value: 0 })], [rec({ value: 500 })]);
+    const md = renderComment({ ...base, comparison });
+    expect(md).toContain('**1 action got more expensive.**');
+    expect(visiblePrefix(md)).toContain('cold 0 → 500');
+    expect(visiblePrefix(md)).not.toContain('%');
+  });
+
+  it('collapses a group whose phases disagree into one row carrying every phase', () => {
+    const comparison = compare(
+      [rec({ phase: 'cold', value: 100 }), rec({ phase: 'warm', value: 100 })],
+      [rec({ phase: 'cold', value: 80 }), rec({ phase: 'warm', value: 150 })],
+    );
+    const md = renderComment({ ...base, comparison });
+    const visible = visiblePrefix(md);
+
+    // One row for the group — not two.
+    const occurrences = visible.split('data sent to the renderer').length - 1;
+    expect(occurrences).toBe(1);
+    expect(visible).toContain('cold 100 → 80');
+    expect(visible).toContain('warm 100 → 150');
+  });
+
+  it('orders phases setup, cold, warm, idle regardless of the order deltas arrive in', () => {
+    const comparison = compare(
+      [
+        rec({ phase: 'idle', value: 50 }),
+        rec({ phase: 'warm', value: 50 }),
+        rec({ phase: 'cold', value: 50 }),
+        rec({ phase: 'setup', value: 50 }),
+      ],
+      [
+        rec({ phase: 'idle', value: 60 }),
+        rec({ phase: 'warm', value: 60 }),
+        rec({ phase: 'cold', value: 60 }),
+        rec({ phase: 'setup', value: 60 }),
+      ],
+    );
+    const md = renderComment({ ...base, comparison });
+    const row = visiblePrefix(md).split('\n').find((line) => line.includes('data sent to the renderer'))!;
+
+    const setupIndex = row.indexOf('setup');
+    const coldIndex = row.indexOf('cold');
+    const warmIndex = row.indexOf('warm');
+    const idleIndex = row.indexOf('idle');
+    expect(setupIndex).toBeGreaterThan(-1);
+    expect(setupIndex).toBeLessThan(coldIndex);
+    expect(coldIndex).toBeLessThan(warmIndex);
+    expect(warmIndex).toBeLessThan(idleIndex);
+  });
+
+  it('names the scene only when the same script appears under more than one scene', () => {
+    const comparison = compare(
+      [
+        rec({ scene: 'mixed-1506', script: 'hover', value: 100 }),
+        rec({ scene: 'mixed-4506', script: 'hover', value: 100 }),
+        rec({ scene: 'mixed-1506', script: 'resize', value: 100 }),
+      ],
+      [
+        rec({ scene: 'mixed-1506', script: 'hover', value: 200 }),
+        rec({ scene: 'mixed-4506', script: 'hover', value: 300 }),
+        rec({ scene: 'mixed-1506', script: 'resize', value: 200 }),
+      ],
+    );
+    const md = renderComment({ ...base, comparison });
+    const visible = visiblePrefix(md);
+
+    // hover spans two scenes in this comment — both rows are distinguishable.
+    expect(visible).toContain('mixed-1506');
+    expect(visible).toContain('mixed-4506');
+    // resize appears under exactly one scene here — no noise added.
+    const resizeLine = visible.split('\n').find((line) => line.includes('resizing a selected element'));
+    expect(resizeLine).toBeDefined();
+    expect(resizeLine).not.toContain('mixed-1506');
+    expect(resizeLine).not.toContain('mixed-4506');
+  });
+
+  it('formats compactly at and above the 10,000 boundary, exactly below it', () => {
+    const comparison = compare(
+      [
+        rec({ metric: 'deltaBytes', label: 'small metric', value: 9_999 }),
+        rec({ metric: 'chromeBytes', label: 'big metric', value: 2_678_827 }),
+      ],
+      [
+        rec({ metric: 'deltaBytes', label: 'small metric', value: 10_000 }),
+        rec({ metric: 'chromeBytes', label: 'big metric', value: 9_674_220 }),
+      ],
+    );
+    const md = renderComment({ ...base, comparison });
+    const visible = visiblePrefix(md);
+
+    // Below 10,000: exact.
+    expect(visible).toContain('9999 → 10.0K');
+    // At/above 10,000: three significant digits, unit-suffixed.
+    expect(visible).toContain('2.68M → 9.67M');
+  });
+
+  it('the no-regression comment is short and has no visible table', () => {
+    const comparison = compare([rec({ value: 100 })], [rec({ value: 100 })]);
+    const md = renderComment({ ...base, comparison });
+
+    expect(md).toContain('Nothing got slower.');
+    expect(visiblePrefix(md)).not.toContain('|');
+    // Everything else is reachable, just collapsed.
+    expect(md).toContain('<details>');
+  });
 
   it('keeps a realistic 525-record embed under GitHub\'s comment limit', () => {
     const scripts = ['drag-many', 'drag-one', 'draw-rect', 'hover', 'idle'];

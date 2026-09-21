@@ -79,7 +79,8 @@ describe('cli/compare.ts', () => {
       expect(status).toBe(0);
       const md = readFileSync(outPath, 'utf8');
       expect(md).toContain('data sent to the renderer');
-      expect(md).toMatch(/🔺/u);
+      expect(md).toContain('100 → 120');
+      expect(md).toContain('**1 action got more expensive.**');
       expect(md).not.toContain('No baseline found');
       expect(md).not.toContain('commits back');
       expect(extractEmbeddedResults(md)).toEqual([rec({ value: 120 })]);
