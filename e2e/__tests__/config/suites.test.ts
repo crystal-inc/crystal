@@ -14,6 +14,7 @@ import {
   e2eSpec,
   isSpecProfileEligible,
   isSpecTargetEligible,
+  pageSessionForSpec,
   primarySuitesForSpec,
   requirementsForSpec,
   resolveSpecSelection,
@@ -30,6 +31,7 @@ import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 import { DESIGN_AGENT_FIXTURE_SCENARIOS } from "../../harness/design-agent/fixtureControl.ts";
 import {
   ALL_PRODUCT_SPECS,
+  AUTH_SPECS,
   DESIGN_AGENT_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
@@ -41,7 +43,12 @@ function flattenEntries(entries: readonly (string | string[])[]): string[] {
 }
 
 test("the public taxonomy includes the editor domains and isolated renderer parity", () => {
-  assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor", "design-agent", "renderer"]);
+  assert.deepEqual(PRIMARY_SUITE_NAMES, [
+    "editor",
+    "design-agent",
+    "renderer",
+    "auth",
+  ]);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     "full",
     "components",
@@ -58,8 +65,21 @@ test("the public taxonomy includes the editor domains and isolated renderer pari
     "tokens",
     "design-agent",
     "renderer",
+    "auth",
   ]);
-  assert.deepEqual(FULL_SUITE_MEMBERS, ["editor", "design-agent", "renderer"]);
+  assert.deepEqual(FULL_SUITE_MEMBERS, [
+    "editor",
+    "design-agent",
+    "renderer",
+    "auth",
+  ]);
+  assert.deepEqual(PRIMARY_SUITES.auth, {
+    dir: "specs/auth",
+    platforms: ["web"],
+    cost: "cheap",
+    expectedRed: false,
+    execution: "resettable",
+  });
   assert.deepEqual(PRIMARY_SUITES.editor, {
     dir: "specs/editor",
     cost: "cheap",
@@ -94,7 +114,9 @@ test("every discovered spec belongs to exactly one real primary suite", () => {
       ? "design-agent"
       : spec.startsWith("specs/renderer/")
         ? "renderer"
-        : "editor";
+        : spec.startsWith("specs/auth/")
+          ? "auth"
+          : "editor";
     assert.deepEqual(primarySuitesForSpec(spec), [expected], spec);
   }
 });
@@ -212,4 +234,32 @@ test("retained product specs do not import product internals", () => {
     const source = readFileSync(resolve(E2E_SPECS_DIR, "..", spec), "utf8");
     assert.doesNotMatch(source, /packages\/client\/product|@repo\/product/);
   }
+});
+
+test("design-agent specs bring their own session; every other spec uses the E2E account", () => {
+  for (const spec of discoverSpecs()) {
+    const ownSession =
+      spec.startsWith("specs/design-agent/") ||
+      spec.startsWith("specs/editor/design-agent/");
+    assert.equal(
+      pageSessionForSpec(spec),
+      ownSession ? "own" : "e2e-account",
+      spec,
+    );
+  }
+});
+
+test("auth is a web-only suite owned by Chromium alone", () => {
+  assert.deepEqual(
+    resolveSpecSelection({ kind: "suites", names: ["auth"] }, WEB_TARGET),
+    AUTH_SPECS,
+  );
+  for (const spec of AUTH_SPECS) {
+    assert.equal(isSpecProfileEligible(WEB_TARGET, WEB_CHROMIUM_PROFILE, spec), true);
+    assert.equal(isSpecTargetEligible(MACOS_TARGET, spec), false);
+  }
+  assert.throws(
+    () => resolveSpecSelection({ kind: "suites", names: ["auth"] }, MACOS_TARGET),
+    /auth.*no available specs/i,
+  );
 });
