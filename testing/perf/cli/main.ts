@@ -1,42 +1,17 @@
 /**
- * The local command: `pnpm perf`.
+ * The local command: `pnpm perf`. Thin argv-parsing/console-I/O wrapper over `src/cli/*`,
+ * which holds the actual logic so it stays unit-testable without spawning a process per case.
  *
- * The whole argument for counting work rather than timing it (see the
- * package README's "Why counters, not timings") only pays off if a
- * regression a CI gate reports is reproducible on a developer's own
- * machine — one command, the same number. This file is that command: a
- * thin argv-parsing/console-I/O wrapper over `src/cli/*`, which holds the
- * actual logic (`runAll`, `diffResults`, `compareAgainstRef`) so it stays
- * unit-testable without spawning a process per case.
+ * `@repo/product` assumes a jsdom-shaped `window`/`document` exists at IMPORT time (a module
+ * load side effect, not inside a called function), so anything reaching it —
+ * `src/cli/runAll` -> `collect` -> `bootEditor` -> `@repo/product/editor-engine` — is imported
+ * DYNAMICALLY, after `installGlobalJsdom()` resolves; static ESM imports are hoisted before
+ * this file's body runs. `args.ts` has no such dependency and stays a top-level import, so
+ * `--help` and a bad flag are answered without paying the jsdom-install cost.
  *
- * ## Why the product modules are imported dynamically, not at the top
- *
- * `@repo/product` assumes a jsdom-shaped `window`/`document` exist at IMPORT
- * time — its theme store applies a class to `document.documentElement` as a
- * side effect of the module simply being loaded, not from inside a called
- * function. Every test in this package gets that for free from
- * `vitest.config.ts`'s `environment: 'jsdom'`, which is installed before the
- * test module graph is even required. A bare `tsx` process has no such
- * thing. `src/env/installGlobalJsdom.ts` installs the SAME environment
- * vitest installs (by calling vitest's own `builtinEnvironments.jsdom.setup`
- * — see that module's doc comment for why reusing it, rather than a second
- * hand-rolled jsdom bootstrap, is what keeps the CLI and the test suite from
- * being two hosts that could quietly disagree about a number).
- *
- * That install has to run BEFORE anything reaching product code is
- * imported — including transitively, through `src/cli/runAll` ->
- * `src/metrics/collect` -> `src/boot/bootEditor` ->
- * `@repo/product/editor-engine`. Static ESM imports are hoisted and
- * evaluated before this file's own body runs, so those modules are
- * imported dynamically, AFTER `installGlobalJsdom()` resolves. `args.ts`
- * has no such dependency (pure argv parsing) and stays a normal top-level
- * import, so `--help` and a bad flag are answered without paying the
- * jsdom-install cost at all.
- *
- * `console.log` is used for exactly ONE thing here — the final JSON (or
- * `--help`'s usage text) — so a caller piping stdout into `jq`/`JSON.parse`
- * never has to filter progress noise out of it. Every other message
- * (progress, the `--json` write confirmation, errors) goes to `console.error`.
+ * `console.log` is used for exactly ONE thing — the final JSON (or `--help`'s usage) — so
+ * piping stdout into `jq` never needs to filter progress noise; everything else goes to
+ * `console.error`.
  */
 import { writeFileSync } from 'node:fs';
 import { parseArgs, CliArgsError, USAGE } from '../src/cli/args';

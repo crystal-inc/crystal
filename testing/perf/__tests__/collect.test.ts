@@ -5,12 +5,9 @@ import { PERF_METRICS, type PerfMetric } from '../src/metrics/result';
 import { METRIC_LABELS } from '../src/metrics/labels';
 
 /**
- * The exact metrics `runScenario` cannot measure, asserted here as the
- * CONTRACT — independent of `collect.ts`'s own `UNAVAILABLE_METRICS` map, so
- * a drift between what that module emits and what a consumer is entitled to
- * expect shows up as a real failure rather than a tautology. If a fifth
- * metric becomes unreadable, or one of these four becomes readable, this
- * list has to change on purpose and the test goes red until it does.
+ * The exact metrics `runScenario` cannot measure, asserted as the CONTRACT — independent of
+ * `collect.ts`'s own `UNAVAILABLE_METRICS` map, so a drift between the two is a real failure
+ * rather than a tautology.
  */
 const EXPECTED_UNAVAILABLE_METRICS: readonly PerfMetric[] = [
   'geometryPatches',
@@ -60,11 +57,8 @@ describe('runScenario', () => {
       expect(r.label).toBe(METRIC_LABELS[r.metric as keyof typeof METRIC_LABELS]);
       expect(r.scene).toBe('mixed-1506');
       expect(r.script).toBe('dense');
-      // A record is EITHER measured (a finite, non-negative number, never
-      // `null`) OR unavailable (`null`, never a number) — the two shapes
-      // are mutually exclusive per `PerfResult`'s discriminated union, and
-      // this loop exercises both without assuming which one a given metric
-      // is (the next test pins exactly which metrics land in which branch).
+      // Measured and unavailable are mutually exclusive per `PerfResult`'s discriminated
+      // union; this loop exercises both without assuming which a given metric is.
       if (r.unavailable) {
         expect(r.value).toBeNull();
         expect(typeof r.reason).toBe('string');
@@ -89,9 +83,7 @@ describe('runScenario', () => {
     const idle = results.filter((r) => r.phase === 'idle');
     const unavailableMetrics = new Set(idle.filter((r) => r.unavailable).map((r) => r.metric));
 
-    // The precise SET, not merely its size — a fifth metric going dark, or
-    // one of these four becoming readable, changes this set and must fail
-    // here rather than pass silently.
+    // The precise SET, not merely its size — a fifth metric going dark must fail here.
     expect(unavailableMetrics).toEqual(new Set(EXPECTED_UNAVAILABLE_METRICS));
 
     for (const metric of EXPECTED_UNAVAILABLE_METRICS) {
@@ -127,19 +119,13 @@ describe('runScenario', () => {
 
     const byPhase = (phase: string, metric: string): number => {
       const r = results.find((r) => r.phase === phase && r.metric === metric)!;
-      // `framesSignalled` is always measured (not one of the four
-      // unavailable metrics), so this narrows `value` from `number | null`
-      // to `number` via the discriminant rather than asserting it away.
+      // Narrows `value` from `number | null` to `number` via the discriminant.
       if (r.unavailable) throw new Error(`expected ${metric} to be measured, got unavailable: ${r.reason}`);
       return r.value;
     };
 
-    // Both phases dispatch the same NUMBER of pointer events (21 each:
-    // pointerdown + 20 pointermoves... plus pointerup — see `runScript`'s
-    // `runPointer`), so both phases wake the loop a comparable number of
-    // times. If phase attribution were a running total instead of a
-    // per-phase delta, `drag-b`'s figure would be roughly DOUBLE `drag-a`'s
-    // (it would include `drag-a`'s work too) rather than comparable to it.
+    // Both phases dispatch the same number of pointer events, so if phase attribution were
+    // a running total instead of a per-phase delta, drag-b would be roughly DOUBLE drag-a.
     const signalledA = byPhase('drag-a', 'framesSignalled');
     const signalledB = byPhase('drag-b', 'framesSignalled');
     expect(signalledA).toBeGreaterThan(0);
@@ -162,16 +148,9 @@ describe('runScenario', () => {
     expect(isInteractionCostRecording()).toBe(before);
   });
 
-  /**
-   * The standing lesson this task was briefed with: a restore contract that
-   * reads correctly in the happy path and is wrong is caught only by a
-   * round-trip test that also exercises the FAILURE path. `setInteractionCostRecording`
-   * is global process state — a version of this restore written as
-   * `try { ... } finally { setInteractionCostRecording(wasRecording); await booted.destroy(); }`
-   * only proves itself if something in the `try` actually throws. An unknown
-   * scene id makes `loadScene` throw deterministically, inside the `try`,
-   * after recording has already been turned on.
-   */
+  /** A restore contract that looks right on the happy path is proven only by also exercising
+   *  the FAILURE path — an unknown scene id makes `loadScene` throw deterministically after
+   *  recording has already been turned on. */
   it('restores interaction-cost recording to its prior state even when the scenario throws', async () => {
     const before = isInteractionCostRecording();
 
