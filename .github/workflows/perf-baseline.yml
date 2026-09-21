@@ -58,6 +58,9 @@ jobs:
           rm -rf "$DIR"
 
           CRED=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+          # Actions masks the token, not its base64 encoding, and this rides
+          # in argv. Register the derived form before it is ever used.
+          echo "::add-mask::$CRED"
           REMOTE_URL="https://github.com/${REPO}.git"
 
           git init -q "$DIR"

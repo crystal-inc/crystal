@@ -22,24 +22,56 @@ jobs:
         with:
           persist-credentials: false
           submodules: false
+          fetch-depth: 0
+
+      # Step-level, never `on: paths` — that would leave a required check
+      # permanently pending on out-of-scope pull requests. Same regex as
+      # perf-pr.yml: this job tests @repo/perf, which boots those packages.
+      - name: Skip unless perf-relevant paths changed
+        id: scope
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BASE_REF" ]; then
+            RANGE="origin/$BASE_REF...HEAD"
+          elif git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="${BEFORE}...HEAD"
+          else
+            RANGE=""
+          fi
+          CHANGED=$([ -n "$RANGE" ] && git diff --name-only "$RANGE" || echo "")
+          # No resolvable range (first push to a branch) falls through to true —
+          # run the tests rather than skip on a range we could not compute.
+          if [ -z "$RANGE" ] || grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/' <<< "$CHANGED"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup pnpm
+        if: steps.scope.outputs.run == 'true'
         uses: pnpm/action-setup@v4
 
       - name: Setup Node
+        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
 
       - name: Install
+        if: steps.scope.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Test @repo/perf
+        if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @repo/perf test
 
       - name: Typecheck @repo/perf
+        if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @repo/perf check-types
 
       - name: Lint @repo/perf
+        if: steps.scope.outputs.run == 'true'
         run: pnpm --filter @repo/perf lint
