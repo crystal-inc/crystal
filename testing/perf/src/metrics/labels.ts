@@ -1,15 +1,9 @@
 import type { PerfMetric } from './result';
 
 /**
- * Plain-language label per metric identifier — what a human reads, never the
- * identifier itself. `collect.test.ts` asserts `label !== metric` for every
- * emitted record specifically to stop an identifier leaking into the
- * human-facing field.
- *
- * Typed as `Record<PerfMetric, string>` rather than `Record<string, string>`
- * so this map is exhaustive over the closed metric set in `result.ts` — a
- * metric added to `PERF_METRICS` without a matching entry here fails to
- * compile instead of silently falling back to its raw identifier.
+ * Plain-language label per metric identifier, never the identifier itself (`collect.test.ts`
+ * asserts `label !== metric`). Typed `Record<PerfMetric, string>` so this map is exhaustive —
+ * a metric added to `PERF_METRICS` without a matching entry fails to compile.
  */
 export const METRIC_LABELS: Record<PerfMetric, string> = {
   effectiveSceneGraph: 'times the whole scene was re-derived',
