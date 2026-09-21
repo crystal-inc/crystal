@@ -153,7 +153,9 @@ function AppRoutes({
           documentId={route.workspaceId}
           endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
           webSocketProtocols={auth.session.requireRealtimeProtocols}
-          onAuthenticationRevoked={auth.session.invalidate}
+          reauthorizeWebSocketProtocols={
+            auth.session.reauthorizeRealtimeProtocols
+          }
           prepareDocument={connectLocalDocument}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>

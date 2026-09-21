@@ -37,6 +37,7 @@ function createSession(initial: BrowserAuthSnapshot) {
       'crystal-workspace-v1',
       'csrf-proof',
     ],
+    reauthorizeRealtimeProtocols: async () => null,
     invalidate: vi.fn(),
   };
   return {
