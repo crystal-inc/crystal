@@ -296,7 +296,7 @@ collateral diff this rule (see `SCRIPT_LABELS`'s doc comment) exists to avoid.
 ## Counter collection: `runScenario`
 
 `src/metrics/result.ts` defines the closed v1 metric set — `PERF_METRICS`, a
-fixed array of 15 identifiers, each tagged with its unit (`'count'` or
+fixed array of 16 identifiers, each tagged with its unit (`'count'` or
 `'bytes'`; nothing in this set is a duration — see "Why counters, not
 timings" above) — and the `PerfResult` record shape: one
 `{ target, scene, script, phase, metric, label, value, unit, lowerIsBetter }`
@@ -409,7 +409,7 @@ implying coverage this harness does not have. So `PerfResult` is a
 discriminated union: `MeasuredPerfResult` (`value: number`, `unavailable:
 false`) or `UnavailablePerfResult` (`value: null`, `unavailable: true`,
 `reason: string`). `collect.ts`'s `UNAVAILABLE_METRICS` map is the single
-source for which of the 15 metrics fall in the second bucket and why — the
+source for which of the 16 metrics fall in the second bucket and why — the
 result-building loop reads it, and `collect.test.ts`'s
 `'marks exactly the four undrainable metrics as unavailable…'` test asserts
 the emitted set matches it exactly, so a fifth metric going dark (or one of
@@ -453,6 +453,56 @@ offset 10 `bulkCalls` already reads) — the same bytes `applyDeltas` already
 receives. Verified against a real load: loading `mixed-1506` reports a bulk
 delta of exactly `1506` records; adding one node afterward reports exactly
 `1` incremental record.
+
+### The modifier channel — what a live gesture actually sends
+
+A gesture in flight does not write the scene graph; it writes PRESENCE, and
+`PresenceModifierBridge` translates each frame's snapshot into render-core's
+modifier overlay — one `setModifier` / `setModifierBox` / `setModifierCorner`
+per node whose resolved override CHANGED that frame, plus a global
+`cleanModifiers()`. This is the dominant traffic across the host seam while a
+drag is held: the delta channel stays almost silent, because nothing has been
+committed yet. `hostModifierPushes` is that traffic, and `deltaBytes` /
+`hostApplyCalls` are not a proxy for it — dragging 29 elements through
+`drag-many.json` sends `637` modifier pushes per phase against exactly `1`
+`applyDeltas` call.
+
+The three setters share ONE metric because a gesture's kind fixes which one it
+uses, so no script can move two of them at once. Measured across all ten
+committed scripts, per phase:
+
+| Script | `setModifier` | `setModifierBox` | `setModifierCorner` | `cleanModifiers` |
+| --- | --- | --- | --- | --- |
+| `drag-many` @ mixed-4506 | 637 | 0 | 0 | 1 |
+| `drag-one` @ mixed-1506 | 20 | 0 | 0 | 1 |
+| `resize` @ mixed-1506 | 0 | 18 / 17 | 0 | 1 |
+| `rotate` @ mixed-1506 | 0 | 20 | 0 | 1 |
+| every other script | 0 | 0 | 0 | 0 |
+
+`setModifierCorner` is zero everywhere because no committed script drags a
+corner-radius handle — a scenario gap of the same kind as `hostBulkCount`'s,
+not a dead counting site. It is summed into `hostModifierPushes` rather than
+given a permanently-zero metric of its own.
+
+**`cleanModifiers` gets no metric, and that is a measurement, not an
+oversight.** It reads exactly `1` per gesture — at every committed scene size
+and every selection size, because the bridge cleans once on gesture end and
+takes its clean+reapply branch only on an unknown baseline, a shrinking id set,
+or a back-to-back gesture switch. A number pinned to the gesture count measures
+how many gestures a script performs, which the script already says. Its failure
+mode is covered anyway: forcing the clean+reapply branch every frame moves
+`drag-many`'s cleans `1 → 22` AND its pushes `637 → 980`, because a clean
+obliges the bridge to re-dispatch every current override. The push count sees
+that regression on its own. It stays on `HostCounts` as `modifierCleans`,
+unpublished, beside `viewportPushes`.
+
+**Not a lower bound.** Unlike `resolveSceneTarget`, this counter is exact for
+everything the renderer sends: `PresenceModifierBridge` is the only production
+caller of the four modifier members in `@repo/renderer`, and its `ModifierSink`
+IS the injected `RenderCoreHost`, so no modifier traffic reaches render-core
+without passing through the methods counted here. What it does NOT cover is
+preview work that never uses the modifier overlay at all — a `LocalScene` ghost
+is mirrored through the ordinary delta path and lands in `deltaBytes`.
 
 ## Scaling gates
 
@@ -661,10 +711,10 @@ the post-merge re-diff free: when `main` records a new baseline, every open
 pull request can be re-rendered against it without running the benchmark
 again.
 
-The encoding is not decoration. A real 525-record run is 152,618 bytes raw
+The encoding is not decoration. A real 560-record run is 166,532 bytes raw
 against GitHub's 65,536-character comment limit — the design fails at runtime
 on the first pull request that reaches it. Measured on that same run: compact
-tuples 26,986; gzip+base64 of the full records **5,461**. The full records
+tuples 28,912; gzip+base64 of the full records **5,948**. The full records
 won over a compact projection because the re-diff then needs no
 reconstruction of `label` / `unit` / `unavailable` / `reason`, which would be
 a second place stating what `labels.ts` already owns. `renderComment` still
@@ -747,10 +797,14 @@ A metric that never moves is worse than no metric: it sits in a results table
 counted among "unchanged" and tells nobody anything true.
 `__tests__/negativeControl.test.ts` is the committed, fast half of a full
 manual sweep that planted a real, plausible regression directly in
-`@repo/renderer` production code for every one of the eleven MEASURED metrics
+`@repo/renderer` production code for every one of the twelve MEASURED metrics
 — one at a time, run, measured, reverted, confirmed clean via `git diff` —
-and recorded whether the metric moved. All eleven did, under at least one
-mutation. Three findings from that sweep are worth keeping here:
+and recorded whether the metric moved. All twelve did, under at least one
+mutation. `hostModifierPushes`'s was the bridge's documented per-frame diff:
+dispatching every resolved call regardless of `sameCall` moved `drag-many` at
+`mixed-4506` from `637` to `980` per phase, a gesture that pushes every
+selected element's unchanged override again on every frame. Three further
+findings from that sweep are worth keeping here:
 
 - **`hostBulkCount` is always `0` across every phase of every one of the ten
   committed scripts, and that is a scenario-coverage gap, not a dead
@@ -877,11 +931,11 @@ counters, not timings" above).
 ```
 $ time pnpm exec tsx cli/main.ts   # no flags — all 10 scripts, each at its own declared scene
 ...
-73.54s user 2.16s system 106% cpu 1:11.41 total
+86.41s user 1.69s system 105% cpu 1:23.52 total
 ```
 
 All 10 committed scripts ran (3 of them against `mixed-15006`: `draw-rect`,
-`idle`, `marquee`), producing 525 `PerfResult` records, in **~74 seconds**.
+`idle`, `marquee`), producing 560 `PerfResult` records, in **~84 seconds**.
 That is the cost the per-script scene defaults were chosen to bound (see
 "Scaling gates" above for why `mixed-15006` itself is excluded from the
 committed gates) — no special-casing was needed in the CLI to keep the
@@ -891,10 +945,10 @@ script's own default.
 
 `--compare <ref>` is heavier, and deliberately so rather than hidden: a
 self-comparison (`--compare HEAD --script hover --scene mixed-1506`) took
-**~45 seconds total** — worktree creation, `pnpm install --frozen-lockfile
+**~51 seconds total** — worktree creation, `pnpm install --frozen-lockfile
 --filter @repo/perf...` against an already-warm pnpm content store, a full
 subprocess CLI run at the other ref, the diff itself, and worktree cleanup —
-and reported `0` nonzero deltas across all 45 rows, confirming the pipeline
+and reported `0` nonzero deltas across all 48 rows, confirming the pipeline
 is honest (identical trees produce an identical diff) as well as functional.
 Comparing more scripts/scenes scales the same way the plain run does, on top
 of that fixed worktree/install overhead.
