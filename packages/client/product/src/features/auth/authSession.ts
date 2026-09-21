@@ -90,6 +90,15 @@ export interface BrowserAuthSession extends RpcSessionAuthority {
   refresh(): Promise<void>;
   signOut(): Promise<void>;
   requireRealtimeProtocols(): Promise<readonly [string, string]>;
+  /**
+   * The server closed a socket opened with `rejected` as unauthenticated. The same decision as
+   * `reauthorize`, for the socket's credential: resolves to the protocols to reconnect with, or
+   * `null` when the session has already published what it became. One refresh serves a socket and
+   * every request the same expiry rejected.
+   */
+  reauthorizeRealtimeProtocols(
+    rejected: readonly string[],
+  ): Promise<readonly [string, string] | null>;
 }
 
 type BrowserFetch = (
@@ -531,6 +540,39 @@ export function createBrowserAuthSession(
     return requireRequestAuthorization();
   };
 
+  /**
+   * The one decision after the server rejected `rejectedCredential`, whether a request or a socket
+   * carried it. A credential that lost a race with rotation is answered with the current one.
+   * Otherwise the carrier decides: a cookie session is over; a bearer session refreshes first,
+   * once for everything rejected meanwhile, because an access token that expired while the
+   * machine slept says nothing about the refresh token.
+   */
+  const reauthorizeCredential = async (
+    rejectedCredential: string,
+  ): Promise<RequestAuthorization | null> => {
+    const current = await getRequestAuthorization().catch(() => null);
+    if (current === null) return null;
+    if (current.credential !== rejectedCredential) return current;
+    if (carrier().kind === 'cookie') {
+      clearAuthority(UNAUTHENTICATED);
+      return null;
+    }
+    // `refresh` coalesces: every caller rejected meanwhile waits on the same exchange.
+    await refresh().catch(() => undefined);
+    return snapshot.status === 'authenticated' ? authorization : null;
+  };
+
+  /** The realtime subprotocol pair: the carrier's protocol name, then the credential. */
+  const realtimeProtocols = (
+    current: RequestAuthorization,
+  ): readonly [string, string] =>
+    Object.freeze([
+      carrier().kind === 'bearer'
+        ? 'crystal-workspace-bearer-v1'
+        : 'crystal-workspace-v1',
+      current.credential,
+    ]) as readonly [string, string];
+
   const startOpening = (open: () => Promise<void>): Promise<void> => {
     publish(BOOTSTRAPPING);
     const pending = open().finally(() => {
@@ -583,25 +625,14 @@ export function createBrowserAuthSession(
     requireRequestAuthorization,
     getRequestAuthorization,
     async requireRealtimeProtocols() {
-      const { credential } = await getRequestAuthorization();
-      return Object.freeze([
-        carrier().kind === 'bearer'
-          ? 'crystal-workspace-bearer-v1'
-          : 'crystal-workspace-v1',
-        credential,
-      ]) as readonly [string, string];
+      return realtimeProtocols(await getRequestAuthorization());
     },
-    async reauthorize(rejected: RequestAuthorization) {
-      const current = await getRequestAuthorization().catch(() => null);
-      if (current === null) return null;
-      if (current.credential !== rejected.credential) return current;
-      if (carrier().kind === 'cookie') {
-        clearAuthority(UNAUTHENTICATED);
-        return null;
-      }
-      // `refresh` coalesces: every request rejected meanwhile waits on the same exchange.
-      await refresh().catch(() => undefined);
-      return snapshot.status === 'authenticated' ? authorization : null;
+    reauthorize: (rejected: RequestAuthorization) =>
+      reauthorizeCredential(rejected.credential),
+    async reauthorizeRealtimeProtocols(rejected: readonly string[]) {
+      // The credential is the pair's second member (see `realtimeProtocols`).
+      const next = await reauthorizeCredential(rejected[1] ?? '');
+      return next === null ? null : realtimeProtocols(next);
     },
     invalidate() {
       clearAuthority(UNAUTHENTICATED);
