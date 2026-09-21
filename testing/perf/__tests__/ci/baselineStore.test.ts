@@ -22,9 +22,8 @@ const measured: MeasuredPerfResult = {
   unavailable: false,
 };
 
-// A real entry from `UNAVAILABLE_METRICS` (`src/metrics/collect.ts`) — every
-// committed run reports exactly four of these per phase, so a round-trip
-// test that never exercises this arm has not actually tested the union.
+// A real entry from `UNAVAILABLE_METRICS` — a round-trip test that never exercises this
+// arm has not actually tested the union.
 const unavailable: UnavailablePerfResult = {
   target: 'node-headless',
   scene: 'mixed-1506',
@@ -54,9 +53,8 @@ describe('baseline store', () => {
     const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [unavailable] };
     const roundTripped = parseBaseline(serializeBaseline(record));
     expect(roundTripped).toEqual(record);
-    // Guard the exact shape a JSON/non-TS consumer (the CI comment step)
-    // depends on — `value: null` sitting next to `unavailable: true`, not a
-    // measured zero and not a missing key.
+    // Guards the exact shape a JSON/non-TS consumer depends on: value: null beside
+    // unavailable: true, not a measured zero and not a missing key.
     const result = roundTripped.results[0] as UnavailablePerfResult;
     expect(result.value).toBeNull();
     expect(result.unavailable).toBe(true);
@@ -75,16 +73,11 @@ describe('baseline store', () => {
   it('serializes to stable, key-sorted JSON — object identity and key insertion order do not affect the output', () => {
     const record: BaselineRecord = { sha: 'abc123', harnessVersion: 1, results: [measured, unavailable] };
 
-    // A freshly constructed object carrying the same content, not the same
-    // reference, serializes identically — rules out a cache or memo keyed on
-    // object identity rather than on content.
+    // A freshly constructed object, not the same reference, rules out a cache keyed on identity.
     expect(serializeBaseline({ ...record })).toBe(serializeBaseline(record));
 
-    // The actual "key-sorted" claim: the SAME content with its keys inserted
-    // in the OPPOSITE order must produce BYTE-IDENTICAL output. This is the
-    // assertion that would actually fail without key sorting — a plain
-    // `JSON.stringify` preserves insertion order, so an unsorted serializer
-    // would emit `results` before `sha` here and disagree with `record`.
+    // The actual "key-sorted" claim: keys inserted in the OPPOSITE order must still produce
+    // BYTE-IDENTICAL output — a plain JSON.stringify would emit `results` before `sha` here.
     const reordered: BaselineRecord = {
       results: record.results,
       harnessVersion: record.harnessVersion,

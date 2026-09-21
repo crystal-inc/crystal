@@ -34,14 +34,6 @@ describe('runScript', () => {
     expect(outcomes[0]!.skipReason).toBeTruthy();
   });
 
-  /**
-   * Not in the brief. `pointer` and `idle` above never touch `booted.canvas`
-   * for real button/shift state or verify WHERE each pointermove landed;
-   * `key`, `camera`, and `settle`'s two termination facts have no coverage at
-   * all otherwise, and they are exactly the branches this interpreter added
-   * beyond the two required cases.
-   */
-
   it('interpolates pointermoves ending exactly at `to`, with the requested buttons/shift held throughout', async () => {
     booted = await bootEditor({ workspaceId: 'pointer-shape', width: 1200, height: 800, dpr: 1 });
     const seen: Array<{ type: string; x: number; y: number; buttons: number; shift: boolean }> =
@@ -116,9 +108,7 @@ describe('runScript', () => {
     });
 
     expect(outcomes).toEqual([{ phase: 'pan', executed: true }]);
-    // The camera moved, so the engine had to wake at least once to push it —
-    // an inert `setViewport` (or one that never reached `ViewportManager`)
-    // would leave this at 0, same shape as `boot.test.ts`'s sleep assertion.
+    // An inert setViewport (never reaching ViewportManager) would leave this at 0.
     expect(booted.counts.viewportPushes).toBeGreaterThan(0);
   });
 
@@ -136,11 +126,8 @@ describe('runScript', () => {
   });
 
   it('settle hits its frame cap and reports that it did NOT quiesce', async () => {
-    // Right after `bootEditor`, `init` has already armed one queued callback
-    // that has not run yet — `flushFrames(1)` here always runs exactly 1 (see
-    // `boot.test.ts`'s first case). A cap of 0 therefore guarantees the loop
-    // is stopped before it can drain that callback, deterministically forcing
-    // the "did not quiesce" branch rather than hoping for a slow frame.
+    // `init` has already armed one queued callback right after bootEditor; a cap of 0
+    // guarantees the loop stops before draining it, deterministically forcing this branch.
     booted = await bootEditor({ workspaceId: 'settle-cap', width: 1200, height: 800, dpr: 1 });
     expect(booted.pending()).toBeGreaterThan(0);
 

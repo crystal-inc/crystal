@@ -35,16 +35,10 @@ describe('headless editor boot', () => {
   });
 
   /**
-   * Not in the brief. It separates ASLEEP from DEAD, which the first two cases
-   * together cannot: the first already rules out an engine that never booted
-   * (it asserts a render after one flush), but neither notices an engine that
-   * booted, painted its first frame, and then lost the ability to wake — a
-   * dropped or prematurely unsubscribed wake source passes both and fails only
-   * here.
-   *
-   * It also pins `bulkCalls` at zero, so a regression that answers an ordinary
-   * edit with a full re-seed fails at this boundary rather than silently
-   * inflating every scenario measured later.
+   * Separates ASLEEP from DEAD, which the first two cases together cannot: an engine that
+   * booted, painted its first frame, then lost the ability to wake (a dropped or prematurely
+   * unsubscribed wake source) passes both and fails only here. Also pins `bulkCalls` at zero,
+   * so a regression that answers an edit with a full re-seed fails at this boundary.
    */
   it('wakes on a document edit and pushes an incremental delta', async () => {
     booted = await bootEditor({
