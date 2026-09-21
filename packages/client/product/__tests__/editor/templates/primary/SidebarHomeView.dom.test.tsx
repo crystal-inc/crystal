@@ -590,65 +590,35 @@ describe('SidebarHomeView', () => {
     ).toBe(true);
   });
 
-  it('reveals a canvas selection by scrolling the Layers region', async () => {
+  it('marks a canvas selection in the Layers region without scrolling it', async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: scrollIntoView,
     });
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      callback(performance.now());
-      return 1;
-    });
 
     const { doc } = await renderView();
     const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
     expect(selectedId).toBeDefined();
+    const selectedKey = sceneTargetKey(nodeSceneTarget(selectedId!));
     const layersRegion = screen.getByRole('region', { name: 'Layers' });
     const scrollArea =
       layersRegion.querySelector<HTMLElement>('.overflow-y-auto');
-    const selectedRow = screen
-      .getAllByRole('treeitem')
-      .find(
-        (row) =>
-          row.dataset.layerKey === sceneTargetKey(nodeSceneTarget(selectedId!)),
-      );
     expect(scrollArea).not.toBeNull();
-    expect(selectedRow).toBeDefined();
 
-    Object.defineProperty(scrollArea!, 'clientHeight', {
-      configurable: true,
-      value: 100,
-    });
+    // The reader's own scroll position. Selecting on the canvas is a statement
+    // about the canvas — it must not move the list out from under them.
     scrollArea!.scrollTop = 40;
-    vi.spyOn(scrollArea!, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 200,
-      top: 200,
-      right: 200,
-      bottom: 300,
-      left: 0,
-      width: 200,
-      height: 100,
-      toJSON: () => ({}),
-    });
-    vi.spyOn(selectedRow!, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 420,
-      top: 420,
-      right: 200,
-      bottom: 450,
-      left: 0,
-      width: 200,
-      height: 30,
-      toJSON: () => ({}),
-    });
 
     act(() => {
       useSelectionStore.getState().select(nodeSceneTarget(selectedId!));
     });
 
-    expect(scrollArea!.scrollTop).toBe(225);
+    const selectedRow = screen
+      .getAllByRole('treeitem')
+      .find((row) => row.dataset.layerKey === selectedKey);
+    expect(selectedRow?.ariaSelected).toBe('true');
+    expect(scrollArea!.scrollTop).toBe(40);
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

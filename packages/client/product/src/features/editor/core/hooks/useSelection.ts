@@ -13,6 +13,23 @@ export function useSelectedIds() {
   return useMemo(() => sceneSelectionNodeIds(selection), [selection])
 }
 
+/**
+ * Whether any concrete node is selected, as a boolean.
+ *
+ * For consumers that only need "is there a selection". A boolean compares
+ * equal, so re-asserting a selection does not re-render them — which matters
+ * anywhere above a list, where projecting the selected ids instead would
+ * rebuild a set of every selected id on every write.
+ */
+export function useHasSelectedNodes() {
+  return useSelectionStore((s) => {
+    for (const target of s.selection.targets.values()) {
+      if (target.kind === 'node') return true
+    }
+    return false
+  })
+}
+
 export function useHoveredTarget() {
   return useSelectionStore((s) => s.hoveredTarget)
 }

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
@@ -324,7 +324,6 @@ export function SidebarHomeView() {
     if (run.kind === 'running') aiFlowRunningTaskIds.add(task.id);
   }
   const rootLayerIds = useSceneRootIds();
-  const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
@@ -528,7 +527,7 @@ export function SidebarHomeView() {
   });
 
   return (
-    <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
+    <Layers.Provider>
       <div
         className='pointer-events-none absolute z-40 flex flex-col'
         style={{
@@ -730,10 +729,7 @@ export function SidebarHomeView() {
                 Layers
               </div>
 
-              <ScrollArea
-                ref={layersScrollContainerRef}
-                className='min-h-0 flex-1'
-              >
+              <ScrollArea className='min-h-0 flex-1'>
                 <div className='pb-2'>
                   <Layers.Tree />
                 </div>

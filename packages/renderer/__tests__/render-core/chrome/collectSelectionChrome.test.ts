@@ -776,6 +776,31 @@ describe('collectSelectionChrome', () => {
     expect(hidden.sizeBadges).toEqual([]);
   });
 
+  it('keeps large multi-selections to their aggregate scope box', () => {
+    const nodes: Record<string, BaseNode> = {};
+    const selectedIds = new Set<string>();
+    for (let i = 0; i < 2_001; i += 1) {
+      const id = `node-${i}`;
+      nodes[id] = makeNode(id, { x: i * 2 });
+      selectedIds.add(id);
+    }
+
+    const result = collectSelectionChrome({
+      selectedIds,
+      dropTargetFrameId: null,
+      graph: makeGraph(nodes),
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+
+    expect(result.selection).toHaveLength(1);
+    expect(result.selection[0]).toMatchObject({
+      isPrimary: true,
+      showHandles: true,
+    });
+  });
+
   /**
    * ...but the drop-target highlight is not one of the selection's outlines. It
    * describes the DESTINATION, so it survives a profile that takes every trace
