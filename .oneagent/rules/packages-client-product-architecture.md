@@ -53,6 +53,7 @@ interface ClientHost {
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
+  sessionCarrier: SessionCarrier; // { kind: 'cookie' } | { kind: 'bearer', load/save/clearRefreshToken }
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
 }
@@ -60,6 +61,18 @@ interface ClientHost {
 
 A host is installed once, at startup, by its application. Product code reads
 capabilities off the host; it never asks *which* platform it is running on.
+
+`sessionCarrier` is how the signed-in session reaches the server. The browser
+host and `native:dev` (a document served over `http://`) use `cookie`: the
+HttpOnly cookie pair plus the in-memory CSRF proof. The packaged native app,
+whose document is served from `tauri://`, uses `bearer`: the server answers
+that origin with a token pair in the body, the access token lives only in the
+session's memory, and the refresh token is kept by the host in the macOS
+Keychain — never in `localStorage`, `sessionStorage` or IndexedDB. Each rotation
+replaces the kept token before the new access token is used, because the server
+revokes the whole session when a spent refresh token comes back. Request sites
+never branch on the carrier: they apply the session's `RequestAuthorization`
+(credentials mode plus headers) as given.
 
 For the rarer case where the difference is in the module itself rather than in a
 capability, resolution picks a platform-suffixed file:

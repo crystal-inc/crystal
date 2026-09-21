@@ -150,6 +150,7 @@ function installNativeVisibleHost(): void {
       },
     },
     configureViewport: () => () => undefined,
+    sessionCarrier: { kind: 'cookie' as const },
   });
 }
 

@@ -27,6 +27,7 @@ const requiredCapabilities = {
   },
   files: { save: async () => 'saved' as const },
   configureViewport: () => () => {},
+  sessionCarrier: { kind: 'cookie' as const },
   detachedRenderer: {
     createSession(): never {
       throw new Error('detached renderer is not used by this test');

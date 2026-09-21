@@ -7,6 +7,7 @@ import type {
   LocalFileDragEvent,
   LocalFileReference,
   NavigationHost,
+  SessionCarrier,
   ToolbarGlassHost,
   ToolbarGlassMode,
 } from '@repo/product/platform';
@@ -123,8 +124,38 @@ async function subscribeLocalFileDrag(
   });
 }
 
+const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
+
+/**
+ * Which carrier this shell's session rides on, decided by where the document was loaded from.
+ *
+ * The packaged app serves its document from `tauri://localhost`. The server hands that origin
+ * no cookie — it is not an origin a browser could ever present — and answers it with a token
+ * pair instead, so the session is a bearer token and its refresh token lives in the Keychain.
+ *
+ * `native:dev` loads the same document from the Vite dev server over `http://`, where the page is
+ * an ordinary browser origin behind the dev proxy: cookies work there, the server classifies it
+ * as a browser and would refuse it a token, so it stays on the cookie carrier.
+ */
+function createSessionCarrier(
+  documentLocation: Pick<Location, 'protocol'>,
+): SessionCarrier {
+  if (documentLocation.protocol !== 'tauri:') return { kind: 'cookie' };
+  return {
+    kind: 'bearer',
+    loadRefreshToken: () =>
+      invoke<string | null>(`${CREDENTIALS_PLUGIN}|load_refresh_token`),
+    saveRefreshToken: (token) =>
+      invoke<void>(`${CREDENTIALS_PLUGIN}|save_refresh_token`, { token }),
+    clearRefreshToken: () =>
+      invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
+  };
+}
+
 interface CreateNativeHostOptions {
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
+  /** Where the document was served from; the webview's own location unless a test says otherwise. */
+  readonly documentLocation?: Pick<Location, 'protocol'>;
 }
 
 export function createNativeHost(options: CreateNativeHostOptions = {}): ClientHost {
@@ -187,6 +218,9 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
     },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
+    sessionCarrier: createSessionCarrier(
+      options.documentLocation ?? window.location,
+    ),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
     configureViewport(document) {

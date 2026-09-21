@@ -6,6 +6,7 @@ import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { useSession } from '@/features/auth/core/hooks/useSession';
 import { useAuthActions } from '@/features/auth/mutations/useAuthActions';
+import type { SessionCarrier } from '@/platform';
 import { BASE_URL, createFakeAuthServer } from '../../_fakeAuthServer';
 
 /**
@@ -16,9 +17,19 @@ import { BASE_URL, createFakeAuthServer } from '../../_fakeAuthServer';
 export function renderAuthHooks(
   server = createFakeAuthServer(),
   fetch: typeof server.fetch = server.fetch,
+  sessionCarrier?: SessionCarrier,
 ) {
-  const session = createBrowserAuthSession({ baseUrl: BASE_URL, fetch });
-  const api = createPasswordAuthApi({ baseUrl: BASE_URL, fetch });
+  const carrier = sessionCarrier ? () => sessionCarrier : undefined;
+  const session = createBrowserAuthSession({
+    baseUrl: BASE_URL,
+    fetch,
+    sessionCarrier: carrier,
+  });
+  const api = createPasswordAuthApi({
+    baseUrl: BASE_URL,
+    fetch,
+    sessionCarrier: carrier,
+  });
   const queryClient = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>

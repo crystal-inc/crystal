@@ -12,6 +12,7 @@ export type {
   ProfileRecordingTerminalErrorCode,
   RendererHost,
   SaveResult,
+  SessionCarrier,
   ToolbarGlassHost,
   ToolbarGlassMode,
   ToolbarGlassRect,

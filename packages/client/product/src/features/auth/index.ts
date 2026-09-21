@@ -8,5 +8,6 @@ export {
   type BrowserAuthProvider,
   type BrowserAuthSession,
   type BrowserAuthSnapshot,
+  type RequestAuthorization,
   type RpcSessionAuthority,
 } from './authSession';

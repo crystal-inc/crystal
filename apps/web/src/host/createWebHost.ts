@@ -45,5 +45,7 @@ export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
     renderer: { kind: 'wasm', load: loadRenderCore },
     detachedRenderer: options.detachedRenderer ?? createDetachedRenderCoreHost(),
     configureViewport: () => () => {},
+    // A browser page gets the HttpOnly cookie pair and nothing its script could read.
+    sessionCarrier: { kind: 'cookie' },
   };
 }

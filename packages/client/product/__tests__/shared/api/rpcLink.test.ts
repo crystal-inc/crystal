@@ -3,8 +3,72 @@ import {
   createAuthenticatedRpcLink,
   RpcAuthenticationUnavailableError,
 } from '@/shared/api/rpcLink';
+import type { RequestAuthorization } from '@/features/auth/authSession';
+
+const cookie = (proof: string): RequestAuthorization => ({
+  credential: proof,
+  credentials: 'include',
+  headers: { 'x-crystal-csrf': proof },
+});
 
 describe('authenticated product RPC link', () => {
+  it('carries a bearer session as an Authorization header, with no cookie and no CSRF proof', async () => {
+    const transportFailure = new Error('stop after request capture');
+    const fetch = vi.fn(async (_request: Request) => {
+      throw transportFailure;
+    });
+    const link = createAuthenticatedRpcLink({
+      url: 'https://api.crystal.test/rpc',
+      session: {
+        getRequestAuthorization: async () => ({
+          credential: 'access-1',
+          credentials: 'omit',
+          headers: { authorization: 'Bearer access-1' },
+        }),
+        invalidate: vi.fn(),
+      },
+      fetch,
+    });
+
+    await expect(
+      link.call(['frontierRun', 'snapshot'], { runId: 'run-1' }, { context: {} }),
+    ).rejects.toBe(transportFailure);
+
+    const sent = fetch.mock.calls[0]![0];
+    expect(sent.credentials).toBe('omit');
+    expect(sent.headers.get('authorization')).toBe('Bearer access-1');
+    expect(sent.headers.has('x-crystal-csrf')).toBe(false);
+  });
+
+  it('retries a bearer request rejected after rotation with the new access token', async () => {
+    let token = 'access-old';
+    const invalidate = vi.fn();
+    const fetch = vi.fn(async (request: Request) => {
+      if (request.headers.get('authorization') === 'Bearer access-old') {
+        token = 'access-new';
+        return new Response(null, { status: 401 });
+      }
+      throw new Error(`retried with ${request.headers.get('authorization')}`);
+    });
+    const link = createAuthenticatedRpcLink({
+      url: 'https://api.crystal.test/rpc',
+      session: {
+        getRequestAuthorization: async () => ({
+          credential: token,
+          credentials: 'omit',
+          headers: { authorization: `Bearer ${token}` },
+        }),
+        invalidate,
+      },
+      fetch,
+    });
+
+    await expect(
+      link.call(['frontierRun', 'snapshot'], {}, { context: {} }),
+    ).rejects.toThrow('retried with Bearer access-new');
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('retries an old request rejected after rotation without invalidating the new session', async () => {
     let proof = 'old';
     const invalidate = vi.fn();
@@ -19,7 +83,7 @@ describe('authenticated product RPC link', () => {
     });
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: { getCsrfToken: async () => proof, invalidate },
+      session: { getRequestAuthorization: async () => cookie(proof), invalidate },
       fetch,
     });
     await expect(
@@ -44,7 +108,7 @@ describe('authenticated product RPC link', () => {
     });
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: { getCsrfToken: () => ready, invalidate: vi.fn() },
+      session: { getRequestAuthorization: () => ready.then(cookie), invalidate: vi.fn() },
       fetch,
     });
     const pending = link.call(['frontierRun', 'snapshot'], {}, { context: {} });
@@ -64,10 +128,10 @@ describe('authenticated product RPC link', () => {
       throw transportFailure;
     });
     const session = {
-      getCsrfToken: vi
+      getRequestAuthorization: vi
         .fn()
-        .mockResolvedValueOnce('csrf-session-1')
-        .mockResolvedValueOnce('csrf-session-2'),
+        .mockResolvedValueOnce(cookie('csrf-session-1'))
+        .mockResolvedValueOnce(cookie('csrf-session-2')),
       invalidate: vi.fn(),
     };
     const link = createAuthenticatedRpcLink({
@@ -104,7 +168,7 @@ describe('authenticated product RPC link', () => {
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
       session: {
-        async getCsrfToken() {
+        async getRequestAuthorization() {
           throw new RpcAuthenticationUnavailableError();
         },
         invalidate: vi.fn(),
@@ -123,7 +187,7 @@ describe('authenticated product RPC link', () => {
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
       session: {
-        getCsrfToken: async () => 'csrf-session-1',
+        getRequestAuthorization: async () => cookie('csrf-session-1'),
         invalidate,
       },
       fetch: vi.fn(async () => new Response(null, { status: 401 })),

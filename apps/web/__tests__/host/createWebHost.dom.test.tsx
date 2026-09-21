@@ -42,6 +42,7 @@ describe('createWebHost', () => {
       load: concreteLoadRenderCore,
     });
     expect(host.configureViewport(document)).toBeTypeOf('function');
+    expect(host.sessionCarrier).toEqual({ kind: 'cookie' });
   });
 
   it('installs the production detached web renderer by default', () => {

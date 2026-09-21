@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { BASE_URL, createFakeAuthServer } from '../_fakeAuthServer';
+import { createMemorySessionCarrier } from '../_memorySessionCarrier';
 
 const PASSWORD = 'correct horse battery';
 
@@ -17,9 +18,37 @@ describe('passwordAuthApi', () => {
 
     await expect(
       api.signIn({ email: 'ada@example.com', password: PASSWORD }),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toEqual({ ok: true, issued: expect.anything() });
 
     expect(server.isSignedIn()).toBe(true);
+  });
+
+  it('on a bearer host, sends no credentials and hands back the issued token pair', async () => {
+    const server = createFakeAuthServer({ origin: 'native' });
+    server.addAccount('ada@example.com', PASSWORD);
+    const keychain = createMemorySessionCarrier();
+    const api = createPasswordAuthApi({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier: () => keychain.carrier,
+    });
+
+    const result = await api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+
+    // The fake refuses a credentialed request from a native origin, as the server's CORS does.
+    expect(result).toEqual({
+      ok: true,
+      issued: expect.objectContaining({
+        accessToken: expect.stringMatching(/^access-/),
+        refreshToken: expect.stringMatching(/^refresh-/),
+      }),
+    });
+    // The API holds no session state: keeping the pair is the session's job, not this one's.
+    expect(keychain.stored()).toBeNull();
+    await expect(api.listProviders()).resolves.toEqual({ ok: true, providers: [] });
   });
 
   it('answers a refused sign-in with the server code and no session', async () => {
@@ -54,7 +83,7 @@ describe('passwordAuthApi', () => {
 
     await expect(
       api.confirm({ token: link!.token, password: PASSWORD }),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toEqual({ ok: true, issued: expect.anything() });
 
     expect(server.passwordOf('ada@example.com')).toBe(PASSWORD);
     expect(server.isSignedIn()).toBe(true);

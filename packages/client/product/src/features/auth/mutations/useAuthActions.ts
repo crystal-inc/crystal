@@ -1,6 +1,9 @@
 import { useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { PasswordAuthResult } from '../api/passwordAuthApi';
+import type {
+  PasswordAuthResult,
+  SessionIssuingResult,
+} from '../api/passwordAuthApi';
 import { mapAuthError, type AuthErrorView } from '../core/authErrors';
 import { useAuthServices } from '../core/authServices';
 
@@ -17,9 +20,10 @@ const toActionResult = (result: PasswordAuthResult): AuthActionResult =>
  * The ONE place a screen drives an auth action. Every failure comes back as the same
  * `AuthErrorView` shape, through `mapAuthError`.
  *
- * The client keeps no "signed in" flag of its own. A successful `signIn` or `confirm` only leaves
- * a cookie; the session is then read through `session.bootstrap()` — the same single path a cold
- * page load takes — so there is exactly one answer to "who is signed in".
+ * The client keeps no "signed in" flag of its own. A successful `signIn` or `confirm` hands what
+ * the server issued to `session.establish()`, which reads the session through the same
+ * `GET /auth/session` a cold start takes — so there is exactly one answer to "who is signed in",
+ * whichever carrier the host uses.
  *
  * Every account change also clears the WHOLE query cache. Per-account queries such as
  * `profile.get` carry no user id in their key (the server resolves the subject from the session,
@@ -35,15 +39,15 @@ export function useAuthActions() {
   return useMemo(() => {
     /**
      * Reads the session the server just created. Answered as a failure when the session did not
-     * come up after all — e.g. the browser refused the cookie — so a screen never reports a
-     * sign-in that left nobody signed in.
+     * come up after all — e.g. the browser refused the cookie, or the host could not keep the
+     * token — so a screen never reports a sign-in that left nobody signed in.
      */
     const openSession = async (
-      result: PasswordAuthResult,
+      result: SessionIssuingResult,
     ): Promise<AuthActionResult> => {
       if (!result.ok) return toActionResult(result);
       queryClient.clear();
-      await session.bootstrap();
+      await session.establish(result.issued);
       return session.getSnapshot().status === 'authenticated'
         ? OK
         : Object.freeze({ ok: false, error: mapAuthError(null) });

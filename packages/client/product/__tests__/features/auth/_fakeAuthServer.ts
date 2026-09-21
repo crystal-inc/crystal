@@ -8,6 +8,13 @@ import type { BrowserAuthProvider } from '@/features/auth/authSession';
  * `credentials: 'include'` actually matters: a cross-origin request made without it neither
  * stores the session cookie a response sets nor sends the one the jar holds. Tests can then
  * assert on the resulting state (is there a session?) instead of on how `fetch` was called.
+ *
+ * `origin: 'native'` models a caller the server classifies as a native shell instead: sign-in and
+ * confirmation answer with a token pair in the body and set no cookie, the session is read with
+ * `Authorization: Bearer`, and the refresh token rotates through `/auth/native/refresh` with the
+ * server's reuse detection — a spent token revokes its whole family. The server's CORS answer to a
+ * native origin carries no credentials, so a credentialed request is refused like the webview
+ * would refuse it.
  */
 
 export const BASE_URL = 'https://api.test';
@@ -28,9 +35,15 @@ export interface MailedLink {
 }
 
 export function createFakeAuthServer(
-  options: Readonly<{ providers?: readonly BrowserAuthProvider[] }> = {},
+  options: Readonly<{
+    providers?: readonly BrowserAuthProvider[];
+    origin?: 'browser' | 'native';
+  }> = {},
 ) {
   const providers = options.providers ?? [];
+  const native = options.origin === 'native';
+  const accessTokens = new Map<string, string>();
+  const refreshTokens = new Map<string, { sessionId: string; spent: boolean }>();
   const accounts = new Map<string, Account>();
   const sessions = new Map<string, Account>();
   const confirmTokens = new Map<string, Account>();
@@ -72,6 +85,9 @@ export function createFakeAuthServer(
     const url = new URL(String(input));
     if (url.origin !== BASE_URL) throw new TypeError(`unexpected origin ${url.origin}`);
     const include = init.credentials === 'include';
+    if (native && include) {
+      throw new TypeError('CORS: credentials are not allowed for this origin');
+    }
     const cookie = include ? jar.session : null;
     const body =
       typeof init.body === 'string'
@@ -94,9 +110,38 @@ export function createFakeAuthServer(
     };
     const fail = (status: number, code: string) =>
       reply(status, { error: code });
+    const issueBearer = (account: Account, sessionId: string) => {
+      const accessToken = `access-${++sequence}`;
+      const refreshToken = `refresh-${++sequence}`;
+      accessTokens.set(accessToken, sessionId);
+      refreshTokens.set(refreshToken, { sessionId, spent: false });
+      return reply(200, {
+        accessToken,
+        accessTokenExpiresAt: Date.now() + 3_600_000,
+        refreshToken,
+        refreshTokenExpiresAt: Date.now() + 86_400_000,
+        principal: sessionBody(account, sessionId).principal,
+      });
+    };
+    const revokeSession = (sessionId: string) => {
+      sessions.delete(sessionId);
+      for (const [token, owner] of accessTokens) {
+        if (owner === sessionId) accessTokens.delete(token);
+      }
+      for (const [token, entry] of refreshTokens) {
+        if (entry.sessionId === sessionId) refreshTokens.delete(token);
+      }
+    };
+    const bearerSession = (): string | null => {
+      const header = new Headers(init.headers).get('authorization');
+      const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
+      const sessionId = token === null ? undefined : accessTokens.get(token);
+      return sessionId !== undefined && sessions.has(sessionId) ? sessionId : null;
+    };
     const signIn = (account: Account) => {
       const sessionId = `session-${++sequence}`;
       sessions.set(sessionId, account);
+      if (native) return issueBearer(account, sessionId);
       return reply(200, sessionBody(account, sessionId), sessionId);
     };
     const email = typeof body.email === 'string' ? body.email : '';
@@ -105,6 +150,16 @@ export function createFakeAuthServer(
 
     switch (`${method} ${url.pathname}`) {
       case 'GET /auth/session': {
+        if (native) {
+          const sessionId = bearerSession();
+          if (sessionId === null) return fail(401, 'UNAUTHORIZED');
+          // The bearer carrier is never handed a CSRF proof: it has no cookie to defend.
+          const { csrfToken: _proof, ...payload } = sessionBody(
+            sessions.get(sessionId)!,
+            sessionId,
+          );
+          return reply(200, payload);
+        }
         const account = cookie === null ? undefined : sessions.get(cookie);
         return account
           ? reply(200, sessionBody(account, cookie!))
@@ -117,6 +172,26 @@ export function createFakeAuthServer(
         }
         sessions.delete(cookie);
         return reply(200, { ok: true }, null);
+      }
+      case 'POST /auth/native/refresh': {
+        if (!native) return fail(403, 'AUTH_REQUEST_FORBIDDEN');
+        const token = String(body.refreshToken ?? '');
+        const entry = refreshTokens.get(token);
+        if (!entry) return fail(401, 'UNAUTHORIZED');
+        if (entry.spent) {
+          // Reuse of a spent token: the whole family is presumed stolen and revoked.
+          revokeSession(entry.sessionId);
+          return fail(401, 'UNAUTHORIZED');
+        }
+        entry.spent = true;
+        return issueBearer(sessions.get(entry.sessionId)!, entry.sessionId);
+      }
+      case 'POST /auth/native/sign-out': {
+        if (!native) return fail(403, 'AUTH_REQUEST_FORBIDDEN');
+        const sessionId = bearerSession();
+        if (sessionId === null) return fail(401, 'UNAUTHORIZED');
+        revokeSession(sessionId);
+        return new Response(null, { status: 204 });
       }
       case 'GET /auth/providers':
         return reply(200, { providers });
@@ -205,6 +280,8 @@ export function createFakeAuthServer(
     },
     passwordOf: (email: string) => accounts.get(email)?.password ?? null,
     isSignedIn: () => jar.session !== null && sessions.has(jar.session),
+    /** Live server-side sessions of any carrier — what a sign-out has to leave empty. */
+    liveSessionCount: () => sessions.size,
     goOffline() {
       offline = true;
     },
