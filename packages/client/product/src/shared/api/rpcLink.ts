@@ -22,8 +22,9 @@ type RpcFetch = (
 /**
  * The transport for an AUTHENTICATED host: every call carries the session's current request
  * authorization — the CSRF proof with the browser's cookies, or a bearer token with none,
- * whichever carrier the host chose — and a 401 invalidates the session. A call made before the
- * session is ready fails closed rather than going out unauthenticated.
+ * whichever carrier the host chose. A 401 is handed to the session, which either names the
+ * credential to retry with once or ends itself. A call made before the session is ready fails
+ * closed rather than going out unauthenticated.
  */
 export function createAuthenticatedRpcLink(
   input: Readonly<{
@@ -63,19 +64,16 @@ export function createAuthenticatedRpcLink(
       };
       let response = await send(authorization);
       if (response.status === 401) {
-        const current = await input.session
-          .getRequestAuthorization()
-          .catch(() => null);
-        if (current !== null && current.credential !== authorization.credential) {
-          // A request already in flight can be rejected after credential rotation.
-          // Retry only an unauthenticated request, once, with the new credential.
-          authorization = current;
-          response = await send(current);
-        }
-        if (response.status === 401) {
-          const latest = await currentCredential();
-          if (latest === null || latest === authorization.credential)
-            input.session.invalidate();
+        // The session decides what a rejection means for its carrier; the link only retries once.
+        const next = await input.session.reauthorize(authorization);
+        if (next !== null) {
+          authorization = next;
+          response = await send(next);
+          if (response.status === 401) {
+            // Rejected with a credential the session still holds: it no longer verifies.
+            const latest = await currentCredential();
+            if (latest === authorization.credential) input.session.invalidate();
+          }
         }
       }
       return response;

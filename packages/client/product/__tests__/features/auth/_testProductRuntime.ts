@@ -32,6 +32,7 @@ const signedInSession: BrowserAuthSession = Object.freeze({
   signOut: async () => undefined,
   getRequestAuthorization: async () => testAuthorization,
   requireRequestAuthorization: () => testAuthorization,
+  reauthorize: async () => null,
   requireRealtimeProtocols: async () =>
     ['crystal-workspace-v1', 'test-csrf-proof'] as const,
   invalidate: () => undefined,

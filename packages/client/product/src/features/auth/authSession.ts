@@ -58,6 +58,18 @@ export interface RequestAuthorization {
 export interface RpcSessionAuthority {
   /** Wait for any credential rotation before preparing a request. */
   getRequestAuthorization(): Promise<RequestAuthorization>;
+  /**
+   * The server answered 401 to a request that carried `rejected`. Resolves to the authorization
+   * to retry that request with ONCE, or `null` when there is none — the session has then already
+   * published what it became, and the caller only reports the failure.
+   *
+   * A request that lost a race with rotation gets the current credential. Otherwise the carrier
+   * decides: a cookie session is over; a bearer session refreshes first, once for every request
+   * rejected meanwhile, because an access token that expired while the machine slept says
+   * nothing about the refresh token — and N parallel refreshes would each spend the token the
+   * previous one was handed, which the server treats as theft and answers by revoking the family.
+   */
+  reauthorize(rejected: RequestAuthorization): Promise<RequestAuthorization | null>;
   invalidate(): void;
 }
 
@@ -468,9 +480,18 @@ export function createBrowserAuthSession(
   ): Promise<void> => {
     const current = carrier();
     if (current.kind === 'bearer') {
-      // Kept even when the session was dropped meanwhile: the old token is spent either way.
-      const accessToken = await exchangeKeptToken(current);
+      let accessToken: string | null;
+      try {
+        // Kept even when the session was dropped meanwhile: the old token is spent either way.
+        accessToken = await exchangeKeptToken(current);
+      } catch (error) {
+        // The server never judged the token (offline, 5xx): it stays kept, so the session can
+        // resume once the server is reachable, and the failure is reported as one.
+        if (generation === authorityGeneration) clearAuthority(failed(error));
+        throw error;
+      }
       if (generation !== authorityGeneration) return;
+      // Refused: `exchangeKeptToken` has already forgotten it.
       if (accessToken === null) throw new AuthSessionUnavailableError();
       // Keep the editor mounted while rotating this same session's credential.
       return loadSession(accessToken);
@@ -569,6 +590,18 @@ export function createBrowserAuthSession(
           : 'crystal-workspace-v1',
         credential,
       ]) as readonly [string, string];
+    },
+    async reauthorize(rejected: RequestAuthorization) {
+      const current = await getRequestAuthorization().catch(() => null);
+      if (current === null) return null;
+      if (current.credential !== rejected.credential) return current;
+      if (carrier().kind === 'cookie') {
+        clearAuthority(UNAUTHENTICATED);
+        return null;
+      }
+      // `refresh` coalesces: every request rejected meanwhile waits on the same exchange.
+      await refresh().catch(() => undefined);
+      return snapshot.status === 'authenticated' ? authorization : null;
     },
     invalidate() {
       clearAuthority(UNAUTHENTICATED);

@@ -1,15 +1,46 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAuthenticatedRpcLink,
   RpcAuthenticationUnavailableError,
 } from '@/shared/api/rpcLink';
-import type { RequestAuthorization } from '@/features/auth/authSession';
+import {
+  createBrowserAuthSession,
+  type RequestAuthorization,
+  type RpcSessionAuthority,
+} from '@/features/auth/authSession';
+import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import {
+  BASE_URL,
+  createFakeAuthServer,
+} from '../../features/auth/_fakeAuthServer';
+import { createMemorySessionCarrier } from '../../features/auth/_memorySessionCarrier';
 
 const cookie = (proof: string): RequestAuthorization => ({
   credential: proof,
   credentials: 'include',
   headers: { 'x-crystal-csrf': proof },
 });
+
+/**
+ * A stub session with the cookie carrier's recovery rule: a request that lost a race with
+ * rotation is retried with the current credential, and a rejection of the current one ends the
+ * session. The bearer rule is exercised against the real session below.
+ */
+function withCookieRecovery(
+  stub: Pick<RpcSessionAuthority, 'getRequestAuthorization' | 'invalidate'>,
+): RpcSessionAuthority {
+  return {
+    ...stub,
+    async reauthorize(rejected) {
+      const current = await stub.getRequestAuthorization().catch(() => null);
+      if (current !== null && current.credential !== rejected.credential) {
+        return current;
+      }
+      stub.invalidate();
+      return null;
+    },
+  };
+}
 
 describe('authenticated product RPC link', () => {
   it('carries a bearer session as an Authorization header, with no cookie and no CSRF proof', async () => {
@@ -19,14 +50,14 @@ describe('authenticated product RPC link', () => {
     });
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: {
+      session: withCookieRecovery({
         getRequestAuthorization: async () => ({
           credential: 'access-1',
           credentials: 'omit',
           headers: { authorization: 'Bearer access-1' },
         }),
         invalidate: vi.fn(),
-      },
+      }),
       fetch,
     });
 
@@ -52,14 +83,14 @@ describe('authenticated product RPC link', () => {
     });
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: {
+      session: withCookieRecovery({
         getRequestAuthorization: async () => ({
           credential: token,
           credentials: 'omit',
           headers: { authorization: `Bearer ${token}` },
         }),
         invalidate,
-      },
+      }),
       fetch,
     });
 
@@ -83,7 +114,10 @@ describe('authenticated product RPC link', () => {
     });
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: { getRequestAuthorization: async () => cookie(proof), invalidate },
+      session: withCookieRecovery({
+        getRequestAuthorization: async () => cookie(proof),
+        invalidate,
+      }),
       fetch,
     });
     await expect(
@@ -108,7 +142,10 @@ describe('authenticated product RPC link', () => {
     });
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: { getRequestAuthorization: () => ready.then(cookie), invalidate: vi.fn() },
+      session: withCookieRecovery({
+        getRequestAuthorization: () => ready.then(cookie),
+        invalidate: vi.fn(),
+      }),
       fetch,
     });
     const pending = link.call(['frontierRun', 'snapshot'], {}, { context: {} });
@@ -136,7 +173,7 @@ describe('authenticated product RPC link', () => {
     };
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session,
+      session: withCookieRecovery(session),
       fetch,
     });
 
@@ -167,12 +204,12 @@ describe('authenticated product RPC link', () => {
     const fetch = vi.fn();
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: {
+      session: withCookieRecovery({
         async getRequestAuthorization() {
           throw new RpcAuthenticationUnavailableError();
         },
         invalidate: vi.fn(),
-      },
+      }),
       fetch,
     });
 
@@ -186,10 +223,10 @@ describe('authenticated product RPC link', () => {
     const invalidate = vi.fn();
     const link = createAuthenticatedRpcLink({
       url: 'https://api.crystal.test/rpc',
-      session: {
+      session: withCookieRecovery({
         getRequestAuthorization: async () => cookie('csrf-session-1'),
         invalidate,
-      },
+      }),
       fetch: vi.fn(async () => new Response(null, { status: 401 })),
     });
 
@@ -197,5 +234,105 @@ describe('authenticated product RPC link', () => {
       link.call(['frontierRun', 'snapshot'], {}, { context: {} }),
     ).rejects.toBeDefined();
     expect(invalidate).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a bearer session behind the RPC link', () => {
+  const PASSWORD = 'correct horse battery';
+  const sessions: { invalidate(): void }[] = [];
+  afterEach(() => {
+    // Drops each session's pending refresh timer.
+    for (const session of sessions.splice(0)) session.invalidate();
+  });
+
+  /** A signed-in packaged app whose access token has just expired — the laptop slept. */
+  async function wokenFromSleep() {
+    const server = createFakeAuthServer({ origin: 'native' });
+    server.addAccount('ada@example.com', PASSWORD);
+    const keychain = createMemorySessionCarrier();
+    let refreshReachable = true;
+    const fetch: typeof server.fetch = (input, init) =>
+      !refreshReachable && String(input).endsWith('/auth/native/refresh')
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : server.fetch(input, init);
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      fetch,
+      sessionCarrier: () => keychain.carrier,
+    });
+    sessions.push(session);
+    const api = createPasswordAuthApi({
+      baseUrl: BASE_URL,
+      fetch,
+      sessionCarrier: () => keychain.carrier,
+    });
+    await session.bootstrap();
+    const signedIn = await api.signIn({ email: 'ada@example.com', password: PASSWORD });
+    if (!signedIn.ok) throw new Error(signedIn.code);
+    await session.establish(signedIn.issued);
+    server.expireAccessTokens();
+    const link = createAuthenticatedRpcLink({
+      url: `${BASE_URL}/rpc`,
+      session,
+      fetch: async (request: Request) =>
+        fetch(request.url, {
+          method: request.method,
+          headers: request.headers,
+          credentials: request.credentials,
+          body: await request.text(),
+        }),
+    });
+    const call = () => link.call(['frontierRun', 'snapshot'], {}, { context: {} });
+    const refreshes = () =>
+      server.received.filter((entry) => entry === 'POST /auth/native/refresh').length;
+    return {
+      server,
+      keychain,
+      session,
+      call,
+      refreshes,
+      takeRefreshOffline: () => {
+        refreshReachable = false;
+      },
+    };
+  }
+
+  it('refreshes once for every request the expiry rejected, then retries each of them', async () => {
+    const { session, call, refreshes, server } = await wokenFromSleep();
+
+    await expect(Promise.all([call(), call()])).resolves.toEqual([
+      { ok: true },
+      { ok: true },
+    ]);
+
+    // A second refresh would have presented the token the first one spent, and the server would
+    // have revoked the whole session as a replay.
+    expect(refreshes()).toBe(1);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(server.liveSessionCount()).toBe(1);
+  });
+
+  it('signs out and forgets the kept token when the server refuses it', async () => {
+    const { session, keychain, call } = await wokenFromSleep();
+    await keychain.carrier.saveRefreshToken('refresh-revoked-elsewhere');
+
+    await expect(call()).rejects.toBeDefined();
+
+    expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+    expect(keychain.stored()).toBeNull();
+  });
+
+  it('keeps the token and reports a failure when the refresh cannot reach the server', async () => {
+    const { session, keychain, call, takeRefreshOffline } = await wokenFromSleep();
+    const kept = keychain.stored();
+    takeRefreshOffline();
+
+    await expect(call()).rejects.toBeDefined();
+
+    expect(session.getSnapshot()).toEqual({
+      status: 'failed',
+      error: 'Failed to fetch',
+    });
+    expect(keychain.stored()).toBe(kept);
   });
 });
