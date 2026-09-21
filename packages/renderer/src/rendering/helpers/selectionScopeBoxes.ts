@@ -125,27 +125,39 @@ export function selectionScopeBoxes(
   }
 
   // A committed root-level scope is already expressed in world space:
-  // `resolveScopes` measured the exact union into `scope.bounds`, and its
-  // parent transform is the identity. Re-walking every member to map the same
-  // four corners again is especially costly for large flat imports (10k paths
-  // is a common stress case). Presence and resolved instance geometry keep the
-  // full path below because either can differ from the committed member box.
+  // `resolveScopes` measured the axis-aligned union of the members' TURNED
+  // corners into `scope.bounds`, and the scope's parent transform is the
+  // identity — so that union already is the box this function would rebuild.
+  // Re-walking every member to map the same four corners again is what makes
+  // a large flat import (10k paths is the standing stress case) expensive.
+  //
+  // The gate reads the frame's single captured presence rather than asking the
+  // provider again: `transformFrame` IS that one immutable read, and a second
+  // one could observe a different gesture frame. Resolved instance geometry
+  // keeps the full path below because it can differ from the committed box.
   if (
-    presence.getLocalPresence() === null &&
+    transformFrame.presence === null &&
     (resolvedNodeTargets?.size ?? 0) === 0 &&
     scopes.every((scope) => scope.parentId === null)
   ) {
-    return scopes.map((scope) => ({
-      scope,
-      box: {
+    const committed: SelectionScopeBox[] = [];
+    for (const scope of scopes) {
+      const box = {
         x: scope.bounds.x,
         y: scope.bounds.y,
         width: scope.bounds.width,
         height: scope.bounds.height,
         rotation: 0,
         skew: 0,
-      },
-    }));
+      };
+      // Same contract as the general path: a scope with nothing finite to
+      // draw is dropped rather than published. Members far enough apart to
+      // overflow their own union are the case that reaches this.
+      if (isFiniteAffine(scope.parentWorld) && isFiniteAffineBox(box)) {
+        committed.push({ scope, box });
+      }
+    }
+    return committed;
   }
 
   type WorldCorners = readonly [Point, Point, Point, Point];
