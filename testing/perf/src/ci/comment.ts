@@ -153,7 +153,13 @@ function renderBody(opts: RenderCommentOptions): string {
   const { comparison, baseline, timing } = opts;
   const sections: string[] = [COMMENT_MARKER, '', '## Performance', '', renderBaseline(baseline)];
 
-  if (comparison.deltas.length === 0) {
+  // With no baseline every measured metric is a "new" row — 385 of them, 91% of
+  // GitHub's comment limit, and nothing to read. The embed still carries them all,
+  // so the re-diff after the first baseline lands loses nothing.
+  if (baseline.kind === 'none') {
+    const n = comparison.deltas.length;
+    sections.push('', `${n} measurement${n === 1 ? '' : 's'} recorded; nothing to compare against yet.`);
+  } else if (comparison.deltas.length === 0) {
     sections.push('', `no change (${comparison.unchanged} measurements)`);
   } else {
     const n = comparison.unchanged;

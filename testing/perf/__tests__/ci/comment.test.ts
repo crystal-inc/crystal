@@ -92,6 +92,16 @@ describe('renderComment', () => {
     expect(md).toContain('No baseline found');
   });
 
+  // Measured on PR #161's first live run: every metric rendered as a "new" row,
+  // 385 of them, 59,415 chars — 91% of GitHub's 65,536 limit.
+  it('renders no table at all when there is no baseline', () => {
+    const many = compare([], Array.from({ length: 40 }, (_, i) => rec({ metric: `m${i}`, value: i })));
+    const md = renderComment({ ...base, comparison: many, baseline: { kind: 'none' } });
+    expect(md).not.toContain('| Action |');
+    expect(md).toContain('40 measurements recorded; nothing to compare against yet.');
+    expect(md.length).toBeLessThan(2000);
+  });
+
   it('pluralizes the unchanged count', () => {
     const one = compare([rec({ value: 100 })], [rec({ value: 120 })]);
     expect(renderComment({ ...base, comparison: { ...one, unchanged: 1 } })).toContain('1 measurement unchanged.');
