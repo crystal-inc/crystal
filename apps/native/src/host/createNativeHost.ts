@@ -26,6 +26,7 @@ import { createDetachedRenderCoreHostNative } from './detached-renderer/createDe
 function createWebviewNavigation(): NavigationHost {
   return {
     currentPath: () => window.location.pathname,
+    currentQuery: () => window.location.search,
     push(path) {
       window.history.pushState(null, '', path);
     },

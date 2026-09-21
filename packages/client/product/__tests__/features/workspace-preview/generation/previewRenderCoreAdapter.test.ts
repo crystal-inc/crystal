@@ -129,6 +129,7 @@ function installNativeVisibleHost(): void {
   releaseHost = installClientHost({
     navigation: {
       currentPath: () => '/',
+      currentQuery: () => '',
       push: () => undefined,
       back: () => undefined,
       forward: () => undefined,
