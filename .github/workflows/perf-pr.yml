@@ -155,3 +155,128 @@ jobs:
           name: perf-results
           path: testing/perf/head.json
           retention-days: 7
+
+  # Opt-in paired A/B timing: base sha vs head sha, same runner, same job —
+  # a stored baseline compares different machines/days, invalid for a
+  # millisecond (see the @repo/perf README's "Why counters, not timings").
+  timing:
+    if: >-
+      github.event.pull_request.draft == false &&
+      contains(github.event.pull_request.labels.*.name, 'perf-timing')
+    runs-on: ubuntu-latest
+    # Decision rule (brief step 2): drop this gate once a live run shows
+    # timing adding <5min beyond the counters job; else keep it opt-in.
+    # Local total ~8min (see below) — unmeasured on a runner; keep the gate.
+    # R-1: repeat=200, not the brief's 1000 (infeasible) — hover/drag-one/
+    # marquee @ mixed-1506; one side measured 2:32 locally (task-7-report.md).
+    # Provisional on a hosted runner, like vitest.config.ts's testTimeout.
+    timeout-minutes: 45
+    steps:
+      - name: Set working paths
+        run: |
+          {
+            echo "BASE_JSON=$RUNNER_TEMP/perf-timing-base.json"
+            echo "HEAD_JSON=$RUNNER_TEMP/perf-timing-head.json"
+            echo "TIMING_MD=$RUNNER_TEMP/perf-timing-comment.md"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout base sha
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install (base)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Measure base sha
+        run: |
+          pnpm --filter @repo/perf perf \
+            --script hover --script drag-one --script marquee \
+            --scene mixed-1506 --repeat 200 --json "$BASE_JSON"
+
+      # `clean: true` (the default) wipes untracked files, which is why
+      # $BASE_JSON lives outside $GITHUB_WORKSPACE — this checkout must not
+      # delete the measurement the previous steps just wrote.
+      - name: Checkout head sha
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          submodules: false
+
+      - name: Install (head)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Measure head sha
+        run: |
+          pnpm --filter @repo/perf perf \
+            --script hover --script drag-one --script marquee \
+            --scene mixed-1506 --repeat 200 --json "$HEAD_JSON"
+
+      # Hand-built, not `renderComment`: reusing it would inject the same
+      # COMMENT_MARKER as the counters job's comment and risk patching over
+      # its full delta table with this job's 3-script subset.
+      - name: Render timing section
+        run: |
+          set -o pipefail
+          {
+            echo "<!-- perf-timing-bot -->"
+            echo ""
+            echo "## Paired A/B timing (base vs head, this runner only)"
+            echo ""
+            echo "<details>"
+            echo "<summary>Timing (not compared)</summary>"
+            echo ""
+            echo "| Script · scene | Base ms | Head ms |"
+            echo "| --- | --- | --- |"
+            jq -n --slurpfile b "$BASE_JSON" --slurpfile h "$HEAD_JSON" -r '
+              ($b[0].timing // []) as $bt | ($h[0].timing // []) as $ht
+              | range(0; ($bt | length))
+              | "| \($bt[.].script) · \($bt[.].scene) | \($bt[.].totalMs | round) | \($ht[.].totalMs | round) |"
+            '
+            echo ""
+            echo "</details>"
+          } > "$TIMING_MD"
+
+      # `gh` needs its own credential; a post/patch failure here must not
+      # fail the job (same rule as the counters job's equivalent step).
+      - name: Post or update timing comment
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          MARKER=$(head -n 1 "$TIMING_MD")
+          # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
+          # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
+            | jq -s -r --arg marker "$MARKER" \
+              '[.[] | select((.body // "") | contains($marker))][0].id // empty')
+          # -F, not -f: only `--field` expands `@path` to file contents.
+          if [ -n "$ID" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$TIMING_MD"
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$TIMING_MD"
+          fi
+
+      - name: Upload timing artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-timing-results
+          path: |
+            ${{ env.BASE_JSON }}
+            ${{ env.HEAD_JSON }}
+          retention-days: 7
