@@ -15,6 +15,7 @@ import {
   terminalAgentRun,
   transcriptItemIds,
 } from './_agentRunFixtures';
+import { pickFiles as hostPickFiles } from '../../_setup/clientHost';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -164,6 +165,36 @@ function HeaderHarness() {
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
+  it('uses the shared picker for native attachment references', async () => {
+    const user = userEvent.setup();
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: 'brief.md',
+          localReference: {
+            path: '/Users/example/brief.md',
+            name: 'brief.md',
+          },
+          toFile: async () => new File(['brief'], 'brief.md'),
+        },
+      ],
+    });
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+
+    await waitFor(() => expect(screen.getByText('brief.md')).toBeTruthy());
+    expect(hostPickFiles).toHaveBeenCalledWith({ selection: 'multiple' });
+  });
+
   it('keeps native canvas work headless in the running conversation', async () => {
     await renderWithDoc(
       <AiChatSpace
