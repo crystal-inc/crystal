@@ -1,13 +1,9 @@
 /**
- * The free re-diff: given a freshly recorded baseline, re-render every open
- * pull request's sticky comment against it WITHOUT running the benchmark
- * again — the head run's `PerfResult[]` already rides embedded in the
- * comment (`comment.ts`'s `renderComment`/`extractEmbeddedResults`).
- *
- * Plain node, no filesystem, no `gh` subprocess — the GitHub reads/writes
- * are the one injected seam (`GitHubCommentsApi`), so this module is
- * testable with fixture comment bodies and no network. `cli/rediffOpenPrs.ts`
- * supplies the real `gh api`-backed implementation.
+ * The free re-diff: re-renders every open pull request's sticky comment against a freshly
+ * recorded baseline WITHOUT running the benchmark again — the head run's `PerfResult[]` rides
+ * embedded in the comment already. Plain node, no filesystem, no `gh` subprocess: GitHub
+ * reads/writes are the one injected seam (`GitHubCommentsApi`), so this is testable with
+ * fixture comment bodies and no network.
  */
 import type { BaselineRecord } from './baselineStore';
 import { compare } from './compare';
@@ -57,22 +53,16 @@ export function formatSummaryLine(summary: RediffSummary): string {
   return `[rediff] summary: ${summary.updated} updated, ${summary.skipped} skipped, ${summary.failed} failed (of ${summary.total} open pull requests)`;
 }
 
-/**
- * The first comment carrying `COMMENT_MARKER` — GitHub returns a pull
- * request's comments in creation order, so this is the original sticky
- * comment `perf-pr.yml` posted or last patched, even if a workflow race
- * ever left a duplicate behind.
- */
+/** The first comment carrying `COMMENT_MARKER` — GitHub returns comments in creation order,
+ *  so this is the original sticky comment even if a workflow race left a duplicate behind. */
 export function findStickyComment(comments: readonly RawComment[]): RawComment | null {
   return comments.find((c) => c.body.includes(COMMENT_MARKER)) ?? null;
 }
 
 /**
- * Re-diffs every open pull request's sticky comment against `baseline`. A
- * missing/stale/invalid embed is a SKIP (normal outcome, not a failure). A
- * per-pull-request error is a `::warning::`-annotated `'failed'` outcome and
- * the loop continues — `summarizeOutcomes` decides whether the whole run is
- * a systemic failure (see its own doc comment).
+ * Re-diffs every open pull request's sticky comment against `baseline`. A missing/stale/
+ * invalid embed is a SKIP, not a failure. A per-pull-request error is a `::warning::`-annotated
+ * `'failed'` outcome and the loop continues.
  */
 export async function rediffOpenPullRequests(
   api: GitHubCommentsApi,
