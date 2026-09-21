@@ -5,21 +5,17 @@ export interface JsdomSurface {
 }
 
 /**
- * ResizeObserver is absent in jsdom and `canvasDensityWatcher` constructs one
- * UNGUARDED, so engine init throws without this. Pointer-capture methods are
- * absent and the interaction layer calls them. getBoundingClientRect returns
- * zeros, which would make every screen→world conversion wrong.
+ * ResizeObserver is absent in jsdom and `canvasDensityWatcher` constructs one UNGUARDED, so
+ * engine init throws without this. Pointer-capture methods are absent; `getBoundingClientRect`
+ * returns zeros, which would make every screen->world conversion wrong.
  *
- * `window.localStorage` is NOT installed here: zustand's `persist` resolves its
- * storage once, when the store module is first imported, so a per-boot stub
- * would arrive too late for the product's theme store. `src/env/setupEnv.ts`
- * owns it, as a vitest `setupFiles` entry that runs before the product loads.
+ * `window.localStorage` is NOT installed here — `src/env/setupEnv.ts` owns it as a vitest
+ * `setupFiles` entry, since zustand's `persist` resolves storage once at import time, too
+ * early for a per-boot stub.
  *
- * Known fidelity gap, not fixed here: `canvas.getContext('2d')` returns
- * `null` under jsdom, so the engine's chrome label measurer falls back to
- * zero width. The measurer is not injectable from outside the engine, so
- * label-related counters produced by a harness run through this stub are not
- * faithful — do not read them as such.
+ * Known fidelity gap: `canvas.getContext('2d')` returns `null` under jsdom, so the chrome
+ * label measurer falls back to zero width — label-related counters from this stub are not
+ * faithful.
  */
 export function installJsdomStubs(opts: {
   width: number; height: number; dpr: number;
