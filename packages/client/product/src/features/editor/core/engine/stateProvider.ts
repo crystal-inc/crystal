@@ -18,6 +18,7 @@ import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
+import { canCommitAutomaticGeometry } from './automaticGeometryPolicy';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import {
   runWorkspaceAction,
@@ -82,6 +83,10 @@ export function createStateProvider(): AppCanvasStateProvider {
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
     getGraph: () => requireGraph(),
+    canCommitDerivedGeometry: () => {
+      const doc = getCurrentDoc();
+      return doc === null || canCommitAutomaticGeometry(doc.id);
+    },
     getComponentIndex: () =>
       getCurrentDoc()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
 

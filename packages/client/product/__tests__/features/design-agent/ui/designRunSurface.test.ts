@@ -5,7 +5,7 @@ import type {
 } from '@repo/api-contracts';
 import { RunOutcomeSchema } from '@repo/api-contracts';
 import { describe, expect, it } from 'vitest';
-import { createDesignRunViewState } from '@/features/design-agent/designRunReducer';
+import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
 import { projectDesignRunSurface } from '@/features/design-agent/ui/designRunSurface';
 import { digest, snapshot } from '../_eventFixtures';
 

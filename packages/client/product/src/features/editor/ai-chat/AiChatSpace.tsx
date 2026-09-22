@@ -1,5 +1,8 @@
+import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
 import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
-import { useRef, useState } from 'react';
+import { useDesignRunWorkspacePanel } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
+import { useDesignRunConversationBinding } from '@/features/design-agent/runtime/designRunConversationOwnership';
+import { useRef, useState, type SetStateAction } from 'react';
 import type {
   AgentModelSummary,
   AgentTranscriptItem,
@@ -19,7 +22,13 @@ import { getClientHost } from '@/platform/clientHostRegistry';
 import type { LocalFileReference } from '@/platform/ClientHost';
 import { AiChatTranscript } from './AiChatTranscript';
 import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
-import type { PendingAgentMessage } from './useAiChatTasks';
+import type { PendingAgentMessage, AiChatDraft } from './useAiChatTasks';
+
+import {
+  mergeChatTranscript,
+  designReviewAnchor,
+  anchorConversationNotices,
+} from './chatTimeline';
 
 const DOUBLE_ESCAPE_WINDOW_MS = 700;
 
@@ -49,14 +58,14 @@ function latestUserMessage(task: AiTask): string | undefined {
 
 export interface AiChatSpaceProps {
   task: AiTask;
+  recoverySaveError?: string | null;
+  onReviewPendingMessage?(messageId: string): void;
+  draft?: AiChatDraft;
+  onDraftChange?(update: SetStateAction<AiChatDraft>): void;
   readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
-  onRecordLocalPrompt?(
-    content: string,
-    attachments: readonly AiAttachmentRef[],
-  ): void;
   readonly agentRun?:
     | Readonly<{
         state: LiveAgentRunState;
@@ -65,54 +74,39 @@ export interface AiChatSpaceProps {
         stop?(nodeId: string): boolean | Promise<boolean>;
       }>
     | undefined;
-  readonly demo?: Readonly<{
-    running: boolean;
-    start(onAccepted: () => void): boolean;
-    cancel(): void;
-  }>;
-}
-
-function overlayNativeTranscript(
-  localItems: readonly AgentTranscriptItem[],
-  streamedItems: readonly AgentTranscriptItem[],
-  durableMessages: AiTask['messages'],
-  streamedTurnIdByItemId: Readonly<Record<string, string>>,
-): readonly AgentTranscriptItem[] {
-  const durableRolesByTurnId = new Map<string, Set<'user' | 'assistant'>>();
-  for (const message of durableMessages) {
-    const roles =
-      durableRolesByTurnId.get(message.turnId) ??
-      new Set<'user' | 'assistant'>();
-    roles.add(message.role);
-    durableRolesByTurnId.set(message.turnId, roles);
-  }
-  return [
-    ...localItems,
-    ...streamedItems.filter((item) => {
-      if (item.kind !== 'message') return true;
-      const turnId = streamedTurnIdByItemId[item.id];
-      return (
-        turnId === undefined ||
-        !durableRolesByTurnId.get(turnId)?.has(item.role)
-      );
-    }),
-  ];
 }
 
 export function AiChatSpace({
   task,
+  recoverySaveError,
+  onReviewPendingMessage,
+  draft,
+  onDraftChange,
   pendingMessages = [],
   availableModels,
   onSelectModel,
   onSendMessage,
-  onRecordLocalPrompt,
   agentRun,
-  demo,
 }: AiChatSpaceProps) {
-  const [value, setValue] = useState('');
-  const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
-    [],
-  );
+  const [localDraft, setLocalDraft] = useState<AiChatDraft>({
+    text: '',
+    attachments: [],
+  });
+  const { text: value, attachments } = draft ?? localDraft;
+  const unsupportedAttachments = attachments.length > 0;
+  const updateDraft = onDraftChange ?? setLocalDraft;
+  const setValue = (update: SetStateAction<string>) =>
+    updateDraft((current) => ({
+      ...current,
+      text: typeof update === 'function' ? update(current.text) : update,
+    }));
+  const setAttachments = (update: SetStateAction<readonly AiAttachmentRef[]>) =>
+    updateDraft((current) => ({
+      ...current,
+      attachmentNotice: undefined,
+      attachments:
+        typeof update === 'function' ? update(current.attachments) : update,
+    }));
   const [dropActive, setDropActive] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [submissionKind, setSubmissionKind] = useState<
@@ -132,6 +126,17 @@ export function AiChatSpace({
       ? agentRun.state.projection
       : null;
   const rootNode = projection?.nodes[projection.rootNodeId];
+  const designPanel = useDesignRunWorkspacePanel();
+  const designBinding = useDesignRunConversationBinding(
+    designPanel?.session ?? null,
+  );
+  // The durable design card is the progress surface for this conversation run.
+  // Native coordinator metadata can arrive later or be absent on older hosts.
+  const hasDesignProgress =
+    designBinding !== null &&
+    projection !== null &&
+    designBinding.conversationId === task.id &&
+    designBinding.rootRunId === projection.runId;
   const selectedNode =
     projection?.nodes[selectedNodeId ?? projection.rootNodeId] ?? rootNode;
   const parentNode = selectedNode?.parentId
@@ -139,26 +144,18 @@ export function AiChatSpace({
     : undefined;
   const childSelected = selectedNode?.parentId != null;
   const runStarted = agentRun?.state.kind === 'running';
-  const demoRunning = demo?.running === true;
   const providerRunning = runStarted && agentRun?.cancel !== undefined;
-  const stoppableRun = demoRunning || providerRunning;
-  const stopRun = providerRunning ? agentRun.cancel : demo?.cancel;
+  const stoppableRun = providerRunning;
+  const stopRun = providerRunning ? agentRun.cancel : undefined;
   const stopRunRef = useRef(stopRun);
   const lastGlobalEscapeAtRef = useRef<number | null>(null);
   stopRunRef.current = stopRun;
-  const activeRootCanDirectInput =
-    runStarted && rootNode?.capabilities.directInput === true;
   const submissionDisabled =
     submissionKind === 'active' ||
-    (submissionKind === 'initial' && !activeRootCanDirectInput) ||
-    (runStarted
-      ? !activeRootCanDirectInput
-      : task.conversationCanSubmit === false);
+    (submissionKind === 'initial' && !runStarted) ||
+    (!runStarted && task.conversationCanSubmit === false);
   const modelSelectionDisabled =
-    availableModels.length === 0 ||
-    runStarted ||
-    submissionKind !== null ||
-    demoRunning;
+    availableModels.length === 0 || runStarted || submissionKind !== null;
   const localMessageItems: readonly AgentTranscriptItem[] = task.messages.map(
     (message) => ({
       kind: 'message',
@@ -169,10 +166,9 @@ export function AiChatSpace({
   );
   const selectedTranscriptItems =
     selectedNode && selectedNode.id === projection?.rootNodeId
-      ? overlayNativeTranscript(
-          localMessageItems,
-          selectedNode.transcript,
+      ? mergeChatTranscript(
           task.messages,
+          selectedNode.transcript,
           selectedNode.transcriptTurnIdByItemId,
         )
       : (selectedNode?.transcript ?? localMessageItems);
@@ -197,7 +193,7 @@ export function AiChatSpace({
           kind: 'delegation',
           id: `${selectedNode.id}-active-children-fallback`,
           childNodeIds: fallbackChildNodeIds,
-          label: 'Active subagents',
+          label: 'Active agents',
           status: 'in-progress',
         }
       : null;
@@ -298,21 +294,8 @@ export function AiChatSpace({
   };
 
   const handleSubmit = async (content: string) => {
-    if (content.trim() === '/ai-flow') {
-      if (!demo || !onRecordLocalPrompt) return;
-      const accepted = demo.start(() =>
-        onRecordLocalPrompt(content, attachments),
-      );
-      if (!accepted) return;
-      setValue('');
-      setAttachments([]);
-      requestAnimationFrame(() => {
-        bottomRef.current?.scrollIntoView?.({ block: 'end' });
-      });
-      return;
-    }
-
-    const nextSubmissionKind = activeRootCanDirectInput ? 'active' : 'initial';
+    if (attachments.length > 0) return;
+    const nextSubmissionKind = runStarted ? 'active' : 'initial';
     const submissionId = ++nextSubmissionId.current;
     activeSubmissionId.current = submissionId;
     setSubmissionKind(nextSubmissionKind);
@@ -326,7 +309,7 @@ export function AiChatSpace({
         restoreSubmittedContent = true;
         return;
       }
-      setAttachments([]);
+      setAttachments((current) => (current === attachments ? [] : current));
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
@@ -341,7 +324,9 @@ export function AiChatSpace({
         activeSubmissionId.current = null;
         if (restoreSubmittedContent) {
           setValue((currentValue) =>
-            currentValue.length === 0 ? content : currentValue,
+            currentValue.length === 0
+              ? content
+              : `${content}\n\n${currentValue}`,
           );
         }
         if (nextSubmissionError !== null) {
@@ -361,11 +346,44 @@ export function AiChatSpace({
       <AiChatTranscript
         items={transcriptItems}
         localMessages={task.messages}
-        notices={task.conversationNotices}
+        notices={[
+          ...anchorConversationNotices(
+            task.conversationNotices ?? [],
+            transcriptItems,
+            task.messages,
+            selectedNode?.transcriptTurnIdByItemId ?? {},
+          ),
+          ...pendingMessages
+            .filter((message) => message.delivery)
+            .map((message) => ({
+              id: `${message.id}-delivery`,
+              afterMessageId: message.id,
+              kind:
+                message.delivery === 'failed' ||
+                message.delivery === 'recovered'
+                  ? ('failed' as const)
+                  : ('pending' as const),
+              message:
+                message.delivery === 'failed' ||
+                message.delivery === 'recovered'
+                  ? (message.error ?? 'Message could not be sent')
+                  : 'Queued — will send when the current turn finishes',
+            })),
+        ]}
         nodeLabel={(nodeId) => projection?.nodes[nodeId]?.label ?? 'Agent'}
         onOpenNode={setSelectedNodeId}
+        onReviewPendingMessage={onReviewPendingMessage}
+        recoverableMessageIds={pendingMessages
+          .filter((message) => message.delivery === 'recovered')
+          .map((message) => message.id)}
         nodes={projection?.nodes}
         onStopNode={runStarted ? agentRun?.stop : undefined}
+        completed={
+          childSelected
+            ? selectedNode?.status === 'completed'
+            : agentRun?.state.kind === 'terminal' &&
+              agentRun.state.outcome === 'completed'
+        }
         runTiming={
           agentRun?.state.kind === 'running' && agentRun.state.timing
             ? { timing: agentRun.state.timing, status: 'working' }
@@ -381,10 +399,21 @@ export function AiChatSpace({
                 ? { timing: agentRun.state.timing, status: 'stopped' }
                 : undefined
         }
-        review={!childSelected ? <DesignRunConversationReview /> : null}
+        reviewBeforeItemId={designReviewAnchor(
+          transcriptItems,
+          task.messages,
+          hasDesignProgress ? rootNode : undefined,
+          designBinding?.startedAt,
+        )}
+        review={
+          !childSelected && designBinding?.conversationId === task.id ? (
+            <DesignRunConversationReview conversationId={task.id} />
+          ) : null
+        }
+        hideAgentActivity={!childSelected && hasDesignProgress}
         endRef={bottomRef}
       />
-      <div className='shrink-0 px-3 pb-3 pt-2'>
+      <div className='shrink-0 px-3 pb-3 pt-3'>
         {parentNode ? (
           <div className='mb-2'>
             <button
@@ -408,7 +437,7 @@ export function AiChatSpace({
           <div
             role='status'
             aria-label='Agent diagnostics'
-            className='mb-2 space-y-1 px-1 text-section-label leading-5 text-foreground-muted'
+            className='mb-3 space-y-2 px-2 text-label leading-5 text-app-label-muted'
           >
             {visibleDiagnostics.map((diagnostic, index) => (
               <p
@@ -432,7 +461,7 @@ export function AiChatSpace({
         {agentRun?.state.kind === 'failed' ? (
           <div
             role='alert'
-            className='mb-2 flex items-start justify-between gap-3 px-1 text-section-label leading-5 text-foreground-muted'
+            className='mb-3 flex items-start justify-between gap-3 px-2 text-label leading-5 text-app-label-muted'
           >
             <span>{agentRun.state.message}</span>
             <button
@@ -445,12 +474,40 @@ export function AiChatSpace({
           </div>
         ) : null}
         {submissionError ? (
-          <p role='alert' className='pb-2 text-section-label text-danger'>
+          <p role='alert' className='pb-3 text-label leading-5 text-danger'>
             {submissionError}
+          </p>
+        ) : null}
+        {recoverySaveError ? (
+          <p role='alert' className='pb-3 text-label leading-5 text-danger'>
+            {recoverySaveError}
+          </p>
+        ) : null}
+        {draft?.attachmentNotice ? (
+          <p
+            role='status'
+            className='pb-3 text-label leading-5 text-foreground-muted'
+          >
+            {draft.attachmentNotice}
+          </p>
+        ) : null}
+        {unsupportedAttachments ? (
+          <p
+            id='editor-ai-chat-attachment-notice'
+            role='status'
+            className='pb-3 text-label leading-5 text-foreground-muted'
+          >
+            Attachments cannot be sent in this chat yet. Remove them to send
+            your message.
           </p>
         ) : null}
         <AiChatInput
           id='editor-ai-chat-composer'
+          attachmentActions={
+            <DesignApprovalModeSelect
+              disabled={runStarted || submissionKind !== null || childSelected}
+            />
+          }
           value={value}
           previousValue={latestUserMessage(task)}
           onValueChange={setValue}
@@ -459,9 +516,6 @@ export function AiChatSpace({
           onStop={stopRun}
           actionLeading={
             <div className='flex min-w-0 items-center gap-1'>
-              <span className='text-section-label text-foreground-secondary'>
-                Model
-              </span>
               <Select
                 aria-label='AI model'
                 value={task.selectedModel}
@@ -474,13 +528,22 @@ export function AiChatSpace({
                 )}
                 disabled={modelSelectionDisabled}
                 appearance='plain'
-                className='max-w-40'
+                menuSurface='floating'
+                menuMinWidth={280}
+                className='min-w-0 max-w-56 focus-visible:outline-foreground'
               />
             </div>
           }
           cancelOnDoubleEscape={stoppableRun}
-          inputDisabled={submissionDisabled || childSelected}
-          submitDisabled={submissionDisabled || childSelected}
+          inputDisabled={childSelected}
+          submitDisabled={
+            submissionDisabled || childSelected || unsupportedAttachments
+          }
+          descriptionId={
+            unsupportedAttachments
+              ? 'editor-ai-chat-attachment-notice'
+              : undefined
+          }
           attachments={attachments}
           onAddAttachments={pickLocalFiles ? handleAddAttachments : undefined}
           onRemoveAttachment={handleRemoveAttachment}
@@ -493,7 +556,7 @@ export function AiChatSpace({
           aria-label='Drop files to attach'
           className='pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
         >
-          <span className='rounded-full bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
+          <span className='rounded-[12px] bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
             Drop files to attach
           </span>
         </div>

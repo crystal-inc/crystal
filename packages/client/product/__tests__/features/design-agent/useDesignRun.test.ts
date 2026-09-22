@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 describe('useDesignRun', () => {
   it('is a subscription-only React binding and never owns session disposal', () => {
     const source = readFileSync(
-      join(process.cwd(), 'src/features/design-agent/useDesignRun.ts'),
+      join(process.cwd(), 'src/features/design-agent/ui/useDesignRun.ts'),
       'utf8',
     );
 

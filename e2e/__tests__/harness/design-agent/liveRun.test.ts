@@ -4,6 +4,7 @@ import {
   readLiveRunConfiguration,
   assertVisibleNativeDocument,
   isCurrentScenePresented,
+  isNewScenePresentedAfterReload,
 } from '../../../harness/design-agent/liveRunConfiguration.ts';
 import {
   EXPLICIT_ONLY_SPECS,
@@ -67,7 +68,7 @@ test('live credentials are restricted to explicitly configured local test servic
   assert.equal(config.appOrigin, 'http://localhost:5172');
   assert.equal(config.authOrigin, 'http://localhost:5556');
   assert.equal(config.simplePrompt, 'create rect');
-  assert.ok(config.complexPrompt.length > config.simplePrompt.length);
+  assert.equal(config.complexPrompt, 'create Netflix-like app');
 });
 
 test('optional prompts preserve actual user text without placing it in navigation URLs', () => {
@@ -167,4 +168,46 @@ test('the live provider gate is isolated and never selected by ordinary suites',
       );
     }
   }
+});
+
+test('reload rejects the previously presented native scene even when its pixels match', () => {
+  const saved = {
+    hostInstance: '7',
+    sceneGeneration: '9007199254740993',
+    presentedSceneGeneration: '9007199254740993',
+  };
+  assert.equal(isCurrentScenePresented(saved), true);
+  assert.equal(isNewScenePresentedAfterReload(saved, { ...saved }), false);
+  assert.equal(
+    isNewScenePresentedAfterReload(saved, {
+      ...saved,
+      sceneGeneration: '9007199254740992',
+      presentedSceneGeneration: '9007199254740992',
+    }),
+    false,
+  );
+  assert.equal(
+    isNewScenePresentedAfterReload(saved, {
+      ...saved,
+      sceneGeneration: '9007199254740994',
+      presentedSceneGeneration: '9007199254740994',
+    }),
+    true,
+  );
+  assert.equal(
+    isNewScenePresentedAfterReload(saved, {
+      hostInstance: '8',
+      sceneGeneration: '1',
+      presentedSceneGeneration: '1',
+    }),
+    true,
+  );
+  assert.equal(
+    isNewScenePresentedAfterReload(saved, {
+      hostInstance: '8',
+      sceneGeneration: '1',
+      presentedSceneGeneration: null,
+    }),
+    false,
+  );
 });

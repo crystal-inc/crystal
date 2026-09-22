@@ -4,7 +4,7 @@ import { describe, expect } from 'vitest';
 import {
   createDesignRunViewState,
   reduceDesignRunEvent,
-} from '../../../src/features/design-agent/designRunReducer';
+} from '../../../src/features/design-agent/runtime/designRunReducer';
 import {
   checkpointEvent,
   digest,
