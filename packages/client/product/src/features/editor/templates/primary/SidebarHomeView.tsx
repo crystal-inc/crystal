@@ -729,11 +729,15 @@ export function SidebarHomeView() {
                 Layers
               </div>
 
-              <ScrollArea className='min-h-0 flex-1'>
-                <div className='pb-2'>
-                  <Layers.Tree />
-                </div>
-              </ScrollArea>
+              {/*
+                The tree scrolls itself. It is virtualized, so the element it
+                measures has to be the one it owns — a scroller above it would
+                make the window depend on a box the tree cannot see, and two
+                nested scrollers would fight over the same wheel.
+              */}
+              <div className='min-h-0 flex-1'>
+                <Layers.Tree />
+              </div>
             </FloatingContainer>
           </SidebarModuleRegion>
         ) : null}

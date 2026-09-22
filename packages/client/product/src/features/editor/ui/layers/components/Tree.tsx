@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import { useSceneWithStructure } from '@/features/editor/core/hooks';
 import {
@@ -14,6 +15,16 @@ import { useRevealSelection } from '../hooks/useRevealSelection';
 import { LayersDragRow } from './DragRow';
 import { LayersRow } from './Row';
 import { buildLayerTreeProjection } from '../layerTreeProjection';
+import { LAYER_ROW_SLOT_PX } from '../layerRowMetrics';
+
+/**
+ * Rows kept mounted beyond the visible window, above and below.
+ *
+ * Generous on purpose. A WebKit fling does not report its scroll position
+ * continuously, so a window sized to the viewport alone shows blank space until
+ * the gesture settles — and `apps/native` ships this same tree to iOS.
+ */
+const LAYER_ROW_OVERSCAN = 16;
 
 /** Flat-list layer tree with drag-and-drop reordering. */
 export function LayersTree() {
@@ -47,6 +58,18 @@ export function LayersTree() {
     [structuralVersion, version, collapsedKeys, doc, graph, pageId],
   );
 
+  // The tree owns its own scrolling so the virtualizer has a viewport it can
+  // measure without the panel above having to hand one down.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: flatItems.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => LAYER_ROW_SLOT_PX,
+    overscan: LAYER_ROW_OVERSCAN,
+    getItemKey: (index) => flatItems[index]!.key,
+  });
+  const virtualRows = virtualizer.getVirtualItems();
+
   if (rootIds.length === 0) {
     return (
       <div className='px-5 py-2'>
@@ -64,61 +87,101 @@ export function LayersTree() {
       onDragEnd={handleDragEnd}
     >
       <div
+        ref={scrollRef}
         role='tree'
         aria-label='Layer tree'
         aria-multiselectable='true'
-        className='overflow-x-auto scrollbar-themed'
+        className='h-full overflow-auto scrollbar-themed'
       >
-        <div className='flex flex-col gap-0.5 px-1 w-max min-w-full'>
-          {flatItems.map((item, index) => {
-            const { target, key, node, depth, hasChildren, draggable } = item;
-            const nodeId = target.kind === 'node' ? target.nodeId : null;
+        {/*
+          The spacer carries the full scroll height; the block inside holds only
+          the rows in the window and is translated to where they belong.
 
-            const isIntoFrame =
-              nodeId !== null &&
-              intent?.type === 'into' &&
-              intent.frameId === nodeId;
-            const insertLineBefore =
-              nodeId !== null &&
-              intent?.type === 'before' &&
-              intent.targetId === nodeId;
-            const insertLineAfter =
-              nodeId !== null &&
-              intent?.type === 'after' &&
-              intent.targetId === nodeId;
+          Translating ONE block rather than positioning each row absolutely is
+          what keeps `w-max` working: absolutely positioned children contribute
+          nothing to intrinsic width, so the horizontal scroll a long layer name
+          needs would collapse. The width now tracks the widest row IN VIEW,
+          which is the one thing virtualization cannot preserve — nothing can
+          measure a row it has not rendered.
+        */}
+        <div
+          style={{ height: virtualizer.getTotalSize() }}
+          className='px-1 pb-2 w-max min-w-full'
+        >
+          <div
+            className='flex flex-col'
+            style={{ transform: `translateY(${virtualRows[0]?.start ?? 0}px)` }}
+          >
+            {virtualRows.map((virtualRow) => {
+              const index = virtualRow.index;
+              const item = flatItems[index]!;
+              const { target, key, node, depth, hasChildren, draggable } = item;
+              const nodeId = target.kind === 'node' ? target.nodeId : null;
 
-            const previous = flatItems[index - 1];
-            const prevId =
-              previous?.target.kind === 'node'
-                ? previous.target.nodeId
-                : undefined;
-            const isFirstChildOfTargetFrame =
-              nodeId !== null &&
-              intent?.type === 'into' &&
-              node.parentId === intent.frameId &&
-              prevId === intent.frameId;
+              const isIntoFrame =
+                nodeId !== null &&
+                intent?.type === 'into' &&
+                intent.frameId === nodeId;
+              const insertLineBefore =
+                nodeId !== null &&
+                intent?.type === 'before' &&
+                intent.targetId === nodeId;
+              const insertLineAfter =
+                nodeId !== null &&
+                intent?.type === 'after' &&
+                intent.targetId === nodeId;
 
-            return draggable && nodeId !== null ? (
-              <LayersDragRow
-                key={key}
-                nodeId={nodeId}
-                node={node}
-                depth={depth}
-                hasChildren={hasChildren}
-                isDropTarget={isIntoFrame}
-                insertLineBefore={insertLineBefore || isFirstChildOfTargetFrame}
-                insertLineAfter={insertLineAfter}
-              />
-            ) : (
-              <LayersRow
-                key={key}
-                target={target}
-                node={node}
-                depth={depth}
-                hasChildren={hasChildren}
-              />
-            );
-          })}
+              const previous = flatItems[index - 1];
+              const prevId =
+                previous?.target.kind === 'node'
+                  ? previous.target.nodeId
+                  : undefined;
+              const isFirstChildOfTargetFrame =
+                nodeId !== null &&
+                intent?.type === 'into' &&
+                node.parentId === intent.frameId &&
+                prevId === intent.frameId;
+
+              // A virtualized tree holds only its window, so the row can no
+              // longer be counted by looking at its siblings. It has to say
+              // where it sits and how many there are.
+              const position = {
+                posInSet: index + 1,
+                setSize: flatItems.length,
+              };
+
+              return (
+                // The slot, not the row, is what the virtualizer measured. The
+                // row keeps its own `h-7`; the 2px the list used to spend on
+                // `gap-0.5` lives here, so the drop zone the drag controller
+                // reads off `[data-layer-id]` is still the row itself.
+                <div key={key} style={{ height: LAYER_ROW_SLOT_PX }}>
+                  {draggable && nodeId !== null ? (
+                    <LayersDragRow
+                      nodeId={nodeId}
+                      node={node}
+                      depth={depth}
+                      hasChildren={hasChildren}
+                      isDropTarget={isIntoFrame}
+                      insertLineBefore={
+                        insertLineBefore || isFirstChildOfTargetFrame
+                      }
+                      insertLineAfter={insertLineAfter}
+                      {...position}
+                    />
+                  ) : (
+                    <LayersRow
+                      target={target}
+                      node={node}
+                      depth={depth}
+                      hasChildren={hasChildren}
+                      {...position}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </DragProvider>

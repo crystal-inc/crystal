@@ -602,13 +602,15 @@ describe('SidebarHomeView', () => {
     expect(selectedId).toBeDefined();
     const selectedKey = sceneTargetKey(nodeSceneTarget(selectedId!));
     const layersRegion = screen.getByRole('region', { name: 'Layers' });
-    const scrollArea =
-      layersRegion.querySelector<HTMLElement>('.overflow-y-auto');
-    expect(scrollArea).not.toBeNull();
+    // The tree is the scroller — it is virtualized, so it owns the viewport it
+    // measures rather than taking one from the panel above it.
+    const scrollArea = within(layersRegion).getByRole('tree', {
+      name: 'Layer tree',
+    });
 
     // The reader's own scroll position. Selecting on the canvas is a statement
     // about the canvas — it must not move the list out from under them.
-    scrollArea!.scrollTop = 40;
+    scrollArea.scrollTop = 40;
 
     act(() => {
       useSelectionStore.getState().select(nodeSceneTarget(selectedId!));
@@ -618,7 +620,7 @@ describe('SidebarHomeView', () => {
       .getAllByRole('treeitem')
       .find((row) => row.dataset.layerKey === selectedKey);
     expect(selectedRow?.ariaSelected).toBe('true');
-    expect(scrollArea!.scrollTop).toBe(40);
+    expect(scrollArea.scrollTop).toBe(40);
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
