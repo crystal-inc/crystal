@@ -46,7 +46,7 @@ let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
  * and those colors ride the chrome wire and the background push.
  *
  * Measurement-only, and internal to this package: reached through
- * `__resetForMeasurement` in `resetForMeasurement.ts`, never by product code.
+ * `__resetForMeasurement` in the `./testing` subpath, never by product code.
  */
 export function __resetThemeCacheForMeasurement(): void {
   cachedTheme = null;

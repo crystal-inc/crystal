@@ -26,4 +26,3 @@ export {
 export { presenceProvider, clearLocalPresence } from './presenceProvider';
 export { setCurrentDoc } from './currentDoc';
 export { attachSceneGraph } from '../stores/scene';
-export { __resetForMeasurement } from './resetForMeasurement';

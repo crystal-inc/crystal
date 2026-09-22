@@ -211,6 +211,8 @@ prop, no `forwardRef`.
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
 - **Colours come from theme tokens**, never hardcoded values.
+- **Never import `@repo/product/testing` from production code** — the subpath
+  export exists so test-only usage stays visible in imports.
 
 ## Testing
 
