@@ -111,3 +111,47 @@ describe('live application truth', () => {
     ).toThrow();
   });
 });
+
+it('carries measured requirements and scoped visual inspection for the exact saved checkpoint', () => {
+  const verification = {
+    checkpointHash: digest,
+    requirements: { measured: 16, satisfied: 16, unverified: 0, missing: [] },
+    visual: { required: 3, inspected: 3, unavailableReasons: [] },
+  };
+  const verified = {
+    ...outcome,
+    payload: {
+      kind: 'LIVE_APPLICATION',
+      completion: 'complete',
+      stopReason: 'completed',
+      verification,
+    },
+  };
+  expect(RunOutcomeSchema.parse(verified)).toMatchObject({
+    payload: { verification },
+  });
+  expect(() =>
+    RunOutcomeSchema.parse({
+      ...verified,
+      payload: {
+        ...verified.payload,
+        verification: {
+          ...verification,
+          checkpointHash: `sha256:${'b'.repeat(64)}`,
+        },
+      },
+    }),
+  ).toThrow();
+  expect(() =>
+    RunOutcomeSchema.parse({
+      ...verified,
+      payload: {
+        ...verified.payload,
+        verification: {
+          ...verification,
+          visual: { required: 3, inspected: 4, unavailableReasons: [] },
+        },
+      },
+    }),
+  ).toThrow();
+});
