@@ -1,3 +1,4 @@
+import { runObservationAttempt } from './runObservationAttempt';
 import { waitForRunDelivery } from './eventStreamWait';
 import {
   AckReceiptSchema,
@@ -140,16 +141,22 @@ export function createDesignRunEventConsumer(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    const rawReceipt = await options.gateway.acknowledge(
-      {
-        schemaVersion: 1,
-        runId,
-        acknowledgedSequence: event.sequence,
-        eventId: event.eventId,
-        eventHash: event.eventHash,
-      },
-      signal,
-    );
+    const rawReceipt = await runObservationAttempt({
+      parent: signal,
+      timeoutMs: 5000,
+      phase: 'ACK',
+      operation: (attemptSignal) =>
+        options.gateway.acknowledge(
+          {
+            schemaVersion: 1,
+            runId,
+            acknowledgedSequence: event.sequence,
+            eventId: event.eventId,
+            eventHash: event.eventHash,
+          },
+          attemptSignal,
+        ),
+    });
     signal.throwIfAborted();
     const parsedReceipt = AckReceiptSchema.safeParse(rawReceipt);
     if (
@@ -200,7 +207,12 @@ export function createDesignRunEventConsumer(
           cursors.lastAcknowledgedRunSequence,
         );
       }
-      await options.onReplayableEvent?.(event, state, signal);
+      await runObservationAttempt({
+        parent: signal,
+        timeoutMs: 10000,
+        operation: async (attemptSignal) =>
+          options.onReplayableEvent?.(event, state, attemptSignal),
+      });
       signal.throwIfAborted();
       if (event.payload.kind === 'SEMANTIC_CHECKPOINT_READY') {
         const currentReview =
@@ -242,7 +254,12 @@ export function createDesignRunEventConsumer(
     const duplicate = nextState === state;
     if (!duplicate) {
       const previousActivity = state.activity;
-      await options.onReplayableEvent?.(event, nextState, signal);
+      await runObservationAttempt({
+        parent: signal,
+        timeoutMs: 10000,
+        operation: async (attemptSignal) =>
+          options.onReplayableEvent?.(event, nextState, attemptSignal),
+      });
       signal.throwIfAborted();
       state = Object.freeze({
         ...nextState,
@@ -342,7 +359,12 @@ export function createDesignRunEventConsumer(
           parsed.success ? rawSnapshot : parsed.error,
         );
       }
-      await options.onSnapshot?.(parsed.data, signal);
+      await runObservationAttempt({
+        parent: signal,
+        timeoutMs: 10000,
+        operation: async (attemptSignal) =>
+          options.onSnapshot?.(parsed.data, attemptSignal),
+      });
       signal.throwIfAborted();
       state = markDesignRunActivityStale(createDesignRunViewState(parsed.data));
       options.onViewStateChange?.(state);
@@ -455,10 +477,17 @@ export function createDesignRunEventStream(
 
   const reconcile = async (signal: AbortSignal): Promise<void> => {
     setStatus('RECONCILING');
-    const nextSnapshot = await options.gateway.snapshot(
-      { schemaVersion: 1, runId: options.initialSnapshot.runId },
-      signal,
-    );
+    const nextSnapshot = await runObservationAttempt({
+      parent: signal,
+      timeoutMs: 10000,
+      phase: 'SNAPSHOT',
+      operation: (attemptSignal) =>
+        options.gateway.snapshot(
+          { schemaVersion: 1, runId: options.initialSnapshot.runId },
+          attemptSignal,
+        ),
+    });
+    signal.throwIfAborted();
     await consumer.reconcile(nextSnapshot, signal);
   };
 

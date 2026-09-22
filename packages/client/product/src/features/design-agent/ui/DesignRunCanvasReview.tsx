@@ -58,11 +58,7 @@ export function DesignRunCanvasReview() {
   return (
     <>
       <DesignRunCanvasActivity panel={panel} />
-      <CanvasProposal
-        panel={panel}
-        bounds={presentation.bounds}
-        checkpointHash={presentation.checkpointHash}
-      />
+      <CanvasProposal panel={panel} bounds={presentation.bounds} />
     </>
   );
 }
@@ -70,11 +66,9 @@ export function DesignRunCanvasReview() {
 function CanvasProposal({
   panel,
   bounds,
-  checkpointHash,
 }: Readonly<{
   panel: DesignRunWorkspacePanelV2;
   bounds: Bounds;
-  checkpointHash: string;
 }>) {
   'use no memo';
   const state = useDesignRun(panel.session);
@@ -84,12 +78,6 @@ function CanvasProposal({
   const visible = useCanvasViewportSizeStore((state) => state.visible);
   const view = state.viewState;
   if (!view || view.outcome || view.authoritativeCommit) return null;
-  const gate = designRunCanvasApprovalGate(
-    panel.reviewArtifacts,
-    panel.reviewState,
-    view,
-    panel.checkpointPresentation,
-  );
   return (
     <div
       data-design-proposal-layer
@@ -107,12 +95,6 @@ function CanvasProposal({
         runId={view.runId}
         bounds={bounds}
       />
-      {gate.approvable ? (
-        <PresentedCheckpoint
-          key={`${checkpointHash}:${panel.reviewState?.status === 'READY' ? panel.reviewState.artifactHash : ''}`}
-          report={panel.onCheckpointPresented}
-        />
-      ) : null}
       {view.pendingInteraction?.kind === 'APPROVAL' ? (
         <div
           data-design-proposal-actions
@@ -150,16 +132,6 @@ function FocusProposal({
     if (revealedRuns.get(session) === runId) return;
     revealedRuns.set(session, runId);
     revealDesignProposal(bounds);
-  });
-  return null;
-}
-
-function PresentedCheckpoint({ report }: Readonly<{ report?: () => void }>) {
-  useMountEffect(() => {
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => report?.());
-    });
-    return () => cancelAnimationFrame(frame);
   });
   return null;
 }

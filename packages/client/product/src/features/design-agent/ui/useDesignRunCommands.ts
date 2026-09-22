@@ -40,7 +40,12 @@ export function useDesignRunCommands(
   const dispatch = async (
     intent: DesignRunCommandIntentV2,
   ): Promise<boolean> => {
-    if (dispatching.current || commandDisabled) return false;
+    if (
+      dispatching.current ||
+      commandDisabled ||
+      state.runId !== session.getState().runId
+    )
+      return false;
     if (
       !allowed.has(intent.kind) ||
       !session.commandAvailability(intent).enabled

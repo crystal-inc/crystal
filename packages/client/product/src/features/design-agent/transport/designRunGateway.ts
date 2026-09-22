@@ -1,3 +1,8 @@
+import type {
+  CheckpointObservationRequestV1,
+  CheckpointObservationV1,
+  CompleteCheckpointObservationInputV1,
+} from '@repo/api-contracts';
 import { apiClient, type ApiClient } from '@/shared/api/client';
 import type {
   PrepareSteerInputV1,
@@ -29,6 +34,14 @@ import type {
 type TransportOptionsV2 = Readonly<{ signal: AbortSignal }>;
 
 export interface DesignRunTransportV2 {
+  readCheckpointObservations?(
+    input: { runId: string },
+    options: TransportOptionsV2,
+  ): Promise<CheckpointObservationRequestV1[]>;
+  completeCheckpointObservation?(
+    input: CompleteCheckpointObservationInputV1,
+    options: TransportOptionsV2,
+  ): Promise<CheckpointObservationV1>;
   prepareSteer?(
     input: PrepareSteerInputV1,
     options: TransportOptionsV2,
@@ -80,6 +93,14 @@ export interface DesignRunTransportV2 {
 }
 
 export interface DesignRunGatewayV2 {
+  readCheckpointObservations?(
+    runId: string,
+    signal: AbortSignal,
+  ): Promise<CheckpointObservationRequestV1[]>;
+  completeCheckpointObservation?(
+    input: CompleteCheckpointObservationInputV1,
+    signal: AbortSignal,
+  ): Promise<CheckpointObservationV1>;
   prepareSteer?(
     input: PrepareSteerInputV1,
     signal: AbortSignal,
@@ -132,6 +153,10 @@ export function createRpcDesignRunTransport(
   client: FrontierRunClientV2 = apiClient,
 ): DesignRunTransportV2 {
   const transport: DesignRunTransportV2 = {
+    readCheckpointObservations: (input, options) =>
+      client.frontierRun.readCheckpointObservations(input, options),
+    completeCheckpointObservation: (input, options) =>
+      client.frontierRun.completeCheckpointObservation(input, options),
     prepareSteer: (input, options) =>
       client.frontierRun.prepareSteer(input, options),
     prepareEvidenceUpload: (input, options) =>
@@ -178,6 +203,12 @@ export function createDesignRunGateway(
   transport: DesignRunTransportV2 = createRpcDesignRunTransport(),
 ): DesignRunGatewayV2 {
   const gateway: DesignRunGatewayV2 = {
+    readCheckpointObservations: (runId, signal) =>
+      transport.readCheckpointObservations?.({ runId }, { signal }) ??
+      Promise.resolve([]),
+    completeCheckpointObservation: (input, signal) =>
+      transport.completeCheckpointObservation?.(input, { signal }) ??
+      Promise.resolve({ status: 'UNAVAILABLE', reason: 'CLIENT_UNAVAILABLE' }),
     prepareSteer: (input, signal) => {
       if (!transport.prepareSteer)
         throw new Error('DESIGN_RUN_STEER_PREPARATION_UNAVAILABLE');

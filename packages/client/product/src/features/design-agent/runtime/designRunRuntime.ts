@@ -234,6 +234,11 @@ export class DesignRunStartBlockedError extends Error {
 }
 
 export interface DesignRunRuntimeInputV2 {
+  readonly observeCheckpoints?: (
+    scope: DesignRunDocumentScopeV2,
+    projection: DesignRunCheckpointProjectionV2,
+    session: DesignRunSessionV2,
+  ) => () => void;
   readonly gateway: DesignRunGatewayV2;
   readonly suspendAutomaticGeometry?: (
     scope: DesignRunDocumentScopeV2,
@@ -502,8 +507,21 @@ export function createDesignRunProductRuntime(
         good.runId === view.runId &&
         projected.viewProjected
       ) {
+        if (projected.presentationError)
+          return Object.freeze({
+            status: 'BLOCKED',
+            runId: good.runId,
+            checkpointId: good.checkpointId,
+            checkpointHash: good.checkpointHash,
+            candidateId: good.candidateId,
+            candidateHash: good.candidateHash,
+            errorCode: projected.presentationError,
+          });
         return Object.freeze({
           status: good.stale ? ('STALE' as const) : ('PROJECTED' as const),
+          nativePresented:
+            projected.presentationProof?.runId === good.runId &&
+            projected.presentationProof.checkpointHash === good.checkpointHash,
           bounds: projected.bounds,
           regionBounds: projected.regionBounds,
           activityTargets: projected.activityTargets,
@@ -579,26 +597,6 @@ export function createDesignRunProductRuntime(
           publish();
         },
         checkpointPresentation: checkpointPresentation(view),
-        onCheckpointPresented: () => {
-          const current = session.getState().viewState;
-          if (
-            reviewState.status !== 'READY' ||
-            !current ||
-            !designRunReviewBindingMatches(
-              reviewState.artifact.binding,
-              current,
-            ) ||
-            !designRunCanvasPresentationMatches(
-              checkpointPresentation(current),
-              reviewState,
-              current,
-            )
-          )
-            return;
-          if (verifiedApprovalReviews.get(key) === reviewState) return;
-          verifiedApprovalReviews.set(key, reviewState);
-          publish();
-        },
         reviewArtifacts: view?.reviewArtifacts ?? null,
         canonicalSyncStatus: canonicalSyncStatus(
           session,
@@ -609,6 +607,21 @@ export function createDesignRunProductRuntime(
     }
 
     const publish = (): void => {
+      const current = session.getState().viewState;
+      if (
+        reviewState.status === 'READY' &&
+        current &&
+        designRunReviewBindingMatches(reviewState.artifact.binding, current) &&
+        designRunCanvasPresentationMatches(
+          checkpointPresentation(current),
+          reviewState,
+          current,
+        )
+      ) {
+        verifiedApprovalReviews.set(key, reviewState);
+      } else if (previewState.status !== 'PRESENTED') {
+        verifiedApprovalReviews.delete(key);
+      }
       snapshot = buildSnapshot();
       for (const listener of [...listeners]) listener();
     };
@@ -871,6 +884,12 @@ export function createDesignRunProductRuntime(
     }
 
     const ownedSubscriptions: Array<() => void> = [];
+    const stopObservations = input.observeCheckpoints?.(
+      scope,
+      projection,
+      session,
+    );
+    if (stopObservations) ownedSubscriptions.push(stopObservations);
     const observeSession = (): void => {
       if (session.getState().phase === 'DISPOSED') {
         handoffController?.abort(

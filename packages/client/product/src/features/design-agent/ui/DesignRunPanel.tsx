@@ -53,12 +53,6 @@ export interface DesignRunPanelProps {
   reviewArtifacts: ReviewArtifactRefsV1 | null;
   /** What the canvas currently shows of the run; absent where no overlay is bound. */
   checkpointPresentation?: DesignRunCheckpointPresentationV2;
-  /**
-   * The canvas reports that it is showing the projected checkpoint. Verifies the
-   * loaded review against that presentation so an on-canvas approval carries
-   * the same grant a panel approval would.
-   */
-  onCheckpointPresented?(): void;
   startOptions: DesignRunStartOptionsV2 | null;
   canonicalSyncStatus: DesignRunCanonicalSyncStatusV2;
   onStart(input: DesignRunStartInputV2): boolean | Promise<boolean>;

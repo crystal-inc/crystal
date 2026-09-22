@@ -886,3 +886,46 @@ it('detaches promptly when Stop is followed by disposal during an unconfirmed ad
   await result;
   expect(completedBeforeAdmission).toBe(1);
 });
+
+it('retains terminal verification even when an authoritative commit is already present', async () => {
+  const fake = fakeSession();
+  const { source: run, start } = source(fake);
+  const result = createDesignRunCanvasGeneration(run).execute({
+    prompt: 'Create a page',
+    model: 'm',
+  });
+  await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+  const verification = {
+    checkpointHash: `sha256:${'a'.repeat(64)}`,
+    requirements: { measured: 16, satisfied: 16, unverified: 0, missing: [] },
+    visual: { required: 3, inspected: 3, unavailableReasons: [] },
+  };
+  fake.set({
+    phase: 'TERMINAL',
+    viewState: activeView({
+      authoritativeCommit: { transactionId: 'tx', committedRevision: '5' },
+      outcome: {
+        code: 'LIVE_APPLIED',
+        canonicalVersionTruth: {
+          kind: 'LIVE_APPLIED',
+          application: { applicationId: 'tx', serverSequence: 5 },
+        },
+        payload: {
+          kind: 'LIVE_APPLICATION',
+          completion: 'complete',
+          stopReason: 'completed',
+          verification,
+        },
+      },
+    }),
+  });
+  await expect(result).resolves.toMatchObject({
+    kind: 'committed',
+    report: {
+      completion: 'complete',
+      requirementCoverage: 'measured',
+      visualVerification: 'inspected',
+      verification,
+    },
+  });
+});

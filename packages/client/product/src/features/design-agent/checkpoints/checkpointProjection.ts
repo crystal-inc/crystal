@@ -1,3 +1,8 @@
+import type {
+  CheckpointPresentationPortV1,
+  CheckpointPresentationIdentityV1,
+} from './presentedCheckpoint';
+import { runObservationAttempt } from '../transport/runObservationAttempt';
 import { liveDesignNodeId } from '@repo/workspace';
 import {
   getNodeRotatedVisualBounds,
@@ -178,9 +183,14 @@ export type CheckpointProjectionSnapshotV2 = Readonly<{
   lastGoodCheckpoint: LastGoodCheckpointV2 | null;
   blockedCheckpoint: BlockedCheckpointV2 | null;
   viewProjected: boolean;
+  presentationProof?: CheckpointPresentationIdentityV1 | null;
+  presentationError?: string | null;
   bounds: Bounds | null;
   regionBounds?: Readonly<Record<string, Bounds>>;
   activityTargets?: CheckpointActivityTargets;
+  observationTargets?: Readonly<
+    Record<string, Readonly<{ nodeId: string; bounds: Bounds }>>
+  >;
 }>;
 
 export type CheckpointProjectionErrorCode =
@@ -325,6 +335,7 @@ export function createCheckpointProjection(
     getTarget: () => DesignRunProjectionTargetV2 | null;
     subscribeTarget: (listener: (change?: 'canonical') => void) => () => void;
     retry?: CheckpointProjectionRetryV2;
+    presentation?: CheckpointPresentationPortV1;
     /** Tests/adapters with an already-acquired canvas may opt in explicitly. */
     initialViewActive?: boolean;
     /** Native requires the server checkpoint to identify the actual target page. */
@@ -343,6 +354,89 @@ export function createCheckpointProjection(
   let blockedGeneration = 0;
   let disposed = false;
   let viewActive = input.initialViewActive ?? false;
+  let presentationProof: CheckpointPresentationIdentityV1 | null = null;
+  let presentationAttempt: AbortController | null = null;
+  let presentationQueued = false;
+  let presentationError: string | null = null;
+  let overlayGeneration = 0;
+  const invalidatePresentation = () => {
+    presentationAttempt?.abort();
+    presentationAttempt = null;
+    presentationProof = null;
+    presentationError = null;
+    overlayGeneration += 1;
+  };
+  const observePresentation = () => {
+    invalidatePresentation();
+    if (presentationQueued || disposed) return;
+    presentationQueued = true;
+    queueMicrotask(() => {
+      presentationQueued = false;
+      const target = input.getTarget(),
+        retained = lastGood,
+        owner = installed;
+      if (
+        !input.presentation ||
+        !viewActive ||
+        !target?.documentId ||
+        !target.logicalPageId ||
+        !retained ||
+        (!owner && !retained.cursor.liveApplication) ||
+        retained.cursor.stale
+      )
+        return;
+      const expected = {
+        runId: retained.cursor.runId,
+        checkpointHash: retained.cursor.checkpointHash,
+        documentId: target.documentId,
+        logicalPageId: target.logicalPageId,
+        overlayGeneration,
+      };
+      const attempt = new AbortController();
+      presentationAttempt = attempt;
+      const current = () =>
+        !disposed &&
+        viewActive &&
+        !attempt.signal.aborted &&
+        presentationAttempt === attempt &&
+        retained === lastGood &&
+        owner === installed &&
+        input.getTarget()?.localScene === target.localScene;
+      const capture = async () => {
+        for (let index = 0; index < 3 && current(); index += 1) {
+          try {
+            const proof = await runObservationAttempt({
+              parent: attempt.signal,
+              timeoutMs: 10000,
+              phase: 'PRESENTATION',
+              operation: (signal) =>
+                input.presentation!.awaitPresented(expected, signal),
+            });
+            if (!current()) return;
+            if (
+              proof?.runId === expected.runId &&
+              proof.checkpointHash === expected.checkpointHash &&
+              proof.documentId === expected.documentId &&
+              proof.logicalPageId === expected.logicalPageId &&
+              proof.overlayGeneration === expected.overlayGeneration
+            ) {
+              presentationProof = proof;
+              notify();
+              return;
+            }
+          } catch {
+            if (!current()) return;
+          }
+          if (index < 2) await defaultRetry.sleep(250, attempt.signal);
+        }
+        if (current()) {
+          presentationError = 'PRESENTATION_UNCONFIRMED';
+          notify();
+        }
+      };
+      void capture().catch(() => undefined);
+    });
+  };
 
   const snapshot = (): CheckpointProjectionSnapshotV2 => {
     const live = lastGood?.cursor.liveApplication;
@@ -377,8 +471,26 @@ export function createCheckpointProjection(
         if (bounds) liveTargets[sourceId] = { ...activity, nodeId, bounds };
       }
     }
+    const observationTargets: Record<
+      string,
+      { nodeId: string; bounds: Bounds }
+    > = {};
+    if (lastGood && viewActive && (live ? liveBounds : installed)) {
+      for (const [sourceId, bounds] of Object.entries(
+        lastGood.prepared.regionBounds ?? {},
+      )) {
+        const nodeId = live
+          ? liveDesignNodeId(live.runId, live.branchId, sourceId)
+          : sourceId;
+        const actual = live ? target?.getCanonicalBounds?.([nodeId]) : bounds;
+        if (actual) observationTargets[sourceId] = { nodeId, bounds: actual };
+      }
+    }
     return Object.freeze({
+      observationTargets,
       lastGoodCheckpoint: lastGood?.cursor ?? null,
+      presentationProof,
+      presentationError,
       blockedCheckpoint: blocked,
       viewProjected: live ? liveBounds !== null : installed !== null,
       bounds: live
@@ -404,6 +516,7 @@ export function createCheckpointProjection(
   };
 
   const clearInstalled = (): void => {
+    invalidatePresentation();
     const current = installed;
     installed = null;
     if (current !== null) safeCleanup(() => current.capability.clear());
@@ -463,6 +576,12 @@ export function createCheckpointProjection(
     }
   };
 
+  const unsubscribePresentation = input.presentation?.subscribeInvalidation(
+    () => {
+      observePresentation();
+      notify();
+    },
+  );
   const unsubscribeTarget = input.subscribeTarget((change) => {
     if (change === 'canonical' && !lastGood?.cursor.liveApplication) return;
     clearInstalled();
@@ -472,6 +591,7 @@ export function createCheckpointProjection(
         generation,
         lastGood.cursor.liveApplication,
       );
+    observePresentation();
     notify();
   });
 
@@ -521,20 +641,41 @@ export function createCheckpointProjection(
     for (let attempt = 1; attempt <= retry.maxAttempts; attempt += 1) {
       let prepared: PreparedCheckpointArtifactV2 | null = null;
       try {
-        const artifact = await input.gateway.readCheckpoint(
-          {
-            schemaVersion: 1,
-            runId: immutable.runId,
-            checkpointId: immutable.checkpointId,
-            checkpointHash: immutable.checkpointHash,
+        const artifact = await runObservationAttempt({
+          parent: signal,
+          timeoutMs: 15000,
+          phase: 'RESOURCE_FETCH',
+          operation: (attemptSignal) =>
+            input.gateway.readCheckpoint(
+              {
+                schemaVersion: 1,
+                runId: immutable.runId,
+                checkpointId: immutable.checkpointId,
+                checkpointHash: immutable.checkpointHash,
+              },
+              attemptSignal,
+            ),
+        });
+        signal.throwIfAborted();
+        prepared = await runObservationAttempt({
+          parent: signal,
+          timeoutMs: 10000,
+          operation: async (attemptSignal) => {
+            const result = await input.artifactPreparer.prepare(
+              artifact,
+              expectations,
+              attemptSignal,
+            );
+            if (attemptSignal.aborted || disposed) {
+              safeCleanup(() => result.dispose());
+              attemptSignal.throwIfAborted();
+              throw new CheckpointProjectionError('ABORTED');
+            }
+            return result;
           },
-          signal,
-        );
-        prepared = await input.artifactPreparer.prepare(
-          artifact,
-          expectations,
-          signal,
-        );
+        });
+        signal.throwIfAborted();
+        if (disposed) throw new CheckpointProjectionError('ABORTED');
         if (isSuperseded(requestGeneration)) {
           prepared.dispose();
           return Object.freeze({
@@ -585,6 +726,7 @@ export function createCheckpointProjection(
         ) {
           safeCleanup(() => previousRetained.prepared.dispose());
         }
+        observePresentation();
         notify();
         return Object.freeze({
           kind: 'APPLIED',
@@ -659,6 +801,7 @@ export function createCheckpointProjection(
       requestGeneration,
       retained.cursor.liveApplication,
     );
+    observePresentation();
     notify();
   };
 
@@ -704,7 +847,7 @@ export function createCheckpointProjection(
       lastGood.cursor.branchId === checkpoint.branchId &&
       lastGood.cursor.artifactId === checkpoint.artifactId
     ) {
-      if (installed === null && viewActive) {
+      if ((installed === null || presentationError !== null) && viewActive) {
         await reprojectLastGood(
           {
             checkpointId: checkpoint.checkpointId,
@@ -825,6 +968,7 @@ export function createCheckpointProjection(
       invalidatedThroughGeneration = generation;
       viewActive = false;
       unsubscribeTarget();
+      unsubscribePresentation?.();
       clearInstalled();
       const retained = lastGood;
       lastGood = null;

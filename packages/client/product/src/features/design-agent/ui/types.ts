@@ -240,6 +240,7 @@ export type DesignRunCheckpointPresentationV2 =
   | Readonly<{ status: 'NONE' }>
   | Readonly<{
       status: 'PROJECTED' | 'STALE';
+      nativePresented?: boolean;
       bounds?: Bounds | null;
       regionBounds?: Readonly<Record<string, Bounds>>;
       activityTargets?: import('../checkpoints/checkpointActivityTargets').CheckpointActivityTargets;

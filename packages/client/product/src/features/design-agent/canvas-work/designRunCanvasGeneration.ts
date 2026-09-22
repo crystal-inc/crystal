@@ -1,5 +1,6 @@
 import {
   boundCanvasWorkReport,
+  canvasWorkVerificationReport,
   type CanvasWorkReport,
 } from '@repo/api-contracts';
 import {
@@ -104,7 +105,10 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
       ...(view.outcome?.humanReviewRequirementIds ?? []),
     ],
   });
-  if (view.authoritativeCommit !== null) {
+  if (
+    view.authoritativeCommit !== null &&
+    view.outcome?.code !== 'LIVE_APPLIED'
+  ) {
     return {
       kind: 'committed',
       runId: view.runId,
@@ -142,6 +146,12 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
             outcome.payload.completion === 'complete'
               ? 'unverified'
               : outcome.payload.completion,
+          ...(outcome.payload.verification
+            ? canvasWorkVerificationReport(outcome.payload.verification)
+            : {}),
+          ...(outcome.payload.completion === 'partial'
+            ? { completion: 'partial' as const }
+            : {}),
         },
       };
     }
@@ -464,7 +474,12 @@ export function createDesignRunCanvasGeneration(
           ownedRunId = runId;
           if (active) active.runId = runId;
           if (conversationId)
-            bindDesignRunConversation(source.session, runId, conversationId);
+            bindDesignRunConversation(
+              source.session,
+              runId,
+              conversationId,
+              rootRunId,
+            );
           useDesignApprovalMode.getState().bind(runId, approvalMode);
           cancelOwnedRun();
         }

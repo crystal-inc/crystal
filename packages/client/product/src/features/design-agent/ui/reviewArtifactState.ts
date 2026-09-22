@@ -100,6 +100,7 @@ export function designRunCanvasPresentationMatches(
 ): boolean {
   return (
     presentation?.status === 'PROJECTED' &&
+    presentation.nativePresented === true &&
     reviewState?.status === 'READY' &&
     view !== undefined &&
     presentation.runId === view.runId &&

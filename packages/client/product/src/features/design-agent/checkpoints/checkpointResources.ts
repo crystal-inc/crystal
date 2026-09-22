@@ -1,3 +1,4 @@
+import { runObservationAttempt } from '../transport/runObservationAttempt';
 import { sha256Bytes } from '@repo/shared';
 import {
   CheckpointArtifactError,
@@ -39,36 +40,62 @@ export function createGatewayCheckpointResourcePreparer(
         artifactId: string;
       }>,
     ): Promise<PreparedCheckpointResourcesV2> {
-      const leased: CheckpointResourceDescriptorV2[] = [];
-      for (const resource of resources) {
-        options.signal.throwIfAborted();
-        const artifact = await gateway.readRunArtifact(
-          {
-            schemaVersion: 1,
-            runId: options.runId,
-            artifactId: resource.resourceId,
-            artifactHash: resource.contentHash,
-            checkpointId: options.checkpointId,
-          },
-          options.signal,
-        );
-        const bytes = decodeBase64(artifact.body);
-        // The server verified the digest before answering; verifying it again
-        // here is what makes the answer independent of the transport.
-        leased.push(
-          Object.freeze({
+      options.signal.throwIfAborted();
+      const batch = new AbortController();
+      const abort = () => batch.abort(options.signal.reason);
+      options.signal.addEventListener('abort', abort, { once: true });
+      const leased: CheckpointResourceDescriptorV2[] = new Array(
+        resources.length,
+      );
+      let nextIndex = 0;
+      const worker = async () => {
+        while (nextIndex < resources.length) {
+          batch.signal.throwIfAborted();
+          const index = nextIndex++,
+            resource = resources[index]!;
+          const artifact = await runObservationAttempt({
+            parent: batch.signal,
+            timeoutMs: 15000,
+            phase: 'RESOURCE_FETCH',
+            operation: (signal) =>
+              gateway.readRunArtifact(
+                {
+                  schemaVersion: 1,
+                  runId: options.runId,
+                  artifactId: resource.resourceId,
+                  artifactHash: resource.contentHash,
+                  checkpointId: options.checkpointId,
+                },
+                signal,
+              ),
+          });
+          batch.signal.throwIfAborted();
+          const bytes = decodeBase64(artifact.body);
+          leased[index] = Object.freeze({
             resourceId: resource.resourceId,
             contentHash: `sha256:${sha256Bytes(bytes)}`,
             mediaType: artifact.mediaType,
             byteLength: bytes.byteLength,
-          }),
+          });
+        }
+      };
+      try {
+        await Promise.all(
+          Array.from({ length: Math.min(4, resources.length) }, () =>
+            worker().catch((error) => {
+              batch.abort(error);
+              throw error;
+            }),
+          ),
         );
+        options.signal.throwIfAborted();
+      } finally {
+        options.signal.removeEventListener('abort', abort);
       }
       return Object.freeze({
         resources: Object.freeze(leased),
-        dispose: () => {
-          leased.length = 0;
-        },
+        // These immutable descriptors own no external handles.
+        dispose: () => undefined,
       });
     },
   });

@@ -1,3 +1,5 @@
+import { startCheckpointObservationClient } from '../checkpoints/checkpointObservationClient';
+import { createCheckpointPresentationPort } from '../checkpoints/presentedCheckpoint';
 import {
   createCanonicalHandoff,
   type CanonicalHandoffV2,
@@ -146,6 +148,25 @@ export function createDesignAgentRuntime(
 
   return createDesignRunProductRuntime({
     gateway,
+    observeCheckpoints: (scope, projection, session) =>
+      startCheckpointObservationClient({
+        projection,
+        presentation: createCheckpointPresentationPort(),
+        documentId: scope.documentId,
+        readRunId: () => {
+          const view = session.getState().viewState;
+          return view && view.outcome === null ? view.runId : null;
+        },
+        pending: (runId, signal) =>
+          gateway.readCheckpointObservations?.(runId, signal) ??
+          Promise.resolve([]),
+        complete: (value, signal) =>
+          gateway.completeCheckpointObservation?.(value, signal) ??
+          Promise.resolve({
+            status: 'UNAVAILABLE',
+            reason: 'CLIENT_UNAVAILABLE',
+          }),
+      }),
     suspendAutomaticGeometry: (scope) =>
       suspendAutomaticGeometry(scope.documentId),
     authority,
@@ -173,6 +194,7 @@ export function createDesignAgentRuntime(
           getTarget: target.getTarget,
           subscribeTarget: target.subscribeTarget,
           requirePageIdentity: true,
+          presentation: createCheckpointPresentationPort(),
         });
       },
     },
