@@ -750,6 +750,62 @@ describe('AiChatSpace', () => {
     },
   );
 
+  it.each([false, true])(
+    'places the failure notice below the stopped timer and any streamed answer (answer: %s)',
+    async (hasAnswer) => {
+      const task = reopenedTask({
+        status: 'failed',
+        error: 'The agent could not complete this turn',
+      });
+      const root = agentNode({
+        id: 'root',
+        parentId: null,
+        label: 'Root',
+        status: 'failed',
+        transcript: hasAnswer
+          ? [
+              {
+                kind: 'message',
+                id: 'streamed-answer',
+                role: 'assistant',
+                content: 'The design request could not be completed.',
+              },
+            ]
+          : [],
+        transcriptTurnIdByItemId: { 'streamed-answer': 'turn-1' },
+      });
+      const run = terminalAgentRun('root', { root });
+      await renderWithDoc(
+        <AiChatSpace
+          task={task}
+          availableModels={AVAILABLE_MODELS}
+          onSelectModel={vi.fn()}
+          onSendMessage={vi.fn()}
+          agentRun={{
+            ...run,
+            state: {
+              ...run.state,
+              outcome: 'failed',
+              timing: { startedAt: 0, endedAt: 108000 },
+            },
+          }}
+        />,
+      );
+      const notice = screen.getByRole('alert');
+      expect(
+        screen.getByRole('timer').compareDocumentPosition(notice) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      if (hasAnswer) {
+        expect(
+          screen
+            .getByText('The design request could not be completed.')
+            .compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      }
+    },
+  );
+
   it('suppresses the generic interrupted-turn notice without disabling the input', async () => {
     await renderWithDoc(
       <Harness
@@ -847,7 +903,11 @@ describe('AiChatSpace', () => {
       expect(notice.previousElementSibling?.textContent).toBe(
         'Persisted prompt',
       );
-      expect(notice.nextElementSibling?.textContent).toBe('Retry safely');
+      expect(
+        notice.compareDocumentPosition(
+          within(transcript).getByText('Retry safely'),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       expect(within(transcript).getByText('Completed later')).toBeTruthy();
       expect(
         screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
@@ -901,21 +961,15 @@ describe('AiChatSpace', () => {
     expect(
       userMessage.closest('[data-message-role]')?.classList.contains('ml-auto'),
     ).toBe(true);
-    expect(
-      userMessage
-        .closest('[data-message-role]')
-        ?.classList.contains('bg-[var(--panel-input-bg)]'),
-    ).toBe(true);
+    expect(userMessage.classList.contains('bg-[var(--panel-input-bg)]')).toBe(
+      true,
+    );
     expect(
       userMessage
         .closest('[data-message-role]')
         ?.classList.contains('bg-app-control-hover'),
     ).toBe(false);
-    expect(
-      userMessage
-        .closest('[data-message-role]')
-        ?.classList.contains('rounded-2xl'),
-    ).toBe(true);
+    expect(userMessage.classList.contains('rounded-[12px]')).toBe(true);
     expect(
       userMessage
         .closest('[data-message-role]')
@@ -1306,7 +1360,7 @@ describe('AiChatSpace', () => {
       expect(row.classList).toContain('text-app-label-muted');
       expect(row.classList).toContain('min-h-6');
       expect(row.className).not.toMatch(/-mt-/);
-      expect(row.classList).toContain('gap-2');
+      expect(row.classList).toContain('gap-3');
     }
     expect(screen.getByText('Reasoning')).toBeTruthy();
     expect(screen.queryByText(command)).toBeNull();
@@ -2024,8 +2078,75 @@ describe('AiChatSpace', () => {
     expect(
       within(screen.getByRole('log', { name: 'Conversation' }))
         .getAllByText('Repeat this')
-        .map((message) => message.getAttribute('data-transcript-item-id')),
+        .map((message) =>
+          message
+            .closest('[data-transcript-item-id]')
+            ?.getAttribute('data-transcript-item-id'),
+        ),
     ).toEqual(['durable-first', 'durable-second']);
+  });
+
+  it('renders persisted commentary and canvas result as separate messages after reopening', async () => {
+    const task = conversationToAiTask({
+      version: 1,
+      id: 'reopened-design',
+      workspaceId: 'workspace',
+      title: 'Design',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'session',
+      turns: [
+        {
+          id: 'turn-complete',
+          createdAt: 1,
+          status: 'completed',
+          entries: [
+            {
+              kind: 'user-message',
+              id: 'request',
+              createdAt: 1,
+              text: 'Create a page',
+            },
+            {
+              kind: 'assistant-message',
+              id: 'answer',
+              createdAt: 2,
+              parts: [
+                {
+                  kind: 'text',
+                  phase: 'commentary',
+                  text: 'Building the layout.',
+                },
+                { kind: 'text', phase: 'unknown', text: 'Adding the cards.' },
+                {
+                  kind: 'text',
+                  phase: 'final',
+                  text: 'The design is saved to canvas.',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await renderWithDoc(
+      <AiChatSpace
+        task={task}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+      />,
+    );
+    const messages = screen
+      .getByRole('log', { name: 'Conversation' })
+      .querySelectorAll('[data-message-role="assistant"]');
+    expect([...messages].map((message) => message.textContent)).toEqual([
+      'Building the layout.',
+      'Adding the cards.',
+      'The design is saved to canvas.',
+    ]);
   });
 
   it('keeps one canonical durable assistant message over native multipart output', async () => {
@@ -2178,7 +2299,7 @@ describe('AiChatSpace', () => {
     expect(input.disabled).toBe(false);
   });
 
-  it('uses the shared 14px title scale for the AI task title', async () => {
+  it('matches chat text size with regular weight for the AI task title', async () => {
     await renderWithDoc(<HeaderHarness />);
 
     const heading = screen.getByRole('heading', {
@@ -2188,7 +2309,7 @@ describe('AiChatSpace', () => {
 
     expect(heading.classList.contains('text-title')).toBe(true);
     expect(heading.classList.contains('text-label')).toBe(false);
-    expect(heading.classList.contains('font-medium')).toBe(true);
+    expect(heading.classList.contains('font-normal')).toBe(true);
   });
 
   it('renames the task through the actions menu', async () => {

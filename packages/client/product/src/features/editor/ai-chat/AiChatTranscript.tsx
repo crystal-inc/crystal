@@ -1,5 +1,8 @@
+import { ActivityDot } from '@/shared/components/ActivityDot';
 import { Fragment, type Ref, type ReactNode } from 'react';
 import type { AgentTranscriptItem } from '@repo/api-contracts';
+import { ChevronDown } from '@repo/ui-kit/icons';
+import './AiChatTranscript.css';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import type {
   AiChatMessage,
@@ -13,6 +16,8 @@ import { AiAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentPreview
 import { AgentRunTimingRow } from './AgentRunTimingRow';
 import { AiAgentActivityCard } from './AiAgentActivityCard';
 import { AiFlowTimingRow } from './AiFlowTimingRow';
+import { AiChatMessageContent } from './AiChatMessageContent';
+import { AiChatCompletion } from './AiChatCompletion';
 
 const PROGRESS_WHITESPACE = /\s+/g;
 const DELEGATED_AGENT_FALLBACK = 'Agent';
@@ -81,10 +86,13 @@ export interface AiChatTranscriptProps {
     timing: AgentRunTiming;
     status: 'working' | 'completed' | 'stopped';
   }>;
+  completed?: boolean;
   notices?: readonly AiConversationNotice[];
   localMessages?: readonly AiChatMessage[];
   endRef?: Ref<HTMLDivElement>;
   review?: ReactNode;
+  reviewBeforeItemId?: string;
+  hideAgentActivity?: boolean;
 }
 
 export function AiChatTranscript({
@@ -96,10 +104,13 @@ export function AiChatTranscript({
   nodes = {},
   onStopNode,
   runTiming,
+  completed = runTiming?.status === 'completed',
   notices = [],
   localMessages = [],
   endRef,
   review,
+  reviewBeforeItemId,
+  hideAgentActivity = false,
 }: AiChatTranscriptProps) {
   const localMessagesById = new Map(
     localMessages.map((message) => [message.id, message]),
@@ -119,8 +130,264 @@ export function AiChatTranscript({
     }
   }
   const timingRow = runTiming ? (
-    <AgentRunTimingRow timing={runTiming.timing} status={runTiming.status} />
+    <div className={runTiming.status === 'working' ? undefined : '-mb-2'}>
+      <AgentRunTimingRow timing={runTiming.timing} status={runTiming.status} />
+    </div>
   ) : null;
+  const hasActiveProgress =
+    Boolean(review) ||
+    items.some(
+      (item) => item.kind !== 'message' && item.status === 'in-progress',
+    );
+  const activeMessageId =
+    runTiming?.status === 'working' && !hasActiveProgress
+      ? items
+          .slice(lastUserMessageIndex + 1)
+          .findLast(
+            (item) => item.kind === 'message' && item.role === 'assistant',
+          )?.id
+      : undefined;
+  const renderItem = (item: AgentTranscriptItem, itemIndex: number) => {
+    const appendTiming = itemIndex === lastUserMessageIndex;
+    if (item.kind === 'message') {
+      const localMessage = localMessagesById.get(item.id);
+      const isAssistantAnswer =
+        item.role === 'assistant' && item.content.trim().length > 0;
+      return (
+        <Fragment key={item.id}>
+          <div
+            data-transcript-item-kind='message'
+            data-transcript-item-id={item.id}
+            data-message-role={item.role}
+            className={
+              item.role === 'user'
+                ? 'ml-auto min-w-0 max-w-[86%] text-title leading-6 text-foreground'
+                : isAssistantAnswer
+                  ? 'relative min-w-0 max-w-full pl-7 text-title leading-6 text-foreground'
+                  : 'min-w-0 max-w-full text-title leading-6 text-foreground'
+            }
+          >
+            {isAssistantAnswer ? (
+              <span className='absolute left-[5px] top-2.5 flex'>
+                <ActivityDot active={item.id === activeMessageId} />
+              </span>
+            ) : null}
+            {localMessage?.attachments?.length ? (
+              <div className='mb-3 flex gap-2 overflow-x-auto overflow-y-hidden [justify-content:safe_end]'>
+                {localMessage.attachments.map((attachment) => (
+                  <AiAttachmentPreview
+                    key={attachment.id}
+                    attachment={attachment}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {!hideAgentActivity &&
+            localMessage?.activity?.kind === 'agent-progress' ? (
+              <AiAgentActivityCard activity={localMessage.activity} />
+            ) : null}
+            {localMessage?.activity?.kind === 'run-timing' ? (
+              <AiFlowTimingRow activity={localMessage.activity} />
+            ) : null}
+            {item.content ? (
+              item.role === 'user' ? (
+                <div className='whitespace-pre-wrap break-words rounded-[12px] bg-[var(--panel-input-bg)] px-4 py-2.5'>
+                  {item.content}
+                </div>
+              ) : (
+                <AiChatMessageContent content={item.content} />
+              )
+            ) : null}
+          </div>
+          {appendTiming ? timingRow : null}
+          {noticesByMessageId.get(item.id)?.map((notice) => (
+            <p
+              key={notice.id}
+              role={notice.kind === 'pending' ? 'status' : 'alert'}
+              data-conversation-status={notice.kind}
+              className='ml-7 max-w-full whitespace-pre-wrap text-label leading-5 text-app-label-muted'
+            >
+              {notice.message}
+            </p>
+          ))}
+          {recoverableMessageIds.includes(item.id) && onReviewPendingMessage ? (
+            <button
+              type='button'
+              className='self-end text-section-label underline'
+              onClick={() => onReviewPendingMessage(item.id)}
+            >
+              Review message
+            </button>
+          ) : null}
+        </Fragment>
+      );
+    }
+    if (item.kind === 'delegation') {
+      if (hideAgentActivity) return null;
+      const agents = item.childNodeIds.map((nodeId) => {
+        const node = nodes[nodeId];
+        const status =
+          node?.status === 'completed' || node?.status === 'closed'
+            ? ('done' as const)
+            : node?.status === 'failed' ||
+                node?.status === 'interrupted' ||
+                (node === undefined && item.status === 'failed')
+              ? ('stopped' as const)
+              : node === undefined && item.status === 'completed'
+                ? ('done' as const)
+                : ('working' as const);
+        const detail =
+          status === 'working' ? runningChildProgress(node) : undefined;
+        return {
+          id: nodeId,
+          label:
+            node?.workKind === 'canvas'
+              ? CANVAS_DELEGATION_FALLBACK
+              : delegatedAgentLabel(node?.label, nodeLabel(nodeId), item.label),
+          status,
+          ...(detail ? { detail } : {}),
+        };
+      });
+      return (
+        <div
+          key={item.id}
+          data-transcript-item-kind='delegation'
+          data-transcript-item-id={item.id}
+          className='min-w-0 text-title leading-6 text-foreground'
+        >
+          <AiAgentActivityCard
+            activity={{ kind: 'agent-progress', agents }}
+            onOpenAgent={onOpenNode}
+            onStopAgent={onStopNode}
+            canStopAgent={(nodeId) =>
+              nodes[nodeId]?.capabilities.targetedStop === true
+            }
+          />
+        </div>
+      );
+    }
+    return (
+      <div
+        key={item.id}
+        data-transcript-item-kind='activity'
+        data-transcript-item-id={item.id}
+        data-agent-activity-status={item.status}
+        className='flex min-h-6 min-w-0 items-center gap-3 text-title leading-6 text-app-label-muted'
+      >
+        <span
+          aria-hidden='true'
+          className='flex size-4 shrink-0 items-center justify-center'
+        >
+          <ActivityDot
+            active={
+              item.status === 'in-progress' &&
+              runTiming?.status !== 'completed' &&
+              runTiming?.status !== 'stopped'
+            }
+          />
+        </span>
+        <span className='min-w-0 truncate' title={item.label}>
+          {item.label}
+        </span>
+      </div>
+    );
+  };
+  const rows: {
+    id: string;
+    user: boolean;
+    completion?: boolean;
+    content: ReactNode;
+  }[] = [];
+  let responseCompleted = false;
+  const latestAssistantId = items.findLast(
+    (item) => item.kind === 'message' && item.role === 'assistant',
+  )?.id;
+  const appendCompletion = () => {
+    const lastRow = rows.at(-1);
+    if (responseCompleted && lastRow && !lastRow.user) {
+      rows.push({
+        id: `${lastRow.id}-completion`,
+        user: false,
+        completion: true,
+        content: <AiChatCompletion />,
+      });
+    }
+    responseCompleted = false;
+  };
+  let activity: AgentTranscriptItem[] = [];
+  const flushActivity = () => {
+    if (activity.length === 0) return;
+    const finished =
+      (runTiming !== undefined && runTiming.status !== 'working') ||
+      activity.every(
+        (item) => item.kind !== 'message' && item.status !== 'in-progress',
+      );
+    const content = (
+      <div className='ai-chat-timeline-items flex flex-col gap-3'>
+        {activity.map((item) => renderItem(item, -1))}
+      </div>
+    );
+    rows.push({
+      id: activity[0]!.id,
+      user: false,
+      content: finished ? (
+        <details className='ai-chat-activity-disclosure group min-w-0'>
+          <summary className='flex cursor-pointer list-none items-center gap-3 text-title leading-6 text-app-label-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-foreground [&::-webkit-details-marker]:hidden'>
+            <span
+              aria-hidden='true'
+              className='flex size-4 shrink-0 items-center justify-center'
+            >
+              <ActivityDot />
+            </span>
+            Activity
+            <ChevronDown
+              aria-hidden='true'
+              size={12}
+              className='transition-transform group-open:rotate-180'
+            />
+          </summary>
+          <div className='mt-3'>{content}</div>
+        </details>
+      ) : (
+        content
+      ),
+    });
+    activity = [];
+  };
+  const appendReview = () => {
+    if (!review) return;
+    flushActivity();
+    rows.push({ id: 'design-review', user: false, content: review });
+  };
+  items.forEach((item, index) => {
+    if (item.id === reviewBeforeItemId) appendReview();
+    if (item.kind !== 'message') {
+      if (
+        item.kind === 'activity' &&
+        item.status !== 'in-progress' &&
+        !item.rootProgress
+      )
+        return;
+      if (item.kind !== 'delegation' || !hideAgentActivity) activity.push(item);
+      return;
+    }
+    flushActivity();
+    if (item.role === 'user') appendCompletion();
+    else if (
+      localMessagesById.get(item.id)?.turnCompleted ||
+      (completed && item.id === latestAssistantId)
+    )
+      responseCompleted = true;
+    rows.push({
+      id: item.id,
+      user: item.role === 'user',
+      content: renderItem(item, index),
+    });
+  });
+  flushActivity();
+  if (!items.some((item) => item.id === reviewBeforeItemId)) appendReview();
+  if (completed && rows.at(-1)?.user === false) responseCompleted = true;
+  appendCompletion();
   return (
     <ScrollArea
       role='log'
@@ -132,136 +399,28 @@ export function AiChatTranscript({
       // cannot copy out is worth less than the stray drag-selection the rule
       // prevents. The transcript is the whole of the exception: the composer is
       // already a text field, and everything outside this panel stays locked.
-      className='relative z-[60] min-h-0 flex-1 select-text'
+      // Keep this stacking context below portaled menus so the transcript
+      // cannot intercept pointer events over their options.
+      className='relative z-0 min-h-0 flex-1 select-text selection:bg-foreground/15 selection:text-foreground'
     >
-      {/* The timer belongs to the answer below: 20px before it, 4px after. */}
-      <div className='flex min-h-full flex-col px-5 py-5 [&>*+*]:mt-3 [&>*+[role=timer]]:mt-5 [&>[role=timer]+*]:mt-1'>
+      <div className='flex min-h-full flex-col gap-5 px-5 pb-6 pt-7'>
         {runTiming && lastUserMessageIndex < 0 ? timingRow : null}
-        {items.map((item, itemIndex) => {
-          const appendTiming = itemIndex === lastUserMessageIndex;
-          if (item.kind === 'message') {
-            const localMessage = localMessagesById.get(item.id);
-            return (
-              <Fragment key={item.id}>
-                <div
-                  data-transcript-item-kind='message'
-                  data-transcript-item-id={item.id}
-                  data-message-role={item.role}
-                  className={
-                    item.role === 'user'
-                      ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-2xl bg-[var(--panel-input-bg)] px-3.5 py-2.5 text-title leading-6 text-foreground'
-                      : 'max-w-full whitespace-pre-wrap break-words text-title leading-6 text-foreground'
-                  }
-                >
-                  {localMessage?.attachments?.length ? (
-                    <div className='mb-2 flex gap-2 overflow-x-auto overflow-y-hidden'>
-                      {localMessage.attachments.map((attachment) => (
-                        <AiAttachmentPreview
-                          key={attachment.id}
-                          attachment={attachment}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  {localMessage?.activity?.kind === 'agent-progress' ? (
-                    <AiAgentActivityCard activity={localMessage.activity} />
-                  ) : null}
-                  {localMessage?.activity?.kind === 'run-timing' ? (
-                    <AiFlowTimingRow activity={localMessage.activity} />
-                  ) : null}
-                  {item.content}
-                </div>
-                {noticesByMessageId.get(item.id)?.map((notice) => (
-                  <p
-                    key={notice.id}
-                    role={notice.kind === 'pending' ? 'status' : 'alert'}
-                    data-conversation-status={notice.kind}
-                    className='max-w-full whitespace-pre-wrap text-label leading-5 text-app-label-muted'
-                  >
-                    {notice.message}
-                  </p>
-                ))}
-                {recoverableMessageIds.includes(item.id) &&
-                onReviewPendingMessage ? (
-                  <button
-                    type='button'
-                    className='self-end text-section-label underline'
-                    onClick={() => onReviewPendingMessage(item.id)}
-                  >
-                    Review message
-                  </button>
-                ) : null}
-                {appendTiming ? timingRow : null}
-              </Fragment>
-            );
-          }
-          if (item.kind === 'delegation') {
-            const agents = item.childNodeIds.map((nodeId) => {
-              const node = nodes[nodeId];
-              const status =
-                node?.status === 'completed' || node?.status === 'closed'
-                  ? ('done' as const)
-                  : node?.status === 'failed' ||
-                      node?.status === 'interrupted' ||
-                      (node === undefined && item.status === 'failed')
-                    ? ('stopped' as const)
-                    : node === undefined && item.status === 'completed'
-                      ? ('done' as const)
-                      : ('working' as const);
-              const detail =
-                status === 'working' ? runningChildProgress(node) : undefined;
-              return {
-                id: nodeId,
-                label:
-                  node?.workKind === 'canvas'
-                    ? CANVAS_DELEGATION_FALLBACK
-                    : delegatedAgentLabel(
-                        node?.label,
-                        nodeLabel(nodeId),
-                        item.label,
-                      ),
-                status,
-                ...(detail ? { detail } : {}),
-              };
-            });
-            return (
-              <div
-                key={item.id}
-                data-transcript-item-kind='delegation'
-                data-transcript-item-id={item.id}
-                className='min-w-0 text-title leading-6 text-foreground'
-              >
-                <AiAgentActivityCard
-                  activity={{ kind: 'agent-progress', agents }}
-                  onOpenAgent={onOpenNode}
-                  onStopAgent={onStopNode}
-                  canStopAgent={(nodeId) =>
-                    nodes[nodeId]?.capabilities.targetedStop === true
-                  }
-                />
-              </div>
-            );
-          }
-          if (item.status !== 'in-progress') return null;
-          return (
-            <div
-              key={item.id}
-              data-transcript-item-kind='activity'
-              data-transcript-item-id={item.id}
-              data-agent-activity-status={item.status}
-              className='flex min-h-6 min-w-0 items-center gap-2 text-title leading-6 text-app-label-muted'
-            >
-              <span
-                aria-hidden='true'
-                className='block size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent motion-reduce:animate-none'
-              />
-              <span className='min-w-0 truncate' title={item.label}>
-                {item.label}
-              </span>
-            </div>
-          );
-        })}
-        {review}
+        {rows.map((row, index) => (
+          <div
+            key={row.id}
+            data-completion={row.completion ? '' : undefined}
+            className={`ai-chat-timeline-row flex min-w-0 flex-col gap-5 ${row.user ? (runTiming && row.id === items[lastUserMessageIndex]?.id ? (runTiming.status === 'working' ? 'mb-1' : '') : 'mb-3') : ''}`}
+            data-timeline-connected={
+              !row.user &&
+              rows[index + 1] !== undefined &&
+              !rows[index + 1]?.user
+                ? ''
+                : undefined
+            }
+          >
+            {row.content}
+          </div>
+        ))}
         <div ref={endRef} aria-hidden='true' />
       </div>
     </ScrollArea>

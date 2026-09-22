@@ -1,5 +1,7 @@
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
 import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
+import { useDesignRunWorkspacePanel } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
+import { useDesignRunConversationBinding } from '@/features/design-agent/runtime/designRunConversationOwnership';
 import { useRef, useState, type SetStateAction } from 'react';
 import type {
   AgentModelSummary,
@@ -21,6 +23,12 @@ import type { LocalFileReference } from '@/platform/ClientHost';
 import { AiChatTranscript } from './AiChatTranscript';
 import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
 import type { PendingAgentMessage, AiChatDraft } from './useAiChatTasks';
+
+import {
+  mergeChatTranscript,
+  designReviewAnchor,
+  anchorConversationNotices,
+} from './chatTimeline';
 
 const DOUBLE_ESCAPE_WINDOW_MS = 700;
 
@@ -66,33 +74,6 @@ export interface AiChatSpaceProps {
         stop?(nodeId: string): boolean | Promise<boolean>;
       }>
     | undefined;
-}
-
-function overlayNativeTranscript(
-  localItems: readonly AgentTranscriptItem[],
-  streamedItems: readonly AgentTranscriptItem[],
-  durableMessages: AiTask['messages'],
-  streamedTurnIdByItemId: Readonly<Record<string, string>>,
-): readonly AgentTranscriptItem[] {
-  const durableRolesByTurnId = new Map<string, Set<'user' | 'assistant'>>();
-  for (const message of durableMessages) {
-    const roles =
-      durableRolesByTurnId.get(message.turnId) ??
-      new Set<'user' | 'assistant'>();
-    roles.add(message.role);
-    durableRolesByTurnId.set(message.turnId, roles);
-  }
-  return [
-    ...localItems,
-    ...streamedItems.filter((item) => {
-      if (item.kind !== 'message') return true;
-      const turnId = streamedTurnIdByItemId[item.id];
-      return (
-        turnId === undefined ||
-        !durableRolesByTurnId.get(turnId)?.has(item.role)
-      );
-    }),
-  ];
 }
 
 export function AiChatSpace({
@@ -145,6 +126,17 @@ export function AiChatSpace({
       ? agentRun.state.projection
       : null;
   const rootNode = projection?.nodes[projection.rootNodeId];
+  const designPanel = useDesignRunWorkspacePanel();
+  const designBinding = useDesignRunConversationBinding(
+    designPanel?.session ?? null,
+  );
+  // The durable design card is the progress surface for this conversation run.
+  // Native coordinator metadata can arrive later or be absent on older hosts.
+  const hasDesignProgress =
+    designBinding !== null &&
+    projection !== null &&
+    designBinding.conversationId === task.id &&
+    designBinding.rootRunId === projection.runId;
   const selectedNode =
     projection?.nodes[selectedNodeId ?? projection.rootNodeId] ?? rootNode;
   const parentNode = selectedNode?.parentId
@@ -174,10 +166,9 @@ export function AiChatSpace({
   );
   const selectedTranscriptItems =
     selectedNode && selectedNode.id === projection?.rootNodeId
-      ? overlayNativeTranscript(
-          localMessageItems,
-          selectedNode.transcript,
+      ? mergeChatTranscript(
           task.messages,
+          selectedNode.transcript,
           selectedNode.transcriptTurnIdByItemId,
         )
       : (selectedNode?.transcript ?? localMessageItems);
@@ -356,7 +347,12 @@ export function AiChatSpace({
         items={transcriptItems}
         localMessages={task.messages}
         notices={[
-          ...(task.conversationNotices ?? []),
+          ...anchorConversationNotices(
+            task.conversationNotices ?? [],
+            transcriptItems,
+            task.messages,
+            selectedNode?.transcriptTurnIdByItemId ?? {},
+          ),
           ...pendingMessages
             .filter((message) => message.delivery)
             .map((message) => ({
@@ -382,6 +378,12 @@ export function AiChatSpace({
           .map((message) => message.id)}
         nodes={projection?.nodes}
         onStopNode={runStarted ? agentRun?.stop : undefined}
+        completed={
+          childSelected
+            ? selectedNode?.status === 'completed'
+            : agentRun?.state.kind === 'terminal' &&
+              agentRun.state.outcome === 'completed'
+        }
         runTiming={
           agentRun?.state.kind === 'running' && agentRun.state.timing
             ? { timing: agentRun.state.timing, status: 'working' }
@@ -397,11 +399,18 @@ export function AiChatSpace({
                 ? { timing: agentRun.state.timing, status: 'stopped' }
                 : undefined
         }
+        reviewBeforeItemId={designReviewAnchor(
+          transcriptItems,
+          task.messages,
+          hasDesignProgress ? rootNode : undefined,
+          designBinding?.startedAt,
+        )}
         review={
-          !childSelected ? (
+          !childSelected && designBinding?.conversationId === task.id ? (
             <DesignRunConversationReview conversationId={task.id} />
           ) : null
         }
+        hideAgentActivity={!childSelected && hasDesignProgress}
         endRef={bottomRef}
       />
       <div className='shrink-0 px-3 pb-3 pt-3'>
@@ -547,7 +556,7 @@ export function AiChatSpace({
           aria-label='Drop files to attach'
           className='pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
         >
-          <span className='rounded-full bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
+          <span className='rounded-[12px] bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
             Drop files to attach
           </span>
         </div>
