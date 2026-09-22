@@ -73,9 +73,12 @@ src/
 │   ├── shapeHit.ts            — nodeHitContour: THE contour a node draws, or null;
 │   │                              nodeShapeDistance: how far a world point is from
 │   │                              the shape a node DRAWS, not from its box;
+│   │                              nodeClipContainsPoint: the stroke-free painted
+│   │                              contour gate used by clip traversal;
 │   │                              nodeBoxDistance / onNodeOutlineBand: the box rule
 │   │                              and a slice's band, in the node's OWN space;
-│   │                              distanceToPlacedBox: the bare measurement under both
+│   │                              distanceToPlacedBox: the bare measurement used by
+│   │                              nodeBoxDistance
 │   └── traversal.ts           — hitTest, nodeHitDistance, EffectiveNodeBox
 ├── tokens/                — the whole Token domain: registry + store
 │   ├── TokenDomain.ts         — public create / prepare / types / forProperty facade
@@ -1084,11 +1087,11 @@ drift from the answer the traversal will give.
 
 ```ts
 hitTest(graph, worldPoint, sliceOutlineTolerance?, fullHitIds?, candidateIds?, grabTolerance?, effectiveBox?)
-  // depth-first; respects isInertContainer. When candidateIds is supplied, ALL
-  // per-node work — the affine walk AND the contour solve — is skipped for
-  // non-candidates (sub-linear hit-test — feed the spatial index's hit at the
-  // point). Recursion is UNCHANGED: children of a non-candidate frame are still
-  // visited (a child can lie outside its parent's AABB).
+  // depth-first; respects isInertContainer. When candidateIds is supplied, a
+  // non-candidate skips its own hit affine/contour work. A clipped ancestor
+  // still resolves its affine to gate descendants against the transformed clip
+  // region. Recursion otherwise remains unchanged: children of an unclipped
+  // non-candidate frame are still visited because they may lie outside it.
   //
   // `effectiveBox` is asked, per node, for the box that node is DRAWN in when
   // its own transform does not say — an INSTANCE, whose box follows the
