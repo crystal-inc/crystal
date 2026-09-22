@@ -406,10 +406,12 @@ function ButtonTrigger({
   children,
   label,
   className,
+  disabled = false,
 }: {
   children: ReactNode;
   label: string;
   className?: string;
+  disabled?: boolean;
 }): JSX.Element {
   const level = useMenuLevel();
   const { setButtonTrigger } = level;
@@ -431,6 +433,7 @@ function ButtonTrigger({
     <button
       type='button'
       ref={setRef}
+      disabled={disabled}
       aria-haspopup='menu'
       aria-expanded={level.open}
       aria-label={label}

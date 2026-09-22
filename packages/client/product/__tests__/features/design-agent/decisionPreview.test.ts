@@ -12,7 +12,7 @@ import { WorkspaceDoc } from '@repo/workspace';
 import {
   loadDesignRunDecisionScene,
   renderDesignRunDecisionScene,
-} from '@/features/design-agent/decisionPreview';
+} from '@/features/design-agent/review/decisionPreview';
 import { reviewFixture } from './_reviewFixtures';
 
 function fixture() {

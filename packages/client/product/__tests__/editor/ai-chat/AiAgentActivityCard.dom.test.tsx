@@ -7,7 +7,7 @@ import { renderWithDoc } from '../../_test-utils';
 afterEach(cleanup);
 
 describe('AiAgentActivityCard', () => {
-  it('shows one truncated progress line with navigation and no duplicate Stop', async () => {
+  it('shows readable progress with navigation and no duplicate Stop', async () => {
     const user = userEvent.setup();
     const onOpenAgent = vi.fn();
 
@@ -29,10 +29,10 @@ describe('AiAgentActivityCard', () => {
     );
 
     const detail = screen.getByText('Adding title cards');
-    expect(detail.classList).toContain('truncate');
-    expect(detail.classList).toContain('text-caption');
+    expect(detail.classList).toContain('break-words');
+    expect(detail.classList).toContain('text-label');
     expect(detail.classList).toContain('text-app-label-muted');
-    expect(screen.getByText('Working')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Working' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Open Canvas child' }));
     expect(onOpenAgent).toHaveBeenCalledWith('canvas-child');

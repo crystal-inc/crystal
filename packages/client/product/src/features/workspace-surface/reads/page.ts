@@ -1,7 +1,7 @@
 import type { PageMeta } from '@repo/workspace/surface';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
-import { visiblePages } from '@/features/workspace-surface/savedSamples';
+import { visiblePages } from '@/features/workspace-surface/visiblePages';
 
 export function createPageReads(doc: WorkspaceDoc) {
   return {

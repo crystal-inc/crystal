@@ -1,4 +1,4 @@
-import type { DesignRunSessionStateV2 } from '../designRunSession';
+import type { DesignRunSessionStateV2 } from '../runtime/designRunSession';
 import { projectDesignRunSurface } from './designRunSurface';
 import type { DesignRunCanonicalSyncStatusV2 } from './types';
 

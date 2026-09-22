@@ -7,12 +7,12 @@ import { executionArtifactRoot } from '../../../config/executionProfile.ts';
 import { isVisualBaselineUpdate } from '../../../config/visualBaseline.ts';
 import { recordArtifactError } from '../../../reporting/failureArtifacts/state.ts';
 import type { E2ETarget } from '../../core/runtime/target.ts';
-import type { FrontierRenderPngResult } from '../../frontier-render/frontierRender.ts';
+import type { CandidateRenderPngResult } from '../../candidate-render/candidateRender.ts';
 import {
-  FRONTIER_RENDER_E2E_TRANSPORT_LIMITS,
-  type FrontierRenderArtifactManifest,
-  type FrontierRendererIdentity,
-} from '../../frontier-render/bridge.ts';
+  CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS,
+  type CandidateRenderArtifactManifest,
+  type CandidateRendererIdentity,
+} from '../../candidate-render/bridge.ts';
 import { visualBaselineDirectory } from './baselinePaths.ts';
 import { assertVisualTag, E2E_ROOT } from './visualArtifacts.ts';
 import {
@@ -94,7 +94,7 @@ interface ReturnedPngBaselineMetadataV1 {
   readonly targetId: string;
   readonly executionProfileKey: string;
   readonly visualBaselineKey: string;
-  readonly renderer: FrontierRendererIdentity;
+  readonly renderer: CandidateRendererIdentity;
   readonly artifact: {
     readonly sourceSnapshotHash: string;
     readonly rootIds: readonly string[];
@@ -106,7 +106,7 @@ interface ReturnedPngBaselineMetadataV1 {
 
 interface OwnedReturnedPng {
   readonly pngBytes: Buffer;
-  readonly artifact: FrontierRenderArtifactManifest;
+  readonly artifact: CandidateRenderArtifactManifest;
 }
 
 interface MatcherOptions {
@@ -120,7 +120,7 @@ function byteLengthDelimited(value: string): string {
 }
 
 export function rendererBaselineKey(
-  renderer: FrontierRendererIdentity,
+  renderer: CandidateRendererIdentity,
 ): string {
   const canonical = RENDERER_KEYS.map(
     (field) =>
@@ -130,7 +130,7 @@ export function rendererBaselineKey(
 }
 
 export function returnedPngBaselinePaths(
-  renderer: FrontierRendererIdentity,
+  renderer: CandidateRendererIdentity,
   target: Readonly<E2ETarget>,
   execution: ExecutionContext,
   tag: string,
@@ -179,7 +179,7 @@ function boundedString(value: unknown, label: string): string {
     typeof value !== 'string' ||
     value.length === 0 ||
     value.length >
-      FRONTIER_RENDER_E2E_TRANSPORT_LIMITS.maxIdentityStringCodeUnits
+      CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.maxIdentityStringCodeUnits
   ) {
     throw new Error(`${label} must be a non-empty bounded string`);
   }
@@ -204,7 +204,7 @@ function positiveSafeInteger(value: unknown, label: string): number {
 function parseRenderer(
   value: unknown,
   label: string,
-): FrontierRendererIdentity {
+): CandidateRendererIdentity {
   const source = record(value, label);
   exactKeys(source, RENDERER_KEYS, label);
   return Object.freeze({
@@ -219,7 +219,7 @@ function parseRootIds(value: unknown, label: string): readonly string[] {
   if (
     !Array.isArray(value) ||
     value.length === 0 ||
-    value.length > FRONTIER_RENDER_E2E_TRANSPORT_LIMITS.maxRootIds
+    value.length > CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.maxRootIds
   ) {
     throw new Error(`${label} must be a non-empty bounded array`);
   }
@@ -232,12 +232,12 @@ function parseRootIds(value: unknown, label: string): readonly string[] {
   return Object.freeze(rootIds);
 }
 
-function ownReturnedPng(result: FrontierRenderPngResult): OwnedReturnedPng {
+function ownReturnedPng(result: CandidateRenderPngResult): OwnedReturnedPng {
   if (
-    result.pngBytes.length > FRONTIER_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes
+    result.pngBytes.length > CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes
   ) {
     throw new Error(
-      `Returned PNG exceeds ${FRONTIER_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes} encoded bytes`,
+      `Returned PNG exceeds ${CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes} encoded bytes`,
     );
   }
   const bytes = Buffer.from(result.pngBytes);
@@ -435,7 +435,7 @@ function validateBaselinePair(
   metadataBytes: Buffer,
   target: Readonly<E2ETarget>,
   execution: ExecutionContext,
-  renderer: FrontierRendererIdentity,
+  renderer: CandidateRendererIdentity,
 ): ReturnedPngBaselineMetadataV1 {
   const metadata = parseMetadata(metadataBytes);
   const decoded = validateSupportedPng(
@@ -687,7 +687,7 @@ async function readPair(
   }
   assertBoundedStatSize(
     pngStat,
-    FRONTIER_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes,
+    CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes,
     'Returned-PNG baseline PNG',
   );
   assertBoundedStatSize(
@@ -701,7 +701,7 @@ async function readPair(
   ]);
   assertBoundedReadSize(
     png,
-    FRONTIER_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes,
+    CANDIDATE_RENDER_E2E_TRANSPORT_LIMITS.maxPngBytes,
     'Returned-PNG baseline PNG',
   );
   assertBoundedReadSize(
@@ -1022,7 +1022,7 @@ export function createReturnedPngMatcher(options: MatcherOptions = {}) {
     isUpdate: options.isUpdate ?? isVisualBaselineUpdate,
   };
   return async function matchReturnedPng(
-    result: FrontierRenderPngResult,
+    result: CandidateRenderPngResult,
     target: Readonly<E2ETarget>,
     execution: ExecutionContext,
     tag: string,

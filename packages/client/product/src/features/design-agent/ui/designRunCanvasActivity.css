@@ -1,0 +1,19 @@
+@keyframes design-run-element-highlight {
+  0%,
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.design-run-element-highlight {
+  animation: design-run-element-highlight 1.4s ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .design-run-element-highlight {
+    animation: none;
+  }
+}

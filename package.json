@@ -14,7 +14,7 @@
     "web:landing": "pnpm --filter=landing exec vinext dev --port 3002",
     "web:test": "pnpm --filter=web test",
     "web:check-types": "pnpm --filter=web check-types",
-    "native:dev": "bash apps/server/local/native-dev.sh",
+    "native:dev": "node scripts/native-dev.mjs",
     "native:ios": "turbo run native#dev:ios native#dev:ios:tauri",
     "native:build:macos": "turbo run native#build:macos",
     "native:build:ios": "turbo run native#build:ios",

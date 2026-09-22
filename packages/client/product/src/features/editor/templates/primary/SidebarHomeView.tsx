@@ -26,7 +26,6 @@ import {
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
-import { useAiFlowDemoPresence } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
@@ -326,11 +325,10 @@ function SidebarHomeViewContent() {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
-  const { runningTaskIds } = useAiFlowDemoPresence();
-  const aiFlowRunningTaskIds = new Set(runningTaskIds);
+  const runningTaskIds = new Set<string>();
   for (const task of workSpace.tasks) {
     const run = workSpace.agentRun(task.id).state;
-    if (run.kind === 'running') aiFlowRunningTaskIds.add(task.id);
+    if (run.kind === 'running') runningTaskIds.add(task.id);
   }
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -675,7 +673,7 @@ function SidebarHomeViewContent() {
                         >
                           <span className='truncate'>{task.title}</span>
                           <AiFlowTaskStatus
-                            running={aiFlowRunningTaskIds.has(task.id)}
+                            running={runningTaskIds.has(task.id)}
                           />
                         </AppShell.Menu.Button>
                       )}

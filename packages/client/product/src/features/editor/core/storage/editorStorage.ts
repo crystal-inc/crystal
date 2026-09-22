@@ -15,6 +15,8 @@
 /** Registry of editor storage keys — no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
   canvasAccessibility: 'canvasAccessibility',
+  chatRecovery: 'chatRecovery',
+  designApprovalMode: 'designApprovalMode',
   sidebarView: 'sidebarView',
   sidebarWidth: 'panel:sidebar:width',
   sidebarTasksWidth: 'panel:sidebar:tasks:width',
@@ -30,6 +32,7 @@ export const EDITOR_STORAGE_KEYS = {
   /** Height of the Token Themes + Sets region above the Tokens list. */
   tokensTopHeight: 'panel:tokens:top:height',
   canvasPreferences: 'canvasPreferences',
+  canvasAutocomplete: 'canvasAutocomplete',
   /** User-defined frame sizes shown in the "Create Frame" inspector's Custom group. */
   customFramePresets: 'customFramePresets',
   /** Collapsed page groups, keyed by workspace id then group id. */

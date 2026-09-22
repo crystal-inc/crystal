@@ -20,8 +20,8 @@ import {
   prepareCheckpointArtifact,
   type CheckpointArtifactExpectationsV2,
   type CheckpointResourcePreparerV2,
-} from '@/features/design-agent/checkpointArtifact';
-import { createCheckpointProjection } from '@/features/design-agent/checkpointProjection';
+} from '@/features/design-agent/checkpoints/checkpointArtifact';
+import { createCheckpointProjection } from '@/features/design-agent/checkpoints/checkpointProjection';
 import { snapshot as runSnapshot } from './_eventFixtures';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
@@ -390,6 +390,13 @@ describe('checkpoint artifact validation', () => {
     ]);
     expect(prepared.ghosts[0]?.node.components.transform.x).toBe(20);
     expect(prepared.bounds).toEqual({ x: 20, y: 0, width: 100, height: 100 });
+    expect(prepared.activityNodes?.root).toMatchObject({
+      parentId: null,
+      visible: true,
+      bounds: { x: 20, y: 0, width: 100, height: 100 },
+      contentHash: expect.stringMatching(/^sha256:/),
+    });
+    expect(prepared.activityNodes?.child?.parentId).toBe('root');
     expect(prepared.manifest.fences).toEqual(checkpoint.manifest.fences);
     expect(prepared.placementHash).toBe(
       hashNativeScenePlacement(

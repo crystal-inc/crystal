@@ -3,7 +3,7 @@ import { RunStartPolicySchema } from '@repo/api-contracts';
 import {
   designRunDraftRequirements,
   resolveDesignRunDraft,
-} from '@/features/design-agent/designRunComposer';
+} from '@/features/design-agent/ui/designRunComposer';
 import { EMPTY_DESIGN_RUN_DRAFT } from '@/features/design-agent/ui/designRunDraft';
 import type { DesignRunStartOptionsV2 } from '@/features/design-agent/ui/types';
 import { digest } from './_eventFixtures';
