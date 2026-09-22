@@ -1,26 +1,45 @@
-import { useState, type ReactNode } from 'react';
+import { DesignRunProgress } from './DesignRunProgress';
+import { designRunActivityMessage } from './designRunActivity';
+import { useDesignRunConversationOwner } from '../runtime/designRunConversationOwnership';
+import { useDesignApprovalMode } from './designApprovalMode';
+import type { ReactNode } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   useDesignRunWorkspacePanel,
   type DesignRunWorkspacePanelV2,
-} from '../DesignRunWorkspaceProvider';
-import { useDesignRun } from '../useDesignRun';
+} from '../composition/DesignRunWorkspaceProvider';
+import { useDesignRun } from './useDesignRun';
 import { projectDesignRunSurface } from './designRunSurface';
 import { useDesignRunCommands } from './useDesignRunCommands';
 import { revealDesignProposal } from './DesignRunCanvasReview';
 
 /** The document's pending design, reviewed inside the AI conversation. */
-export function DesignRunConversationReview() {
+export function DesignRunConversationReview({
+  conversationId,
+  embedded = false,
+}: Readonly<{ conversationId?: string; embedded?: boolean }> = {}) {
   const panel = useDesignRunWorkspacePanel();
   if (panel === null) return null;
-  return <BoundDesignRunConversationReview panel={panel} />;
+  return (
+    <BoundDesignRunConversationReview
+      panel={panel}
+      conversationId={conversationId}
+      embedded={embedded}
+    />
+  );
 }
 
 const REJECT_REASON = 'Rejected in the conversation';
 
 function BoundDesignRunConversationReview({
   panel,
-}: Readonly<{ panel: DesignRunWorkspacePanelV2 }>) {
+  conversationId,
+  embedded,
+}: Readonly<{
+  panel: DesignRunWorkspacePanelV2;
+  conversationId?: string;
+  embedded: boolean;
+}>) {
   'use no memo';
   // Authority changes when the preview is presented, without replacing the
   // session. React Compiler must not cache its imperative availability reads.
@@ -30,14 +49,21 @@ function BoundDesignRunConversationReview({
     state,
     panel.allowedCommands,
   );
-  const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   const view = state.viewState;
+  const approvalMode = useDesignApprovalMode(
+    (store) => store.runs[state.runId ?? '']?.mode,
+  );
+
+  const owner = useDesignRunConversationOwner(panel.session, state.runId);
+  if (conversationId !== undefined && owner !== conversationId) return null;
 
   if (state.phase === 'FAILED' || state.connectionStatus === 'FATAL') {
     return (
       <Frame label='Design run connection'>
-        <p className='text-label text-foreground'>
-          The AI connection needs attention.
+        <p className='text-title leading-6 text-foreground'>
+          {view?.activeCheckpoint?.liveApplication
+            ? 'The AI connection needs attention. Saved layers remain in the document.'
+            : 'The AI connection needs attention.'}
         </p>
         <Button
           variant='ghost'
@@ -53,26 +79,32 @@ function BoundDesignRunConversationReview({
   const surface = projectDesignRunSurface(view, panel.canonicalSyncStatus);
   const settled = view.outcome !== null || view.authoritativeCommit !== null;
   if (settled) {
-    // A commit leaves the document as the result; every other ending is said
-    // once and can be put away.
-    if (view.authoritativeCommit !== null) {
-      return panel.canonicalSyncStatus === 'SYNCED' ? null : (
+    // Keep synchronization visible until the saved document is ready.
+    if (
+      view.authoritativeCommit !== null &&
+      panel.canonicalSyncStatus !== 'SYNCED'
+    ) {
+      return (
         <Frame label='Design synchronization'>
-          <p role='status' className='text-label text-foreground-secondary'>
+          <p
+            role='status'
+            className='text-title leading-6 text-foreground-secondary'
+          >
             Accepted — syncing the canvas…
           </p>
         </Frame>
       );
     }
-    if (dismissedRunId === view.runId) return null;
     return (
       <Frame label='Design run result'>
-        <p className='text-label text-foreground'>
-          {surface.terminal ?? 'The design run has ended.'}
-        </p>
-        <Button variant='ghost' onClick={() => setDismissedRunId(view.runId)}>
-          Dismiss
-        </Button>
+        <DesignRunProgress
+          message={surface.terminal ?? 'The design run has ended.'}
+          awaitingDraft={false}
+          progress={view.activity.progress}
+          fresh={false}
+          embedded={embedded}
+          ended
+        />
       </Frame>
     );
   }
@@ -95,7 +127,9 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'SELECTION') {
     return (
       <Frame label='Choose a design direction' failure={failure}>
-        <p className='text-label text-foreground'>Choose a direction</p>
+        <p className='text-title leading-6 text-foreground'>
+          Choose a direction
+        </p>
         <div className='flex flex-wrap gap-1'>
           {interaction.candidateIds.map((candidateId, index) => {
             const intent = { kind: 'SELECT_CANDIDATE' as const, candidateId };
@@ -123,12 +157,16 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'APPROVAL') {
     const presentation = panel.checkpointPresentation;
     const projected =
-      presentation?.status === 'PROJECTED' && presentation.bounds;
+      presentation?.status === 'PROJECTED' &&
+      presentation.nativePresented === true &&
+      presentation.bounds;
     return (
       <Frame label='Review proposed design' failure={failure}>
         <p role='status' className='text-label text-app-label-muted'>
           {projected
-            ? 'Ready to review on the canvas'
+            ? approvalMode === 'full'
+              ? 'Design on canvas · Full'
+              : 'Ready to review on the canvas'
             : presentation?.status === 'BLOCKED'
               ? 'The design could not be shown on the canvas.'
               : 'Preparing the design on the canvas…'}
@@ -144,6 +182,14 @@ function BoundDesignRunConversationReview({
         ) : (
           <DiscardButton commands={commands} />
         )}
+        {presentation?.status === 'BLOCKED' ? (
+          <Button
+            variant='ghost'
+            onClick={() => void panel.session.restore().catch(() => undefined)}
+          >
+            Retry canvas
+          </Button>
+        ) : null}
         {panel.reviewState?.status === 'FAILED' && panel.onRetryReview ? (
           <Button variant='ghost' onClick={panel.onRetryReview}>
             Retry review
@@ -157,7 +203,7 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'CONFLICT') {
     return (
       <Frame label='Design conflict' failure={failure}>
-        <p className='text-label text-foreground'>
+        <p className='text-title leading-6 text-foreground'>
           The document changed while this design was being made.
         </p>
         <Button
@@ -177,14 +223,58 @@ function BoundDesignRunConversationReview({
     );
   }
 
+  const progressFresh =
+    view.activity.fresh &&
+    state.connectionStatus !== 'CONNECTION_DEGRADED' &&
+    state.connectionStatus !== 'RECONCILING';
+  const hasProgressActions =
+    commands.allowed.has('RESUME') ||
+    commands.commandsPending ||
+    commands.uncertainCommands ||
+    retry !== null;
+
   return (
     <Frame label='Design run activity' failure={failure}>
-      <p role='status' className='text-label text-foreground'>
-        {interaction?.kind === 'MANUAL_REVIEW'
-          ? 'This design needs a manual review.'
-          : `${surface.stage}…`}
-      </p>
-      {retry}
+      <DesignRunProgress
+        embedded={embedded}
+        message={
+          interaction?.kind === 'MANUAL_REVIEW'
+            ? 'This design needs a manual review.'
+            : designRunActivityMessage(
+                view,
+                state.connectionStatus === 'CONNECTION_DEGRADED' ||
+                  state.connectionStatus === 'RECONCILING',
+              )
+        }
+        awaitingDraft={
+          view.activeCheckpoint === null && view.pendingInteraction === null
+        }
+        progress={view.activity.progress}
+        fresh={progressFresh}
+        actions={
+          hasProgressActions ? (
+            <>
+              {commands.allowed.has('RESUME') ? (
+                <Button
+                  variant='ghost'
+                  className='h-7 text-label font-normal'
+                  disabled={commands.commandDisabled}
+                  onClick={() => void commands.dispatch({ kind: 'RESUME' })}
+                >
+                  Resume
+                </Button>
+              ) : null}
+              {commands.commandsPending ? (
+                <span role='status'>Sending request…</span>
+              ) : null}
+              {commands.uncertainCommands ? (
+                <span role='status'>The request has not been confirmed.</span>
+              ) : null}
+              {retry}
+            </>
+          ) : null
+        }
+      />
     </Frame>
   );
 }
@@ -224,11 +314,14 @@ function Frame({
     <div className='w-full min-w-0'>
       <section
         aria-label={label}
-        className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1'
+        className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-title leading-6'
       >
         {children}
         {failure ? (
-          <p role='alert' className='basis-full text-label text-danger'>
+          <p
+            role='alert'
+            className='basis-full text-label leading-5 text-danger'
+          >
             {failure}
           </p>
         ) : null}

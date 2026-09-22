@@ -64,8 +64,8 @@ describe('AiChatInput', () => {
     render(<Harness onSubmit={vi.fn()} />);
 
     const prompt = screen.getByRole('region', { name: 'AI prompt' });
-    expect(prompt.classList.contains('focus-within:ring-2')).toBe(true);
-    expect(prompt.classList.contains('focus-within:ring-primary/30')).toBe(
+    expect(prompt.classList.contains('focus-within:ring-1')).toBe(true);
+    expect(prompt.classList.contains('focus-within:ring-foreground/15')).toBe(
       true,
     );
     expect(prompt.style.borderRadius).toBe('12px');
@@ -405,8 +405,8 @@ describe('AiChatInput', () => {
     const send = screen.getByRole('button', { name: 'Send' });
 
     expect(Array.from(actions.children)).toEqual([leading, send]);
-    expect(actions.classList.contains('right-3')).toBe(true);
-    expect(actions.classList.contains('gap-3')).toBe(true);
+    expect(actions.parentElement?.classList.contains('justify-between')).toBe(true);
+    expect(actions.classList.contains('min-w-0')).toBe(true);
   });
 
   it('disables both accessible submission controls and refuses programmatic submission', () => {

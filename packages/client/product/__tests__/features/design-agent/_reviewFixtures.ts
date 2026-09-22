@@ -1,7 +1,7 @@
 import { decisionSceneFixture } from './_decisionSceneFixtures';
 import type { RunReviewArtifactV1 } from '@repo/api-contracts';
 import { sha256Bytes } from '@repo/shared';
-import { createDesignRunViewState } from '@/features/design-agent/designRunReducer';
+import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
 import { digest, fences, snapshot } from './_eventFixtures';
 
 export function reviewFixture(grantId?: string) {

@@ -1,7 +1,7 @@
 import { expect } from '@wdio/globals';
 
 import {
-  createFrontierRenderHarness,
+  createCandidateRenderHarness,
   createHarness,
 } from '../../harness/index.ts';
 import { currentTestFile } from '../../harness/core/runtime/testFile.ts';
@@ -16,13 +16,13 @@ describe('renderer candidate export — exact returned PNG', () => {
     // The capability corpus builds its own scene, so the only precondition is a
     // clean document.
     await app.prepareScenario('empty');
-    const frontierRender = createFrontierRenderHarness(
+    const candidateRender = createCandidateRenderHarness(
       target,
       automationProfile,
       input,
     );
 
-    const readiness = await frontierRender.run('missing-font-readiness');
+    const readiness = await candidateRender.run('missing-font-readiness');
     expect(readiness.status.state).toBe('failed');
     if (readiness.status.state !== 'failed') {
       throw new Error('Missing-font readiness unexpectedly returned PNG bytes');
@@ -39,10 +39,10 @@ describe('renderer candidate export — exact returned PNG', () => {
       },
     ]);
 
-    const result = await frontierRender.run('capability-corpus');
+    const result = await candidateRender.run('capability-corpus');
     expect(result.status.state).toBe('succeeded');
     if (result.status.state !== 'succeeded' || result.pngBytes === undefined) {
-      throw new Error('Frontier capability corpus did not return PNG bytes');
+      throw new Error('Candidate capability corpus did not return PNG bytes');
     }
     await matchReturnedPng(
       { status: result.status, pngBytes: result.pngBytes },

@@ -143,31 +143,6 @@ export interface WorkspaceReads {
   getWorkspaceMeta(): Promise<WorkspaceMeta>;
 }
 
-/** Metadata for one saved sample — a top-level frame-clone on the hidden samples page. */
-export interface SavedSampleMeta {
-  /** The clone root's node id on the samples page. */
-  id: string;
-  /** Display name (the original frame's name at save time). */
-  name: string;
-}
-
-/**
- * Save / list / delete / replay-instantiate design samples. Backed by a hidden
- * `__samples__` page in the doc (lossless `deepCloneSubtree`, persists via Yjs).
- */
-export interface WorkspaceSavedSamples {
-  /** Clone the selected subtree onto the samples page. Returns its meta, or
-   *  null if `selectedId` doesn't exist on the active page. */
-  save(selectedId: string): Promise<SavedSampleMeta | null>;
-  /** List saved samples (the samples page's top-level frames). */
-  list(): Promise<SavedSampleMeta[]>;
-  /** Remove a saved sample (recursive). */
-  delete(id: string): Promise<void>;
-  /** Clone a saved sample onto the ACTIVE page at its original position.
-   *  Returns the new active-page root id, or null if the sample is missing. */
-  instantiate(id: string): Promise<string | null>;
-}
-
 // ── Awareness (keyed presence, generic) ─────────────────────────
 export interface WorkspaceAwareness {
   set<T>(key: string, value: T | null): void;
@@ -238,14 +213,6 @@ export interface FocusBoundsOptions extends FitBoundsOptions {
   durationMs?: number;
 }
 
-export interface SnapshotOptions {
-  /** Extract resolution multiplier; default 1 (a critique needs no DPR). */
-  resolution?: number;
-  format?: 'png' | 'jpg' | 'webp';
-  /** 0–1 for lossy formats. */
-  quality?: number;
-}
-
 export interface WorkspaceControls {
   /**
    * Animate the local viewport to fit `bounds` (world space) inside the
@@ -255,31 +222,15 @@ export interface WorkspaceControls {
    */
   focusBounds(bounds: Bounds, options?: FocusBoundsOptions): void;
   /**
-   * Capture a node's rendered subtree (e.g. a screen frame) as an image data
-   * URL via the renderer. Resolves `null` when no renderer is mounted (headless)
-   * or the node isn't rendered on the active page. OPTIONAL — surfaces without a
-   * live renderer (test stubs) omit it; callers degrade gracefully. Used by AI
-   * vision features.
-   */
-  snapshot?(nodeId: string, options?: SnapshotOptions): Promise<string | null>;
-  /**
    * Force-load and wait for every font used by the active page to be registered
    * with the renderer, so text paints its intended face immediately instead of
    * racing asynchronous font loading.
    * Resolves when all used fonts are ready OR `timeoutMs` elapses (whichever
    * first) — callers proceed regardless so a stuck/unavailable font never hangs
-   * the flow. OPTIONAL — headless/test surfaces omit it. Used by the AI replay
-   * to prewarm fonts before revealing generated text.
+   * the flow. OPTIONAL — headless/test surfaces omit it. The plugin font port
+   * uses this to prepare fonts before inspecting rendered text.
    */
   awaitFontsReady?(options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<void>;
-  /**
-   * Report whether a generation is in progress (an agent run or a sample
-   * replay), so the host can show its generation indicator for the WHOLE run —
-   * from the first call with `true` until the matching `false`. Session-state,
-   * per-user. OPTIONAL — headless/test surfaces omit it; callers invoke it
-   * defensively (`controls.setGenerating?.(true)`).
-   */
-  setGenerating?(on: boolean): void;
 }
 
 // ── The full surface ─────────────────────────────────────────────
@@ -289,7 +240,6 @@ export interface WorkspaceSurface {
   awareness: WorkspaceAwareness;
   actions: WorkspaceActions;
   controls: WorkspaceControls;
-  savedSamples: WorkspaceSavedSamples;
   transact<T>(label: string, fn: (actions: WorkspaceActions) => Promise<T>): Promise<T>;
   /**
    * Run an async write that should NOT appear in the undo stack — the

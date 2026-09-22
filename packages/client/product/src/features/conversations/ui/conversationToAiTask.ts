@@ -8,6 +8,10 @@ import {
   type Conversation,
 } from '../domain/conversation';
 
+function assistantPartMessageId(entryId: string, partIndex: number): string {
+  return partIndex === 0 ? entryId : `${entryId}:part:${partIndex}`;
+}
+
 export function conversationToAiTask(
   conversation: Conversation,
   options: { readonly pendingIsLive?: boolean } = {},
@@ -22,13 +26,19 @@ export function conversationToAiTask(
           turnId: turn.id,
           role: 'user',
           content: entry.text,
+          createdAt: entry.createdAt,
         });
       } else {
-        messages.push({
-          id: entry.id,
-          turnId: turn.id,
-          role: 'assistant',
-          content: entry.parts.map((part) => part.text).join('\n'),
+        entry.parts.forEach((part, partIndex) => {
+          messages.push({
+            id: assistantPartMessageId(entry.id, partIndex),
+            turnId: turn.id,
+            role: 'assistant',
+            turnCompleted: turn.status === 'completed',
+            content: part.text,
+            phase: part.phase,
+            createdAt: entry.createdAt,
+          });
         });
       }
     }
@@ -48,7 +58,13 @@ export function conversationToAiTask(
     ) {
       conversationNotices.push({
         id: `${turn.id}-status`,
-        afterMessageId: lastEntry.id,
+        afterMessageId:
+          lastEntry.kind === 'assistant-message'
+            ? assistantPartMessageId(
+                lastEntry.id,
+                Math.max(0, lastEntry.parts.length - 1),
+              )
+            : lastEntry.id,
         kind: turn.status,
         message:
           turn.error ??

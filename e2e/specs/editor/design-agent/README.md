@@ -1,51 +1,86 @@
 # Live native AI gate
 
-This explicit-only macOS embedded test uses the normal dashboard, normal test-account
-sign-in, the configured real provider and the actual native renderer. It creates
-three new draft workspaces in the isolated local test database. Two requests reach
-materialized review and explicit approval; the third is cancelled through the UI.
-It does not activate fixture scenarios, mutate the database or manufacture review,
-approval, canonical-commit or presentation evidence.
+This explicit-only macOS embedded test creates a workspace through the normal
+dashboard, selects **Full** in the AI composer and submits `create rect` or
+`create Netflix-like app`. It requires actual chat delegation, a real provider
+run and an authoritative `LIVE_APPLIED` outcome with `stopReason: completed`.
+Saved partial work fails. Completion may remain `unverified` because content
+measurement does not certify visual quality.
 
-The provider model and credentials are configured on the real server deployment;
-record that deployment configuration alongside the run and correlate its durable
-provider receipts when inspecting model usage. The test does not add a product
-model selector or pretend an environment label verifies the deployed model.
+The receipt must bind the document, run and final checkpoint. Its saved roots
+must appear in the canonical canvas with positive geometry and in the normal
+Layers panel. The native renderer must present its current scene. Reload must
+restore the same layer identities and durable receipt. The composed case requires
+at least ten layers. A third, separately selectable case tests cancellation and
+accepts earlier saved LIVE work only when the outcome reports cancellation.
+
+Before reload, the parent conversation must show its completed timer, no active
+stop control, pending activity or error notice, and a final assistant message. After reload, native presentation must use a new host instance
+or a strictly newer scene generation. Retaining the old presented texture is
+insufficient even when its pixels match.
+
+Native pixels also have to change from the fresh empty workspace: at least 256
+pixels and a solid 8×8 area must differ by more than 16 in a color channel. Fine
+grid lines or selection outlines alone cannot pass. Normal **Fit canvas** controls
+set the viewport before saved/reloaded captures, whose dimensions must agree.
+At least 90% of saved content pixels must survive reload within that color
+tolerance. This proves native content and reload consistency, not a backend node
+hash or aesthetic correctness.
+
+The gate never activates fixture scenarios, calls the start RPC directly, writes
+application stores or manufactures provider, commit or presentation evidence.
+Authenticated public RPC reads observe the run; session credentials stay inside
+the browser. Correlate the reported `runId` with server provider effects and
+durable events to verify the deployed model and diagnose failures.
 
 Before running:
 
-- Start isolated local API, database, object storage and identity-provider services.
-  Build the normal native frontend with its API/auth endpoints pointing to those
-  services. Do not point it at a personal or production account.
-- Build the native `e2e-runtime` app bundle using the existing macOS E2E build flow.
-  The embedded profile and `CrystalNativeRuntimeService` launch and activate that
-  real bundle. Use `--no-build` only when that bundle is already current.
-- Unlock the Mac and leave Crystal visible in the foreground. A locked or hidden
-  window cannot produce an actual Metal presentation receipt; the test fails with
-  this precondition before sending a model request.
-- Export `CRYSTAL_LIVE_AI=1`, `CRYSTAL_LIVE_AI_APP_URL` (local frontend origin),
-  `CRYSTAL_LIVE_AI_AUTH_ORIGIN` (local identity-provider origin),
-  `CRYSTAL_LIVE_AI_LOGIN` and `CRYSTAL_LIVE_AI_PASSWORD` from the test environment.
-  No credentials are committed here. Origins accept loopback hosts only, with no
-  path, query, fragment or embedded credentials.
+- Start the isolated local API, database, object storage and identity provider.
+  The supported native local setup serves the frontend at
+  `http://localhost:5172`, proxies API routes to `http://localhost:3011` and uses
+  the identity provider at `http://localhost:5556`.
+- Export `CRYSTAL_LIVE_AI=1`, `CRYSTAL_LIVE_AI_APP_URL=http://localhost:5172`,
+  `CRYSTAL_LIVE_AI_AUTH_ORIGIN=http://localhost:5556`, `CRYSTAL_LIVE_AI_LOGIN` and
+  `CRYSTAL_LIVE_AI_PASSWORD` from the local test environment. Use the isolated
+  test account. Credentials must never enter logs or artifact names.
+- Unlock the Mac and leave Crystal visible in the foreground. Hidden native
+  rendering cannot prove actual presentation, so the gate fails this precondition.
 
-From the repository root:
+Build the native E2E bundle from the repository root:
 
 ```sh
-pnpm e2e:macos --spec specs/editor/design-agent/live-prompt-to-commit.e2e.ts --profile embedded --no-build
+VITE_API_URL=http://localhost:5172 VITE_LOCAL_DOCUMENT_CONNECTION=true VITE_AUTH_SIGN_IN_URL=http://localhost:5172/auth/oidc/local/start pnpm e2e:build:macos
 ```
 
-Optional `CRYSTAL_LIVE_AI_SIMPLE_PROMPT` and `CRYSTAL_LIVE_AI_COMPLEX_PROMPT`
-override the two real prompts. They remain ordinary composer text and never enter
-the navigation URL. A request requiring manual confirmations needs a dedicated
-assertion that verifies each relevant review item; this gate will not tick them
-blindly. Keep those cases separate from these default machine-verifiable requests.
+The E2E bundle permits its remote native bridge only at
+`http://localhost:5172`. Identity-provider navigation and sign-in at port 5556 use
+standard WebDriver controls and need no native bridge permission. Although
+configuration validation accepts other loopback origins, a different frontend
+origin requires an explicit E2E capability update and rebuild. This remote
+permission does not enter the production bundle.
 
-The gate is excluded from `full` and `editor`. Explicit selection without its
-opt-in configuration fails rather than silently skipping or using a fake provider.
-Review and completion evidence is saved under the execution's `live-ai` artifact
-directory. WebKit screenshots show the proposal image and controls but exclude the
-Metal underlay. Completion additionally requires the native host's real presented
-scene generation to match its current scene. Failure observations are read-only
-and never replace the original failure; cancellation is attempted only through an
-available normal UI control. Test documents are retained for diagnosis.
+Run the rectangle first, then the composed case:
+
+```sh
+pnpm e2e:macos --spec specs/editor/design-agent/live-prompt-to-commit.e2e.ts --profile embedded --no-build --grep LIVE-AI-001
+pnpm e2e:macos --spec specs/editor/design-agent/live-prompt-to-commit.e2e.ts --profile embedded --no-build --grep LIVE-AI-002
+```
+
+Use `--grep LIVE-AI-003` for cancellation or omit `--grep` for all three.
+`--no-build` requires a current bundle. Optional `CRYSTAL_LIVE_AI_SIMPLE_PROMPT`
+and `CRYSTAL_LIVE_AI_COMPLEX_PROMPT` replace ordinary composer text. The gate has
+an eight-minute provider deadline and does not retry a failed paid request.
+
+The gate is excluded from `full` and `editor`. Missing opt-in or required
+configuration fails rather than skipping. Artifacts under the execution's
+`live-ai` directory include bounded transcript/layer observations, authoritative
+snapshots, progress JSONL and WebView screenshots. Successful saved/reloaded
+stages also capture actual native RGBA pixels as PNGs, bounded to 4.5 megapixels;
+WebView screenshots alone exclude the Metal underlay. PNG encoding uses a
+detached canvas and cannot alter the product document. The empty baseline, pixel
+comparison counts and latest failed native readback are retained too.
+
+Failure observation is read-only and preserves the original failure. The gate
+attempts cancellation only through an available normal UI control. Test
+documents remain available for diagnosis. Passing proves the persisted and
+presented execution path; inspect the native PNGs when assessing design quality.

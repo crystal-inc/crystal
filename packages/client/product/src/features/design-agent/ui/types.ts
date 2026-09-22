@@ -7,7 +7,7 @@ import type {
   RunStartPolicyV1,
   RunStatusV1,
 } from '@repo/api-contracts';
-import type { DesignRunDestinationOptionV2 } from '../designRunRuntime';
+import type { DesignRunDestinationOptionV2 } from '../runtime/designRunRuntime';
 
 export type DesignRunCanonicalSyncStatusV2 = 'SYNCED' | 'SYNCING' | 'UNKNOWN';
 
@@ -178,6 +178,11 @@ export type DesignRunReviewDataV2 = Readonly<{
  * arbitrary local default. Published recommendations and unambiguous lawful choices may prefill these fields.
  */
 export type DesignRunStartInputV2 = Readonly<{
+  canvasInvocation?: RunRequestV1['canvasInvocation'];
+  /** Original canvas-work target, checked again at admission. */
+  logicalPageId?: string;
+  requestedModel?: string;
+  applicationMode?: RunRequestV1['applicationMode'];
   prompt: string;
   evidenceIds: readonly string[];
   destination: RunDestinationV1;
@@ -222,7 +227,7 @@ export type DesignRunPreviewStateV2 =
       status: 'READY' | 'PRESENTED';
       reviewArtifactHash: string;
       sceneArtifactHash: string;
-      image: import('../decisionPreview').DesignRunPreviewImageV2;
+      image: import('../review/decisionPreview').DesignRunPreviewImageV2;
     }>;
 
 /**
@@ -235,7 +240,10 @@ export type DesignRunCheckpointPresentationV2 =
   | Readonly<{ status: 'NONE' }>
   | Readonly<{
       status: 'PROJECTED' | 'STALE';
+      nativePresented?: boolean;
       bounds?: Bounds | null;
+      regionBounds?: Readonly<Record<string, Bounds>>;
+      activityTargets?: import('../checkpoints/checkpointActivityTargets').CheckpointActivityTargets;
       runId: string;
       checkpointId: string;
       checkpointHash: string;

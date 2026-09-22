@@ -1,10 +1,11 @@
 import type { RunSnapshotV1 } from '@repo/api-contracts';
+import { waitForRunDelivery } from '@/features/design-agent/transport/eventStreamWait';
 import { describe, expect, it, vi } from 'vitest';
-import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/designRunGateway';
+import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/transport/designRunGateway';
 import {
   createDesignRunEventConsumer,
   createDesignRunEventStream,
-} from '../../../src/features/design-agent/eventStream';
+} from '../../../src/features/design-agent/transport/eventStream';
 import {
   checkpointEvent,
   fences,
@@ -62,7 +63,11 @@ describe('DesignRunEventConsumer', () => {
 
     const event = checkpointEvent(1);
     await consumer.consume(event, signal);
-    expect(sideEffect).toHaveBeenCalledWith(event, expect.anything(), signal);
+    expect(sideEffect).toHaveBeenCalledWith(
+      event,
+      expect.anything(),
+      expect.any(AbortSignal),
+    );
     expect(transport.acknowledge).toHaveBeenCalledWith(
       {
         schemaVersion: 1,
@@ -71,7 +76,7 @@ describe('DesignRunEventConsumer', () => {
         eventId: event.eventId,
         eventHash: event.eventHash,
       },
-      signal,
+      expect.any(AbortSignal),
     );
     expect(consumer.getCursors()).toMatchObject({
       lastSeenRunSequence: 1,
@@ -431,4 +436,307 @@ it('rejects cross-run historical replay before projection or acknowledgment', as
   ).rejects.toMatchObject({ code: 'RUN_ID_MISMATCH' });
   expect(project).not.toHaveBeenCalled();
   expect(transport.acknowledge).not.toHaveBeenCalled();
+});
+
+it('keeps live presence flowing while an earlier checkpoint is still being projected', async () => {
+  let release!: () => void;
+  const preparing = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const controller = new AbortController();
+  const event = checkpointEvent(1);
+  const tick = presence(1, 1, {
+    fences: event.fences,
+    checkpointId: event.checkpointId,
+  });
+  const transport = gateway({
+    events: () => ({
+      async *[Symbol.asyncIterator]() {
+        yield event;
+        yield tick;
+        await new Promise<void>((resolve) =>
+          controller.signal.addEventListener('abort', () => resolve(), {
+            once: true,
+          }),
+        );
+      },
+    }),
+  });
+  const stream = createDesignRunEventStream({
+    gateway: transport,
+    initialSnapshot: snapshot(),
+    connectionId: 'connection-1',
+    onReplayableEvent: () => preparing,
+  });
+  const running = stream.run(controller.signal);
+  try {
+    await vi.waitFor(
+      () => expect(stream.getViewState().activity.presenceOrdinal).toBe(1),
+      { timeout: 300 },
+    );
+    expect(transport.acknowledge).not.toHaveBeenCalled();
+    expect(stream.getCursors().lastAppliedCheckpoint).toBeNull();
+  } finally {
+    controller.abort();
+    release();
+    await running;
+  }
+});
+
+it('retains the latest presence while projection catches up across changed fences', async () => {
+  let release!: () => void;
+  const preparing = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const controller = new AbortController();
+  const first = checkpointEvent(1);
+  const second = statusEvent(2, 'GENERATING', {
+    fences: { ...first.fences, runEpoch: first.fences.runEpoch + 1 },
+    checkpointId: first.checkpointId,
+  });
+  const tick = presence(9, 2, {
+    fences: second.fences,
+    checkpointId: second.checkpointId,
+  });
+  const transport = gateway({
+    events: () => ({
+      async *[Symbol.asyncIterator]() {
+        yield first;
+        yield second;
+        yield tick;
+        await new Promise<void>((resolve) =>
+          controller.signal.addEventListener('abort', () => resolve(), {
+            once: true,
+          }),
+        );
+      },
+    }),
+  });
+  const stream = createDesignRunEventStream({
+    gateway: transport,
+    initialSnapshot: snapshot(),
+    connectionId: 'connection-1',
+    onReplayableEvent: () => preparing,
+  });
+  const running = stream.run(controller.signal);
+  try {
+    await vi.waitFor(() =>
+      expect(stream.getViewState().activity.presenceOrdinal).toBe(9),
+    );
+    release();
+    await vi.waitFor(() =>
+      expect(stream.getCursors().lastAcknowledgedRunSequence).toBe(2),
+    );
+    expect(stream.getViewState().activity).toMatchObject({
+      fresh: true,
+      presenceOrdinal: 9,
+    });
+  } finally {
+    controller.abort();
+    release();
+    await running;
+  }
+});
+
+it('retains last known details when a rejected tick follows a valid ingress observation', async () => {
+  const consumer = createDesignRunEventConsumer({
+    gateway: gateway(),
+    initialSnapshot: snapshot(),
+  });
+  const observed = consumer.getViewState();
+  const signal = new AbortController().signal;
+  await consumer.consume(presence(9, 0), signal, observed);
+  await consumer.consume(presence(8, 0), signal, observed);
+  expect(consumer.getViewState().activity).toMatchObject({
+    fresh: false,
+    presenceOrdinal: 9,
+    scope: 'candidate generation',
+  });
+});
+
+it('removes every delivery waiter from long-lived abort and failure signals', async () => {
+  const controller = new AbortController();
+  const failed = new AbortController();
+  const added = vi.spyOn(controller.signal, 'addEventListener');
+  const removed = vi.spyOn(controller.signal, 'removeEventListener');
+  const failureAdded = vi.spyOn(failed.signal, 'addEventListener');
+  const failureRemoved = vi.spyOn(failed.signal, 'removeEventListener');
+  for (let index = 0; index < 500; index++) {
+    await waitForRunDelivery(
+      Promise.resolve(index),
+      controller.signal,
+      failed.signal,
+    );
+  }
+  expect(added.mock.calls).toHaveLength(500);
+  expect(removed.mock.calls.map((call) => call[1])).toEqual(
+    added.mock.calls.map((call) => call[1]),
+  );
+  expect(failureRemoved.mock.calls.map((call) => call[1])).toEqual(
+    failureAdded.mock.calls.map((call) => call[1]),
+  );
+});
+
+it('exhausts reconnect budget when every replay fails checkpoint delivery', async () => {
+  const controller = new AbortController();
+  let opens = 0;
+  const stream = createDesignRunEventStream({
+    initialSnapshot: snapshot(),
+    connectionId: 'c',
+    maximumConsecutiveFailures: 1,
+    maximumReconnectDelayMs: 0,
+    gateway: {
+      events: () =>
+        (async function* () {
+          opens++;
+          if (opens === 5) {
+            controller.abort();
+            return;
+          }
+          yield checkpointEvent(1);
+        })(),
+      snapshot: async () => snapshot(),
+      acknowledge: async () => {
+        throw Error('must not acknowledge failed projection');
+      },
+    },
+    onReplayableEvent: async () => {
+      throw Error('permanent artifact validation failure');
+    },
+  });
+  await stream.run(controller.signal);
+  expect({ opens, status: stream.getConnectionStatus() }).toEqual({
+    opens: 2,
+    status: 'FATAL',
+  });
+});
+
+it('resets reconnect failures after a durable event is successfully delivered and acknowledged', async () => {
+  let opens = 0;
+  let acknowledged = 0;
+  let delivered!: () => void;
+  const delivery = new Promise<void>((resolve) => {
+    delivered = resolve;
+  });
+  const transport = gateway({
+    events: () =>
+      (async function* () {
+        opens += 1;
+        if (opens === 1) throw new Error('initial connection failed');
+        if (opens === 2) {
+          yield statusEvent(1);
+          await delivery;
+          throw new Error('connection failed after delivered progress');
+        }
+        yield terminalEvent(2);
+      })(),
+    snapshot: async () =>
+      acknowledged === 0
+        ? snapshot()
+        : snapshot({
+            snapshotSequence: 1,
+            durableEventHeadSequence: 1,
+            durableEventHeadHash: statusEvent(1).eventHash,
+            acknowledgedSequence: 1,
+            status: 'GENERATING',
+          }),
+    acknowledge: async (input) => {
+      acknowledged = input.acknowledgedSequence;
+      queueMicrotask(delivered);
+      return {
+        schemaVersion: 1,
+        runId: input.runId,
+        acknowledgedSequence: input.acknowledgedSequence,
+        durableEventHeadSequence: input.acknowledgedSequence,
+        eventId: input.eventId,
+        eventHash: input.eventHash,
+      };
+    },
+  });
+  const stream = createDesignRunEventStream({
+    initialSnapshot: snapshot(),
+    connectionId: 'c',
+    maximumConsecutiveFailures: 1,
+    maximumReconnectDelayMs: 0,
+    gateway: transport,
+  });
+  await stream.run(new AbortController().signal);
+  expect(opens).toBe(3);
+  expect(stream.getCursors().lastAcknowledgedRunSequence).toBe(2);
+  expect(stream.getConnectionStatus()).toBe('CLOSED');
+});
+
+describe('observation deadlines', () => {
+  it('recovers a hanging terminal ACK without accepting its late receipt', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    let complete!: (
+      value: Awaited<ReturnType<DesignRunGatewayV2['acknowledge']>>,
+    ) => void;
+    const transport = gateway({
+      events: async function* () {
+        yield terminalEvent(1);
+      },
+      acknowledge: vi.fn(
+        () =>
+          new Promise<Awaited<ReturnType<DesignRunGatewayV2['acknowledge']>>>(
+            (resolve) => {
+              complete = resolve;
+            },
+          ),
+      ),
+      snapshot: vi.fn(async () => snapshot()),
+    });
+    const stream = createDesignRunEventStream({
+      gateway: transport,
+      initialSnapshot: snapshot(),
+      connectionId: 'deadline',
+      maximumConsecutiveFailures: 1,
+    });
+    const running = stream.run(controller.signal);
+    try {
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(transport.snapshot).toHaveBeenCalledTimes(1);
+      complete({
+        schemaVersion: 1,
+        runId: 'run-1',
+        acknowledgedSequence: 1,
+        durableEventHeadSequence: 1,
+        eventId: terminalEvent(1).eventId,
+        eventHash: terminalEvent(1).eventHash,
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stream.getCursors().lastAcknowledgedRunSequence).toBe(0);
+      expect(transport.start).not.toHaveBeenCalled();
+      expect(transport.command).not.toHaveBeenCalled();
+    } finally {
+      controller.abort();
+      await running;
+      vi.useRealTimers();
+    }
+  });
+  it('exhausts bounded recovery when every snapshot hangs', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const transport = gateway({
+      snapshot: vi.fn(() => new Promise<never>(() => {})),
+    });
+    const stream = createDesignRunEventStream({
+      gateway: transport,
+      initialSnapshot: snapshot(),
+      connectionId: 'deadline',
+      maximumConsecutiveFailures: 2,
+      random: () => 0,
+    });
+    const running = stream.run(controller.signal);
+    try {
+      await vi.advanceTimersByTimeAsync(22000);
+      expect(stream.getConnectionStatus()).toBe('FATAL');
+      expect(transport.snapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      controller.abort();
+      await running;
+      vi.useRealTimers();
+    }
+  });
 });

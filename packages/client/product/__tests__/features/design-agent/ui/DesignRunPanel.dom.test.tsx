@@ -6,12 +6,12 @@ import type {
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDesignRunViewState } from '@/features/design-agent/designRunReducer';
+import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
 import type {
   DesignRunCommandIntentV2,
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '@/features/design-agent/designRunSession';
+} from '@/features/design-agent/runtime/designRunSession';
 import {
   type DesignRunPanelProps,
   DesignRunPanel,

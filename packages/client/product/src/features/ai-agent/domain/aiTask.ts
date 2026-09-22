@@ -22,8 +22,11 @@ export type AiChatActivity = AiChatAgentActivity | AiChatTimingActivity;
 export interface AiChatMessage {
   readonly id: string;
   readonly turnId: string;
+  readonly turnCompleted?: boolean;
   readonly role: 'user' | 'assistant';
   readonly content: string;
+  readonly phase?: 'commentary' | 'final' | 'unknown';
+  readonly createdAt?: number;
   readonly attachments?: ReadonlyArray<AiAttachmentRef>;
   readonly activity?: AiChatActivity;
 }

@@ -1,13 +1,24 @@
+import {
+  boundCanvasWorkReport,
+  canvasWorkVerificationReport,
+  type CanvasWorkReport,
+} from '@repo/api-contracts';
+import {
+  bindDesignRunConversation,
+  getDesignRunConversationOwner,
+} from '../runtime/designRunConversationOwnership';
+import { useDesignApprovalMode } from '../ui/designApprovalMode';
 import type {
-  CanvasGenerationOutcome,
-  CanvasGenerationRun,
-} from '@/features/canvas-work/canvasGenerationRun';
-import { resolveDesignRunDraft } from '../designRunComposer';
+  CanvasWorkOutcome,
+  CanvasWorkRun,
+  CanvasSteeringResult,
+} from '@/features/canvas-work/canvasWorkRun';
+import { resolveDesignRunDraft } from '../ui/designRunComposer';
 import type {
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '../designRunSession';
-import type { DesignRunWorkspaceUiSnapshotV2 } from '../DesignRunWorkspaceProvider';
+} from '../runtime/designRunSession';
+import type { DesignRunWorkspaceUiSnapshotV2 } from '../composition/DesignRunWorkspaceProvider';
 import { EMPTY_DESIGN_RUN_DRAFT } from '../ui/designRunDraft';
 import type { DesignRunStartInputV2 } from '../ui/types';
 
@@ -39,26 +50,81 @@ function startable(phase: DesignRunSessionStateV2['phase']): boolean {
   return phase === 'IDLE' || phase === 'TERMINAL' || phase === 'FAILED';
 }
 
+function readinessFailure(
+  status: ReturnType<
+    DesignRunCanvasGenerationSourceV2['getSnapshot']
+  >['startReadiness']['status'],
+): CanvasWorkOutcome {
+  const code =
+    status === 'DOCUMENT_UNAVAILABLE'
+      ? 'DOCUMENT_NOT_SYNCED'
+      : status === 'POLICY_FAILED'
+        ? 'START_POLICY_UNAVAILABLE'
+        : status === 'LOADING'
+          ? 'START_POLICY_TIMEOUT'
+          : 'START_OPTIONS_UNAVAILABLE';
+  return {
+    kind: 'failed',
+    failure: {
+      runId: null,
+      code,
+      // Called only before source.start: this invocation cannot have written.
+      canonicalChange: 'none',
+      report: {
+        completion: 'unverified',
+        requirementCoverage: 'unavailable',
+        missingRequirements: null,
+        visualVerification: 'unavailable',
+        resultIds: [],
+        diagnosticIds: [code],
+        humanReviewRequirementIds: [],
+      },
+    },
+  };
+}
+
 /**
  * The run's own ending, in the canvas-work vocabulary.
  *
- * A server commit is the design applied; a preview that was never committed is
- * still work the agent completed — the person decided against applying it, or
- * asked only for suggestions. Anything the run could not finish is `failed`.
+ * Keep document persistence separate from preview readiness and brief coverage.
  */
-function outcomeOf(
-  state: DesignRunSessionStateV2,
-): CanvasGenerationOutcome | null {
+function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
   const view = state.viewState;
   if (view === null) {
     return state.phase === 'FAILED' ? { kind: 'failed' } : null;
   }
-  if (view.authoritativeCommit !== null) {
+  const report: CanvasWorkReport = boundCanvasWorkReport({
+    completion:
+      view.outcome?.code === 'PARTIAL_VALID' ? 'partial' : 'unverified',
+    requirementCoverage: 'unavailable',
+    missingRequirements: null,
+    visualVerification: 'unavailable',
+    resultIds: [...(view.outcome?.resultIds ?? [])],
+    diagnosticIds: [...(view.outcome?.diagnosticIds ?? [])],
+    humanReviewRequirementIds: [
+      ...(view.outcome?.humanReviewRequirementIds ?? []),
+    ],
+  });
+  if (
+    view.authoritativeCommit !== null &&
+    view.outcome?.code !== 'LIVE_APPLIED'
+  ) {
     return {
       kind: 'committed',
       runId: view.runId,
       transactionId: view.authoritativeCommit.transactionId,
       committedRevision: view.authoritativeCommit.committedRevision,
+      report,
+    };
+  }
+  const retained = view.activeCheckpoint?.liveApplication;
+  if (retained && state.phase === 'FAILED') {
+    return {
+      kind: 'committed',
+      runId: view.runId,
+      transactionId: retained.applicationId,
+      committedRevision: String(retained.serverSequence),
+      report: { ...report, completion: 'partial' },
     };
   }
   const outcome = view.outcome;
@@ -66,17 +132,65 @@ function outcomeOf(
     return state.phase === 'FAILED' ? { kind: 'failed' } : null;
   }
   switch (outcome.code) {
+    case 'LIVE_APPLIED': {
+      const application = outcome.canonicalVersionTruth.application;
+      return {
+        kind: 'committed',
+        runId: view.runId,
+        transactionId: application.applicationId,
+        committedRevision: String(application.serverSequence),
+        report: {
+          ...report,
+          stopReason: outcome.payload.stopReason,
+          completion:
+            outcome.payload.completion === 'complete'
+              ? 'unverified'
+              : outcome.payload.completion,
+          ...(outcome.payload.verification
+            ? canvasWorkVerificationReport(outcome.payload.verification)
+            : {}),
+          ...(outcome.payload.completion === 'partial'
+            ? { completion: 'partial' as const }
+            : {}),
+        },
+      };
+    }
     case 'COMMITTED':
-      return { kind: 'committed', runId: view.runId };
+      if (
+        outcome.payload.kind !== 'DESIGN_COMMIT' ||
+        !('committedRevision' in outcome.canonicalVersionTruth)
+      )
+        return { kind: 'failed' };
+      return {
+        kind: 'committed',
+        runId: view.runId,
+        report,
+        transactionId: outcome.payload.transactionId,
+        committedRevision: outcome.canonicalVersionTruth.committedRevision,
+      };
     case 'PREVIEW_READY':
+      return { kind: 'preview-ready', runId: view.runId, report };
     case 'PARTIAL_VALID':
-      return { kind: 'committed', runId: view.runId };
+      return { kind: 'partial-valid', runId: view.runId, report };
     case 'REJECTED':
     case 'ABSTAINED':
     case 'CANCELLED_NO_COMMIT':
       return { kind: 'cancelled' };
     default:
-      return { kind: 'failed' };
+      return {
+        kind: 'failed',
+        failure: {
+          runId: view.runId,
+          code: outcome.code,
+          canonicalChange:
+            outcome.canonicalVersionTruth &&
+            'kind' in outcome.canonicalVersionTruth &&
+            outcome.canonicalVersionTruth.kind === 'NOT_STARTED'
+              ? 'none'
+              : 'unknown',
+          report,
+        },
+      };
   }
 }
 
@@ -92,13 +206,15 @@ function outcomeOf(
 export function createDesignRunCanvasGeneration(
   source: DesignRunCanvasGenerationSourceV2,
   options: DesignRunCanvasGenerationOptions = {},
-): CanvasGenerationRun {
+): CanvasWorkRun {
+  const boundScope = { ...source.session.getState().scope };
+  let disposed = false;
   const readinessTimeoutMs =
     options.readinessTimeoutMs ?? DEFAULT_READINESS_TIMEOUT_MS;
-  let active: Readonly<{
-    settle(outcome: CanvasGenerationOutcome): void;
-    forced: ForcedTerminal | null;
-  }> | null = null;
+  let active: {
+    stop(reason: ForcedTerminal, cancel?: boolean): Promise<void>;
+    runId: string | null;
+  } | null = null;
 
   const waitForReadiness = (signal?: AbortSignal): Promise<boolean> =>
     new Promise((resolve) => {
@@ -109,6 +225,10 @@ export function createDesignRunCanvasGeneration(
           snapshot.startOptions !== null
         );
       };
+      if (signal?.aborted) {
+        resolve(false);
+        return;
+      }
       if (ready()) {
         resolve(true);
         return;
@@ -142,32 +262,189 @@ export function createDesignRunCanvasGeneration(
   const awaitingApproval = () =>
     source.session.getState().viewState?.pendingInteraction?.kind ===
     'APPROVAL';
-  const cancelActiveRun = async (reason: string): Promise<void> => {
+  const cancelActiveRun = async (
+    runId: string,
+    reason: string,
+  ): Promise<void> => {
     const state = source.session.getState();
-    if (state.phase !== 'ACTIVE' || state.viewState === null) return;
+    if (
+      state.phase !== 'ACTIVE' ||
+      state.viewState === null ||
+      state.viewState.runId !== runId ||
+      state.scope.workspaceId !== boundScope.workspaceId ||
+      state.scope.documentId !== boundScope.documentId
+    )
+      return;
     const intent = { kind: 'CANCEL' as const, reason };
     if (!source.session.commandAvailability(intent).enabled) return;
     try {
       await source.session.dispatchCommand(intent);
     } catch {
-      // The settle path reads the session's own ending; a cancel that could
-      // not be sent leaves the run to end on its own terms.
+      // A failed/uncertain command is not proof of cancellation. Keep the
+      // owned run observed; session retry retains the same sent command id.
+    }
+  };
+
+  const dispatchSteering = async (
+    userText: string,
+    current: DesignRunSessionStateV2,
+  ): Promise<CanvasSteeringResult> => {
+    const intent = { kind: 'STEER' as const, userText: userText.trim() };
+    if (
+      !intent.userText ||
+      !current.viewState?.allowedCommands.includes('STEER') ||
+      !source.session.commandAvailability(intent).enabled
+    )
+      return 'rejected';
+    try {
+      const receipt = await source.session.dispatchCommand(intent);
+      return receipt.accepted ? 'accepted' : 'rejected';
+    } catch {
+      // Never reroute an uncertain mutation to a second execution authority.
+      return 'rejected';
     }
   };
 
   return {
-    execute: async ({ prompt, signal }) => {
+    steer: async (userText) => {
+      const owned = active;
+      const current = source.session.getState();
+      if (
+        !owned?.runId ||
+        owned.runId !== current.viewState?.runId ||
+        current.phase !== 'ACTIVE'
+      )
+        return 'unavailable';
+      return dispatchSteering(userText, current);
+    },
+    steerRestoredOwnedBy: async (conversationId, userText) => {
+      const current = source.session.getState();
+      const view = current.viewState;
+      if (
+        disposed ||
+        active !== null ||
+        current.phase !== 'ACTIVE' ||
+        !view ||
+        current.runId !== view.runId ||
+        current.scope.workspaceId !== boundScope.workspaceId ||
+        current.scope.documentId !== boundScope.documentId ||
+        view.workspaceId !== boundScope.workspaceId ||
+        view.documentId !== boundScope.documentId ||
+        getDesignRunConversationOwner(source.session, view.runId) !==
+          conversationId
+      )
+        return 'unavailable';
+      return dispatchSteering(userText, current);
+    },
+    execute: async ({
+      invocationId,
+      rootRunId,
+      prompt,
+      model,
+      conversationId,
+      canvasTargetId,
+      signal,
+    }) => {
+      if (disposed) return { kind: 'disconnected' };
       if (active !== null) return { kind: 'failed' };
+      const approvalMode = useDesignApprovalMode.getState().preferred;
+      const previousRunId = source.session.getState().viewState?.runId;
+      let ownedRunId: string | undefined;
       if (signal?.aborted) return { kind: 'cancelled' };
-      if (!(await waitForReadiness(signal))) {
-        return { kind: signal?.aborted ? 'cancelled' : 'failed' };
+      const admission = new AbortController();
+      let starting = false;
+      let forced: ForcedTerminal | null = null;
+      let cancelOnStop = false;
+      let cancelRequested = false;
+      let cancellation: Promise<void> | null = null;
+      let settled = false;
+      let unsubscribe = () => {};
+      let settle!: (value: CanvasWorkOutcome) => void;
+      const cancelOwnedRun = () => {
+        if (
+          !ownedRunId ||
+          !cancelOnStop ||
+          cancelRequested ||
+          (forced === 'disconnected' && awaitingApproval())
+        )
+          return;
+        cancelRequested = true;
+        cancellation = cancelActiveRun(
+          ownedRunId,
+          'The agent stopped this canvas work.',
+        );
+      };
+      const stop = (
+        reason: ForcedTerminal,
+        cancel = reason !== 'disconnected',
+      ) => {
+        if (settled) return Promise.resolve();
+        if (!cancel) forced = reason;
+        else forced ??= reason;
+        // Explicit Stop retains cancellation intent through admission. View or
+        // transport disposal detaches without cancelling a late accepted run.
+        cancelOnStop ||= cancel || (starting && reason !== 'disconnected');
+        admission.abort(reason);
+        cancelOwnedRun();
+        if (!starting && (!cancel || forced !== 'cancelled' || !ownedRunId))
+          settle({ kind: cancel ? forced : reason });
+        return forced === 'cancelled'
+          ? outcome.then(() => undefined)
+          : (cancellation ?? Promise.resolve());
+      };
+      const onAbort = () => {
+        const reason = signal?.reason;
+        void stop(
+          reason === 'disconnected' ||
+            reason === 'failed' ||
+            reason === 'timed-out'
+            ? reason
+            : 'cancelled',
+        );
+      };
+      const outcome = new Promise<CanvasWorkOutcome>((resolve) => {
+        settle = (value) => {
+          if (settled) return;
+          settled = true;
+          unsubscribe();
+          signal?.removeEventListener('abort', onAbort);
+          active = null;
+          if (ownedRunId) useDesignApprovalMode.getState().forget(ownedRunId);
+          const state = source.session.getState();
+          const retained =
+            ownedRunId &&
+            state.viewState?.runId === ownedRunId &&
+            ['failed', 'cancelled', 'timed-out', 'disconnected'].includes(
+              value.kind,
+            )
+              ? outcomeOf({ ...state, phase: 'FAILED' })
+              : null;
+          resolve(retained?.kind === 'committed' ? retained : value);
+        };
+        active = { stop, runId: null };
+      });
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (
+        !(await waitForReadiness(admission.signal)) ||
+        admission.signal.aborted
+      ) {
+        settle(
+          forced
+            ? { kind: forced }
+            : readinessFailure(source.getSnapshot().startReadiness.status),
+        );
+        return outcome;
       }
       const snapshot = source.getSnapshot();
+      if (!snapshot.startOptions?.policy.autonomyOptions.includes('DRAFT')) {
+        settle({ kind: 'failed' });
+        return outcome;
+      }
       const draft = resolveDesignRunDraft(
-        { ...EMPTY_DESIGN_RUN_DRAFT, prompt },
+        { ...EMPTY_DESIGN_RUN_DRAFT, prompt, autonomy: 'DRAFT' },
         snapshot.startOptions,
       );
-      const destination = snapshot.startOptions?.destinations.find(
+      const destination = snapshot.startOptions.destinations.find(
         (item) => item.optionId === draft.destinationId,
       );
       if (
@@ -178,40 +455,50 @@ export function createDesignRunCanvasGeneration(
         !draft.explanationDepth ||
         !startable(source.session.getState().phase)
       ) {
-        return { kind: 'failed' };
+        settle({ kind: 'failed' });
+        return outcome;
       }
-      let settled = false;
-      let settle!: (value: CanvasGenerationOutcome) => void;
-      const outcome = new Promise<CanvasGenerationOutcome>((resolve) => {
-        settle = (value) => {
-          if (settled) return;
-          settled = true;
-          unsubscribe();
-          signal?.removeEventListener('abort', onAbort);
-          active = null;
-          resolve(value);
-        };
-        active = { forced: null, settle };
-      });
       // The run may end before `start` returns (a rejection that lands during
       // the await), so every path settles through the closure, never through
       // the slot that ending has already cleared.
       const observe = () => {
-        const ending = outcomeOf(source.session.getState());
+        const current = source.session.getState();
+        const runId = current.viewState?.runId;
+        if (
+          !settled &&
+          current.phase === 'ACTIVE' &&
+          runId &&
+          runId !== previousRunId &&
+          (!ownedRunId || ownedRunId === runId)
+        ) {
+          ownedRunId = runId;
+          if (active) active.runId = runId;
+          if (conversationId)
+            bindDesignRunConversation(
+              source.session,
+              runId,
+              conversationId,
+              rootRunId,
+            );
+          useDesignApprovalMode.getState().bind(runId, approvalMode);
+          cancelOwnedRun();
+        }
+        if (ownedRunId && runId !== ownedRunId) return;
+        if (runId === previousRunId) return;
+        const ending = outcomeOf(current);
         if (ending !== null) settle(ending);
       };
-      const unsubscribe = source.session.subscribe(observe);
-      const onAbort = () => {
-        // The proposal belongs to the document once it awaits a human decision.
-        // Closing the agent's transport must not reject it on the person's behalf.
-        if (signal?.reason !== 'disconnected' || !awaitingApproval())
-          void cancelActiveRun('The agent stopped this canvas work.');
-        settle({ kind: 'cancelled' });
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
+      unsubscribe = source.session.subscribe(observe);
+      starting = true;
       try {
         const accepted = await source.start({
+          ...(invocationId && rootRunId && conversationId
+            ? { canvasInvocation: { invocationId, rootRunId, conversationId } }
+            : {}),
           prompt: draft.prompt.trim(),
+          requestedModel: model,
+          ...(canvasTargetId ? { logicalPageId: canvasTargetId } : {}),
+          applicationMode: approvalMode === 'full' ? 'LIVE' : 'REVIEW',
           destination: destination.destination,
           evidenceIds: snapshot.evidence.selected.map(
             (item) => item.evidenceId,
@@ -220,38 +507,39 @@ export function createDesignRunCanvasGeneration(
           latencyPriority:
             draft.latencyPriority as DesignRunStartInputV2['latencyPriority'],
           requestedDiversity:
-            draft.requestedDiversity as DesignRunStartInputV2['requestedDiversity'],
+            approvalMode === 'full'
+              ? 'NONE'
+              : (draft.requestedDiversity as DesignRunStartInputV2['requestedDiversity']),
           explanationDepth:
             draft.explanationDepth as DesignRunStartInputV2['explanationDepth'],
         });
-        if (!accepted) settle({ kind: 'failed' });
+        if (!accepted) settle({ kind: forced ?? 'failed' });
       } catch {
-        settle({ kind: 'failed' });
+        settle({ kind: forced ?? 'failed' });
+      } finally {
+        starting = false;
       }
       observe();
+      if (forced !== null) {
+        cancelOwnedRun();
+        await cancellation;
+        if (forced !== 'cancelled' || !ownedRunId) settle({ kind: forced });
+      }
       return outcome;
     },
     terminate: (reason) => {
       if (active === null) return false;
-      const run = active;
-      if (reason !== 'disconnected' || !awaitingApproval())
-        void cancelActiveRun(
-          reason === 'cancelled'
-            ? 'The agent stopped this canvas work.'
-            : `The agent's canvas work ended: ${reason}.`,
-        );
-      run.settle({ kind: reason });
+      void active.stop(reason);
       return true;
     },
     reset: async () => {
       if (active === null) return;
-      const run = active;
-      await cancelActiveRun('The editor was reset.');
-      run.settle({ kind: 'cancelled' });
+      await active.stop('cancelled');
     },
     dispose: async () => {
+      disposed = true;
       if (active === null) return;
-      active.settle({ kind: 'disconnected' });
+      await active.stop('disconnected', false);
     },
   };
 }

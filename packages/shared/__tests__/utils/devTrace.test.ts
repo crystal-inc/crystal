@@ -31,6 +31,7 @@ describe('devTrace', () => {
       'creation',
       'current-doc',
       'delta-serializer',
+      'design-agent',
       'interaction',
       'live-draft',
       'live-edit',

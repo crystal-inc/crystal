@@ -31,7 +31,7 @@ import {
   RETURNED_RENDER_PNG_LIMITS,
   validateSupportedPng,
 } from '../../../../harness/editor/visual/pngComparison.ts';
-import type { FrontierRenderPngResult } from '../../../../harness/frontier-render/frontierRender.ts';
+import type { CandidateRenderPngResult } from '../../../../harness/candidate-render/candidateRender.ts';
 
 function hash(bytes: Uint8Array): string {
   return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
@@ -65,7 +65,7 @@ function hostilePngHeader(width: number, height: number): Buffer {
 function result(
   pngBytes: Buffer = RED_200,
   overrides: Record<string, unknown> = {},
-): FrontierRenderPngResult {
+): CandidateRenderPngResult {
   const artifact = {
     artifactKind: 'root' as const,
     artifactId: 'canonical-root:0000',
@@ -94,7 +94,7 @@ function result(
       artifact,
     },
     pngBytes: Buffer.from(pngBytes),
-  } as FrontierRenderPngResult;
+  } as CandidateRenderPngResult;
 }
 
 interface TempMatcher {
@@ -208,7 +208,7 @@ describe('returned PNG identity and path trust', () => {
 describe('returned PNG live evidence validation', () => {
   it('rejects invalid/unsupported PNG, dimension, digest, profile, roots, and renderer identity before update', async () => {
     const setup = await tempMatcher();
-    const cases: readonly [FrontierRenderPngResult, RegExp][] = [
+    const cases: readonly [CandidateRenderPngResult, RegExp][] = [
       [result(Buffer.from('not png')), /not a valid PNG/],
       [result(RED_200, { width: 201 }), /dimensions.*200x1.*201x1/i],
       [result(RED_200, { sha256: `sha256:${'0'.repeat(64)}` }), /digest/i],
