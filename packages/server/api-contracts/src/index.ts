@@ -40,5 +40,6 @@ export const apiContract: ApiContract = {
 
 export {
   boundCanvasWorkReport,
+  canvasWorkVerificationReport,
   type CanvasWorkReport,
 } from './specialized-work/contract';

@@ -1,3 +1,7 @@
+import {
+  DesignRunVerificationSchema,
+  isDesignRunVerified,
+} from './verification';
 import { z } from 'zod';
 import { RunCommandKindSchema } from './commands';
 import { ReviewArtifactRefsSchema } from './review';
@@ -125,11 +129,24 @@ const LiveAppliedRunOutcomeSchema = z
         kind: z.literal('LIVE_APPLICATION'),
         completion: z.enum(['complete', 'partial', 'unverified']),
         stopReason: z.enum(['completed', 'failed', 'cancelled']),
+        verification: DesignRunVerificationSchema.optional(),
       })
       .strict(),
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (
+      value.payload.verification &&
+      (value.payload.verification.checkpointHash !==
+        value.canonicalVersionTruth.application.checkpointHash ||
+        (value.payload.completion === 'complete' &&
+          !isDesignRunVerified(value.payload.verification)))
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Verification must cover the saved checkpoint and required scopes',
+      });
     if (value.canonicalVersionTruth.application.runId !== value.runId)
       ctx.addIssue({
         code: 'custom',

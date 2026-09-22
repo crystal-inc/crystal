@@ -1,3 +1,8 @@
+import {
+  DesignRunVerificationSchema,
+  isDesignRunVerified,
+  type DesignRunVerificationV1,
+} from '../frontier-run/v2/verification';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
 import { CANVAS_WORK_MAX_RESULT_BYTES } from './transport.js';
@@ -95,21 +100,89 @@ const SpecializedWorkTerminalEnvelopeSchema = z.object({
 /** Persistence and artifact references do not establish coverage of the user's brief.
  * A null missingRequirements means coverage was not supplied, never "nothing missing".
  */
-export const CanvasWorkReportSchema = z
+const CanvasWorkReportFieldsSchema = z
   .object({
-    completion: z.enum(['unverified', 'partial']),
+    completion: z.enum(['complete', 'unverified', 'partial']),
     stopReason: z.string().min(1).max(128).optional(),
     referencesTruncated: z.literal(true).optional(),
-    requirementCoverage: z.literal('unavailable'),
-    missingRequirements: z.null(),
-    visualVerification: z.literal('unavailable'),
+    requirementCoverage: z.enum(['measured', 'unavailable']),
+    missingRequirements: z.array(z.string().min(1).max(80)).max(256).nullable(),
+    visualVerification: z.enum([
+      'inspected',
+      'partially-inspected',
+      'unavailable',
+    ]),
+    verification: DesignRunVerificationSchema.optional(),
     resultIds: z.array(z.string().min(1)).max(10_000),
     diagnosticIds: z.array(z.string().min(1)).max(10_000),
     humanReviewRequirementIds: z.array(z.string().min(1)).max(10_000),
   })
   .strict();
 
-export type CanvasWorkReport = z.infer<typeof CanvasWorkReportSchema>;
+export const CanvasWorkReportSchema = CanvasWorkReportFieldsSchema.superRefine(
+  (report, ctx) => {
+    if (!report.verification) {
+      if (
+        report.completion === 'complete' ||
+        report.requirementCoverage !== 'unavailable' ||
+        report.missingRequirements !== null ||
+        report.visualVerification !== 'unavailable'
+      )
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Verification claims require measured evidence',
+        });
+      return;
+    }
+    const expected = canvasWorkVerificationReport(report.verification);
+    if (
+      (report.completion !== 'partial' &&
+        report.completion !== expected.completion) ||
+      report.requirementCoverage !== expected.requirementCoverage ||
+      JSON.stringify(report.missingRequirements) !==
+        JSON.stringify(expected.missingRequirements) ||
+      report.visualVerification !== expected.visualVerification
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Report must match verification evidence',
+      });
+  },
+);
+
+export type CanvasWorkReport = z.infer<typeof CanvasWorkReportFieldsSchema>;
+
+/** Both client delivery and durable server recovery project the same evidence. */
+export function canvasWorkVerificationReport(
+  verification: DesignRunVerificationV1,
+): Pick<
+  CanvasWorkReport,
+  | 'completion'
+  | 'requirementCoverage'
+  | 'missingRequirements'
+  | 'visualVerification'
+  | 'verification'
+> {
+  const v = DesignRunVerificationSchema.parse(verification);
+  return {
+    completion:
+      v.requirements.missing.length > 0 || v.requirements.measured === 0
+        ? 'partial'
+        : isDesignRunVerified(v)
+          ? 'complete'
+          : 'unverified',
+    requirementCoverage: 'measured',
+    missingRequirements:
+      v.requirements.unverified > 0 ? null : v.requirements.missing,
+    visualVerification:
+      v.visual.inspected === 0
+        ? 'unavailable'
+        : v.visual.inspected === v.visual.required
+          ? 'inspected'
+          : 'partially-inspected',
+    verification: v,
+  };
+}
 
 /** Keep proofs intact; bound optional reference lists before crossing the wire. */
 export function boundCanvasWorkReport(
@@ -146,7 +219,9 @@ const CanvasWorkFailureSchema = z
     runId: z.string().min(1).nullable(),
     code: z.string().min(1).max(128),
     canonicalChange: z.enum(['none', 'unknown']),
-    report: CanvasWorkReportSchema,
+    report: CanvasWorkReportSchema.refine(
+      (report) => report.completion !== 'complete',
+    ),
   })
   .strict();
 export type CanvasWorkFailure = z.infer<typeof CanvasWorkFailureSchema>;
@@ -171,9 +246,9 @@ export const SpecializedWorkTerminalResultSchema = z
     SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('partial-valid'),
       ...CanvasWorkResultFields,
-      report: CanvasWorkReportSchema.extend({
-        completion: z.literal('partial'),
-      }),
+      report: CanvasWorkReportSchema.refine(
+        (report) => report.completion === 'partial',
+      ),
     }).strict(),
     SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('failed'),
