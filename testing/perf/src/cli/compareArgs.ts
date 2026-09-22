@@ -3,6 +3,7 @@
  * console output, so every branch is a cheap in-process unit test.
  */
 import { CliArgsError, runParseArgs } from './args';
+import { renderUsage, type CliOptionSpec } from './renderUsage';
 
 export interface CompareCliArgs {
   head: string | null;
@@ -18,42 +19,49 @@ export interface CompareCliArgs {
   help: boolean;
 }
 
-export const USAGE = `Usage: pnpm --filter @repo/perf exec tsx cli/compare.ts --head <path> --out <path> [options]
-
-Diffs a HEAD perf run against the nearest recorded baseline and writes the
-rendered pull-request comment as markdown. Exits 0 once arguments are valid —
-a missing, distant, or malformed baseline is reported in the output, never a
-process failure.
-
-Options:
-  --head <path>             Path to the harness's --json output
-                             ({ target, harnessVersion, results, timing? }).
-                             Required.
-  --out <path>               Where to write the rendered markdown. Required.
-  --baselines-dir <path>     Directory the orphan perf-baselines branch was
-                              checked out into (holds baselines/<sha>.json,
-                              per baselineStore.ts's baselinePath). Omit for
-                              "no baseline found".
-  --candidates <sha,sha,…>  Comma-separated ancestor SHAs, nearest first.
-                             Required, and non-empty, whenever
-                             --baselines-dir is given; ignored alone.
-  --baseline-error <msg>     The workflow's OWN baseline-fetch step failed
-                              (not merely "branch absent") — rendered as a
-                              loud banner instead of the ordinary
-                              no-baseline text.
-  -h, --help                 Show this help.
-`;
-
-/** Keys double as flag names (`--${key}`) — `usageDrift.test.ts` checks
- *  every one of them appears in `USAGE`. */
+/** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
+ *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
-  head: { type: 'string' },
-  out: { type: 'string' },
-  'baselines-dir': { type: 'string' },
-  candidates: { type: 'string' },
-  'baseline-error': { type: 'string' },
-  help: { type: 'boolean', short: 'h' },
-} as const;
+  head: {
+    type: 'string',
+    valueHint: '<path>',
+    description:
+      "Path to the harness's --json output ({ target, harnessVersion, results, timing? }). Required.",
+  },
+  out: { type: 'string', valueHint: '<path>', description: 'Where to write the rendered markdown. Required.' },
+  'baselines-dir': {
+    type: 'string',
+    valueHint: '<path>',
+    description:
+      'Directory the orphan perf-baselines branch was checked out into (holds baselines/<sha>.json, ' +
+      'per baselineStore.ts\'s baselinePath). Omit for "no baseline found".',
+  },
+  candidates: {
+    type: 'string',
+    valueHint: '<sha,sha,…>',
+    description:
+      'Comma-separated ancestor SHAs, nearest first. Required, and non-empty, whenever ' +
+      '--baselines-dir is given; ignored alone.',
+  },
+  'baseline-error': {
+    type: 'string',
+    valueHint: '<msg>',
+    description:
+      'The workflow\'s OWN baseline-fetch step failed (not merely "branch absent") — rendered as a ' +
+      'loud banner instead of the ordinary no-baseline text.',
+  },
+  help: { type: 'boolean', short: 'h', description: 'Show this help.' },
+} as const satisfies Record<string, CliOptionSpec>;
+
+export const USAGE = renderUsage({
+  command: 'pnpm --filter @repo/perf exec tsx cli/compare.ts --head <path> --out <path> [options]',
+  description:
+    'Diffs a HEAD perf run against the nearest recorded baseline and writes the\n' +
+    'rendered pull-request comment as markdown. Exits 0 once arguments are valid —\n' +
+    'a missing, distant, or malformed baseline is reported in the output, never a\n' +
+    'process failure.',
+  options: OPTIONS,
+});
 
 export function parseCompareArgs(argv: string[]): CompareCliArgs {
   const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });

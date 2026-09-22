@@ -5,6 +5,7 @@
  * nonzero exit code.
  */
 import { parseArgs as parseNodeArgs, type ParseArgsConfig } from 'node:util';
+import { renderUsage, type CliOptionSpec } from './renderUsage';
 
 export interface CliArgs {
   /** `--script` values, in the order given. Empty means "not specified" —
@@ -23,39 +24,6 @@ export interface CliArgs {
 }
 
 export class CliArgsError extends Error {}
-
-export const USAGE = `Usage: pnpm perf [options]
-
-Runs the perf harness's committed scenario scripts against the real,
-headless editor and prints one JSON object of work-count results.
-
-Options:
-  --script <id>    Run only this script. Repeatable. Default: every
-                   committed script (testing/perf/scripts/*.json).
-  --scene <id>     Run the selected script(s) against this scene instead of
-                   each script's own declared scene. Repeatable — with
-                   multiple values, every selected script runs against
-                   every given scene. This is the deliberately OPT-IN
-                   expensive path: mixed-15006 costs 25-55s PER SCRIPT in
-                   this headless harness.
-  --repeat <n>     Run each (script, scene) pair n times and report
-                   wall-clock timing (totalMs/meanMs) alongside the
-                   counters. Timing is a human signal only — never gated,
-                   never diffed by --compare. Omitted: counters only.
-  --compare <ref>  Run the CURRENT tree and a real, isolated
-                   \`git worktree\` checkout of <ref>, then print a
-                   before/after diff of the counters (never the timing).
-                   Meaningful only on one constant machine — see the
-                   package README's "Why counters, not timings".
-  --json <path>    Write JSON to this file instead of stdout.
-  -h, --help       Show this help.
-
-Examples:
-  pnpm perf
-  pnpm perf --script marquee --scene mixed-1506
-  pnpm perf --repeat 5 --json out.json
-  pnpm perf --compare main
-`;
 
 function parseRepeat(raw: string): number {
   const n = Number(raw);
@@ -76,16 +44,57 @@ export function runParseArgs<T extends ParseArgsConfig>(config: T): ReturnType<t
   }
 }
 
-/** Keys double as flag names (`--${key}`) — `usageDrift.test.ts` checks
- *  every one of them appears in `USAGE`. */
+/** Keys double as flag names (`--${key}`) and feed `renderUsage` below —
+ *  one declaration per option, parsed AND documented from it. */
 export const OPTIONS = {
-  script: { type: 'string', multiple: true },
-  scene: { type: 'string', multiple: true },
-  json: { type: 'string' },
-  repeat: { type: 'string' },
-  compare: { type: 'string' },
-  help: { type: 'boolean', short: 'h' },
-} as const;
+  script: {
+    type: 'string',
+    multiple: true,
+    valueHint: '<id>',
+    description: 'Run only this script. Default: every committed script (testing/perf/scripts/*.json).',
+  },
+  scene: {
+    type: 'string',
+    multiple: true,
+    valueHint: '<id>',
+    description:
+      "Run the selected script(s) against this scene instead of each script's own declared scene. " +
+      'With multiple values, every selected script runs against every given scene. This is the ' +
+      'deliberately OPT-IN expensive path: mixed-15006 costs 25-55s PER SCRIPT in this headless harness.',
+  },
+  json: { type: 'string', valueHint: '<path>', description: 'Write JSON to this file instead of stdout.' },
+  repeat: {
+    type: 'string',
+    valueHint: '<n>',
+    description:
+      'Run each (script, scene) pair n times and report wall-clock timing (totalMs/meanMs) alongside ' +
+      'the counters. Timing is a human signal only — never gated, never diffed by --compare. ' +
+      'Omitted: counters only.',
+  },
+  compare: {
+    type: 'string',
+    valueHint: '<ref>',
+    description:
+      'Run the CURRENT tree and a real, isolated `git worktree` checkout of <ref>, then print a ' +
+      'before/after diff of the counters (never the timing). Meaningful only on one constant machine — ' +
+      'see the package README\'s "Why counters, not timings".',
+  },
+  help: { type: 'boolean', short: 'h', description: 'Show this help.' },
+} as const satisfies Record<string, CliOptionSpec>;
+
+export const USAGE = renderUsage({
+  command: 'pnpm perf [options]',
+  description:
+    "Runs the perf harness's committed scenario scripts against the real,\n" +
+    'headless editor and prints one JSON object of work-count results.',
+  options: OPTIONS,
+  examples: [
+    'pnpm perf',
+    'pnpm perf --script marquee --scene mixed-1506',
+    'pnpm perf --repeat 5 --json out.json',
+    'pnpm perf --compare main',
+  ],
+});
 
 export function parseArgs(argv: string[]): CliArgs {
   const { values } = runParseArgs({ args: argv, strict: true, options: OPTIONS });
