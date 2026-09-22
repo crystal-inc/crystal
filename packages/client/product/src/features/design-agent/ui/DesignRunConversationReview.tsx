@@ -2,7 +2,7 @@ import { DesignRunProgress } from './DesignRunProgress';
 import { designRunActivityMessage } from './designRunActivity';
 import { useDesignRunConversationOwner } from '../runtime/designRunConversationOwnership';
 import { useDesignApprovalMode } from './designApprovalMode';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   useDesignRunWorkspacePanel,
@@ -16,13 +16,15 @@ import { revealDesignProposal } from './DesignRunCanvasReview';
 /** The document's pending design, reviewed inside the AI conversation. */
 export function DesignRunConversationReview({
   conversationId,
-}: Readonly<{ conversationId?: string }> = {}) {
+  embedded = false,
+}: Readonly<{ conversationId?: string; embedded?: boolean }> = {}) {
   const panel = useDesignRunWorkspacePanel();
   if (panel === null) return null;
   return (
     <BoundDesignRunConversationReview
       panel={panel}
       conversationId={conversationId}
+      embedded={embedded}
     />
   );
 }
@@ -32,7 +34,12 @@ const REJECT_REASON = 'Rejected in the conversation';
 function BoundDesignRunConversationReview({
   panel,
   conversationId,
-}: Readonly<{ panel: DesignRunWorkspacePanelV2; conversationId?: string }>) {
+  embedded,
+}: Readonly<{
+  panel: DesignRunWorkspacePanelV2;
+  conversationId?: string;
+  embedded: boolean;
+}>) {
   'use no memo';
   // Authority changes when the preview is presented, without replacing the
   // session. React Compiler must not cache its imperative availability reads.
@@ -42,7 +49,6 @@ function BoundDesignRunConversationReview({
     state,
     panel.allowedCommands,
   );
-  const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   const view = state.viewState;
   const approvalMode = useDesignApprovalMode(
     (store) => store.runs[state.runId ?? '']?.mode,
@@ -73,10 +79,12 @@ function BoundDesignRunConversationReview({
   const surface = projectDesignRunSurface(view, panel.canonicalSyncStatus);
   const settled = view.outcome !== null || view.authoritativeCommit !== null;
   if (settled) {
-    // A commit leaves the document as the result; every other ending is said
-    // once and can be put away.
-    if (view.authoritativeCommit !== null) {
-      return panel.canonicalSyncStatus === 'SYNCED' ? null : (
+    // Keep synchronization visible until the saved document is ready.
+    if (
+      view.authoritativeCommit !== null &&
+      panel.canonicalSyncStatus !== 'SYNCED'
+    ) {
+      return (
         <Frame label='Design synchronization'>
           <p
             role='status'
@@ -87,15 +95,16 @@ function BoundDesignRunConversationReview({
         </Frame>
       );
     }
-    if (dismissedRunId === view.runId) return null;
     return (
       <Frame label='Design run result'>
-        <p className='text-title leading-6 text-foreground'>
-          {surface.terminal ?? 'The design run has ended.'}
-        </p>
-        <Button variant='ghost' onClick={() => setDismissedRunId(view.runId)}>
-          Dismiss
-        </Button>
+        <DesignRunProgress
+          message={surface.terminal ?? 'The design run has ended.'}
+          awaitingDraft={false}
+          progress={view.activity.progress}
+          fresh={false}
+          embedded={embedded}
+          ended
+        />
       </Frame>
     );
   }
@@ -148,7 +157,9 @@ function BoundDesignRunConversationReview({
   if (interaction?.kind === 'APPROVAL') {
     const presentation = panel.checkpointPresentation;
     const projected =
-      presentation?.status === 'PROJECTED' && presentation.bounds;
+      presentation?.status === 'PROJECTED' &&
+      presentation.nativePresented === true &&
+      presentation.bounds;
     return (
       <Frame label='Review proposed design' failure={failure}>
         <p role='status' className='text-label text-app-label-muted'>
@@ -171,6 +182,14 @@ function BoundDesignRunConversationReview({
         ) : (
           <DiscardButton commands={commands} />
         )}
+        {presentation?.status === 'BLOCKED' ? (
+          <Button
+            variant='ghost'
+            onClick={() => void panel.session.restore().catch(() => undefined)}
+          >
+            Retry canvas
+          </Button>
+        ) : null}
         {panel.reviewState?.status === 'FAILED' && panel.onRetryReview ? (
           <Button variant='ghost' onClick={panel.onRetryReview}>
             Retry review
@@ -208,10 +227,16 @@ function BoundDesignRunConversationReview({
     view.activity.fresh &&
     state.connectionStatus !== 'CONNECTION_DEGRADED' &&
     state.connectionStatus !== 'RECONCILING';
+  const hasProgressActions =
+    commands.allowed.has('RESUME') ||
+    commands.commandsPending ||
+    commands.uncertainCommands ||
+    retry !== null;
 
   return (
     <Frame label='Design run activity' failure={failure}>
       <DesignRunProgress
+        embedded={embedded}
         message={
           interaction?.kind === 'MANUAL_REVIEW'
             ? 'This design needs a manual review.'
@@ -227,25 +252,27 @@ function BoundDesignRunConversationReview({
         progress={view.activity.progress}
         fresh={progressFresh}
         actions={
-          <>
-            {commands.allowed.has('PAUSE') || commands.allowed.has('RESUME') ? (
-              <Button
-                variant='ghost'
-                className='h-7 text-label font-normal'
-                disabled={commands.commandDisabled}
-                onClick={() =>
-                  void commands.dispatch(
-                    commands.allowed.has('RESUME')
-                      ? { kind: 'RESUME' }
-                      : { kind: 'PAUSE', reason: 'Paused in the conversation' },
-                  )
-                }
-              >
-                {commands.allowed.has('RESUME') ? 'Resume' : 'Pause'}
-              </Button>
-            ) : null}
-            {retry}
-          </>
+          hasProgressActions ? (
+            <>
+              {commands.allowed.has('RESUME') ? (
+                <Button
+                  variant='ghost'
+                  className='h-7 text-label font-normal'
+                  disabled={commands.commandDisabled}
+                  onClick={() => void commands.dispatch({ kind: 'RESUME' })}
+                >
+                  Resume
+                </Button>
+              ) : null}
+              {commands.commandsPending ? (
+                <span role='status'>Sending request…</span>
+              ) : null}
+              {commands.uncertainCommands ? (
+                <span role='status'>The request has not been confirmed.</span>
+              ) : null}
+              {retry}
+            </>
+          ) : null
         }
       />
     </Frame>

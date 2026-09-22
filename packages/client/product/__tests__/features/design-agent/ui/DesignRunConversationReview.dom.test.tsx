@@ -31,6 +31,11 @@ import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRu
 
 import { reviewFixture } from '../_reviewFixtures';
 import { AiChatTranscript } from '@/features/editor/ai-chat/AiChatTranscript';
+import { AiChatSpace } from '@/features/editor/ai-chat/AiChatSpace';
+import {
+  agentNode,
+  runningAgentRun,
+} from '../../../editor/ai-chat/_agentRunFixtures';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 
@@ -98,15 +103,22 @@ function mount(input: {
   accepted?: boolean;
   availabilityFollowsPresentation?: boolean;
   conversationId?: string;
+  agentRun?: ReturnType<typeof runningAgentRun>;
 }) {
   const dispatchCommand = vi.fn(async () => ({
     accepted: input.accepted ?? true,
     commandId: 'command-1',
   }));
   let presented = false;
-  const onCheckpointPresented = vi.fn(() => {
+  const completeNativePresentation = vi.fn(() => {
     presented = true;
-    snapshot = { ...snapshot };
+    snapshot = {
+      ...snapshot,
+      checkpointPresentation:
+        snapshot.checkpointPresentation?.status === 'PROJECTED'
+          ? { ...snapshot.checkpointPresentation, nativePresented: true }
+          : snapshot.checkpointPresentation,
+    };
     for (const listener of listeners) listener();
   });
   useCanvasViewportSizeStore.setState({
@@ -151,7 +163,6 @@ function mount(input: {
     reviewArtifacts: input.state.viewState?.reviewArtifacts ?? null,
     startOptions: null,
     canonicalSyncStatus: 'UNKNOWN',
-    onCheckpointPresented,
     onPreviewPresented: (hash) => {
       const preview = snapshot.previewState;
       if (preview?.status !== 'READY' || preview.sceneArtifactHash !== hash)
@@ -189,23 +200,38 @@ function mount(input: {
           documentId='document-1'
         >
           <DesignRunCanvasReview />
-          <AiChatTranscript
-            items={[
-              {
-                kind: 'message',
-                id: 'prompt',
-                role: 'user',
-                content: 'Add rect to canvas',
-              },
-            ]}
-            nodeLabel={() => 'Agent'}
-            onOpenNode={() => undefined}
-            review={
-              <DesignRunConversationReview
-                conversationId={input.conversationId}
-              />
-            }
-          />
+          {input.agentRun ? (
+            <AiChatSpace
+              task={{
+                id: input.conversationId ?? 'chat',
+                title: 'Design',
+                selectedModel: 'model',
+                messages: [],
+              }}
+              availableModels={[]}
+              onSelectModel={() => undefined}
+              onSendMessage={() => false}
+              agentRun={input.agentRun}
+            />
+          ) : (
+            <AiChatTranscript
+              items={[
+                {
+                  kind: 'message',
+                  id: 'prompt',
+                  role: 'user',
+                  content: 'Add rect to canvas',
+                },
+              ]}
+              nodeLabel={() => 'Agent'}
+              onOpenNode={() => undefined}
+              review={
+                <DesignRunConversationReview
+                  conversationId={input.conversationId}
+                />
+              }
+            />
+          )}
         </DesignRunWorkspaceProvider>
       </DesignRunApplicationProvider>
     </StrictMode>,
@@ -213,7 +239,7 @@ function mount(input: {
   return {
     session,
     dispatchCommand,
-    onCheckpointPresented,
+    completeNativePresentation,
     getSnapshot: () => snapshot,
     updateState(update: Partial<DesignRunSessionStateV2>) {
       input.state = { ...input.state, ...update };
@@ -282,6 +308,7 @@ it('briefly outlines each changed element without replaying the flash on progres
     snapshot: {
       checkpointPresentation: {
         status: 'PROJECTED',
+        nativePresented: true,
         runId: 'run-1',
         checkpointId: 'checkpoint-2',
         checkpointHash: digest('k'),
@@ -464,9 +491,10 @@ it('anchors unscoped activity to a verified element and hides it when that geome
 function pendingReview(
   status: 'READY' | 'PRESENTED' = 'READY',
   accepted = true,
+  nativePresented = true,
 ) {
   const fixture = reviewFixture();
-  return mount({
+  const mounted = mount({
     accepted,
     availabilityFollowsPresentation: true,
     state: state({
@@ -475,6 +503,7 @@ function pendingReview(
     snapshot: {
       checkpointPresentation: {
         status: 'PROJECTED',
+        nativePresented: false,
         bounds: { x: 0, y: 0, width: 240, height: 160 },
         runId: fixture.view.runId,
         checkpointId: fixture.view.activeCheckpoint!.checkpointId,
@@ -490,6 +519,8 @@ function pendingReview(
       previewState: { ...fixture.presentedPreview, status },
     },
   });
+  if (nativePresented) act(() => mounted.completeNativePresentation());
+  return mounted;
 }
 
 describe('DesignRunConversationReview', () => {
@@ -512,19 +543,24 @@ describe('DesignRunConversationReview', () => {
   });
   it('Full approves once after verified canvas presentation without an Accept click', async () => {
     useDesignApprovalMode.getState().bind(reviewFixture().view.runId, 'full');
-    const { dispatchCommand, onCheckpointPresented } = pendingReview();
+    const { dispatchCommand, completeNativePresentation } = pendingReview(
+      'READY',
+      true,
+      false,
+    );
     expect(dispatchCommand).not.toHaveBeenCalled();
+    act(() => completeNativePresentation());
     await waitFor(() =>
       expect(dispatchCommand).toHaveBeenCalledWith({ kind: 'APPROVE' }),
     );
-    expect(onCheckpointPresented).toHaveBeenCalled();
+    expect(completeNativePresentation).toHaveBeenCalled();
     expect(dispatchCommand).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Accept design' })).toBeNull();
   });
   it('changing the next-run preference never auto-accepts an existing proposal', async () => {
     useDesignApprovalMode.getState().choose('full');
-    const { dispatchCommand, onCheckpointPresented } = pendingReview();
-    await waitFor(() => expect(onCheckpointPresented).toHaveBeenCalled());
+    const { dispatchCommand, completeNativePresentation } = pendingReview();
+    await waitFor(() => expect(completeNativePresentation).toHaveBeenCalled());
     expect(dispatchCommand).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Accept design' })).toBeTruthy();
   });
@@ -536,7 +572,7 @@ describe('DesignRunConversationReview', () => {
     expect(screen.getByRole('button', { name: 'Accept design' })).toBeTruthy();
   });
   it('reviews the main canvas, reports presentation and accepts beside the proposal', async () => {
-    const { dispatchCommand, onCheckpointPresented } = pendingReview();
+    const { dispatchCommand, completeNativePresentation } = pendingReview();
     const conversation = screen.getByRole('log', { name: 'Conversation' });
     expect(within(conversation).queryByRole('img')).toBeNull();
     expect(
@@ -549,7 +585,7 @@ describe('DesignRunConversationReview', () => {
       name: 'Accept design',
     });
     await waitFor(() => expect(accept.disabled).toBe(false));
-    expect(onCheckpointPresented).toHaveBeenCalledOnce();
+    expect(completeNativePresentation).toHaveBeenCalledOnce();
     await userEvent.setup().click(accept);
     expect(dispatchCommand).toHaveBeenCalledWith({ kind: 'APPROVE' });
   });
@@ -610,6 +646,7 @@ describe('DesignRunConversationReview', () => {
           },
           checkpointPresentation: {
             status: 'PROJECTED',
+            nativePresented: true,
             bounds: { x: 0, y: 0, width: 240, height: 160 },
             runId: fixture.view.runId,
             checkpointId: fixture.view.activeCheckpoint!.checkpointId,
@@ -718,7 +755,7 @@ it('reveals the first progressive checkpoint once and leaves the camera alone af
   animate.mockRestore();
 });
 
-it('shows parallel work in conversation and native regions, without a second Stop control', async () => {
+it('shows parallel work in conversation and native regions without duplicate run controls', async () => {
   // Keep autofocus animation independent from the cursor placement assertion.
   vi.spyOn(useViewportStore.getState(), 'animateTo').mockImplementation(
     () => {},
@@ -766,6 +803,7 @@ it('shows parallel work in conversation and native regions, without a second Sto
     snapshot: {
       checkpointPresentation: {
         status: 'PROJECTED',
+        nativePresented: true,
         runId: 'run-1',
         checkpointId: 'checkpoint-1',
         checkpointHash: digest('k'),
@@ -804,6 +842,7 @@ it('shows parallel work in conversation and native regions, without a second Sto
     mounted.updateSnapshot({
       checkpointPresentation: {
         status: 'PROJECTED',
+        nativePresented: true,
         runId: 'run-1',
         checkpointId: 'checkpoint-2',
         checkpointHash: digest('k'),
@@ -994,4 +1033,186 @@ it('labels undispatched sections as not started even when progress is stale', ()
   expect(within(progress).getByText('Not started')).toBeTruthy();
   expect(within(progress).queryByText('Awaiting update')).toBeNull();
   expect(progress.querySelector('.animate-pulse')).toBeNull();
+});
+
+it('does not duplicate Pause and Stop controls even when the server grants them', () => {
+  const { dispatchCommand } = mount({
+    state: state({
+      viewState: view({ status: 'GENERATING', allowedCommands: ['PAUSE', 'CANCEL'] }),
+    }),
+  });
+  expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+  expect(dispatchCommand).not.toHaveBeenCalled();
+});
+it('does not expose Stop when the server does not grant CANCEL', () => {
+  mount({
+    state: state({
+      viewState: view({ status: 'GENERATING', allowedCommands: [] }),
+    }),
+  });
+  expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+});
+
+it.each([undefined, 'canvas'] as const)('shows only the design progress card with native workKind %s and retains stopped sections', (workKind) => {
+  const agentRun = runningAgentRun('root', {
+    root: agentNode({
+      id: 'root',
+      parentId: null,
+      label: 'Root',
+      transcript: [
+        {
+          kind: 'delegation',
+          id: 'delegate',
+          childNodeIds: ['canvas'],
+          label: 'Design',
+          status: 'in-progress',
+        },
+      ],
+    }),
+    canvas: {
+      ...agentNode({
+        id: 'canvas',
+        parentId: 'root',
+        label: '/root/netflix_canvas',
+      }),
+      workKind,
+    },
+  });
+  const progress = {
+    stage: 'GENERATING',
+    message: 'Building design regions',
+    completedWorkUnits: 1,
+    totalWorkUnits: 4,
+    waitingReason: null,
+    observedAt: '2026-09-20T20:42:00.000Z',
+    workUnits: [
+      {
+        workUnitId: 'shell',
+        label: 'Page structure',
+        status: 'COMPLETED',
+        scope: 'Design',
+        branchId: 'branch',
+      },
+      {
+        workUnitId: 'nav',
+        label: 'Navigation',
+        status: 'RUNNING',
+        scope: 'Navigation',
+        branchId: 'branch',
+      },
+      {
+        workUnitId: 'hero',
+        label: 'Cinematic hero',
+        status: 'FAILED',
+        scope: 'Hero',
+        branchId: 'branch',
+      },
+      {
+        workUnitId: 'content',
+        label: 'Content rows',
+        status: 'QUEUED',
+        scope: 'Content',
+        branchId: 'branch',
+      },
+    ],
+  };
+  const generating = view({
+    status: 'GENERATING',
+    activity: { fresh: true, stage: 'GENERATING', scope: 'Design', progress },
+  });
+  const mounted = mount({
+    conversationId: 'chat',
+    agentRun,
+    state: state({ viewState: generating }),
+  });
+  act(() =>
+    bindDesignRunConversation(mounted.session, 'run-1', 'chat', 'run-root'),
+  );
+  const card = screen.getByRole('region', { name: 'Design run activity' });
+  expect(screen.queryByText('Canvas coordinator')).toBeNull();
+  expect(screen.queryByText('/root/netflix_canvas')).toBeNull();
+  expect(
+    within(card).getByRole('list', { name: 'Section authors' }),
+  ).toBeTruthy();
+  expect(within(card).getByText('1 section author working')).toBeTruthy();
+  expect(screen.queryByRole('status', { name: '1 agent working' })).toBeNull();
+  expect(screen.getAllByText('Building design regions')).toHaveLength(1);
+
+  act(() =>
+    mounted.updateState({
+      viewState: view({
+        ...generating,
+        outcome: {
+          code: 'LIVE_APPLIED',
+          payload: { stopReason: 'PROVIDER_DISPATCH_RUN_BUDGET_UNAVAILABLE' },
+        },
+      }),
+    }),
+  );
+  const result = screen.getByRole('region', {
+    name: 'Design run result',
+  });
+  expect(
+    within(result).getByText('Work stopped · saved layers retained'),
+  ).toBeTruthy();
+  expect(within(result).getByText('Stopped')).toBeTruthy();
+  expect(within(result).getByText('Failed')).toBeTruthy();
+  expect(within(result).getByText('Not started')).toBeTruthy();
+  expect(within(result).queryByText('Working')).toBeNull();
+  expect(result.querySelector('.animate-spin')).toBeNull();
+  expect(within(result).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  expect(within(result).getByText('Canvas design').closest('details')?.open).toBe(false);
+});
+
+it('restores the exact native run binding after reload and removes it when the durable run changes', () => {
+  const agentRun = runningAgentRun('root', {
+    root: agentNode({
+      id: 'root',
+      parentId: null,
+      label: 'Root',
+      transcript: [
+        {
+          kind: 'delegation',
+          id: 'delegate',
+          childNodeIds: ['canvas'],
+          label: 'Design',
+          status: 'in-progress',
+        },
+      ],
+    }),
+    canvas: {
+      ...agentNode({
+        id: 'canvas',
+        parentId: 'root',
+        label: '/root/netflix_canvas',
+      }),
+      workKind: 'canvas',
+    },
+  });
+  const input = {
+    conversationId: 'chat',
+    agentRun,
+    state: state({ viewState: view({ status: 'GENERATING' }) }),
+  };
+  const original = mount(input);
+  act(() =>
+    bindDesignRunConversation(original.session, 'run-1', 'chat', 'run-root'),
+  );
+  cleanup();
+  const restored = mount(input);
+  expect(
+    screen.getByRole('region', { name: 'Design run activity' }),
+  ).toBeTruthy();
+  act(() =>
+    restored.updateState({
+      runId: 'run-other',
+      viewState: view({ runId: 'run-other', status: 'GENERATING' }),
+    }),
+  );
+  expect(screen.queryByText('Canvas coordinator')).toBeNull();
+  expect(
+    screen.queryByRole('region', { name: 'Design run activity' }),
+  ).toBeNull();
+  expect(screen.getByRole('status', { name: '1 agent working' })).toBeTruthy();
 });

@@ -136,7 +136,10 @@ describe('design-agent production cutover', () => {
         )
         .map(({ path }) => path)
         .sort(),
-    ).toEqual(['checkpoints/checkpointProjection.ts']);
+    ).toEqual([
+      'checkpoints/checkpointProjection.ts',
+      'checkpoints/presentedCheckpoint.ts',
+    ]);
   });
 
   it('owns authentication, realtime collaboration and the design registry above the editor route', () => {

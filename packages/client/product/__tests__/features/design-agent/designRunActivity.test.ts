@@ -52,6 +52,21 @@ function view() {
 }
 
 describe('design run activity presentation', () => {
+  it('shows both real concurrent region names and removes only the completed one', () => {
+    const state = view();
+    state.activity.progress.workUnits[1]!.status = 'RUNNING';
+    const bounds = {
+      'hero-frame': { x: 0, y: 0, width: 400, height: 200 },
+      'footer-frame': { x: 0, y: 200, width: 400, height: 100 },
+    };
+    expect(
+      activeDesignRegions(state, bounds).map((region) => region.label),
+    ).toEqual(['Hero', 'Footer']);
+    state.activity.progress.workUnits[0]!.status = 'COMPLETED';
+    expect(
+      activeDesignRegions(state, bounds).map((region) => region.label),
+    ).toEqual(['Footer']);
+  });
   it('locates independent workers only in their actual projected regions', () => {
     const hero = { x: 10, y: 20, width: 400, height: 200 };
     expect(activeDesignRegions(view(), { 'hero-frame': hero })).toEqual([

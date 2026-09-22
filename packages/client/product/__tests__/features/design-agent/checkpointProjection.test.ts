@@ -114,6 +114,7 @@ function prepared(
 function setup(
   options: Readonly<{
     maxAttempts?: number;
+    presentation?: import('../../../src/features/design-agent/checkpoints/presentedCheckpoint').CheckpointPresentationPortV1;
     currentPage?: () => string;
     requirePageIdentity?: boolean;
     prepare?: (
@@ -153,8 +154,13 @@ function setup(
   const projection = createCheckpointProjection({
     gateway: { readCheckpoint },
     artifactPreparer: { prepare },
-    getTarget: () => ({ localScene, logicalPageId: options.currentPage?.() }),
+    getTarget: () => ({
+      localScene,
+      documentId: 'document-1',
+      logicalPageId: options.currentPage?.() ?? 'page-1',
+    }),
     requirePageIdentity: options.requirePageIdentity,
+    presentation: options.presentation,
     subscribeTarget: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -867,4 +873,131 @@ it('continues preparing and acknowledging historical LIVE checkpoints after reco
   expect(readCheckpoint).toHaveBeenCalledTimes(2);
   expect(acknowledge).toHaveBeenCalledOnce();
   expect(consumer.getCursors().lastAcknowledgedRunSequence).toBe(1);
+});
+
+it('retains delivery but withholds presentation until the exact native receipt', async () => {
+  let resolve!: (
+    proof: import('../../../src/features/design-agent/checkpoints/presentedCheckpoint').CheckpointPresentationIdentityV1,
+  ) => void;
+  let expected!: import('../../../src/features/design-agent/checkpoints/presentedCheckpoint').CheckpointPresentationIdentityV1;
+  const { projection } = setup({
+    presentation: {
+      subscribeInvalidation: () => () => {},
+      awaitPresented: (identity) => {
+        expected = identity;
+        return new Promise((done) => {
+          resolve = done;
+        });
+      },
+    },
+  });
+  await projection.publishCheckpoint(
+    publication('checkpoint-1', 1),
+    new AbortController().signal,
+  );
+  expect(projection.getSnapshot().viewProjected).toBe(true);
+  expect(projection.getSnapshot().presentationProof).toBeNull();
+  resolve(expected);
+  await vi.waitFor(() =>
+    expect(projection.getSnapshot().presentationProof).toEqual(expected),
+  );
+  projection.dispose();
+  expect(projection.getSnapshot().presentationProof).toBeNull();
+});
+it('never installs a late prepared artifact after its attempt expires', async () => {
+  vi.useFakeTimers();
+  let finish!: (value: PreparedCheckpointArtifactV2) => void;
+  const late = prepared(publication('checkpoint-1', 1));
+  const { projection, localScene } = setup({
+    prepare: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const pending = projection.publishCheckpoint(
+    publication('checkpoint-1', 1),
+    new AbortController().signal,
+  );
+  const rejection = expect(pending).rejects.toMatchObject({
+    code: 'PROJECTION_FAILED',
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(10001);
+    await rejection;
+    finish(late);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(projection.getSnapshot().lastGoodCheckpoint).toBeNull();
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+    expect(late.dispose).toHaveBeenCalledOnce();
+  } finally {
+    projection.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it('retries a timed-out native presentation and ignores its late proof', async () => {
+  vi.useFakeTimers();
+  let late!: (
+    value: import('../../../src/features/design-agent/checkpoints/presentedCheckpoint').CheckpointPresentationIdentityV1,
+  ) => void;
+  let expected!: import('../../../src/features/design-agent/checkpoints/presentedCheckpoint').CheckpointPresentationIdentityV1;
+  const awaitPresented = vi
+    .fn()
+    .mockImplementationOnce((identity) => {
+      expected = identity;
+      return new Promise((resolve) => {
+        late = resolve;
+      });
+    })
+    .mockImplementation(async (identity) => identity);
+  const { projection } = setup({
+    presentation: { subscribeInvalidation: () => () => {}, awaitPresented },
+  });
+  try {
+    await projection.publishCheckpoint(
+      publication('checkpoint-1', 1),
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(10001);
+    late(expected);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(projection.getSnapshot().presentationProof).toBeNull();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(awaitPresented).toHaveBeenCalledTimes(2);
+    expect(projection.getSnapshot().presentationProof).toEqual(expected);
+  } finally {
+    projection.dispose();
+    vi.useRealTimers();
+  }
+});
+
+it('exposes exhausted native presentation and can retry the retained checkpoint', async () => {
+  vi.useFakeTimers();
+  const awaitPresented = vi
+    .fn()
+    .mockImplementation(() => new Promise<never>(() => {}));
+  const { projection } = setup({
+    presentation: { subscribeInvalidation: () => () => {}, awaitPresented },
+  });
+  const signal = new AbortController().signal;
+  try {
+    await projection.publishCheckpoint(publication('checkpoint-1', 1), signal);
+    await vi.advanceTimersByTimeAsync(30501);
+    expect(awaitPresented).toHaveBeenCalledTimes(3);
+    expect(projection.getSnapshot()).toMatchObject({
+      presentationProof: null,
+      presentationError: 'PRESENTATION_UNCONFIRMED',
+      lastGoodCheckpoint: { checkpointId: 'checkpoint-1' },
+    });
+    awaitPresented.mockImplementation(async (identity) => identity);
+    await projection.reprojectLastGood(null, signal);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(projection.getSnapshot().presentationError).toBeNull();
+    expect(projection.getSnapshot().presentationProof?.checkpointHash).toBe(
+      publication('checkpoint-1', 1).checkpointHash,
+    );
+  } finally {
+    projection.dispose();
+    vi.useRealTimers();
+  }
 });

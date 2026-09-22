@@ -40,7 +40,6 @@ export type DesignRunWorkspaceUiSnapshotV2 = Readonly<
     | 'onPreviewPresented'
     | 'onPreviewFailed'
     | 'checkpointPresentation'
-    | 'onCheckpointPresented'
     | 'startOptions'
     | 'canonicalSyncStatus'
   >
