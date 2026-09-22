@@ -1,3 +1,13 @@
+/**
+ * Test-only helpers for `@repo/product`. Import via:
+ *
+ *   import { __resetForMeasurement } from '@repo/product/testing';
+ *
+ * NEVER import this module from production code — the subpath export exists
+ * specifically so test-only usage stays visible in imports and lintable
+ * out of application code.
+ */
+
 import type { StoreApi } from 'zustand';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -9,7 +19,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { creationPropertyMemory } from '@/features/editor/core/creation-property-memory/creationPropertyMemory';
-import { __resetThemeCacheForMeasurement } from './stateProvider';
+import { __resetThemeCacheForMeasurement } from '@/features/editor/core/engine/stateProvider';
 
 /**
  * Every store `createStateProvider().subscribe` fans out over — which is the

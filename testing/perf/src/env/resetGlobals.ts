@@ -1,4 +1,4 @@
-import { __resetForMeasurement } from '@repo/product/editor-engine';
+import { __resetForMeasurement } from '@repo/product/testing';
 
 /**
  * Returns every module-scoped singleton a measured run can observe to a fresh-process state.
