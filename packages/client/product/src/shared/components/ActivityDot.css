@@ -1,0 +1,70 @@
+.activity-dot {
+  --activity-dot-fill: color-mix(
+    in srgb,
+    var(--app-label-muted) 50%,
+    var(--app-surface-bg)
+  );
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: var(--app-surface-bg);
+  background-image: linear-gradient(
+    var(--activity-dot-fill),
+    var(--activity-dot-fill)
+  );
+}
+
+.activity-dot[data-active] {
+  animation: activity-dot-pulse 1.4s ease-in-out infinite;
+}
+
+/* An expanded group shows activity on the working children instead. */
+details[open] > summary .activity-dot[data-active] {
+  animation: none;
+}
+
+@keyframes activity-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-dot[data-active] {
+    animation: none;
+  }
+}
+
+/* A branch owns one continuous axis through its heading and expanded content. */
+.activity-timeline-branch {
+  position: relative;
+}
+
+.activity-timeline-branch[data-expanded]::before,
+.activity-timeline-branch:has(> details[open])::before,
+.activity-timeline-branch[data-connect-status]:has(
+    > details:not([open])
+  )::before {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 7.5px;
+  top: 12px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--border);
+}
+
+.activity-timeline-branch[data-connect-status]:has(
+    > details:not([open])
+  )::before {
+  bottom: 12px;
+}
