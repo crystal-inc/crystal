@@ -17,7 +17,6 @@ catalogMode: strict
 catalog:
   iconoir-react: ^7.12.1
   axios: ^1.16.1
-  lucide-react: ^0.577.0
   nanoid: ^5.1.7
   tsx: ^4.22.4
   zod: ^3.23.0

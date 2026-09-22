@@ -13,7 +13,7 @@ import {
   type ClipboardHarness,
 } from "./core/clipboard.ts";
 
-export { createFrontierRenderHarness } from './frontier-render/frontierRender.ts';
+export { createCandidateRenderHarness } from './candidate-render/candidateRender.ts';
 
 export interface Harness {
   readonly app: AppHarness;

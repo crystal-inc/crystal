@@ -16,6 +16,7 @@ import type {
 } from '../runtime/ConversationRuntime';
 
 const TITLE_LIMIT = 72;
+const MAX_PENDING_INPUT_RECEIPTS = 256;
 const ConversationPromptInputSchema = CompleteConversationTurnInputSchema.omit({
   conversationId: true,
   conversationTitle: true,
@@ -50,7 +51,14 @@ function validatedPromptInput(
   };
 }
 
+export type SteerCanvasWork = (
+  conversationId: string,
+  text: string,
+) => Promise<'accepted' | 'unavailable' | 'rejected'>;
+
 export interface SubmitPromptOptions {
+  readonly onQueued?: () => void;
+  readonly steerCanvasWork?: SteerCanvasWork;
   readonly signal?: AbortSignal;
   readonly clientMessageId?: string;
   readonly onAccepted?: (conversation: Conversation) => void;
@@ -95,6 +103,20 @@ interface ActiveSubmission {
   }> | null;
 }
 
+interface AcceptedInputReceipt {
+  readonly conversationId: string;
+  readonly turnId: string;
+  readonly clientMessageId: string;
+  readonly text: string;
+}
+
+interface PendingInputReceipt {
+  readonly input: FirstPromptInput;
+  readonly receipt: Promise<Conversation>;
+  acceptedInput?: AcceptedInputReceipt;
+  persistence?: Promise<Conversation>;
+}
+
 const defaultDependencies: ConversationApplicationDependencies = {
   now: Date.now,
   generateId: () => crypto.randomUUID(),
@@ -132,6 +154,10 @@ function notifyAccepted(
   }
 }
 
+function assertMessageNotCancelled(options?: SubmitPromptOptions): void {
+  if (options?.signal?.aborted) throw new Error('Message was cancelled');
+}
+
 function notifyDeleted(observer: DeleteConversationOptions['onDeleted']): void {
   try {
     observer?.();
@@ -151,66 +177,248 @@ export function createConversationApplication(
   const submittingConversationIds = new Set<string>();
   const activeSubmissions = new Map<string, ActiveSubmission>();
   const deletingConversationIds = new Set<string>();
+  const queuedTails = new Map<string, Promise<unknown>>();
+  const deletedConversationIds = new Set<string>();
+
+  const inputReceipts = new Map<string, PendingInputReceipt>();
+  const writes = new Map<string, Promise<unknown>>();
+  function updateConversation(
+    conversationId: string,
+    update: (conversation: Conversation) => Conversation,
+  ): Promise<Conversation> {
+    const previous = writes.get(conversationId) ?? Promise.resolve();
+    const operation = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const current = await repository.read(conversationId);
+        if (!current)
+          throw new Error(`Conversation not found: ${conversationId}`);
+        const next = update(current);
+        await repository.replace(next);
+        return next;
+      });
+    writes.set(conversationId, operation);
+    void operation
+      .finally(() => {
+        if (writes.get(conversationId) === operation)
+          writes.delete(conversationId);
+      })
+      .catch(() => undefined);
+    return operation;
+  }
 
   async function persistAcceptedPrompt(
     input: FirstPromptInput,
+    options?: SubmitPromptOptions,
   ): Promise<Conversation> {
     const existing = await repository.read(input.conversationId);
+    assertMessageNotCancelled(options);
     if (!existing) {
-      return application.acceptFirstPrompt(input);
+      return persistFirstPrompt(input, options?.clientMessageId);
     }
-    const validated = validatedPromptInput(
-      input,
-      existing.continuationReference,
+    return updateConversation(input.conversationId, (existing) => {
+      assertMessageNotCancelled(options);
+      const validated = validatedPromptInput(
+        input,
+        existing.continuationReference,
+      );
+      if (existing.workspaceId !== validated.workspaceId) {
+        throw new Error('Conversation workspace cannot be changed');
+      }
+      if (conversationHasNonterminalTurn(existing)) {
+        throw new Error('Conversation already has a nonterminal turn');
+      }
+      if (!canSubmitConversationTurn(existing)) {
+        throw new Error('Conversation continuation is unavailable');
+      }
+      const text = acceptedPromptText(validated.text);
+      const acceptedAt = now();
+      const accepted: Conversation = {
+        ...existing,
+        selectedModel: validated.selectedModel,
+        lastActivityAt: acceptedAt,
+        turns: [
+          ...existing.turns,
+          {
+            id: generateId(),
+            status: 'pending',
+            createdAt: acceptedAt,
+            entries: [
+              {
+                kind: 'user-message',
+                id: options?.clientMessageId ?? generateId(),
+                createdAt: acceptedAt,
+                text,
+              },
+            ],
+          },
+        ],
+      };
+      return accepted;
+    });
+  }
+
+  function queueFollowUp(
+    input: FirstPromptInput,
+    active: ActiveSubmission,
+    options?: SubmitPromptOptions,
+  ): Promise<Conversation> {
+    options?.onQueued?.();
+    const previous = queuedTails.get(input.conversationId) ?? active.completion;
+    const operation = (async () => {
+      await previous.catch(() => undefined);
+      // A separate sender may have started another turn while this message waited.
+      while (activeSubmissions.has(input.conversationId)) {
+        await activeSubmissions.get(input.conversationId)?.completion;
+      }
+      if (
+        deletedConversationIds.has(input.conversationId) ||
+        options?.signal?.aborted
+      ) {
+        throw new Error('Queued message was cancelled');
+      }
+      if (!(await repository.read(input.conversationId))) {
+        throw new Error('Conversation no longer exists');
+      }
+      return application.sendMessage(input, options);
+    })();
+    queuedTails.set(input.conversationId, operation);
+    void operation
+      .finally(() => {
+        if (queuedTails.get(input.conversationId) === operation)
+          queuedTails.delete(input.conversationId);
+      })
+      .catch(() => undefined);
+    return operation;
+  }
+
+  function hasAcceptedInput(
+    conversation: Conversation,
+    text: string,
+    clientMessageId?: string,
+  ): boolean {
+    if (!clientMessageId) return false;
+    const existing = conversation.turns
+      .flatMap((turn) => turn.entries)
+      .find((entry) => entry.id === clientMessageId);
+    if (!existing) return false;
+    if (existing.kind !== 'user-message' || existing.text !== text)
+      throw new Error(
+        'Conversation input identity already has different content',
+      );
+    return true;
+  }
+
+  function writeAcceptedInput(
+    conversationId: string,
+    turnId: string,
+    clientMessageId: string,
+    text: string,
+  ): Promise<Conversation> {
+    return updateConversation(conversationId, (latest) => {
+      const turn = latest.turns.find((candidate) => candidate.id === turnId);
+      if (!turn) throw new Error('Conversation input turn no longer exists');
+      if (hasAcceptedInput(latest, text, clientMessageId)) return latest;
+      const acceptedAt = now();
+      return {
+        ...latest,
+        lastActivityAt: acceptedAt,
+        turns: latest.turns.map((candidate) =>
+          candidate.id !== turnId
+            ? candidate
+            : {
+                ...candidate,
+                entries: [
+                  ...candidate.entries,
+                  {
+                    kind: 'user-message',
+                    id: clientMessageId,
+                    createdAt: acceptedAt,
+                    text,
+                  },
+                ],
+              },
+        ),
+      };
+    });
+  }
+
+  function retryAcceptedInput(
+    key: string,
+    pending: PendingInputReceipt,
+  ): Promise<Conversation> {
+    if (pending.persistence) return pending.persistence;
+    const accepted = pending.acceptedInput;
+    if (!accepted)
+      throw new Error('Conversation input has no accepted receipt');
+    const persistence = writeAcceptedInput(
+      accepted.conversationId,
+      accepted.turnId,
+      accepted.clientMessageId,
+      accepted.text,
     );
-    if (existing.workspaceId !== validated.workspaceId) {
-      throw new Error('Conversation workspace cannot be changed');
+    pending.persistence = persistence;
+    void persistence.then(
+      () => {
+        if (inputReceipts.get(key) === pending) inputReceipts.delete(key);
+      },
+      () => {
+        if (pending.persistence === persistence)
+          pending.persistence = undefined;
+      },
+    );
+    return persistence;
+  }
+
+  function persistAcceptedInput(
+    conversationId: string,
+    turnId: string,
+    clientMessageId: string,
+    text: string,
+  ): Promise<Conversation> {
+    const key = JSON.stringify([conversationId, clientMessageId]);
+    const pending = inputReceipts.get(key);
+    if (!pending)
+      return writeAcceptedInput(conversationId, turnId, clientMessageId, text);
+    // Provider acceptance survives a failed local write. A retry may persist
+    // this receipt, but must never admit the same input to another execution.
+    pending.acceptedInput = { conversationId, turnId, clientMessageId, text };
+    return retryAcceptedInput(key, pending);
+  }
+
+  async function steerOwnedCanvas(
+    conversation: Conversation,
+    text: string,
+    options?: SubmitPromptOptions,
+  ): Promise<Conversation | null> {
+    const turnId = conversation.turns.at(-1)?.id;
+    if (!turnId) return null;
+    assertMessageNotCancelled(options);
+    const steering = await options?.steerCanvasWork?.(conversation.id, text);
+    if (steering === 'rejected')
+      throw new Error('Canvas work could not accept the message. Try again.');
+    if (steering === 'accepted') {
+      return persistAcceptedInput(
+        conversation.id,
+        turnId,
+        options?.clientMessageId ?? generateId(),
+        text,
+      );
     }
-    if (conversationHasNonterminalTurn(existing)) {
-      throw new Error('Conversation already has a nonterminal turn');
-    }
-    if (!canSubmitConversationTurn(existing)) {
-      throw new Error('Conversation continuation is unavailable');
-    }
-    const text = acceptedPromptText(validated.text);
-    const acceptedAt = now();
-    const accepted: Conversation = {
-      ...existing,
-      selectedModel: validated.selectedModel,
-      lastActivityAt: acceptedAt,
-      turns: [
-        ...existing.turns,
-        {
-          id: generateId(),
-          status: 'pending',
-          createdAt: acceptedAt,
-          entries: [
-            {
-              kind: 'user-message',
-              id: generateId(),
-              createdAt: acceptedAt,
-              text,
-            },
-          ],
-        },
-      ],
-    };
-    await repository.replace(accepted);
-    return accepted;
+    return null;
   }
 
   async function sendActiveMessage(
     input: FirstPromptInput,
     active: ActiveSubmission,
-    clientMessageId?: string,
+    options?: SubmitPromptOptions,
   ): Promise<Conversation> {
-    if (!runtime?.sendMessage) {
-      throw new Error('Active conversation input is unsupported');
-    }
+    await active.acceptance;
+    assertMessageNotCancelled(options);
     const conversation = await repository.read(input.conversationId);
-    if (!conversation) {
+    assertMessageNotCancelled(options);
+    if (!conversation)
       throw new Error(`Conversation not found: ${input.conversationId}`);
-    }
     const validated = validatedPromptInput(input, active.continuationReference);
     if (
       conversation.workspaceId !== validated.workspaceId ||
@@ -218,29 +426,40 @@ export function createConversationApplication(
     ) {
       throw new Error('Conversation workspace and model cannot be changed');
     }
+    if (
+      hasAcceptedInput(conversation, validated.text, options?.clientMessageId)
+    )
+      return conversation;
+    const steered = await steerOwnedCanvas(
+      conversation,
+      validated.text,
+      options,
+    );
+    if (steered) return steered;
+    assertMessageNotCancelled(options);
     const target = active.directInputTarget;
-    if (!target?.supported) {
-      throw new Error('Active conversation input is unsupported');
-    }
+    if (!runtime?.sendMessage || !target?.supported)
+      return queueFollowUp(validated, active, options);
+    const turnId = conversation.turns.at(-1)?.id;
+    if (!turnId) throw new Error('Conversation has no active input turn');
+    const clientMessageId = options?.clientMessageId ?? generateId();
     const result = await runtime.sendMessage({
       runId: target.runId,
       nodeId: target.nodeId,
-      clientMessageId: clientMessageId ?? generateId(),
+      clientMessageId,
       text: validated.text,
     });
     if (result.kind === 'accepted') {
-      const latest = await repository.read(input.conversationId);
-      if (!latest) {
-        throw new Error(`Conversation not found: ${input.conversationId}`);
-      }
-      return latest;
+      return persistAcceptedInput(
+        input.conversationId,
+        turnId,
+        clientMessageId,
+        validated.text,
+      );
     }
-    if (result.kind === 'not-active') {
-      // A future release may dispatch this same message as a normal new turn.
-      throw new Error('Active conversation input is no longer available');
-    }
-    if (result.kind === 'unsupported') {
-      throw new Error('Active conversation input is unsupported');
+    if (result.kind === 'not-active' || result.kind === 'unsupported') {
+      assertMessageNotCancelled(options);
+      return queueFollowUp(validated, active, options);
     }
     throw new Error('Crystal could not confirm whether the message was sent');
   }
@@ -344,56 +563,58 @@ export function createConversationApplication(
       | Awaited<ReturnType<ConversationRuntime['completeTurn']>>
       | { readonly kind: 'uncertain' },
   ): Promise<Conversation> {
-    const conversation = await repository.read(conversationId);
-    if (!conversation) {
-      throw new Error(`Conversation not found: ${conversationId}`);
-    }
-    const terminal = projectTerminalResult(conversation, turnId, result);
-    await repository.replace(terminal);
-    return terminal;
+    return updateConversation(conversationId, (conversation) =>
+      projectTerminalResult(conversation, turnId, result),
+    );
+  }
+
+  async function persistFirstPrompt(
+    input: FirstPromptInput,
+    clientMessageId?: string,
+  ): Promise<Conversation> {
+    const validated = validatedPromptInput(input, null);
+    const text = acceptedPromptText(validated.text);
+    const acceptedAt = now();
+    const conversation: Conversation = {
+      version: CONVERSATION_RECORD_VERSION,
+      id: validated.conversationId,
+      workspaceId: validated.workspaceId,
+      title: deriveInitialTitle(singleLineText(text, 'Title')),
+      selectedModel: validated.selectedModel,
+      createdAt: acceptedAt,
+      lastActivityAt: acceptedAt,
+      lifecycle: 'active',
+      continuationReference: null,
+      turns: [
+        {
+          id: generateId(),
+          status: 'pending',
+          createdAt: acceptedAt,
+          entries: [
+            {
+              kind: 'user-message',
+              id: clientMessageId ?? generateId(),
+              createdAt: acceptedAt,
+              text,
+            },
+          ],
+        },
+      ],
+    };
+    await repository.create(conversation);
+    return conversation;
   }
 
   const application: ConversationApplication = {
-    async acceptFirstPrompt(input) {
-      const validated = validatedPromptInput(input, null);
-      const text = acceptedPromptText(validated.text);
-      const acceptedAt = now();
-      const conversation: Conversation = {
-        version: CONVERSATION_RECORD_VERSION,
-        id: validated.conversationId,
-        workspaceId: validated.workspaceId,
-        title: deriveInitialTitle(singleLineText(text, 'Title')),
-        selectedModel: validated.selectedModel,
-        createdAt: acceptedAt,
-        lastActivityAt: acceptedAt,
-        lifecycle: 'active',
-        continuationReference: null,
-        turns: [
-          {
-            id: generateId(),
-            status: 'pending',
-            createdAt: acceptedAt,
-            entries: [
-              {
-                kind: 'user-message',
-                id: generateId(),
-                createdAt: acceptedAt,
-                text,
-              },
-            ],
-          },
-        ],
-      };
-      await repository.create(conversation);
-      return conversation;
-    },
+    acceptFirstPrompt: (input) => persistFirstPrompt(input),
 
     async sendMessage(input, options) {
+      assertMessageNotCancelled(options);
       if (!runtime) throw new Error('Conversation runtime is unavailable');
       const active = activeSubmissions.get(input.conversationId);
-      if (active)
-        return sendActiveMessage(input, active, options?.clientMessageId);
+      if (active) return sendActiveMessage(input, active, options);
       const validated = validatedPromptInput(input, null);
+      if (options?.signal?.aborted) throw new Error('Message was cancelled');
       if (deletingConversationIds.has(validated.conversationId)) {
         throw new Error('Conversation is being deleted');
       }
@@ -426,7 +647,29 @@ export function createConversationApplication(
       };
       activeSubmissions.set(validated.conversationId, activeSubmission);
       try {
-        const accepted = await persistAcceptedPrompt(validated);
+        if (options?.steerCanvasWork || options?.clientMessageId) {
+          const existing = await repository.read(validated.conversationId);
+          assertMessageNotCancelled(options);
+          if (existing) {
+            if (existing.workspaceId !== validated.workspaceId)
+              throw new Error('Conversation workspace cannot be changed');
+            if (
+              hasAcceptedInput(
+                existing,
+                validated.text,
+                options.clientMessageId,
+              )
+            )
+              return existing;
+            const steered = await steerOwnedCanvas(
+              existing,
+              validated.text,
+              options,
+            );
+            if (steered) return steered;
+          }
+        }
+        const accepted = await persistAcceptedPrompt(validated, options);
         activeSubmission.continuationReference = accepted.continuationReference;
         resolveAcceptance();
         notifyAccepted(options?.onAccepted, accepted);
@@ -511,15 +754,11 @@ export function createConversationApplication(
     list: () => repository.list(),
 
     async rename(conversationId, title) {
-      const conversation = await repository.read(conversationId);
-      if (!conversation)
-        throw new Error(`Conversation not found: ${conversationId}`);
-      const renamed = {
+      const normalizedTitle = singleLineText(title, 'Title');
+      return updateConversation(conversationId, (conversation) => ({
         ...conversation,
-        title: singleLineText(title, 'Title'),
-      };
-      await repository.replace(renamed);
-      return renamed;
+        title: normalizedTitle,
+      }));
     },
 
     async delete(conversationId, options) {
@@ -535,6 +774,11 @@ export function createConversationApplication(
           throw new Error(`Conversation not found: ${conversationId}`);
         }
         await repository.delete(conversation.id);
+        for (const [key, pending] of inputReceipts) {
+          if (pending.input.conversationId === conversation.id)
+            inputReceipts.delete(key);
+        }
+        deletedConversationIds.add(conversation.id);
         notifyDeleted(options?.onDeleted);
         activeSubmission?.abortController.abort();
         await activeSubmission?.completion;
@@ -559,5 +803,61 @@ export function createConversationApplication(
       }
     },
   };
-  return application;
+  return {
+    ...application,
+    async sendMessage(input, options) {
+      assertMessageNotCancelled(options);
+      const clientMessageId = options?.clientMessageId;
+      if (clientMessageId === undefined)
+        return application.sendMessage(input, options);
+      if (!clientMessageId || clientMessageId.trim() !== clientMessageId)
+        throw new Error(
+          'Conversation input identity must contain visible text without surrounding whitespace',
+        );
+      const validated = validatedPromptInput(input, null);
+      const key = JSON.stringify([validated.conversationId, clientMessageId]);
+      const pending = inputReceipts.get(key);
+      if (pending) {
+        if (
+          pending.input.text !== validated.text ||
+          pending.input.workspaceId !== validated.workspaceId ||
+          pending.input.selectedModel !== validated.selectedModel
+        )
+          throw new Error(
+            'Conversation input identity already has different content',
+          );
+        if (pending.acceptedInput) return retryAcceptedInput(key, pending);
+        const accepted = await repository.read(validated.conversationId);
+        if (
+          accepted &&
+          hasAcceptedInput(accepted, validated.text, clientMessageId)
+        )
+          return accepted;
+        assertMessageNotCancelled(options);
+        return pending.receipt;
+      }
+      // Never evict a known acceptance to make space for another delivery.
+      // Existing identities can still retry persistence while admission is full.
+      if (inputReceipts.size >= MAX_PENDING_INPUT_RECEIPTS) {
+        const accepted = await repository.read(validated.conversationId);
+        if (
+          accepted?.workspaceId === validated.workspaceId &&
+          hasAcceptedInput(accepted, validated.text, clientMessageId)
+        )
+          return accepted;
+        throw new Error(
+          'Too many unconfirmed messages. Retry their saved history before sending more.',
+        );
+      }
+      const receipt = application.sendMessage(validated, options);
+      const admitted: PendingInputReceipt = { input: validated, receipt };
+      inputReceipts.set(key, admitted);
+      try {
+        return await receipt;
+      } finally {
+        if (inputReceipts.get(key) === admitted && !admitted.acceptedInput)
+          inputReceipts.delete(key);
+      }
+    },
+  };
 }

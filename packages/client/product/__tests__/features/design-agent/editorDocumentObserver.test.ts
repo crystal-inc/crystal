@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEditorDocumentObserver } from '../../../src/features/design-agent/editorDocumentObserver';
+import { createEditorDocumentObserver } from '../../../src/features/design-agent/composition/editorDocumentObserver';
 import { useActivePageStore } from '../../../src/features/editor/core/stores/activePage';
 
 afterEach(() => useActivePageStore.getState().setActivePageId(null));

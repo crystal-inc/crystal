@@ -131,6 +131,14 @@ export const RunRequestSchema = z
   .object({
     schemaVersion: z.literal(1),
     requestId: IdSchema,
+    canvasInvocation: z
+      .object({
+        invocationId: IdSchema,
+        conversationId: IdSchema,
+        rootRunId: IdSchema,
+      })
+      .strict()
+      .optional(),
     workspaceId: IdSchema,
     projectId: IdSchema.optional(),
     documentId: IdSchema,
@@ -144,6 +152,10 @@ export const RunRequestSchema = z
       .strict(),
     requestedScope: RequestedDesignScopeSchema,
     userText: z.string().min(1).max(MAX_USER_TEXT_LENGTH),
+    /** Native conversation model; selection remains subject to server policy. */
+    requestedModel: z.string().trim().min(1).max(128).optional(),
+    /** Explicit per-run grant; omission retains preview-and-review behavior. */
+    applicationMode: z.enum(['REVIEW', 'LIVE']).optional(),
     selectedEntityIds: z.array(IdSchema).max(10_000),
     gestureInputs: z.array(GestureInputSchema).max(256),
     attachments: z.array(RequestEvidenceRefSchema).max(32),
@@ -165,6 +177,21 @@ export const RunRequestSchema = z
   })
   .strict()
   .superRefine((request, context) => {
+    if (
+      request.applicationMode === 'LIVE' &&
+      (request.requestedDiversity !== 'NONE' ||
+        request.requestedScope.mode !== 'GREENFIELD' ||
+        request.destination.kind !== 'NEW_ARTBOARD' ||
+        request.destination.parentId !== null ||
+        !request.logicalPageId)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['applicationMode'],
+        message:
+          'LIVE requires one greenfield design on a named page in a new root artboard',
+      });
+    }
     request.attachments.forEach((attachment, index) => {
       if (
         attachment.ownerScope.requestId !== request.requestId ||

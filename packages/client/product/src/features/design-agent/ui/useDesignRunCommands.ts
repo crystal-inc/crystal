@@ -4,7 +4,7 @@ import type {
   DesignRunCommandIntentV2,
   DesignRunSessionStateV2,
   DesignRunSessionV2,
-} from '../designRunSession';
+} from '../runtime/designRunSession';
 import type { DesignRunAllowedCommandsV2 } from './types';
 
 export interface DesignRunCommandsV2 {
@@ -40,7 +40,12 @@ export function useDesignRunCommands(
   const dispatch = async (
     intent: DesignRunCommandIntentV2,
   ): Promise<boolean> => {
-    if (dispatching.current || commandDisabled) return false;
+    if (
+      dispatching.current ||
+      commandDisabled ||
+      state.runId !== session.getState().runId
+    )
+      return false;
     if (
       !allowed.has(intent.kind) ||
       !session.commandAvailability(intent).enabled

@@ -4,11 +4,11 @@ import type {
   ReviewArtifactRefsV1,
 } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 import type {
   DesignRunCommandAvailabilityV2,
   DesignRunCommandIntentV2,
-} from '../designRunSession';
+} from '../runtime/designRunSession';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
 import type { DesignRunReviewDataV2, DesignRunReviewStateV2 } from './types';
 
