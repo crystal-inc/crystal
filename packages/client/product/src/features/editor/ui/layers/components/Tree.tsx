@@ -91,7 +91,13 @@ export function LayersTree() {
         role='tree'
         aria-label='Layer tree'
         aria-multiselectable='true'
-        className='h-full overflow-auto scrollbar-themed'
+        // `min-h-0 flex-1` rather than `h-full`: a percentage height only
+        // resolves against a parent whose own height is definite, and engines
+        // disagree about when a flex item's height counts as definite. Getting
+        // that wrong leaves the scroller shorter than the space it was given —
+        // the list looks correct and simply stops, with the panel's background
+        // below it. Filling as a flex item asks no such question.
+        className='min-h-0 flex-1 overflow-auto scrollbar-themed'
       >
         {/*
           The spacer carries the full scroll height; the block inside holds only
