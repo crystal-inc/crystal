@@ -6,11 +6,13 @@ export interface AutoLayoutInsertionItem {
   readonly height: number;
 }
 
-interface VisualLine {
+export interface AutoLayoutVisualLine {
   readonly start: number;
   readonly items: readonly AutoLayoutInsertionItem[];
-  readonly top: number;
-  readonly bottom: number;
+  readonly mainStart: number;
+  readonly mainEnd: number;
+  readonly crossStart: number;
+  readonly crossEnd: number;
 }
 
 function distanceToBand(value: number, start: number, end: number): number {
@@ -19,10 +21,30 @@ function distanceToBand(value: number, start: number, end: number): number {
   return 0;
 }
 
-function visualLines(
+/** Shared classification of already resolved flow reservation boxes. */
+export function classifyAutoLayoutLines(
   items: readonly AutoLayoutInsertionItem[],
-): readonly VisualLine[] {
-  const result: VisualLine[] = [];
+  direction: 'horizontal' | 'vertical',
+  wrapped: boolean,
+  lineItemCounts?: readonly number[],
+): readonly AutoLayoutVisualLine[] {
+  const horizontal = direction === 'horizontal';
+  const mainStart = (item: AutoLayoutInsertionItem) =>
+    horizontal ? item.x : item.y;
+  const mainEnd = (item: AutoLayoutInsertionItem) =>
+    mainStart(item) + (horizontal ? item.width : item.height);
+  const crossStart = (item: AutoLayoutInsertionItem) =>
+    horizontal ? item.y : item.x;
+  const crossEnd = (item: AutoLayoutInsertionItem) =>
+    crossStart(item) + (horizontal ? item.height : item.width);
+  // Exact solver membership wins over the positional fallback: signed gaps can
+  // make distinct rows coincide, or make one aligned row appear to reset X/Y.
+  const counts =
+    lineItemCounts?.every((count) => Number.isInteger(count) && count > 0) &&
+    lineItemCounts.reduce((sum, count) => sum + count, 0) === items.length
+      ? lineItemCounts
+      : undefined;
+  const result: AutoLayoutVisualLine[] = [];
   let current: AutoLayoutInsertionItem[] = [];
   let start = 0;
   const flush = () => {
@@ -30,8 +52,10 @@ function visualLines(
     result.push({
       start,
       items: current,
-      top: Math.min(...current.map((item) => item.y)),
-      bottom: Math.max(...current.map((item) => item.y + item.height)),
+      mainStart: Math.min(...current.map(mainStart)),
+      mainEnd: Math.max(...current.map(mainEnd)),
+      crossStart: Math.min(...current.map(crossStart)),
+      crossEnd: Math.max(...current.map(crossEnd)),
     });
   };
   for (const item of items) {
@@ -42,10 +66,14 @@ function visualLines(
     // main axis and moves on the cross axis. Checking both axes distinguishes
     // equal-x one-item rows from signed main-axis overlap on the same row.
     if (
-      previous &&
-      previousMain !== null &&
-      itemMain <= previousMain &&
-      item.y !== previous.y
+      wrapped &&
+      horizontal &&
+      (counts
+        ? current.length === counts[result.length]
+        : previous &&
+          previousMain !== null &&
+          itemMain <= previousMain &&
+          item.y !== previous.y)
     ) {
       flush();
       start += current.length;
@@ -68,6 +96,7 @@ export function resolveAutoLayoutInsertionIndex(
   localY: number,
   direction: 'horizontal' | 'vertical',
   wrapped: boolean,
+  lineItemCounts?: readonly number[],
 ): number {
   const main = direction === 'horizontal' ? localX : localY;
   const cross = direction === 'horizontal' ? localY : localX;
@@ -84,13 +113,22 @@ export function resolveAutoLayoutInsertionIndex(
   }
   if (items.length === 0) return 0;
 
-  const lines = visualLines(items);
+  const lines = classifyAutoLayoutLines(
+    items,
+    direction,
+    wrapped,
+    lineItemCounts,
+  );
   const line = lines.reduce((nearest, candidate) => {
-    const nearestDistance = distanceToBand(cross, nearest.top, nearest.bottom);
+    const nearestDistance = distanceToBand(
+      cross,
+      nearest.crossStart,
+      nearest.crossEnd,
+    );
     const candidateDistance = distanceToBand(
       cross,
-      candidate.top,
-      candidate.bottom,
+      candidate.crossStart,
+      candidate.crossEnd,
     );
     return candidateDistance < nearestDistance ? candidate : nearest;
   });

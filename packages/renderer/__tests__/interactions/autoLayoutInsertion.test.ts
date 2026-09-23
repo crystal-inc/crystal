@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyAutoLayoutLines,
   resolveAutoLayoutInsertionIndex,
   resolveAutoLayoutStructuralIndex,
 } from '../../src/interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
@@ -106,15 +107,86 @@ describe('Auto Layout structural insertion index', () => {
     { name: 'before', flowSlot: 0, expected: 1 },
     { name: 'between', flowSlot: 1, expected: 3 },
     { name: 'after', flowSlot: 2, expected: 4 },
-  ])('maps a $name flow slot into the full child list', ({ flowSlot, expected }) => {
-    expect(
-      resolveAutoLayoutStructuralIndex(structural, flow, flowSlot),
-    ).toBe(expected);
-  });
+  ])(
+    'maps a $name flow slot into the full child list',
+    ({ flowSlot, expected }) => {
+      expect(resolveAutoLayoutStructuralIndex(structural, flow, flowSlot)).toBe(
+        expected,
+      );
+    },
+  );
 
   it('appends when the layout has no visible flow children', () => {
     expect(resolveAutoLayoutStructuralIndex(structural, [], 0)).toBe(
       structural.length,
     );
+  });
+});
+
+describe('shared Auto Layout visual lines', () => {
+  it('retains structural starts and actual bounds of uneven Wrap rows', () => {
+    expect(
+      classifyAutoLayoutLines(
+        [
+          item('a', 10, 10, 60, 40),
+          item('b', 80, 20, 60, 20),
+          item('c', 10, 70, 60, 30),
+        ],
+        'horizontal',
+        true,
+      ).map(({ start, mainStart, mainEnd, crossStart, crossEnd }) => ({
+        start,
+        mainStart,
+        mainEnd,
+        crossStart,
+        crossEnd,
+      })),
+    ).toEqual([
+      { start: 0, mainStart: 10, mainEnd: 140, crossStart: 10, crossEnd: 50 },
+      { start: 2, mainStart: 10, mainEnd: 70, crossStart: 70, crossEnd: 100 },
+    ]);
+  });
+
+  it('honors solver line counts when signed overlap and cross alignment obscure the row', () => {
+    const items = [item('a', 80, 10, 60, 40), item('b', 20, 20, 60, 20)];
+    expect(
+      classifyAutoLayoutLines(items, 'horizontal', true, [2]),
+    ).toHaveLength(1);
+    expect(
+      resolveAutoLayoutInsertionIndex(items, 100, 25, 'horizontal', true, [2]),
+    ).toBe(0);
+  });
+
+  it('ignores stale line counts that do not account for the supplied flow children', () => {
+    expect(
+      classifyAutoLayoutLines(
+        [item('a', 10, 10), item('b', 10, 60)],
+        'horizontal',
+        true,
+        [3],
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('keeps negative main-axis overlap in structural flow order', () => {
+    const lines = classifyAutoLayoutLines(
+      [item('a', 80, 10), item('b', 20, 10)],
+      'horizontal',
+      true,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.items.map(({ id }) => id)).toEqual(['a', 'b']);
+  });
+
+  it('uses a single vertical line even for a stale wrap flag', () => {
+    expect(
+      classifyAutoLayoutLines(
+        [item('a', 10, 10), item('b', 20, 60)],
+        'vertical',
+        true,
+      ),
+    ).toMatchObject([
+      { start: 0, mainStart: 10, mainEnd: 100, crossStart: 10, crossEnd: 80 },
+    ]);
   });
 });
