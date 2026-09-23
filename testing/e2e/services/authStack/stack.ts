@@ -34,9 +34,9 @@ export interface RunningAuthStack {
   stop(): Promise<void>;
 }
 
-const SERVER_DIRECTORY = fileURLToPath(new URL('../../../apps/server/', import.meta.url));
+const SERVER_DIRECTORY = fileURLToPath(new URL('../../../../apps/server/', import.meta.url));
 const SERVER_TSX = fileURLToPath(
-  new URL('../../../apps/server/node_modules/.bin/tsx', import.meta.url),
+  new URL('../../../../apps/server/node_modules/.bin/tsx', import.meta.url),
 );
 
 // The production lifecycle HeadBucket-probes the artifact bucket before it listens, so the

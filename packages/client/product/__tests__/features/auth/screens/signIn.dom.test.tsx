@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SignInScreen } from '@/features/auth/sign-in/SignInScreen';
+import { env } from '@/env';
 import { createFakeAuthServer } from '../_fakeAuthServer';
 import { currentRoute, renderAuthScreen } from '../_renderAuthScreen';
 import { createMemorySessionCarrier } from '../_memorySessionCarrier';
@@ -68,16 +69,19 @@ describe('SignInScreen', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('links each published provider to the start URL the server gave', async () => {
+  it('starts a published provider on the API and returns to the app', async () => {
     renderAuthScreen(
       <SignInScreen />,
-      createFakeAuthServer({ providers: [GOOGLE] }),
+      createFakeAuthServer({ providers: [{ ...GOOGLE, startUrl: '/auth/oidc/google/start' }] }),
     );
 
     const link = await screen.findByRole('link', {
       name: 'Continue with Google',
     });
-    expect(link.getAttribute('href')).toBe(GOOGLE.startUrl);
+    const destination = new URL(link.getAttribute('href') ?? '');
+    expect(destination.origin).toBe(new URL(env.VITE_API_URL).origin);
+    expect(destination.pathname).toBe('/auth/oidc/google/start');
+    expect(destination.searchParams.get('returnTo')).toBe(window.location.origin);
   });
 
   describe('where the host runs the provider in the system browser', () => {

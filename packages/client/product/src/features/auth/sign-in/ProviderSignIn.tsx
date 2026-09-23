@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { env } from '@/env';
 import type { BrowserAuthProvider } from '../authSession';
 import type { AuthErrorView } from '../core/authErrors';
 import type { AuthActionResult } from '../mutations/useAuthActions';
@@ -36,11 +37,17 @@ export function ProviderSignIn({
     if (attempt === latestAttempt.current) setError(result.ok ? null : result.error);
   };
 
+  const browserStartUrl = (startUrl: string) => {
+    const destination = new URL(startUrl, env.VITE_API_URL);
+    destination.searchParams.set('returnTo', window.location.origin);
+    return destination.toString();
+  };
+
   return (
     <div className='flex flex-col gap-2'>
       {providers.map((provider) =>
         signInWithProvider === null ? (
-          <a key={provider.provider} href={provider.startUrl} className={PROVIDER_CLASS}>
+          <a key={provider.provider} href={browserStartUrl(provider.startUrl)} className={PROVIDER_CLASS}>
             Continue with {provider.displayName}
           </a>
         ) : (
