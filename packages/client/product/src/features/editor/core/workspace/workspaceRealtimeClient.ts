@@ -54,6 +54,21 @@ const authoritativeUpdateSchema = z
 const serverFrameSchema = z.discriminatedUnion('kind', [
   z
     .object({
+      kind: z.literal('snapshotPointer'),
+      documentId: idSchema,
+      access: accessSchema,
+      generation: sequenceSchema,
+      currentServerSeq: sequenceSchema,
+      stateHash: digestSchema,
+      snapshotUpdateDigest: digestSchema,
+      stateVector: stateVectorSchema,
+      digest: digestSchema,
+      byteLength: z.number().int().positive().max(MAX_DOCUMENT_FRAME_BYTES),
+      url: z.string().max(4096),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal('accepted'),
       documentId: idSchema,
       access: accessSchema,
@@ -531,6 +546,7 @@ export function createWorkspaceRealtimeClient(
     const protection = inspectRawWorkspaceUpdateProtection(
       options.document,
       update,
+      MAX_DOCUMENT_FRAME_BYTES,
     );
     if (!protection.ok) {
       throw new WorkspaceRealtimeProtocolError(
@@ -738,8 +754,85 @@ export function createWorkspaceRealtimeClient(
     void connect().catch(() => undefined);
   };
 
-  const handleFrame = (frame: ServerFrame): void => {
+  const handleSnapshotPointer = async (
+    frame: Extract<ServerFrame, { kind: 'snapshotPointer' }>,
+  ): Promise<void> => {
+    assertDocumentFence(frame, documentId, currentGeneration());
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const endpoint = new URL(options.endpoint);
+    endpoint.protocol = endpoint.protocol === 'wss:' ? 'https:' : 'http:';
+    const url = new URL(frame.url, endpoint);
+    if (
+      url.origin !== endpoint.origin ||
+      url.pathname !==
+        '/rpc/documents/' + encodeURIComponent(documentId) + '/snapshot' ||
+      url.username ||
+      url.password ||
+      url.hash
+    ) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_SNAPSHOT_URL_INVALID');
+    }
+    const response = await fetch(url.toString(), {
+      credentials: 'include',
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
+    if (response.status === 409) {
+      // Supersede the stale pointer, carrying the caller's pending start through
+      // the fresh handshake. No bytes or authority from the old head are applied.
+      const resolve = resolveConnection;
+      const reject = rejectConnection;
+      connectionPromise = null;
+      resolveConnection = null;
+      rejectConnection = null;
+      void connect().then(resolve ?? undefined, reject ?? undefined);
+      return;
+    }
+    if (response.status === 401 || response.status === 403) {
+      handleFrame({
+        kind: 'rejected',
+        reason: response.status === 401 ? 'unauthenticated' : 'forbidden',
+      });
+      return;
+    }
+    if (!response.ok)
+      throw new WorkspaceRealtimeProtocolError(
+        'DOCUMENT_SNAPSHOT_DOWNLOAD_FAILED',
+      );
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
+    if (
+      bytes.byteLength !== frame.byteLength ||
+      hashUpdate(bytes) !== frame.digest ||
+      frame.digest !== frame.snapshotUpdateDigest
+    ) {
+      throw new WorkspaceRealtimeProtocolError(
+        'DOCUMENT_SNAPSHOT_DIGEST_MISMATCH',
+      );
+    }
+    const stateVector = base64ToBytes(
+      frame.stateVector,
+      MAX_STATE_VECTOR_BYTES,
+    );
+    assertBootstrapUpdateCoversServerStateVector(
+      options.document,
+      bytes,
+      stateVector,
+    );
+    Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
+    access = frame.access;
+    queueCachedStateMissingFromServer(stateVector);
+    publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
+    resolveHandshake();
+    pump();
+  };
+
+  const handleFrame = (frame: ServerFrame): void | Promise<void> => {
     switch (frame.kind) {
+      case 'snapshotPointer':
+        return handleSnapshotPointer(frame);
       case 'accepted':
       case 'needsFullSnapshot':
       case 'missingUpdates':
@@ -886,13 +979,29 @@ export function createWorkspaceRealtimeClient(
           }),
         );
       };
+      let pendingFrame: Promise<void> | null = null;
       const onMessage = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         try {
           const parsed = serverFrameSchema.parse(
             JSON.parse(socketMessageData(event)) as unknown,
           );
-          handleFrame(parsed);
+          const process = () => {
+            if (disposed || socket !== nextSocket || epoch !== socketEpoch)
+              return;
+            return handleFrame(parsed);
+          };
+          const result = pendingFrame ? pendingFrame.then(process) : process();
+          if (result) {
+            const settled = result.catch((error: unknown) => {
+              if (!disposed && socket === nextSocket && epoch === socketEpoch)
+                failProtocol(error);
+            });
+            pendingFrame = settled;
+            void settled.then(() => {
+              if (pendingFrame === settled) pendingFrame = null;
+            });
+          }
         } catch (error) {
           failProtocol(error);
         }
