@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createPresentedCanonicalRenderer,
   type PresentedCanvasSourceV2,
-} from '@/features/design-agent/presentedCanonicalRenderer';
+} from '@/features/design-agent/checkpoints/presentedCanonicalRenderer';
 import { WorkspaceDoc } from '@repo/workspace';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 const tick = async () => {

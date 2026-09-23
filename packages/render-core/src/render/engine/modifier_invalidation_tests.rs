@@ -668,7 +668,7 @@ fn replace_font(state: &mut RenderState) {
         1,
         include_bytes!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"
+            "/../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"
         )),
         400,
         0,

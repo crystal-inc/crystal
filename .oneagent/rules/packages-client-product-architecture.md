@@ -39,7 +39,22 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/composition` | service composition for the running app |
 | `@repo/product/createLocalProductServices` | the local (browser/native) service set |
 | `@repo/product/platform` | `ClientHost` contract + registry |
+| `@repo/product/design-agent` | the design-agent surface: durable runs, the canvas review, protocol types |
+| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
+| `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
 | `@repo/product/styles.css` | the product stylesheet |
+
+`editor-engine` is published for the headless `@repo/perf` harness, which boots
+the real editor to count work. A harness supplying its own state provider or
+its own plugin subset would drift from production without anyone noticing, so
+the composition is exported rather than re-implemented.
+
+`bench` is published for the same harness's committed-scene generator
+(`testing/perf/cli/generateScenes.ts`): it builds the exact scenes these
+scene-building functions already produce and captures them as fixtures, so a
+second hand-written scene builder can never quietly diverge from the one the
+in-app bench screens use.
 
 ## `ClientHost` — the one platform seam
 
@@ -60,7 +75,7 @@ interface ClientHost {
 ```
 
 A host is installed once, at startup, by its application. Product code reads
-capabilities off the host; it never asks *which* platform it is running on.
+capabilities off the host; it never asks _which_ platform it is running on.
 
 `sessionCarrier` is how the signed-in session reaches the server. The browser
 host and `native:dev` (a document served over `http://`) use `cookie`: the
@@ -131,9 +146,9 @@ web-import            — captured web page → design tree conversion
 design-agent          — the server-run design agent: durable design runs behind
                         the AI panel's canvas work, the on-canvas review, and
                         the full run panel as a devtools tab (see below)
-assisted-draft        — assisted generation
-frontier-dev · frontier-render · frontier-evaluator — generation program surfaces
-e2e-fixtures          — deterministic scenarios the E2E suite prepares
+canvas-work           — scoped conversation-to-design-run dispatch and cancellation
+e2e-fixtures          — deterministic scenarios the E2E suite prepares, including
+                        candidate-render regression fixtures
 ```
 
 ### Inside `features/editor`
@@ -165,9 +180,9 @@ core/                 — the editor's domain layer (no JSX)
 
 The AI panel is a conversation and stays one. When the agent runtime delegates
 canvas work to the client, an editor composed with a design runtime executes
-it as a durable, server-owned design run (`frontierRun` v2) rather than the
-client-side draft pipeline: `createDesignRunCanvasGeneration` is the
-`CanvasGenerationRun` the canvas-work executor drives, and the client never
+it as a durable, server-owned design run (`frontierRun` v2).
+`createDesignRunCanvasGeneration` is the
+`CanvasWorkRun` the canvas-work executor drives, and the client never
 writes a candidate into the document. The run is bound once per open document
 by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
 
@@ -181,23 +196,32 @@ tab of the development-only editor devtools, reading the same bound panel
 through `currentDesignRunPanel`.
 
 The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
-the same session as the rest of the product: every composition supplies it
+the same session as the rest of the product. Every composition supplies it
 together with `auth`.
 
 ## Behind one auth boundary
 
-There is no unauthenticated product. `ProductApp` wraps everything in
-`AuthBoundary`, which is a SWITCH rather than a navigation: signed out, an
-`/auth/*` address draws its screen and any other address draws sign-in, in
-place; signed in, the auth routes do not exist and draw the dashboard. It
-never pushes or replaces a history entry, so signing in or out leaves the
-address where it was. The query client sits above the boundary, because the
-auth screens use (and clear) the same cache as the product.
+`ProductApp` wraps the product in `AuthBoundary`. Signed-out visitors see the
+matching `/auth/*` screen or sign-in; signed-in users see the dashboard at auth
+routes. The boundary switches the rendered tree without changing browser
+history. The query client sits above it so identity changes clear shared cache.
 
-`features/auth` holds the screens (sign-in, sign-up with no password,
-check-inbox, confirm — choose the password from the mailed link — forgot and
-reset), the session hooks and the account menu; `features/profile` edits the
-signed-in account's profile through `apiContract.profile`.
+`features/auth` owns sign-in, sign-up, email confirmation, password recovery,
+session hooks and account controls. `features/profile` edits the signed-in
+account through `apiContract.profile`.
+
+The feature is split by ownership:
+
+- `composition/` binds the authenticated runtime to application and document lifetimes.
+- `runtime/` owns request admission, sessions, reducers, and conversation ownership.
+- `transport/` owns RPC access, event streams, and evidence uploads.
+- `checkpoints/` verifies resources and projects checkpoints through canonical handoff.
+- `review/` verifies review artifacts and prepares decision previews.
+- `canvas-work/` adapts conversation delegations to durable runs.
+- `ui/` contains the conversation, canvas, and devtools presentation.
+
+`@repo/product/design-agent` is the public surface. Protocol types come directly
+from `@repo/api-contracts`; the product does not forward shared contract types.
 
 ## The three layers, and the rule that keeps them apart
 
@@ -234,6 +258,8 @@ prop, no `forwardRef`.
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
 - **Colours come from theme tokens**, never hardcoded values.
+- **Never import `@repo/product/testing` from production code** — the subpath
+  export exists so test-only usage stays visible in imports.
 
 ## Testing
 

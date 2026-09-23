@@ -1,0 +1,104 @@
+name: perf-baseline
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A cancelled recording leaves a gap in the orphan branch's history that
+# every later comparison has to fall back past — never cancel mid-run.
+concurrency:
+  group: perf-baseline
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Record baseline
+        env:
+          SHA: ${{ github.sha }}
+        run: pnpm --filter @repo/perf exec tsx cli/recordBaseline.ts --sha "$SHA"
+
+      # A separate git-init'd directory, never the checked-out main tree: a
+      # `git checkout perf-baselines` in place would delete every source
+      # file the later steps still need. See the commit message for why.
+      - name: Publish baseline to the orphan branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          SRC="testing/perf/baselines/${SHA}.json"
+          DIR="$RUNNER_TEMP/perf-baselines-publish"
+          rm -rf "$DIR"
+
+          CRED=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+          # Actions masks the token, not its base64 encoding, and this rides
+          # in argv. Register the derived form before it is ever used.
+          echo "::add-mask::$CRED"
+          REMOTE_URL="https://github.com/${REPO}.git"
+
+          git init -q "$DIR"
+          git -C "$DIR" remote add origin "$REMOTE_URL"
+
+          # First run: no such ref yet, fall back to an orphan branch.
+          if git -C "$DIR" -c http.extraheader="AUTHORIZATION: basic ${CRED}" \
+              fetch origin perf-baselines; then
+            git -C "$DIR" checkout -q FETCH_HEAD -b perf-baselines
+          else
+            git -C "$DIR" checkout -q --orphan perf-baselines
+          fi
+
+          mkdir -p "$DIR/baselines"
+          cp "$SRC" "$DIR/baselines/${SHA}.json"
+          git -C "$DIR" add "baselines/${SHA}.json"
+
+          if git -C "$DIR" diff --cached --quiet; then
+            echo "baseline ${SHA} already recorded — nothing to commit"
+          else
+            git -C "$DIR" -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                commit -q -m "perf: record baseline ${SHA}"
+            git -C "$DIR" -c http.extraheader="AUTHORIZATION: basic ${CRED}" \
+                push origin HEAD:perf-baselines
+          fi
+
+      # Free: every open pull request's head results already ride embedded
+      # in its sticky comment (comment.ts). No benchmark re-run needed.
+      - name: Re-diff open pull requests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: pnpm --filter @repo/perf exec tsx cli/rediffOpenPrs.ts --sha "$SHA"
+
+      - name: Upload baseline artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-baseline
+          path: testing/perf/baselines/${{ github.sha }}.json
+          retention-days: 7

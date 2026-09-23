@@ -1,0 +1,10 @@
+{
+  "id": "marquee",
+  "scene": "mixed-15006",
+  "steps": [
+    { "kind": "camera", "phase": "setup", "x": 30, "y": 30, "scale": 0.04, "frames": 5 },
+    { "kind": "pointer", "phase": "cold", "from": [5, 5], "to": [250, 720], "steps": 40 },
+    { "kind": "pointer", "phase": "warm", "from": [5, 5], "to": [250, 720], "steps": 40 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

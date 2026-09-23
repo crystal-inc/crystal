@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { RunCommandKindV1 } from '@repo/api-contracts';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 import type {
   DesignRunCommandAvailabilityV2,
   DesignRunCommandIntentV2,
-} from '../designRunSession';
+} from '../runtime/designRunSession';
 import type { DesignRunPartialAcceptanceV2 } from './types';
 
 export interface DesignRunCandidatesProps {

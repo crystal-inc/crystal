@@ -6,9 +6,9 @@ import {
   designRunDraftRequirements,
   resolveDesignRunDraft,
   type DesignRunComposerV2,
-} from '../designRunComposer';
-import type { DesignRunSessionV2 } from '../designRunSession';
-import { useDesignRun } from '../useDesignRun';
+} from './designRunComposer';
+import type { DesignRunSessionV2 } from '../runtime/designRunSession';
+import { useDesignRun } from './useDesignRun';
 import { useDesignRunCommands } from './useDesignRunCommands';
 import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';
@@ -53,12 +53,6 @@ export interface DesignRunPanelProps {
   reviewArtifacts: ReviewArtifactRefsV1 | null;
   /** What the canvas currently shows of the run; absent where no overlay is bound. */
   checkpointPresentation?: DesignRunCheckpointPresentationV2;
-  /**
-   * The canvas reports that it is showing the projected checkpoint. Verifies the
-   * loaded review against that presentation so an on-canvas approval carries
-   * the same grant a panel approval would.
-   */
-  onCheckpointPresented?(): void;
   startOptions: DesignRunStartOptionsV2 | null;
   canonicalSyncStatus: DesignRunCanonicalSyncStatusV2;
   onStart(input: DesignRunStartInputV2): boolean | Promise<boolean>;

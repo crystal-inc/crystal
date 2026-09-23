@@ -1,0 +1,39 @@
+{
+  "extends": "@repo/typescript-config/base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": ".",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strictNullChecks": true,
+    // `@repo/product` ships SOURCE, so its files enter this program and are
+    // checked under these options. The four below exist to check them the way
+    // the package that OWNS them is checked, and the witness is
+    // `packages/client/product/tsconfig.json` — line 17 is where
+    // `noUncheckedIndexedAccess: false` comes from. (`apps/web` carries only
+    // three of the four: it extends nothing, so it has no inherited `true` to
+    // turn off.) These are not this package's own preferences.
+    //
+    // Two consequences worth knowing before reading a type error here:
+    //   - Turning `noUncheckedIndexedAccess` off makes this the only workspace
+    //     extending `base.json` with it off apart from `product` itself, whose
+    //     source is the reason. The sibling `testing/e2e` keeps it on. So this
+    //     package is type-checked more weakly than its siblings, including for
+    //     its OWN files.
+    //   - Naming `types` at all NARROWS automatic `@types` inclusion to exactly
+    //     this list, so `@types/node` and friends are no longer auto-included.
+    "jsx": "react-jsx",
+    // `node` added alongside `vite/client` for `cli/generateScenes.ts` and
+    // `src/scene/loadScene.ts`, the only files in this package that touch
+    // `node:fs` / `node:path` / `node:url` / `Buffer` — everything else here
+    // runs against the jsdom surface `vite/client` types.
+    "types": ["vite/client", "node"],
+    "noUncheckedIndexedAccess": false,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["../../packages/client/product/src/*"]
+    }
+  },
+  "include": ["src", "__tests__", "cli"],
+  "exclude": ["node_modules", "dist"]
+}

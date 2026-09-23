@@ -81,8 +81,8 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
-import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
-import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
+import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
+import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
@@ -94,18 +94,6 @@ import type {
   ProductServices,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
-
-const FrontierEvaluatorRoute = import.meta.env.DEV
-  ? lazy(() =>
-      import('@/features/frontier-evaluator/FrontierEvaluatorRoute').then(
-        (module) => ({ default: module.FrontierEvaluatorRoute }),
-      ),
-    )
-  : null;
-
-const frontierEvaluatorRoutePath = import.meta.env.DEV
-  ? '/dev/frontier-evaluator'
-  : null;
 
 if (import.meta.env.DEV) installEditorDevtools();
 
@@ -351,24 +339,5 @@ function ProductRuntime({ composition }: ProductAppProps) {
 }
 
 export function ProductApp({ composition }: ProductAppProps) {
-  const isFrontierEvaluatorRoute =
-    FrontierEvaluatorRoute !== null &&
-    frontierEvaluatorRoutePath !== null &&
-    window.location.pathname === frontierEvaluatorRoutePath;
-
-  if (import.meta.env.DEV && isFrontierEvaluatorRoute) {
-    return (
-      <Suspense
-        fallback={
-          <main aria-label='Frontier blinded evaluator'>
-            Loading blinded candidate renders…
-          </main>
-        }
-      >
-        <FrontierEvaluatorRoute />
-      </Suspense>
-    );
-  }
-
   return <ProductRuntime composition={composition} />;
 }

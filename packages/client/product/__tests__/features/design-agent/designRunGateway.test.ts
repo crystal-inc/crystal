@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDesignRunGateway } from '../../../src/features/design-agent/designRunGateway';
-import type { DesignRunTransportV2 } from '../../../src/features/design-agent/designRunGateway';
+import { createDesignRunGateway } from '../../../src/features/design-agent/transport/designRunGateway';
+import type { DesignRunTransportV2 } from '../../../src/features/design-agent/transport/designRunGateway';
 
 async function collect<T>(source: AsyncIterable<T>): Promise<T[]> {
   const values: T[] = [];
@@ -12,7 +12,10 @@ describe('DesignRunGatewayV2', () => {
   it('maps every frozen operation one-for-one and forwards cancellation', async () => {
     const signal = new AbortController().signal;
     const transport = {
-      prepareSteer: vi.fn(async () => ({intentRevisionId: 'steered', intentHash: 'hash'}) as never),
+      prepareSteer: vi.fn(
+        async () =>
+          ({ intentRevisionId: 'steered', intentHash: 'hash' }) as never,
+      ),
       prepareEvidenceUpload: vi.fn(async () => ({ grantId: 'grant' }) as never),
       completeEvidenceUpload: vi.fn(
         async () => ({ evidenceId: 'evidence' }) as never,
@@ -24,6 +27,11 @@ describe('DesignRunGatewayV2', () => {
       command: vi.fn(async () => ({ accepted: true }) as never),
       snapshot: vi.fn(async () => ({ runId: 'run' }) as never),
       acknowledge: vi.fn(async () => ({ acknowledgedSequence: 1 }) as never),
+      readCheckpointObservations: vi.fn(async () => []),
+      completeCheckpointObservation: vi.fn(async () => ({
+        status: 'UNAVAILABLE' as const,
+        reason: 'CAPTURE_TIMEOUT' as const,
+      })),
       readCheckpoint: vi.fn(async () => ({ schemaVersion: 1 }) as never),
       readRunArtifact: vi.fn(async () => ({ schemaVersion: 1 }) as never),
       readStartPolicy: vi.fn(async () => ({ schemaVersion: 1 }) as never),
@@ -35,7 +43,13 @@ describe('DesignRunGatewayV2', () => {
     } satisfies DesignRunTransportV2;
     const gateway = createDesignRunGateway(transport);
     const inputs = {
-      prepareSteer: {runId: 'run', userText: 'changed', expectedFences: {}},
+      readCheckpointObservations: { runId: 'run' },
+      completeCheckpointObservation: {
+        runId: 'run',
+        artifactId: 'obs',
+        result: { status: 'UNAVAILABLE', reason: 'CAPTURE_TIMEOUT' },
+      },
+      prepareSteer: { runId: 'run', userText: 'changed', expectedFences: {} },
       prepareEvidenceUpload: { schemaVersion: 1, requestId: 'request' },
       completeEvidenceUpload: { schemaVersion: 1, grantId: 'grant' },
       locateResumable: { schemaVersion: 1, workspaceId: 'workspace' },
@@ -44,11 +58,20 @@ describe('DesignRunGatewayV2', () => {
       snapshot: { schemaVersion: 1, runId: 'run' },
       acknowledge: { schemaVersion: 1, runId: 'run' },
       readCheckpoint: { schemaVersion: 1, runId: 'run' },
-      readRunArtifact: { schemaVersion: 1, runId: 'run', artifactId: 'artifact' },
+      readRunArtifact: {
+        schemaVersion: 1,
+        runId: 'run',
+        artifactId: 'artifact',
+      },
       readStartPolicy: { schemaVersion: 1, workspaceId: 'workspace' },
       events: { schemaVersion: 1, runId: 'run', afterSequence: 0 },
     } as const;
 
+    await gateway.readCheckpointObservations!('run', signal);
+    await gateway.completeCheckpointObservation!(
+      inputs.completeCheckpointObservation as never,
+      signal,
+    );
     await gateway.prepareEvidenceUpload(
       inputs.prepareEvidenceUpload as never,
       signal,

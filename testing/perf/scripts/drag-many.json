@@ -1,0 +1,11 @@
+{
+  "id": "drag-many",
+  "scene": "mixed-4506",
+  "steps": [
+    { "kind": "camera", "phase": "setup", "x": 62, "y": 62, "scale": 0.6, "frames": 5 },
+    { "kind": "pointer", "phase": "setup", "from": [50, 50], "to": [644, 644], "steps": 40 },
+    { "kind": "pointer", "phase": "cold", "from": [344, 344], "to": [374, 374], "steps": 20 },
+    { "kind": "pointer", "phase": "warm", "from": [374, 374], "to": [344, 344], "steps": 20 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

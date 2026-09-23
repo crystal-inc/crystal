@@ -10,3 +10,7 @@ export * from './snapshots';
 export * from './contract';
 
 export * from './steer';
+
+export * from './checkpoint-observation';
+
+export * from './verification';

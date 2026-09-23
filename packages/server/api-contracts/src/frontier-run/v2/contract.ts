@@ -1,3 +1,9 @@
+import {
+  ReadCheckpointObservationsInputSchema,
+  PendingCheckpointObservationsSchema,
+  CompleteCheckpointObservationInputSchema,
+  CheckpointObservationSchema,
+} from './checkpoint-observation';
 import { PrepareSteerInputSchema, PreparedSteerIdentitySchema } from './steer';
 import { eventIterator, oc } from '@orpc/contract';
 import {
@@ -7,10 +13,7 @@ import {
   RequestEvidenceRefSchema,
 } from './evidence';
 import { RunEventSchema } from './events';
-import {
-  ReadStartPolicyInputSchema,
-  RunStartPolicySchema,
-} from './request';
+import { ReadStartPolicyInputSchema, RunStartPolicySchema } from './request';
 import {
   AckReceiptSchema,
   AckRunEventsInputSchema,
@@ -70,9 +73,20 @@ const eventsContract = oc
   .input(StreamRunEventsInputSchema)
   .output(eventIterator(RunEventSchema));
 
-const prepareSteerContract = oc.input(PrepareSteerInputSchema).output(PreparedSteerIdentitySchema);
+const prepareSteerContract = oc
+  .input(PrepareSteerInputSchema)
+  .output(PreparedSteerIdentitySchema);
+
+const readCheckpointObservationsContract = oc
+  .input(ReadCheckpointObservationsInputSchema)
+  .output(PendingCheckpointObservationsSchema);
+const completeCheckpointObservationContract = oc
+  .input(CompleteCheckpointObservationInputSchema)
+  .output(CheckpointObservationSchema);
 
 type FrontierRunContractV2 = {
+  readCheckpointObservations: typeof readCheckpointObservationsContract;
+  completeCheckpointObservation: typeof completeCheckpointObservationContract;
   prepareSteer: typeof prepareSteerContract;
   prepareEvidenceUpload: typeof prepareEvidenceUploadContract;
   completeEvidenceUpload: typeof completeEvidenceUploadContract;
@@ -88,6 +102,8 @@ type FrontierRunContractV2 = {
 };
 
 export const frontierRunContractV2: FrontierRunContractV2 = {
+  readCheckpointObservations: readCheckpointObservationsContract,
+  completeCheckpointObservation: completeCheckpointObservationContract,
   prepareSteer: prepareSteerContract,
   prepareEvidenceUpload: prepareEvidenceUploadContract,
   completeEvidenceUpload: completeEvidenceUploadContract,

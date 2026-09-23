@@ -5,7 +5,6 @@ import {
   type RequestAuthorization,
   type RpcSessionAuthority,
 } from '@/features/auth/authSession';
-import { rpcRequestHeaders } from './rpcRequestHeaders';
 
 export class RpcAuthenticationUnavailableError extends Error {
   constructor() {
@@ -41,7 +40,6 @@ export function createAuthenticatedRpcLink(
       .catch(() => null);
   return new RPCLink({
     url: input.url,
-    headers: (_options, path) => rpcRequestHeaders(path),
     fetch: async (request, init) => {
       let authorization: RequestAuthorization;
       try {
