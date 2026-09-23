@@ -94,7 +94,7 @@
 // uses, so a stroke band / shadow / arrowhead overhang both schedules its
 // tiles AND paints into them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
