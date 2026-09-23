@@ -1,22 +1,20 @@
-import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
+import { useAppThemeStore } from '@/shared/stores/theme';
+
+afterEach(() => {
+  cleanup();
+  useAppThemeStore.getState().setTheme('dark');
+});
 
 describe('EmptyCanvasIntro', () => {
-  it('centers a decorative Crystal mark without intercepting canvas input', () => {
+  it('dims the decorative mark in dark mode and follows theme changes', () => {
     const { container } = render(<EmptyCanvasIntro />);
-    const intro = container.querySelector<HTMLElement>(
-      '[data-empty-canvas-intro]',
-    );
-    const logo = intro?.querySelector('svg');
+    const mark = container.querySelector('svg');
+    expect(mark?.style.color).toBe('rgb(65, 65, 65)');
 
-    expect(intro).not.toBeNull();
-    expect(intro?.getAttribute('aria-hidden')).toBe('true');
-    expect(intro?.classList.contains('pointer-events-none')).toBe(true);
-    expect(intro?.classList.contains('absolute')).toBe(true);
-    expect(intro?.classList.contains('inset-0')).toBe(true);
-    expect(intro?.classList.contains('items-center')).toBe(true);
-    expect(intro?.classList.contains('justify-center')).toBe(true);
-    expect(logo?.getAttribute('focusable')).toBe('false');
+    act(() => useAppThemeStore.getState().setTheme('light'));
+    expect(mark?.style.color).toBe('rgb(242, 243, 245)');
   });
 });

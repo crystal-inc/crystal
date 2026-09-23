@@ -1,13 +1,15 @@
 import type { WorkspacePreviewManifest } from '@repo/workspace';
 import type { WorkspacePreviewView } from '../context/WorkspacePreviewRuntimeContext';
-import { WORKSPACE_PREVIEW_RENDERER_VERSION } from '../config';
+import { workspacePreviewRendererVersion } from '../config';
+import type { Theme } from '@/shared/types/theme';
 
 export function previewViewFor(
   manifest: WorkspacePreviewManifest,
   src: string | null,
+  theme: Theme,
 ): WorkspacePreviewView {
   const currentVersion =
-    manifest.rendererVersion === WORKSPACE_PREVIEW_RENDERER_VERSION;
+    manifest.rendererVersion === workspacePreviewRendererVersion(theme);
   const visibleSrc = currentVersion ? src : null;
   return {
     src: visibleSrc,
