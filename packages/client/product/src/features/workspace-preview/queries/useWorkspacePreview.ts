@@ -10,6 +10,8 @@ import {
 } from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 import { debugWorkspacePreview } from '../debug';
+import { WORKSPACE_PREVIEW_RENDERER_VERSION } from '../config';
+import { previewViewFor } from './previewViewFor';
 
 interface UseWorkspacePreviewOptions {
   enabled?: boolean;
@@ -20,7 +22,8 @@ export function useWorkspacePreview(
   workspaceId: WorkspaceId,
   { enabled = true, onPreview }: UseWorkspacePreviewOptions = {},
 ) {
-  const { repository, urlRegistry, queryOptions } = useWorkspacePreviewRuntime();
+  const { repository, urlRegistry, queryOptions } =
+    useWorkspacePreviewRuntime();
   return useQuery({
     queryKey: workspacePreviewQueryKeys.detail(workspaceId),
     queryFn: async (): Promise<WorkspacePreviewView> => {
@@ -70,9 +73,15 @@ async function readPreviewView(
   repository: Pick<WorkspacePreviewRepository, 'readAsset'>,
   urlRegistry: ReturnType<typeof useWorkspacePreviewRuntime>['urlRegistry'],
 ): Promise<WorkspacePreviewView> {
+  // The previous renderer baked a light canvas directly into its JPEG. Keep
+  // that incompatible image off screen while its replacement is generated.
+  if (manifest.rendererVersion !== WORKSPACE_PREVIEW_RENDERER_VERSION) {
+    urlRegistry.release(consumer);
+    return previewViewFor(manifest, null);
+  }
   if (!manifest.reference) {
     urlRegistry.release(consumer);
-    return viewFor(manifest, null);
+    return previewViewFor(manifest, null);
   }
   let asset = null;
   if (!manifest.reference.startsWith('https:')) {
@@ -91,21 +100,8 @@ async function readPreviewView(
       urlRegistry.release(consumer);
     }
   }
-  return viewFor(
+  return previewViewFor(
     manifest,
     urlRegistry.resolve(manifest.reference, asset, consumer),
   );
-}
-
-function viewFor(
-  manifest: WorkspacePreviewManifest,
-  src: string | null,
-): WorkspacePreviewView {
-  const hasPreview = src !== null;
-  return {
-    src,
-    hasPreview,
-    needsRepair: !hasPreview || manifest.status !== 'fresh',
-    status: manifest.status,
-  };
 }

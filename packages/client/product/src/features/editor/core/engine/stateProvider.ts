@@ -11,6 +11,7 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useAppThemeStore } from '@/shared/stores/theme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -131,7 +132,8 @@ export function createStateProvider(): AppCanvasStateProvider {
       const dotColor = cssToRgb24(dotColorRaw);
       const selectionRaw =
         style.getPropertyValue('--selection').trim() || '#2196F3';
-      const background = cssToRgb24(canvasBg.color);
+      const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
+      const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight — so they carry alpha (a translucent `--selection` is honored);
       // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
@@ -144,7 +146,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         background,
         selectionColor,
         backgroundPattern: canvasBg.pattern,
-        canvasColor: canvasBg.color,
+        canvasColor,
       };
       return cachedThemeResult;
     },

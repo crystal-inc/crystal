@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { loadEnv } from 'vite';
+import { isFileLoadingAllowed, loadEnv, resolveConfig } from 'vite';
 import nativeViteConfig from '../../vite.config';
 
 describe('native Vite runtime dependency boundary', () => {
@@ -55,6 +57,30 @@ describe('native Vite runtime dependency boundary', () => {
     expect(nativeViteConfig.resolve?.dedupe).toEqual(
       expect.arrayContaining(['react', 'react-dom']),
     );
+  });
+
+  it('serves linked renderer WASM files from a worktree', async () => {
+    const rendererRequire = createRequire(
+      resolve(__dirname, '../../../../packages/renderer/package.json'),
+    );
+    const harfbuzzWasm = resolve(
+      dirname(rendererRequire.resolve('harfbuzzjs')),
+      'harfbuzz.wasm',
+    );
+    const renderCoreWasm = realpathSync(
+      resolve(__dirname, '../../../../packages/render-core/dist/render_core.wasm'),
+    );
+    const config = await resolveConfig(
+      {
+        configFile: resolve(__dirname, '../../vite.config.ts'),
+        root: resolve(__dirname, '../..'),
+      },
+      'serve',
+      'development',
+    );
+
+    expect(isFileLoadingAllowed(config, harfbuzzWasm)).toBe(true);
+    expect(isFileLoadingAllowed(config, renderCoreWasm)).toBe(true);
   });
 
   it('returns local OIDC callbacks to the native app through the API proxy', () => {

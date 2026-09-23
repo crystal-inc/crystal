@@ -3,7 +3,7 @@ import type {
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
+import { DARK_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 import {
   WORKSPACE_PREVIEW_FILL_RATIO,
   WORKSPACE_PREVIEW_HEIGHT,
@@ -47,7 +47,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
-    this.background = options.background ?? DEFAULT_WORK_SURFACE_COLOR;
+    this.background = options.background ?? DARK_WORK_SURFACE_COLOR;
   }
 
   /**
@@ -211,8 +211,15 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     ) {
       return { status: 'up-to-date' };
     }
+    // A renderer-version change can make a previously fresh image stale even
+    // though its document revision has not changed. Repaint it on the first
+    // dashboard visit instead of delaying the only visible repair request.
+    const sameRevisionNeedsRepaint =
+      manifest.status === 'stale' &&
+      manifest.renderedRevision === checkpoint.snapshot.revision;
     if (
       !bypassMinInterval &&
+      !sameRevisionNeedsRepaint &&
       manifest.generatedAt !== null &&
       manifest.generatedAt + WORKSPACE_PREVIEW_MIN_INTERVAL_MS > at
     ) {
