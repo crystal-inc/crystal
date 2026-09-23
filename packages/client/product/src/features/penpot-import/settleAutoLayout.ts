@@ -1,4 +1,7 @@
-import type { SourceIRProblem } from '@repo/engine/import';
+import {
+  SOURCE_IMPORT_LIMITS,
+  type SourceIRProblem,
+} from '@repo/engine/import';
 import { createAuthoredFlexState } from '@repo/engine/layout';
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import {
@@ -195,6 +198,13 @@ function structuralDiagnostic(
         field: `nodes[${problem.nodeId}]`,
         strategy: 'reject',
         reason: problem.reason,
+      };
+    case 'resource-limit':
+      return {
+        code: 'resource-limit',
+        field: `pages[${problem.pageIndex}].${problem.resource}`,
+        strategy: 'reject',
+        reason: `${problem.resource} count ${problem.actual} exceeds ${problem.limit}`,
       };
   }
 }
@@ -474,6 +484,14 @@ function projectOccurrenceRoots(
 export function settlePenpotAutoLayout(
   input: SettlePenpotAutoLayoutInput,
 ): PenpotAutoLayoutSettlement {
+  if (input.nodes.length > SOURCE_IMPORT_LIMITS.maxNodesPerPage) {
+    return failure('rejected', input.normalized, {
+      code: 'resource-limit',
+      field: 'nodes',
+      strategy: 'reject',
+      reason: `Penpot settlement accepts at most ${SOURCE_IMPORT_LIMITS.maxNodesPerPage} nodes`,
+    });
+  }
   if (!sourceManifestIsClosed(input)) {
     return failure('rejected', input.normalized, {
       code: 'missing-dependency',

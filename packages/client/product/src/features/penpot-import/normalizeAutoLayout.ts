@@ -6,6 +6,7 @@ import {
   type FlexItemLayout,
   type FlexLayout,
 } from '@repo/engine/layout';
+import { SOURCE_IMPORT_LIMITS } from '@repo/engine/import';
 import {
   cloneNode,
   getAutoLayoutConfig,
@@ -522,6 +523,18 @@ export function normalizePenpotAutoLayout(
 
   const { container, source, children, order } = input;
   const collector: DiagnosticCollector = { diagnostics: [], truncated: 0 };
+  if (
+    children.length >= SOURCE_IMPORT_LIMITS.maxNodesPerPage ||
+    order.length >= SOURCE_IMPORT_LIMITS.maxNodesPerPage
+  ) {
+    invalid(
+      collector,
+      'resource-limit',
+      'children',
+      `Penpot layout accepts at most ${SOURCE_IMPORT_LIMITS.maxNodesPerPage} direct children`,
+    );
+    return rejected(collector);
+  }
   validateOrder(order, children, collector);
   validateSourceVocabulary(source, children, collector);
 

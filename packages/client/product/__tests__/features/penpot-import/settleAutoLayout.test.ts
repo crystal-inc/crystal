@@ -55,6 +55,26 @@ function childManifest(nodes: readonly BaseNode[]) {
 }
 
 describe('settlePenpotAutoLayout', () => {
+  it('rejects an oversized island before inspecting or cloning entries', () => {
+    const normalized = normalizedEmpty();
+    expect(normalized.status).toBe('normalized');
+    if (normalized.status !== 'normalized') return;
+    const nodes = Array.from({ length: 10_001 }, () => normalized.container);
+    expect(
+      settlePenpotAutoLayout({
+        normalized,
+        pageId: 'page',
+        nodes,
+        rootIds: ['container'],
+        childIdsByParent: new Map(),
+        environment,
+      }),
+    ).toMatchObject({
+      status: 'rejected',
+      diagnostics: [expect.objectContaining({ code: 'resource-limit' })],
+    });
+  });
+
   it('rejects illegal parenting before projecting the transient scene', () => {
     const normalized = normalizedEmpty();
     expect(normalized.status).toBe('normalized');

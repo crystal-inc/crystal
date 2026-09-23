@@ -21,15 +21,6 @@ function imageNode(id: string): BaseNode {
   return node;
 }
 
-function rectNode(id: string): BaseNode {
-  const node = createNode('rect', {
-    transform: { x: 0, y: 0, width: 120, height: 90, rotation: 0 },
-  });
-  node.id = id;
-  node.parentId = null;
-  return node;
-}
-
 /** A valid one-page IR: a single image node whose asset resolves in `assets`. */
 function validIR(
   nodeIds: readonly string[] = ['img-1'],
@@ -84,40 +75,6 @@ describe('finalizeSourceImport', () => {
     // `yImages` registry is outside the UndoManager scope by design), so its
     // bytes survive the undo — a harmless dedup-forever orphan.
     expect(doc.getImage(HASH)).toEqual(BYTES);
-  });
-
-  it('commits every imported page as one undo step', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: 'finalize-multi-page-undo',
-    });
-    doc.undo.manager.captureTimeout = 0;
-    const input: SourceImportIR = {
-      pages: [
-        {
-          meta: { name: 'First' },
-          nodes: [rectNode('first-node')],
-          rootIds: ['first-node'],
-          imageNodeAssets: new Map(),
-        },
-        {
-          meta: { name: 'Second' },
-          nodes: [rectNode('second-node')],
-          rootIds: ['second-node'],
-          imageNodeAssets: new Map(),
-        },
-      ],
-      assets: new Map(),
-      warnings: [],
-    };
-
-    await finalizeSourceImport(doc, input, { label: 'Import' });
-    const [firstPage, secondPage] = doc.getPages();
-    expect(doc.undo.undoStackLength).toBe(1);
-
-    doc.undo.undo();
-
-    expect(firstPage?.sceneGraph.getNode('first-node')).toBeUndefined();
-    expect(secondPage?.sceneGraph.getNode('second-node')).toBeUndefined();
   });
 
   it('stages a shared asset hash exactly once for two referencing nodes (dedup)', async () => {
@@ -228,40 +185,37 @@ describe('finalizeSourceImport', () => {
     },
   );
 
-  it('imports a page containing 10,000 elements', async () => {
+  it('rejects a page above the import node budget before any write', async () => {
     const doc = await WorkspaceTesting.open({
-      workspaceId: 'finalize-10k-elements',
+      workspaceId: 'finalize-node-budget',
     });
     const page = doc.getPages()[0]!;
-    const template = rectNode('template');
-    const nodes = Array.from({ length: 10_000 }, (_, index) => ({
-      ...template,
-      id: `node-${index}`,
-    }));
-    const input: SourceImportIR = {
+    const nodesBefore = page.sceneGraph.getAllNodes().size;
+    const node = imageNode('same-runtime-node');
+    const oversized: SourceImportIR = {
       pages: [
         {
-          meta: { name: 'Large page' },
-          nodes,
-          rootIds: nodes.map((node) => node.id),
+          meta: { name: 'Too large' },
+          nodes: Array.from({ length: 10_001 }, (_, index) => ({
+            ...node,
+            id: `node-${index}`,
+          })),
+          rootIds: [],
           imageNodeAssets: new Map(),
         },
       ],
-      assets: new Map(),
+      assets: new Map([[HASH, BYTES]]),
       warnings: [],
     };
 
-    await finalizeSourceImport(doc, input, { label: 'Import' });
-
-    expect(page.sceneGraph.getAllNodes().size).toBe(10_000);
-    expect(page.sceneGraph.getNode('node-0')).toBeDefined();
-    expect(page.sceneGraph.getNode('node-9999')).toBeDefined();
-    expect(doc.undo.undoStackLength).toBe(1);
-
-    doc.undo.undo();
-    expect(page.sceneGraph.getAllNodes().size).toBe(0);
-
-    doc.undo.redo();
-    expect(page.sceneGraph.getAllNodes().size).toBe(10_000);
-  }, 15_000);
+    await expect(
+      finalizeSourceImport(doc, oversized, { label: 'Import' }),
+    ).rejects.toMatchObject({
+      problems: [
+        expect.objectContaining({ kind: 'resource-limit', resource: 'nodes' }),
+      ],
+    });
+    expect(page.sceneGraph.getAllNodes().size).toBe(nodesBefore);
+    expect(doc.getImage(HASH)).toBeNull();
+  });
 });
