@@ -1,29 +1,46 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { type NodeComponents } from '@repo/engine/nodes';
+import { describe, it, expect, afterEach } from 'vitest';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+} from '@repo/engine/testing';
+import { createInstanceNode, type NodeComponents } from '@repo/engine/nodes';
+import {
+  componentLayerId,
+  createInstanceTreeWorkBudget,
+} from '@repo/engine/scene';
 import { createTestNode as createNode } from '@repo/engine/testing';
-import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from "@repo/engine/layout";
+import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import {
   SceneGeometryProjection,
   SceneGeometrySystem,
-} from "../../src/systems/SceneGeometryProjection";
+} from '../../src/systems/SceneGeometryProjection';
 import {
   graphGeometryRead,
   writeGeometryPlan,
-} from "../../src/systems/sceneGeometry/readPlan";
-import type { DirtyFlags } from "../../src/types";
-import { setActiveTextLayoutSource } from "../../src/render-core/readback/activeTextLayoutSource";
-import { setActiveTextLayoutMetricsProvider } from "../../src/text-metrics";
-import type { TextLayoutMetricsProvider } from "../../src/text-metrics/types";
-import { clearTextIntrinsicMetricsCache } from "../../src/systems/sceneGeometry/textIntrinsicSize";
-import type { LayoutResult } from "../../src/shapes/text/types";
+} from '../../src/systems/sceneGeometry/readPlan';
+import type { DirtyFlags } from '../../src/types';
+import { setActiveTextLayoutSource } from '../../src/render-core/readback/activeTextLayoutSource';
+import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
+import type { TextLayoutMetricsProvider } from '../../src/text-metrics/types';
+import { clearTextIntrinsicMetricsCache } from '../../src/systems/sceneGeometry/textIntrinsicSize';
+import type { LayoutResult } from '../../src/shapes/text/types';
+import { resolvedInstanceGeometryGraph } from '../../src/rendering/helpers/effectiveSceneGraph';
 
-function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
+function makeContext(
+  g: ReturnType<typeof createStandaloneSceneGraph>,
+  options: { readonly resolveComponents?: boolean } = {},
+) {
   // Minimal SharedEngineContext stub — only what SceneGeometrySystem touches.
   // Use the graph itself as the source of truth, and route updates back through it.
   return {
     state: {
       getGraph: () => g,
+      ...(options.resolveComponents
+        ? {
+            getActivePageId: () => 'page',
+            getComponentIndex: () => createTestComponentIndex(g),
+          }
+        : {}),
       getEditingState: () => ({ nodeId: null }),
       commitEphemeral: (write: () => void) => write(),
       updateComponent: (id: string, key: never, partial: never) =>
@@ -47,20 +64,25 @@ function emptyDirty(): DirtyFlags {
   };
 }
 
-describe("SceneGeometrySystem — slice children", () => {
-  it("does not relocate slice nodes inside an auto-layout frame", () => {
+const SYSTEM_LAYOUT: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+};
+
+describe('SceneGeometrySystem — slice children', () => {
+  it('does not relocate slice nodes inside an auto-layout frame', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
+    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
 
-    const rect = createNode("rect", {
+    const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
-    const slice = createNode("slice", {
+    const slice = createNode('slice', {
       transform: { x: 123, y: 456, width: 30, height: 30, rotation: 0 },
     });
     g.addNode(slice, frame.id);
@@ -75,21 +97,152 @@ describe("SceneGeometrySystem — slice children", () => {
   });
 });
 
-describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
-  it("re-feeds reflowed child ids into THIS frame dirty set + nodeTouches", () => {
+describe('SceneGeometrySystem — same-frame convergence (§14.9)', () => {
+  it('uses an instance effective root size when allocating its outer Flex siblings', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    g.addNode(set);
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+      transform: { x: 0, y: 0, width: 40, height: 20, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...SYSTEM_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          padding: { top: 5, right: 5, bottom: 5, left: 5 },
+        },
+      },
+    });
+    variant.id = 'variant';
+    g.addNode(variant, set.id);
+    const sourceChild = createNode('rect', {
+      transform: { x: 5, y: 5, width: 30, height: 10, rotation: 0 },
+      componentLayer: { id: componentLayerId('source-child') },
+    });
+    sourceChild.id = 'source-child';
+    g.addNode(sourceChild, variant.id);
+
+    const outer = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...SYSTEM_LAYOUT,
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    outer.id = 'outer';
+    g.addNode(outer);
+    const fill = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 20, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    fill.id = 'fill';
+    g.addNode(fill, outer.id);
+    const instance = createInstanceNode({
+      transform: { x: 60, y: 0, width: 40, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    instance.components.layoutChild = {
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      participation: 'flow',
+      bounds: { horizontal: {}, vertical: {} },
+    };
+    instance.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'padding', 'left'],
+          },
+          value: { kind: 'value', value: 9 },
+        },
+      ],
+    };
+    g.addNode(instance, outer.id);
+
+    const secondInstance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 40, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    secondInstance.id = 'second-instance';
+    g.addNode(secondInstance);
+    const workBudget = createInstanceTreeWorkBudget();
+    const geometryGraph = resolvedInstanceGeometryGraph({
+      pageId: 'page',
+      graph: g,
+      components: createTestComponentIndex(g),
+      workBudget,
+    });
+
+    expect(geometryGraph.getNode(instance.id)?.components.transform.width).toBe(
+      44,
+    );
+    const afterFirstResolution = workBudget.remaining;
+    expect(geometryGraph.getNode(instance.id)?.components.transform.width).toBe(
+      44,
+    );
+    expect(workBudget.remaining).toBe(afterFirstResolution);
+    expect(
+      geometryGraph.getNode(secondInstance.id)?.components.transform.width,
+    ).toBe(40);
+    expect(workBudget.remaining).toBeLessThan(afterFirstResolution);
+    expect(geometryGraph.rejectedInstanceId()).toBeUndefined();
+
+    const rejectedGraph = resolvedInstanceGeometryGraph({
+      pageId: 'page',
+      graph: g,
+      components: createTestComponentIndex(g),
+      workBudget: createInstanceTreeWorkBudget(0),
+    });
+    expect(rejectedGraph.getNode(instance.id)).toMatchObject({
+      id: instance.id,
+      parentId: outer.id,
+      components: {
+        transform: expect.objectContaining({ width: 40, height: 20 }),
+      },
+    });
+    expect(rejectedGraph.rejectedInstanceId()).toBe(instance.id);
+
+    const system = new SceneGeometrySystem();
+    system.init(makeContext(g, { resolveComponents: true }));
+    system.update(emptyDirty());
+
+    expect(g.getNode(fill.id)?.components.transform.width).toBe(46);
+    expect(g.getNode(instance.id)?.components.transform).toMatchObject({
+      x: 56,
+      width: 44,
+    });
+  });
+
+  it('re-feeds reflowed child ids into THIS frame dirty set + nodeTouches', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
+    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
 
     // Two children placed at the wrong positions — auto-layout will move them.
-    const a = createNode("rect", {
+    const a = createNode('rect', {
       transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(a, frame.id);
-    const b = createNode("rect", {
+    const b = createNode('rect', {
       transform: { x: 888, y: 888, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(b, frame.id);
@@ -105,18 +258,18 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
     expect(dirty.nodes.has(a.id)).toBe(true);
     expect(dirty.nodes.has(b.id)).toBe(true);
     // Precise component touch drives the transform-vs-geometry split.
-    expect(dirty.nodeTouches.get(a.id)?.has("transform")).toBe(true);
-    expect(dirty.nodeTouches.get(b.id)?.has("transform")).toBe(true);
+    expect(dirty.nodeTouches.get(a.id)?.has('transform')).toBe(true);
+    expect(dirty.nodeTouches.get(b.id)?.has('transform')).toBe(true);
   });
 
-  it("does not add anything to a dirty set already carrying __all__", () => {
+  it('does not add anything to a dirty set already carrying __all__', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
-    const child = createNode("rect", {
+    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
+    const child = createNode('rect', {
       transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(child, frame.id);
@@ -125,7 +278,7 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
     system.init(makeContext(g));
 
     const dirty = emptyDirty();
-    dirty.nodes.add("__all__");
+    dirty.nodes.add('__all__');
     system.update(dirty);
 
     // __all__ already covers a full resync; nodeTouches must stay empty
@@ -134,14 +287,14 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
     expect(dirty.nodes.has(child.id)).toBe(false);
   });
 
-  it("merges transform into an existing nodeTouches entry for a reflowed child", () => {
+  it('merges transform into an existing nodeTouches entry for a reflowed child', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
-    const child = createNode("rect", {
+    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
+    const child = createNode('rect', {
       transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(child, frame.id);
@@ -151,22 +304,22 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
 
     const dirty = emptyDirty();
     dirty.nodes.add(child.id);
-    dirty.nodeTouches.set(child.id, new Set<keyof NodeComponents>(["fills"]));
+    dirty.nodeTouches.set(child.id, new Set<keyof NodeComponents>(['fills']));
     system.update(dirty);
 
     const touched = dirty.nodeTouches.get(child.id);
-    expect(touched?.has("fills")).toBe(true);
-    expect(touched?.has("transform")).toBe(true);
+    expect(touched?.has('fills')).toBe(true);
+    expect(touched?.has('transform')).toBe(true);
   });
 
-  it("settles on the second update: no writes, no new dirty ids (idempotent)", () => {
+  it('[AL-PROPERTY-002] settles on the second update: no writes, no new dirty ids (idempotent)', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
-    const child = createNode("rect", {
+    g.updateComponent(frame.id, 'children', { flexLayout: SYSTEM_LAYOUT });
+    const child = createNode('rect', {
       transform: { x: 999, y: 999, width: 50, height: 50, rotation: 0 },
     });
     g.addNode(child, frame.id);
@@ -191,45 +344,37 @@ describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
   });
 });
 
-describe("SceneGeometryProjection — wrapped alignSelf integration (EXT-2)", () => {
-  it("resolves wrapped lines and a per-child max alignment through the real pipeline", () => {
+describe('SceneGeometryProjection — wrapped alignment integration', () => {
+  it('resolves wrapped lines and physical end alignment through the real pipeline', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 140, height: 1 },
       children: {
-        layout: {
-          ...DEFAULT_LAYOUT_CONFIG,
-          mode: "horizontal",
-          crossAxisAlign: "min",
-          paddingTop: 10,
-          paddingRight: 10,
-          paddingBottom: 10,
-          paddingLeft: 10,
-          gap: 10,
-          widthSizing: "fixed",
-          heightSizing: "hug",
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'end' },
+          distribution: { mode: 'packed', gap: 10 },
           wrap: true,
+          counterAxis: { mode: 'auto', gap: 10 },
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
         },
       },
     });
     graph.addNode(frame);
-    const firstTall = createNode("rect", {
+    const firstTall = createNode('rect', {
       transform: { x: 500, y: 500, width: 60, height: 40 },
     });
-    const firstShort = createNode("rect", {
+    const firstShort = createNode('rect', {
       transform: { x: 500, y: 500, width: 50, height: 20 },
     });
-    const secondTall = createNode("rect", {
+    const secondTall = createNode('rect', {
       transform: { x: 500, y: 500, width: 70, height: 30 },
     });
-    const secondPinned = createNode("rect", {
+    const secondPinned = createNode('rect', {
       transform: { x: 500, y: 500, width: 40, height: 10 },
-      layoutChild: {
-        sizingAlongPrimary: "fixed",
-        sizingAlongCross: "fixed",
-        isAbsolute: false,
-        alignSelf: "max",
-      },
     });
     for (const child of [firstTall, firstShort, secondTall, secondPinned]) {
       graph.addNode(child, frame.id);
@@ -246,7 +391,7 @@ describe("SceneGeometryProjection — wrapped alignSelf integration (EXT-2)", ()
     });
     expect(graph.getNode(firstShort.id)?.components.transform).toMatchObject({
       x: 80,
-      y: 10,
+      y: 30,
     });
     expect(graph.getNode(secondTall.id)?.components.transform).toMatchObject({
       x: 10,
@@ -287,46 +432,43 @@ afterEach(() => {
 function stubMetricsProvider(
   getBaseline: (nodeId: string) => number | null,
 ): TextLayoutMetricsProvider {
-  let lastNodeId = "";
   return {
     internFont: () => 1,
     measureText: (request) => {
-      lastNodeId = request.nodeId;
-      const baselineFromTop = getBaseline(lastNodeId);
+      const baselineFromTop = getBaseline(request.nodeId);
       return {
         revision: request.revision,
         logicalSize: { width: 50, height: 30 },
         firstLine:
-          baselineFromTop === null
-            ? null
-            : { blockSize: 30, baselineFromTop },
+          baselineFromTop === null ? null : { blockSize: 30, baselineFromTop },
       };
     },
   };
 }
 
-const BASELINE_LAYOUT: LayoutConfig = {
-  ...DEFAULT_LAYOUT_CONFIG,
-  mode: "horizontal",
-  crossAxisAlign: "baseline",
-  widthSizing: "fixed",
-  heightSizing: "fixed",
+const BASELINE_LAYOUT: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  direction: 'horizontal',
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  alignment: { horizontal: 'start', vertical: 'baseline' },
+  distribution: { mode: 'packed', gap: 0 },
+  padding: { top: 0, right: 0, bottom: 0, left: 0 },
 };
 
-describe("SceneGeometrySystem — baseline cross-align", () => {
-  it("reads a text child's baseline from the canonical metrics, not the layout-snapshot read-back", () => {
+describe('SceneGeometrySystem — baseline cross-align', () => {
+  it("reads a text child's baseline from canonical metrics, not layout-snapshot read-back", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
+    g.updateComponent(frame.id, 'children', { flexLayout: BASELINE_LAYOUT });
 
-    const text = createNode("text", {
+    const text = createNode('text', {
       transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
     });
     g.addNode(text, frame.id);
-    const rect = createNode("rect", {
+    const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
@@ -344,10 +486,10 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
         id === text.id
           ? ({
               lines: [
-                { blockStart: 0, baseline: 5 } as LayoutResult["lines"][number],
+                { blockStart: 0, baseline: 5 } as LayoutResult['lines'][number],
               ],
               truncated: false,
-              writingMode: "horizontal-tb",
+              writingMode: 'horizontal-tb',
               inlineSize: 0,
               blockSize: 0,
             } satisfies LayoutResult)
@@ -358,27 +500,26 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    // maxBaseline = max(text 20, rect 50 [non-text → crossSize]) = 50.
-    // text y = 50 - 20 = 30; rect y = 50 - 50 = 0.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(30);
+    // Current Flex uses an 80%-height synthetic baseline for non-text items:
+    // maxBaseline = max(text 20, rect 40) = 40.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
     expect(g.getNode(rect.id)?.components.transform.y).toBe(0);
-    // Baseline coincidence: text baseline (30 + 20) == rect bottom (0 + 50).
-    expect(g.getNode(text.id)!.components.transform.y + 20).toBe(50);
+    expect(g.getNode(text.id)!.components.transform.y + 20).toBe(40);
   });
 
-  it("FOUT bottom-aligns while no line is measurable, then re-aligns once the font lands and the cache is dropped", () => {
+  it('FOUT uses a synthetic baseline, then re-aligns after the font lands and cache drop', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
+    g.updateComponent(frame.id, 'children', { flexLayout: BASELINE_LAYOUT });
 
-    const text = createNode("text", {
+    const text = createNode('text', {
       transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
     });
     g.addNode(text, frame.id);
-    const rect = createNode("rect", {
+    const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
@@ -395,9 +536,9 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    // The authored 50×30 box is unchanged (the fixture measures it at its own
-    // size) and the no-baseline path bottom-aligns it: y = 50 - 30.
-    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
+    // With no measured line, current Flex uses its 80%-height synthetic
+    // baseline: rect 40 - text 24 = y 16.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(16);
 
     // Pass 2: the font lands. In production `fontPushChannel.onFontPushed`
     // drops the measurement cache at render-core's single font-registration
@@ -411,23 +552,23 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
       nodes: new Set([frame.id]),
     });
 
-    // Now text y = 50 - 20 = 30 (baseline-aligned).
-    expect(g.getNode(text.id)?.components.transform.y).toBe(30);
+    // The measured 20px baseline replaces the 16px synthetic one.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
   });
 
-  it("has no baseline at all when no canonical metrics authority is installed", () => {
+  it('uses only the Flex synthetic baseline when no canonical metrics authority is installed', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode("frame", {
+    const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
     });
     g.addNode(frame);
-    g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
+    g.updateComponent(frame.id, 'children', { flexLayout: BASELINE_LAYOUT });
 
-    const text = createNode("text", {
+    const text = createNode('text', {
       transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
     });
     g.addNode(text, frame.id);
-    const rect = createNode("rect", {
+    const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 60, height: 50, rotation: 0 },
     });
     g.addNode(rect, frame.id);
@@ -438,10 +579,13 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
         id === text.id
           ? ({
               lines: [
-                { blockStart: 0, baseline: 20 } as LayoutResult["lines"][number],
+                {
+                  blockStart: 0,
+                  baseline: 20,
+                } as LayoutResult['lines'][number],
               ],
               truncated: false,
-              writingMode: "horizontal-tb",
+              writingMode: 'horizontal-tb',
               inlineSize: 0,
               blockSize: 0,
             } satisfies LayoutResult)
@@ -452,6 +596,102 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
+    expect(g.getNode(text.id)?.components.transform.y).toBe(16);
   });
+});
+
+describe('SceneGeometryProjection — current Flex distribution', () => {
+  it('projects automatic spacing from current authored state instead of the legacy mirror', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'around', gap: -25 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    graph.addNode(frame);
+    const first = createNode('rect', {
+      transform: { x: 700, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    const second = createNode('rect', {
+      transform: { x: 800, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+
+    const plan = new SceneGeometryProjection().project(
+      graphGeometryRead(graph),
+    );
+    writeGeometryPlan(graph, plan.patches);
+
+    expect(plan.diagnostics).toEqual([]);
+    expect(graph.getNode(first.id)?.components.transform.x).toBe(20);
+    expect(graph.getNode(second.id)?.components.transform.x).toBe(70);
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution,
+    ).toEqual({ mode: 'around', gap: -25 });
+  });
+
+  it.each([
+    ['packed center overflow', 'packed', 'center', [-15, 65]],
+    ['packed end overflow', 'packed', 'end', [-30, 50]],
+    ['automatic overflow', 'between', 'end', [0, 70]],
+  ] as const)(
+    'projects %s through the public scene pipeline',
+    (_case, distribution, alignment, expectedX) => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            mode: 'flex',
+            direction: 'horizontal',
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            alignment: { horizontal: alignment, vertical: 'start' },
+            distribution: { mode: distribution, gap: 10 },
+            wrap: false,
+            counterAxis: { mode: 'auto' },
+            stacking: 'last-on-top',
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            strokesIncludedInLayout: true,
+          },
+        },
+      });
+      graph.addNode(frame);
+      const first = createNode('rect', {
+        transform: { x: 700, y: 0, width: 70, height: 10, rotation: 0 },
+      });
+      const second = createNode('rect', {
+        transform: { x: 800, y: 0, width: 50, height: 10, rotation: 0 },
+      });
+      graph.addNode(first, frame.id);
+      graph.addNode(second, frame.id);
+
+      const plan = new SceneGeometryProjection().project(
+        graphGeometryRead(graph),
+      );
+      writeGeometryPlan(graph, plan.patches);
+
+      expect(plan.diagnostics).toEqual([]);
+      expect(graph.getNode(first.id)?.components.transform.x).toBe(
+        expectedX[0],
+      );
+      expect(graph.getNode(second.id)?.components.transform.x).toBe(
+        expectedX[1],
+      );
+    },
+  );
 });

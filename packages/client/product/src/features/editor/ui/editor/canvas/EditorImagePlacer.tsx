@@ -1,18 +1,19 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseSvg } from '@repo/engine/svg-import';
 import { isSvgFile } from '@repo/shared';
-import { useKeyDown } from '@repo/shared/react';
+import { useKeyDown, useMountEffect } from '@repo/shared/react';
 import {
   usePendingDrop,
   useSelectionActions,
   useViewport,
 } from '@/features/editor/core/hooks';
-import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
+import { registerImagePickerAction } from '@/features/editor/core/utils/imagePicker';
 import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 import { nodeSceneTarget } from '@repo/engine/scene';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 
 const LOCAL_ESCAPE_OWNER_SELECTOR = [
   'input',
@@ -29,19 +30,18 @@ export function EditorImagePlacer() {
   const { pendingDrop, setPendingDrop } = usePendingDrop();
   const { select } = useSelectionActions();
   const viewport = useViewport();
-  const [isPreparing, setIsPreparing] = useState(false);
   const preparationGenerationRef = useRef(0);
+  const pickerOpeningGenerationRef = useRef<number | null>(null);
+  const preparingRef = useRef(false);
+  const pendingDropRef = useRef(pendingDrop);
   const insertingRef = useRef(false);
+  pendingDropRef.current = pendingDrop;
 
-  async function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const input = e.currentTarget;
-    const file = input.files?.[0];
-    if (!file) return;
-    const generation = ++preparationGenerationRef.current;
-    setIsPreparing(true);
-    try {
+  const prepareFile = useCallback(
+    async (file: File, generation: number) => {
       if (isSvgFile(file)) {
         const svgText = await file.text();
+        if (generation !== preparationGenerationRef.current) return;
         // TODO(5.8c-svg): standalone SVG import (drag-drop / clipboard) is a
         // click-to-place of ONE transient `_children` tree via
         // `insertNodeAtPoint`, not a page-level bulk import — it does not fit the
@@ -53,32 +53,77 @@ export function EditorImagePlacer() {
         // are already staged through the IR).
         const { tree } = await parseSvg(svgText);
         if (generation !== preparationGenerationRef.current) return;
-        setPendingDrop({ kind: 'svg', payload: { tree } });
-      } else {
-        const [src, { width: naturalWidth, height: naturalHeight }] =
-          await Promise.all([
-            readFileAsDataURL(file),
-            getImageDimensions(file),
-          ]);
-        if (generation !== preparationGenerationRef.current) return;
-        setPendingDrop({
-          kind: 'image',
-          payload: { src, naturalWidth, naturalHeight },
-        });
+        const nextDrop = { kind: 'svg' as const, payload: { tree } };
+        pendingDropRef.current = nextDrop;
+        setPendingDrop(nextDrop);
+        return;
       }
-    } catch {
-      // silently ignore
-    } finally {
-      if (generation === preparationGenerationRef.current)
-        setIsPreparing(false);
-      input.value = '';
-    }
-  }
+
+      const [src, { width: naturalWidth, height: naturalHeight }] =
+        await Promise.all([readFileAsDataURL(file), getImageDimensions(file)]);
+      if (generation !== preparationGenerationRef.current) return;
+      const nextDrop = {
+        kind: 'image',
+        payload: { src, naturalWidth, naturalHeight },
+      } as const;
+      pendingDropRef.current = nextDrop;
+      setPendingDrop(nextDrop);
+    },
+    [setPendingDrop],
+  );
+
+  const chooseImage = useCallback(() => {
+    if (pickerOpeningGenerationRef.current !== null) return;
+    const generation = ++preparationGenerationRef.current;
+    pickerOpeningGenerationRef.current = generation;
+    preparingRef.current = true;
+    void (async () => {
+      try {
+        const files = await pickFilesWithFeedback({
+          selection: 'single',
+          filters: [
+            {
+              label: 'Images',
+              extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'],
+              mediaTypes: ['image/*'],
+            },
+          ],
+        });
+        if (pickerOpeningGenerationRef.current === generation)
+          pickerOpeningGenerationRef.current = null;
+        if (!files || generation !== preparationGenerationRef.current) return;
+        const file = await files[0].toFile();
+        if (generation !== preparationGenerationRef.current) return;
+        await prepareFile(file, generation);
+      } catch (error) {
+        if (generation === preparationGenerationRef.current) {
+          console.error('[EditorImagePlacer] image selection failed', error);
+        }
+      } finally {
+        if (generation === preparationGenerationRef.current) {
+          preparingRef.current = false;
+        }
+        if (pickerOpeningGenerationRef.current === generation)
+          pickerOpeningGenerationRef.current = null;
+      }
+    })();
+  }, [prepareFile]);
+
+  useMountEffect(() => {
+    const unregister = registerImagePickerAction(chooseImage);
+    return () => {
+      preparationGenerationRef.current += 1;
+      pickerOpeningGenerationRef.current = null;
+      preparingRef.current = false;
+      unregister();
+    };
+  });
 
   async function placeNode(clientX: number, clientY: number) {
     if (!pendingDrop || insertingRef.current) return;
     const placement = pendingDrop;
     insertingRef.current = true;
+    pendingDropRef.current = null;
     setPendingDrop(null);
 
     try {
@@ -117,29 +162,27 @@ export function EditorImagePlacer() {
   useKeyDown(
     useCallback(
       (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || isLocalEscapeOwner(e.target)) return;
+        if (
+          e.key !== 'Escape' ||
+          isLocalEscapeOwner(e.target) ||
+          (!pendingDropRef.current && !preparingRef.current)
+        )
+          return;
         e.preventDefault();
         e.stopPropagation();
         preparationGenerationRef.current += 1;
-        setIsPreparing(false);
+        preparingRef.current = false;
+        pendingDropRef.current = null;
         setPendingDrop(null);
       },
       [setPendingDrop],
     ),
-    !!pendingDrop || isPreparing,
+    true,
     true,
   );
 
   return (
     <>
-      <input
-        ref={registerImagePickerInput}
-        type='file'
-        accept='image/*'
-        className='hidden'
-        onChange={onFileChange}
-      />
-
       {pendingDrop && (
         <>
           <div

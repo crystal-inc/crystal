@@ -32,6 +32,7 @@ import {
   layerDropIndex,
 } from '@/features/editor/core/utils/layerDropIndex';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
+import { materializeSceneGeometry } from '@repo/renderer';
 
 type SetCollapsedKeys = (
   fn: (prev: Set<SceneTargetKey>) => Set<SceneTargetKey>,
@@ -58,6 +59,17 @@ function applySingleIntent(
 ): void {
   const graph = requireGraph();
   const oldParentId = graph.getNode(sourceId)?.parentId ?? null;
+  const affectedIds = new Set<string>([sourceId]);
+  for (const start of [
+    oldParentId,
+    intent.type === 'into' ? intent.frameId : intent.newParentId,
+  ]) {
+    let currentId = start;
+    while (currentId !== null) {
+      affectedIds.add(currentId);
+      currentId = graph.getNode(currentId)?.parentId ?? null;
+    }
+  }
 
   switch (intent.type) {
     case 'into': {
@@ -115,6 +127,10 @@ function applySingleIntent(
   if (newParentId !== oldParentId) {
     pruneEmptyAncestors(graph, oldParentId);
   }
+  materializeSceneGeometry(
+    graph,
+    [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+  );
 
   if (
     oldParentId &&

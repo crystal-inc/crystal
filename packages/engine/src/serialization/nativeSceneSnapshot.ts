@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { NodeType } from '../nodes/types';
+import { getAutoLayoutConfigByType } from '../nodes/typeConfig';
 import {
   createStandaloneTextFragment,
   textFragmentToPmJson,
@@ -44,6 +45,66 @@ export {
   type NativeTokenThemeOverridesSnapshot,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
+
+function validateCurrentFlexGraphSemantics(
+  byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  children: ReadonlyMap<string, readonly string[]>,
+): void {
+  for (const container of byId.values()) {
+    const layout = container.components.children?.flexLayout;
+    if (!layout) continue;
+    const directChildren = (children.get(container.id) ?? []).map(
+      (id) => byId.get(id)!,
+    );
+    const flow = directChildren.filter(
+      (child) =>
+        getAutoLayoutConfigByType(child.type).participates &&
+        child.components.appearance.visible &&
+        child.components.layoutChild?.participation !== 'absolute',
+    );
+    const mainAxis = layout.direction;
+    const crossAxis = mainAxis === 'horizontal' ? 'vertical' : 'horizontal';
+    const childSizing = (
+      child: NativeSceneNodeSnapshot,
+      axis: 'horizontal' | 'vertical',
+    ) => child.components.layoutChild?.sizing[axis] ?? 'fixed';
+
+    if (
+      layout.wrap &&
+      directChildren.some((child) => childSizing(child, crossAxis) === 'fill')
+    ) {
+      throw new Error(
+        `Node "${container.id}" has wrapped cross-axis Fill content`,
+      );
+    }
+    if (flow.length === 0) continue;
+
+    if (
+      layout.sizing[mainAxis] === 'hug' &&
+      flow.some((child) => childSizing(child, mainAxis) === 'fill')
+    ) {
+      throw new Error(
+        `Node "${container.id}" has main-axis Fill content under a Hug parent`,
+      );
+    }
+    if (
+      layout.sizing[crossAxis] === 'hug' &&
+      flow.every((child) => childSizing(child, crossAxis) === 'fill')
+    ) {
+      throw new Error(
+        `Node "${container.id}" has only cross-axis Fill content under a Hug parent`,
+      );
+    }
+    if (
+      layout.sizing[mainAxis] === 'hug' &&
+      layout.distribution.mode !== 'packed'
+    ) {
+      throw new Error(
+        `Node "${container.id}" has automatic distribution on a non-empty Hug main axis`,
+      );
+    }
+  }
+}
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -142,6 +203,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
       children.set(node.parentId, list);
     }
   }
+  validateCurrentFlexGraphSemantics(byId, children);
 
   const state = new Map<string, 0 | 1 | 2>();
   const visitCycle = (id: string, depth = 0): void => {
@@ -573,6 +635,8 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
         components: components as never,
       },
       node.parentId,
+      undefined,
+      { preserveFractionalTransform: true },
     );
     added.add(node.id);
   };
@@ -583,7 +647,9 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
 /** The two places a `Paint` can sit on a snapshot node. */
 type NativeScenePaintItem =
   | NonNullable<NativeSceneNodeComponentsSnapshot['fills']>['fills'][number]
-  | NonNullable<NativeSceneNodeComponentsSnapshot['strokes']>['strokes'][number];
+  | NonNullable<
+      NativeSceneNodeComponentsSnapshot['strokes']
+    >['strokes'][number];
 
 /** Drop `id` from every gradient stop of one fill/stroke item. */
 function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {

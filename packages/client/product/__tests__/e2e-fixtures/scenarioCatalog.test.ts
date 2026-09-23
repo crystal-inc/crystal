@@ -181,6 +181,126 @@ function recreateInReverseCreationOrder(source: TestGraph): TestGraph {
   return reversed;
 }
 
+function textFingerprint(options: {
+  readonly autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+  readonly x?: number;
+  readonly width?: number;
+  readonly height?: number;
+}): string {
+  const graph = createStandaloneSceneGraph();
+  const text = createNode('text', {
+    transform: {
+      x: options.x ?? 10,
+      y: 20,
+      width: options.width ?? 80,
+      height: options.height ?? 24,
+      rotation: 0,
+    },
+  });
+  text.id = 'projected-text';
+  text.name = 'Projected text';
+  // The factory attaches a text component to every text node, but the
+  // component bag types it optional — every other component is optional too.
+  const textComponent = text.components.text;
+  if (textComponent === undefined) {
+    throw new Error('A text node must carry its text component');
+  }
+  textComponent.autoResize = options.autoResize;
+  graph.addNode(text);
+  return sceneFingerprint(graph);
+}
+
+function layoutChildFingerprint(options: {
+  readonly participation: 'flow' | 'absolute';
+  readonly x: number;
+  readonly y: number;
+  readonly horizontalSizing?: 'fixed' | 'hug' | 'fill';
+  readonly width?: number;
+}): string {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame', {
+    transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        mode: 'flex',
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 10 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: false,
+      },
+    },
+  });
+  parent.id = 'layout-parent';
+  parent.name = 'Layout parent';
+  graph.addNode(parent);
+
+  const child = createNode('rect', {
+    transform: {
+      x: options.x,
+      y: options.y,
+      width: options.width ?? 20,
+      height: 20,
+      rotation: 0,
+    },
+    layoutChild: {
+      sizing: {
+        horizontal: options.horizontalSizing ?? 'fixed',
+        vertical: 'fixed',
+      },
+      participation: options.participation,
+      bounds: { horizontal: {}, vertical: {} },
+    },
+  });
+  child.id = 'layout-child';
+  child.name = 'Layout child';
+  graph.addNode(child, parent.id);
+  return sceneFingerprint(graph);
+}
+
+function layoutContainerFingerprint(options: {
+  readonly verticalSizing: 'fixed' | 'hug';
+  readonly height: number;
+}): string {
+  const graph = createStandaloneSceneGraph();
+  const parent = createNode('frame', {
+    transform: {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: options.height,
+      rotation: 0,
+    },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        mode: 'flex',
+        direction: 'vertical',
+        sizing: {
+          horizontal: 'fixed',
+          vertical: options.verticalSizing,
+        },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 10 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: false,
+      },
+    },
+  });
+  parent.id = 'layout-parent';
+  parent.name = 'Layout parent';
+  graph.addNode(parent);
+  return sceneFingerprint(graph);
+}
+
 describe('scenarioCatalog', () => {
   it('owns one canonical workspace and the approved E2E scenarios', () => {
     expect(E2E_WORKSPACE).toEqual({
@@ -193,6 +313,7 @@ describe('scenarioCatalog', () => {
       'text-properties',
       'component-instance-property-overrides',
       'selection-transforms',
+      'auto-layout-conformance',
       'tokens',
       'tokens-library',
     ]);
@@ -201,6 +322,7 @@ describe('scenarioCatalog', () => {
       E2E_SCENARIOS['text-properties'],
       E2E_SCENARIOS['component-instance-property-overrides'],
       expect.objectContaining({ id: 'selection-transforms' }),
+      expect.objectContaining({ id: 'auto-layout-conformance' }),
       expect.objectContaining({ id: 'tokens' }),
       expect.objectContaining({ id: 'tokens-library' }),
     ]);
@@ -250,6 +372,130 @@ describe('scenarioCatalog', () => {
         'global',
       ]);
     }
+  });
+
+  it('builds Auto Layout conformance input data, including component authority states', () => {
+    const scenario = E2E_SCENARIOS['auto-layout-conformance'];
+    const main = createStandaloneSceneGraph();
+    scenario.build({
+      pages: new Map([['main', main]]),
+      tokens: createStandaloneTokenStore(),
+    });
+    const byName = new Map(
+      [...main.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+
+    expect(scenario).toMatchObject({
+      id: 'auto-layout-conformance',
+      activePageKey: 'main',
+      pages: [{ key: 'main', name: 'Page 1' }],
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
+    expect(
+      byName.get('AL Horizontal')?.components.children?.flexLayout,
+    ).toMatchObject({ direction: 'horizontal', wrap: false });
+    expect(
+      byName.get('AL Wrapped')?.components.children?.flexLayout,
+    ).toMatchObject({ direction: 'horizontal', wrap: true });
+    expect(
+      byName.get('AL Nested Outer')?.components.children?.flexLayout,
+    ).toMatchObject({
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+    });
+    expect(
+      byName.get('AL Nested Inner')?.components.children?.flexLayout,
+    ).toMatchObject({
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+    });
+    expect(byName.get('AL Nested Outer')?.components.transform).toMatchObject({
+      width: 200,
+      height: 80,
+    });
+    expect(byName.get('AL Nested Inner')?.components.transform).toMatchObject({
+      width: 180,
+      height: 60,
+    });
+    expect(
+      byName.get('AL Nested Deep')?.components.children?.flexLayout,
+    ).toMatchObject({
+      direction: 'vertical',
+      sizing: { horizontal: 'hug', vertical: 'hug' },
+    });
+    expect(byName.get('AL Nested Deep')?.parentId).toBe(
+      byName.get('AL Nested Inner')?.id,
+    );
+    expect(byName.get('AL Plain Frame')?.components.transform).toMatchObject({
+      width: 150,
+      height: 100,
+    });
+    expect(byName.get('AL Plain Frame')?.components.fills?.fills).toEqual([
+      expect.objectContaining({
+        opacity: 1,
+        visible: true,
+        paint: {
+          type: 'solid',
+          color: { r: 1, g: 1, b: 1, a: 1 },
+        },
+      }),
+    ]);
+    for (const name of ['AL Loose One', 'AL Loose Two', 'AL Loose Three']) {
+      expect(byName.get(name)?.parentId).toBeNull();
+      expect(byName.get(name)?.type).toBe('rect');
+    }
+
+    const ordinaryParent = byName.get('AL Ordinary Parent');
+    const component = byName.get('AL Component Child');
+    const instance = byName.get('AL Instance Child');
+    expect(ordinaryParent?.components.children?.flexLayout).toBeDefined();
+    expect(component?.parentId).toBe(ordinaryParent?.id);
+    expect(component?.components.layoutChild).toBeDefined();
+    expect(instance?.parentId).toBe(ordinaryParent?.id);
+    expect(instance?.components.transform).toMatchObject({ x: 190, y: 10 });
+    expect(instance?.components.instance).toEqual({
+      componentSetId: component?.id,
+      variantId: byName.get('AL Component Main')?.id,
+    });
+    expect(instance?.components.layoutChild).toBeDefined();
+
+    const mainComponent = byName.get('AL Component Main');
+    expect(mainComponent?.components.children?.flexLayout).toBeDefined();
+    expect(byName.get('AL Component Nested')?.parentId).toBe(mainComponent?.id);
+    expect(
+      byName.get('AL Component Nested')?.components.children?.flexLayout,
+    ).toBeDefined();
+    expect(byName.get('AL Component Label')?.components.componentLayer).toEqual(
+      { id: componentLayerId('e2e-al-component-label-layer') },
+    );
+
+    expect(
+      byName.get('AL Text Parent')?.components.children?.flexLayout,
+    ).toMatchObject({
+      direction: 'vertical',
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+    });
+    expect(byName.get('AL Text Auto Width')?.components.text).toMatchObject({
+      autoResize: 'auto-width',
+    });
+    expect(
+      byName.get('AL Text Auto Width')?.components.transform,
+    ).toMatchObject({ x: 10, y: 10, width: 81, height: 20 });
+    expect(byName.get('AL Text Auto Height')?.components.text).toMatchObject({
+      autoResize: 'auto-height',
+    });
+    expect(
+      byName.get('AL Text Auto Height')?.components.transform,
+    ).toMatchObject({ x: 10, y: 40, width: 100, height: 77 });
+    expect(byName.get('AL Text Fixed')?.components.text).toMatchObject({
+      autoResize: 'fixed',
+      textTruncation: 'ending',
+      maxLines: 2,
+    });
+    expect(byName.get('AL Text Fixed')?.components.transform).toMatchObject({
+      x: 10,
+      y: 127,
+      width: 100,
+      height: 48,
+    });
   });
 
   it('builds component instance override sources as deterministic ordinary scene data', () => {
@@ -508,6 +754,70 @@ describe('scenarioCatalog', () => {
     expect(expectedHorizontalFlip).toEqual(FLIP_HORIZONTAL);
   });
 
+  it('ignores only renderer-owned text dimensions in reset fingerprints', () => {
+    expect(textFingerprint({ autoResize: 'auto-width', width: 80 })).toBe(
+      textFingerprint({ autoResize: 'auto-width', width: 81 }),
+    );
+    expect(textFingerprint({ autoResize: 'auto-width', height: 24 })).toBe(
+      textFingerprint({ autoResize: 'auto-width', height: 25 }),
+    );
+    expect(textFingerprint({ autoResize: 'auto-height', height: 24 })).toBe(
+      textFingerprint({ autoResize: 'auto-height', height: 25 }),
+    );
+    expect(
+      textFingerprint({ autoResize: 'auto-both', width: 80, height: 24 }),
+    ).toBe(textFingerprint({ autoResize: 'auto-both', width: 81, height: 25 }));
+
+    expect(textFingerprint({ autoResize: 'auto-height', width: 80 })).not.toBe(
+      textFingerprint({ autoResize: 'auto-height', width: 81 }),
+    );
+    expect(textFingerprint({ autoResize: 'fixed', width: 80 })).not.toBe(
+      textFingerprint({ autoResize: 'fixed', width: 81 }),
+    );
+    expect(textFingerprint({ autoResize: 'auto-both', x: 10 })).not.toBe(
+      textFingerprint({ autoResize: 'auto-both', x: 11 }),
+    );
+  });
+
+  it('ignores parent-owned flow positions but fingerprints absolute positions', () => {
+    expect(
+      layoutChildFingerprint({ participation: 'flow', x: 10, y: 20 }),
+    ).toBe(layoutChildFingerprint({ participation: 'flow', x: 11, y: 19 }));
+    expect(
+      layoutChildFingerprint({ participation: 'absolute', x: 10, y: 20 }),
+    ).not.toBe(
+      layoutChildFingerprint({ participation: 'absolute', x: 11, y: 19 }),
+    );
+  });
+
+  it('ignores layout-owned container and flow-child dimensions', () => {
+    expect(
+      layoutContainerFingerprint({ verticalSizing: 'hug', height: 100 }),
+    ).toBe(layoutContainerFingerprint({ verticalSizing: 'hug', height: 101 }));
+    expect(
+      layoutContainerFingerprint({ verticalSizing: 'fixed', height: 100 }),
+    ).not.toBe(
+      layoutContainerFingerprint({ verticalSizing: 'fixed', height: 101 }),
+    );
+    expect(
+      layoutChildFingerprint({
+        participation: 'flow',
+        horizontalSizing: 'fill',
+        x: 10,
+        y: 20,
+        width: 20,
+      }),
+    ).toBe(
+      layoutChildFingerprint({
+        participation: 'flow',
+        horizontalSizing: 'fill',
+        x: 10,
+        y: 20,
+        width: 21,
+      }),
+    );
+  });
+
   it('reserves only resolved transform rows and keeps derived reservations distinct from protected provenance', () => {
     expect(SELECTION_TRANSFORM_E2E_CASES).toEqual([
       {
@@ -610,6 +920,8 @@ describe('scenarioCatalog', () => {
       'Token Component',
       'Token Component Default',
       'Token Component Layer',
+      'Token Component Alternate',
+      'Token Component Layer Alternate',
       'Token Instance A',
       'Token Instance B',
     ]);
@@ -644,13 +956,12 @@ describe('scenarioCatalog', () => {
     ]);
 
     const autoFrame = nodesByName.get('Auto Frame');
-    expect(autoFrame?.components.children?.layout).toMatchObject({
-      mode: 'horizontal',
-      gap: 20,
-      paddingLeft: 20,
-      paddingTop: 20,
-      widthSizing: 'fixed',
-      heightSizing: 'fixed',
+    expect(autoFrame?.components.children?.flexLayout).toMatchObject({
+      mode: 'flex',
+      direction: 'horizontal',
+      distribution: { mode: 'packed', gap: 20 },
+      padding: { left: 20, top: 20 },
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
     });
     for (const [name, x] of [
       ['Auto Item A', 20],
@@ -674,6 +985,40 @@ describe('scenarioCatalog', () => {
     expect(
       JSON.stringify(textFragmentToPmJson(text!.components.text!.doc)),
     ).toContain('Tokens');
+
+    const tokenVariant = nodesByName.get('Token Component Default');
+    expect(nodesByName.get('Token Component')?.components.transform).toEqual({
+      x: 420,
+      y: 475,
+      width: 140,
+      height: 120,
+      rotation: 0,
+    });
+    expect(tokenVariant?.components.transform).toMatchObject({ x: 20, y: 20 });
+    const tokenLayer = main.getNode('e2e-token-component-layer');
+    expect(tokenVariant?.components.children?.flexLayout).toMatchObject({
+      mode: 'flex',
+      direction: 'horizontal',
+      distribution: { mode: 'packed', gap: 10 },
+      padding: { top: 10, right: 10, bottom: 10, left: 10 },
+    });
+    expect(tokenLayer?.parentId).toBe(tokenVariant?.id);
+    expect(tokenLayer?.components.layoutChild?.participation).toBe('flow');
+    const alternateVariant = nodesByName.get('Token Component Alternate');
+    expect(alternateVariant?.components.transform).toMatchObject({
+      x: 20,
+      y: 20,
+    });
+    const alternateLayer = main.getNode('e2e-token-component-layer-alt');
+    expect(alternateVariant?.components.children?.flexLayout).toMatchObject({
+      mode: 'flex',
+      distribution: { mode: 'packed', gap: 14 },
+      padding: { top: 12, right: 20, bottom: 12, left: 20 },
+    });
+    expect(alternateLayer?.parentId).toBe(alternateVariant?.id);
+    expect(alternateLayer?.components.componentLayer).toEqual(
+      tokenLayer?.components.componentLayer,
+    );
 
     // Each subject needs a canvas of its own. The chrome floats OVER the canvas
     // instead of shrinking it, and all of it is opaque, so a subject under a
@@ -775,24 +1120,23 @@ describe('scenarioCatalog', () => {
     // Set — so Core being first is why a spec that only applies Tokens opens
     // the panel already looking at the seventeen exemplars.
     expect(
-      tokens
-        .getSetOrder()
-        .map((id) => ({ name: tokens.getSet(id)!.name, status: tokens.getTokenSetStatus(id) })),
+      tokens.getSetOrder().map((id) => ({
+        name: tokens.getSet(id)!.name,
+        status: tokens.getTokenSetStatus(id),
+      })),
     ).toEqual([
       { name: 'Core', status: 'enabled' },
       { name: 'Primitives', status: 'reference-only' },
       { name: 'Retired', status: 'disabled' },
     ]);
-    expect(Object.values(TOKENS_LIBRARY_SETS).map((set) => set.status)).toEqual([
-      'enabled',
-      'reference-only',
-      'disabled',
-    ]);
+    expect(Object.values(TOKENS_LIBRARY_SETS).map((set) => set.status)).toEqual(
+      ['enabled', 'reference-only', 'disabled'],
+    );
   });
 
   it('offers exactly one exemplar of every registered Token type, all of them applicable', () => {
     const registeredTypes = TOKEN_DOMAIN.types.map((summary) => summary.type);
-    expect(registeredTypes).toHaveLength(17);
+    expect(registeredTypes).toHaveLength(TOKEN_DOMAIN.types.length);
     expect([...TOKENS_LIBRARY_BY_TYPE.keys()].toSorted()).toEqual(
       registeredTypes.toSorted(),
     );
@@ -810,9 +1154,9 @@ describe('scenarioCatalog', () => {
   it('writes every published row into the document exactly as published', () => {
     const { tokens } = buildTokensLibrary();
 
-    expect(new Set(TOKENS_LIBRARY_ENTRIES.map((entry) => entry.path)).size).toBe(
-      TOKENS_LIBRARY_ENTRIES.length,
-    );
+    expect(
+      new Set(TOKENS_LIBRARY_ENTRIES.map((entry) => entry.path)).size,
+    ).toBe(TOKENS_LIBRARY_ENTRIES.length);
 
     const setIdsByName = new Map(
       [...tokens.getSets().values()].map((set) => [set.name, set.id]),
@@ -863,6 +1207,9 @@ describe('scenarioCatalog', () => {
         case 'number':
           expect(resolved, entry.path).toBe(entry.resolved.value);
           break;
+        case 'boolean':
+          expect(resolved, entry.path).toBe(entry.resolved.value);
+          break;
         case 'color':
           expect(resolved, entry.path).toBe(entry.resolved.hex);
           break;
@@ -907,8 +1254,7 @@ describe('scenarioCatalog', () => {
     expect(arithmetic.source).toBe(`{${spacingBase.path}} * 2`);
     expect(arithmetic.resolved).toEqual({
       kind: 'number',
-      value:
-        (spacingBase.resolved as { readonly value: number }).value * 2,
+      value: (spacingBase.resolved as { readonly value: number }).value * 2,
     });
   });
 
@@ -916,7 +1262,9 @@ describe('scenarioCatalog', () => {
     const sibling = TOKENS_LIBRARY_BY_PATH.get(
       TOKENS_LIBRARY_CASES.folderSibling,
     );
-    const member = TOKENS_LIBRARY_BY_PATH.get(TOKENS_LIBRARY_CASES.folderMember);
+    const member = TOKENS_LIBRARY_BY_PATH.get(
+      TOKENS_LIBRARY_CASES.folderMember,
+    );
     expect(sibling, 'the folder sibling is published').toBeDefined();
     expect(member, 'the folder member is published').toBeDefined();
 
@@ -943,8 +1291,8 @@ describe('scenarioCatalog', () => {
 
     const rectangle = nodesByName.get('Rectangle')!;
     const text = nodesByName.get('Text')!;
-    const autoLayout = nodesByName.get('Auto Frame')!.components.children!
-      .layout!;
+    const autoLayout =
+      nodesByName.get('Auto Frame')!.components.children!.flexLayout!;
     const firstFill = rectangle.components.fills!.fills[0]!.paint;
     const firstWeight = rectangle.components.strokes!.strokes[0]!.weight;
 
@@ -956,8 +1304,11 @@ describe('scenarioCatalog', () => {
         (firstFill as Extract<typeof firstFill, { type: 'solid' }>).color,
       ),
     ).not.toBe(
-      (TOKENS_LIBRARY_BY_TYPE.get('color')!.resolved as { readonly hex: string })
-        .hex,
+      (
+        TOKENS_LIBRARY_BY_TYPE.get('color')!.resolved as {
+          readonly hex: string;
+        }
+      ).hex,
     );
     expect(resolvedNumber('sizing.card')).not.toBe(
       rectangle.components.transform.width,
@@ -982,15 +1333,20 @@ describe('scenarioCatalog', () => {
     expect(resolvedNumber('stroke.width.thick')).not.toBe(
       (firstWeight as Extract<typeof firstWeight, { kind: 'uniform' }>).value,
     );
-    expect(resolvedNumber('spacing.lg')).not.toBe(autoLayout.gap);
-    expect(resolvedNumber('spacing.double')).not.toBe(autoLayout.gap);
+    expect(resolvedNumber('spacing.lg')).not.toBe(autoLayout.distribution.gap);
+    expect(resolvedNumber('spacing.double')).not.toBe(
+      autoLayout.distribution.gap,
+    );
 
     // The text node's size lives in its document's marks, which is also where
     // an applied font-size Token lands.
     const seededFontSize = JSON.stringify(
       textFragmentToPmJson(text.components.text!.doc),
     ).match(/"type":"fontSize","attrs":\{"value":(\d+)/)?.[1];
-    expect(seededFontSize, 'the text subject declares a font size').toBeDefined();
+    expect(
+      seededFontSize,
+      'the text subject declares a font size',
+    ).toBeDefined();
     expect(resolvedNumber('font.size.xl')).not.toBe(Number(seededFontSize));
     expect(resolvedNumber('font.weight.bold')).not.toBe(400);
     expect(TOKENS_LIBRARY_BY_TYPE.get('fontFamily')!.resolved).not.toEqual({

@@ -153,7 +153,7 @@ export const FRAME_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'frame'>(
       strokes: makeEmptyStrokes(),
       cornerRadius: makeZeroCornerRadius(),
       cornerSmoothing: makeZeroCornerSmoothing(),
-      children: { clipContent: true, layout: null },
+      children: { clipContent: true },
       effects: makeEmptyEffects(),
     }),
   },
@@ -163,7 +163,7 @@ export const GROUP_DEFAULTS = defineNodeDefaultsWithoutCreationContent<'group'>(
   {
     name: 'Group',
     createComponents: () => ({
-      children: { clipContent: false, layout: null },
+      children: { clipContent: false },
       effects: makeEmptyEffects(),
     }),
   },
@@ -287,6 +287,6 @@ export const SECTION_DEFAULTS =
           },
         ],
       },
-      children: { clipContent: false, layout: null },
+      children: { clipContent: false },
     }),
   });

@@ -28,7 +28,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createInstanceNode } from '@repo/engine/nodes';
 import { createTestNode as createNode } from '@repo/engine/testing';
@@ -906,7 +906,7 @@ function buildPerSideStroke(): Fixture {
 /**
  * `v2-autolayout-resolved` (EXT-2) — layout policy remains TypeScript-only.
  * The real geometry projection resolves a constrained wrapping row, including
- * one wrapped-line child with `alignSelf: max`, and ONLY those resulting
+ * wrapped lines, and ONLY those resulting
  * transforms and the established child order cross the existing v2 wire.
  */
 function buildAutolayoutResolved(): Fixture {
@@ -914,17 +914,13 @@ function buildAutolayoutResolved(): Fixture {
   const frame = createNode('frame', {
     transform: { x: 0, y: 0, width: 140, height: 1 },
     children: {
-      layout: {
-        ...DEFAULT_LAYOUT_CONFIG,
-        mode: 'horizontal',
-        crossAxisAlign: 'min',
-        paddingTop: 10,
-        paddingRight: 10,
-        paddingBottom: 10,
-        paddingLeft: 10,
-        gap: 10,
-        widthSizing: 'fixed',
-        heightSizing: 'hug',
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal',
+        alignment: { horizontal: 'start', vertical: 'start' },
+        padding: { top: 10, right: 10, bottom: 10, left: 10 },
+        distribution: { mode: 'packed', gap: 10 },
+        sizing: { horizontal: 'fixed', vertical: 'hug' },
         wrap: true,
       },
     },
@@ -942,10 +938,9 @@ function buildAutolayoutResolved(): Fixture {
   const secondPinned = createNode('rect', {
     transform: { x: 500, y: 500, width: 40, height: 10 },
     layoutChild: {
-      sizingAlongPrimary: 'fixed',
-      sizingAlongCross: 'fixed',
-      isAbsolute: false,
-      alignSelf: 'max',
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      participation: 'flow',
+      bounds: { horizontal: {}, vertical: {} },
     },
   });
   for (const child of [firstTall, firstShort, secondTall, secondPinned]) {
@@ -960,21 +955,101 @@ function buildAutolayoutResolved(): Fixture {
     width: 140,
     height: 100,
   });
-  expect(graph.getNode(firstTall.id)?.components.transform).toMatchObject({ x: 10, y: 10 });
-  expect(graph.getNode(firstShort.id)?.components.transform).toMatchObject({ x: 80, y: 10 });
-  expect(graph.getNode(secondTall.id)?.components.transform).toMatchObject({ x: 10, y: 60 });
-  expect(graph.getNode(secondPinned.id)?.components.transform).toMatchObject({ x: 90, y: 80 });
+  expect(graph.getNode(firstTall.id)?.components.transform).toMatchObject({
+    x: 10,
+    y: 10,
+  });
+  expect(graph.getNode(firstShort.id)?.components.transform).toMatchObject({
+    x: 80,
+    y: 10,
+  });
+  expect(graph.getNode(secondTall.id)?.components.transform).toMatchObject({
+    x: 10,
+    y: 60,
+  });
+  expect(graph.getNode(secondPinned.id)?.components.transform).toMatchObject({
+    x: 90,
+    y: 60,
+  });
 
   const second = projection.project(graphGeometryRead(graph));
   expect(second.diagnostics).toEqual([]);
   expect(second.patches.size).toBe(0);
 
-  const buf = new DeltaSerializerV2(graph, new LocalScene(graph)).serializeBulk();
+  const buf = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+  ).serializeBulk();
   const expectedJson = dumpBuffersJsonV2([buf]);
   expect(expectedJson).not.toMatch(/wrap|alignSelf|autoLayout|layoutChild/);
   return {
     bins: [{ file: 'v2-autolayout-resolved.bin', buf }],
     expectedJson,
+  };
+}
+
+/**
+ * `v2-autolayout-transformed` — a current-Flex hug container whose single
+ * 100×80 child is rotated 45°. The parent-axis reservation is 90√2 square;
+ * the corrected child origin makes the painted diamond touch all four sides.
+ * Rust consumes this exact TS-resolved bulk buffer in a CPU raster test.
+ */
+function buildAutolayoutTransformed(): Fixture {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { x: 10, y: 10, width: 1, height: 1, rotation: 0 },
+    fills: { fills: [] },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        mode: 'flex',
+        direction: 'horizontal',
+        sizing: { horizontal: 'hug', vertical: 'hug' },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 0 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: true,
+      },
+    },
+  });
+  graph.addNode(frame);
+  const child = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 80, rotation: 45 },
+    fills: {
+      fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })],
+    },
+  });
+  graph.addNode(child, frame.id);
+
+  const projection = new SceneGeometryProjection();
+  const first = projection.project(graphGeometryRead(graph));
+  expect(first.diagnostics).toEqual([]);
+  writeGeometryPlan(graph, first.patches);
+  expect(graph.getNode(frame.id)?.components.transform).toMatchObject({
+    x: 10,
+    y: 10,
+    width: 127.27922061357856,
+    height: 127.27922061357856,
+  });
+  expect(graph.getNode(child.id)?.components.transform).toMatchObject({
+    x: 13.639610306789272,
+    y: 23.639610306789272,
+    width: 100,
+    height: 80,
+    rotation: 45,
+  });
+  expect(projection.project(graphGeometryRead(graph)).patches.size).toBe(0);
+
+  const buf = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+  ).serializeBulk();
+  return {
+    bins: [{ file: 'v2-autolayout-transformed.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
   };
 }
 
@@ -1198,6 +1273,7 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-radial-shapes': buildRadialShapes,
     'v2-perside-stroke': buildPerSideStroke,
     'v2-autolayout-resolved': buildAutolayoutResolved,
+    'v2-autolayout-transformed': buildAutolayoutTransformed,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

@@ -23,6 +23,7 @@ const PRIMITIVE_TYPES: readonly TokenType[] = [
   'fontWeight',
   'textCase',
   'textDecoration',
+  'boolean',
 ];
 
 function record(type: TokenType, value: unknown, attach = true): Y.Map<unknown> {

@@ -1,4 +1,4 @@
-import type { LayoutChildConfig } from '../layout/types';
+import type { FlexItemLayout } from '../layout/types';
 import type {
   AppearanceComponent,
   ArrowheadComponent,
@@ -103,7 +103,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly cornerSmoothing?: NativeSceneReadonly<CornerSmoothingComponent>;
   readonly radialShape?: NativeSceneReadonly<RadialShapeComponent>;
   readonly children?: NativeSceneReadonly<ChildrenComponent>;
-  readonly layoutChild?: NativeSceneReadonly<LayoutChildConfig>;
+  readonly layoutChild?: NativeSceneReadonly<FlexItemLayout>;
   readonly constraints?: NativeSceneReadonly<ConstraintsComponent>;
   readonly layoutGrids?: NativeSceneReadonly<LayoutGridComponent>;
   readonly text?: NativeTextComponentSnapshot;

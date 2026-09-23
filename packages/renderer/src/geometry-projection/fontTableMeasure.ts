@@ -1,9 +1,12 @@
 import * as hb from 'harfbuzzjs';
-import type { TextMeasureContext } from './environment';
+import {
+  GeometryResourcePendingError,
+  type TextMeasureContext,
+} from './environment';
 
 /** Identity of this measurement profile, for the projection environment hash. */
 export const FONT_TABLE_MEASURE_PROFILE_ID = 'harfbuzz-font-table' as const;
-export const FONT_TABLE_MEASURE_PROFILE_VERSION = '1' as const;
+export const FONT_TABLE_MEASURE_PROFILE_VERSION = '2' as const;
 
 /** One font face a candidate supplies, as the resource bundle carries it. */
 export interface MeasurableFontFace {
@@ -25,13 +28,16 @@ export interface MeasurableFontFace {
  * solver would place text against a width no font produced, and the screen would be wrong in a way
  * no downstream gate can attribute.
  */
-export class MissingFontFaceError extends Error {
+export class MissingFontFaceError extends GeometryResourcePendingError {
   readonly family: string;
   readonly weight: number;
   readonly italic: boolean;
 
   constructor(family: string, weight: number, italic: boolean) {
-    super(`no supplied font face for ${family} ${weight}${italic ? ' italic' : ''}`);
+    super(
+      `font:${family}:${weight}:${italic ? 'italic' : 'normal'}`,
+      `no supplied font face for ${family} ${weight}${italic ? ' italic' : ''}`,
+    );
     this.name = 'MissingFontFaceError';
     this.family = family;
     this.weight = weight;
@@ -46,11 +52,14 @@ export class MissingFontFaceError extends Error {
  * number. The sentinel bytes this codebase used to ship (`[70,48,4,0]`) measure within 3% of real
  * Inter that way, while carrying no `head` table and zero mapped codepoints.
  */
-export class UnusableFontFaceError extends Error {
+export class UnusableFontFaceError extends GeometryResourcePendingError {
   readonly family: string;
 
   constructor(family: string) {
-    super(`font face for ${family} is not a usable font`);
+    super(
+      `font:${family}:unusable`,
+      `font face for ${family} is not a usable font`,
+    );
     this.name = 'UnusableFontFaceError';
     this.family = family;
   }
@@ -69,9 +78,10 @@ interface ParsedFont {
  * rather than inventing a default.
  */
 function parseFontShorthand(value: string): ParsedFont | null {
-  const match = /^(?:(italic|normal)\s+)?(\d{2,4})\s+(\d+(?:\.\d+)?)px\s+(.+)$/u.exec(
-    value.trim(),
-  );
+  const match =
+    /^(?:(italic|normal)\s+)?(\d{2,4})\s+(\d+(?:\.\d+)?)px\s+(.+)$/u.exec(
+      value.trim(),
+    );
   if (match === null) return null;
   const [, style, weight, size, families] = match;
   // Split the fallback list FIRST, then unquote. The reverse order leaves a trailing quote on the
@@ -100,7 +110,10 @@ function selectFace(
   const pool = italicMatched.length > 0 ? italicMatched : family;
   let best = pool[0]!;
   for (const face of pool) {
-    if (Math.abs(face.weight - request.weight) < Math.abs(best.weight - request.weight)) {
+    if (
+      Math.abs(face.weight - request.weight) <
+      Math.abs(best.weight - request.weight)
+    ) {
       best = face;
     }
   }
@@ -111,6 +124,8 @@ interface PreparedFace {
   readonly face: hb.Face;
   readonly upem: number;
   readonly hasWeightAxis: boolean;
+  readonly ascent: number;
+  readonly descent: number;
 }
 
 /** Minimum mapped codepoints a real text face carries. Inter has 2857; the sentinel bytes have 0. */
@@ -146,7 +161,40 @@ function prepare(entry: MeasurableFontFace): PreparedFace {
   } catch {
     hasWeightAxis = false;
   }
-  return { face, upem: face.upem, hasWeightAxis };
+  const verticalMetrics = readHheaMetrics(entry.bytes);
+  if (verticalMetrics === null) throw new UnusableFontFaceError(entry.family);
+  return {
+    face,
+    upem: face.upem,
+    hasWeightAxis,
+    ascent: verticalMetrics.ascent,
+    descent: verticalMetrics.descent,
+  };
+}
+
+function readHheaMetrics(
+  bytes: Uint8Array,
+): { readonly ascent: number; readonly descent: number } | null {
+  if (bytes.byteLength < 12) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tableCount = view.getUint16(4, false);
+  for (let index = 0; index < tableCount; index++) {
+    const recordOffset = 12 + index * 16;
+    if (recordOffset + 16 > bytes.byteLength) return null;
+    const tag = String.fromCharCode(
+      view.getUint8(recordOffset),
+      view.getUint8(recordOffset + 1),
+      view.getUint8(recordOffset + 2),
+      view.getUint8(recordOffset + 3),
+    );
+    if (tag !== 'hhea') continue;
+    const tableOffset = view.getUint32(recordOffset + 8, false);
+    if (tableOffset + 10 > bytes.byteLength) return null;
+    const ascent = view.getInt16(tableOffset + 4, false);
+    const descent = Math.abs(view.getInt16(tableOffset + 6, false));
+    return ascent > 0 && descent >= 0 ? { ascent, descent } : null;
+  }
+  return null;
 }
 
 /**
@@ -206,7 +254,8 @@ function shapeAdvancePx(
   buffer.guessSegmentProperties();
   hb.shape(font, buffer);
   let advance = 0;
-  for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
+  for (const position of buffer.getGlyphPositions())
+    advance += position.xAdvance;
   return (advance / entry.upem) * sizePx;
 }
 
@@ -233,11 +282,26 @@ export function createFontTableMeasureContextFactory(
         current = value;
         parsed = parseFontShorthand(value);
       },
-      measureText(text: string): { readonly width: number } {
-        if (parsed === null) throw new MissingFontFaceError(current, 400, false);
+      measureText(text: string): {
+        readonly width: number;
+        readonly fontBoundingBoxAscent?: number;
+        readonly fontBoundingBoxDescent?: number;
+      } {
+        if (parsed === null)
+          throw new MissingFontFaceError(current, 400, false);
         // Resolve BEFORE the empty-string shortcut so an unusable face fails on every string.
-        const entry = resolveFace(faces, parsed.family, parsed.weight, parsed.italic);
-        return { width: shapeAdvancePx(entry, parsed.weight, parsed.sizePx, text) };
+        const entry = resolveFace(
+          faces,
+          parsed.family,
+          parsed.weight,
+          parsed.italic,
+        );
+        const scale = parsed.sizePx / entry.upem;
+        return {
+          width: shapeAdvancePx(entry, parsed.weight, parsed.sizePx, text),
+          fontBoundingBoxAscent: entry.ascent * scale,
+          fontBoundingBoxDescent: entry.descent * scale,
+        };
       },
     };
   };

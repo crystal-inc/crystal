@@ -7,6 +7,7 @@ import {
   type SubPath,
 } from '../../src/nodes';
 import { propertyTargetToBindingTarget } from '../../src/tokens/binding/targets';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 import {
   editIntentKey,
   planEditIntent,
@@ -70,9 +71,9 @@ describe('semantic edit intent planning', () => {
         property: {
           kind: 'component-field',
           component: 'layoutChild',
-          path: ['isAbsolute'],
+          path: ['participation'],
         },
-        value: true,
+        value: 'absolute',
       },
     );
 
@@ -81,9 +82,9 @@ describe('semantic edit intent planning', () => {
       throw new Error('expected an edit plan');
     }
     expect(result.plan.effectiveNode.components.layoutChild).toEqual({
-      sizingAlongPrimary: 'fixed',
-      sizingAlongCross: 'fixed',
-      isAbsolute: true,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      participation: 'absolute',
+      bounds: { horizontal: {}, vertical: {} },
     });
   });
 
@@ -115,6 +116,42 @@ describe('semantic edit intent planning', () => {
     expect(result.plan.effectiveNode.components.constraints).toEqual({
       horizontal: 'max',
       vertical: 'min',
+    });
+  });
+
+  it('edits one counter-axis leaf while preserving the required current container', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    node.id = 'container';
+    graph.addNode(node);
+
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: node.id },
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'counterAxis', 'gap'],
+        },
+        value: 12,
+      },
+    );
+
+    expect(result.decision).toEqual({ enabled: true });
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected an edit plan');
+    }
+    expect(
+      result.plan.effectiveNode.components.children?.flexLayout?.counterAxis,
+    ).toEqual({ mode: 'auto', gap: 12 });
+    expect(result.plan.write).toMatchObject({
+      kind: 'node-property',
+      nodeId: node.id,
+      value: { kind: 'value', value: 12 },
     });
   });
 
@@ -398,6 +435,65 @@ describe('semantic edit intent planning', () => {
         value: { kind: 'value', value: 0.4 },
       },
     });
+  });
+
+  it('allows only leaf padding and spacing changes on an instance root', () => {
+    const fixture = instanceLayerFixture();
+    const graph = fixture.context.graph;
+    graph.updateComponent('variant', 'children', {
+      clipContent: false,
+      flexLayout: {
+        mode: 'flex',
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 8 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 8, right: 8, bottom: 8, left: 8 },
+        strokesIncludedInLayout: true,
+      },
+    });
+    const allowed = planEditIntents(fixture.context, [
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: fixture.instanceId },
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'distribution', 'gap'],
+        },
+        value: 24,
+      },
+    ]);
+
+    expect(allowed.ok, JSON.stringify(allowed)).toBe(true);
+    if (!allowed.ok) throw new Error('expected scalar override plans');
+    expect(allowed.plans).toHaveLength(1);
+    expect(
+      allowed.plans.every(
+        ({ write }) => write.kind === 'instance-property-override',
+      ),
+    ).toBe(true);
+
+    const forbidden = planEditIntents(fixture.context, [
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: fixture.instanceId },
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'direction'],
+        },
+        value: 'vertical',
+      },
+    ]);
+    expect(forbidden).toMatchObject({
+      ok: false,
+      decision: { enabled: false, reason: 'restricted-by-instance' },
+    });
+    expect('plans' in forbidden).toBe(false);
   });
 
   it('keeps instance-root placement as a direct node write', () => {
@@ -730,6 +826,41 @@ describe('semantic edit intent planning', () => {
       result.plans.at(-1)?.effectiveNode.components.valueSources?.sources,
     ).toEqual({});
   });
+
+  it('strips removed source metadata before direct or override persistence', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    node.id = 'bound-rect';
+    graph.addNode(node);
+    const result = planEditIntent(
+      { pageId: PAGE_ID, graph, components: emptyComponents },
+      {
+        kind: 'set-binding-source',
+        target: { kind: 'node', nodeId: node.id },
+        binding: { kind: 'transform', field: 'width' },
+        source: {
+          source: '{dimensions.card}',
+          targetKey: 'layout:gap',
+        } as never,
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.plan === null) {
+      throw new Error('expected a binding plan');
+    }
+    expect(result.plan.write).toMatchObject({
+      kind: 'node-binding',
+      sources: {
+        'transform:width': { source: '{dimensions.card}' },
+      },
+    });
+    expect(
+      result.plan.effectiveNode.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).not.toHaveProperty('targetKey');
+  });
 });
 
 function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
@@ -783,7 +914,7 @@ function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
       pageId === PAGE_ID &&
       componentSetId === set.id &&
       variantId === variant.id
-        ? variant
+        ? graph.getNode(variant.id)
         : undefined,
     getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
       pageId === PAGE_ID &&
@@ -791,7 +922,7 @@ function instanceLayerFixture(childType: 'rect' | 'path' | 'frame' = 'rect') {
       variantId === variant.id &&
       layerPath.length === 1 &&
       layerPath[0] === layerId
-        ? child
+        ? graph.getNode(child.id)
         : undefined,
     getInstances: () => [],
   };

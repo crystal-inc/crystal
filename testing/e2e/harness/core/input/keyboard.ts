@@ -20,7 +20,7 @@ export interface Keyboard {
     chords: readonly string[],
     options: KeyboardSequenceOptions,
   ): Promise<void>;
-  type(text: string): Promise<void>;
+  type(text: string, options?: KeyboardSequenceOptions): Promise<void>;
 }
 
 function chordKeys(chord: string): readonly string[] {
@@ -68,15 +68,27 @@ export function createKeyboard(execute: InputProgramExecutor): Keyboard {
       ]);
       await execute(createInputProgram('keyboard-sequence', ticks));
     },
-    async type(text: string): Promise<void> {
+    async type(text: string, options?: KeyboardSequenceOptions): Promise<void> {
       if (text.length === 0) {
         throw new Error('Keyboard type requires non-empty text');
       }
+      if (
+        options !== undefined &&
+        (!Number.isSafeInteger(options.intervalMs) || options.intervalMs <= 0)
+      ) {
+        throw new Error(
+          'Keyboard type interval must be a positive safe integer',
+        );
+      }
       const ticks: InputTick[] = [];
-      for (const character of text) {
+      const characters = [...text];
+      for (const [index, character] of characters.entries()) {
         ticks.push(
           inputTick([typedCharacterDown(character)]),
           inputTick([typedCharacterUp(character)]),
+          ...(options === undefined || index === characters.length - 1
+            ? []
+            : [waitTick(options.intervalMs)]),
         );
       }
       await execute(createInputProgram('keyboard-type', ticks));

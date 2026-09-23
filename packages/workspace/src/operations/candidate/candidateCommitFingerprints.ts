@@ -128,9 +128,9 @@ function finite(value: number, label: string): number {
 function layoutKind(
   parent: NonNullable<ReturnType<SceneGraphLike["getNode"]>>,
 ): "horizontal-auto" | "vertical-auto" | "overlay" {
-  const mode = parent.components.children?.layout?.mode;
-  if (mode === "horizontal") return "horizontal-auto";
-  if (mode === "vertical") return "vertical-auto";
+  const direction = parent.components.children?.flexLayout?.direction;
+  if (direction === "horizontal") return "horizontal-auto";
+  if (direction === "vertical") return "vertical-auto";
   return "overlay";
 }
 

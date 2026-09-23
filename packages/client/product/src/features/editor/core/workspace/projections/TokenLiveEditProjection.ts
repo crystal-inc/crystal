@@ -35,6 +35,7 @@ import {
   type WorkspaceMutationContext,
 } from '@repo/workspace';
 import { runWorkspaceAction } from '../workspaceActions';
+import { TOKEN_GEOMETRY_PROPAGATION } from '../../tokens/tokenGeometryPropagation';
 
 type EditableTokenFields = Pick<
   MaterializedToken,
@@ -317,6 +318,7 @@ class CanonicalTokenDependentProjection implements TokenDependentProjection {
     mutation: WorkspaceMutationContext,
   ): void {
     propagateValueSources(this.doc, mutation, new Set(affectedPaths), {
+      ...TOKEN_GEOMETRY_PROPAGATION,
       excludePreviewOwner: this.owner,
     });
   }

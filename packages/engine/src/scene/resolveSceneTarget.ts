@@ -4,10 +4,7 @@ import type { BaseNode } from '../nodes/types';
 import type { ComponentIndexReader } from './ComponentIndexReader';
 import type { ComponentLayerPath } from './componentIdentity';
 import {
-  projectInstanceRoot,
-  effectiveInstanceRootWorldAffine,
-  resolveEffectiveInstanceRoot,
-  resolveInstanceLayer,
+  resolveInstanceTree,
   type InstanceTreeProjection,
   type ResolvedClipRegion,
 } from './resolvedInstanceTree';
@@ -38,41 +35,93 @@ export function resolveSceneTarget(
   input: ResolveSceneTargetInput,
 ): ResolvedSceneTarget | undefined {
   if (input.target.kind === 'instance-layer') {
-    return resolveInstanceLayer({
+    const target = input.target;
+    const tree = resolveInstanceTree({
       pageId: input.pageId,
       graph: input.graph,
       components: input.components,
-      instanceId: input.target.instanceId,
-      layerPath: input.target.layerPath,
+      instanceId: target.instanceId,
       ...(input.projection === undefined
         ? {}
         : { projection: input.projection }),
     });
+    return tree?.layers.find(
+      ({ layerPath }) =>
+        layerPath.length === target.layerPath.length &&
+        layerPath.every(
+          (segment, index) => segment === target.layerPath[index],
+        ),
+    );
   }
   const node = input.graph.getNode(input.target.nodeId);
   if (node === undefined) return undefined;
-  const rootInstance = hasComponent(node, 'instance')
-    ? projectInstanceRoot(node, input.projection)
-    : undefined;
-  const effectiveRoot = rootInstance
-    ? resolveEffectiveInstanceRoot({
-        pageId: input.pageId,
-        components: input.components,
-        rootInstance,
-      }).node
-    : undefined;
-  const effectiveNode = effectiveRoot ?? node;
+  if (hasComponent(node, 'instance')) {
+    return resolveInstanceTree({
+      pageId: input.pageId,
+      graph: input.graph,
+      components: input.components,
+      instanceId: node.id,
+      ...(input.projection === undefined
+        ? {}
+        : { projection: input.projection }),
+    })?.root;
+  }
   return {
     target: input.target,
-    node: effectiveNode,
+    node,
     sourceNode: node,
-    rootInstance,
+    rootInstance: undefined,
     layerPath: [],
     parentTarget:
       node.parentId === null ? null : { kind: 'node', nodeId: node.parentId },
-    worldAffine: effectiveRoot
-      ? effectiveInstanceRootWorldAffine(input.graph, effectiveRoot)
-      : nodeWorldAffine(input.graph, node.id),
+    worldAffine: nodeWorldAffine(input.graph, node.id),
     clipChain: [],
   };
+}
+
+export interface ResolveSceneTargetsInput extends Omit<
+  ResolveSceneTargetInput,
+  'target' | 'projection'
+> {
+  readonly targets: readonly SceneTarget[];
+}
+
+/** Resolve a selection while sharing each instance occurrence projection once. */
+export function resolveSceneTargets(
+  input: ResolveSceneTargetsInput,
+): readonly ResolvedSceneTarget[] {
+  const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
+  const treeFor = (instanceId: string) => {
+    if (!trees.has(instanceId)) {
+      trees.set(
+        instanceId,
+        resolveInstanceTree({
+          pageId: input.pageId,
+          graph: input.graph,
+          components: input.components,
+          instanceId,
+        }),
+      );
+    }
+    return trees.get(instanceId);
+  };
+  return input.targets.flatMap((target) => {
+    if (target.kind === 'instance-layer') {
+      const match = treeFor(target.instanceId)?.layers.find(
+        ({ layerPath }) =>
+          layerPath.length === target.layerPath.length &&
+          layerPath.every(
+            (segment, index) => segment === target.layerPath[index],
+          ),
+      );
+      return match === undefined ? [] : [match];
+    }
+    const node = input.graph.getNode(target.nodeId);
+    if (node !== undefined && hasComponent(node, 'instance')) {
+      const root = treeFor(node.id)?.root;
+      return root === undefined ? [] : [root];
+    }
+    const resolved = resolveSceneTarget({ ...input, target });
+    return resolved === undefined ? [] : [resolved];
+  });
 }

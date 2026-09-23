@@ -1,29 +1,22 @@
-import type { LayoutChildConfig, LayoutConfig } from './types';
+import type { FlexItemLayout, FlexLayout } from './flex/types';
 
-/**
- * Single source of truth for the default LayoutConfig used when:
- * - the user toggles auto-layout on a frame for the first time
- * - the .fig importer encounters a frame with auto-layout but missing fields
- * - any operation needs to spread "factory defaults" before customizing
- */
-export const DEFAULT_LAYOUT_CONFIG: LayoutConfig = {
-  mode: 'vertical',
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  paddingTop: 0,
-  paddingRight: 0,
-  paddingBottom: 0,
-  paddingLeft: 0,
-  gap: 0,
-  itemReverseZIndex: false,
-  widthSizing: 'hug',
-  heightSizing: 'hug',
+/** Current Figma Design creation defaults measured by the conformance probes. */
+export const DEFAULT_FLEX_LAYOUT: FlexLayout = {
+  mode: 'flex',
+  direction: 'horizontal',
+  sizing: { horizontal: 'hug', vertical: 'hug' },
+  alignment: { horizontal: 'start', vertical: 'start' },
+  distribution: { mode: 'packed', gap: 10 },
+  wrap: false,
+  counterAxis: { mode: 'auto' },
+  stacking: 'last-on-top',
+  padding: { top: 10, right: 10, bottom: 10, left: 10 },
+  strokesIncludedInLayout: true,
 };
 
-/** Canonical state materialized when a laid-out node receives its first
- * per-child layout property. */
-export const DEFAULT_LAYOUT_CHILD_CONFIG: LayoutChildConfig = {
-  sizingAlongPrimary: 'fixed',
-  sizingAlongCross: 'fixed',
-  isAbsolute: false,
+/** Canonical state materialized by the first per-child layout edit. */
+export const DEFAULT_FLEX_ITEM_LAYOUT: FlexItemLayout = {
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  participation: 'flow',
+  bounds: { horizontal: {}, vertical: {} },
 };

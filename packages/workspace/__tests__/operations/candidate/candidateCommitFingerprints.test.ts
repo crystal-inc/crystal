@@ -1,4 +1,4 @@
-import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { DEFAULT_FLEX_LAYOUT } from "@repo/engine/layout";
 import { createTestNode as createNode } from "@repo/engine/testing";
 import { hashCanonicalJsonValue } from "@repo/shared";
 import { describe, expect, it } from "vitest";
@@ -230,7 +230,7 @@ describe("candidate commit fingerprints", () => {
   it("observes child-slot parent record, sibling order, layout, relation, and anchor", async () => {
     await withWorkspace("commit-fingerprint-child", (_workspace, page) => {
       const parent = createNode("frame", {
-        children: { layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "horizontal" } },
+        children: { flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: "horizontal" } },
       });
       parent.id = "parent";
       const first = createNode("rect");
@@ -316,7 +316,7 @@ describe("candidate commit fingerprints", () => {
 
       page.sceneGraph.reorderChildren(parent.id, [first.id, second.id]);
       page.sceneGraph.updateComponent(parent.id, "children", {
-        layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "vertical" },
+        flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: "vertical" },
       });
       expect(hashCandidateCommitRelevantTarget(input)).not.toBe(initial);
     });

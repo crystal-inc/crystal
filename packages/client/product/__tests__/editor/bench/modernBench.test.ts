@@ -47,7 +47,7 @@ describe('modern editable benchmark', () => {
     expect(nodes.filter((n) => n.components.componentVariant)).toHaveLength(20);
     expect(nodes.filter((n) => n.components.instance)).toHaveLength(144);
     expect(nodes.filter((n) => n.type === 'image')).toHaveLength(126);
-    expect(nodes.filter((n) => n.components.children?.layout)).toHaveLength(
+    expect(nodes.filter((n) => n.components.children?.flexLayout)).toHaveLength(
       126,
     );
     for (const node of nodes.filter((n) => n.type === 'image')) {

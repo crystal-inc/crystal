@@ -5,25 +5,35 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useLayoutChild } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
-import { PropertyInput } from '../inputs';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import type { SizingMode } from '@repo/engine/layout';
+import type { FlexItemSizing } from '@repo/engine/layout';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import {
+  MIXED,
+  isMixed,
+  valueOrFallback,
+  type WithMixed,
+} from '@/features/editor/core/utils/mixed';
 
-// 'hug' is defined in SizingMode but not yet implemented in computeLayout
-// (treated as 'fixed'). Omitted from UI until implemented.
-const SIZING_OPTIONS: { value: SizingMode; label: string }[] = [
+const SIZING_OPTIONS: { value: FlexItemSizing; label: string }[] = [
   { value: 'fixed', label: 'Fixed' },
+  { value: 'hug', label: 'Hug' },
   { value: 'fill', label: 'Fill' },
 ];
 
-const MIN_WIDTH_TARGET: BindingTarget = { kind: 'transform', field: 'minWidth' };
-const MAX_WIDTH_TARGET: BindingTarget = { kind: 'transform', field: 'maxWidth' };
+const MIN_WIDTH_TARGET: BindingTarget = {
+  kind: 'transform',
+  field: 'minWidth',
+};
+const MAX_WIDTH_TARGET: BindingTarget = {
+  kind: 'transform',
+  field: 'maxWidth',
+};
 const MIN_HEIGHT_TARGET: BindingTarget = {
   kind: 'transform',
   field: 'minHeight',
@@ -40,11 +50,11 @@ export function LayoutChildInputs({
 }) {
   const {
     isInsideAutoLayout,
-    parentLayout,
-    layoutChild,
-    setSizingAlongPrimary,
-    setSizingAlongCross,
-    setPrimaryGrow,
+    values,
+    setWidthSizing,
+    setHeightSizing,
+    widthFillUnavailable,
+    heightFillUnavailable,
     setIsAbsolute,
     setMinWidth,
     setMaxWidth,
@@ -59,22 +69,16 @@ export function LayoutChildInputs({
   // Min/max clamps are an advanced control — collapsed unless the child already
   // has one set (then it stays open so the value is visible).
   const hasAnyLimit =
-    layoutChild?.minWidth !== undefined ||
-    layoutChild?.maxWidth !== undefined ||
-    layoutChild?.minHeight !== undefined ||
-    layoutChild?.maxHeight !== undefined;
+    values?.minWidth !== undefined ||
+    values?.maxWidth !== undefined ||
+    values?.minHeight !== undefined ||
+    values?.maxHeight !== undefined;
   const [showLimits, setShowLimits] = useState(hasAnyLimit);
 
   if (!isInsideAutoLayout) return null;
 
-  const primaryLabel = parentLayout?.mode === 'horizontal' ? 'W' : 'H';
-  const crossLabel = parentLayout?.mode === 'horizontal' ? 'H' : 'W';
-  const currentPrimary = layoutChild?.sizingAlongPrimary ?? 'fixed';
-  const currentCross = layoutChild?.sizingAlongCross ?? 'fixed';
-  const isAbsolute = layoutChild?.isAbsolute ?? false;
-  // Flex-grow weight is only meaningful for a fill child on the primary axis.
-  const isFillPrimary = currentPrimary === 'fill';
-  const grow = layoutChild?.primaryGrow ?? 1;
+  const isAbsolute =
+    valueOrFallback(values!.participation, 'flow') === 'absolute';
   const limitsOpen = showLimits || hasAnyLimit;
 
   return (
@@ -100,11 +104,12 @@ export function LayoutChildInputs({
             active={isAbsolute}
             showIndicator={false}
             aria-label='Toggle absolute position'
+            aria-pressed={isMixed(values!.participation) ? 'mixed' : isAbsolute}
             title='Absolute position'
             className='h-5 w-5 rounded-md'
             onClick={(e) => {
               e.stopPropagation();
-              setIsAbsolute(!isAbsolute);
+              setIsAbsolute(isMixed(values!.participation) || !isAbsolute);
             }}
           />
         </div>
@@ -113,41 +118,30 @@ export function LayoutChildInputs({
       <Properties.Field>
         <Properties.Grid>
           <LabeledSelect
-            label={primaryLabel}
-            value={currentPrimary}
-            onChange={setSizingAlongPrimary}
+            label='W'
+            ariaLabel='Layout child width sizing'
+            value={values!.widthSizing}
+            onChange={setWidthSizing}
             options={SIZING_OPTIONS}
+            disabled={widthFillUnavailable}
           />
           <LabeledSelect
-            label={crossLabel}
-            value={currentCross}
-            onChange={setSizingAlongCross}
+            label='H'
+            ariaLabel='Layout child height sizing'
+            value={values!.heightSizing}
+            onChange={setHeightSizing}
             options={SIZING_OPTIONS}
+            disabled={heightFillUnavailable}
           />
         </Properties.Grid>
       </Properties.Field>
-      {isFillPrimary && (
-        <Properties.Field>
-          <Properties.Grid>
-            <PropertyInput
-              label='Grow'
-              ariaLabel='Grow'
-              value={grow}
-              onChange={setPrimaryGrow}
-              min={0}
-              step={1}
-              precision={2}
-            />
-          </Properties.Grid>
-        </Properties.Field>
-      )}
       {limitsOpen && (
         <Properties.Field>
           <Properties.Grid>
             <SizeLimitInput
               label='Min W'
               ariaLabel='Min width'
-              value={layoutChild?.minWidth}
+              value={values!.minWidth}
               onCommit={setMinWidth}
               nodeId={nodeId}
               target={MIN_WIDTH_TARGET}
@@ -156,7 +150,7 @@ export function LayoutChildInputs({
             <SizeLimitInput
               label='Max W'
               ariaLabel='Max width'
-              value={layoutChild?.maxWidth}
+              value={values!.maxWidth}
               onCommit={setMaxWidth}
               nodeId={nodeId}
               target={MAX_WIDTH_TARGET}
@@ -165,7 +159,7 @@ export function LayoutChildInputs({
             <SizeLimitInput
               label='Min H'
               ariaLabel='Min height'
-              value={layoutChild?.minHeight}
+              value={values!.minHeight}
               onCommit={setMinHeight}
               nodeId={nodeId}
               target={MIN_HEIGHT_TARGET}
@@ -174,7 +168,7 @@ export function LayoutChildInputs({
             <SizeLimitInput
               label='Max H'
               ariaLabel='Max height'
-              value={layoutChild?.maxHeight}
+              value={values!.maxHeight}
               onCommit={setMaxHeight}
               nodeId={nodeId}
               target={MAX_HEIGHT_TARGET}
@@ -207,15 +201,19 @@ function SizeLimitInput({
 }: {
   label: string;
   ariaLabel: string;
-  value: number | undefined;
+  value: WithMixed<number | undefined>;
   onCommit: (v: number | undefined) => void;
   nodeId?: string;
   target?: BindingTarget;
   binding?: ValueSource;
 }) {
-  const { bindings } = useDraftEditor<number | undefined, number | undefined>({
+  const mixed = isMixed(value);
+  const { bindings } = useDraftEditor<
+    WithMixed<number | undefined>,
+    number | undefined
+  >({
     external: value,
-    format: (v) => (v === undefined ? '' : String(v)),
+    format: (v) => (v === MIXED || v === undefined ? '' : String(v)),
     parse: (input) => {
       const t = input.trim();
       if (t === '') return { ok: true, value: undefined };
@@ -233,7 +231,7 @@ function SizeLimitInput({
       <input
         {...bindings}
         aria-label={ariaLabel}
-        placeholder='–'
+        placeholder={mixed ? 'Mixed' : '–'}
         inputMode='numeric'
         className='min-w-0 flex-1 border-none bg-transparent text-right text-label tabular-nums text-foreground outline-none'
       />
@@ -251,26 +249,32 @@ function SizeLimitInput({
 
 interface LabeledSelectProps<T extends string> {
   label: string;
-  value: T;
+  ariaLabel: string;
+  value: WithMixed<T>;
   onChange: (next: T) => void;
   options: readonly { value: T; label: string }[];
+  disabled?: boolean;
 }
 
 /** Label + the shared `Select`, laid out on a `Properties.Row` — same prefix
  *  pattern as the numeric property inputs, no bespoke `<select>` styling. */
 function LabeledSelect<T extends string>({
   label,
+  ariaLabel,
   value,
   onChange,
   options,
+  disabled,
 }: LabeledSelectProps<T>) {
   return (
     <Properties.Row label={label}>
       <Select
-        aria-label={label}
-        value={value}
+        aria-label={ariaLabel}
+        value={isMixed(value) ? '__mixed__' : value}
+        placeholder={isMixed(value) ? 'Mixed' : undefined}
         onChange={(v) => onChange(v as T)}
         options={[...options]}
+        disabled={disabled}
         className='ml-2 flex-1'
       />
     </Properties.Row>

@@ -1,10 +1,11 @@
-import { preparePropertySource, type PropertySourceResult, type PropertySourceSceneTarget, type PropertySourceTarget, type PropertySourceTokenSnapshot, type ColorModifier } from '@repo/engine/tokens';
+import { preparePropertySource, type BindingTarget, type PreparedPropertySource, type PropertySourceError, type PropertySourceResult, type PropertySourceSceneTarget, type PropertySourceTarget, type PropertySourceTokenSnapshot, type ColorModifier } from '@repo/engine/tokens';
 import { resolveSceneTarget } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { ConsumerAddress } from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations';
 import { applyEditIntents } from '../applyEditIntents';
+import type { ValueSourcePropagationOptions } from './propagateValueSources';
 import {
   getNodeAwareResolutionSnapshot,
   toPropertySourceTokenSnapshot,
@@ -22,6 +23,75 @@ export interface SetPropertySourceInput {
   /** Propagation may supply its owner-filtered / mode-aware resolution view. */
   readonly tokenSnapshot?: PropertySourceTokenSnapshot;
   readonly modifier?: ColorModifier;
+}
+
+export interface SetPropertySourcesInput {
+  readonly pageId: string;
+  readonly sceneTarget: PropertySourceSceneTarget;
+  readonly bindingTargets: readonly BindingTarget[];
+  readonly authoredSource: string;
+}
+
+export type PropertySourcesResult =
+  | { readonly ok: true; readonly value: readonly PreparedPropertySource[] }
+  | { readonly ok: false; readonly error: PropertySourceError };
+
+/**
+ * Prepare and commit an atomic fan-out through one node-aware Token snapshot.
+ * A failed leg writes nothing; mixed changed/no-op legs commit as one plan and
+ * report success, matching apply semantics for multi-target Token types.
+ */
+export function setPropertySources(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  input: SetPropertySourcesInput,
+  options: ValueSourcePropagationOptions = {},
+): PropertySourcesResult {
+  const tokens = mutation.tokens();
+  const graph = mutation.scene(input.pageId);
+  const currentNode = resolveSceneTarget({
+    pageId: input.pageId,
+    graph,
+    components: doc.componentIndex,
+    target: input.sceneTarget,
+  })?.node;
+  const tokenSnapshot = toPropertySourceTokenSnapshot(
+    getNodeAwareResolutionSnapshot(
+      doc,
+      input.pageId,
+      input.sceneTarget,
+    ),
+  );
+  const prepared: PreparedPropertySource[] = [];
+  for (const bindingTarget of input.bindingTargets) {
+    const result = preparePropertySource({
+      sceneTarget: input.sceneTarget,
+      bindingTarget,
+      authoredSource: input.authoredSource,
+      tokenSnapshot,
+      environment: { baseFontSize: tokens.getBaseFontSize() },
+      ...(currentNode ? { currentNode } : {}),
+    });
+    if (!result.ok) return result;
+    prepared.push(result.value);
+  }
+
+  applyEditIntents(doc, mutation, {
+    pageId: input.pageId,
+    intents: prepared.flatMap(({ intents }) => intents),
+  });
+  const consumers = input.bindingTargets.map((bindingTarget) => ({
+    pageId: input.pageId,
+    sceneTarget: input.sceneTarget,
+    bindingTarget,
+  }));
+  for (const address of consumers) {
+    doc.propertySourceDiagnostics.resolve(address);
+  }
+  if (consumers.length > 0) {
+    options.onConsumersResolved?.(input.pageId, graph, consumers);
+  }
+  return { ok: true, value: prepared };
 }
 
 /**
@@ -45,6 +115,7 @@ export function setPropertySource(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   input: SetPropertySourceInput,
+  options: ValueSourcePropagationOptions = {},
 ): PropertySourceResult {
   const tokens = mutation.tokens();
   const graph = mutation.scene(input.pageId);
@@ -145,7 +216,34 @@ export function setPropertySource(
       },
     };
   }
+  const resolvedConsumers = materializedConsumers(input, prepared.value);
+  if (resolvedConsumers.length > 0) {
+    options.onConsumersResolved?.(input.pageId, graph, resolvedConsumers);
+  }
   return prepared;
+}
+
+function materializedConsumers(
+  input: SetPropertySourceInput,
+  prepared: Extract<PropertySourceResult, { readonly ok: true }>['value'],
+): ConsumerAddress[] {
+  if (input.bindingTarget.kind !== 'composite') {
+    return [{
+      pageId: input.pageId,
+      sceneTarget: input.sceneTarget,
+      bindingTarget: input.bindingTarget,
+    }];
+  }
+  const consumers: ConsumerAddress[] = [];
+  for (const intent of prepared.intents) {
+    if (intent.kind !== 'set-binding-source') continue;
+    consumers.push({
+      pageId: input.pageId,
+      sceneTarget: intent.target,
+      bindingTarget: intent.binding,
+    });
+  }
+  return consumers;
 }
 
 function consumerAddress(

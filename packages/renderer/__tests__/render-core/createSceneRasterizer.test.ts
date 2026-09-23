@@ -1840,7 +1840,7 @@ describe('createSceneRasterizer', () => {
     expect(composePng).not.toHaveBeenCalled();
   });
 
-  it('returns exhausted settle evidence as render-incomplete and invokes no capture capability', async () => {
+  it('[AL-E2E-SAFE-006] returns exhausted settle evidence as render-incomplete and invokes no capture capability', async () => {
     const exportNode = vi.fn<SceneRasterizerExportChannelV1['exportNode']>();
     const composePng = vi.fn();
     const dispose = vi.fn(() => undefined);

@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexLayout,
+} from '@repo/engine/layout';
 import { LocalScene, type ComponentIndexReader } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { CanvasStateProvider } from '../../src/types';
-import { LayoutLiveEditSession } from '../../src/systems/SceneGeometryProjection';
-import { createSetPropertyIntent } from '@repo/engine/operations';
+import {
+  LayoutLiveEditSession,
+  materializeSceneGeometry,
+} from '../../src/systems/SceneGeometryProjection';
+import {
+  createSetPropertyIntent,
+  type LayoutEditIntent,
+} from '@repo/engine/operations';
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
   resolveComponentSet: () => undefined,
@@ -15,15 +25,22 @@ const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
   getInstances: () => [],
 };
 
+const CURRENT_LAYOUT: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  distribution: { mode: 'packed', gap: 8 },
+  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+};
+
 function setLayoutGap(nodeId: string, value: number) {
   return createSetPropertyIntent(
     { kind: 'node', nodeId },
     {
       kind: 'component-field',
       component: 'children',
-      path: ['layout', 'gap'],
+      path: ['flexLayout'],
     },
-    value,
+    { ...CURRENT_LAYOUT, distribution: { mode: 'packed', gap: value } },
   );
 }
 
@@ -32,17 +49,8 @@ function setup() {
   const frame = createNode('frame', {
     transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
     children: {
-      layout: {
-        ...DEFAULT_LAYOUT_CONFIG,
-        mode: 'horizontal',
-        gap: 8,
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        widthSizing: 'fixed',
-        heightSizing: 'fixed',
-      },
+      clipContent: false,
+      flexLayout: CURRENT_LAYOUT,
     },
   });
   graph.addNode(frame);
@@ -75,6 +83,48 @@ function setup() {
 }
 
 describe('LayoutLiveEditSession', () => {
+  it('reflows a reactivated hidden Fill child without mutating its authored sizing', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+        },
+      },
+    });
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 30, rotation: 0 },
+      appearance: { visible: false },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+      },
+    });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+
+    materializeSceneGeometry(graph, [frame.id]);
+    graph.updateComponent(child.id, 'appearance', { visible: true });
+    const result = materializeSceneGeometry(graph, [child.id]);
+
+    expect(result.diagnostics).toEqual([]);
+    expect(graph.getNode(frame.id)?.components.transform.width).toBe(200);
+    expect(graph.getNode(child.id)?.components.transform).toMatchObject({
+      x: 10,
+      width: 180,
+    });
+    expect(
+      graph.getNode(child.id)?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fill');
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('hug');
+  });
+
   it('reflows through the effective view without graph writes and commits the matching plan once', async () => {
     const { graph, frame, second, localScene, state, commit } = setup();
     const session = new LayoutLiveEditSession({
@@ -85,10 +135,14 @@ describe('LayoutLiveEditSession', () => {
     session.begin();
     session.preview([setLayoutGap(frame.id, 20)]);
 
-    expect(graph.getNode(frame.id)?.components.children?.layout?.gap).toBe(8);
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
+        .gap,
+    ).toBe(8);
     expect(graph.getNode(second.id)?.components.transform.x).toBe(18);
     expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.layout?.gap,
+      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
+        ?.distribution.gap,
     ).toBe(20);
     expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
       30,
@@ -97,12 +151,15 @@ describe('LayoutLiveEditSession', () => {
     await session.commit('Edit gap');
 
     expect(commit).toHaveBeenCalledTimes(1);
-    expect(graph.getNode(frame.id)?.components.children?.layout?.gap).toBe(20);
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
+        .gap,
+    ).toBe(20);
     expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
     expect(localScene.isEmpty()).toBe(true);
   });
 
-  it('recomputes from the latest canonical node and preserves a remote layout-field update', async () => {
+  it('recomputes from the latest canonical node and preserves a remote sibling-field update', async () => {
     const { graph, frame, first, localScene, state, notify } = setup();
     const session = new LayoutLiveEditSession({
       state,
@@ -113,25 +170,61 @@ describe('LayoutLiveEditSession', () => {
     session.preview([setLayoutGap(frame.id, 20)]);
 
     graph.updateComponent(frame.id, 'children', {
-      layout: {
-        ...graph.getNode(frame.id)!.components.children!.layout!,
-        paddingTop: 7,
-      },
+      clipContent: true,
     });
     notify();
 
     expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.layout,
-    ).toMatchObject({ gap: 20, paddingTop: 7 });
+      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
+        ?.distribution.gap,
+    ).toBe(20);
+    expect(
+      localScene.getEffectiveNode(frame.id)?.components.children?.clipContent,
+    ).toBe(true);
     expect(localScene.getEffectiveNode(first.id)?.components.transform.y).toBe(
-      7,
+      0,
     );
     await session.commit('Edit gap');
 
-    expect(graph.getNode(frame.id)?.components.children?.layout).toMatchObject({
-      gap: 20,
-      paddingTop: 7,
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.distribution
+        .gap,
+    ).toBe(20);
+    expect(graph.getNode(frame.id)?.components.children?.clipContent).toBe(
+      true,
+    );
+  });
+
+  it('commits an optional layout-child field deletion with its geometry plan', async () => {
+    const { graph, first, localScene, state, commit } = setup();
+    graph.updateComponent(first.id, 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      bounds: { horizontal: { max: 20 }, vertical: {} },
     });
+    const session = new LayoutLiveEditSession({ state, localScene });
+    session.begin();
+    session.preview([
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: first.id },
+        {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['bounds'],
+        },
+        { horizontal: {}, vertical: {} },
+      ),
+    ]);
+
+    expect(
+      localScene.getEffectiveNode(first.id)?.components.layoutChild?.bounds
+        .horizontal.max,
+    ).toBeUndefined();
+    await session.commit('Clear max width');
+
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(
+      graph.getNode(first.id)?.components.layoutChild?.bounds.horizontal.max,
+    ).toBeUndefined();
   });
 
   it('cleans every source and derived override on cancel', () => {
@@ -166,7 +259,8 @@ describe('LayoutLiveEditSession', () => {
 
     expect(() => session.preview([setLayoutGap(frame.id, 20)])).not.toThrow();
     expect(
-      localScene.getEffectiveNode(frame.id)?.components.children?.layout?.gap,
+      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
+        ?.distribution.gap,
     ).toBe(20);
     session.cancel();
   });
@@ -194,25 +288,18 @@ describe('LayoutLiveEditSession', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
       children: {
-        layout: {
-          ...DEFAULT_LAYOUT_CONFIG,
-          mode: 'horizontal',
-          widthSizing: 'fixed',
-          heightSizing: 'fixed',
-          paddingTop: 0,
-          paddingRight: 0,
-          paddingBottom: 0,
-          paddingLeft: 0,
-          gap: 0,
+        clipContent: false,
+        flexLayout: {
+          ...CURRENT_LAYOUT,
+          distribution: { mode: 'packed', gap: 0 },
         },
       },
     });
     const group = createNode('group', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       layoutChild: {
-        sizingAlongPrimary: 'fill',
-        sizingAlongCross: 'fixed',
-        isAbsolute: false,
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
       },
     });
     const first = createNode('rect', {
@@ -242,18 +329,13 @@ describe('LayoutLiveEditSession', () => {
         {
           kind: 'component-field',
           component: 'children',
-          path: ['layout', 'paddingLeft'],
+          path: ['flexLayout'],
         },
-        50,
-      ),
-      createSetPropertyIntent(
-        { kind: 'node', nodeId: frame.id },
         {
-          kind: 'component-field',
-          component: 'children',
-          path: ['layout', 'paddingRight'],
+          ...CURRENT_LAYOUT,
+          distribution: { mode: 'packed', gap: 0 },
+          padding: { top: 0, right: 50, bottom: 0, left: 50 },
         },
-        50,
       ),
     ]);
 
@@ -268,5 +350,107 @@ describe('LayoutLiveEditSession', () => {
     ).toMatchObject({ x: 120, width: 80 });
     expect(graph.getNode(first.id)?.components.transform.width).toBe(40);
     session.cancel();
+  });
+
+  it('reflows wrapped siblings when a fill child becomes absolute', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 160, height: 160, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...CURRENT_LAYOUT,
+          wrap: true,
+          distribution: { mode: 'packed', gap: 10 },
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const widths = [60, 60, 60, 60] as const;
+    const children = widths.map((width, index) => {
+      const child = createNode('rect', {
+        transform: {
+          x: index % 2 === 0 ? 10 : 80,
+          y: index < 2 ? 10 : 80,
+          width,
+          height: 60,
+          rotation: 0,
+        },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      });
+      graph.addNode(child, frame.id);
+      return child;
+    });
+    const localScene = new LocalScene(graph);
+    const state = {
+      getGraph: () => graph,
+      getActivePageId: () => 'page',
+      getComponentIndex: () => EMPTY_COMPONENT_INDEX,
+      commit: vi.fn(
+        async (_label: string, action: (scene: typeof graph) => void) =>
+          action(graph),
+      ),
+      subscribe: () => () => {},
+    } as unknown as CanvasStateProvider;
+    const commitIntents = async (intents: readonly LayoutEditIntent[]) => {
+      const edit = new LayoutLiveEditSession({ state, localScene });
+      edit.begin();
+      edit.preview(intents);
+      await edit.commit('Edit layout child');
+    };
+    for (const child of children) {
+      await commitIntents([
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: child.id },
+          {
+            kind: 'component-field',
+            component: 'layoutChild',
+            path: ['sizing'],
+          },
+          { horizontal: 'fill', vertical: 'fixed' },
+        ),
+      ]);
+    }
+    await commitIntents([
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: children[0]!.id },
+        {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['bounds'],
+        },
+        { horizontal: { max: 62 }, vertical: {} },
+      ),
+    ]);
+    graph.updateComponent(children[1]!.id, 'appearance', { opacity: 0 });
+    await commitIntents([
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: children[1]!.id },
+        {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['participation'],
+        },
+        'absolute',
+      ),
+      createSetPropertyIntent(
+        { kind: 'node', nodeId: children[1]!.id },
+        {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['sizing'],
+        },
+        { horizontal: 'fixed', vertical: 'fixed' },
+      ),
+    ]);
+
+    expect(
+      graph.getNode(children[1]!.id)?.components.layoutChild?.participation,
+    ).toBe('absolute');
+    expect(graph.getNode(children[2]!.id)?.components.transform.y).toBe(10);
   });
 });

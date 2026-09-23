@@ -24,7 +24,7 @@ describe('createNode("group")', () => {
     });
     expect(node.components.children).toBeDefined();
     expect(node.components.children!.clipContent).toBe(false);
-    expect(node.components.children!.layout).toBeNull();
+    expect(node.components.children!.flexLayout).toBeUndefined();
   });
 
   it('owns an effects bag for subtree compositing', () => {

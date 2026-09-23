@@ -203,6 +203,12 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
   },
+  'specs/editor/transforms/selection-transforms.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
+  'specs/editor/auto-layout/auto-layout.conformance.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
 };
 
 export const ISOLATED_SPECS: readonly string[] = [

@@ -24,6 +24,10 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
@@ -215,17 +219,14 @@ function setup(
     graph.addNode({ ...frame, id: 'al' });
     graph.updateComponent('al', 'children', {
       clipContent: false,
-      layout: {
-        mode: 'horizontal',
-        gap: 10,
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        primaryAlign: 'start',
-        crossAlign: 'start',
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        distribution: { mode: 'packed', gap: 10 },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
       },
-    } as never);
+    });
     graph.addNode(
       {
         ...createNode('rect', {
@@ -433,6 +434,136 @@ describe('NodeDragInteraction — translation via presence', () => {
     // r2: start (200,10) + delta (20,20) = (220,30).
     expect(ov.get('r2')!.transform).toMatchObject({ x: 220, y: 30 });
     expect(graph.getNode('r2')!.components.transform.x).toBe(200);
+  });
+});
+
+describe('NodeDragInteraction — Auto Layout structural drag', () => {
+  it('moves selected siblings as one contiguous ordered run', async () => {
+    const { drag, graph, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1', 'c2'],
+    });
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(360, 50), { x: 360, y: 50 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(graph.getChildIds('al')).toEqual(['c3', 'c1', 'c2']);
+  });
+
+  it('lets a child leave its Auto Layout frame for the canvas root', async () => {
+    const { drag, graph, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(700, 400), { x: 700, y: 400 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(graph.getNode('c1')?.parentId).toBeNull();
+  });
+
+  it('releases every flow projection before leaving an Auto Layout frame', async () => {
+    const { drag, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+    expect(localScene.isReordered('c1')).toBe(true);
+    drag.onPointerMove(pmove(700, 400), { x: 700, y: 400 }, canvasRect);
+
+    expect(localScene.isReordered('c1')).toBe(false);
+    expect(localScene.isReordered('c2')).toBe(false);
+    expect(localScene.isReordered('c3')).toBe(false);
+    await drag.onPointerUp(pup());
+  });
+
+  it('reorders only visible flow children and leaves excluded siblings in their structural slots', async () => {
+    const { drag, graph, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    const excluded = (
+      id: string,
+      layoutChild: typeof DEFAULT_FLEX_ITEM_LAYOUT,
+      visible = true,
+    ) => ({
+      ...createNode('rect', {
+        transform: { x: 350, y: 120, width: 20, height: 20, rotation: 0 },
+        layoutChild,
+        appearance: { visible },
+      }),
+      id,
+    });
+    graph.addNode(
+      excluded('absolute-before', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        participation: 'absolute',
+      }),
+      'al',
+      0,
+    );
+    graph.addNode(
+      excluded('hidden-between', DEFAULT_FLEX_ITEM_LAYOUT, false),
+      'al',
+      2,
+    );
+    graph.addNode(
+      excluded('absolute-after', {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        participation: 'absolute',
+      }),
+      'al',
+    );
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(360, 50), { x: 360, y: 50 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(graph.getChildIds('al')).toEqual([
+      'absolute-before',
+      'c2',
+      'hidden-between',
+      'c3',
+      'c1',
+      'absolute-after',
+    ]);
+  });
+
+  it('does not enter flow reorder for an absolute child', async () => {
+    const { drag, graph, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    graph.updateComponent('c1', 'layoutChild', {
+      ...DEFAULT_FLEX_ITEM_LAYOUT,
+      participation: 'absolute',
+    });
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+
+    expect(localScene.isReordered('c1')).toBe(false);
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it('does not enter flow reorder when the dragged child becomes hidden', async () => {
+    const { drag, graph, localScene, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    graph.updateComponent('c1', 'appearance', { visible: false });
+
+    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+
+    expect(localScene.isReordered('c1')).toBe(false);
+    await drag.onPointerUp(pup());
+    expect(graph.getChildIds('al')).toEqual(['c1', 'c2', 'c3']);
   });
 });
 
@@ -688,7 +819,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 
     // Grab c1 at its center (world 50,50), drag right so its parent-local target
     // (200) sits past c2's midpoint (160) but before c3's midpoint (270). The
-    // midpoint reorder lands c1 at the end → merged order [c2, c3, c1].
+    // midpoint reorder lands c1 between them → merged order [c2, c1, c3].
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
     drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
 
@@ -700,11 +831,11 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     expect(ov.has('c2')).toBe(true);
     expect(ov.has('c3')).toBe(true);
 
-    // Reflowed flow of the merged order [c2, c3, c1] (gap 10, no padding):
-    //   c2 → local x 0, c3 → local x 110, c1 → local x 220.
+    // Reflowed flow of the merged order [c2, c1, c3] (gap 10, no padding):
+    //   c2 → local x 0, c1 → local x 110, c3 → local x 220.
     // The DISPLACED siblings sit at their resolved flow slots — opening a gap.
     expect(ov.get('c2')!.transform).toMatchObject({ x: 0, y: 0 });
-    expect(ov.get('c3')!.transform).toMatchObject({ x: 110, y: 0 });
+    expect(ov.get('c3')!.transform).toMatchObject({ x: 220, y: 0 });
 
     // The DRAGGED node keeps its cursor-following float (NOT a flow slot): it
     // floats over the gap its target slot opens. Grab cursor (50,50), node start

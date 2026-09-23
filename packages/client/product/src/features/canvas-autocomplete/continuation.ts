@@ -130,18 +130,18 @@ export function continuationNode(
   };
   const parent = graph.getParent(node.id);
   const geometryOwned = Boolean(
-    parent?.components.children?.layout ||
-    node.components.children?.layout ||
+    parent?.components.children?.flexLayout ||
+    node.components.children?.flexLayout ||
     graph.getChildIds(node.id).length ||
-    node.components.layoutChild?.sizingAlongPrimary === 'fill' ||
-    node.components.layoutChild?.sizingAlongCross === 'fill',
+    node.components.layoutChild?.sizing.horizontal === 'fill' ||
+    node.components.layoutChild?.sizing.vertical === 'fill',
   );
   const eligible = CONTINUATION_PROPERTIES.filter(
     (property) =>
       values[property] !== null &&
       !hasDrivenContinuationProperty(node, property) &&
       (!['x', 'y'].includes(property) ||
-        !parent?.components.children?.layout) &&
+        !parent?.components.children?.flexLayout) &&
       (!(property === 'width' || property === 'height') || !geometryOwned),
   );
   const { transform, appearance, fills, strokes, effects } = node.components;

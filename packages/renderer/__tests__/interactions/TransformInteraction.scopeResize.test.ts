@@ -29,8 +29,9 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
-  DEFAULT_LAYOUT_CONFIG,
-  type LayoutChildConfig,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexItemLayout,
 } from '@repo/engine/layout';
 import {
   IDENTITY_AFFINE,
@@ -82,7 +83,7 @@ function ptr(
   x: number,
   y: number,
   modifiers: Partial<
-    Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey'>
+    Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'detail'>
   > = {},
 ): PointerEvent {
   return {
@@ -92,6 +93,7 @@ function ptr(
     altKey: modifiers.altKey ?? false,
     metaKey: modifiers.metaKey ?? false,
     ctrlKey: modifiers.ctrlKey ?? false,
+    detail: modifiers.detail ?? 1,
     type,
   } as unknown as PointerEvent;
 }
@@ -128,6 +130,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence,
+    requestRender: () => {},
     getPlugin: (name: string) =>
       name === 'snap'
         ? { setGuides: vi.fn(), clearGuides: vi.fn() }
@@ -146,7 +149,7 @@ interface RectSpec {
   readonly rotation?: number;
   readonly skew?: number;
   readonly constraints?: ConstraintsComponent;
-  readonly layoutChild?: LayoutChildConfig;
+  readonly layoutChild?: FlexItemLayout;
 }
 
 function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
@@ -194,7 +197,10 @@ function addAutoLayoutFrame(
 ): void {
   addFrame(graph, id, box);
   graph.updateComponent(id, 'children', {
-    layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal' },
+    flexLayout: {
+      ...DEFAULT_FLEX_LAYOUT,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    },
   });
 }
 
@@ -514,22 +520,22 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
     [
       'primary',
       'e',
-      { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed' },
+      { sizing: { horizontal: 'fill', vertical: 'fixed' } },
       'width',
     ],
     [
       'cross',
       's',
-      { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fill' },
+      { sizing: { horizontal: 'fixed', vertical: 'fill' } },
       'height',
     ],
   ] satisfies readonly [
     string,
     HandlePosition,
-    Pick<LayoutChildConfig, 'sizingAlongPrimary' | 'sizingAlongCross'>,
+    Pick<FlexItemLayout, 'sizing'>,
     'width' | 'height',
   ][])(
-    'does not persist a manual resize along the horizontal %s fill axis',
+    'switches a manually resized horizontal %s Fill axis to Fixed atomically',
     async (_axis, handle, sizing, field) => {
       const graph = createStandaloneSceneGraph();
       addAutoLayoutFrame(graph, 'parent', {
@@ -546,12 +552,12 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
           y: 0,
           width: 100,
           height: 100,
-          layoutChild: { ...sizing, isAbsolute: false },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, ...sizing },
         },
         'parent',
       );
       const selectedIds = new Set(['child']);
-      const { ctx } = makeCtx(graph, selectedIds);
+      const { ctx, commits } = makeCtx(graph, selectedIds);
 
       await resize(
         graph,
@@ -561,9 +567,197 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
         handle === 'e' ? { x: 80, y: 0 } : { x: 0, y: 80 },
       );
 
-      expect(transformOf(graph, 'child')[field]).toBe(100);
+      expect(transformOf(graph, 'child')[field]).toBe(180);
+      expect(graph.getNode('child')?.components.layoutChild).toMatchObject({
+        sizing: {
+          ...sizing.sizing,
+          [field === 'width' ? 'horizontal' : 'vertical']: 'fixed',
+        },
+      });
+      expect(commits).toEqual(['Resize']);
     },
   );
+
+  it.each([
+    ['minimum', 150, -100, 120],
+    ['maximum', 150, 300, 160],
+  ] as const)(
+    'settles a Fill child at its %s during the same resize commit',
+    async (_bound, startWidth, deltaX, expectedWidth) => {
+      const graph = createStandaloneSceneGraph();
+      addAutoLayoutFrame(graph, 'parent', {
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 400,
+      });
+      addRect(
+        graph,
+        {
+          id: 'child',
+          x: 0,
+          y: 0,
+          width: startWidth,
+          height: 100,
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+            bounds: {
+              horizontal: { min: 120, max: 160 },
+              vertical: {},
+            },
+          },
+        },
+        'parent',
+      );
+      const selectedIds = new Set(['child']);
+      const { ctx, commits } = makeCtx(graph, selectedIds);
+
+      await resize(graph, ctx, selectedIds, 'e', { x: deltaX, y: 0 });
+
+      expect(transformOf(graph, 'child').width).toBe(expectedWidth);
+      expect(
+        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+      ).toBe('fixed');
+      expect(commits).toEqual(['Resize']);
+    },
+  );
+});
+
+describe('TransformInteraction resize — Hug parent transitions', () => {
+  it('makes a dragged Hug axis Fixed in the current contract', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    const parent = graph.getNode('parent')!;
+    graph.updateComponent('parent', 'children', {
+      flexLayout: {
+        ...parent.components.children!.flexLayout!,
+        sizing: {
+          ...parent.components.children!.flexLayout!.sizing,
+          horizontal: 'hug',
+        },
+      },
+    });
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    await resize(graph, ctx, selectedIds, 'e', { x: 80, y: 0 });
+
+    expect(transformOf(graph, 'parent').width).toBe(280);
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('fixed');
+    expect(commits).toEqual(['Resize']);
+  });
+
+  it('returns a fixed axis to Hug on a double-clicked edge in one commit', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    const parent = graph.getNode('parent')!;
+    graph.updateComponent('parent', 'children', {
+      flexLayout: {
+        ...parent.components.children!.flexLayout!,
+        sizing: {
+          ...parent.components.children!.flexLayout!.sizing,
+          horizontal: 'fixed',
+        },
+        distribution: { mode: 'between', gap: 0 },
+      },
+    });
+    addRect(
+      graph,
+      {
+        id: 'child',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 20,
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fill', vertical: 'fixed' },
+        },
+      },
+      'parent',
+    );
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 2 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await Promise.resolve();
+
+    expect(transformOf(graph, 'parent').width).toBe(200);
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('hug');
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.distribution
+        .mode,
+    ).toBe('packed');
+    expect(
+      graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fixed');
+    expect(commits).toEqual(['Resize to Hug']);
+  });
+
+  it('recognizes two completed edge clicks when PointerEvent.detail never increments', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 1 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await interaction.onPointerUp(
+      ptr('pointerup', grab.x, grab.y, { detail: 1 }),
+    );
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 1 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await Promise.resolve();
+
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('hug');
+    expect(commits).toEqual(['Resize to Hug']);
+  });
 });
 
 // ── Change #2: the same frame reflows its children in both contexts ─────────

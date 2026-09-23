@@ -29,7 +29,10 @@ import {
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
 import { COMPONENT_PREFIXES } from '../scene/keys';
-import { resolveEffectiveInstanceRoot } from '../scene/resolvedInstanceTree';
+import {
+  resolveEffectiveInstanceRoot,
+  resolveInstanceTree,
+} from '../scene/resolvedInstanceTree';
 import {
   COLLECTION_KEYS,
   type CollectionKey,
@@ -189,6 +192,7 @@ function materializeDetachedClone(
   source: BaseNode,
   clone: BaseNode,
   overrides: readonly InstancePropertyOverride[],
+  occurrenceGeometry: ReadonlyMap<string, BaseNode['components']['transform']>,
 ): BaseNode {
   materializeComponentPropertyRefs(input, outerInstance, definitions, clone);
   const layerPath = logicalPathWithinVariant(
@@ -201,6 +205,13 @@ function materializeDetachedClone(
     effective = hasComponent(clone, 'instance')
       ? materializeNestedInstanceOverrides(clone, layerPath, overrides)
       : materializeInstancePropertyOverrides(clone, layerPath, overrides);
+    const transform = occurrenceGeometry.get(JSON.stringify(layerPath));
+    if (transform !== undefined) {
+      effective = {
+        ...effective,
+        components: { ...effective.components, transform },
+      };
+    }
   }
   const components = { ...effective.components };
   delete components.componentLayer;
@@ -214,6 +225,7 @@ function cloneDetachedChildren(
   outerInstance: BaseNode,
   definitions: readonly ComponentPropertyDef[],
   overrides: readonly InstancePropertyOverride[],
+  occurrenceGeometry: ReadonlyMap<string, BaseNode['components']['transform']>,
 ): BaseNode[][] {
   return input.sourceGraph.getChildIds(variant.id).map((childId) => {
     const source = input.sourceGraph.getNode(childId);
@@ -229,6 +241,7 @@ function cloneDetachedChildren(
         sources[index]!,
         clone,
         overrides,
+        occurrenceGeometry,
       ),
     );
   });
@@ -246,6 +259,12 @@ function detachedRoot(
     transform: instanceSnapshot.components.transform,
     appearance: instanceSnapshot.components.appearance,
   };
+
+  for (const key of ROOT_INHERITED_KEYS) {
+    const resolved = instanceSnapshot.components[key];
+    if (resolved === undefined) delete components[key];
+    else Reflect.set(components, key, resolved);
+  }
 
   for (const key of COMPONENT_PREFIXES) {
     if (
@@ -370,7 +389,25 @@ export function detachInstanceInPlace(
     }
 
     const overrides = instance.components.instanceOverrides?.properties ?? [];
-    const effectiveOwner = effectiveRoot.node;
+    const occurrence = resolveInstanceTree({
+      pageId: input.instancePageId,
+      graph,
+      components: input.components,
+      instanceId,
+    });
+    if (occurrence === undefined) {
+      return {
+        code: 'detach-instance-failed',
+        message: 'instance layout projection did not converge',
+      };
+    }
+    const effectiveOwner = occurrence.root.node;
+    const occurrenceGeometry = new Map(
+      occurrence.layers.map((layer) => [
+        JSON.stringify(layer.layerPath),
+        layer.node.components.transform,
+      ]),
+    );
     const definitions =
       source.node.components.componentPropertyDefs?.definitions ?? [];
     const materializedChildren = cloneDetachedChildren(
@@ -379,6 +416,7 @@ export function detachInstanceInPlace(
       effectiveOwner,
       definitions,
       overrides,
+      occurrenceGeometry,
     );
     const root = detachedRoot(effectiveOwner, variant, []);
 

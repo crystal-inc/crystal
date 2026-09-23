@@ -13,10 +13,10 @@ import { PROPERTY_TARGET } from '../propertyTargets';
  * Reactive constraint bindings for a selection.
  *
  * `canConstrain` self-gates the section: constraints only apply to a child whose
- * parent is a resizable, NON-auto-layout container (mutual exclusivity — an
- * auto-layout parent owns its children's transforms, so it shows Layout-child
- * controls instead). Reactive on both the child's `constraints` component AND the
- * parent's `children.layout` (toggling auto-layout on the parent flips the gate
+ * parent is a resizable container. An auto-layout parent exposes constraints
+ * only for absolute children because flow positions remain solver-owned.
+ * Reactive on both the child's `constraints` component AND the
+ * parent's current Flex configuration (toggling it flips the gate
  * without a re-selection). Writes fan out to every id through `setConstraints`.
  */
 export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
@@ -41,7 +41,7 @@ export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
   );
 
   // A node is constrainable only when EVERY selected node's parent is a
-  // resizable, non-auto-layout container that CONSTRAINS its children (frame /
+  // resizable container that CONSTRAINS its children (frame /
   // section at root excluded — a root node has no resizing parent to pin
   // against). A group parent scales its children instead of pinning them
   // (`constrainsChildren === false`), so a group's child shows no Constraints
@@ -56,7 +56,8 @@ export function useConstraints(targets: readonly ResolvedSceneTarget[]) {
       return (
         parenting.acceptsChildren &&
         parenting.constrainsChildren &&
-        !hasAutoLayout(parent)
+        (!hasAutoLayout(parent) ||
+          n.components.layoutChild?.participation === 'absolute')
       );
     });
 

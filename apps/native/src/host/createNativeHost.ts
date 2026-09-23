@@ -1,12 +1,15 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { writeFile } from '@tauri-apps/plugin-fs';
+import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import type {
   ClientHost,
   LocalFileDragEvent,
   LocalFileReference,
   NavigationHost,
+  PickedFile,
+  PickFilesRequest,
+  PickFilesResult,
   ToolbarGlassHost,
   ToolbarGlassMode,
 } from '@repo/product/platform';
@@ -53,7 +56,10 @@ function createToolbarGlassHost(): ToolbarGlassHost {
       });
     },
     async clear() {
-      await invoke('set_toolbar_glass_rects', { rects: [], viewportH: viewportHeight });
+      await invoke('set_toolbar_glass_rects', {
+        rects: [],
+        viewportH: viewportHeight,
+      });
     },
   };
 }
@@ -84,18 +90,45 @@ function viewportPosition(position: Readonly<{ x: number; y: number }>) {
   };
 }
 
-async function pickLocalFiles(): Promise<readonly LocalFileReference[]> {
+function nativePickedFile(path: string): PickedFile {
+  const name = localFileName(path);
+  let loaded: Promise<File> | undefined;
+  return {
+    name,
+    localReference: localFileReference(path),
+    toFile() {
+      loaded ??= readFile(path).then((bytes) => new File([bytes], name));
+      return loaded;
+    },
+  };
+}
+
+async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
   try {
     const selected = await open({
-      multiple: true,
+      multiple: request.selection === 'multiple',
       directory: false,
+      ...(request.filters?.length
+        ? {
+            filters: request.filters.map((filter) => ({
+              name: filter.label,
+              extensions: [...filter.extensions],
+            })),
+          }
+        : {}),
     });
-    if (selected === null) return [];
+    if (selected === null) return { status: 'cancelled' };
+
     const paths = Array.isArray(selected) ? selected : [selected];
-    return paths.map(localFileReference);
+    const [first, ...rest] = paths;
+    if (!first) return { status: 'cancelled' };
+    return {
+      status: 'selected',
+      files: [nativePickedFile(first), ...rest.map(nativePickedFile)],
+    };
   } catch (error) {
     console.error('Native file selection failed', error);
-    return [];
+    return { status: 'failed', code: 'system', retryable: true };
   }
 }
 
@@ -126,7 +159,9 @@ interface CreateNativeHostOptions {
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
 }
 
-export function createNativeHost(options: CreateNativeHostOptions = {}): ClientHost {
+export function createNativeHost(
+  options: CreateNativeHostOptions = {},
+): ClientHost {
   const trace = import.meta.env.DEV
     ? {
         recorder: new CanvasTraceRecorder({
@@ -148,7 +183,8 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
   return {
     navigation: createWebviewNavigation(),
     files: {
-      pickLocalFiles,
+      pickFiles,
+      exposesLocalFileReferences: true,
       subscribeLocalFileDrag,
       async save(data, filename) {
         try {

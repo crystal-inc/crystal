@@ -6,6 +6,7 @@ import {
 } from '../nodes/text/textDocFragment';
 import type { NativeTextComponentSnapshot } from './nativeSceneSnapshotTypes';
 import { canonicalJsonStringify } from '@repo/shared';
+import { MAX_TEXT_LINES } from '../nodes/text/maxLines';
 import {
   assertArray,
   assertBoolean,
@@ -48,7 +49,9 @@ export function validateText(
     throw new Error(`${label}.textTruncation is invalid`);
   if (
     value.maxLines !== null &&
-    (!Number.isInteger(value.maxLines) || (value.maxLines as number) < 1)
+    (!Number.isInteger(value.maxLines) ||
+      (value.maxLines as number) < 1 ||
+      (value.maxLines as number) > MAX_TEXT_LINES)
   )
     throw new Error(`${label}.maxLines is invalid`);
   if (value.leadingTrim !== 'none' && value.leadingTrim !== 'cap-height')

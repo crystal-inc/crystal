@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { writeFile } from '@tauri-apps/plugin-fs';
+import { readFile, writeFile } from '@tauri-apps/plugin-fs';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createNativeHost } from '../../src/host/createNativeHost';
 
@@ -55,7 +55,10 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
-vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn() }));
+vi.mock('@tauri-apps/plugin-fs', () => ({
+  readFile: vi.fn(),
+  writeFile: vi.fn(),
+}));
 vi.mock('@tauri-apps/api/webview', () => ({
   getCurrentWebview: vi.fn(() => ({
     onDragDropEvent: nativeDragDrop.onDragDropEvent,
@@ -66,10 +69,13 @@ describe('createNativeHost', () => {
   beforeEach(() => {
     vi.mocked(invoke).mockReset();
     vi.mocked(convertFileSrc).mockReset();
-    vi.mocked(convertFileSrc).mockImplementation((path: string) => 'asset://' + path);
+    vi.mocked(convertFileSrc).mockImplementation(
+      (path: string) => 'asset://' + path,
+    );
     vi.mocked(open).mockReset();
     vi.mocked(save).mockReset();
     vi.mocked(writeFile).mockReset();
+    vi.mocked(readFile).mockReset();
     vi.mocked(getCurrentWebview).mockClear();
     nativeDragDrop.reset();
     window.history.replaceState(null, '', '/');
@@ -144,38 +150,65 @@ describe('createNativeHost', () => {
     vi.mocked(save).mockResolvedValue('/tmp/export.txt');
     const host = createNativeHost();
 
-    await expect(host.files.save('hello', 'export.txt', 'text/plain')).resolves.toBe('saved');
+    await expect(
+      host.files.save('hello', 'export.txt', 'text/plain'),
+    ).resolves.toBe('saved');
     expect(save).toHaveBeenCalledWith({ defaultPath: 'export.txt' });
-    expect(writeFile).toHaveBeenCalledWith('/tmp/export.txt', new TextEncoder().encode('hello'));
+    expect(writeFile).toHaveBeenCalledWith(
+      '/tmp/export.txt',
+      new TextEncoder().encode('hello'),
+    );
   });
 
-  it('returns local references from the native picker', async () => {
-    vi.mocked(open).mockResolvedValue([
-      '/Users/example/mockup.png',
-      '/Users/example/notes.md',
-    ]);
+  it('maps portable picker options and reads a selected file lazily once', async () => {
+    vi.mocked(open).mockResolvedValue('/Users/example/library.fig');
+    vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]));
 
-    await expect(createNativeHost().files.pickLocalFiles?.()).resolves.toEqual([
-      {
-        path: '/Users/example/mockup.png',
-        name: 'mockup.png',
-        previewUrl: 'asset:///Users/example/mockup.png',
-      },
-      {
-        path: '/Users/example/notes.md',
-        name: 'notes.md',
-        previewUrl: 'asset:///Users/example/notes.md',
-      },
-    ]);
-    expect(open).toHaveBeenCalledWith({
-      multiple: true,
-      directory: false,
+    const result = await createNativeHost().files.pickFiles({
+      selection: 'single',
+      filters: [{ label: 'Figma', extensions: ['fig'] }],
     });
+
+    expect(open).toHaveBeenCalledWith({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'Figma', extensions: ['fig'] }],
+    });
+    expect(readFile).not.toHaveBeenCalled();
+    expect(result.status).toBe('selected');
+    if (result.status !== 'selected')
+      throw new Error('Expected a selected file');
+
+    const first = await result.files[0].toFile();
+    const second = await result.files[0].toFile();
+
+    expect(first).toBe(second);
+    expect(first.name).toBe('library.fig');
+    expect(first.size).toBe(3);
+    expect(result.files[0].localReference).toEqual({
+      path: '/Users/example/library.fig',
+      name: 'library.fig',
+      previewUrl: 'asset:///Users/example/library.fig',
+    });
+    expect(readFile).toHaveBeenCalledOnce();
+    expect(readFile).toHaveBeenCalledWith('/Users/example/library.fig');
   });
 
-  it('returns no references when selection is cancelled', async () => {
-    vi.mocked(open).mockResolvedValue(null);
-    await expect(createNativeHost().files.pickLocalFiles?.()).resolves.toEqual([]);
+  it('distinguishes native picker cancellation from a system failure', async () => {
+    vi.mocked(open).mockResolvedValueOnce(null);
+    await expect(
+      createNativeHost().files.pickFiles({ selection: 'multiple' }),
+    ).resolves.toEqual({ status: 'cancelled' });
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(open).mockRejectedValueOnce(new Error('panel unavailable'));
+    await expect(
+      createNativeHost().files.pickFiles({ selection: 'multiple' }),
+    ).resolves.toEqual({
+      status: 'failed',
+      code: 'system',
+      retryable: true,
+    });
   });
 
   it('converts native file drag events into viewport-local references', async () => {
@@ -190,9 +223,8 @@ describe('createNativeHost', () => {
     const listener = vi.fn();
 
     try {
-      const unsubscribe = await createNativeHost().files.subscribeLocalFileDrag?.(
-        listener,
-      );
+      const unsubscribe =
+        await createNativeHost().files.subscribeLocalFileDrag?.(listener);
 
       nativeDragDrop.emit({
         type: 'enter',
@@ -201,10 +233,7 @@ describe('createNativeHost', () => {
       });
       nativeDragDrop.emit({
         type: 'drop',
-        paths: [
-          '/Users/example/mockup.png',
-          '/Users/example/notes.md',
-        ],
+        paths: ['/Users/example/mockup.png', '/Users/example/notes.md'],
         position: { x: 260, y: 140 },
       });
       nativeDragDrop.emit({ type: 'leave' });
@@ -259,7 +288,14 @@ describe('createNativeHost', () => {
     vi.mocked(invoke).mockResolvedValue('liquid');
     const host = createNativeHost();
     const rects = [
-      { role: 'bar' as const, x: 12, y: 24, width: 80, height: 40, cornerRadius: 20 },
+      {
+        role: 'bar' as const,
+        x: 12,
+        y: 24,
+        width: 80,
+        height: 40,
+        cornerRadius: 20,
+      },
       {
         role: 'selection' as const,
         x: 18,

@@ -28,10 +28,17 @@ export function buildApplyMenu(
   type: TokenType,
   targets: readonly BindingTarget[],
 ): ApplyMenuNode[] {
+  // Position is editable on the canvas, but is not offered as a token
+  // application target in the Tokens panel's right-click menu.
+  const menuTargets = targets.filter(
+    (target) =>
+      target.kind !== 'transform' ||
+      (target.field !== 'x' && target.field !== 'y'),
+  );
   if (type === 'dimension' || type === 'number') {
-    return buildUmbrellaMenu(targets, type === 'number');
+    return buildUmbrellaMenu(menuTargets, type === 'number');
   }
-  return buildFlatMenu(targets);
+  return buildFlatMenu(menuTargets);
 }
 
 // ─── Label tables ────────────────────────────────────────────────────────────────
@@ -50,8 +57,6 @@ const TEXT_FIELD_LABEL: Record<string, string> = {
 };
 
 const TRANSFORM_FIELD_LABEL: Record<string, string> = {
-  x: 'X',
-  y: 'Y',
   width: 'Width',
   height: 'Height',
   rotation: 'Rotation',
@@ -75,6 +80,7 @@ const LAYOUT_FIELD_LABEL: Record<string, string> = {
   paddingBottom: 'Padding Bottom',
   paddingLeft: 'Padding Left',
   gap: 'Gap',
+  counterAxisSpacing: 'Row gap',
 };
 
 const CORNER_FIELD_LABEL: Record<string, string> = {
@@ -178,9 +184,17 @@ function buildUmbrellaMenu(
       t,
     ): t is Extract<BindingTarget, { kind: 'layout' }> & {
       field: 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft';
-    } => t.kind === 'layout' && t.field !== 'gap',
+    } =>
+      t.kind === 'layout' &&
+      (t.field === 'paddingTop' ||
+        t.field === 'paddingRight' ||
+        t.field === 'paddingBottom' ||
+        t.field === 'paddingLeft'),
   );
   const gap = targets.find((t) => t.kind === 'layout' && t.field === 'gap');
+  const rowGap = targets.find(
+    (t) => t.kind === 'layout' && t.field === 'counterAxisSpacing',
+  );
   const corners = targets.filter((t) => t.kind === 'cornerRadius');
   const strokeWidths = targets.filter(
     (t): t is Extract<BindingTarget, { kind: 'stroke' }> & { field: 'width' } =>
@@ -189,8 +203,6 @@ function buildUmbrellaMenu(
   const bgBlur = targets.find(
     (t) => t.kind === 'effect' && t.field === 'radius',
   );
-  const x = targets.find((t) => t.kind === 'transform' && t.field === 'x');
-  const y = targets.find((t) => t.kind === 'transform' && t.field === 'y');
   const rotation = targets.find(
     (t) => t.kind === 'transform' && t.field === 'rotation',
   );
@@ -209,7 +221,7 @@ function buildUmbrellaMenu(
     out.push({ kind: 'sub', label: 'Sizing', children });
   }
 
-  if (layoutPaddings.length > 0 || gap) {
+  if (layoutPaddings.length > 0 || gap || rowGap) {
     const children: ApplyMenuNode[] = [];
     if (layoutPaddings.length > 0) {
       children.push({
@@ -219,6 +231,8 @@ function buildUmbrellaMenu(
       });
     }
     if (gap) children.push({ kind: 'item', label: 'Gap', target: gap });
+    if (rowGap)
+      children.push({ kind: 'item', label: 'Row gap', target: rowGap });
     const left = layoutPaddings.find((t) => t.field === 'paddingLeft');
     const right = layoutPaddings.find((t) => t.field === 'paddingRight');
     const top = layoutPaddings.find((t) => t.field === 'paddingTop');
@@ -270,8 +284,6 @@ function buildUmbrellaMenu(
 
   if (bgBlur)
     out.push({ kind: 'item', label: 'Background blur', target: bgBlur });
-  if (x) out.push({ kind: 'item', label: 'X', target: x });
-  if (y) out.push({ kind: 'item', label: 'Y', target: y });
   if (includeRotation && rotation)
     out.push({ kind: 'item', label: 'Rotation', target: rotation });
 

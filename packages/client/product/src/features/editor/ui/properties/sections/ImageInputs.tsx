@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import { useImage } from '../hooks/useImage';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -7,6 +6,7 @@ import { readFileAsDataURL } from '@repo/shared';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import type { ImageFit } from '@repo/engine/nodes';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 
 /** Fit options (matches the engine's `ImageFit` union). */
 const IMAGE_FIT_OPTIONS: { value: string; label: string }[] = [
@@ -32,7 +32,6 @@ export function ImageInputs({
     setFit,
     setTileScale,
   } = useImage(selection.targets);
-  const inputRef = useRef<HTMLInputElement>(null);
   if (!exists) return null;
   // For multi-selection the "Replace image" button always shows — even when
   // the underlying srcs differ. The remove button hides when MIXED so we don't
@@ -40,13 +39,23 @@ export function ImageInputs({
   const concreteSrc = valueOrFallback<string>(src, '');
   const concreteFit = valueOrFallback<ImageFit>(fit, 'fill');
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    readFileAsDataURL(file)
-      .then((newSrc) => setImage(newSrc))
-      .catch(() => {});
-    e.target.value = '';
+  async function pickImage(): Promise<void> {
+    const files = await pickFilesWithFeedback({
+      selection: 'single',
+      filters: [
+        {
+          label: 'Images',
+          extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'],
+          mediaTypes: ['image/*'],
+        },
+      ],
+    });
+    if (!files) return;
+    try {
+      setImage(await readFileAsDataURL(await files[0].toFile()));
+    } catch {
+      // Keep the current image when the selected file cannot be read.
+    }
   }
 
   return (
@@ -55,18 +64,11 @@ export function ImageInputs({
         <div className='flex flex-col gap-2'>
           <button
             type='button'
-            onClick={() => inputRef.current?.click()}
+            onClick={() => void pickImage()}
             className='w-full text-label py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center'
           >
             {concreteSrc ? 'Replace image' : 'Upload image'}
           </button>
-          <input
-            ref={inputRef}
-            type='file'
-            accept='image/*'
-            className='hidden'
-            onChange={handleFileChange}
-          />
           {concreteSrc && (
             <button
               type='button'

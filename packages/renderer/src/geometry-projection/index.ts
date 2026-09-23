@@ -1,17 +1,40 @@
 export type {
   GeometryProjectionEnvironment,
+  GeometryInputDiagnostic,
   TextMeasureContext,
 } from "./environment";
 export {
+  GeometryInvalidInputError,
+  GeometryMissingBoundsError,
+  GeometryResourcePendingError,
+} from "./environment";
+export {
+  GeometryProjectionCache,
+  SCENE_GEOMETRY_ABI,
   projectSceneGeometry,
+  isSceneGeometryResultCurrent,
   type ProjectSceneGeometryOptions,
   type ProjectSceneGeometryResult,
   type SceneGeometryProjectionDiagnostic,
   type SceneGeometryTransformPatch,
+  type SceneGeometryAbi,
 } from "./projectSceneGeometry";
+export {
+  createSceneGeometryRequestV1,
+  executeSceneGeometryRequestV1,
+  type CreateSceneGeometryRequestV1Options,
+  type SceneGeometryRequestV1,
+  type SceneGeometryRuntimeV1,
+} from "./reflowProtocol";
 export { createDefaultGeometryStages } from "../systems/sceneGeometry/defaultStages";
 export { resolveTextFirstLineBaseline } from "./resolveTextFirstLineBaseline";
 export type { GeometryStage } from "../systems/sceneGeometry/types";
+export type {
+  GeometryInvalidationFact,
+  GeometryInvalidationReason,
+  GeometryQuantity,
+  GeometryQuantityRef,
+} from "../systems/sceneGeometry/dependencyGraph";
 export {
   createFontTableMeasureContextFactory,
   preparedFaceCount,

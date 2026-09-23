@@ -6,11 +6,37 @@ import type {
   TextMeasurementAdmission,
 } from '../../text-metrics/types';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
+import type {
+  GeometryInvalidationFact,
+  GeometryQuantityRef,
+} from './dependencyGraph';
 
 export interface GeometryReadView {
   getNode(id: string): BaseNode | undefined;
+  getParentId(id: string): string | null | undefined;
   getChildIds(parentId: string): readonly string[];
   getRootIds(): readonly string[];
+  /** Live reads expose a monotonic source revision for stale-plan rejection. */
+  getRevision?(): number | string;
+}
+
+/**
+ * Precision intent follows the patch object that the current-Flex stage made.
+ * A WeakSet keeps that internal origin out of the public component-patch shape.
+ */
+const CURRENT_FLEX_FRACTIONAL_TRANSFORMS = new WeakSet<object>();
+
+export function markCurrentFlexFractionalTransform<
+  T extends NodeComponentOverride,
+>(patch: T): T {
+  CURRENT_FLEX_FRACTIONAL_TRANSFORMS.add(patch);
+  return patch;
+}
+
+export function isCurrentFlexFractionalTransform(
+  patch: object | undefined,
+): boolean {
+  return patch !== undefined && CURRENT_FLEX_FRACTIONAL_TRANSFORMS.has(patch);
 }
 
 export type SceneGeometryPlan = ReadonlyMap<string, NodeComponentOverride>;
@@ -22,6 +48,10 @@ export interface GeometrySize {
 
 export interface GeometryProjectionOptions {
   readonly invalidatedIds?: readonly string[];
+  /** Quantity-level facts; permutations and duplicates are canonicalized. */
+  readonly invalidations?: readonly GeometryInvalidationFact[];
+  /** Deterministic scheduler work cap, independent from wall-clock time. */
+  readonly maxTasks?: number;
   /**
    * Bracket each stage of the fixpoint and report the totals on the result.
    * Off by default: a clock reading per stage per PASS is exactly the kind of
@@ -40,32 +70,41 @@ export interface GeometryProjectionOptions {
   };
 }
 
-export interface GeometryNonConvergenceDiagnostic {
-  readonly kind: 'non-convergence';
+export interface GeometryCoreProjectionDiagnostic {
+  readonly kind:
+    | 'non-convergence'
+    | 'cycle'
+    | 'budget-exceeded'
+    | 'invalid-input'
+    | 'missing-bounds'
+    | 'resource-pending'
+    | 'stale-revision'
+    | 'text-measurement-limit';
   readonly passes: number;
   readonly stages: readonly string[];
   readonly affectedIds: readonly string[];
-}
-
-export interface GeometryTextMeasurementLimitDiagnostic {
+  readonly resourceKeys?: readonly string[];
+  readonly executedTaskCount?: number;
+  readonly taskCap?: number;
+  readonly period?: number;
+  readonly repeatedAtPass?: number;
+  readonly cyclePath?: readonly GeometryQuantityRef[];
+  readonly inputDiagnostics?: readonly {
+    readonly code: string;
+    readonly path: string;
+  }[];
   /**
    * The deterministic ordered prefix whose documents fit may commit. The
    * first rejected node and every later text node keep their existing boxes;
    * this diagnostic makes that partial readiness explicit to callers.
    */
-  readonly kind: 'text-measurement-limit';
-  readonly passes: number;
-  readonly stages: readonly string[];
-  readonly affectedIds: readonly string[];
-  readonly maxBytes: number;
-  readonly admittedBytes: number;
-  readonly firstRejectedNodeId: string;
-  readonly firstRejectedBytes: number;
+  readonly maxBytes?: number;
+  readonly admittedBytes?: number;
+  readonly firstRejectedNodeId?: string;
+  readonly firstRejectedBytes?: number;
 }
 
-export type GeometryProjectionDiagnostic =
-  | GeometryNonConvergenceDiagnostic
-  | GeometryTextMeasurementLimitDiagnostic;
+export type GeometryProjectionDiagnostic = GeometryCoreProjectionDiagnostic;
 
 export interface GeometryProjectionResult {
   readonly patches: SceneGeometryPlan;

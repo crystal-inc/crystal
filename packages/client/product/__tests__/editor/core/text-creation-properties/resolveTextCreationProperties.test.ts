@@ -146,6 +146,27 @@ describe('resolveTextCreationProperties — active editor', () => {
     });
   });
 
+  it('rejects an active range spanning differently styled adjacent runs', () => {
+    const node = textNode('text', [
+      {
+        runs: [
+          styledRun('ABC', { fontSize: 40 }),
+          styledRun('DEF', { fontSize: 18 }),
+        ],
+      },
+    ]);
+
+    expect(
+      resolve({
+        nodes: [node],
+        activeEditor: {
+          nodeId: node.id,
+          state: editorState(node, 7, 1),
+        },
+      }),
+    ).toEqual({ status: 'mixed' });
+  });
+
   it('uses the character immediately to the left of a collapsed cursor', () => {
     const node = textNode('text', [
       {

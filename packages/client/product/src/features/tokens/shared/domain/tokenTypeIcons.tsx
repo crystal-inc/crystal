@@ -48,6 +48,7 @@ export const TOKEN_TYPE_ICONS: Record<TokenType, IconComponent> = {
   fontWeight: Anchor,
   textCase: Replace,
   textDecoration: Underline,
+  boolean: Braces,
   typography: AlignLeft,
   shadow: Copy,
   stroke: Pen,

@@ -8,7 +8,7 @@ import {
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
   CreationHandler,
   InteractionLayer,
@@ -785,7 +785,7 @@ describe('PropertiesPanel — live authored edits', () => {
         page.sceneGraph.addNode({
           ...createTestNode('frame', {
             transform: { x: 0, y: 0, width: 300, height: 300 },
-            children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+            children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
           }),
           id: 'auto-layout-parent',
           name: 'Auto layout parent',
@@ -850,9 +850,11 @@ describe('PropertiesPanel — live authored edits', () => {
     });
     await context.interactionTasks.beginReset();
 
+    // Creation follows the pointer-owned spatial slot. The drag starts before
+    // the existing sibling's midpoint, so the new ordinary flow child is first.
     expect(graph.getChildIds('auto-layout-parent')).toEqual([
-      'flow-sibling',
       created.id,
+      'flow-sibling',
     ]);
     expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
     expect(graph.getChildren(created.id)).toEqual([]);

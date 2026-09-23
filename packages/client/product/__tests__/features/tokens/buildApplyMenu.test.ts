@@ -99,6 +99,24 @@ describe('buildApplyMenu', () => {
   });
 
   describe('dimension umbrella', () => {
+    it('exposes wrapped counter-axis spacing as Row gap beside Gap', () => {
+      const gap: BindingTarget = { kind: 'layout', field: 'gap' };
+      const rowGap: BindingTarget = {
+        kind: 'layout',
+        field: 'counterAxisSpacing',
+      };
+
+      const menu = buildApplyMenu('dimension', [gap, rowGap]);
+      expect(findByLabel(menu, 'Gap')).toMatchObject({ target: gap });
+      expect(findByLabel(menu, 'Row gap')).toMatchObject({ target: rowGap });
+      expect(projectedTargetKeys(menu)).toEqual(
+        new Set([bindingTargetKey(gap), bindingTargetKey(rowGap)]),
+      );
+      expect(buildApplyMenu('spacing', [rowGap])).toEqual([
+        { kind: 'item', label: 'Row gap', target: rowGap },
+      ]);
+    });
+
     it('groups paddings under a Spacing submenu with All / Horizontal / Vertical aggregates', () => {
       const top: BindingTarget = { kind: 'layout', field: 'paddingTop' };
       const right: BindingTarget = { kind: 'layout', field: 'paddingRight' };
@@ -215,13 +233,12 @@ describe('buildApplyMenu', () => {
           transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
         });
         node.components.layoutChild = {
-          sizingAlongPrimary: 'fixed',
-          sizingAlongCross: 'fixed',
-          isAbsolute: false,
-          minWidth: 0,
-          maxWidth: 200,
-          minHeight: 0,
-          maxHeight: 200,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          participation: 'flow',
+          bounds: {
+            horizontal: { min: 0, max: 200 },
+            vertical: { min: 0, max: 200 },
+          },
         };
         node.components.cornerRadius = {
           cornerRadius: uniformValue(4),
@@ -258,7 +275,15 @@ describe('buildApplyMenu', () => {
 
         const targets = compatibleTargetsForToken(node, type);
         expect(projectedTargetKeys(buildApplyMenu(type, targets))).toEqual(
-          new Set(targets.map(bindingTargetKey)),
+          new Set(
+            targets
+              .filter(
+                (target) =>
+                  target.kind !== 'transform' ||
+                  (target.field !== 'x' && target.field !== 'y'),
+              )
+              .map(bindingTargetKey),
+          ),
         );
       },
     );
@@ -277,17 +302,22 @@ describe('buildApplyMenu', () => {
   });
 
   describe('miscellaneous flat items', () => {
-    it('background blur, X, Y appear as top-level flat items', () => {
-      const bgBlur: BindingTarget = {
-        kind: 'effect',
-        effectKey: 'e1',
-        field: 'radius',
-      };
-      const x: BindingTarget = { kind: 'transform', field: 'x' };
-      const y: BindingTarget = { kind: 'transform', field: 'y' };
-      const menu = buildApplyMenu('dimension', [bgBlur, x, y]);
-      expect(menu.map((n) => n.label)).toEqual(['Background blur', 'X', 'Y']);
-      expect(menu.every((n) => n.kind === 'item')).toBe(true);
-    });
+    it.each(['dimension', 'spacing'] as const)(
+      'hides position targets from the %s right-click menu',
+      (type) => {
+        const bgBlur: BindingTarget = {
+          kind: 'effect',
+          effectKey: 'e1',
+          field: 'radius',
+        };
+        const x: BindingTarget = { kind: 'transform', field: 'x' };
+        const y: BindingTarget = { kind: 'transform', field: 'y' };
+        const menu = buildApplyMenu(type, [bgBlur, x, y]);
+        expect(projectedTargetKeys(menu)).toEqual(
+          new Set([bindingTargetKey(bgBlur)]),
+        );
+        expect(menu.every((n) => n.kind === 'item')).toBe(true);
+      },
+    );
   });
 });

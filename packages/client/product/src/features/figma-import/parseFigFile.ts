@@ -56,6 +56,17 @@ export interface FigmaVector {
   y: number;
 }
 
+/**
+ * Raw `.fig` represents optional vectors as a message wrapping `Vector` in a
+ * `value` field. The direct x/y aliases are kept for older decoded fixtures and
+ * source adapters that already flattened the wrapper.
+ */
+export interface FigmaOptionalVector {
+  value?: Partial<FigmaVector>;
+  x?: number;
+  y?: number;
+}
+
 export interface FigmaMatrix {
   m00: number;
   m01: number;
@@ -290,6 +301,24 @@ export interface FigmaNodeChange {
   backgroundPaints?: FigmaPaint[];
   strokePaints?: FigmaPaint[];
   strokeWeight?: number;
+  /** Raw Kiwi/Plugin per-edge stroke widths. Present when individual sides are authored. */
+  strokeTopWeight?: number;
+  strokeRightWeight?: number;
+  strokeBottomWeight?: number;
+  strokeLeftWeight?: number;
+  /** Older/raw Kiwi spelling guarded by an explicit independent-sides flag. */
+  borderStrokeWeightsIndependent?: boolean;
+  borderTopWeight?: number;
+  borderRightWeight?: number;
+  borderBottomWeight?: number;
+  borderLeftWeight?: number;
+  /** REST-shaped spelling accepted by the same source boundary. */
+  individualStrokeWeights?: {
+    top?: number;
+    right?: number;
+    bottom?: number;
+    left?: number;
+  };
   strokeAlign?: string;
   /** Node-level dash pattern (alternating on/off arc-lengths). */
   dashPattern?: number[];
@@ -317,22 +346,70 @@ export interface FigmaNodeChange {
   frameMaskDisabled?: boolean;
   // Auto-layout (stack) fields
   stackMode?: string;
+  /** Current Plugin/REST-shaped aliases also emitted by some `.fig` schemas. */
+  layoutMode?: string;
   stackSpacing?: number;
+  itemSpacing?: number;
+  /** Current raw `.fig` wrap enum: `NO_WRAP` | `WRAP`. */
+  stackWrap?: string;
+  layoutWrap?: string;
+  /** Current raw `.fig` explicit gap between wrapped lines. */
+  stackCounterSpacing?: number | null;
+  counterAxisSpacing?: number | null;
+  /** Current raw `.fig` wrapped-line distribution: `AUTO` | `SPACE_BETWEEN`. */
+  stackCounterAlignContent?: string;
+  counterAxisAlignContent?: string;
   stackPadding?: number;
   stackHorizontalPadding?: number;
   stackVerticalPadding?: number;
+  /** Older raw Kiwi physical padding fields. */
+  stackPaddingTop?: number;
   stackPaddingRight?: number;
   stackPaddingBottom?: number;
+  stackPaddingLeft?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  horizontalPadding?: number;
+  verticalPadding?: number;
+  /** Older raw Kiwi main-axis gap fields. */
+  stackHorizontalGap?: number;
+  stackVerticalGap?: number;
   stackPrimaryAlignItems?: string;
   stackCounterAlignItems?: string;
+  /** Earliest raw Kiwi container cross-axis alignment spelling. */
+  stackCounterAlign?: string;
+  primaryAxisAlignItems?: string;
+  counterAxisAlignItems?: string;
+  /** Raw Kiwi physical container sizing (`FIXED` / `RESIZE_TO_FIT*`). */
+  stackWidth?: string;
+  stackHeight?: string;
+  stackPrimarySizing?: string;
+  stackCounterSizing?: string;
+  primaryAxisSizingMode?: string;
+  counterAxisSizingMode?: string;
+  layoutSizingHorizontal?: string;
+  layoutSizingVertical?: string;
   stackAlign?: string;
   stackJustify?: string;
+  /** Public field also present in current raw/Plugin-shaped payloads. */
+  strokesIncludedInLayout?: boolean;
+  /** Raw Kiwi spelling of `strokesIncludedInLayout`. */
+  bordersTakeSpace?: boolean;
   stackReverseZIndex?: boolean;
+  itemReverseZIndex?: boolean;
   stackPositioning?: string;
+  layoutPositioning?: string;
   stackChildPrimaryGrow?: number;
+  layoutGrow?: number;
   stackChildAlignSelf?: string;
+  layoutAlign?: string;
+  /** Raw Kiwi physical min/max vectors. Missing axis means no bound. */
+  minSize?: FigmaOptionalVector;
+  maxSize?: FigmaOptionalVector;
   // Per-child ABSOLUTE min/max clamps (auto-layout children). Figma: `number |
-  // null`, positive; null ⇒ no clamp. Map 1:1 onto our LayoutChildConfig.
+  // null`, positive; null ⇒ no clamp. Canonicalize onto physical item bounds.
   minWidth?: number | null;
   maxWidth?: number | null;
   minHeight?: number | null;

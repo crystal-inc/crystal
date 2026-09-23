@@ -8,8 +8,16 @@ import { wrapInContainerFromSelection } from '@/features/editor/core/operations/
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
 import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
+import {
+  addAutoLayoutFromSelection,
+  removeAutoLayoutFromSelection,
+} from '@/features/editor/core/operations/interactive/autoLayoutFromSelection';
+import { autoLayoutSelectionAction } from '@/features/editor/core/operations/autoLayoutSelectionAction';
+import {
+  eligibleSceneSelectionNodeIds,
+  sceneSelectionNodeIds,
+} from '@/features/editor/core/selection/sceneSelection';
 import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
-import { useSelectedIds } from '@/features/editor/core/hooks/useSelection';
 import { nodeSceneTargets } from '@repo/engine/scene';
 
 interface State {
@@ -23,6 +31,8 @@ interface Actions {
   convertToSection: () => void;
   convertToFrame: () => void;
   ungroup: () => void;
+  addAutoLayout: () => void;
+  removeAutoLayout: () => void;
   selectAllWithSameFill: () => void;
   selectAllWithSameStroke: () => void;
   selectAllWithSameType: () => void;
@@ -37,6 +47,7 @@ interface Meta {
   canConvertToSection: boolean;
   canConvertToFrame: boolean;
   canUngroup: boolean;
+  autoLayoutAction: 'add' | 'remove' | null;
   /** True when there's exactly one node selected AND it carries a non-empty
    *  fills collection. Gates "Select all with same fill". */
   canSelectSameFill: boolean;
@@ -83,11 +94,11 @@ export function CanvasContextMenuProvider({
 }: {
   children: ReactNode;
 }) {
-  const selectedIds = useSelectedIds();
+  const selection = useSelectionStore((s) => s.selection);
   const setSelection = useSelectionStore((s) => s.setSelection);
   const graph = useSceneStore((s) => s.graph);
 
-  const ids = [...selectedIds];
+  const ids = [...sceneSelectionNodeIds(selection)];
   const nodes = graph
     ? ids.map((id) => graph.getNode(id)).filter((n) => n != null)
     : [];
@@ -116,6 +127,11 @@ export function CanvasContextMenuProvider({
     nodes.every(
       (n) => n.type === 'section' && canConvertNodeType(graph, n.id, 'frame'),
     );
+  const eligibleIds = eligibleSceneSelectionNodeIds(selection);
+  const autoLayoutAction =
+    graph && eligibleIds
+      ? autoLayoutSelectionAction(graph, [...eligibleIds])
+      : null;
 
   // Single-selection-only "Select all with same …" items. The focused node
   // is the lone entry in `ids`; sameness is computed against its primary
@@ -137,6 +153,7 @@ export function CanvasContextMenuProvider({
     canWrap ||
     canGroup ||
     canUngroup ||
+    autoLayoutAction !== null ||
     canConvertToSection ||
     canConvertToFrame ||
     canSelectSameFill ||
@@ -150,6 +167,8 @@ export function CanvasContextMenuProvider({
     convertToSection: () => convertNodeTypeFromSelection('section'),
     convertToFrame: () => convertNodeTypeFromSelection('frame'),
     ungroup: () => unwrapContainerFromSelection(),
+    addAutoLayout: () => void addAutoLayoutFromSelection(),
+    removeAutoLayout: () => void removeAutoLayoutFromSelection(),
     selectAllWithSameFill: () => {
       if (!graph || !focused) return;
       setSelection(
@@ -180,6 +199,7 @@ export function CanvasContextMenuProvider({
       canConvertToSection,
       canConvertToFrame,
       canUngroup,
+      autoLayoutAction,
       canSelectSameFill,
       canSelectSameStroke,
       canSelectSameType,

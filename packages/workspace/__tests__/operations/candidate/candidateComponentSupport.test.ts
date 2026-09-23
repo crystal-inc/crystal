@@ -4,18 +4,16 @@ import { applyCandidateOperations } from "../../../src/operations/candidate/appl
 import { candidateNode, EMPTY_CONTEXT } from "./_fixtures";
 
 const LAYOUT = {
-  mode: "horizontal" as const,
-  primaryAxisAlign: "min" as const,
-  crossAxisAlign: "min" as const,
-  paddingTop: 0,
-  paddingRight: 0,
-  paddingBottom: 0,
-  paddingLeft: 0,
-  gap: 0,
-  itemReverseZIndex: false,
-  widthSizing: "fixed" as const,
-  heightSizing: "fixed" as const,
+  mode: "flex" as const,
+  direction: "horizontal" as const,
+  sizing: { horizontal: "fixed" as const, vertical: "fixed" as const },
+  alignment: { horizontal: "start" as const, vertical: "start" as const },
+  distribution: { mode: "packed" as const, gap: 0 },
   wrap: false,
+  counterAxis: { mode: "auto" as const },
+  stacking: "last-on-top" as const,
+  padding: { top: 0, right: 0, bottom: 0, left: 0 },
+  strokesIncludedInLayout: true,
 };
 
 async function apply(
@@ -50,7 +48,7 @@ describe("candidate component-support validation", () => {
         nodeId: "t1",
         patch: {
           component: "children",
-          value: { clipContent: false, layout: LAYOUT },
+          value: { clipContent: false, flexLayout: LAYOUT },
         },
       },
     ]);
@@ -114,7 +112,7 @@ describe("candidate component-support validation", () => {
           ...node,
           components: {
             ...node.components,
-            children: { clipContent: false, layout: LAYOUT },
+            children: { clipContent: false, flexLayout: LAYOUT },
           },
         },
       },
@@ -190,7 +188,7 @@ describe("candidate component-support validation", () => {
         nodeId: "f1",
         patch: {
           component: "children",
-          value: { clipContent: false, layout: LAYOUT },
+          value: { clipContent: false, flexLayout: LAYOUT },
         },
       },
     ]);

@@ -19,11 +19,12 @@ import {
   hasImageFill,
   convertImageFit,
   convertImageCropTile,
+  resolveFigmaStrokeWeight,
 } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
-import { convertLayout, convertLayoutChild } from './convertLayout';
+import { normalizeFigmaAutoLayout } from './normalizeAutoLayout';
 import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
@@ -654,7 +655,15 @@ function processNode(
         'a group carried a fill (a group has no box) — dropped',
       );
     }
-  } else if (nodeType !== 'image' && nodeType !== 'line') {
+  } else if (
+    nodeType !== 'image' &&
+    nodeType !== 'line' &&
+    nodeType !== 'text'
+  ) {
+    // Text fills are glyph colours and are already represented by the text
+    // document's per-run `color` marks. Attaching the base Figma fill as a
+    // node-level fill as well would make `flattenTextNode` treat it as an
+    // intentional whole-node override and erase mixed run colours.
     const paintSource =
       (nodeType === 'frame' || nodeType === 'section') &&
       nc.backgroundPaints?.length
@@ -692,7 +701,7 @@ function processNode(
   } else {
     const strokes = convertStrokes(
       nc.strokePaints,
-      nc.strokeWeight,
+      resolveFigmaStrokeWeight(nc),
       nc.strokeAlign,
       pushForNode,
       nc.dashPattern,
@@ -874,10 +883,29 @@ function processNode(
         );
       }
     } else {
-      const layout = convertLayout(nc);
+      const directChildren = allNodes
+        .slice(flattenStart)
+        .filter((child) => child.parentId === node.id);
+      const normalizedLayout = normalizeFigmaAutoLayout(
+        {
+          kind: 'figma-source',
+          nodeChange: nc,
+          children: directChildren,
+          sourceByNodeId: ncMap,
+        },
+        pushForNode,
+      );
+      const directChildrenById = new Map(
+        directChildren.map((child) => [child.id, child] as const),
+      );
+      for (const [childId, patch] of normalizedLayout?.childLayoutPatches ??
+        []) {
+        const child = directChildrenById.get(childId);
+        if (child) child.components.layoutChild = patch;
+      }
       node.components.children = {
         clipContent: nc.frameMaskDisabled !== true,
-        layout: layout ?? null,
+        flexLayout: normalizedLayout?.flexLayout ?? null,
       };
 
       // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
@@ -887,12 +915,6 @@ function processNode(
         node.components.layoutGrids = layoutGrids;
       }
     }
-  }
-
-  // Per-child auto-layout properties
-  const layoutChild = convertLayoutChild(nc);
-  if (layoutChild) {
-    node.components.layoutChild = layoutChild;
   }
 
   // Constraints (pin/scale relative to the containing frame). Unknown enums →

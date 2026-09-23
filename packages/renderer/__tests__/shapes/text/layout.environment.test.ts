@@ -7,7 +7,7 @@ import type {
 } from "../../../src/geometry-projection";
 import { layoutTextDoc } from "../../../src/shapes/text/layout";
 import type { UnwrappedRun } from "../../../src/shapes/text/wrap";
-import { makeFragmentFromSpec } from "./_fixtures";
+import { makeFragmentFromPlainText, makeFragmentFromSpec } from "./_fixtures";
 
 function environment(calls: string[]): GeometryProjectionEnvironment {
   return Object.freeze({
@@ -69,5 +69,123 @@ describe("layoutTextDoc explicit environment", () => {
     expect(calls.some((call) => call.startsWith("segment:"))).toBe(true);
     expect(createElement).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+
+  it("derives the first-line baseline from measured mixed-run font metrics", () => {
+    const explicit = environment([]);
+    const result = layoutTextDoc(
+      makeFragmentFromSpec([
+        {
+          type: "paragraph",
+          runs: [
+            {
+              text: "small",
+              marks: {
+                fontSize: 10,
+                lineHeight: { unit: "px", value: 20 },
+              },
+            },
+            {
+              text: "large",
+              marks: {
+                fontSize: 20,
+                lineHeight: { unit: "px", value: 40 },
+              },
+            },
+          ],
+        },
+      ]),
+      {
+        boxWidth: 1_000,
+        boxHeight: 100,
+        autoResize: "fixed",
+        verticalAlign: "top",
+        textTruncation: "none",
+        maxLines: null,
+      },
+      {
+        ...explicit,
+        createMeasureContext: () => ({
+          font: "",
+          measureText(text) {
+            const size = Number(/(\d+)px/u.exec(this.font)?.[1] ?? 16);
+            return {
+              width: text.length * size,
+              fontBoundingBoxAscent: size * 0.7,
+              fontBoundingBoxDescent: size * 0.2,
+            };
+          },
+        }),
+      },
+    );
+
+    expect(result.lines[0]?.blockSize).toBe(40);
+    expect(result.lines[0]?.baseline).toBe(25);
+  });
+
+  it("measures vertical metrics once per distinct font across wrapped lines", () => {
+    let verticalMetricReads = 0;
+    const explicit = environment([]);
+    const result = layoutTextDoc(
+      makeFragmentFromSpec([
+        {
+          type: "paragraph",
+          runs: [{ text: "A".repeat(80) }],
+        },
+      ]),
+      {
+        boxWidth: 25,
+        boxHeight: 1_000,
+        autoResize: "auto-height",
+        verticalAlign: "top",
+        textTruncation: "none",
+        maxLines: null,
+      },
+      {
+        ...explicit,
+        createMeasureContext: () => ({
+          font: "",
+          measureText(text) {
+            if (text === "Hg") verticalMetricReads += 1;
+            return {
+              width: text.length * 10,
+              fontBoundingBoxAscent: 12,
+              fontBoundingBoxDescent: 4,
+            };
+          },
+        }),
+      },
+    );
+
+    expect(result.lines.length).toBeGreaterThan(10);
+    expect(verticalMetricReads).toBe(1);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["whitespace", "   \t"],
+    ["newline", "first\nsecond"],
+    ["unbreakable", "x".repeat(80)],
+    ["rtl", "שלום مرحبا"],
+    ["combining", "Cafe\u0301"],
+    ["emoji ZWJ", "👨‍👩‍👧"],
+  ])("measures the %s corpus without losing bounded geometry", (_name, text) => {
+    const result = layoutTextDoc(
+      makeFragmentFromPlainText(text),
+      {
+        boxWidth: 25,
+        boxHeight: 1_000,
+        autoResize: "auto-height",
+        verticalAlign: "top",
+        textTruncation: "none",
+        maxLines: null,
+      },
+      environment([]),
+    );
+
+    expect(result.lines.length).toBeGreaterThan(0);
+    expect(Number.isFinite(result.inlineSize)).toBe(true);
+    expect(Number.isFinite(result.blockSize)).toBe(true);
+    expect(result.blockSize).toBeGreaterThan(0);
   });
 });

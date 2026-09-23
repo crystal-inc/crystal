@@ -13,9 +13,9 @@ import type {
 /**
  * The literal grammar a binding target's authored source is read with.
  *
- * A GRAMMAR, not a Token type: `appearance.visible` reads booleans and
- * Stroke's `style` reads a keyword, yet neither has a Token type any more, so
- * a reference there has nothing to point at even though a literal still does.
+ * A GRAMMAR, not a Token type: Stroke's `style` reads a keyword even though a
+ * keyword is not a Token type. Visibility's boolean grammar is shared by
+ * direct literals and first-class Boolean Token references.
  */
 export function expectedTypeForTarget(
   target: BindingTarget,
