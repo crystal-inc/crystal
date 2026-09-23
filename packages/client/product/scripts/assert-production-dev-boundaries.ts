@@ -16,6 +16,8 @@ export const targets = [
 ] as const;
 
 export const forbiddenMarkers = [
+  '__resetForMeasurement',
+  '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
   'v1-autocomplete-local',
   '[ai-devPanel]',
@@ -28,10 +30,10 @@ export const forbiddenMarkers = [
   'E2E reset status',
   'E2E auth status',
   'Sign in E2E account',
-  '__FRONTIER_RENDER_E2E_BRIDGE_V1__',
-  'Render frontier capability corpus',
-  'Render frontier missing-font readiness',
-  'Frontier render status',
+  '__CANDIDATE_RENDER_E2E_BRIDGE_V1__',
+  'Render candidate capability corpus',
+  'Render candidate missing-font readiness',
+  'Candidate render status',
   '__FRONTIER_BLINDED_EVALUATOR_DEV_V1__',
   '/dev/frontier-evaluator',
   'Frontier blinded evaluator',

@@ -37,18 +37,6 @@ describe('product build-kind gates', () => {
     expect(source).not.toMatch(/\bMODE\b/);
   });
 
-  it('keeps the blinded evaluator route behind direct development-only gates', () => {
-    const app = readProductSource('ProductApp.tsx');
-
-    expect(app).toMatch(
-      /import\.meta\.env\.DEV\s*\?\s*lazy\(\s*\(\)\s*=>\s*import\(\s*['"]@\/features\/frontier-evaluator\/FrontierEvaluatorRoute['"]\s*\)/s,
-    );
-    expect(app).toMatch(
-      /import\.meta\.env\.DEV\s*\?\s*['"]\/dev\/frontier-evaluator['"]\s*:\s*null/s,
-    );
-    expect(app).not.toMatch(/^import\s+.*frontier-evaluator.*from/m);
-  });
-
   it('loads the optional profiler feed only when the URL requests it', () => {
     const app = readProductSource('ProductApp.tsx');
 

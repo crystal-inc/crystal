@@ -93,9 +93,9 @@ describe('completion addendum — evidence carries document authority', () => {
         contentHash: hash('a'),
       },
     };
-    expect(RequestEvidenceRefSchema.parse(reference).ownerScope.documentId).toBe(
-      id('document'),
-    );
+    expect(
+      RequestEvidenceRefSchema.parse(reference).ownerScope.documentId,
+    ).toBe(id('document'));
     expect(() =>
       RequestEvidenceRefSchema.parse({
         ...reference,
@@ -121,7 +121,9 @@ describe('completion addendum — recovery vocabulary is shared and closed', () 
   });
 
   it('rejects a producer-local recovery string', () => {
-    expect(() => RecoveryOptionSchema.parse('RECONCILE_CANONICAL_RECEIPT')).toThrow();
+    expect(() =>
+      RecoveryOptionSchema.parse('RECONCILE_CANONICAL_RECEIPT'),
+    ).toThrow();
   });
 });
 
@@ -176,10 +178,14 @@ describe('completion addendum — checkpoints publish their expectations', () =>
   it.each(['branchId', 'placementHash', 'rendererCapabilityId'] as const)(
     'requires %s on the manifest so recovery can recompute the checkpoint hash',
     (field) => {
-      expect(SemanticCheckpointManifestSchema.parse(manifest())[field]).toBeDefined();
+      expect(
+        SemanticCheckpointManifestSchema.parse(manifest())[field],
+      ).toBeDefined();
       const incomplete = { ...manifest() };
       delete (incomplete as Record<string, unknown>)[field];
-      expect(() => SemanticCheckpointManifestSchema.parse(incomplete)).toThrow();
+      expect(() =>
+        SemanticCheckpointManifestSchema.parse(incomplete),
+      ).toThrow();
     },
   );
 
@@ -259,12 +265,14 @@ describe('completion addendum — the contract publishes eleven operations', () 
       [
         'acknowledge',
         'command',
+        'completeCheckpointObservation',
         'completeEvidenceUpload',
         'events',
         'locateResumable',
         'prepareEvidenceUpload',
         'prepareSteer',
         'readCheckpoint',
+        'readCheckpointObservations',
         'readRunArtifact',
         'readStartPolicy',
         'snapshot',
@@ -325,7 +333,9 @@ describe('completion addendum — the contract publishes eleven operations', () 
       explanationOptions: ['BASIC'],
       maxEvidenceCount: 32,
     };
-    expect(RunStartPolicySchema.parse(policy).policyDefaultsHash).toBe(hash('5'));
+    expect(RunStartPolicySchema.parse(policy).policyDefaultsHash).toBe(
+      hash('5'),
+    );
     expect(() =>
       RunStartPolicySchema.parse({ ...policy, tenantId: id('tenant') }),
     ).toThrow();

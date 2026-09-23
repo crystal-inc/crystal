@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { runScenario } from '../src/metrics/collect';
+import type { Script } from '../src/script/types';
+
+/**
+ * Most of this suite checks only the ten committed scripts' STRUCTURE, not full execution:
+ * three of them load `mixed-15006`, which costs on the order of a minute each to operate on
+ * headlessly, so running all ten through `runScenario` here would add real time to every test
+ * run. `resize.json` (below) is run for real instead, to catch what a structure check can't
+ * (a renamed scene id, a removed step kind, a settle-timing regression).
+ *
+ * `resize`, `rotate`, `drag-one` and `drag-many` grab a handle/body at an ABSOLUTE screen
+ * position, so their `warm` phase is the INVERSE of `cold` (grow then shrink, rotate +90° then
+ * -90°) rather than a literal repeat — repeating `cold`'s coordinates verbatim would miss the
+ * target (it has physically moved) or drift the scene further on every run.
+ */
+const DIR = resolve(import.meta.dirname, '../scripts');
+
+function readScript(file: string): Script {
+  return JSON.parse(readFileSync(resolve(DIR, file), 'utf8')) as Script;
+}
+
+describe('action scripts', () => {
+  it('has all ten', () => {
+    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(10);
+  });
+
+  it('every script ends with an idle phase', () => {
+    for (const file of readdirSync(DIR).filter((f) => f.endsWith('.json'))) {
+      const script = readScript(file);
+      const last = script.steps.at(-1);
+      expect(last?.kind, `${file} must end idle`).toBe('idle');
+    }
+  });
+});
+
+describe('execution smoke test', () => {
+  /**
+   * Runs `resize.json` for real — the one script this suite executes end to end (see the
+   * top-of-file comment). Nonzero deltaBytes/deltaRecords on BOTH cold and warm is the
+   * assertion that matters: it catches a `warm` phase whose re-grab silently no-ops, which
+   * produces a present, `unavailable: false`, zero-value record that a phase-presence check
+   * alone misses.
+   */
+  it('resize.json: every step runs, and neither cold nor warm silently no-ops', async () => {
+    const script = readScript('resize.json');
+    const results = await runScenario({ scene: script.scene, script });
+
+    for (const phase of ['setup', 'cold', 'warm', 'idle']) {
+      const inPhase = results.filter((r) => r.phase === phase);
+      expect(inPhase.length, `expected a "${phase}" phase in the result`).toBeGreaterThan(0);
+    }
+
+    for (const phase of ['cold', 'warm']) {
+      for (const metric of ['deltaBytes', 'deltaRecords'] as const) {
+        const record = results.find((r) => r.phase === phase && r.metric === metric);
+        if (!record) throw new Error(`missing ${phase}.${metric} record`);
+        expect(record.unavailable, `${phase}.${metric} unavailable`).toBe(false);
+        if (record.unavailable) continue; // unreachable after the assertion above — narrows `value` below
+        expect(record.value, `${phase}.${metric} value`).toBeGreaterThan(0);
+      }
+    }
+  });
+});

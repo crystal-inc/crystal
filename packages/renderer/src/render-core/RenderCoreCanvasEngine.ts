@@ -203,7 +203,20 @@ export class RenderCoreCanvasEngine {
     const core = this.core;
     const graph = this.context?.state.getGraph();
     const page = this.context?.state.getActivePageId();
+    let sceneChanged = false;
+    const localScene = this.context?.localScene;
+    const offScene = localScene?.subscribe(() => {
+      sceneChanged = true;
+    });
+    const graphVersion = graph?.getVersion();
+    const cleanup = () => {
+      offScene?.();
+      signal.removeEventListener('abort', cleanup);
+    };
+    signal.addEventListener('abort', cleanup, { once: true });
     const current = () =>
+      !sceneChanged &&
+      graph?.getVersion() === graphVersion &&
       !signal.aborted &&
       !this.destroyed &&
       !this.presentationResetting &&
@@ -211,12 +224,16 @@ export class RenderCoreCanvasEngine {
       core === this.core &&
       graph === this.context?.state.getGraph() &&
       page === this.context?.state.getActivePageId();
-    if (!core?.awaitPresentedScene || !current()) return false;
-    if (!(await this.settleToFullApplied()) || !current()) return false;
-    await this.graphBinding.awaitPendingResourcePushes();
-    if (!(await this.settleToFullApplied()) || !current()) return false;
-    const receipt = await core.awaitPresentedScene(signal);
-    return receipt !== null && current();
+    try {
+      if (!core?.awaitPresentedScene || !current()) return false;
+      if (!(await this.settleToFullApplied()) || !current()) return false;
+      await this.graphBinding.awaitPendingResourcePushes();
+      if (!(await this.settleToFullApplied()) || !current()) return false;
+      const receipt = await core.awaitPresentedScene(signal);
+      return receipt !== null && current();
+    } finally {
+      cleanup();
+    }
   }
   /**
    * The ONE export channel this engine hands out (see `getExportChannel`).

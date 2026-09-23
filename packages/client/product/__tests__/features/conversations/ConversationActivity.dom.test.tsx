@@ -227,19 +227,9 @@ describe('conversation activity UI cache', () => {
     const terminalPersisted = new Promise<void>((resolve) => {
       markTerminalPersisted = resolve;
     });
-    let releaseOnNextRead = false;
     const repository = {
       create: (conversation: Conversation) => stored.create(conversation),
-      async read(conversationId: string) {
-        const snapshot = await stored.read(conversationId);
-        if (releaseOnNextRead) {
-          releaseOnNextRead = false;
-          releaseDurable();
-          await terminalPersisted;
-          await new Promise<void>((resolve) => setImmediate(resolve));
-        }
-        return snapshot;
-      },
+      read: (conversationId: string) => stored.read(conversationId),
       list: () => stored.list(),
       async replace(conversation: Conversation) {
         await stored.replace(conversation);
@@ -279,7 +269,11 @@ describe('conversation activity UI cache', () => {
           };
         },
         async sendMessage() {
-          releaseOnNextRead = true;
+          // The provider acknowledgement arrives after terminal persistence.
+          // Do not make a repository read wait on another serialized write.
+          releaseDurable();
+          await terminalPersisted;
+          await new Promise<void>((resolve) => setImmediate(resolve));
           return { kind: 'accepted' };
         },
       },
@@ -324,6 +318,9 @@ describe('conversation activity UI cache', () => {
     expect(
       screen.getByRole('status', { name: 'Latest turn status' }).textContent,
     ).toBe('completed');
+    expect((await stored.read(OLDER.id))?.turns.at(-1)?.entries).toContainEqual(
+      expect.objectContaining({ kind: 'user-message', text: 'Steer turn' }),
+    );
   });
 
   it('removes deleted history after local persistence without waiting for native cleanup', async () => {

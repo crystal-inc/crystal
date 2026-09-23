@@ -437,7 +437,7 @@ fn replacing_a_nested_caption_font_updates_warm_outer_snapshots() {
     state.register_font(
         1,
         1,
-        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400,
         0,
         0,
@@ -593,7 +593,7 @@ fn font_replacement_updates_dormant_snapshots_before_instances_return() {
     state.register_font(
         1,
         1,
-        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400,
         0,
         0,
@@ -723,7 +723,7 @@ fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
     // More than one frame's worth of cold captions must finish on later frames.
     state.register_font(
         1, 1,
-        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400, 0, 0,
     );
     assert_eq!(state.render(1000.0, &InstantClock::default()), FrameType::Partial);

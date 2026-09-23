@@ -5,11 +5,14 @@
   "type": "module",
   "exports": {
     "./ProductApp": "./src/ProductApp.tsx",
+    "./bench": "./src/features/editor/bench/buildBenchScene.ts",
     "./composition": "./src/composition.ts",
     "./createLocalProductServices": "./src/createLocalProductServices.ts",
     "./design-agent": "./src/features/design-agent/index.ts",
+    "./editor-engine": "./src/features/editor/core/engine/index.ts",
     "./platform": "./src/platform/index.ts",
-    "./styles.css": "./src/styles/index.css"
+    "./styles.css": "./src/styles/index.css",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
@@ -51,6 +54,7 @@
     "prosemirror-state": "catalog:prosemirror",
     "prosemirror-view": "catalog:prosemirror",
     "react": "catalog:react-19",
+    "react-markdown": "^10.1.0",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "catalog:",
     "zod": "catalog:",

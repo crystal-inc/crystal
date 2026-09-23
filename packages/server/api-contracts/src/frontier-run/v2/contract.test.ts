@@ -1583,6 +1583,23 @@ describe('terminal outcomes and rollback facts', () => {
 });
 
 describe('snapshot, checkpoint and recovery locator bounds', () => {
+  it('preserves explicit application mode while leaving historical snapshots unknown', () => {
+    for (const applicationMode of ['LIVE', 'REVIEW'] as const) {
+      expect(
+        RunSnapshotSchema.parse({ ...validSnapshot(), applicationMode }),
+      ).toMatchObject({ applicationMode });
+    }
+    expect(RunSnapshotSchema.parse(validSnapshot())).not.toHaveProperty(
+      'applicationMode',
+    );
+    expect(() =>
+      RunSnapshotSchema.parse({
+        ...validSnapshot(),
+        applicationMode: 'UNKNOWN',
+      }),
+    ).toThrow();
+  });
+
   it('requires snapshot checkpoint identity sufficient for unseen remount projection', () => {
     expect(() =>
       RunSnapshotSchema.parse({
@@ -1997,12 +2014,14 @@ describe('frontier run v2 namespace', () => {
     expect(Object.keys(frontierRunContractV2).sort()).toEqual([
       'acknowledge',
       'command',
+      'completeCheckpointObservation',
       'completeEvidenceUpload',
       'events',
       'locateResumable',
       'prepareEvidenceUpload',
-        'prepareSteer',
+      'prepareSteer',
       'readCheckpoint',
+      'readCheckpointObservations',
       'readRunArtifact',
       'readStartPolicy',
       'snapshot',

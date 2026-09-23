@@ -1,3 +1,12 @@
+import { SceneGeometryProjection, SceneGeometrySystem } from '@repo/renderer';
+import { createDefaultGeometryStages } from '@repo/renderer/geometry-projection';
+import { createNode, textSchema } from '@repo/engine/nodes';
+import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
+import { suspendAutomaticGeometry } from '@/features/editor/core/engine/automaticGeometryPolicy';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { DesignAgentCommitReceiptV1, WorkspaceDoc } from '@repo/workspace';
@@ -13,6 +22,10 @@ import { createBrowserAuthSession } from '@/features/auth/authSession';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import { BASE_URL, createFakeAuthServer } from '../../../features/auth/_fakeAuthServer';
 import { createMemorySessionCarrier } from '../../../features/auth/_memorySessionCarrier';
+
+vi.mock('@/shared/stores/theme', () => ({
+  useAppThemeStore: { getState: () => ({ theme: 'light' }) },
+}));
 
 const documentId = 'document-1';
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
@@ -132,6 +145,7 @@ async function startConnected(input: {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
   const factory = vi.fn(() => socket);
+  let updateOrdinal = 0;
   const client = createWorkspaceRealtimeClient({
     document: input.doc,
     roomId: input.doc.id,
@@ -139,7 +153,7 @@ async function startConnected(input: {
     webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
     head,
     webSocketFactory: factory,
-    createUpdateId: vi.fn(() => 'update-local-1'),
+    createUpdateId: vi.fn(() => `update-local-${++updateOrdinal}`),
     scheduleReconnect: () => () => undefined,
     readLatestReceipt: input.readLatestReceipt,
     reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
@@ -152,7 +166,274 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
-  it('reconnects with the protocols the session hands back, and is revoked when it hands back none', async () => {
+  it('keeps the recorded 76px LIVE label unchanged while sending real user edits, then resumes its 75px intrinsic layout', async () => {
+    const doc = await openDoc();
+    const connected = await startConnected({ doc });
+    const serverDoc = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: doc.id },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(serverDoc);
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const serverGraph = serverDoc.getPages()[0]!.sceneGraph;
+    const node = createNode('text', {
+      transform: { x: 8, y: 8, width: 76, height: 24, rotation: 0 },
+    });
+    node.id = 'more-info-label';
+    node.name = 'More Info Label';
+    Object.assign(node.components.text!, {
+      autoResize: 'auto-both',
+      verticalAlign: 'top',
+      textTruncation: 'none',
+      maxLines: null,
+    });
+    serverGraph.addNode(node);
+    const text = serverGraph.getNode(node.id)!.components.text!;
+    const marks = [
+      textSchema.marks.fontFamily!.create({ value: 'Inter' }),
+      textSchema.marks.fontSize!.create({ value: 16 }),
+      textSchema.marks.fontWeight!.create({ value: 700 }),
+      textSchema.marks.lineHeight!.create({ value: { unit: 'px', value: 24 } }),
+    ];
+    prosemirrorJSONToYXmlFragment(
+      textSchema,
+      textSchema.nodes
+        .doc!.create(null, [
+          textSchema.nodes.paragraph!.create(null, [
+            textSchema.text('More Info', marks),
+          ]),
+        ])
+        .toJSON(),
+      text.doc,
+    );
+    const checkpointUpdate = Y.encodeStateAsUpdate(
+      serverDoc.ydoc,
+      Y.encodeStateVector(doc.ydoc),
+    );
+    const checkpointStateHash = nextStateHash(digest('a'), checkpointUpdate);
+    connected.socket.message({
+      kind: 'remoteUpdate',
+      documentId: doc.id,
+      generation: 3,
+      updateId: 'checkpoint-4',
+      serverSeq: 6,
+      update: toBase64(checkpointUpdate),
+      stateHash: checkpointStateHash,
+    });
+    const detachGraph = attachSceneGraph(graph);
+    setCurrentDoc(doc);
+    const resync = vi.fn();
+    publishCurrentCanvasEngine({
+      id: 'geometry-test',
+      resync,
+      beginReset: async () => {},
+      endReset() {},
+      settleApplied: async () => true,
+    });
+    const release = suspendAutomaticGeometry(doc.id);
+    const state = createStateProvider();
+    const system = new SceneGeometrySystem(
+      new SceneGeometryProjection({
+        environment: {
+          // Reproduce the client's subpixel font measurement independently of installed fonts.
+          createMeasureContext: () => ({
+            font: '',
+            measureText: (value) => ({ width: (value.length * 74.5) / 9 }),
+          }),
+          resolveFontCoverageFallback: (runs) => runs,
+          segmentGraphemes: (value) => [...value].map((_, index) => index),
+          resolveAutoLayoutBaseline: () => null,
+          compareCodeUnits: (left, right) =>
+            left < right ? -1 : left > right ? 1 : 0,
+          createStages: createDefaultGeometryStages,
+        },
+      }),
+    );
+    system.init({ state } as never);
+    const updates = () =>
+      connected.socket.sent
+        .map((frame) => JSON.parse(frame))
+        .filter((frame) => frame.kind === 'update');
+    try {
+      system.update();
+      expect(graph.getNode(node.id)!.components.transform.width).toBe(76);
+      expect(updates()).toHaveLength(0);
+      await state.commit('Move label', (scene) =>
+        scene.updateComponent(node.id, 'transform', { x: 9 }),
+      );
+      expect(updates()).toHaveLength(1);
+      const userUpdate = updates()[0]!;
+      connected.socket.message({
+        kind: 'updateAccepted',
+        documentId: doc.id,
+        generation: 3,
+        updateId: userUpdate.updateId,
+        serverSeq: 7,
+        stateHash: nextStateHash(
+          checkpointStateHash,
+          Buffer.from(userUpdate.update, 'base64'),
+        ),
+      });
+      system.update();
+      const version = graph.getVersion();
+      release();
+      expect(resync).toHaveBeenCalledOnce();
+      expect(graph.getVersion()).toBe(version);
+      system.update();
+      expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+        x: 9,
+        y: 8,
+        width: 75,
+        height: 24,
+      });
+      expect(updates()).toHaveLength(2);
+    } finally {
+      release();
+      system.destroy();
+      publishCurrentCanvasEngine(null);
+      setCurrentDoc(null);
+      detachGraph();
+      await connected.client.dispose();
+    }
+  });
+
+  it.each(['-ZEfkB9WDWEkbp1ijI0TV', '_workspace-with-url-safe-id'])(
+    'connects a generated workspace identifier %s',
+    async (id) => {
+      const doc = await openDoc(id);
+      const { client, head } = await startConnected({ doc });
+      expect(head.store.getSnapshot()).toMatchObject({
+        documentId: id,
+        connectivity: 'online',
+        serverSequence: 5,
+      });
+      await client.dispose();
+    },
+  );
+
+  it.each(['remoteUpdate', 'missingUpdates'] as const)(
+    'applies a font-bearing canonical commit above 2 MB via %s',
+    async (kind) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const bytes = new Uint8Array(3 * 1024 * 1024).fill(42);
+      const update = captureUpdate(server, () => {
+        server.getMap('fontBodies').set('font-payload', bytes);
+      });
+      const { client, head, socket } = await startConnected({ doc });
+      const stateHash = nextStateHash(digest('a'), update);
+      const authoritativeUpdate = {
+        documentId,
+        generation: 3,
+        updateId: 'font-bearing-commit',
+        update: toBase64(update),
+        serverSeq: 6,
+        stateHash,
+      };
+
+      socket.message(
+        kind === 'remoteUpdate'
+          ? { kind, ...authoritativeUpdate }
+          : {
+              kind,
+              documentId,
+              generation: 3,
+              currentServerSeq: 6,
+              stateHash,
+              updates: [authoritativeUpdate],
+            },
+      );
+
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'online',
+        serverSequence: 6,
+        stateHash,
+      });
+      const applied = doc.ydoc.getMap('fontBodies').get('font-payload');
+      expect(applied instanceof Uint8Array && sha256(applied)).toBe(
+        sha256(bytes),
+      );
+      expect(socket.closeCalls).toEqual([]);
+      await client.dispose();
+      server.destroy();
+    },
+  );
+
+  it.each(['accepted', 'needsFullSnapshot'] as const)(
+    'bootstraps a font-bearing document above 2 MB via %s',
+    async (kind) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const bytes = new Uint8Array(3 * 1024 * 1024).fill(42);
+      server.getMap('fontBodies').set('font-payload', bytes);
+      const snapshot = Y.encodeStateAsUpdate(server);
+      const socket = new FakeSocket();
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        head,
+        webSocketFactory: () => socket,
+      });
+      const started = client.start();
+      socket.open();
+      socket.message({
+        kind,
+        documentId,
+        generation: 3,
+        currentServerSeq: 6,
+        stateHash: digest('a'),
+        snapshotUpdateDigest: `sha256:${sha256(snapshot)}`,
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        ...(kind === 'accepted'
+          ? { access: 'editor', sync: toBase64(snapshot) }
+          : { snapshot: toBase64(snapshot) }),
+      });
+
+      await expect(started).resolves.toBeUndefined();
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'online',
+        serverSequence: 6,
+      });
+      const applied = doc.ydoc.getMap('fontBodies').get('font-payload');
+      expect(applied instanceof Uint8Array && sha256(applied)).toBe(
+        sha256(bytes),
+      );
+      await client.dispose();
+      server.destroy();
+    },
+  );
+
+  it('keeps the smaller decoded state-vector limit when document payloads are large', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(
+      accepted(doc, {
+        // This extra byte fits the base64 character budget through padding, so
+        // the decoded byte bound must still reject it.
+        stateVector: toBase64(new Uint8Array(2_000_001)),
+      }),
+    );
+
+    await expect(started).rejects.toThrow('BINARY_UPDATE_TOO_LARGE');
+    expect(head.store.getSnapshot().connectivity).toBe('failed');
+    await client.dispose();
+  });
+
+  it('reconnects a socket rejected for an old credential without revoking the refreshed session', async () => {
     const doc = await openDoc();
     let proof = 'initial';
     const sockets: FakeSocket[] = [];

@@ -1,0 +1,9 @@
+{
+  "id": "idle",
+  "scene": "mixed-15006",
+  "steps": [
+    { "kind": "idle", "phase": "cold", "frames": 30 },
+    { "kind": "idle", "phase": "warm", "frames": 30 },
+    { "kind": "idle", "phase": "idle", "frames": 300 }
+  ]
+}

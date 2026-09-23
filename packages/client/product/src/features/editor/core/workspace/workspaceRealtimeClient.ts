@@ -13,17 +13,23 @@ import type {
 } from './workspaceHead';
 
 const SHA_256 = /^sha256:[0-9a-f]{64}$/;
-const MAX_BINARY_FRAME_BYTES = 2_000_000;
+// Canonical server commits include embedded resources, and bootstrap frames can
+// carry the complete snapshot. Match the server snapshot store's 128 MiB budget.
+const MAX_DOCUMENT_FRAME_BYTES = 128 * 1024 * 1024;
+const MAX_STATE_VECTOR_BYTES = 2_000_000;
 const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
   kind: 'workspace-realtime-remote',
 });
 
-const idSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,511}$/);
+const idSchema = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,511}$/);
 const digestSchema = z.string().regex(SHA_256);
 const sequenceSchema = z.number().int().nonnegative().safe();
-const binarySchema = z
+const documentBinarySchema = z
   .string()
-  .max(Math.ceil((MAX_BINARY_FRAME_BYTES * 4) / 3) + 4);
+  .max(4 * Math.ceil(MAX_DOCUMENT_FRAME_BYTES / 3));
+const stateVectorSchema = z
+  .string()
+  .max(4 * Math.ceil(MAX_STATE_VECTOR_BYTES / 3));
 const accessSchema = z.enum(['owner', 'editor', 'commenter', 'viewer']);
 const rejectionReasonSchema = z.enum([
   'unauthenticated',
@@ -39,7 +45,7 @@ const authoritativeUpdateSchema = z
     documentId: idSchema,
     generation: sequenceSchema,
     updateId: idSchema,
-    update: binarySchema,
+    update: documentBinarySchema,
     serverSeq: sequenceSchema,
     stateHash: digestSchema,
   })
@@ -55,8 +61,8 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
       snapshotUpdateDigest: digestSchema,
-      stateVector: binarySchema,
-      sync: binarySchema,
+      stateVector: stateVectorSchema,
+      sync: documentBinarySchema,
     })
     .strict(),
   z
@@ -67,8 +73,8 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
       snapshotUpdateDigest: digestSchema,
-      stateVector: binarySchema,
-      snapshot: binarySchema,
+      stateVector: stateVectorSchema,
+      snapshot: documentBinarySchema,
     })
     .strict(),
   z
@@ -260,14 +266,17 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function base64ToBytes(value: string): Uint8Array {
+function base64ToBytes(
+  value: string,
+  maxBytes = MAX_DOCUMENT_FRAME_BYTES,
+): Uint8Array {
   let binary: string;
   try {
     binary = atob(value);
   } catch {
     throw new WorkspaceRealtimeProtocolError('INVALID_BASE64_UPDATE');
   }
-  if (binary.length > MAX_BINARY_FRAME_BYTES) {
+  if (binary.length > maxBytes) {
     throw new WorkspaceRealtimeProtocolError('BINARY_UPDATE_TOO_LARGE');
   }
   const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
@@ -682,7 +691,10 @@ export function createWorkspaceRealtimeClient(
     access = frame.kind === 'accepted' ? frame.access : access;
     if (frame.kind === 'accepted') {
       const sync = base64ToBytes(frame.sync);
-      const stateVector = base64ToBytes(frame.stateVector);
+      const stateVector = base64ToBytes(
+        frame.stateVector,
+        MAX_STATE_VECTOR_BYTES,
+      );
       assertBootstrapUpdateCoversServerStateVector(
         options.document,
         sync,
@@ -693,7 +705,10 @@ export function createWorkspaceRealtimeClient(
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
       const snapshot = base64ToBytes(frame.snapshot);
-      const stateVector = base64ToBytes(frame.stateVector);
+      const stateVector = base64ToBytes(
+        frame.stateVector,
+        MAX_STATE_VECTOR_BYTES,
+      );
       if (hashUpdate(snapshot) !== frame.snapshotUpdateDigest) {
         throw new WorkspaceRealtimeProtocolError('SNAPSHOT_DIGEST_MISMATCH');
       }

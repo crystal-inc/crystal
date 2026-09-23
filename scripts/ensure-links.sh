@@ -10,7 +10,7 @@
 #
 # Usage:
 #   bash scripts/ensure-links.sh
-#   bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-ai
+#   bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-server
 #
 # The opt-in exception is for narrow CI jobs that intentionally initialize only
 # one private workspace. Every allowed path must still be declared in

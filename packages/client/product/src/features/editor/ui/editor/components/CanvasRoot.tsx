@@ -19,11 +19,11 @@ const E2EBridge =
         })),
       )
     : null;
-const FrontierRenderE2EBridge =
+const CandidateRenderE2EBridge =
   import.meta.env.VITE_E2E === 'true'
     ? lazy(() =>
-        import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge').then(
-          (module) => ({ default: module.FrontierRenderE2EBridge }),
+        import('@/features/e2e-fixtures/candidate-render/CandidateRenderE2EBridge').then(
+          (module) => ({ default: module.CandidateRenderE2EBridge }),
         ),
       )
     : null;
@@ -59,24 +59,24 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
           <E2EBridge />
         </Suspense>
       ) : null}
-      {FrontierRenderE2EBridge ? (
+      {CandidateRenderE2EBridge ? (
         <Suspense fallback={null}>
-          <FrontierRenderE2EBridge />
+          <CandidateRenderE2EBridge />
         </Suspense>
       ) : null}
       <div
         ref={containerRef}
         className='absolute inset-0'
         style={
-          paintsDomBackground ? { backgroundColor: background.color } : undefined
+          paintsDomBackground
+            ? { backgroundColor: background.color }
+            : undefined
         }
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}
       >
-        <ReactProfilerBoundary id='canvas'>
-          {children}
-        </ReactProfilerBoundary>
+        <ReactProfilerBoundary id='canvas'>{children}</ReactProfilerBoundary>
         {/* The render-core fatal state is NOT mounted here — this container sits
             inside the shell's `z-0` canvas layer, whose stacking context would
             pin the message under the chrome drawn over it. It belongs to the
