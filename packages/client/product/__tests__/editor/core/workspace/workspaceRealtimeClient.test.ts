@@ -160,6 +160,101 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it('resyncs a large remote edit from a bounded notification through a verified binary read', async () => {
+    const doc = await openDoc();
+    const server = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: doc.id },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(server);
+    const initialVector = Y.encodeStateVector(doc.ydoc);
+    const sockets: FakeSocket[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    let complete!: (response: Response) => void;
+    const fetcher = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    try {
+      const started = client.start();
+      sockets[0]!.open();
+      sockets[0]!.message(accepted(doc));
+      await started;
+      server.ydoc
+        .getMap('meta')
+        .set('large-paste', 'x'.repeat(3 * 1024 * 1024));
+      const bytes = Y.encodeStateAsUpdate(server.ydoc);
+      const hash = `sha256:${sha256(bytes)}`;
+      const vector = Y.encodeStateVector(server.ydoc);
+      sockets[0]!.message({
+        kind: 'snapshotRequired',
+        documentId,
+        generation: 3,
+      });
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      sockets[1]!.open();
+      expect(JSON.parse(sockets[1]!.sent[0]!)).toMatchObject({
+        kind: 'hello',
+        stateVector: toBase64(initialVector),
+      });
+      sockets[1]!.message({
+        kind: 'snapshotPointer',
+        documentId,
+        access: 'viewer',
+        generation: 3,
+        currentServerSeq: 6,
+        stateHash: digest('b'),
+        snapshotUpdateDigest: hash,
+        digest: hash,
+        byteLength: bytes.length,
+        stateVector: toBase64(vector),
+        url: '/rpc/documents/document-1/snapshot',
+      });
+      const later = captureUpdate(server.ydoc, () =>
+        server.ydoc.getMap('meta').set('after-paste', 'small edit'),
+      );
+      sockets[1]!.message({
+        kind: 'remoteUpdate',
+        documentId,
+        generation: 3,
+        updateId: 'later-small',
+        serverSeq: 7,
+        stateHash: nextStateHash(digest('b'), later),
+        update: toBase64(later),
+      });
+      expect(doc.ydoc.getMap('meta').get('large-paste')).toBeUndefined();
+      complete(new Response(new Uint8Array(bytes)));
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(7),
+      );
+      expect(doc.ydoc.getMap('meta').get('large-paste')).toHaveLength(
+        3 * 1024 * 1024,
+      );
+      expect(doc.ydoc.getMap('meta').get('after-paste')).toBe('small edit');
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledWith(
+        expect.stringContaining('/rpc/documents/document-1/snapshot'),
+        expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+      );
+    } finally {
+      await client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
   it.each([false, true])(
     'serializes live frames behind a binary read and ignores disposed reads: %s',
     async (disposeEarly) => {
