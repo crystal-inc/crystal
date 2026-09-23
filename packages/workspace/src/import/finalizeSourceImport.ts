@@ -123,23 +123,21 @@ export async function finalizeSourceImport(
   // so every write (asset stage, node insert, page rename) lands in a single Yjs
   // transaction under the action origin → one undo step.
   const runner = new WorkspaceActionRunner(doc, { ownerId: 'source-import' });
-  const outcome = await runner.run(options.label, (mutation, scope) => {
-    doc.ydoc.transact(() => {
-      // 2. Stage assets content-addressed; dedup — skip a hash already registered.
-      for (const [hash, bytes] of ir.assets) {
-        if (doc.getImage(hash) === null) doc.addImage(hash, bytes);
-      }
+  const outcome = await runner.run(options.label, (mutation) => {
+    // 2. Stage assets content-addressed; dedup — skip a hash already registered.
+    for (const [hash, bytes] of ir.assets) {
+      if (doc.getImage(hash) === null) doc.addImage(hash, bytes);
+    }
 
-      // 3. Insert each page's nodes (parents-first is a validated invariant → no
-      //    re-sort) and name the page after its IR meta.
-      for (let i = 0; i < ir.pages.length; i += 1) {
-        const irPage = ir.pages[i]!;
-        const pageId = pageIds[i]!;
-        insertNodeForest(mutation.scene(pageId), irPage.nodes);
-        doc.renamePage(pageId, irPage.meta.name);
-        rootIdsByPage.set(pageId, irPage.rootIds);
-      }
-    }, scope.origin);
+    // 3. Insert each page's nodes (parents-first is a validated invariant → no
+    //    re-sort) and name the page after its IR meta.
+    for (let i = 0; i < ir.pages.length; i += 1) {
+      const irPage = ir.pages[i]!;
+      const pageId = pageIds[i]!;
+      insertNodeForest(mutation.scene(pageId), irPage.nodes);
+      doc.renamePage(pageId, irPage.meta.name);
+      rootIdsByPage.set(pageId, irPage.rootIds);
+    }
   });
 
   if (!outcome.ok) {

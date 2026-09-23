@@ -4,7 +4,7 @@ import { MAX_FLEX_MAGNITUDE } from '../../layout';
 import type { SourceImportIR, SourceImportPage } from './types';
 
 /**
- * A single structural or numeric defect found in a
+ * A single structural, resource, or numeric defect found in a
  * {@link SourceImportIR}. Closed
  * discriminated union on `kind` — a new invariant adds a member here and every
  * exhaustive consumer fails to compile until it handles it.
@@ -21,7 +21,8 @@ export type SourceIRProblem =
   | RootNotRootProblem
   | MissingAssetProblem
   | IllegalParentingProblem
-  | InvalidNodeProblem;
+  | InvalidNodeProblem
+  | ResourceLimitProblem;
 
 export interface MalformedSourceIRProblem {
   readonly kind: 'malformed-source-ir';
@@ -34,6 +35,14 @@ export interface InvalidNodeProblem {
   readonly pageIndex: number;
   readonly nodeId: string;
   readonly reason: string;
+}
+
+export interface ResourceLimitProblem {
+  readonly kind: 'resource-limit';
+  readonly pageIndex: number;
+  readonly resource: 'nodes' | 'roots';
+  readonly actual: number;
+  readonly limit: number;
 }
 
 export interface DuplicateNodeIdProblem {
@@ -84,12 +93,18 @@ export interface IllegalParentingProblem {
   readonly childId: string;
 }
 
-const MAX_IMPORT_GEOMETRY_MAGNITUDE = MAX_FLEX_MAGNITUDE;
+export const SOURCE_IMPORT_LIMITS = {
+  maxNodesPerPage: 10_000,
+  maxRootsPerPage: 256,
+  maxGeometryMagnitude: MAX_FLEX_MAGNITUDE,
+} as const;
 
 /**
  * Result of {@link validateSourceIR}. A closed pass/fail union — `ok: true`
- * carries no problems; `ok: false` carries the full problem list (validation
- * never stops at the first defect and never throws).
+ * carries no problems; `ok: false` carries the full bounded list (validation
+ * never stops at the first defect and never throws). An over-budget page still
+ * reports every independent linear-pass defect, while relational graph walks
+ * are deliberately skipped once their resource precondition has failed.
  */
 export type SourceIRValidationResult =
   | { readonly ok: true }
@@ -108,6 +123,7 @@ export type SourceIRValidationResult =
  *   - every parent→child edge is `canAcceptChild`-legal.
  *   - layout/transform numbers are finite and bounded, and required geometry
  *     components are complete,
+ *   - node/root counts stay within the import budget.
  *
  * Mirrors the token store's off-document preflight
  * (`preflightCompleteImportPlan`), but returns TYPED problems instead of
@@ -199,6 +215,25 @@ function validatePage(
   assets: ReadonlyMap<string, Uint8Array>,
   problems: SourceIRProblem[],
 ): void {
+  if (page.nodes.length > SOURCE_IMPORT_LIMITS.maxNodesPerPage) {
+    problems.push({
+      kind: 'resource-limit',
+      pageIndex,
+      resource: 'nodes',
+      actual: page.nodes.length,
+      limit: SOURCE_IMPORT_LIMITS.maxNodesPerPage,
+    });
+  }
+  if (page.rootIds.length > SOURCE_IMPORT_LIMITS.maxRootsPerPage) {
+    problems.push({
+      kind: 'resource-limit',
+      pageIndex,
+      resource: 'roots',
+      actual: page.rootIds.length,
+      limit: SOURCE_IMPORT_LIMITS.maxRootsPerPage,
+    });
+  }
+
   // First occurrence of each id wins; duplicates are reported and ignored for
   // the remaining structural checks so a dup can't cascade into noise.
   const firstIndexById = new Map<string, number>();
@@ -223,47 +258,58 @@ function validatePage(
     nodeById.set(node.id, node);
   });
 
-  const childrenById = buildChildrenIndex(nodeById);
-  const ancestorsOf = (id: string): BaseNode[] =>
-    collectAncestors(id, nodeById);
-  const descendantsOf = (id: string): BaseNode[] =>
-    collectDescendants(id, childrenById);
+  // Relational validation can require graph walks. Once the page has already
+  // failed its node budget, keep the remaining pass linear: numeric, duplicate,
+  // root, and asset defects are still collected, but no over-budget graph walk
+  // is allowed to turn validation itself into an unbounded workload.
+  if (page.nodes.length <= SOURCE_IMPORT_LIMITS.maxNodesPerPage) {
+    const childrenById = buildChildrenIndex(nodeById);
+    const ancestorsOf = (id: string): BaseNode[] =>
+      collectAncestors(id, nodeById);
+    const descendantsOf = (id: string): BaseNode[] =>
+      collectDescendants(id, childrenById);
 
-  page.nodes.forEach((node, index) => {
-    if (invalidNodeIds.has(node.id)) return;
-    if (node.parentId === null) return;
-    if (invalidNodeIds.has(node.parentId)) return;
-    const parent = nodeById.get(node.parentId);
-    if (parent === undefined) {
-      problems.push({
-        kind: 'unknown-parent',
-        pageIndex,
-        nodeId: node.id,
-        parentId: node.parentId,
-      });
-      return;
-    }
-    // Parents-first: the parent's first occurrence must come strictly before.
-    const parentIndex = firstIndexById.get(node.parentId)!;
-    if (parentIndex >= index) {
-      problems.push({
-        kind: 'parents-out-of-order',
-        pageIndex,
-        nodeId: node.id,
-        parentId: node.parentId,
-      });
-    }
-    if (
-      !canAcceptChild(parent, node, () => ancestorsOf(parent.id), descendantsOf)
-    ) {
-      problems.push({
-        kind: 'illegal-parenting',
-        pageIndex,
-        parentId: parent.id,
-        childId: node.id,
-      });
-    }
-  });
+    page.nodes.forEach((node, index) => {
+      if (invalidNodeIds.has(node.id)) return;
+      if (node.parentId === null) return;
+      if (invalidNodeIds.has(node.parentId)) return;
+      const parent = nodeById.get(node.parentId);
+      if (parent === undefined) {
+        problems.push({
+          kind: 'unknown-parent',
+          pageIndex,
+          nodeId: node.id,
+          parentId: node.parentId,
+        });
+        return;
+      }
+      // Parents-first: the parent's first occurrence must come strictly before.
+      const parentIndex = firstIndexById.get(node.parentId)!;
+      if (parentIndex >= index) {
+        problems.push({
+          kind: 'parents-out-of-order',
+          pageIndex,
+          nodeId: node.id,
+          parentId: node.parentId,
+        });
+      }
+      if (
+        !canAcceptChild(
+          parent,
+          node,
+          () => ancestorsOf(parent.id),
+          descendantsOf,
+        )
+      ) {
+        problems.push({
+          kind: 'illegal-parenting',
+          pageIndex,
+          parentId: parent.id,
+          childId: node.id,
+        });
+      }
+    });
+  }
 
   for (const rootId of page.rootIds) {
     const rootNode = nodeById.get(rootId);
@@ -290,7 +336,7 @@ function invalidNumberReason(
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return `${path} must be finite`;
   }
-  if (Math.abs(value) > MAX_IMPORT_GEOMETRY_MAGNITUDE) {
+  if (Math.abs(value) > SOURCE_IMPORT_LIMITS.maxGeometryMagnitude) {
     return `${path} exceeds the import magnitude limit`;
   }
   if (nonNegative && value < 0) return `${path} must be non-negative`;
