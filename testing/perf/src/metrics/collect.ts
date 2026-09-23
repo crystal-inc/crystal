@@ -1,0 +1,212 @@
+import {
+  setInteractionCostRecording,
+  isInteractionCostRecording,
+  drainInteractionEventCosts,
+} from '@repo/renderer/interactions/interactionCost';
+import { bootEditor, type BootedEditor } from '../boot/bootEditor';
+import { loadScene } from '../scene/loadScene';
+import { runScript } from '../script/runScript';
+import type { Script, Step } from '../script/types';
+import { METRIC_LABELS } from './labels';
+import { METRIC_UNITS, PERF_METRICS, type PerfMetric, type PerfResult } from './result';
+
+/**
+ * The metrics in `PERF_METRICS` this harness cannot safely read, mapped to WHY (the string
+ * lands on `UnavailablePerfResult.reason`). Single source of truth: `collect.test.ts` asserts
+ * the emitted set matches these exact keys, and `gates/scaling.ts` reads this same map to
+ * refuse a gate on one of them.
+ */
+export const UNAVAILABLE_METRICS: ReadonlyMap<PerfMetric, string> = new Map([
+  [
+    'geometryPatches',
+    'SceneGeometrySystem.takeFrameStats() is drained unconditionally on every ' +
+      'rendered frame inside RenderCoreCanvasEngine.takeTsCounters(), whether or ' +
+      'not anything is listening — by the time this module regains control after ' +
+      'flushFrames(), the internal drain has already zeroed it. No public getter ' +
+      'exposes the drained value afterward.',
+  ],
+  [
+    'geometryPasses',
+    'Same drain as geometryPatches — SceneGeometrySystem.takeFrameStats() empties ' +
+      'both counters together, unconditionally, every rendered frame.',
+  ],
+  [
+    'dirtyNodes',
+    'DirtyTracker.flush() is private inside RenderCoreCanvasEngine with no getter. ' +
+      'The only reachable underlying counter, SceneGraph.getRecentChangedNodeIds(), ' +
+      'is the SAME drain-once accumulator the live DirtyTracker.poll() depends on ' +
+      'draining itself, in a specific order — reading it from here would corrupt ' +
+      'the engine\'s own dirty tracking, not just fail to measure it.',
+  ],
+  [
+    'dirtyTouches',
+    'Same hazard as dirtyNodes: SceneGraph.getRecentTouchedComponents() must be ' +
+      'drained by the live DirtyTracker.poll() BEFORE getRecentChangedNodeIds(), or ' +
+      'it returns empty — calling it externally would steal that drain from the ' +
+      'engine rather than add a second, safe read of it.',
+  ],
+]);
+
+/** Fixed viewport every scenario boots against; committed scripts assume `1200 × 800`. */
+const VIEWPORT = { width: 1200, height: 800, dpr: 1 } as const;
+
+/** Frames given to `loadScene`'s own bulk insert to settle before counters reset. */
+const SETTLE_FRAMES_AFTER_LOAD = 3;
+
+/** The `HostCounts` fields this module reads, snapshotted before/after a step. */
+interface HostCountsSnapshot {
+  applyCalls: number;
+  bulkCalls: number;
+  deltaBytes: number;
+  deltaRecords: number;
+  chromeBytes: number;
+  renderCalls: number;
+  modifierPushes: number;
+}
+
+function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
+  const c = booted.counts;
+  return {
+    applyCalls: c.applyCalls,
+    bulkCalls: c.bulkCalls,
+    deltaBytes: c.deltaBytes,
+    deltaRecords: c.deltaRecords,
+    chromeBytes: c.chromeBytes,
+    renderCalls: c.renderCalls,
+    modifierPushes: c.modifierPushes,
+  };
+}
+
+/** A fresh all-zero per-phase accumulator, exhaustive over `PERF_METRICS`. */
+function zeroPhaseTotals(): Record<PerfMetric, number> {
+  const totals = {} as Record<PerfMetric, number>;
+  for (const metric of PERF_METRICS) totals[metric] = 0;
+  return totals;
+}
+
+/**
+ * Wraps a `BootedEditor` so `flushFrames` also tallies callbacks run, without touching
+ * `bootEditor.ts`. Every other field is the same reference; only `flushFrames` is intercepted,
+ * so it's transparent to `runScript`. Stands in for "how many times was the renderer woken" —
+ * `RenderCoreFrameDriver`'s own per-source `WakeAttribution` isn't reachable from here.
+ */
+function withFrameTally(booted: BootedEditor): {
+  instrumented: BootedEditor;
+  framesTicked: () => number;
+} {
+  let ticked = 0;
+  const instrumented: BootedEditor = {
+    ...booted,
+    flushFrames: (n = 1) => {
+      const ran = booted.flushFrames(n);
+      ticked += ran;
+      return ran;
+    },
+  };
+  return { instrumented, framesTicked: () => ticked };
+}
+
+/**
+ * Runs one script against a booted, headless editor loaded with `scene`; returns one
+ * `PerfResult` per (phase, metric). Counters are snapshotted before/after EACH step (not the
+ * whole script) so two steps sharing a phase combine into one record; an unsupported step
+ * contributes nothing, and a phase named only by such a step is absent from the result rather
+ * than reported as zero. The four `UNAVAILABLE_METRICS` are emitted as `UnavailablePerfResult`
+ * (`value: null`) instead of a measured `0`, which a comparator would otherwise read as
+ * "genuinely untouched" forever — see that map for why each is unreadable.
+ *
+ * Calls `setInteractionCostRecording(true)` directly rather than through
+ * `setFrameMetricsSink`: that path requires `DEV && sink !== null && core !== null`, and
+ * `RenderCoreFrameDriver.emitMetrics` never reaches the sink here since `recordingHost.ts`
+ * implements no `readFrameMetrics` — recording would silently stay off. Restored to its prior
+ * value in a `finally`, never unconditionally disabled. `resolveSceneTarget` is a LOWER BOUND —
+ * a call site that bypasses `countedResolveSceneTarget.ts` is invisible to it.
+ */
+export async function runScenario(opts: { scene: string; script: Script }): Promise<PerfResult[]> {
+  const booted = await bootEditor({
+    workspaceId: `perf-${opts.script.id}`,
+    ...VIEWPORT,
+  });
+
+  const wasRecording = isInteractionCostRecording();
+  setInteractionCostRecording(true);
+
+  const phaseTotals = new Map<string, Record<PerfMetric, number>>();
+  const phaseOrder: string[] = [];
+
+  function totalsFor(phase: string): Record<PerfMetric, number> {
+    let totals = phaseTotals.get(phase);
+    if (!totals) {
+      totals = zeroPhaseTotals();
+      phaseTotals.set(phase, totals);
+      phaseOrder.push(phase);
+    }
+    return totals;
+  }
+
+  async function runOneStep(step: Step): Promise<void> {
+    const { instrumented, framesTicked } = withFrameTally(booted);
+    const before = snapshotHostCounts(booted);
+    const [outcome] = await runScript(instrumented, { ...opts.script, steps: [step] });
+    const after = snapshotHostCounts(booted);
+    const interactionEvents = drainInteractionEventCosts();
+
+    if (!outcome?.executed) return;
+
+    const totals = totalsFor(step.phase);
+    totals.deltaBytes += after.deltaBytes - before.deltaBytes;
+    totals.deltaRecords += after.deltaRecords - before.deltaRecords;
+    totals.chromeBytes += after.chromeBytes - before.chromeBytes;
+    totals.hostApplyCalls += after.applyCalls - before.applyCalls;
+    totals.hostBulkCount += after.bulkCalls - before.bulkCalls;
+    totals.hostRenderCalls += after.renderCalls - before.renderCalls;
+    totals.hostModifierPushes += after.modifierPushes - before.modifierPushes;
+    // framesRendered and hostRenderCalls read the same delta here: this host renders
+    // exactly when a tick's `rendered` is true, though the two stay distinct fields.
+    totals.framesRendered += after.renderCalls - before.renderCalls;
+    totals.framesSignalled += framesTicked();
+
+    for (const event of interactionEvents) {
+      totals.effectiveSceneGraph += event.ops.effectiveSceneGraph ?? 0;
+      totals.resolveSceneTarget += event.ops.resolveSceneTarget ?? 0;
+      totals.hitTestGrab += event.ops.hitTestGrab ?? 0;
+    }
+  }
+
+  try {
+    await loadScene(booted.doc, opts.scene);
+    // Settle the load's bulk delta first so hydration cost doesn't land in phase 1.
+    booted.flushFrames(SETTLE_FRAMES_AFTER_LOAD);
+    booted.resetCounters();
+    drainInteractionEventCosts();
+
+    for (const step of opts.script.steps) await runOneStep(step);
+  } finally {
+    setInteractionCostRecording(wasRecording);
+    await booted.destroy();
+  }
+
+  const results: PerfResult[] = [];
+  for (const phase of phaseOrder) {
+    const totals = phaseTotals.get(phase)!;
+    for (const metric of PERF_METRICS) {
+      const common = {
+        target: 'node-headless' as const,
+        scene: opts.scene,
+        script: opts.script.id,
+        phase,
+        metric,
+        label: METRIC_LABELS[metric],
+        unit: METRIC_UNITS[metric],
+        lowerIsBetter: true as const,
+      };
+      const reason = UNAVAILABLE_METRICS.get(metric);
+      results.push(
+        reason !== undefined
+          ? { ...common, value: null, unavailable: true, reason }
+          : { ...common, value: totals[metric], unavailable: false },
+      );
+    }
+  }
+  return results;
+}
