@@ -1,37 +1,8 @@
 /**
- * The boxes the selection chrome draws and the transform handles ride — ONE per
- * SCOPE, measured from the live (presence-aware) transforms.
- *
- * WHY PER SCOPE. A selection splits into scopes — groups of selected nodes that
- * share a parent — and each of them transforms as its own rigid body: a rotation
- * turns each about its own centre, a resize grows each from its own anchor.
- * MEASURED (probe R5): the number of boxes a user sees equals the number of
- * scopes. Drawing one box over the whole selection put the rotate control on a
- * centre neither group turns about, so grabbing it moved both groups around
- * points that were not under the handle.
- *
- * WHY IT LIVES HERE and not beside any one consumer: the chrome producer draws
- * these boxes, the interaction hit-tests handles on them, and the selection
- * handler grabs their interiors to drag the selection — and if each measured a
- * box of its own they would agree only on the cases anybody checks by hand.
- * `collectSelectionChrome`, `buildSelectionHitGeometry` and
- * `hitTestSelectionScopeBoxes` (below) all read this one derivation, so what the
- * user sees, what the user can resize, and what the user can drag are one answer.
- *
- * THE BOX FRAME IS ONE QUESTION, ASKED ONCE. `isSingleElementSelection` (engine)
- * owns the measured rule: the box turns with its content only when the selection
- * is exactly one element; from two upward every scope's box is axis-aligned,
- * even when its members share a rotation. The single-element box therefore
- * carries BOTH of that element's angles — a node the model sheared is a
- * parallelogram and its outline has to hug it — while every other box carries
- * neither.
- *
- * ONE FORMULA, NO BRANCH. Each box is the bounding rectangle of its members'
- * corners MEASURED IN THE BOX'S OWN FRAME, then expressed back in world space.
- * At the axis-aligned frame that is the plain world AABB; at a lone element's
- * own frame its corners are exactly the rectangle `(0,0)..(w,h)`, so the box
- * comes out as that element's own box to the last bit. A branch would have been
- * two derivations that have to agree.
+ * Shared transform frame for the whole selection. Parent scopes retain their
+ * local coordinate systems for patches, but publish the same world box, so
+ * chrome, hit testing, resizing and rotation use one set of controls/pivot.
+ * Single-node selection preserves the node's own rotation and shear.
  */
 import {
   affineBoxCenter,
@@ -83,11 +54,11 @@ export interface SelectionScopeBoxInputs {
 }
 
 /**
- * Split the selection into scopes and measure each one's world box.
+ * Retain parent scopes for local patches and assign their shared world box.
  *
  * Scope order follows `resolveScopes` — the parent's first appearance in the
  * selection — so an index into this array is stable for the whole gesture and is
- * what the hit test reports back as "the box whose handle you grabbed".
+ * kept for gesture patching. The shared controls use index zero.
  *
  * A scope whose members have all disappeared from the graph, or whose box is
  * non-finite, is dropped: there is nothing to draw and nothing to grab.
@@ -247,7 +218,16 @@ export function selectionScopeBoxes(
     if (!isFiniteAffineBox(box)) continue;
     out.push({ scope, box });
   }
-  return out;
+  if (out.length <= 1) return out;
+  const bounds = boundsFromPoints(
+    out.flatMap(({ box }) => [
+      { x: box.x, y: box.y },
+      { x: box.x + box.width, y: box.y + box.height },
+    ]),
+  );
+  const box = { ...bounds, rotation: 0, skew: 0 };
+  if (!isFiniteAffineBox(box)) return [];
+  return out.map(({ scope }) => ({ scope, box }));
 }
 
 /**
@@ -256,7 +236,7 @@ export function selectionScopeBoxes(
  *
  * This is what makes the selection box a GRAB SURFACE: the interior of a drawn
  * box is draggable whether or not any element is painted under the pointer, and
- * a selection that reaches into two parents advertises two such interiors. It
+ * a selection that reaches into two parents still advertises one shared interior. It
  * lives here rather than beside the gesture because the answer is a property of
  * the box — a box carries a rotation and a shear, so "inside" is a question only
  * its own frame can answer, and asking it anywhere else would be measuring the

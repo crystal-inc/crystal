@@ -22,6 +22,7 @@ import type {
   EditCapability,
   EditDecision,
   EditTargetContext,
+  PropertyAvailability,
   PropertyTarget,
   PropertyValue,
   ResolveEditDecisionInput,
@@ -518,17 +519,13 @@ function nodeCollectionItems(
 function resolveOneTargetDecision(
   property: PropertyTarget,
   context: EditTargetContext,
+  definition: PropertySchemaDefinition,
+  isLockProperty: boolean,
 ): EditDecision {
-  const definition = getPropertyDefinition(property);
   if (!isSupported(property, context, definition)) {
     return { enabled: false, reason: 'unsupported' };
   }
   if (context.readOnly) return { enabled: false, reason: 'read-only' };
-  const isLockProperty =
-    property.kind === 'component-field' &&
-    property.component === 'appearance' &&
-    property.path.length === 1 &&
-    property.path[0] === 'locked';
   if (context.node.components.appearance.locked && !isLockProperty) {
     return { enabled: false, reason: 'locked' };
   }
@@ -544,29 +541,58 @@ function resolveOneTargetDecision(
   return { enabled: true };
 }
 
-export function resolveEditDecision({
-  property,
-  targets,
-}: ResolveEditDecisionInput): EditDecision {
-  if (targets.length === 0) return { enabled: false, reason: 'unsupported' };
+/** One selection traversal for support and editability; no per-target arrays. */
+export function resolvePropertyAvailability(
+  input: ResolveEditDecisionInput,
+): PropertyAvailability {
+  return evaluatePropertySelection(input, true);
+}
 
-  const decisions = targets.map((target) =>
-    resolveOneTargetDecision(property, target),
-  );
-  if (decisions.every((decision) => decision.enabled)) {
-    return { enabled: true };
-  }
+export function resolveEditDecision(
+  input: ResolveEditDecisionInput,
+): EditDecision {
+  return evaluatePropertySelection(input, false).decision;
+}
 
-  const reasons = new Set(
-    decisions.map((decision) =>
-      decision.enabled ? 'enabled' : decision.reason,
-    ),
-  );
-  if (targets.length > 1 && reasons.size > 1) {
-    return { enabled: false, reason: 'mixed-selection' };
+function evaluatePropertySelection(
+  { property, targets }: ResolveEditDecisionInput,
+  includeSupport: boolean,
+): PropertyAvailability {
+  if (targets.length === 0) {
+    return {
+      supported: false,
+      decision: { enabled: false, reason: 'unsupported' },
+    };
   }
-  const first = decisions[0];
-  return first?.enabled === false
-    ? first
-    : { enabled: false, reason: 'mixed-selection' };
+  const definition = getPropertyDefinition(property);
+  const isLockProperty =
+    property.kind === 'component-field' &&
+    property.component === 'appearance' &&
+    property.path.length === 1 &&
+    property.path[0] === 'locked';
+  let first: EditDecision | undefined;
+  let mixed = false;
+  let supported = true;
+  for (const target of targets) {
+    const next = resolveOneTargetDecision(
+      property,
+      target,
+      definition,
+      isLockProperty,
+    );
+    if (!next.enabled && next.reason === 'unsupported') supported = false;
+    if (first === undefined) first = next;
+    else if (
+      first.enabled !== next.enabled ||
+      (!first.enabled && !next.enabled && first.reason !== next.reason)
+    )
+      mixed = true;
+    // Once both answers are final, later targets cannot change the result.
+    // Decision-only callers can finish as soon as restriction reasons differ.
+    if (mixed && (!includeSupport || !supported)) break;
+  }
+  return {
+    supported,
+    decision: mixed ? { enabled: false, reason: 'mixed-selection' } : first!,
+  };
 }

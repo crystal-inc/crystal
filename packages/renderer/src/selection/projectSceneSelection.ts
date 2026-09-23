@@ -1,4 +1,4 @@
-import type { EditTargetContext } from '@repo/engine/nodes';
+import { hasComponent, type EditTargetContext } from '@repo/engine/nodes';
 import { countedResolveSceneTarget } from '../interactions/helpers/countedResolveSceneTarget';
 import type { Bounds } from '@repo/engine/geometry';
 import {
@@ -122,6 +122,9 @@ export function instanceAwareNodeBounds(
   fallback: (nodeId: string) => Bounds,
 ): (nodeId: string) => Bounds {
   return (nodeId) => {
+    const node = input.graph.getNode(nodeId);
+    if (node === undefined || !hasComponent(node, 'instance'))
+      return fallback(nodeId);
     const resolved = countedResolveSceneTarget({
       ...input,
       target: { kind: 'node', nodeId },

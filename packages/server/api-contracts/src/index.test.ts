@@ -5,14 +5,15 @@ describe('public API contract cutover', () => {
   it('publishes the product surfaces and the frozen frontierRun v2 contract only', () => {
     expect(Object.keys(apiContract).sort()).toEqual([
       'ai',
+      'canvasAutocomplete',
       'capture',
-      'frontierDev',
       'frontierRun',
       'specializedWork',
     ]);
-    // The draft route is server-private; the legacy accept/commit design write
-    // path is not published at all — `frontierRun` is the v2 surface.
+    // Retired generation experiments must not re-enter the product registry.
     expect(apiContract).not.toHaveProperty('frontierDraft');
+    expect(apiContract).not.toHaveProperty('frontierDev');
+    expect(apiContract).not.toHaveProperty('frontierAttended');
     expect(apiContract.frontierRun).toHaveProperty('start');
     expect(apiContract.frontierRun).not.toHaveProperty('accept');
     expect(apiContract.frontierRun).not.toHaveProperty('commit');

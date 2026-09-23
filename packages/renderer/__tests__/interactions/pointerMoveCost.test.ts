@@ -22,6 +22,7 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import {
+  beginInteractionOps,
   drainInteractionOps,
   setInteractionCostRecording,
 } from '../../src/interactions/interactionCost';
@@ -33,7 +34,6 @@ describe('one idle pointermove', () => {
   beforeEach(() => {
     handler = new SelectionHandler();
     setInteractionCostRecording(true);
-    drainInteractionOps();
   });
 
   afterEach(() => setInteractionCostRecording(false));
@@ -47,6 +47,7 @@ describe('one idle pointermove', () => {
     const h = makeHarness(graph);
     handler.init(h.ctx);
 
+    beginInteractionOps();
     handler.onPointerMove(move(100, 90), makeCanvas());
 
     const ops = drainInteractionOps();
@@ -60,6 +61,7 @@ describe('one idle pointermove', () => {
     const h = makeHarness(createStandaloneSceneGraph());
     handler.init(h.ctx);
 
+    beginInteractionOps();
     handler.onPointerMove(move(10, 10), makeCanvas());
 
     // Even with nothing under the pointer, the read is built before the hit

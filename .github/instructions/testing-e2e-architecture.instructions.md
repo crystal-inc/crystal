@@ -1,0 +1,1 @@
+../../.oneagent/rules/testing-e2e-architecture.md

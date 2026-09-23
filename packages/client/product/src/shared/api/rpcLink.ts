@@ -4,7 +4,6 @@ import {
   browserAuthSession,
   type RpcSessionAuthority,
 } from '@/features/auth/authSession';
-import { rpcRequestHeaders } from './rpcRequestHeaders';
 
 export class RpcAuthenticationUnavailableError extends Error {
   constructor() {
@@ -34,7 +33,6 @@ export function createAuthenticatedRpcLink(
   const fetchRequest = input.fetch ?? globalThis.fetch;
   return new RPCLink({
     url: input.url,
-    headers: (_options, path) => rpcRequestHeaders(path),
     fetch: async (request, init) => {
       let csrfToken: string;
       try {
@@ -91,5 +89,4 @@ export const rpcLink = env.VITE_AUTH_SIGN_IN_URL
     })
   : new RPCLink({
       url: `${env.VITE_API_URL}/rpc`,
-      headers: (_options, path) => rpcRequestHeaders(path),
     });

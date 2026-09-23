@@ -9,6 +9,7 @@ import {
   type InputLatencyEventReservation,
 } from '../render-core/latency/activeInputLatencyProbe';
 import {
+  beginInteractionOps,
   drainInteractionOps,
   isInteractionCostRecording,
   recordInteractionEventCost,
@@ -231,6 +232,7 @@ export class InteractionLayer extends EngineLayer {
     // counters inside the dispatched work are what answer "why", so this
     // bracket is the cheap half of the measurement.
     const measuring = isInteractionCostRecording();
+    if (measuring) beginInteractionOps();
     const started = measuring ? performance.now() : 0;
     let dispatched: InteractionDispatchResult;
     try {
@@ -242,6 +244,7 @@ export class InteractionLayer extends EngineLayer {
         }
       });
     } catch (error) {
+      if (measuring) drainInteractionOps();
       if (latencyReservation !== null) {
         this.cancelLatencyReservation(latencyReservation);
       }

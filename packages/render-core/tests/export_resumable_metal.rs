@@ -24,11 +24,14 @@ const REQUEST: RegionExportRequest = RegionExportRequest {
     background_rgb: 0x00fa_fafa,
 };
 
-fn load_scene(scene: &str) -> Option<Vec<u8>> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/scenes")
-        .join(format!("{scene}.delta.bin"));
-    std::fs::read(&path).ok()
+fn load_scene(name: &str) -> Vec<u8> {
+    use render_core::testing::export_fixture::{scene, Flavor};
+    scene(match name {
+        "amber" => Flavor::Amber,
+        "blue" => Flavor::Blue,
+        "offset" => Flavor::Offset,
+        _ => panic!("unknown bounded export fixture: {name}"),
+    })
 }
 
 fn state_with(scene: &str) -> Option<RenderState> {
@@ -39,7 +42,9 @@ fn state_with(scene: &str) -> Option<RenderState> {
         Viewport { surface_w: 1600.0, surface_h: 1000.0, ..Viewport::default() },
     );
     state.set_background(0x00fa_fafa, 0x00e0_e0e0, 0);
-    let bytes = load_scene(scene)?;
+    use render_core::testing::export_fixture::{FONT_BYTES, FONT_ID};
+    state.register_font(FONT_ID, FONT_ID, FONT_BYTES, 400, 0, 0);
+    let bytes = load_scene(scene);
     assert_eq!(state.apply_deltas(&bytes), 0);
     let clock = InstantClock::default();
     for _ in 0..8 {
@@ -79,9 +84,9 @@ fn drive(state: &mut RenderState, id: u32, budget_ms: f64) -> (Vec<u8>, u32) {
 
 #[test]
 fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
-    for scene in ["mixed-1k", "text-5k", "real-file"] {
+    for scene in ["amber", "blue", "offset"] {
         let Some(mut whole) = state_with(scene) else {
-            eprintln!("[skip] no Metal device or missing fixture: {scene}");
+            eprintln!("[skip] no Metal device: {scene}");
             continue;
         };
         let whole_id = whole.begin_region_export(REQUEST);
@@ -109,25 +114,7 @@ fn a_stepped_export_is_byte_identical_to_a_single_step_one() {
     }
 }
 
-/// THE SELF-CONTAINMENT PROOF, and the regression surface for the two tasks that
-/// make the hazard live (the native host steps between frames; the engine steps
-/// inside the rAF loop).
-///
-/// A resumable job reads state that keeps moving: `render()` retains the base-text
-/// cache to the VISIBLE working set, so a pan between two steps evicts exactly the
-/// entries an on-screen export used to lean on. The job therefore owns every
-/// layout it paints — and this test is what says so in behaviour rather than in a
-/// comment. It fails on the pre-fix code, where the export consulted the frame
-/// cache: the unbounded run finds those entries warm, the interleaved run finds
-/// them gone, and the text silently drops out of half the image.
-///
-/// The interleave is deliberately hostile: pan far enough that the visible set
-/// stops overlapping the old one, then run a FULL frame so the pre-pass actually
-/// performs its eviction (and `enforce_cpu_asset_budget` gets its chance).
-/// Park the editor camera over the region the export bakes and render until the
-/// per-frame text budget has made a large share of that text hot. Without this the
-/// export reuses nothing from the frame cache and an interleaved render has nothing
-/// to take away — the test would pass whether or not the job owned its layouts.
+/// Warm the live paragraphs before testing their invalidation.
 fn warm_the_export_region(state: &mut RenderState) {
     let clock = InstantClock::default();
     state.set_viewport(REQUEST.viewport_x, REQUEST.viewport_y, REQUEST.scale, 1600.0, 1000.0, 1.0);
@@ -136,22 +123,15 @@ fn warm_the_export_region(state: &mut RenderState) {
     }
 }
 
-/// THE SELF-CONTAINMENT PROOF, and the regression surface for the two tasks that
-/// make the hazard live (the native host steps between frames; the engine steps
-/// inside the rAF loop).
-///
-/// A resumable job reads state that keeps moving: `render()` retains the base-text
-/// cache to the VISIBLE working set, so panning between two steps evicts exactly
-/// the entries an on-screen export would have leaned on. The job therefore owns
-/// every layout it paints — and this is what says so in behaviour rather than in a
-/// comment. On the pre-fix code, where the export consulted the frame cache, the
-/// unbounded run finds those entries warm and this one finds them gone, so text
-/// drops out of the image.
+/// A pinned export must keep its original pixels while a real scene replacement
+/// discards the live text cache and interleaved renders refill it with different
+/// content under the same IDs. Panning alone cannot guarantee eviction now that
+/// valid offscreen paragraphs are retained.
 #[test]
 fn an_interleaved_render_does_not_change_the_exported_bytes() {
-    // `text-5k` is the scene with enough text for the eviction to bite.
-    let Some(mut whole) = state_with("text-5k") else {
-        eprintln!("[skip] no Metal device or missing fixture");
+    // The bounded fixture has 128 distinct fonted text IDs.
+    let Some(mut whole) = state_with("blue") else {
+        eprintln!("[skip] no Metal device");
         return;
     };
     warm_the_export_region(&mut whole);
@@ -159,15 +139,16 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
     let (single, _) = drive(&mut whole, whole_id, f64::INFINITY);
     assert!(!single.is_empty(), "produced no bytes");
 
-    let mut stepped = state_with("text-5k").expect("second state");
+    let mut stepped = state_with("blue").expect("second state");
     warm_the_export_region(&mut stepped);
     let clock = InstantClock::default();
+    assert!(!stepped.text_layout_snapshot(1).is_empty(), "live text must be warm");
     let stepped_id = stepped.begin_region_export(REQUEST);
 
     let mut steps = 0u32;
     let mut panned = 0.0f32;
     let chunked = loop {
-        let frame = stepped.export_step(2.0, &clock);
+        let frame = stepped.export_step(0.0, &clock);
         steps += 1;
         assert!(steps < 100_000, "export never completed");
         if frame == FrameType::Full {
@@ -176,18 +157,13 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
                 other => panic!("unexpected outcome {other:?}"),
             };
         }
-        // The user keeps working while the export runs, so TWO frames land between
-        // every two steps: one somewhere else, which retains the base-text cache to
-        // that view and so evicts the export's region, and one back over the
-        // export's own region, which re-warms part of it. Whatever the next batch
-        // reuses is therefore gone by the frame after it — which is the whole
-        // hazard, reproduced on every step instead of at a guessed one.
-        //
-        // Doing it EVERY step is deliberate. The text an export reuses sits at the
-        // END of its walk, so a single pan at any fixed step lands before reuse has
-        // begun (measured: it evicts the cache while the walk is still 160
-        // candidates short of the first reusable node) and the test would pass on
-        // broken code.
+        if steps == 1 {
+            assert_eq!(stepped.apply_deltas(&load_scene("amber")), 0);
+            assert!(stepped.text_layout_snapshot(1).is_empty(), "bulk replacement must discard the old live paragraphs");
+        }
+        // The old export stays pinned while the editor renders both a disjoint
+        // view and the changed scene. Neither missing nor newly laid-out live
+        // paragraphs may replace the export's original Blue text.
         panned += 1200.0;
         stepped.set_viewport(-panned, -panned, 1.0, 1600.0, 1000.0, 1.0);
         stepped.render(16.0, &clock);
@@ -197,8 +173,11 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
         stepped.render(16.0, &clock);
     };
 
-    assert!(steps > 1, "a 2ms budget must force at least one yield");
+    assert!(steps > 2, "work must yield before the mandatory encode boundary");
     assert_eq!(single, chunked, "a render between steps changed the output");
+    let changed_id = stepped.begin_region_export(REQUEST);
+    let (changed, _) = drive(&mut stepped, changed_id, f64::INFINITY);
+    assert_ne!(single, changed, "the new live scene must have distinguishable pixels");
 }
 
 /// A budget with NOTHING TO SPEND must still make progress. `NaN` leaves
@@ -208,8 +187,8 @@ fn an_interleaved_render_does_not_change_the_exported_bytes() {
 /// this trips it on the pre-fix code and completes on the current one.
 #[test]
 fn an_export_converges_on_a_budget_with_nothing_to_spend() {
-    let Some(mut state) = state_with("mixed-1k") else {
-        eprintln!("[skip] no Metal device or missing fixture");
+    let Some(mut state) = state_with("amber") else {
+        eprintln!("[skip] no Metal device");
         return;
     };
     let request_id = state.begin_region_export(REQUEST);
@@ -228,8 +207,8 @@ fn an_export_converges_on_a_budget_with_nothing_to_spend() {
 /// on a turn that never comes.
 #[test]
 fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behind() {
-    let Some(mut state) = state_with("mixed-1k") else {
-        eprintln!("[skip] no Metal device or missing fixture");
+    let Some(mut state) = state_with("amber") else {
+        eprintln!("[skip] no Metal device");
         return;
     };
     let clock = InstantClock::default();
@@ -242,15 +221,17 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
 
     // A non-positive camera scale is rejected before anything is allocated.
     let rejected_id = state.begin_region_export(RegionExportRequest { scale: 0.0, ..REQUEST });
+    assert!(state.take_export_outcome(rejected_id).is_none(), "a queued request has no early outcome");
 
     let (running, _) = drive(&mut state, running_id, f64::INFINITY);
     assert!(
         !running.is_empty(),
         "the running export must still produce its bytes",
     );
-    let (rejected, steps) = drive(&mut state, rejected_id, f64::INFINITY);
-    assert_eq!(steps, 1, "no job means the very first step reports Full");
-    assert!(rejected.is_empty(), "a rejected request must yield no bytes");
+    assert_eq!(state.export_step(f64::INFINITY, &clock), FrameType::Full,
+        "no job means the very first step reports Full");
+    assert!(matches!(state.take_export_outcome(rejected_id), Some(ExportOutcome::Rejected)),
+        "the rejected request must return its typed rejection, not another request's bytes");
 }
 
 /// A QUEUED REQUEST STARTS CLEAN. The job ahead of it is answered from its own
@@ -277,16 +258,15 @@ fn a_rejected_request_yields_no_bytes_after_the_in_flight_export_it_queued_behin
 /// it.
 #[test]
 fn a_queued_request_inherits_nothing_from_the_export_ahead_of_it() {
-    // Small enough to export eight times in a test, and still walks ~1.5k nodes,
-    // lays out 100 text nodes and paints ~1k roots — so the sweep below crosses
-    // every phase boundary.
-    const SCENE: &str = "mixed-1k";
+    // The bounded scene crosses all work units while remaining cheap enough
+    // to repeat at every phase boundary.
+    const SCENE: &str = "amber";
     // The queued request. A different output HEIGHT, so its surface, its device
     // size and every byte it encodes differ from the one ahead of it.
     const TALLER: RegionExportRequest = RegionExportRequest { height: 400.0, ..REQUEST };
 
     let Some(mut reference) = state_with(SCENE) else {
-        eprintln!("[skip] no Metal device or missing fixture");
+        eprintln!("[skip] no Metal device");
         return;
     };
     let reference_id = reference.begin_region_export(TALLER);
@@ -359,8 +339,8 @@ fn asset_mutations_do_not_cancel_an_accepted_export() {
         }),
         ("unregister_asset", &|state: &mut RenderState| state.unregister_asset(1)),
     ] {
-        let Some(mut state) = state_with("text-5k") else {
-            eprintln!("[skip] no Metal device or missing fixture");
+        let Some(mut state) = state_with("blue") else {
+            eprintln!("[skip] no Metal device");
             return;
         };
         let clock = InstantClock::default();
@@ -380,8 +360,8 @@ fn asset_mutations_do_not_cancel_an_accepted_export() {
 
 #[test]
 fn a_font_arriving_mid_export_does_not_cancel_it() {
-    let Some(mut state) = state_with("text-5k") else {
-        eprintln!("[skip] no Metal device or missing fixture");
+    let Some(mut state) = state_with("blue") else {
+        eprintln!("[skip] no Metal device");
         return;
     };
     let clock = InstantClock::default();
@@ -414,8 +394,8 @@ fn a_font_arriving_mid_export_does_not_cancel_it() {
 /// pre-pass counts it.
 #[test]
 fn an_export_does_not_write_to_the_frame_text_counters() {
-    let Some(mut state) = state_with("text-5k") else {
-        eprintln!("[skip] no Metal device or missing fixture");
+    let Some(mut state) = state_with("blue") else {
+        eprintln!("[skip] no Metal device");
         return;
     };
     let clock = InstantClock::default();
@@ -447,8 +427,8 @@ fn an_export_does_not_write_to_the_frame_text_counters() {
 
 #[test]
 fn a_delta_arriving_mid_export_does_not_cancel_it() {
-    let Some(mut state) = state_with("text-5k") else {
-        eprintln!("[skip] no Metal device or missing fixture");
+    let Some(mut state) = state_with("blue") else {
+        eprintln!("[skip] no Metal device");
         return;
     };
     let clock = InstantClock::default();
@@ -458,9 +438,47 @@ fn a_delta_arriving_mid_export_does_not_cancel_it() {
     // The job captured `roots` and, for a node export, a surface sized from
     // bounds. Resuming across a scene change would paint a hybrid of two
     // documents, which is exactly what byte-identity forbids.
-    let bytes = load_scene("mixed-1k").expect("fixture");
+    let bytes = load_scene("amber");
     state.apply_deltas(&bytes);
 
     let (bytes, _) = drive(&mut state, request_id, f64::INFINITY);
     assert!(!bytes.is_empty(), "an accepted export was cancelled by a delta");
+}
+
+
+/// Generated benchmark scenes are intentionally outside accepted-job tests.
+/// When present, their real payload must still receive the typed byte rejection.
+#[test]
+fn oversized_generated_text_fixtures_have_a_typed_rejection() {
+    for name in ["text-5k", "real-file"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/scenes")
+            .join(format!("{name}.delta.bin"));
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("[skip] optional oversized fixture missing: {name}");
+                continue;
+            }
+            Err(error) => panic!("cannot read {}: {error}", path.display()),
+        };
+        let (ctx, screen) = render_core::platform::metal::offscreen_pair(1600, 1000)
+            .expect("Metal device required for oversized export admission coverage");
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        assert_eq!(state.apply_deltas(&bytes), 0, "{name}: fixture applies");
+        let id = state.begin_region_export(REQUEST);
+        let clock = InstantClock::default();
+        let mut done = false;
+        for _ in 0..100_000 {
+            if state.export_step(8.0, &clock) == FrameType::Full {
+                done = true;
+                break;
+            }
+        }
+        assert!(done, "{name}: admission did not terminate");
+        assert!(
+            matches!(state.take_export_outcome(id), Some(ExportOutcome::ResourceBytes)),
+            "{name}: oversized real text payload must have a typed byte rejection",
+        );
+    }
 }

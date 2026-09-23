@@ -1600,8 +1600,8 @@ describe('TransformInteraction resize — a turned multi-selection is stretched 
  * The two scopes are given DIFFERENT widths on purpose: with equal boxes both
  * models produce the same factor and the case proves nothing.
  */
-describe('TransformInteraction resize — each scope grows from its own anchor', () => {
-  it('gives two frames two different factors from one drag', async () => {
+describe('TransformInteraction resize — parent scopes share one world anchor', () => {
+  it('resizes members in different parents with one shared factor', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
     addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
@@ -1615,7 +1615,7 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
     // each, at that scope's own east edge (600..700 in `f1`, 1150..1350 in
     // `f2`). There is no hull box: nothing is drawn at x = 1350 spanning both.
     const eastHandles = eachHandlePoint(graph, ctx, selectedIds, 'e');
-    expect(eastHandles.map((p) => p.x)).toEqual([700, 1350]);
+    expect(eastHandles.map((p) => p.x)).toEqual([1350]);
 
     // The user grabs the FIRST scope's handle; the drag is shared by both.
     await resize(graph, ctx, selectedIds, 'e', { x: 100, y: 0 });
@@ -1625,10 +1625,10 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
     // Each anchors on its own west edge, so neither origin moves.
     const a = transformOf(graph, 'a');
     expect(a.x).toBe(100);
-    expect(a.width).toBe(200);
+    expect(a.width).toBe(113);
     const d = transformOf(graph, 'd');
-    expect(d.x).toBe(150);
-    expect(d.width).toBe(300);
+    expect(d.x).toBe(223);
+    expect(d.width).toBe(227);
     // Neither scope was dragged vertically, so nothing moved on Y.
     expect(a.y).toBe(100);
     expect(d.y).toBe(150);
@@ -1651,8 +1651,8 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
   it('shears two turned single-member scopes rather than turning each box', async () => {
     const ANGLE = 30;
     const DRAG = 100;
-    const WIDTH_A = 136.60254;
-    const WIDTH_D = 223.205081;
+    const WIDTH_A = 779.9038105676659;
+    const WIDTH_D = WIDTH_A;
 
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
@@ -1683,7 +1683,7 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
       { id: 'd', f: (WIDTH_D + DRAG) / WIDTH_D, width: 200, height: 100 },
     ];
     // Different boxes, different factors — so this is not one factor twice.
-    expect(Math.abs(cases[0]!.f - cases[1]!.f)).toBeGreaterThan(0.1);
+    expect(cases[0]!.f).toBe(cases[1]!.f);
 
     for (const c of cases) {
       const box = transformOf(graph, c.id);
@@ -1855,81 +1855,81 @@ const MODIFIER_EXPECTED: Record<
   none: {
     a: {
       id: 'a',
-      x: 106,
-      y: 128,
-      width: 208,
-      height: 97,
-      rotation: 20.99000128633884,
-      skew: -4.166013603549118,
+      x: 101,
+      y: 121,
+      width: 148,
+      height: 74,
+      rotation: 22.844739260931334,
+      skew: -0.3113383344931293,
     },
     b: {
       id: 'b',
-      x: 187,
-      y: 167,
-      width: 285,
-      height: 159,
-      rotation: 21.36672481211633,
-      skew: -3.361682110833499,
+      x: 245,
+      y: 194,
+      width: 233,
+      height: 137,
+      rotation: 22.844739260931334,
+      skew: -0.3113383344931293,
     },
   },
   shift: {
     a: {
       id: 'a',
-      x: 104,
-      y: 132,
-      width: 211,
-      height: 105,
-      rotation: 23,
-      skew: 0,
+      x: 100,
+      y: 121,
+      width: 148,
+      height: 74,
+      rotation: 23.0,
+      skew: -0.0,
     },
     b: {
       id: 'b',
-      x: 185,
-      y: 172,
-      width: 289,
-      height: 171,
-      rotation: 23,
-      skew: 0,
+      x: 245,
+      y: 200,
+      width: 233,
+      height: 138,
+      rotation: 23.0,
+      skew: -0.0,
     },
   },
   alt: {
     a: {
       id: 'a',
-      x: 32,
-      y: 93,
-      width: 276,
-      height: 124,
-      rotation: 19.969818519939054,
-      skew: -6.404691430759158,
+      x: 22,
+      y: 79,
+      width: 156,
+      height: 77,
+      rotation: 22.705722199123517,
+      skew: -0.5915039940671107,
     },
     b: {
       id: 'b',
-      x: 115,
-      y: 131,
-      width: 351,
-      height: 189,
-      rotation: 20.342227104333915,
-      skew: -5.57686283717203,
+      x: 231,
+      y: 186,
+      width: 246,
+      height: 144,
+      rotation: 22.705722199123517,
+      skew: -0.5915039940671107,
     },
   },
   shiftAlt: {
     a: {
       id: 'a',
-      x: 29,
-      y: 85,
-      width: 282,
-      height: 141,
-      rotation: 23,
-      skew: 0,
+      x: 22,
+      y: 73,
+      width: 157,
+      height: 78,
+      rotation: 23.0,
+      skew: -0.0,
     },
     b: {
       id: 'b',
-      x: 111,
-      y: 119,
-      width: 357,
-      height: 211,
-      rotation: 23,
-      skew: 0,
+      x: 231,
+      y: 190,
+      width: 246,
+      height: 146,
+      rotation: 23.0,
+      skew: -0.0,
     },
   },
 };

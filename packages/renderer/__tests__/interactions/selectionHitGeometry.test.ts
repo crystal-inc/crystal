@@ -23,7 +23,12 @@ function makeNode(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0, ...over },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   } as unknown as BaseNode;
 }
@@ -72,7 +77,9 @@ describe('buildSelectionHitGeometry', () => {
   });
 
   it('emits 8 handles + 4 corners for a single unrotated node (identity viewport)', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
     expect(geom.handles).toHaveLength(8);
     expect(geom.corners).toHaveLength(4);
@@ -111,7 +118,14 @@ describe('buildSelectionHitGeometry', () => {
    * transposed axis cannot pass either.
    */
   it('rides the parallelogram of a sheared node, not a rotated rectangle', () => {
-    const box = { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -18 };
+    const box = {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 30,
+      skew: -18,
+    };
     const graph = makeGraph({ a: makeNode('a', box) });
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
 
@@ -140,12 +154,23 @@ describe('buildSelectionHitGeometry', () => {
     const plainGeom = buildSelectionHitGeometry(inputs(plain, new Set(['a'])));
     const plainSw = plainGeom.handles.find((h) => h.position === 'sw')!;
     const shearedSw = geom.handles.find((h) => h.position === 'sw')!;
-    expect(Math.hypot(plainSw.screenX - shearedSw.screenX, plainSw.screenY - shearedSw.screenY))
-      .toBeGreaterThan(1);
+    expect(
+      Math.hypot(
+        plainSw.screenX - shearedSw.screenX,
+        plainSw.screenY - shearedSw.screenY,
+      ),
+    ).toBeGreaterThan(1);
   });
 
   it('uses the affine box centre for rotated corner directions', () => {
-    const box = { x: 10, y: 20, width: 100, height: 50, rotation: 30, skew: -18 };
+    const box = {
+      x: 10,
+      y: 20,
+      width: 100,
+      height: 50,
+      rotation: 30,
+      skew: -18,
+    };
     const graph = makeGraph({ a: makeNode('a', box) });
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
     const centre = mapAffinePoint(transformAffine(box), {
@@ -161,7 +186,9 @@ describe('buildSelectionHitGeometry', () => {
       box.skew,
     );
 
-    for (const [got, point] of geom.corners.map((corner, index) => [corner, corners[index]!] as const)) {
+    for (const [got, point] of geom.corners.map(
+      (corner, index) => [corner, corners[index]!] as const,
+    )) {
       const dx = point.x - centre.x;
       const dy = point.y - centre.y;
       const length = Math.hypot(dx, dy);
@@ -188,48 +215,53 @@ describe('buildSelectionHitGeometry', () => {
     expect(se.screenY).toBeCloseTo(150);
   });
 
-  /**
-   * MEASURED (probe R5): one box per scope. A selection across two frames
-   * therefore advertises TWO grabbable boxes — sixteen handles and eight rotate
-   * corners — and every one of them says which box it belongs to, because a
-   * rotation is measured about the centre of the box whose control was grabbed.
-   *
-   * The frames sit at different offsets and the members are different sizes, so
-   * a single hull box would put its handles somewhere neither of these is.
-   */
-  it('advertises one handle set per scope, each tagged with its box', () => {
+  it('advertises one shared handle set across parent scopes', () => {
     const graph = makeGraph({
-      f1: makeNode('f1', { x: 500, y: 300, width: 2000, height: 2000 }, 'frame'),
-      f2: makeNode('f2', { x: 1000, y: 700, width: 2000, height: 2000 }, 'frame'),
-      a: { ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }), parentId: 'f1' },
-      d: { ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }), parentId: 'f2' },
+      f1: makeNode(
+        'f1',
+        { x: 500, y: 300, width: 2000, height: 2000 },
+        'frame',
+      ),
+      f2: makeNode(
+        'f2',
+        { x: 1000, y: 700, width: 2000, height: 2000 },
+        'frame',
+      ),
+      a: {
+        ...makeNode('a', { x: 100, y: 100, width: 100, height: 100 }),
+        parentId: 'f1',
+      },
+      d: {
+        ...makeNode('d', { x: 150, y: 150, width: 200, height: 100 }),
+        parentId: 'f2',
+      },
     });
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a', 'd'])));
 
     expect(geom.scopes.map((s) => s.scope.parentId)).toEqual(['f1', 'f2']);
-    expect(geom.handles).toHaveLength(16);
-    expect(geom.corners).toHaveLength(8);
+    expect(geom.handles).toHaveLength(8);
+    expect(geom.corners).toHaveLength(4);
 
-    // Each box's east handle sits on ITS OWN east edge, and reports its index.
+    // The shared east handle sits on the whole selection hull.
     const east = geom.handles.filter((h) => h.position === 'e');
-    expect(east.map((h) => ({ scopeIndex: h.scopeIndex, screenX: h.screenX }))).toEqual([
-      { scopeIndex: 0, screenX: 700 },
-      { scopeIndex: 1, screenX: 1350 },
-    ]);
+    expect(
+      east.map((h) => ({ scopeIndex: h.scopeIndex, screenX: h.screenX })),
+    ).toEqual([{ scopeIndex: 0, screenX: 1350 }]);
 
-    // Grabbing the second box's east handle reports the second scope — that
-    // index is what the gesture measures its pivot from.
-    expect(hitTestHandles(1350, 900, geom)).toEqual({
+    // The gesture uses the shared box and pivot at index zero.
+    expect(hitTestHandles(1350, 675, geom)).toEqual({
       type: 'handle',
       position: 'e',
-      scopeIndex: 1,
+      scopeIndex: 0,
     });
   });
 });
 
 describe('buildSelectionHitGeometry → hitTestHandles (render-agnostic handle grab)', () => {
   it('hits the resize handle under a screen point on a selection handle', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
     // Click dead-on the nw handle (10, 20).
     expect(hitTestHandles(10, 20, geom)).toEqual({
@@ -240,7 +272,9 @@ describe('buildSelectionHitGeometry → hitTestHandles (render-agnostic handle g
   });
 
   it('returns null in the selection interior (no handle, no rotate arc)', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }),
+    });
     const geom = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
     // Dead center of the box (60, 45) — far from any handle/corner.
     expect(hitTestHandles(60, 45, geom)).toBeNull();

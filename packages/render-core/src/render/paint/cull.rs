@@ -172,6 +172,8 @@ pub(super) fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
 /// constructible from a corrupt delta) can't wedge the walk. Self-ids are
 /// included (a candidate is trivially relevant). Pure over the pool; no Skia.
 pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> HashSet<u32> {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::AncestorClosure);
     let mut relevant: HashSet<u32> = HashSet::with_capacity(candidates.len() * 2);
     for &candidate in candidates {
         let mut id = candidate;

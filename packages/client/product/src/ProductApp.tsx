@@ -70,8 +70,8 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
-import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
-import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
+import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
+import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { AuthBoundary } from '@/features/auth';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
@@ -82,18 +82,6 @@ import type {
   ProductServices,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
-
-const FrontierEvaluatorRoute = import.meta.env.DEV
-  ? lazy(() =>
-      import('@/features/frontier-evaluator/FrontierEvaluatorRoute').then(
-        (module) => ({ default: module.FrontierEvaluatorRoute }),
-      ),
-    )
-  : null;
-
-const frontierEvaluatorRoutePath = import.meta.env.DEV
-  ? '/dev/frontier-evaluator'
-  : null;
 
 if (import.meta.env.DEV) installEditorDevtools();
 
@@ -274,7 +262,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   const routes = (
-    <RouterProvider>
+    <>
       <ReactProfilerBoundary id='route'>
         <AppRoutes
           screens={composition.screens}
@@ -284,11 +272,10 @@ function ProductRuntime({ composition }: ProductAppProps) {
       </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
-    </RouterProvider>
+    </>
   );
 
-  // Both providers are non-blocking and sit ABOVE the router, because both
-  // capabilities are read from both sides of it: the dashboard lists and renames
+  // Both providers are non-blocking and cover every route: the dashboard lists and renames
   // workspaces, and the editor names the open one, records its visit and drives
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
@@ -316,7 +303,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   );
 
   return (
-    <>
+    <RouterProvider>
       {auth ? (
         <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
           {product}
@@ -327,29 +314,10 @@ function ProductRuntime({ composition }: ProductAppProps) {
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
       {import.meta.env.DEV ? <EditorDevtools /> : null}
-    </>
+    </RouterProvider>
   );
 }
 
 export function ProductApp({ composition }: ProductAppProps) {
-  const isFrontierEvaluatorRoute =
-    FrontierEvaluatorRoute !== null &&
-    frontierEvaluatorRoutePath !== null &&
-    window.location.pathname === frontierEvaluatorRoutePath;
-
-  if (import.meta.env.DEV && isFrontierEvaluatorRoute) {
-    return (
-      <Suspense
-        fallback={
-          <main aria-label='Frontier blinded evaluator'>
-            Loading blinded candidate renders…
-          </main>
-        }
-      >
-        <FrontierEvaluatorRoute />
-      </Suspense>
-    );
-  }
-
   return <ProductRuntime composition={composition} />;
 }

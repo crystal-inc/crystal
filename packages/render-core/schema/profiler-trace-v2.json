@@ -6,56 +6,1747 @@
   "maxCauseRefs": 8,
   "maxSubjectSamples": 16,
   "maxSitePathBytes": 512,
-  "producers": ["ts", "native-render", "native-watchdog", "session-writer", "wasm-render"],
-  "producerIds": { "ts": 1, "native-render": 2, "native-watchdog": 3, "session-writer": 4, "wasm-render": 5 },
-  "probes": ["ts-routing", "native-cpu", "gpu-timestamps", "queue", "present", "pixel-verification", "input-to-present"],
-  "probeIds": { "ts-routing": 1, "native-cpu": 2, "gpu-timestamps": 3, "queue": 4, "present": 5, "pixel-verification": 6, "input-to-present": 7 },
-  "clocks": ["performance-now", "rust-instant", "metal-gpu", "display-present"],
-  "clockIds": { "performance-now": 1, "rust-instant": 2, "metal-gpu": 3, "display-present": 4 },
-  "lossSources": ["ts-pending-queue", "native-recorder", "native-runtime", "causal-overflow", "session-writer"],
-  "lossSourceIds": { "ts-pending-queue": 1, "native-recorder": 2, "native-runtime": 3, "causal-overflow": 4, "session-writer": 5 },
-  "recordKinds": ["trace-capabilities", "trace-context", "scenario-marker", "gesture-marker", "frame-summary", "canvas-event", "incident-start", "incident-stop", "profiler-health", "records-dropped", "session-stop"],
-  "recordKindIds": { "trace-capabilities": 1, "trace-context": 2, "scenario-marker": 3, "gesture-marker": 4, "frame-summary": 5, "canvas-event": 6, "incident-start": 7, "incident-stop": 8, "profiler-health": 9, "records-dropped": 10, "session-stop": 11 },
-  "actions": ["signal", "invalidate", "schedule", "lookup", "allocate", "process", "reuse", "drop", "submit", "present", "verify"],
-  "actionIds": { "signal": 1, "invalidate": 2, "schedule": 3, "lookup": 4, "allocate": 5, "process": 6, "reuse": 7, "drop": 8, "submit": 9, "present": 10, "verify": 11 },
-  "subjects": ["session", "input", "gesture", "scene", "viewport", "commit", "queue", "frame", "tile", "node", "text", "chrome", "geometry", "interaction", "memory", "transport", "gpu", "present", "profiler"],
-  "subjectIds": { "session": 1, "input": 2, "gesture": 3, "scene": 4, "viewport": 5, "commit": 6, "queue": 7, "frame": 8, "tile": 9, "node": 10, "text": 11, "chrome": 12, "geometry": 13, "interaction": 14, "memory": 15, "transport": 16, "gpu": 17, "present": 18, "profiler": 19 },
-  "reasons": ["manual", "deadline-miss", "queue-coalesced", "heartbeat-missing", "broken-causal-lineage", "records-dropped", "sink-degraded", "unsupported-capability"],
-  "reasonIds": { "manual": 1, "deadline-miss": 2, "queue-coalesced": 3, "heartbeat-missing": 4, "broken-causal-lineage": 5, "records-dropped": 6, "sink-degraded": 7, "unsupported-capability": 8 },
-  "confidence": ["confirmed", "high-confidence", "suspected", "unverifiable"],
-  "confidenceIds": { "confirmed": 1, "high-confidence": 2, "suspected": 3, "unverifiable": 4 },
-  "priorities": ["performance", "correctness", "health"],
-  "priorityIds": { "performance": 1, "correctness": 2, "health": 3 },
+  "producers": [
+    "ts",
+    "native-render",
+    "native-watchdog",
+    "session-writer",
+    "wasm-render"
+  ],
+  "producerIds": {
+    "ts": 1,
+    "native-render": 2,
+    "native-watchdog": 3,
+    "session-writer": 4,
+    "wasm-render": 5
+  },
+  "probes": [
+    "ts-routing",
+    "native-cpu",
+    "gpu-timestamps",
+    "queue",
+    "present",
+    "pixel-verification",
+    "input-to-present"
+  ],
+  "probeIds": {
+    "ts-routing": 1,
+    "native-cpu": 2,
+    "gpu-timestamps": 3,
+    "queue": 4,
+    "present": 5,
+    "pixel-verification": 6,
+    "input-to-present": 7
+  },
+  "clocks": [
+    "performance-now",
+    "rust-instant",
+    "metal-gpu",
+    "display-present"
+  ],
+  "clockIds": {
+    "performance-now": 1,
+    "rust-instant": 2,
+    "metal-gpu": 3,
+    "display-present": 4
+  },
+  "lossSources": [
+    "ts-pending-queue",
+    "native-recorder",
+    "native-runtime",
+    "causal-overflow",
+    "session-writer"
+  ],
+  "lossSourceIds": {
+    "ts-pending-queue": 1,
+    "native-recorder": 2,
+    "native-runtime": 3,
+    "causal-overflow": 4,
+    "session-writer": 5
+  },
+  "recordKinds": [
+    "trace-capabilities",
+    "trace-context",
+    "scenario-marker",
+    "gesture-marker",
+    "frame-summary",
+    "canvas-event",
+    "incident-start",
+    "incident-stop",
+    "profiler-health",
+    "records-dropped",
+    "session-stop"
+  ],
+  "recordKindIds": {
+    "trace-capabilities": 1,
+    "trace-context": 2,
+    "scenario-marker": 3,
+    "gesture-marker": 4,
+    "frame-summary": 5,
+    "canvas-event": 6,
+    "incident-start": 7,
+    "incident-stop": 8,
+    "profiler-health": 9,
+    "records-dropped": 10,
+    "session-stop": 11
+  },
+  "actions": [
+    "signal",
+    "invalidate",
+    "schedule",
+    "lookup",
+    "allocate",
+    "process",
+    "reuse",
+    "drop",
+    "submit",
+    "present",
+    "verify"
+  ],
+  "actionIds": {
+    "signal": 1,
+    "invalidate": 2,
+    "schedule": 3,
+    "lookup": 4,
+    "allocate": 5,
+    "process": 6,
+    "reuse": 7,
+    "drop": 8,
+    "submit": 9,
+    "present": 10,
+    "verify": 11
+  },
+  "subjects": [
+    "session",
+    "input",
+    "gesture",
+    "scene",
+    "viewport",
+    "commit",
+    "queue",
+    "frame",
+    "tile",
+    "node",
+    "text",
+    "chrome",
+    "geometry",
+    "interaction",
+    "memory",
+    "transport",
+    "gpu",
+    "present",
+    "profiler"
+  ],
+  "subjectIds": {
+    "session": 1,
+    "input": 2,
+    "gesture": 3,
+    "scene": 4,
+    "viewport": 5,
+    "commit": 6,
+    "queue": 7,
+    "frame": 8,
+    "tile": 9,
+    "node": 10,
+    "text": 11,
+    "chrome": 12,
+    "geometry": 13,
+    "interaction": 14,
+    "memory": 15,
+    "transport": 16,
+    "gpu": 17,
+    "present": 18,
+    "profiler": 19
+  },
+  "reasons": [
+    "manual",
+    "deadline-miss",
+    "queue-coalesced",
+    "heartbeat-missing",
+    "broken-causal-lineage",
+    "records-dropped",
+    "sink-degraded",
+    "unsupported-capability"
+  ],
+  "reasonIds": {
+    "manual": 1,
+    "deadline-miss": 2,
+    "queue-coalesced": 3,
+    "heartbeat-missing": 4,
+    "broken-causal-lineage": 5,
+    "records-dropped": 6,
+    "sink-degraded": 7,
+    "unsupported-capability": 8
+  },
+  "confidence": [
+    "confirmed",
+    "high-confidence",
+    "suspected",
+    "unverifiable"
+  ],
+  "confidenceIds": {
+    "confirmed": 1,
+    "high-confidence": 2,
+    "suspected": 3,
+    "unverifiable": 4
+  },
+  "priorities": [
+    "performance",
+    "correctness",
+    "health"
+  ],
+  "priorityIds": {
+    "performance": 1,
+    "correctness": 2,
+    "health": 3
+  },
   "compatibility": {
-    "producers": { "ts": 1, "native-render": 2, "native-watchdog": 3, "session-writer": 4, "wasm-render": 5 },
-    "probes": { "ts-routing": 1, "native-cpu": 2, "gpu-timestamps": 3, "queue": 4, "present": 5, "pixel-verification": 6, "input-to-present": 7 },
-    "clocks": { "performance-now": 1, "rust-instant": 2, "metal-gpu": 3, "display-present": 4 },
-    "lossSources": { "ts-pending-queue": 1, "native-recorder": 2, "native-runtime": 3, "causal-overflow": 4, "session-writer": 5 },
-    "recordKinds": { "trace-capabilities": 1, "trace-context": 2, "scenario-marker": 3, "gesture-marker": 4, "frame-summary": 5, "canvas-event": 6, "incident-start": 7, "incident-stop": 8, "profiler-health": 9, "records-dropped": 10, "session-stop": 11 },
-    "actions": { "signal": 1, "invalidate": 2, "schedule": 3, "lookup": 4, "allocate": 5, "process": 6, "reuse": 7, "drop": 8, "submit": 9, "present": 10, "verify": 11 },
-    "subjects": { "session": 1, "input": 2, "gesture": 3, "scene": 4, "viewport": 5, "commit": 6, "queue": 7, "frame": 8, "tile": 9, "node": 10, "text": 11, "chrome": 12, "geometry": 13, "interaction": 14, "memory": 15, "transport": 16, "gpu": 17, "present": 18, "profiler": 19 },
-    "reasons": { "manual": 1, "deadline-miss": 2, "queue-coalesced": 3, "heartbeat-missing": 4, "broken-causal-lineage": 5, "records-dropped": 6, "sink-degraded": 7, "unsupported-capability": 8 },
-    "confidence": { "confirmed": 1, "high-confidence": 2, "suspected": 3, "unverifiable": 4 },
-    "priorities": { "performance": 1, "correctness": 2, "health": 3 },
-    "sites": { "ts.profile.session-start": 1, "ts.profile.heartbeat": 2, "ts.native.frame-commit": 3, "ts.native.queue-coalesced": 4, "rust.native.frame-commit": 5, "rust.render.frame": 6, "rust.render.present": 7, "rust.watchdog.heartbeat-missing": 8, "rust.profile.sink": 9, "rust.profile.writer": 10, "ts.native.frame-schedule": 11, "rust.render.causal-overflow": 12, "rust.render.frame-id-exhausted": 13, "rust.profile.recorder-drop": 14, "rust.profile.runtime-encode": 15, "rust.profile.runtime-full": 16, "rust.profile.runtime-closed": 17 }
+    "producers": {
+      "ts": 1,
+      "native-render": 2,
+      "native-watchdog": 3,
+      "session-writer": 4,
+      "wasm-render": 5
+    },
+    "probes": {
+      "ts-routing": 1,
+      "native-cpu": 2,
+      "gpu-timestamps": 3,
+      "queue": 4,
+      "present": 5,
+      "pixel-verification": 6,
+      "input-to-present": 7
+    },
+    "clocks": {
+      "performance-now": 1,
+      "rust-instant": 2,
+      "metal-gpu": 3,
+      "display-present": 4
+    },
+    "lossSources": {
+      "ts-pending-queue": 1,
+      "native-recorder": 2,
+      "native-runtime": 3,
+      "causal-overflow": 4,
+      "session-writer": 5
+    },
+    "recordKinds": {
+      "trace-capabilities": 1,
+      "trace-context": 2,
+      "scenario-marker": 3,
+      "gesture-marker": 4,
+      "frame-summary": 5,
+      "canvas-event": 6,
+      "incident-start": 7,
+      "incident-stop": 8,
+      "profiler-health": 9,
+      "records-dropped": 10,
+      "session-stop": 11
+    },
+    "actions": {
+      "signal": 1,
+      "invalidate": 2,
+      "schedule": 3,
+      "lookup": 4,
+      "allocate": 5,
+      "process": 6,
+      "reuse": 7,
+      "drop": 8,
+      "submit": 9,
+      "present": 10,
+      "verify": 11
+    },
+    "subjects": {
+      "session": 1,
+      "input": 2,
+      "gesture": 3,
+      "scene": 4,
+      "viewport": 5,
+      "commit": 6,
+      "queue": 7,
+      "frame": 8,
+      "tile": 9,
+      "node": 10,
+      "text": 11,
+      "chrome": 12,
+      "geometry": 13,
+      "interaction": 14,
+      "memory": 15,
+      "transport": 16,
+      "gpu": 17,
+      "present": 18,
+      "profiler": 19
+    },
+    "reasons": {
+      "manual": 1,
+      "deadline-miss": 2,
+      "queue-coalesced": 3,
+      "heartbeat-missing": 4,
+      "broken-causal-lineage": 5,
+      "records-dropped": 6,
+      "sink-degraded": 7,
+      "unsupported-capability": 8
+    },
+    "confidence": {
+      "confirmed": 1,
+      "high-confidence": 2,
+      "suspected": 3,
+      "unverifiable": 4
+    },
+    "priorities": {
+      "performance": 1,
+      "correctness": 2,
+      "health": 3
+    },
+    "sites": {
+      "ts.profile.session-start": 1,
+      "ts.profile.heartbeat": 2,
+      "ts.native.frame-commit": 3,
+      "ts.native.queue-coalesced": 4,
+      "rust.native.frame-commit": 5,
+      "rust.render.frame": 6,
+      "rust.render.present": 7,
+      "rust.watchdog.heartbeat-missing": 8,
+      "rust.profile.sink": 9,
+      "rust.profile.writer": 10,
+      "ts.native.frame-schedule": 11,
+      "rust.render.causal-overflow": 12,
+      "rust.render.frame-id-exhausted": 13,
+      "rust.profile.recorder-drop": 14,
+      "rust.profile.runtime-encode": 15,
+      "rust.profile.runtime-full": 16,
+      "rust.profile.runtime-closed": 17,
+      "ts.native.queue-timing": 18,
+      "rust.render.diagnostics": 19
+    }
   },
   "sites": [
-    { "id": 1, "key": "ts.profile.session-start", "path": "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts", "symbol": "ContinuousProfileRecorder.start", "subsystem": "profiler", "action": "signal", "semanticDescription": "Starts a development profiling session.", "allowedReasons": ["manual"], "allowedSubjects": ["session"] },
-    { "id": 2, "key": "ts.profile.heartbeat", "path": "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts", "symbol": "ContinuousProfileRecorder.heartbeat", "subsystem": "profiler", "action": "verify", "semanticDescription": "Records the profiler heartbeat and missing-heartbeat evidence.", "allowedReasons": ["manual", "heartbeat-missing"], "allowedSubjects": ["session", "profiler"] },
-    { "id": 3, "key": "ts.native.frame-commit", "path": "apps/native/src/host/tauriRenderCoreHost.ts", "symbol": "flushFrame", "subsystem": "native-bridge", "action": "submit", "semanticDescription": "Submits a frame commit to the native render host.", "allowedReasons": ["manual", "deadline-miss"], "allowedSubjects": ["commit", "frame"] },
-    { "id": 4, "key": "ts.native.queue-coalesced", "path": "apps/native/src/host/render-core/NativeInvokeQueue.ts", "symbol": "replaceCoalesced", "subsystem": "native-bridge", "action": "drop", "semanticDescription": "Replaces a coalesced native invocation with the newest frame.", "allowedReasons": ["queue-coalesced"], "allowedSubjects": ["queue", "frame"] },
-    { "id": 5, "key": "rust.native.frame-commit", "path": "packages/render-core/src/native_api/frame_commit.rs", "symbol": "decode_frame", "subsystem": "native-api", "action": "process", "semanticDescription": "Decodes a committed frame for native rendering. For broken v1 lineage, samples[0].score is the exact unknown-contributor count while count clamps at u32.", "allowedReasons": ["manual", "broken-causal-lineage"], "allowedSubjects": ["commit", "scene"] },
-    { "id": 6, "key": "rust.render.frame", "path": "packages/render-core/src/native_api/loop.rs", "symbol": "render_until_full", "subsystem": "render", "action": "process", "semanticDescription": "Processes the render loop until the current frame is complete.", "allowedReasons": ["manual", "deadline-miss", "broken-causal-lineage"], "allowedSubjects": ["frame", "tile", "gpu"] },
-    { "id": 7, "key": "rust.render.present", "path": "packages/render-core/src/native_api/loop.rs", "symbol": "present_frame", "subsystem": "render", "action": "present", "semanticDescription": "Presents a completed native render frame.", "allowedReasons": ["manual", "deadline-miss", "broken-causal-lineage"], "allowedSubjects": ["frame", "present"] },
-    { "id": 8, "key": "rust.watchdog.heartbeat-missing", "path": "packages/render-core/src/trace/recorder.rs", "symbol": "NativeTraceControl.watchdog_tick", "subsystem": "watchdog", "action": "verify", "semanticDescription": "Detects a missing profiler heartbeat.", "allowedReasons": ["heartbeat-missing"], "allowedSubjects": ["profiler", "session"] },
-    { "id": 9, "key": "rust.profile.sink", "path": "apps/native/src-tauri/src/native_profile_trace.rs", "symbol": "NativeProfileTraceSink.try_emit", "subsystem": "profile-sink", "action": "drop", "semanticDescription": "Reports bounded sink degradation and dropped trace records.", "allowedReasons": ["records-dropped", "sink-degraded"], "allowedSubjects": ["transport", "profiler"] },
-    { "id": 10, "key": "rust.profile.writer", "path": "apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs", "symbol": "ProfileSessionCoordinator.append_native_ndjson", "subsystem": "profile-writer", "action": "submit", "semanticDescription": "Appends accepted native records to the profiling session.", "allowedReasons": ["manual", "unsupported-capability"], "allowedSubjects": ["session", "transport"] },
-    { "id": 11, "key": "ts.native.frame-schedule", "path": "apps/native/src/host/tauriRenderCoreHost.ts", "symbol": "flushFrame", "subsystem": "native-bridge", "action": "schedule", "semanticDescription": "Schedules an admitted causal frame commit on the native invoke queue.", "allowedReasons": ["manual"], "allowedSubjects": ["queue", "frame"] },
-    { "id": 12, "key": "rust.render.causal-overflow", "path": "packages/render-core/src/native_api/loop.rs", "symbol": "RenderTraceState::record_causal_overflow", "subsystem": "render", "action": "drop", "semanticDescription": "Reports contributors omitted from a bounded native-frame causal sample or safe-total limit. samples[0].score is the exact omitted-contributor count while count clamps at u32.", "allowedReasons": ["records-dropped"], "allowedSubjects": ["commit", "frame"] },
-    { "id": 13, "key": "rust.render.frame-id-exhausted", "path": "packages/render-core/src/native_api/loop.rs", "symbol": "RenderTraceState::record_frame_id_exhausted", "subsystem": "render", "action": "drop", "semanticDescription": "Reports frame summary and present facts omitted after native frame identity exhaustion.", "allowedReasons": ["records-dropped"], "allowedSubjects": ["frame", "present"] },
-    { "id": 14, "key": "rust.profile.recorder-drop", "path": "packages/render-core/src/trace/recorder.rs", "symbol": "NativeLossJournal::count", "subsystem": "profile-recorder", "action": "drop", "semanticDescription": "Reports exact native recorder rejection and priority-eviction loss segments. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.", "allowedReasons": ["records-dropped"], "allowedSubjects": ["profiler"] },
-    { "id": 15, "key": "rust.profile.runtime-encode", "path": "packages/render-core/src/trace/sink.rs", "symbol": "NativeTraceRuntime::drain_point", "subsystem": "profile-sink", "action": "drop", "semanticDescription": "Reports exact native trace encode-degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.", "allowedReasons": ["sink-degraded"], "allowedSubjects": ["transport"] },
-    { "id": 16, "key": "rust.profile.runtime-full", "path": "packages/render-core/src/trace/sink.rs", "symbol": "NativeTraceRuntime::drain_point", "subsystem": "profile-sink", "action": "drop", "semanticDescription": "Reports exact native trace Full-handoff degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.", "allowedReasons": ["sink-degraded"], "allowedSubjects": ["transport"] },
-    { "id": 17, "key": "rust.profile.runtime-closed", "path": "packages/render-core/src/trace/sink.rs", "symbol": "NativeTraceRuntime::drain_point", "subsystem": "profile-sink", "action": "drop", "semanticDescription": "Reports exact native trace Closed-handoff degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.", "allowedReasons": ["sink-degraded"], "allowedSubjects": ["transport"] }
-  ]
+    {
+      "id": 1,
+      "key": "ts.profile.session-start",
+      "path": "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts",
+      "symbol": "ContinuousProfileRecorder.start",
+      "subsystem": "profiler",
+      "action": "signal",
+      "semanticDescription": "Starts a development profiling session.",
+      "allowedReasons": [
+        "manual"
+      ],
+      "allowedSubjects": [
+        "session"
+      ]
+    },
+    {
+      "id": 2,
+      "key": "ts.profile.heartbeat",
+      "path": "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts",
+      "symbol": "ContinuousProfileRecorder.heartbeat",
+      "subsystem": "profiler",
+      "action": "verify",
+      "semanticDescription": "Records the profiler heartbeat and missing-heartbeat evidence.",
+      "allowedReasons": [
+        "manual",
+        "heartbeat-missing"
+      ],
+      "allowedSubjects": [
+        "session",
+        "profiler"
+      ]
+    },
+    {
+      "id": 3,
+      "key": "ts.native.frame-commit",
+      "path": "apps/native/src/host/tauriRenderCoreHost.ts",
+      "symbol": "flushFrame",
+      "subsystem": "native-bridge",
+      "action": "submit",
+      "semanticDescription": "Submits a frame commit to the native render host.",
+      "allowedReasons": [
+        "manual",
+        "deadline-miss"
+      ],
+      "allowedSubjects": [
+        "commit",
+        "frame"
+      ]
+    },
+    {
+      "id": 4,
+      "key": "ts.native.queue-coalesced",
+      "path": "apps/native/src/host/render-core/NativeInvokeQueue.ts",
+      "symbol": "replaceCoalesced",
+      "subsystem": "native-bridge",
+      "action": "drop",
+      "semanticDescription": "Replaces a coalesced native invocation with the newest frame.",
+      "allowedReasons": [
+        "queue-coalesced"
+      ],
+      "allowedSubjects": [
+        "queue",
+        "frame"
+      ]
+    },
+    {
+      "id": 5,
+      "key": "rust.native.frame-commit",
+      "path": "packages/render-core/src/native_api/frame_commit.rs",
+      "symbol": "decode_frame",
+      "subsystem": "native-api",
+      "action": "process",
+      "semanticDescription": "Decodes a committed frame for native rendering. For broken v1 lineage, samples[0].score is the exact unknown-contributor count while count clamps at u32.",
+      "allowedReasons": [
+        "manual",
+        "broken-causal-lineage"
+      ],
+      "allowedSubjects": [
+        "commit",
+        "scene"
+      ]
+    },
+    {
+      "id": 6,
+      "key": "rust.render.frame",
+      "path": "packages/render-core/src/native_api/loop.rs",
+      "symbol": "render_until_full",
+      "subsystem": "render",
+      "action": "process",
+      "semanticDescription": "Processes the render loop until the current frame is complete.",
+      "allowedReasons": [
+        "manual",
+        "deadline-miss",
+        "broken-causal-lineage"
+      ],
+      "allowedSubjects": [
+        "frame",
+        "tile",
+        "gpu"
+      ]
+    },
+    {
+      "id": 7,
+      "key": "rust.render.present",
+      "path": "packages/render-core/src/native_api/loop.rs",
+      "symbol": "present_frame",
+      "subsystem": "render",
+      "action": "present",
+      "semanticDescription": "Presents a completed native render frame.",
+      "allowedReasons": [
+        "manual",
+        "deadline-miss",
+        "broken-causal-lineage"
+      ],
+      "allowedSubjects": [
+        "frame",
+        "present"
+      ]
+    },
+    {
+      "id": 8,
+      "key": "rust.watchdog.heartbeat-missing",
+      "path": "packages/render-core/src/trace/recorder.rs",
+      "symbol": "NativeTraceControl.watchdog_tick",
+      "subsystem": "watchdog",
+      "action": "verify",
+      "semanticDescription": "Detects a missing profiler heartbeat.",
+      "allowedReasons": [
+        "heartbeat-missing"
+      ],
+      "allowedSubjects": [
+        "profiler",
+        "session"
+      ]
+    },
+    {
+      "id": 9,
+      "key": "rust.profile.sink",
+      "path": "apps/native/src-tauri/src/native_profile_trace.rs",
+      "symbol": "NativeProfileTraceSink.try_emit",
+      "subsystem": "profile-sink",
+      "action": "drop",
+      "semanticDescription": "Reports bounded sink degradation and dropped trace records.",
+      "allowedReasons": [
+        "records-dropped",
+        "sink-degraded"
+      ],
+      "allowedSubjects": [
+        "transport",
+        "profiler"
+      ]
+    },
+    {
+      "id": 10,
+      "key": "rust.profile.writer",
+      "path": "apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs",
+      "symbol": "ProfileSessionCoordinator.append_native_ndjson",
+      "subsystem": "profile-writer",
+      "action": "submit",
+      "semanticDescription": "Appends accepted native records to the profiling session.",
+      "allowedReasons": [
+        "manual",
+        "unsupported-capability"
+      ],
+      "allowedSubjects": [
+        "session",
+        "transport"
+      ]
+    },
+    {
+      "id": 11,
+      "key": "ts.native.frame-schedule",
+      "path": "apps/native/src/host/tauriRenderCoreHost.ts",
+      "symbol": "flushFrame",
+      "subsystem": "native-bridge",
+      "action": "schedule",
+      "semanticDescription": "Schedules an admitted causal frame commit on the native invoke queue.",
+      "allowedReasons": [
+        "manual"
+      ],
+      "allowedSubjects": [
+        "queue",
+        "frame"
+      ]
+    },
+    {
+      "id": 12,
+      "key": "rust.render.causal-overflow",
+      "path": "packages/render-core/src/native_api/loop.rs",
+      "symbol": "RenderTraceState::record_causal_overflow",
+      "subsystem": "render",
+      "action": "drop",
+      "semanticDescription": "Reports contributors omitted from a bounded native-frame causal sample or safe-total limit. samples[0].score is the exact omitted-contributor count while count clamps at u32.",
+      "allowedReasons": [
+        "records-dropped"
+      ],
+      "allowedSubjects": [
+        "commit",
+        "frame"
+      ]
+    },
+    {
+      "id": 13,
+      "key": "rust.render.frame-id-exhausted",
+      "path": "packages/render-core/src/native_api/loop.rs",
+      "symbol": "RenderTraceState::record_frame_id_exhausted",
+      "subsystem": "render",
+      "action": "drop",
+      "semanticDescription": "Reports frame summary and present facts omitted after native frame identity exhaustion.",
+      "allowedReasons": [
+        "records-dropped"
+      ],
+      "allowedSubjects": [
+        "frame",
+        "present"
+      ]
+    },
+    {
+      "id": 14,
+      "key": "rust.profile.recorder-drop",
+      "path": "packages/render-core/src/trace/recorder.rs",
+      "symbol": "NativeLossJournal::count",
+      "subsystem": "profile-recorder",
+      "action": "drop",
+      "semanticDescription": "Reports exact native recorder rejection and priority-eviction loss segments. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
+      "allowedReasons": [
+        "records-dropped"
+      ],
+      "allowedSubjects": [
+        "profiler"
+      ]
+    },
+    {
+      "id": 15,
+      "key": "rust.profile.runtime-encode",
+      "path": "packages/render-core/src/trace/sink.rs",
+      "symbol": "NativeTraceRuntime::drain_point",
+      "subsystem": "profile-sink",
+      "action": "drop",
+      "semanticDescription": "Reports exact native trace encode-degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
+      "allowedReasons": [
+        "sink-degraded"
+      ],
+      "allowedSubjects": [
+        "transport"
+      ]
+    },
+    {
+      "id": 16,
+      "key": "rust.profile.runtime-full",
+      "path": "packages/render-core/src/trace/sink.rs",
+      "symbol": "NativeTraceRuntime::drain_point",
+      "subsystem": "profile-sink",
+      "action": "drop",
+      "semanticDescription": "Reports exact native trace Full-handoff degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
+      "allowedReasons": [
+        "sink-degraded"
+      ],
+      "allowedSubjects": [
+        "transport"
+      ]
+    },
+    {
+      "id": 17,
+      "key": "rust.profile.runtime-closed",
+      "path": "packages/render-core/src/trace/sink.rs",
+      "symbol": "NativeTraceRuntime::drain_point",
+      "subsystem": "profile-sink",
+      "action": "drop",
+      "semanticDescription": "Reports exact native trace Closed-handoff degradation segments without claiming retained source records were discarded. samples[0].score is the affected priority ID; scopeId and count are the affected scope and exact segment count.",
+      "allowedReasons": [
+        "sink-degraded"
+      ],
+      "allowedSubjects": [
+        "transport"
+      ]
+    },
+    {
+      "id": 18,
+      "key": "ts.native.queue-timing",
+      "path": "apps/native/src/host/render-core/NativeInvokeQueue.ts",
+      "symbol": "reportTiming",
+      "subsystem": "native-bridge",
+      "action": "process",
+      "semanticDescription": "DEV-only native invoke queue timing, same performance-now clock. Numeric facts: 1 phase (1 dispatch, 2 fulfilled, 3 rejected, 4 closed); 2 queued age ms; 3 surviving request wait ms; 4 IPC service ms (absent on dispatch and undispatched closure); 5 total age ms; 6 backlog at enqueue (including active); 7 pending at dispatch; 8 coalesced replacements; 9 command class (0 other, 1 frame_commit, 2 resize_surface, 3 readback); 10 queue invocation sequence. Queued age retains the original queue slot; survivor wait resets at replacement. Service ends at JavaScript promise acknowledgement or queue closure, not native presentation.",
+      "allowedReasons": [
+        "manual"
+      ],
+      "allowedSubjects": [
+        "queue"
+      ]
+    },
+    {
+      "id": 19,
+      "key": "rust.render.diagnostics",
+      "path": "packages/render-core/src/native_api/frame_diagnostics.rs",
+      "symbol": "frame_diagnostic_samples",
+      "subsystem": "render-diagnostics",
+      "action": "process",
+      "semanticDescription": "DEV recording only. Fixed shards of completed-frame numeric diagnostics, joined by nativeFrameId. count is the 1-based shard ordinal, sampleTotal is the complete metric count, samples.subjectId identifies diagnosticMetrics entries. Zero samples are explicit; missing shards mean incomplete. Native presentation endpoints measure CPU submission, not photons.",
+      "allowedReasons": [
+        "manual",
+        "broken-causal-lineage"
+      ],
+      "allowedSubjects": [
+        "frame"
+      ]
+    }
+  ],
+  "diagnosticMetrics": {
+    "rust.render.diagnostics": [
+      {
+        "id": 1,
+        "name": "frame_type",
+        "unit": "count"
+      },
+      {
+        "id": 2,
+        "name": "tiles_painted",
+        "unit": "count"
+      },
+      {
+        "id": 3,
+        "name": "tiles_pending_remaining",
+        "unit": "count"
+      },
+      {
+        "id": 4,
+        "name": "cache_hits",
+        "unit": "count"
+      },
+      {
+        "id": 5,
+        "name": "cache_misses",
+        "unit": "count"
+      },
+      {
+        "id": 6,
+        "name": "tiles_rerastered",
+        "unit": "count"
+      },
+      {
+        "id": 7,
+        "name": "evictions",
+        "unit": "count"
+      },
+      {
+        "id": 8,
+        "name": "save_layers",
+        "unit": "count"
+      },
+      {
+        "id": 9,
+        "name": "effect_rebakes",
+        "unit": "count"
+      },
+      {
+        "id": 10,
+        "name": "instance_rebakes",
+        "unit": "count"
+      },
+      {
+        "id": 11,
+        "name": "paint_walk_nodes",
+        "unit": "count"
+      },
+      {
+        "id": 12,
+        "name": "reindex_active",
+        "unit": "count"
+      },
+      {
+        "id": 13,
+        "name": "image_decodes",
+        "unit": "count"
+      },
+      {
+        "id": 14,
+        "name": "image_uploads",
+        "unit": "count"
+      },
+      {
+        "id": 15,
+        "name": "blank_visible_tiles",
+        "unit": "count"
+      },
+      {
+        "id": 16,
+        "name": "blit_stretch_milli",
+        "unit": "milli"
+      },
+      {
+        "id": 17,
+        "name": "tiles_blitted",
+        "unit": "count"
+      },
+      {
+        "id": 18,
+        "name": "stale_tiles_blitted",
+        "unit": "count"
+      },
+      {
+        "id": 19,
+        "name": "ghosts_pruned",
+        "unit": "count"
+      },
+      {
+        "id": 20,
+        "name": "bake_scale_milli",
+        "unit": "milli"
+      },
+      {
+        "id": 21,
+        "name": "live_scale_milli",
+        "unit": "milli"
+      },
+      {
+        "id": 22,
+        "name": "stale_content_tiles",
+        "unit": "count"
+      },
+      {
+        "id": 23,
+        "name": "visible_cached_tiles",
+        "unit": "count"
+      },
+      {
+        "id": 24,
+        "name": "phantom_pixels",
+        "unit": "count"
+      },
+      {
+        "id": 25,
+        "name": "phantom_checked",
+        "unit": "count"
+      },
+      {
+        "id": 26,
+        "name": "phantom_us",
+        "unit": "us"
+      },
+      {
+        "id": 27,
+        "name": "delta_apply_us",
+        "unit": "us"
+      },
+      {
+        "id": 28,
+        "name": "reindex_us",
+        "unit": "us"
+      },
+      {
+        "id": 29,
+        "name": "decode_us",
+        "unit": "us"
+      },
+      {
+        "id": 30,
+        "name": "instance_snapshot_us",
+        "unit": "us"
+      },
+      {
+        "id": 31,
+        "name": "text_layout_us",
+        "unit": "us"
+      },
+      {
+        "id": 32,
+        "name": "override_text_us",
+        "unit": "us"
+      },
+      {
+        "id": 33,
+        "name": "tile_paint_us",
+        "unit": "us"
+      },
+      {
+        "id": 34,
+        "name": "blit_visible_us",
+        "unit": "us"
+      },
+      {
+        "id": 35,
+        "name": "blit_chrome_us",
+        "unit": "us"
+      },
+      {
+        "id": 36,
+        "name": "flush_submit_us",
+        "unit": "us"
+      },
+      {
+        "id": 37,
+        "name": "asset_upgrade_us",
+        "unit": "us"
+      },
+      {
+        "id": 38,
+        "name": "housekeeping_us",
+        "unit": "us"
+      },
+      {
+        "id": 39,
+        "name": "eviction_us",
+        "unit": "us"
+      },
+      {
+        "id": 40,
+        "name": "staleness_us",
+        "unit": "us"
+      },
+      {
+        "id": 41,
+        "name": "total_frame_us",
+        "unit": "us"
+      },
+      {
+        "id": 42,
+        "name": "unattributed_frame_us",
+        "unit": "us"
+      },
+      {
+        "id": 43,
+        "name": "text_nodes_scanned",
+        "unit": "count"
+      },
+      {
+        "id": 44,
+        "name": "text_nodes_laid_out",
+        "unit": "count"
+      },
+      {
+        "id": 45,
+        "name": "retained_tiles",
+        "unit": "count"
+      },
+      {
+        "id": 46,
+        "name": "paint.rect",
+        "unit": "count"
+      },
+      {
+        "id": 47,
+        "name": "paint.frame",
+        "unit": "count"
+      },
+      {
+        "id": 48,
+        "name": "paint.ellipse",
+        "unit": "count"
+      },
+      {
+        "id": 49,
+        "name": "paint.line",
+        "unit": "count"
+      },
+      {
+        "id": 50,
+        "name": "paint.arrow",
+        "unit": "count"
+      },
+      {
+        "id": 51,
+        "name": "paint.path",
+        "unit": "count"
+      },
+      {
+        "id": 52,
+        "name": "paint.slice",
+        "unit": "count"
+      },
+      {
+        "id": 53,
+        "name": "paint.section",
+        "unit": "count"
+      },
+      {
+        "id": 54,
+        "name": "paint.image",
+        "unit": "count"
+      },
+      {
+        "id": 55,
+        "name": "paint.instance",
+        "unit": "count"
+      },
+      {
+        "id": 56,
+        "name": "paint.text",
+        "unit": "count"
+      },
+      {
+        "id": 57,
+        "name": "paint.group",
+        "unit": "count"
+      },
+      {
+        "id": 58,
+        "name": "paint.solid_fills",
+        "unit": "count"
+      },
+      {
+        "id": 59,
+        "name": "paint.gradient_fills",
+        "unit": "count"
+      },
+      {
+        "id": 60,
+        "name": "paint.strokes",
+        "unit": "count"
+      },
+      {
+        "id": 61,
+        "name": "paint.glyph_runs",
+        "unit": "count"
+      },
+      {
+        "id": 62,
+        "name": "paint.image_draws",
+        "unit": "count"
+      },
+      {
+        "id": 63,
+        "name": "paint.clips",
+        "unit": "count"
+      },
+      {
+        "id": 64,
+        "name": "paint.drop_shadows",
+        "unit": "count"
+      },
+      {
+        "id": 65,
+        "name": "paint.inner_shadows",
+        "unit": "count"
+      },
+      {
+        "id": 66,
+        "name": "paint.blur_layers",
+        "unit": "count"
+      },
+      {
+        "id": 67,
+        "name": "text.base.source_nodes_visited",
+        "unit": "count"
+      },
+      {
+        "id": 68,
+        "name": "text.base.instances_visited",
+        "unit": "count"
+      },
+      {
+        "id": 71,
+        "name": "text.base.candidates",
+        "unit": "count"
+      },
+      {
+        "id": 72,
+        "name": "text.base.cache_checked",
+        "unit": "count"
+      },
+      {
+        "id": 73,
+        "name": "text.base.cache_hits",
+        "unit": "count"
+      },
+      {
+        "id": 74,
+        "name": "text.base.cache_miss_absent",
+        "unit": "count"
+      },
+      {
+        "id": 75,
+        "name": "text.base.cache_miss_version",
+        "unit": "count"
+      },
+      {
+        "id": 76,
+        "name": "text.base.cache_miss_box",
+        "unit": "count"
+      },
+      {
+        "id": 77,
+        "name": "text.base.layouts",
+        "unit": "count"
+      },
+      {
+        "id": 78,
+        "name": "text.base.deferred",
+        "unit": "count"
+      },
+      {
+        "id": 79,
+        "name": "text.base.cache_removed",
+        "unit": "count"
+      },
+      {
+        "id": 80,
+        "name": "text.base.reindexed",
+        "unit": "count"
+      },
+      {
+        "id": 81,
+        "name": "text.base.invalidated_owners",
+        "unit": "count"
+      },
+      {
+        "id": 82,
+        "name": "text.base.traversal_us",
+        "unit": "us"
+      },
+      {
+        "id": 83,
+        "name": "text.base.prepare_us",
+        "unit": "us"
+      },
+      {
+        "id": 84,
+        "name": "text.base.retain_us",
+        "unit": "us"
+      },
+      {
+        "id": 85,
+        "name": "text.base.layout_us",
+        "unit": "us"
+      },
+      {
+        "id": 86,
+        "name": "text.base.reindex_us",
+        "unit": "us"
+      },
+      {
+        "id": 97,
+        "name": "text.overrides.layouts",
+        "unit": "count"
+      },
+      {
+        "id": 105,
+        "name": "text.overrides.layout_us",
+        "unit": "us"
+      },
+      {
+        "id": 107,
+        "name": "native.present_to_present_us",
+        "unit": "us"
+      },
+      {
+        "id": 108,
+        "name": "native.between_frames_us",
+        "unit": "us"
+      },
+      {
+        "id": 109,
+        "name": "native.next_drawable_us",
+        "unit": "us"
+      },
+      {
+        "id": 110,
+        "name": "native.render_us",
+        "unit": "us"
+      },
+      {
+        "id": 111,
+        "name": "native.present_us",
+        "unit": "us"
+      },
+      {
+        "id": 112,
+        "name": "native.presented_frames",
+        "unit": "count"
+      },
+      {
+        "id": 113,
+        "name": "native.missed_drawables",
+        "unit": "count"
+      },
+      {
+        "id": 114,
+        "name": "native.cycle_us",
+        "unit": "us"
+      },
+      {
+        "id": 115,
+        "name": "function.resource_prepare.calls",
+        "unit": "count"
+      },
+      {
+        "id": 116,
+        "name": "function.resource_prepare.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 117,
+        "name": "function.resource_prepare.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 118,
+        "name": "function.resource_prepare.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 119,
+        "name": "function.resource_rebuild.calls",
+        "unit": "count"
+      },
+      {
+        "id": 120,
+        "name": "function.resource_rebuild.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 121,
+        "name": "function.resource_rebuild.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 122,
+        "name": "function.resource_rebuild.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 123,
+        "name": "function.region_query.calls",
+        "unit": "count"
+      },
+      {
+        "id": 124,
+        "name": "function.region_query.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 125,
+        "name": "function.region_query.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 126,
+        "name": "function.region_query.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 127,
+        "name": "function.grid_query.calls",
+        "unit": "count"
+      },
+      {
+        "id": 128,
+        "name": "function.grid_query.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 129,
+        "name": "function.grid_query.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 130,
+        "name": "function.grid_query.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 131,
+        "name": "function.ancestor_closure.calls",
+        "unit": "count"
+      },
+      {
+        "id": 132,
+        "name": "function.ancestor_closure.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 133,
+        "name": "function.ancestor_closure.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 134,
+        "name": "function.ancestor_closure.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 135,
+        "name": "function.bleed_bucket.calls",
+        "unit": "count"
+      },
+      {
+        "id": 136,
+        "name": "function.bleed_bucket.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 137,
+        "name": "function.bleed_bucket.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 138,
+        "name": "function.bleed_bucket.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 139,
+        "name": "function.resource_visibility.calls",
+        "unit": "count"
+      },
+      {
+        "id": 140,
+        "name": "function.resource_visibility.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 141,
+        "name": "function.resource_visibility.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 142,
+        "name": "function.resource_visibility.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 143,
+        "name": "function.resource_sort.calls",
+        "unit": "count"
+      },
+      {
+        "id": 144,
+        "name": "function.resource_sort.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 145,
+        "name": "function.resource_sort.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 146,
+        "name": "function.resource_sort.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 147,
+        "name": "function.resource_walk.calls",
+        "unit": "count"
+      },
+      {
+        "id": 148,
+        "name": "function.resource_walk.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 149,
+        "name": "function.resource_walk.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 150,
+        "name": "function.resource_walk.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 151,
+        "name": "function.text_prepare.calls",
+        "unit": "count"
+      },
+      {
+        "id": 152,
+        "name": "function.text_prepare.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 153,
+        "name": "function.text_prepare.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 154,
+        "name": "function.text_prepare.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 155,
+        "name": "function.variant_text.calls",
+        "unit": "count"
+      },
+      {
+        "id": 156,
+        "name": "function.variant_text.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 157,
+        "name": "function.variant_text.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 158,
+        "name": "function.variant_text.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 159,
+        "name": "function.text_batch.calls",
+        "unit": "count"
+      },
+      {
+        "id": 160,
+        "name": "function.text_batch.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 161,
+        "name": "function.text_batch.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 162,
+        "name": "function.text_batch.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 163,
+        "name": "function.tile_paint.calls",
+        "unit": "count"
+      },
+      {
+        "id": 164,
+        "name": "function.tile_paint.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 165,
+        "name": "function.tile_paint.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 166,
+        "name": "function.tile_paint.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 167,
+        "name": "function.instance_prepare.calls",
+        "unit": "count"
+      },
+      {
+        "id": 168,
+        "name": "function.instance_prepare.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 169,
+        "name": "function.instance_prepare.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 170,
+        "name": "function.instance_prepare.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 171,
+        "name": "function.instance_groups.calls",
+        "unit": "count"
+      },
+      {
+        "id": 172,
+        "name": "function.instance_groups.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 173,
+        "name": "function.instance_groups.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 174,
+        "name": "function.instance_groups.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 175,
+        "name": "function.footprints.calls",
+        "unit": "count"
+      },
+      {
+        "id": 176,
+        "name": "function.footprints.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 177,
+        "name": "function.footprints.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 178,
+        "name": "function.footprints.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 179,
+        "name": "function.dropped_scopes",
+        "unit": "count"
+      },
+      {
+        "id": 180,
+        "name": "function.tile_phase.calls",
+        "unit": "count"
+      },
+      {
+        "id": 181,
+        "name": "function.tile_phase.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 182,
+        "name": "function.tile_phase.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 183,
+        "name": "function.tile_phase.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 184,
+        "name": "function.tile_batch.calls",
+        "unit": "count"
+      },
+      {
+        "id": 185,
+        "name": "function.tile_batch.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 186,
+        "name": "function.tile_batch.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 187,
+        "name": "function.tile_batch.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 188,
+        "name": "function.tile_work.calls",
+        "unit": "count"
+      },
+      {
+        "id": 189,
+        "name": "function.tile_work.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 190,
+        "name": "function.tile_work.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 191,
+        "name": "function.tile_work.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 192,
+        "name": "function.tile_surface_acquire.calls",
+        "unit": "count"
+      },
+      {
+        "id": 193,
+        "name": "function.tile_surface_acquire.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 194,
+        "name": "function.tile_surface_acquire.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 195,
+        "name": "function.tile_surface_acquire.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 196,
+        "name": "function.surface_allocate.calls",
+        "unit": "count"
+      },
+      {
+        "id": 197,
+        "name": "function.surface_allocate.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 198,
+        "name": "function.surface_allocate.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 199,
+        "name": "function.surface_allocate.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 200,
+        "name": "function.tile_raster.calls",
+        "unit": "count"
+      },
+      {
+        "id": 201,
+        "name": "function.tile_raster.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 202,
+        "name": "function.tile_raster.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 203,
+        "name": "function.tile_raster.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 204,
+        "name": "function.tile_fingerprint.calls",
+        "unit": "count"
+      },
+      {
+        "id": 205,
+        "name": "function.tile_fingerprint.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 206,
+        "name": "function.tile_fingerprint.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 207,
+        "name": "function.tile_fingerprint.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 208,
+        "name": "function.tile_flush.calls",
+        "unit": "count"
+      },
+      {
+        "id": 209,
+        "name": "function.tile_flush.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 210,
+        "name": "function.tile_flush.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 211,
+        "name": "function.tile_flush.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 212,
+        "name": "function.compose.calls",
+        "unit": "count"
+      },
+      {
+        "id": 213,
+        "name": "function.compose.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 214,
+        "name": "function.compose.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 215,
+        "name": "function.compose.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 216,
+        "name": "function.compose_visible.calls",
+        "unit": "count"
+      },
+      {
+        "id": 217,
+        "name": "function.compose_visible.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 218,
+        "name": "function.compose_visible.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 219,
+        "name": "function.compose_visible.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 220,
+        "name": "function.compose_chrome.calls",
+        "unit": "count"
+      },
+      {
+        "id": 221,
+        "name": "function.compose_chrome.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 222,
+        "name": "function.compose_chrome.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 223,
+        "name": "function.compose_chrome.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 224,
+        "name": "function.compose_submit.calls",
+        "unit": "count"
+      },
+      {
+        "id": 225,
+        "name": "function.compose_submit.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 226,
+        "name": "function.compose_submit.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 227,
+        "name": "function.compose_submit.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 228,
+        "name": "function.tile_schedule.calls",
+        "unit": "count"
+      },
+      {
+        "id": 229,
+        "name": "function.tile_schedule.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 230,
+        "name": "function.tile_schedule.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 231,
+        "name": "function.tile_schedule.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 232,
+        "name": "function.tile_retile.calls",
+        "unit": "count"
+      },
+      {
+        "id": 233,
+        "name": "function.tile_retile.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 234,
+        "name": "function.tile_retile.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 235,
+        "name": "function.tile_retile.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 236,
+        "name": "function.tile_bleed.calls",
+        "unit": "count"
+      },
+      {
+        "id": 237,
+        "name": "function.tile_bleed.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 238,
+        "name": "function.tile_bleed.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 239,
+        "name": "function.tile_bleed.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 240,
+        "name": "function.tile_eviction.calls",
+        "unit": "count"
+      },
+      {
+        "id": 241,
+        "name": "function.tile_eviction.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 242,
+        "name": "function.tile_eviction.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 243,
+        "name": "function.tile_eviction.max_us",
+        "unit": "us"
+      }
+    ]
+  }
 }

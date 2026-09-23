@@ -17,6 +17,7 @@ import type {
   CollectionKey,
   CollectionItem,
   SceneTarget,
+  SceneTargetKey,
 } from '@repo/engine/scene';
 import type { RendererSceneSelection } from './selection/projectSceneSelection';
 
@@ -192,8 +193,14 @@ export interface CanvasStateProvider {
    */
   commitEphemeral(fn: () => void): void;
 
+  /** Gate background geometry persistence without disabling explicit user edits. */
+  canCommitDerivedGeometry?(): boolean;
+
   // Selection mutations
-  select(targets: readonly SceneTarget[]): void;
+  select(
+    targets: readonly SceneTarget[],
+    preferredPrimaryKey?: SceneTargetKey | null,
+  ): void;
   deselect(target: SceneTarget): void;
   toggleSelect(target: SceneTarget): void;
   clearSelection(): void;

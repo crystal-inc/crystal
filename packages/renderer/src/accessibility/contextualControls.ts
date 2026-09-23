@@ -42,7 +42,7 @@ import type {
 } from './types';
 
 /**
- * Synthetic owner-id PREFIX for the per-scope handle boxes of a MULTI-node
+ * Synthetic owner-id PREFIX for the shared handle box of a MULTI-node
  * selection. A box drawn over several nodes has no single scene node to own it,
  * so its handles are attributed to this stable, reserved id plus the box's index
  * (keys become `selection:0:resize:…`, names `Selection — …`). Distinct from any
@@ -320,25 +320,7 @@ export function projectSelectionHandleControls(
   );
 }
 
-/**
- * The 8 resize + 4 rotation handles of a MULTI-node selection — ONE SET PER
- * TRANSFORM SCOPE, on the very boxes the canvas draws.
- *
- * A selection splits into scopes (groups of selected nodes sharing a parent) and
- * each transforms as its own rigid body, so each is drawn its own box with its
- * own handles (MEASURED, probe R5). `selectionScopeBoxes` is the derivation the
- * chrome producer and the interaction's hit test both use, and this mirror rides
- * it too — which is what lets the E2E suite read this tree as an oracle for what
- * the canvas painted. Each box owns its handles under an indexed synthetic
- * owner, so a test can name the box it means.
- *
- * It reads the COMMITTED transforms: the mirror describes the selection at rest,
- * as it always has — a gesture in flight is driven by the pointer, not by naming
- * an affordance. That is what the inert presence below expresses.
- *
- * Every box shows all 8 handles, matching `collectSelectionChrome`, which
- * restricts the handle set only when the selection IS a single node.
- */
+/** Accessibility controls mirror the single world selection frame. */
 export function projectScopeSelectionHandleControls(
   graph: SceneGraphLike,
   selectedIds: Set<string>,
@@ -353,7 +335,7 @@ export function projectScopeSelectionHandleControls(
     worldTransformCache: new WorldTransformCache(),
   });
 
-  return scopeBoxes.flatMap(({ scope, box }, index) => {
+  return scopeBoxes.slice(0, 1).flatMap(({ box }, index) => {
     const corners = getRotatedCornersWorld(
       box.x,
       box.y,
@@ -364,15 +346,13 @@ export function projectScopeSelectionHandleControls(
     );
     const affordances = resolveNodeSelectionAffordances(
       graph,
-      scope.members.map(({ id }) => id),
+      scopeBoxes.flatMap(({ scope }) => scope.members.map(({ id }) => id)),
       undefined,
       targetContexts,
     );
     return emitBoxHandleControls(
       `${COMBINED_SELECTION_OWNER_ID}:${index}`,
-      scopeBoxes.length === 1
-        ? COMBINED_SELECTION_OWNER_NAME
-        : `${COMBINED_SELECTION_OWNER_NAME} ${index + 1}`,
+      COMBINED_SELECTION_OWNER_NAME,
       corners,
       viewport,
       handleSize,

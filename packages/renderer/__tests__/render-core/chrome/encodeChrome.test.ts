@@ -606,3 +606,27 @@ describe('encodeChrome', () => {
     expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(0); // light
   });
 });
+
+it('writes selected member contours with the hover vertex encoding before the next record', () => {
+  const state = fullState();
+  const before = serializeChrome(state);
+  state.selection[0]!.contour = state.hover!.contour;
+  const after = serializeChrome(state);
+  const count = state.hover!.contour.length;
+  const at = CHROME_HEADER_SIZE + CHROME_SELECTION_RECORD_SIZE;
+  const extra = count * CHROME_HOVER_VERTEX_RECORD_SIZE;
+  const hoverAt =
+    at +
+    state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE +
+    CHROME_MARQUEE_RECT_SIZE;
+  expect(
+    new DataView(after.buffer).getUint16(
+      CHROME_HEADER_SIZE + CHROME_SELECTION_OFFSETS.contourVertexCount,
+      true,
+    ),
+  ).toBe(count);
+  expect(after.subarray(at, at + extra)).toEqual(
+    before.subarray(hoverAt, hoverAt + extra),
+  );
+  expect(after.subarray(at + extra)).toEqual(before.subarray(at));
+});

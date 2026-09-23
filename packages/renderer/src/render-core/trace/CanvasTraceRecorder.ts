@@ -634,6 +634,7 @@ export class CanvasTraceRecorder {
 
   #state: RecorderState = 'off';
   #sessionContext: TraceSessionContext | null = null;
+  #recordingToken: symbol | null = null;
   #nextProducerSeq = 1;
   #capabilityRecord: TraceRecordV2 | null = null;
   #capabilityEncodedBytes = 0;
@@ -673,6 +674,11 @@ export class CanvasTraceRecorder {
     this.#lightRing = this.#newLightRing();
   }
 
+  /** Opaque session identity for async diagnostics; changes on every recording start. */
+  recordingToken(): symbol | null {
+    return this.#recordingToken;
+  }
+
   mode(): RecorderState {
     this.#refreshMode();
     return this.#state;
@@ -684,6 +690,7 @@ export class CanvasTraceRecorder {
     const normalized = normalizeSessionContext(context);
     this.#resetSessionState();
     this.#sessionContext = normalized;
+    this.#recordingToken = Symbol();
     this.#state = 'light';
     this.#reserveCapability();
   }
@@ -809,6 +816,7 @@ export class CanvasTraceRecorder {
     ];
     this.#state = 'off';
     this.#sessionContext = null;
+    this.#recordingToken = null;
     this.#lightRing.clear();
     this.#incidentRing?.clear();
     this.#incidentRing = null;

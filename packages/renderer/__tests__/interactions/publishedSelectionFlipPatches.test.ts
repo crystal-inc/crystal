@@ -78,7 +78,7 @@ describe.each(['horizontal', 'vertical'] as const)(
       expect(afterA[movedAxis]).not.toBeCloseTo(before.get('a')![movedAxis], 8);
     });
 
-    it('reflects cross-parent wrappers independently around each scope pivot', () => {
+    it('reflects cross-parent members around the shared world frame', () => {
       const graph = createStandaloneSceneGraph();
       graph.addNode({
         ...createNode('frame', {
@@ -111,9 +111,11 @@ describe.each(['horizontal', 'vertical'] as const)(
           graph.updateComponent(id, 'transform', patch);
         }
       });
+      // World hull: (110,-70)..(800,360), centre (455,145). Reflect
+      // each box in that hull, then subtract its own parent's world origin.
       const expected = axis === 'horizontal'
-        ? { a: 110, a2: 10, b: 170, b2: 0 }
-        : { a: 130, a2: 20, b: 180, b2: 30 };
+        ? { a: 680, a2: 580, b: -320, b2: -490 }
+        : { a: -160, a2: -270, b: 440, b2: 290 };
       const coordinate = axis === 'horizontal' ? 'x' : 'y';
       for (const id of ['a', 'a2', 'b', 'b2'] as const) {
         expect(graph.getNode(id)!.components.transform[coordinate])

@@ -115,3 +115,42 @@ export function hoverContourVertices(
     startsSubPath: vertex.startsSubPath,
   }));
 }
+
+/** Renderer-owned, weak cache of revision-qualified world contours.
+ * Pan/zoom and selection membership do not change world geometry. Reuse it
+ * until the source revision, node snapshot or effective affine changes.
+ * Weak keys release geometry with its source snapshot; live previews cannot
+ * reuse a committed contour with a different transform or node snapshot.
+ */
+export class HoverContourCache {
+  private readonly entries = new WeakMap<
+    BaseNode,
+    {
+      revision: number;
+      affine: Affine2D;
+      contour: FlatChromeContourVertex[] | null;
+    }
+  >();
+
+  get(
+    node: BaseNode,
+    affine: Affine2D,
+    revision: number,
+  ): FlatChromeContourVertex[] | null {
+    const entry = this.entries.get(node);
+    if (
+      entry &&
+      entry.revision === revision &&
+      entry.affine.a === affine.a &&
+      entry.affine.b === affine.b &&
+      entry.affine.c === affine.c &&
+      entry.affine.d === affine.d &&
+      entry.affine.tx === affine.tx &&
+      entry.affine.ty === affine.ty
+    )
+      return entry.contour;
+    const contour = hoverContourVertices(node, affine);
+    this.entries.set(node, { revision, affine: { ...affine }, contour });
+    return contour;
+  }
+}

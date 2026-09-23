@@ -1,0 +1,10 @@
+{
+  "id": "resize",
+  "scene": "mixed-1506",
+  "steps": [
+    { "kind": "pointer", "phase": "setup", "from": [62.5, 62.5], "to": [62.5, 62.5], "steps": 0 },
+    { "kind": "pointer", "phase": "cold", "from": [125, 125], "to": [225, 225], "steps": 20 },
+    { "kind": "pointer", "phase": "warm", "from": [225, 225], "to": [125, 125], "steps": 20 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

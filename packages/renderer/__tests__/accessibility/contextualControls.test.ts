@@ -1140,7 +1140,7 @@ describe('projectScopeSelectionHandleControls', () => {
    * nowhere. Each box owns its handles under its own indexed owner, so a test
    * can name the one it means.
    */
-  it('emits one owner per scope for a selection spanning two parents', () => {
+  it('emits one shared owner for a selection spanning two parents', () => {
     const graph = createStandaloneSceneGraph();
     const f1 = createNode('frame', {
       transform: { x: 500, y: 300, width: 2000, height: 2000, rotation: 0 },
@@ -1166,14 +1166,13 @@ describe('projectScopeSelectionHandleControls', () => {
       HANDLE,
     );
     // Two boxes × (8 resize + 4 rotation).
-    expect(controls).toHaveLength(24);
+    expect(controls).toHaveLength(12);
     expect(new Set(controls.map((c) => c.ownerId))).toEqual(
       new Set([
         `${COMBINED_SELECTION_OWNER_ID}:0`,
-        `${COMBINED_SELECTION_OWNER_ID}:1`,
       ]),
     );
-    expect(new Set(controls.map((c) => c.key)).size).toBe(24);
+    expect(new Set(controls.map((c) => c.key)).size).toBe(12);
 
     // Each box's handles anchor on ITS OWN corners, in world space.
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
@@ -1183,8 +1182,8 @@ describe('projectScopeSelectionHandleControls', () => {
       viewport,
     );
     expectCenteredOn(
-      byKey.get('selection:1:resize:top-left')!,
-      { x: 1150, y: 850 },
+      byKey.get('selection:0:resize:bottom-right')!,
+      { x: 1350, y: 950 },
       viewport,
     );
   });

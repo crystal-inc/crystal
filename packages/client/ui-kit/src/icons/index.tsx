@@ -285,6 +285,29 @@ export const RulerVertical = createIcon(IconoirRuler, 'RulerVertical', {
 export const Scissors = createIcon(IconoirScissor, 'Scissors');
 export const Search = createIcon(IconoirSearch, 'Search');
 export const Settings2 = createIcon(IconoirSettings, 'Settings2');
+export function Shield({
+  size = '1.5em',
+  width,
+  height,
+  strokeWidth = 1.5,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={width ?? size}
+      height={height ?? size}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeWidth={strokeWidth}
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      {...props}
+    >
+      <path d='M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Z' />
+    </svg>
+  );
+}
 export const ShieldOff = createIcon(IconoirShieldXmark, 'ShieldOff');
 export const SlidersHorizontal = createIcon(
   IconoirControlSlider,

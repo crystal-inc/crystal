@@ -1,8 +1,13 @@
 import { create } from 'zustand';
-import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
+import {
+  sceneTargetKey,
+  type SceneTarget,
+  type SceneTargetKey,
+} from '@repo/engine/scene';
 import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import {
   createSceneSelection,
+  normalizeSceneSelection,
   removeSceneSelectionTarget,
   restoreSceneSelection,
   sceneSelectionEquals,
@@ -11,6 +16,13 @@ import {
   type SceneSelection,
   type SceneSelectionSnapshot,
 } from '@/features/editor/core/selection/sceneSelection';
+
+import { useSceneStore } from './scene';
+
+function normalizeSelection(selection: SceneSelection): SceneSelection {
+  const graph = useSceneStore.getState().graph;
+  return graph ? normalizeSceneSelection(selection, graph) : selection;
+}
 
 interface SelectionState {
   selection: SceneSelection;
@@ -21,7 +33,10 @@ interface SelectionState {
   /** Replace selection with a single scene target (e.g. click). */
   select: (target: SceneTarget) => void;
   /** Replace entire selection set (e.g. marquee continuous update). */
-  setSelection: (targets: Iterable<SceneTarget>) => void;
+  setSelection: (
+    targets: Iterable<SceneTarget>,
+    primaryKey?: SceneTargetKey | null,
+  ) => void;
   /** Restore history-owned UI context without choosing a new text source. */
   restoreSelection: (snapshot: SceneSelectionSnapshot) => void;
   /** Remove one target from selection (e.g. shift-click deselect). */
@@ -54,8 +69,10 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     });
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
-  setSelection: (targets) => {
-    const selection = createSceneSelection(targets);
+  setSelection: (targets, primaryKey) => {
+    const selection = normalizeSelection(
+      createSceneSelection(targets, primaryKey),
+    );
     // A marquee re-asserts its selection on every pointermove, and many of
     // those moves resolve to the selection already held. A fresh reference
     // would wake every consumer for a write that changed nothing, so an
@@ -65,7 +82,7 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
-    set({ selection: restoreSceneSelection(snapshot) });
+    set({ selection: normalizeSelection(restoreSceneSelection(snapshot)) });
   },
 
   deselect: (target) => {
@@ -83,7 +100,9 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
 
   toggleSelect: (target) => {
     set((state) => ({
-      selection: toggleSceneSelectionTarget(state.selection, target),
+      selection: normalizeSelection(
+        toggleSceneSelectionTarget(state.selection, target),
+      ),
     }));
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },

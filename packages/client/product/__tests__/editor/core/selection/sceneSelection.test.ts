@@ -60,6 +60,19 @@ describe('SceneSelection', () => {
     expect(removed.primaryKey).toBe(sceneTargetKey(node('b')));
   });
 
+  it('preserves a valid preferred primary and falls back when it is absent', () => {
+    const targets = [node('a'), node('b')];
+    expect(
+      createSceneSelection(targets, sceneTargetKey(node('a'))).primaryKey,
+    ).toBe(sceneTargetKey(node('a')));
+    expect(
+      createSceneSelection(targets, sceneTargetKey(node('removed'))).primaryKey,
+    ).toBe(sceneTargetKey(node('b')));
+    expect(
+      createSceneSelection([], sceneTargetKey(node('removed'))).primaryKey,
+    ).toBeNull();
+  });
+
   it('restore preserves the explicit primary independently of object identity', () => {
     const restored = restoreSceneSelection({
       targets: [node('a'), node('b')],

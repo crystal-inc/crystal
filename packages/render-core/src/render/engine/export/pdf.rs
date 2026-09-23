@@ -908,7 +908,6 @@ impl RenderState {
         match bake_effect_island_target(
             &mut self.ctx,
             &job.assets,
-            &job.fonts,
             projection,
             job.island_bounds
                 .as_ref()
@@ -1167,7 +1166,6 @@ impl RenderState {
         let effect_islands = Self::bake_effect_islands(
             &mut self.ctx,
             &self.assets,
-            &self.fonts,
             &projection,
             &mut image_budget,
             framing == ExportFraming::DocumentRegion,
@@ -1264,8 +1262,7 @@ impl RenderState {
     fn bake_effect_islands(
         ctx: &mut skia_safe::gpu::DirectContext,
         assets: &crate::render::engine::AssetStore,
-        fonts: &crate::text::fonts::FontStore,
-        projection: &EffectSubtreeProjection<'_>,
+            projection: &EffectSubtreeProjection<'_>,
         budget: &mut PdfImageMemoryBudget,
         vectorize_instances: bool,
     ) -> Result<std::collections::HashMap<u32, RasterIsland>, PdfExportError> {
@@ -1323,7 +1320,6 @@ impl RenderState {
             if let Some(island) = bake_effect_island_target(
                 ctx,
                 assets,
-                fonts,
                 projection,
                 &bounds,
                 budget,
@@ -1342,7 +1338,6 @@ impl RenderState {
 fn bake_effect_island_target(
     ctx: &mut skia_safe::gpu::DirectContext,
     assets: &crate::render::engine::AssetStore,
-    fonts: &crate::text::fonts::FontStore,
     projection: &EffectSubtreeProjection<'_>,
     bounds: &EffectSubtreeBoundsPlan,
     budget: &mut PdfImageMemoryBudget,
@@ -1416,7 +1411,6 @@ fn bake_effect_island_target(
             &projected_modifiers,
             &images,
             &instances,
-            fonts,
             projection,
             projected_id,
             &geo.base,

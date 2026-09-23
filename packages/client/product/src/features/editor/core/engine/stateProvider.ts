@@ -18,6 +18,7 @@ import { tryReleaseFrameLock } from '@/features/editor/core/operations/locks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
+import { canCommitAutomaticGeometry } from './automaticGeometryPolicy';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import {
   runWorkspaceAction,
@@ -34,6 +35,24 @@ import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
   null;
+
+/**
+ * Drop the memo above. Module-scoped, so it outlives any provider instance.
+ *
+ * Its cache key is `theme|pattern|color`, but the value it stores is also built
+ * from `getComputedStyle(document.documentElement)` (`--canvas-dot`,
+ * `--selection`), which the key does NOT cover. A process that tears one editor
+ * down and stands another up — the `@repo/perf` harness measuring two runs —
+ * can therefore be served colors resolved against the previous run's document,
+ * and those colors ride the chrome wire and the background push.
+ *
+ * Measurement-only, and internal to this package: reached through
+ * `__resetForMeasurement` in the `./testing` subpath, never by product code.
+ */
+export function __resetThemeCacheForMeasurement(): void {
+  cachedTheme = null;
+  cachedThemeResult = null;
+}
 
 const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
   type,
@@ -82,6 +101,10 @@ export function createStateProvider(): AppCanvasStateProvider {
       return { nodes: graph.getAllNodes(), rootIds: graph.getRootIds() };
     },
     getGraph: () => requireGraph(),
+    canCommitDerivedGeometry: () => {
+      const doc = getCurrentDoc();
+      return doc === null || canCommitAutomaticGeometry(doc.id);
+    },
     getComponentIndex: () =>
       getCurrentDoc()?.componentIndex ?? EMPTY_COMPONENT_INDEX,
 
@@ -253,7 +276,8 @@ export function createStateProvider(): AppCanvasStateProvider {
     },
 
     // Selection mutations
-    select: (targets) => useSelectionStore.getState().setSelection(targets),
+    select: (targets, preferredPrimaryKey) =>
+      useSelectionStore.getState().setSelection(targets, preferredPrimaryKey),
     deselect: (target) => useSelectionStore.getState().deselect(target),
     toggleSelect: (target) => useSelectionStore.getState().toggleSelect(target),
     clearSelection: () => useSelectionStore.getState().clearSelection(),

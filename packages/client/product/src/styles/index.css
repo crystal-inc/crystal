@@ -193,31 +193,6 @@
   }
 }
 
-@keyframes ai-flow-cursor-idle {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(-0.7deg);
-  }
-  46% {
-    transform: translate3d(0, -1px, 0) rotate(0.9deg);
-  }
-  72% {
-    transform: translate3d(0, -0.25px, 0) rotate(0.15deg);
-  }
-}
-
-.ai-flow-cursor-idle {
-  animation: ai-flow-cursor-idle 2.6s ease-in-out infinite;
-  transform-origin: 3px 3px;
-  will-change: transform;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ai-flow-cursor-idle {
-    animation: none;
-  }
-}
-
 .macos-titlebar-drag-region {
   position: absolute;
   top: 0;

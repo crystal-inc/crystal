@@ -1,29 +1,25 @@
-// Deliberately no re-export of `./contract`: those types belong to
-// `@repo/api-contracts`, and republishing them through this package's public
-// subpath would give consumers a second name for a symbol another workspace
-// owns. Import them from the owning package at the call site.
 export {
   createDesignRunGateway,
   createRpcDesignRunTransport,
   type DesignRunGatewayV2,
   type DesignRunTransportV2,
-} from './designRunGateway';
+} from './transport/designRunGateway';
 export {
   createDefaultEvidenceUploader,
   createEvidenceUploader,
   EvidenceUploadError,
-} from './evidenceUpload';
+} from './transport/evidenceUpload';
 export {
   buildRunRequest,
   DesignRunRequestError,
   type DesignRunRequestSnapshotV1,
-} from './runRequest';
+} from './runtime/runRequest';
 export {
   createDesignRunViewState,
   reduceDesignRunEvent,
   DesignRunProtocolError,
   type DesignRunViewStateV2,
-} from './designRunReducer';
+} from './runtime/designRunReducer';
 export {
   createDesignRunEventConsumer,
   createDesignRunEventStream,
@@ -32,12 +28,12 @@ export {
   type DesignRunEventConsumerV2,
   type DesignRunEventStreamV2,
   type DesignRunStreamCursorsV2,
-} from './eventStream';
+} from './transport/eventStream';
 export {
   createDesignRunDependencies,
   type DesignRunDependenciesV2,
   type DesignRunProjectionLifecycleV2,
-} from './designRunDependencies';
+} from './runtime/designRunDependencies';
 export {
   createDesignRunSessionRegistry,
   DesignRunCommandBindingError,
@@ -46,17 +42,17 @@ export {
   type DesignRunCommandIntentV2,
   type DesignRunSessionStateV2,
   type DesignRunSessionV2,
-} from './designRunSession';
-export { useDesignRun } from './useDesignRun';
+} from './runtime/designRunSession';
+export { useDesignRun } from './ui/useDesignRun';
 export {
   createEditorDocumentObserver,
   createNoEvidenceAttachmentSource,
   createUnobservedCanonicalRenderer,
-} from './editorDocumentObserver';
+} from './composition/editorDocumentObserver';
 export {
   createGatewayCheckpointResourcePreparer,
   createLeasedResourceDependencyVerifier,
-} from './checkpointResources';
+} from './checkpoints/checkpointResources';
 export {
   createDesignRunProductRuntime,
   createRegistryWorkspaceHeadSource,
@@ -74,7 +70,7 @@ export {
   type DesignRunEvidenceSourceV2,
   type DesignRunRuntimeInputV2,
   type DesignRunWorkspaceHeadSourceV2,
-} from './designRunRuntime';
+} from './runtime/designRunRuntime';
 export {
   createCheckpointProjection,
   createCurrentLocalSceneProjectionTarget,
@@ -84,7 +80,7 @@ export {
   type DesignRunCheckpointProjectionV2,
   type DesignRunProjectionTargetSourceV2,
   type DesignRunProjectionTargetV2,
-} from './checkpointProjection';
+} from './checkpoints/checkpointProjection';
 export {
   createCheckpointArtifactPreparer,
   CheckpointArtifactError,
@@ -94,14 +90,14 @@ export {
   type CheckpointRendererCapabilityV2,
   type CheckpointResourcePreparerV2,
   type PreparedCheckpointResourcesV2,
-} from './checkpointArtifact';
+} from './checkpoints/checkpointArtifact';
 export {
   createCanonicalHandoff,
   CanonicalHandoffError,
   type CanonicalHandoffV2,
   type CanonicalRendererStoreV2,
   type CanonicalRunFenceStoreV2,
-} from './canonicalHandoff';
+} from './checkpoints/canonicalHandoff';
 export {
   designRunApprovalReviewGate,
   designRunReviewFactStates,
@@ -122,9 +118,9 @@ export {
   type DesignRunProductRuntimeV2,
   type DesignRunWorkspaceBindingV2,
   type DesignRunWorkspaceUiSnapshotV2,
-} from './DesignRunWorkspaceProvider';
+} from './composition/DesignRunWorkspaceProvider';
 
-export { createPresentedCanonicalRenderer } from './presentedCanonicalRenderer';
+export { createPresentedCanonicalRenderer } from './checkpoints/presentedCanonicalRenderer';
 export {
   createDesignAgentRuntime,
   createEditorDesignAgentRuntime,
@@ -133,8 +129,8 @@ export {
   NO_DESIGN_AGENT_DESTINATIONS,
   type DesignAgentAuthSessionProbe,
   type DesignAgentRuntimeInput,
-} from './createDesignAgentRuntime';
+} from './composition/createDesignAgentRuntime';
 export { createDesignRunCanvasGeneration } from './canvas-work/designRunCanvasGeneration';
 export { DesignRunConversationReview } from './ui/DesignRunConversationReview';
 export { DesignRunPanel, type DesignRunPanelProps } from './ui/DesignRunPanel';
-export type { DesignRunWorkspacePanelV2 } from './DesignRunWorkspaceProvider';
+export type { DesignRunWorkspacePanelV2 } from './composition/DesignRunWorkspaceProvider';

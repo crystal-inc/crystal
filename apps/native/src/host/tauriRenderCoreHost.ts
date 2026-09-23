@@ -173,6 +173,7 @@ import {
   type NativeInvoke,
 } from './render-core/NativeInvokeQueue';
 import type { NativeTextMeasurementCore } from './render-core/textMeasurementCore';
+import { nativeInvokeDiagnostics } from './render-core/nativeInvokeDiagnostics';
 import { createNativePresentationReader } from './render-core/nativePresentation';
 import {
   NativeReadCache,
@@ -337,6 +338,9 @@ export function createTauriRenderCoreHost(
           });
         }
       : undefined,
+    import.meta.env.DEV && activeTrace !== null
+      ? nativeInvokeDiagnostics(activeTrace.recorder)
+      : undefined,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 
@@ -347,6 +351,7 @@ export function createTauriRenderCoreHost(
   const readCache = new NativeReadCache(
     orderedInvoke,
     isHostAlive,
+    () => !bufferedTextChanges,
     notifyTextLayoutSnapshotGeneration,
   );
   const exportTransport = new NativeExportTransport({
@@ -383,6 +388,8 @@ export function createTauriRenderCoreHost(
   // accumulate them here and ship the whole frame on that `render()`, so the
   // render thread can never observe a partially-applied frame.
   let frameRecords: NativeFrameRecord[] = [];
+  // Readers must not cache a pre-commit answer under the new text epoch.
+  let bufferedTextChanges = false;
   /**
    * Resolvers for `applyDeltas` promises buffered into the CURRENT frame. The
    * engine tracks each one for its delta-recovery ladder, so a buffered delta
@@ -393,6 +400,14 @@ export function createTauriRenderCoreHost(
 
   function bufferFrameRecord(tag: number, body: Uint8Array): void {
     if (dead) return;
+    if (
+      tag === FRAME_RECORD.APPLY_DELTAS ||
+      tag === FRAME_RECORD.SET_MODIFIER_BOX ||
+      tag === FRAME_RECORD.CLEAN_MODIFIERS
+    ) {
+      bufferedTextChanges = true;
+      readCache.invalidateText();
+    }
     frameRecords.push({ tag, body });
   }
 
@@ -400,6 +415,7 @@ export function createTauriRenderCoreHost(
   function abandonFrame(status: number): void {
     const resolvers = pendingFrameDeltas;
     frameRecords = [];
+    bufferedTextChanges = false;
     pendingFrameDeltas = [];
     for (const resolve of resolvers) resolve(status);
   }
@@ -468,6 +484,7 @@ export function createTauriRenderCoreHost(
     }
     const resolvers = pendingFrameDeltas;
     frameRecords = [];
+    bufferedTextChanges = false;
     pendingFrameDeltas = [];
     void orderedInvoke(
       'frame_commit',
@@ -575,7 +592,6 @@ export function createTauriRenderCoreHost(
       // return a negative/rejected code once dead, or the engine re-arms BULK
       // every frame. The scene stops updating; onHostDead surfaces the failure.
       if (dead) return 0;
-      readCache.invalidateText();
       // Buffered into the frame, NOT sent now — the status arrives with the
       // frame reply (see `flushFrame`).
       bufferFrameRecord(FRAME_RECORD.APPLY_DELTAS, new Uint8Array(buf));
@@ -636,6 +652,7 @@ export function createTauriRenderCoreHost(
     },
     /** Feed the measuring and painting render-core instances from one font push. */
     registerFont(familyId, faceId, bytes, fontOpts): void {
+      readCache.invalidateText();
       textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
       const flags =
         encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);

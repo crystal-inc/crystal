@@ -9,6 +9,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  beginInteractionOps,
   drainInteractionEventCosts,
   drainInteractionOps,
   isInteractionCostRecording,
@@ -20,6 +21,21 @@ import {
 afterEach(() => setInteractionCostRecording(false));
 
 describe('interaction cost counters', () => {
+  it('counts only the current routing scope and restores an outer scope after nested routing', () => {
+    setInteractionCostRecording(true);
+    noteInteractionOp('effectiveSceneGraph');
+    beginInteractionOps();
+    noteInteractionOp('hitTestGrab');
+    beginInteractionOps();
+    noteInteractionOp('resolveSceneTarget');
+    expect(drainInteractionOps()).toEqual({ resolveSceneTarget: 1 });
+    noteInteractionOp('hitTestGrab');
+    expect(drainInteractionOps()).toEqual({ hitTestGrab: 2 });
+    noteInteractionOp('effectiveSceneGraph');
+    beginInteractionOps();
+    expect(drainInteractionOps()).toEqual({});
+  });
+
   it('counts nothing until asked', () => {
     noteInteractionOp('effectiveSceneGraph');
 
@@ -29,6 +45,7 @@ describe('interaction cost counters', () => {
 
   it('counts each operation while recording', () => {
     setInteractionCostRecording(true);
+    beginInteractionOps();
 
     noteInteractionOp('effectiveSceneGraph');
     noteInteractionOp('effectiveSceneGraph');
@@ -42,8 +59,10 @@ describe('interaction cost counters', () => {
 
   it('drains, so one event never inherits the previous event’s count', () => {
     setInteractionCostRecording(true);
+    beginInteractionOps();
     noteInteractionOp('resolveSceneTarget');
     drainInteractionOps();
+    beginInteractionOps();
 
     noteInteractionOp('resolveSceneTarget');
 
@@ -54,6 +73,7 @@ describe('interaction cost counters', () => {
 
   it('omits an operation that did not run rather than reporting a zero', () => {
     setInteractionCostRecording(true);
+    beginInteractionOps();
     noteInteractionOp('hitTestGrab');
 
     expect(drainInteractionOps()).not.toHaveProperty('effectiveSceneGraph');
@@ -87,7 +107,12 @@ describe('interaction cost counters', () => {
 
   it('drops the buffer when recording stops, so reopening starts clean', () => {
     setInteractionCostRecording(true);
-    recordInteractionEventCost({ type: 'pointerdown', handler: null, routeMs: 1, ops: {} });
+    recordInteractionEventCost({
+      type: 'pointerdown',
+      handler: null,
+      routeMs: 1,
+      ops: {},
+    });
     setInteractionCostRecording(false);
     setInteractionCostRecording(true);
 

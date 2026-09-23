@@ -11,7 +11,7 @@ import {
   type CanonicalRendererSnapshotV2,
   type CanonicalRendererStoreV2,
   type CanonicalRunFenceStoreV2,
-} from '@/features/design-agent/canonicalHandoff';
+} from '@/features/design-agent/checkpoints/canonicalHandoff';
 import { digest, fences } from './_eventFixtures';
 
 function receipt(

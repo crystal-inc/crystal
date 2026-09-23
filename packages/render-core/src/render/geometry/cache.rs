@@ -93,15 +93,18 @@ impl SilhouetteCache {
     /// it on first request. Returns a clone (Skia paths are copy-on-write —
     /// the clone shares the immutable path data).
     pub fn rounded_rect(&mut self, w: f32, h: f32, radii: [f32; 4], smoothing: f32) -> Path {
+        let key = SilhouetteKey::new(w, h, radii, smoothing);
+        if let Some(path) = self.rounded_rects.get(&key) {
+            return path.clone();
+        }
         // Bound the memo. Keys are LOCAL-space geometries (scale-independent), so a
         // doc has at most a few thousand distinct ones — the cap is a safety valve,
         // almost never hit. Clear-on-overflow (vs a full LRU) keeps it simple; the
         // rebuild after a rare clear is cheap and self-heals on the next frame.
         self.clear_if_full();
-        self.rounded_rects
-            .entry(SilhouetteKey::new(w, h, radii, smoothing))
-            .or_insert_with(|| rounded_rect_path(w, h, radii, smoothing))
-            .clone()
+        let path = rounded_rect_path(w, h, radii, smoothing);
+        self.rounded_rects.insert(key, path.clone());
+        path
     }
 
     /// Cached parametric polygon/star silhouette. Radius and smoothing are
@@ -391,5 +394,63 @@ mod tests {
 
         assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
         assert_eq!(cache.radial_build_count(), 1);
+    }
+
+    #[test]
+    fn rounded_hit_at_shared_capacity_does_not_clear_or_rebuild() {
+        let mut cache = SilhouetteCache::new();
+        let radial = RadialShapeData {
+            point_count: 5,
+            inner_ratio: Some(0.4),
+        };
+        let radial_path = cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 0.0).unwrap();
+        let rounded_path = cache.rounded_rect(200.0, 120.0, [8.0; 4], 0.6);
+        for index in 0..SILHOUETTE_CACHE_CAP - 2 {
+            cache.rounded_rect(index as f32, 10.0, [0.0; 4], 0.0);
+        }
+        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+
+        for _ in 0..3 {
+            let hit = cache.rounded_rect(200.0, 120.0, [8.0; 4], 0.6);
+            assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP, "a hit admits no new key");
+            assert_eq!(hit.generation_id(), rounded_path.generation_id());
+            assert_eq!(hit, rounded_path);
+            let radial_hit = cache.radial(&radial, 200.0, 120.0, 8.0, 0.6, 0.0).unwrap();
+            assert_eq!(radial_hit.generation_id(), radial_path.generation_id());
+            assert_eq!(cache.radial_build_count(), 1);
+        }
+    }
+
+    #[test]
+    fn rounded_miss_at_shared_capacity_preserves_clear_on_overflow_policy() {
+        let mut cache = SilhouetteCache::new();
+        cache
+            .radial(
+                &RadialShapeData {
+                    point_count: 3,
+                    inner_ratio: None,
+                },
+                20.0,
+                20.0,
+                0.0,
+                0.0,
+                0.0,
+            )
+            .unwrap();
+        for index in 0..SILHOUETTE_CACHE_CAP - 1 {
+            cache.rounded_rect(index as f32, 10.0, [0.0; 4], 0.0);
+        }
+        assert_eq!(cache.len(), SILHOUETTE_CACHE_CAP);
+
+        let miss = cache.rounded_rect(200.0, 120.0, [8.0; 4], 0.6);
+        assert_eq!(cache.len(), 1);
+        assert!(cache.radials.is_empty());
+        assert_eq!(miss, rounded_rect_path(200.0, 120.0, [8.0; 4], 0.6));
+        assert_eq!(
+            cache
+                .rounded_rect(200.0, 120.0, [8.0; 4], 0.6)
+                .generation_id(),
+            miss.generation_id(),
+        );
     }
 }

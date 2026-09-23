@@ -90,6 +90,15 @@ pub(super) fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], pai
 /// would only add a moveTo the rasterizer has to walk.
 pub(super) fn contour_device_path(vertices: &[ChromeContourVertex], vp: &Viewport) -> Path {
     let mut pb = PathBuilder::new();
+    append_contour_device_path(&mut pb, vertices, vp);
+    pb.detach()
+}
+
+pub(super) fn append_contour_device_path(
+    pb: &mut PathBuilder,
+    vertices: &[ChromeContourVertex],
+    vp: &Viewport,
+) {
     let device = |x: f32, y: f32| world_to_device(x, y, vp);
 
     let mut start = 0usize;
@@ -127,5 +136,4 @@ pub(super) fn contour_device_path(vertices: &[ChromeContourVertex], vp: &Viewpor
         }
         pb.close();
     }
-    pb.detach()
 }

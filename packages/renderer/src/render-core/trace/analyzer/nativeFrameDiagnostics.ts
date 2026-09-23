@@ -1,0 +1,378 @@
+export interface NativeDiagnosticMetric {
+  readonly id: number;
+  readonly name: string;
+  readonly unit: string;
+}
+
+export interface NativeMetricSummary {
+  readonly unit: string;
+  readonly samples: number;
+  readonly p50: number;
+  readonly p95: number;
+  readonly p99: number;
+}
+
+export interface NativeDiagnosticFrame {
+  readonly key: string;
+  readonly sessionId: string;
+  readonly producerId: number;
+  readonly nativeFrameId: number;
+  readonly complete: boolean;
+  readonly issues: readonly string[];
+  readonly metrics: Readonly<Record<string, number>>;
+}
+
+export interface NativeDurationSample {
+  readonly key: string;
+  readonly durationUs: number;
+}
+
+export interface NativeQueueEvent {
+  readonly sessionId: string;
+  readonly producerId: number;
+  readonly producerSeq?: number;
+  readonly phase: number;
+  readonly originalWaitMs: number;
+  readonly survivingWaitMs: number;
+  readonly ipcServiceMs?: number;
+  readonly totalAgeMs: number;
+  readonly backlogAtEnqueue: number;
+  readonly pendingAtDispatch?: number;
+  readonly coalescedTotal: number;
+  readonly commandClass: number;
+  readonly queueSequence: number;
+}
+
+export interface NativeFrameDiagnosticAnalysis {
+  readonly issues: readonly string[];
+  readonly frames: readonly NativeDiagnosticFrame[];
+  readonly incompleteFrameCount: number;
+  readonly nativeDurations: readonly NativeDurationSample[];
+  readonly nativeDurationPercentiles?: Omit<NativeMetricSummary, 'unit'> & {
+    readonly unit: 'us';
+  };
+  readonly phasePercentiles: Readonly<Record<string, NativeMetricSummary>>;
+  readonly queueEvents: readonly NativeQueueEvent[];
+}
+
+interface Sample {
+  subjectId: number;
+  score: number;
+}
+
+interface MutableFrame {
+  sessionId: string;
+  producerId: number;
+  nativeFrameId: number;
+  shards: Map<number, { samples: readonly Sample[]; sampleTotal?: number }>;
+  issues: string[];
+}
+
+const DETAILS_SITE_ID = 19;
+const QUEUE_SITE_ID = 18;
+const SAMPLES_PER_SHARD = 16;
+
+function object(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function finite(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : undefined;
+}
+
+function positiveInteger(value: unknown): number | undefined {
+  const number = finite(value);
+  return number !== undefined && Number.isSafeInteger(number) && number > 0
+    ? number
+    : undefined;
+}
+
+function coordinates(value: Record<string, unknown>) {
+  const sessionId =
+    typeof value.sessionId === 'string' ? value.sessionId : undefined;
+  const producerId = positiveInteger(value.producerId);
+  const nativeFrameId = positiveInteger(value.nativeFrameId);
+  return sessionId && producerId && nativeFrameId
+    ? { sessionId, producerId, nativeFrameId }
+    : undefined;
+}
+
+function frameKey(
+  sessionId: string,
+  producerId: number,
+  nativeFrameId: number,
+): string {
+  return `${sessionId}:${producerId}:${nativeFrameId}`;
+}
+
+function parseSamples(value: unknown): readonly Sample[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const sample = object(entry);
+    const subjectId = positiveInteger(sample?.subjectId);
+    const score = finite(sample?.score);
+    return subjectId && score !== undefined ? [{ subjectId, score }] : [];
+  });
+}
+
+function parseQueueFacts(value: Record<string, unknown>): readonly Sample[] {
+  const payload = object(value.payload);
+  if (payload?.kind !== 'metrics' || !Array.isArray(payload.facts)) {
+    return parseSamples(value.samples);
+  }
+  return payload.facts.flatMap((entry) => {
+    const fact = object(entry);
+    const subjectId = positiveInteger(fact?.metricId);
+    const score = finite(fact?.value);
+    return fact?.kind === 'number' && subjectId && score !== undefined
+      ? [{ subjectId, score }]
+      : [];
+  });
+}
+
+function percentile(values: readonly number[], probability: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (sorted.length === 1) return sorted[0]!;
+  const position = (sorted.length - 1) * probability;
+  const lower = Math.floor(position);
+  const fraction = position - lower;
+  return (
+    sorted[lower]! + (sorted[Math.ceil(position)]! - sorted[lower]!) * fraction
+  );
+}
+
+function summarize(
+  values: readonly number[],
+  unit: string,
+): NativeMetricSummary {
+  return {
+    unit,
+    samples: values.length,
+    p50: percentile(values, 0.5),
+    p95: percentile(values, 0.95),
+    p99: percentile(values, 0.99),
+  };
+}
+
+function parseQueueEvent(
+  value: Record<string, unknown>,
+): NativeQueueEvent | undefined {
+  if (value.siteId !== QUEUE_SITE_ID) return undefined;
+  const sessionId =
+    typeof value.sessionId === 'string' ? value.sessionId : undefined;
+  const producerId = positiveInteger(value.producerId);
+  const byId = new Map(
+    parseQueueFacts(value).map((sample) => [sample.subjectId, sample.score]),
+  );
+  const alwaysRequired = [1, 2, 3, 5, 6, 8, 9, 10];
+  if (!sessionId || !producerId || alwaysRequired.some((id) => !byId.has(id))) {
+    return undefined;
+  }
+  return {
+    sessionId,
+    producerId,
+    ...(positiveInteger(value.producerSeq) === undefined
+      ? {}
+      : { producerSeq: positiveInteger(value.producerSeq) }),
+    phase: byId.get(1)!,
+    originalWaitMs: byId.get(2)!,
+    survivingWaitMs: byId.get(3)!,
+    ...(byId.has(4) ? { ipcServiceMs: byId.get(4)! } : {}),
+    totalAgeMs: byId.get(5)!,
+    backlogAtEnqueue: byId.get(6)!,
+    ...(byId.has(7) ? { pendingAtDispatch: byId.get(7)! } : {}),
+    coalescedTotal: byId.get(8)!,
+    commandClass: byId.get(9)!,
+    queueSequence: byId.get(10)!,
+  };
+}
+
+export function analyzeNativeFrameDiagnostics(
+  records: readonly unknown[],
+  catalog: readonly NativeDiagnosticMetric[],
+): NativeFrameDiagnosticAnalysis {
+  const catalogById = new Map(catalog.map((metric) => [metric.id, metric]));
+  const catalogNames = new Set(catalog.map((metric) => metric.name));
+  if (
+    catalogById.size !== catalog.length ||
+    catalogNames.size !== catalog.length ||
+    catalog.some(
+      (metric) =>
+        !Number.isSafeInteger(metric.id) ||
+        metric.id <= 0 ||
+        typeof metric.name !== 'string' ||
+        metric.name.trim() === '' ||
+        typeof metric.unit !== 'string' ||
+        metric.unit.trim() === '',
+    )
+  ) {
+    throw new TypeError('native diagnostic metric catalog is invalid');
+  }
+  const expectedShards = Math.ceil(catalog.length / SAMPLES_PER_SHARD);
+  const mutableFrames = new Map<string, MutableFrame>();
+  const nativeDurationByKey = new Map<string, number>();
+  const summaryCoordinates = new Map<
+    string,
+    { sessionId: string; producerId: number; nativeFrameId: number }
+  >();
+  const deepStreams = new Set<string>();
+  const analysisIssues: string[] = [];
+  const queueEvents: NativeQueueEvent[] = [];
+
+  for (const raw of records) {
+    const value = object(raw);
+    if (!value) continue;
+    const queue = parseQueueEvent(value);
+    if (queue) queueEvents.push(queue);
+    const position = coordinates(value);
+    if (!position) continue;
+    const key = frameKey(
+      position.sessionId,
+      position.producerId,
+      position.nativeFrameId,
+    );
+    if (value.kind === 'frame-summary') {
+      summaryCoordinates.set(key, position);
+      const durationUs = finite(value.durationUs);
+      if (durationUs !== undefined) {
+        const previous = nativeDurationByKey.get(key);
+        if (previous === undefined) nativeDurationByKey.set(key, durationUs);
+        else if (previous !== durationUs) {
+          analysisIssues.push(
+            `conflicting native duration for ${key}: ${previous}us and ${durationUs}us`,
+          );
+        }
+      }
+    }
+    if (value.kind !== 'canvas-event' || value.siteId !== DETAILS_SITE_ID)
+      continue;
+    deepStreams.add(`${position.sessionId}:${position.producerId}`);
+    let frame = mutableFrames.get(key);
+    if (!frame) {
+      frame = {
+        ...position,
+        shards: new Map(),
+        issues: [],
+      };
+      mutableFrames.set(key, frame);
+    }
+    const shard = positiveInteger(value.count);
+    const total = positiveInteger(value.sampleTotal);
+    if (!shard) {
+      frame.issues.push('invalid diagnostic shard ordinal');
+      continue;
+    }
+    if (frame.shards.has(shard))
+      frame.issues.push(`duplicate diagnostic shard ${shard}`);
+    else
+      frame.shards.set(shard, {
+        samples: parseSamples(value.samples),
+        sampleTotal: total,
+      });
+  }
+
+  for (const [key, position] of summaryCoordinates) {
+    if (
+      deepStreams.has(`${position.sessionId}:${position.producerId}`) &&
+      !mutableFrames.has(key)
+    ) {
+      mutableFrames.set(key, { ...position, shards: new Map(), issues: [] });
+    }
+  }
+
+  const frames = [...mutableFrames.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, frame]): NativeDiagnosticFrame => {
+      const issues = [...frame.issues];
+      for (let shard = 1; shard <= expectedShards; shard++) {
+        if (!frame.shards.has(shard))
+          issues.push(`missing diagnostic shard ${shard}`);
+      }
+      for (const shard of frame.shards.keys()) {
+        if (shard > expectedShards)
+          issues.push(`unexpected diagnostic shard ${shard}`);
+      }
+      const values = new Map<number, number>();
+      for (const shard of [...frame.shards.keys()].sort((a, b) => a - b)) {
+        const chunk = frame.shards.get(shard)!;
+        const expectedSize =
+          shard < expectedShards
+            ? SAMPLES_PER_SHARD
+            : catalog.length - SAMPLES_PER_SHARD * (expectedShards - 1);
+        if (chunk.sampleTotal !== catalog.length) {
+          issues.push(
+            `diagnostic shard ${shard} sampleTotal is ${chunk.sampleTotal ?? 'missing'}; expected ${catalog.length}`,
+          );
+        }
+        if (shard <= expectedShards && chunk.samples.length !== expectedSize) {
+          issues.push(
+            `diagnostic shard ${shard} has ${chunk.samples.length} samples; expected ${expectedSize}`,
+          );
+        }
+        for (const sample of chunk.samples) {
+          if (!catalogById.has(sample.subjectId)) {
+            issues.push(`unknown diagnostic metric id ${sample.subjectId}`);
+          } else if (values.has(sample.subjectId)) {
+            issues.push(`duplicate diagnostic metric id ${sample.subjectId}`);
+          } else {
+            values.set(sample.subjectId, sample.score);
+          }
+        }
+      }
+      if (frame.shards.size > 0) {
+        for (const metric of catalog) {
+          if (!values.has(metric.id))
+            issues.push(`missing diagnostic metric id ${metric.id}`);
+        }
+      }
+      const metrics = Object.fromEntries(
+        catalog.flatMap((metric) =>
+          values.has(metric.id) ? [[metric.name, values.get(metric.id)!]] : [],
+        ),
+      );
+      return {
+        key,
+        sessionId: frame.sessionId,
+        producerId: frame.producerId,
+        nativeFrameId: frame.nativeFrameId,
+        complete: issues.length === 0,
+        issues,
+        metrics,
+      };
+    });
+
+  const complete = frames.filter((frame) => frame.complete);
+  const phasePercentiles = Object.fromEntries(
+    catalog.flatMap((metric) => {
+      const values = complete.map((frame) => frame.metrics[metric.name]!);
+      return values.length
+        ? [[metric.name, summarize(values, metric.unit)]]
+        : [];
+    }),
+  );
+  const nativeDurations = [...nativeDurationByKey]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([key, durationUs]) => ({ key, durationUs }));
+  const durationValues = nativeDurations.map(({ durationUs }) => durationUs);
+
+  return {
+    issues: analysisIssues,
+    frames,
+    incompleteFrameCount: frames.length - complete.length,
+    nativeDurations,
+    ...(durationValues.length
+      ? {
+          nativeDurationPercentiles: summarize(
+            durationValues,
+            'us',
+          ) as NativeFrameDiagnosticAnalysis['nativeDurationPercentiles'],
+        }
+      : {}),
+    phasePercentiles,
+    queueEvents,
+  };
+}

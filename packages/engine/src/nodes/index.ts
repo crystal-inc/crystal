@@ -13,6 +13,7 @@ export {
   isInstanceLayoutScalarOverrideProperty,
   propertyTargetKey,
   resolveEditDecision,
+  resolvePropertyAvailability,
 } from './propertySchema/accessors';
 export {
   NODE_FIELD_SCHEMA,
@@ -28,6 +29,7 @@ export type {
   EditDecision,
   EditTargetContext,
   NodeFieldTarget,
+  PropertyAvailability,
   PropertyTarget,
   PropertySchemaDefinition,
   PropertyValue,

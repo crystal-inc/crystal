@@ -79,10 +79,9 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
             viewport_revision: u64::from_le_bytes(bytes[36..44].try_into().ok()?),
             presented_at_ms: f64::from_le_bytes(bytes[44..52].try_into().ok()?),
         };
+        // Revision zero identifies the initial scene/viewport, not missing context.
         if value.frame_id == 0
             || value.input_seq == 0
-            || value.scene_revision == 0
-            || value.viewport_revision == 0
             || !value.presented_at_ms.is_finite()
             || value.presented_at_ms < 0.0
         {
@@ -264,14 +263,12 @@ impl TraceRecord {
         std::mem::size_of::<Self>()
     }
 
-    /** Exact post-present identity; incomplete or non-present records yield none. */
+    /** Exact post-present identity; context flags distinguish missing from zero revisions. */
     pub fn presented_visual_identity(&self) -> Option<PresentedVisualIdentity> {
         if self.action_id != TRACE_ACTION_PRESENT
             || self.native_frame_id == 0
             || self.context_flags & 0x07 != 0x07
             || self.input_seq == 0
-            || self.scene_revision == 0
-            || self.viewport_revision == 0
         {
             return None;
         }

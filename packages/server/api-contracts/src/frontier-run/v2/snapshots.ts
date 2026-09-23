@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { RunCommandKindSchema, RunCommandSchema } from './commands';
 import { ReviewArtifactRefsSchema } from './review';
 import {
+  LiveCheckpointApplicationSchema,
   RollbackResultSchema,
   RunOutcomeSchema,
   RunStatusSchema,
@@ -44,6 +45,7 @@ export const AuthoritativeCommitSchema = z
  */
 export const ActiveCheckpointSchema = z
   .object({
+    liveApplication: LiveCheckpointApplicationSchema.optional(),
     checkpointId: IdSchema,
     checkpointHash: Sha256Schema,
     candidateId: IdSchema,
@@ -135,6 +137,8 @@ export const RunSnapshotSchema = z
     requestId: IdSchema,
     workspaceId: IdSchema,
     documentId: IdSchema,
+    /** Optional for historical snapshots; new runs publish their mode at admission. */
+    applicationMode: z.enum(['REVIEW', 'LIVE']).optional(),
     status: RunStatusSchema,
     fences: RunEventFencesSchema,
     snapshotSequence: SequenceSchema,
@@ -230,6 +234,21 @@ export const RunSnapshotSchema = z
 
     if (snapshot.activeCheckpoint !== null) {
       const checkpoint = snapshot.activeCheckpoint;
+      const application = checkpoint.liveApplication;
+      if (
+        application &&
+        (application.runId !== snapshot.runId ||
+          application.documentId !== snapshot.documentId ||
+          application.branchId !== checkpoint.branchId ||
+          application.checkpointId !== checkpoint.checkpointId ||
+          application.checkpointHash !== checkpoint.checkpointHash)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['activeCheckpoint', 'liveApplication'],
+          message: 'live application does not match the checkpoint scope',
+        });
+      }
       if (
         snapshot.fences.checkpointHash !== checkpoint.checkpointHash ||
         snapshot.fences.candidateId !== checkpoint.candidateId ||
@@ -258,7 +277,23 @@ export const RunSnapshotSchema = z
       }
 
       const canonicalChanged = outcome.derivedCanonicalVersionChanged === true;
-      if (canonicalChanged !== (snapshot.authoritativeCommit !== null)) {
+      const liveChanged = outcome.code === 'LIVE_APPLIED';
+      if (
+        liveChanged &&
+        outcome.canonicalVersionTruth.application.documentId !==
+          snapshot.documentId
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['outcome'],
+          message: 'live application belongs to another document',
+        });
+      }
+      if (
+        (liveChanged && snapshot.authoritativeCommit !== null) ||
+        (!liveChanged &&
+          canonicalChanged !== (snapshot.authoritativeCommit !== null))
+      ) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['authoritativeCommit'],

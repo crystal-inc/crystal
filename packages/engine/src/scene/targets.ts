@@ -34,3 +34,13 @@ export function sceneTargetKey(target: SceneTarget): SceneTargetKey {
       : ['instance-layer', target.instanceId, ...target.layerPath];
   return JSON.stringify(parts) as SceneTargetKey;
 }
+
+/** The structural parent of an exact layer path, without resolving its geometry. */
+export function instanceLayerParentTarget(
+  instanceId: NodeId,
+  layerPath: ComponentLayerPath,
+): SceneTarget {
+  return layerPath.length <= 1
+    ? nodeSceneTarget(instanceId)
+    : { kind: 'instance-layer', instanceId, layerPath: layerPath.slice(0, -1) };
+}

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadDesignRunReviewArtifact } from '@/features/design-agent/reviewArtifact';
+import { loadDesignRunReviewArtifact } from '@/features/design-agent/review/reviewArtifact';
 import { designRunApprovalReviewGate } from '@/features/design-agent/ui/reviewArtifactState';
 import { reviewFixture } from './_reviewFixtures';
 import { digest } from './_eventFixtures';
 
 describe('Verified materialized design review', () => {
   it('loads authenticated content for the exact proposal and approves without invented category artifacts', async () => {
-    const { artifact, view, response,presentedPreview } = reviewFixture();
+    const { artifact, view, response, presentedPreview } = reviewFixture();
     const loaded = await loadDesignRunReviewArtifact(
       { readRunArtifact: vi.fn(async () => response) },
       view,

@@ -732,6 +732,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
   private version = -1;
+  private geometryDeferred = false;
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
@@ -764,9 +765,17 @@ export class SceneGeometrySystem implements EngineSystem {
   update(dirty?: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph);
+    if (this.context.state.canCommitDerivedGeometry?.() === false) {
+      // Remote checkpoints already contain canonical geometry. Remember their
+      // current sizes so resuming does not replay a stale parent resize.
+      this.previousContainerSizes = this.captureContainerSizes(graph);
+      this.version = graph.getVersion();
+      this.geometryDeferred = true;
+      return;
+    }
     const versionChanged = graph.getVersion() !== this.version;
     const hasGeometryDirty = !!dirty && (dirty.nodes.size > 0 || dirty.editing);
-    if (!versionChanged && !hasGeometryDirty) return;
+    if (!versionChanged && !hasGeometryDirty && !this.geometryDeferred) return;
 
     const readGraph = this.geometryReadGraph(graph);
     const currentSizes = this.captureContainerSizes(readGraph);
@@ -797,7 +806,7 @@ export class SceneGeometrySystem implements EngineSystem {
       }
     }
     const invalidations =
-      this.version < 0
+      this.version < 0 || this.geometryDeferred
         ? undefined
         : geometryInvalidationsForDirty(graph, dirty);
     const editingNodeId = this.context.state.getEditingState().nodeId;
@@ -837,6 +846,7 @@ export class SceneGeometrySystem implements EngineSystem {
       this.geometryReadGraph(graph),
     );
     this.version = graph.getVersion();
+    this.geometryDeferred = false;
   }
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
@@ -869,6 +879,7 @@ export class SceneGeometrySystem implements EngineSystem {
     this.diagnostics = [];
     this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
     this.measureStages = false;
+    this.geometryDeferred = false;
   }
 
   private rebind(graph: SceneGraphLike): void {
@@ -878,6 +889,7 @@ export class SceneGeometrySystem implements EngineSystem {
     );
     this.constraintTokens.clear();
     this.version = -1;
+    this.geometryDeferred = false;
   }
 
   /**
