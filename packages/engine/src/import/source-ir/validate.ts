@@ -1,9 +1,11 @@
 import type { BaseNode } from '../../nodes/types';
 import { canAcceptChild } from '../../nodes/typeConfig/accessors';
+import { MAX_FLEX_MAGNITUDE } from '../../layout';
 import type { SourceImportIR, SourceImportPage } from './types';
 
 /**
- * A single structural defect found in a {@link SourceImportIR}. Closed
+ * A single structural, resource, or numeric defect found in a
+ * {@link SourceImportIR}. Closed
  * discriminated union on `kind` — a new invariant adds a member here and every
  * exhaustive consumer fails to compile until it handles it.
  *
@@ -11,13 +13,37 @@ import type { SourceImportIR, SourceImportPage } from './types';
  * point the user at the right place (an image node vs. a paint).
  */
 export type SourceIRProblem =
+  | MalformedSourceIRProblem
   | DuplicateNodeIdProblem
   | UnknownParentProblem
   | ParentsOutOfOrderProblem
   | DanglingRootProblem
   | RootNotRootProblem
   | MissingAssetProblem
-  | IllegalParentingProblem;
+  | IllegalParentingProblem
+  | InvalidNodeProblem
+  | ResourceLimitProblem;
+
+export interface MalformedSourceIRProblem {
+  readonly kind: 'malformed-source-ir';
+  readonly path: string;
+  readonly reason: string;
+}
+
+export interface InvalidNodeProblem {
+  readonly kind: 'invalid-node';
+  readonly pageIndex: number;
+  readonly nodeId: string;
+  readonly reason: string;
+}
+
+export interface ResourceLimitProblem {
+  readonly kind: 'resource-limit';
+  readonly pageIndex: number;
+  readonly resource: 'nodes' | 'roots';
+  readonly actual: number;
+  readonly limit: number;
+}
 
 export interface DuplicateNodeIdProblem {
   readonly kind: 'duplicate-node-id';
@@ -67,11 +93,18 @@ export interface IllegalParentingProblem {
   readonly childId: string;
 }
 
+export const SOURCE_IMPORT_LIMITS = {
+  maxNodesPerPage: 10_000,
+  maxRootsPerPage: 256,
+  maxGeometryMagnitude: MAX_FLEX_MAGNITUDE,
+} as const;
+
 /**
  * Result of {@link validateSourceIR}. A closed pass/fail union — `ok: true`
- * carries no problems; `ok: false` carries the FULL list (validation never
- * stops at the first defect and never throws, so a caller sees every issue in
- * one pass).
+ * carries no problems; `ok: false` carries the full bounded list (validation
+ * never stops at the first defect and never throws). An over-budget page still
+ * reports every independent linear-pass defect, while relational graph walks
+ * are deliberately skipped once their resource precondition has failed.
  */
 export type SourceIRValidationResult =
   | { readonly ok: true }
@@ -79,7 +112,7 @@ export type SourceIRValidationResult =
 
 /**
  * Validate a {@link SourceImportIR} entirely OFF-document — no Y.Doc, no
- * `WorkspaceDoc`, engine-pure. Structural checks, per page:
+ * `WorkspaceDoc`, engine-pure. Structural and bounded numeric checks, per page:
  *
  *   - node ids unique within the page,
  *   - the **parents-first** invariant (an in-page parent precedes its child),
@@ -88,6 +121,9 @@ export type SourceIRValidationResult =
  *   - every image reference (fill/stroke `imageHash`, or an `imageNodeAssets`
  *     entry) resolves in the IR's content-addressed `assets` map,
  *   - every parent→child edge is `canAcceptChild`-legal.
+ *   - layout/transform numbers are finite and bounded, and required geometry
+ *     components are complete,
+ *   - node/root counts stay within the import budget.
  *
  * Mirrors the token store's off-document preflight
  * (`preflightCompleteImportPlan`), but returns TYPED problems instead of
@@ -95,10 +131,82 @@ export type SourceIRValidationResult =
  */
 export function validateSourceIR(ir: SourceImportIR): SourceIRValidationResult {
   const problems: SourceIRProblem[] = [];
-  ir.pages.forEach((page, pageIndex) => {
-    validatePage(page, pageIndex, ir.assets, problems);
+  const candidate = ir as unknown;
+  if (typeof candidate !== 'object' || candidate === null) {
+    return malformedSourceIR('ir', 'must be an object');
+  }
+  const fields = candidate as Record<string, unknown>;
+  if (!Array.isArray(fields.pages)) {
+    return malformedSourceIR('pages', 'must be an array');
+  }
+  if (!(fields.assets instanceof Map)) {
+    return malformedSourceIR('assets', 'must be a Map');
+  }
+  if (!Array.isArray(fields.warnings)) {
+    return malformedSourceIR('warnings', 'must be an array');
+  }
+
+  fields.pages.forEach((page, pageIndex) => {
+    const path = `pages[${pageIndex}]`;
+    if (typeof page !== 'object' || page === null) {
+      problems.push({
+        kind: 'malformed-source-ir',
+        path,
+        reason: 'must be an object',
+      });
+      return;
+    }
+    const pageFields = page as Record<string, unknown>;
+    if (!Array.isArray(pageFields.nodes)) {
+      problems.push({
+        kind: 'malformed-source-ir',
+        path: `${path}.nodes`,
+        reason: 'must be an array',
+      });
+      return;
+    }
+    if (!Array.isArray(pageFields.rootIds)) {
+      problems.push({
+        kind: 'malformed-source-ir',
+        path: `${path}.rootIds`,
+        reason: 'must be an array',
+      });
+      return;
+    }
+    if (!(pageFields.imageNodeAssets instanceof Map)) {
+      problems.push({
+        kind: 'malformed-source-ir',
+        path: `${path}.imageNodeAssets`,
+        reason: 'must be a Map',
+      });
+      return;
+    }
+    try {
+      validatePage(
+        page as unknown as SourceImportPage,
+        pageIndex,
+        fields.assets as ReadonlyMap<string, Uint8Array>,
+        problems,
+      );
+    } catch (error) {
+      problems.push({
+        kind: 'malformed-source-ir',
+        path,
+        reason: error instanceof Error ? error.message : 'invalid page shape',
+      });
+    }
   });
   return problems.length === 0 ? { ok: true } : { ok: false, problems };
+}
+
+function malformedSourceIR(
+  path: string,
+  reason: string,
+): SourceIRValidationResult {
+  return {
+    ok: false,
+    problems: [{ kind: 'malformed-source-ir', path, reason }],
+  };
 }
 
 function validatePage(
@@ -107,11 +215,41 @@ function validatePage(
   assets: ReadonlyMap<string, Uint8Array>,
   problems: SourceIRProblem[],
 ): void {
+  if (page.nodes.length > SOURCE_IMPORT_LIMITS.maxNodesPerPage) {
+    problems.push({
+      kind: 'resource-limit',
+      pageIndex,
+      resource: 'nodes',
+      actual: page.nodes.length,
+      limit: SOURCE_IMPORT_LIMITS.maxNodesPerPage,
+    });
+  }
+  if (page.rootIds.length > SOURCE_IMPORT_LIMITS.maxRootsPerPage) {
+    problems.push({
+      kind: 'resource-limit',
+      pageIndex,
+      resource: 'roots',
+      actual: page.rootIds.length,
+      limit: SOURCE_IMPORT_LIMITS.maxRootsPerPage,
+    });
+  }
+
   // First occurrence of each id wins; duplicates are reported and ignored for
   // the remaining structural checks so a dup can't cascade into noise.
   const firstIndexById = new Map<string, number>();
   const nodeById = new Map<string, BaseNode>();
+  const invalidNodeIds = new Set<string>();
   page.nodes.forEach((node, index) => {
+    const reason = invalidNodeReason(node);
+    if (reason) {
+      problems.push({
+        kind: 'invalid-node',
+        pageIndex,
+        nodeId: node.id,
+        reason,
+      });
+      invalidNodeIds.add(node.id);
+    }
     if (firstIndexById.has(node.id)) {
       problems.push({ kind: 'duplicate-node-id', pageIndex, nodeId: node.id });
       return;
@@ -120,52 +258,188 @@ function validatePage(
     nodeById.set(node.id, node);
   });
 
-  const childrenById = buildChildrenIndex(nodeById);
-  const ancestorsOf = (id: string): BaseNode[] => collectAncestors(id, nodeById);
-  const descendantsOf = (id: string): BaseNode[] => collectDescendants(id, childrenById);
+  // Relational validation can require graph walks. Once the page has already
+  // failed its node budget, keep the remaining pass linear: numeric, duplicate,
+  // root, and asset defects are still collected, but no over-budget graph walk
+  // is allowed to turn validation itself into an unbounded workload.
+  if (page.nodes.length <= SOURCE_IMPORT_LIMITS.maxNodesPerPage) {
+    const childrenById = buildChildrenIndex(nodeById);
+    const ancestorsOf = (id: string): BaseNode[] =>
+      collectAncestors(id, nodeById);
+    const descendantsOf = (id: string): BaseNode[] =>
+      collectDescendants(id, childrenById);
 
-  page.nodes.forEach((node, index) => {
-    if (node.parentId === null) return;
-    const parent = nodeById.get(node.parentId);
-    if (parent === undefined) {
-      problems.push({
-        kind: 'unknown-parent',
-        pageIndex,
-        nodeId: node.id,
-        parentId: node.parentId,
-      });
-      return;
-    }
-    // Parents-first: the parent's first occurrence must come strictly before.
-    const parentIndex = firstIndexById.get(node.parentId)!;
-    if (parentIndex >= index) {
-      problems.push({
-        kind: 'parents-out-of-order',
-        pageIndex,
-        nodeId: node.id,
-        parentId: node.parentId,
-      });
-    }
-    if (!canAcceptChild(parent, node, () => ancestorsOf(parent.id), descendantsOf)) {
-      problems.push({
-        kind: 'illegal-parenting',
-        pageIndex,
-        parentId: parent.id,
-        childId: node.id,
-      });
-    }
-  });
+    page.nodes.forEach((node, index) => {
+      if (invalidNodeIds.has(node.id)) return;
+      if (node.parentId === null) return;
+      if (invalidNodeIds.has(node.parentId)) return;
+      const parent = nodeById.get(node.parentId);
+      if (parent === undefined) {
+        problems.push({
+          kind: 'unknown-parent',
+          pageIndex,
+          nodeId: node.id,
+          parentId: node.parentId,
+        });
+        return;
+      }
+      // Parents-first: the parent's first occurrence must come strictly before.
+      const parentIndex = firstIndexById.get(node.parentId)!;
+      if (parentIndex >= index) {
+        problems.push({
+          kind: 'parents-out-of-order',
+          pageIndex,
+          nodeId: node.id,
+          parentId: node.parentId,
+        });
+      }
+      if (
+        !canAcceptChild(
+          parent,
+          node,
+          () => ancestorsOf(parent.id),
+          descendantsOf,
+        )
+      ) {
+        problems.push({
+          kind: 'illegal-parenting',
+          pageIndex,
+          parentId: parent.id,
+          childId: node.id,
+        });
+      }
+    });
+  }
 
   for (const rootId of page.rootIds) {
     const rootNode = nodeById.get(rootId);
     if (rootNode === undefined) {
       problems.push({ kind: 'dangling-root', pageIndex, nodeId: rootId });
     } else if (rootNode.parentId !== null) {
-      problems.push({ kind: 'root-not-root', pageIndex, nodeId: rootId, parentId: rootNode.parentId });
+      problems.push({
+        kind: 'root-not-root',
+        pageIndex,
+        nodeId: rootId,
+        parentId: rootNode.parentId,
+      });
     }
   }
 
-  validateAssets(page, pageIndex, assets, problems);
+  validateAssets(page, pageIndex, assets, problems, invalidNodeIds);
+}
+
+function invalidNumberReason(
+  value: unknown,
+  path: string,
+  nonNegative = false,
+): string | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return `${path} must be finite`;
+  }
+  if (Math.abs(value) > SOURCE_IMPORT_LIMITS.maxGeometryMagnitude) {
+    return `${path} exceeds the import magnitude limit`;
+  }
+  if (nonNegative && value < 0) return `${path} must be non-negative`;
+  return null;
+}
+
+/** Validate the bounded numeric subset that can poison layout before any write. */
+function invalidNodeReason(node: BaseNode): string | null {
+  const components = node.components as unknown as Record<string, unknown>;
+  if (!components || typeof components !== 'object') {
+    return 'components are missing';
+  }
+  const transform = components.transform as Record<string, unknown> | undefined;
+  const appearance = components.appearance as
+    | Record<string, unknown>
+    | undefined;
+  if (!transform || typeof transform !== 'object')
+    return 'transform is missing';
+  if (!appearance || typeof appearance !== 'object')
+    return 'appearance is missing';
+  const opacityReason = invalidNumberReason(
+    appearance.opacity,
+    'appearance.opacity',
+  );
+  if (opacityReason) return opacityReason;
+  for (const field of ['x', 'y', 'rotation'] as const) {
+    const reason = invalidNumberReason(transform[field], `transform.${field}`);
+    if (reason) return reason;
+  }
+  for (const field of ['width', 'height'] as const) {
+    const reason = invalidNumberReason(
+      transform[field],
+      `transform.${field}`,
+      true,
+    );
+    if (reason) return reason;
+  }
+  if (transform.skew !== undefined) {
+    const reason = invalidNumberReason(transform.skew, 'transform.skew');
+    if (reason) return reason;
+  }
+
+  const children = components.children as Record<string, unknown> | undefined;
+  const flexLayout = children?.flexLayout as
+    | Record<string, unknown>
+    | null
+    | undefined;
+  if (flexLayout) {
+    const distribution = flexLayout.distribution as
+      | Record<string, unknown>
+      | undefined;
+    const padding = flexLayout.padding as Record<string, unknown> | undefined;
+    const gapReason = invalidNumberReason(
+      distribution?.gap,
+      'flexLayout.distribution.gap',
+    );
+    if (gapReason) return gapReason;
+    for (const field of ['top', 'right', 'bottom', 'left'] as const) {
+      const reason = invalidNumberReason(
+        padding?.[field],
+        `flexLayout.padding.${field}`,
+      );
+      if (reason) return reason;
+    }
+  }
+  const layoutChild = components.layoutChild as
+    | Record<string, unknown>
+    | undefined;
+  if (layoutChild) {
+    const bounds = layoutChild.bounds as Record<string, unknown> | undefined;
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      const axisBounds = bounds?.[axis] as Record<string, unknown> | undefined;
+      for (const field of ['min', 'max'] as const) {
+        if (axisBounds?.[field] === undefined) continue;
+        const reason = invalidNumberReason(
+          axisBounds[field],
+          `layoutChild.bounds.${axis}.${field}`,
+          true,
+        );
+        if (reason) return reason;
+      }
+    }
+  }
+  for (const componentName of ['fills', 'strokes'] as const) {
+    const component = components[componentName];
+    if (component === undefined) continue;
+    if (typeof component !== 'object' || component === null) {
+      return `${componentName} must be an object`;
+    }
+    const entries = (component as Record<string, unknown>)[componentName];
+    if (!Array.isArray(entries))
+      return `${componentName}.${componentName} must be an array`;
+    for (const [index, entry] of entries.entries()) {
+      if (typeof entry !== 'object' || entry === null) {
+        return `${componentName}.${componentName}[${index}] must be an object`;
+      }
+      const paint = (entry as Record<string, unknown>).paint;
+      if (typeof paint !== 'object' || paint === null) {
+        return `${componentName}.${componentName}[${index}].paint must be an object`;
+      }
+    }
+  }
+  return null;
 }
 
 function validateAssets(
@@ -173,13 +447,21 @@ function validateAssets(
   pageIndex: number,
   assets: ReadonlyMap<string, Uint8Array>,
   problems: SourceIRProblem[],
+  invalidNodeIds: ReadonlySet<string>,
 ): void {
   for (const [nodeId, hash] of page.imageNodeAssets) {
     if (!assets.has(hash)) {
-      problems.push({ kind: 'missing-asset', pageIndex, nodeId, hash, via: 'image-node' });
+      problems.push({
+        kind: 'missing-asset',
+        pageIndex,
+        nodeId,
+        hash,
+        via: 'image-node',
+      });
     }
   }
   for (const node of page.nodes) {
+    if (invalidNodeIds.has(node.id)) continue;
     for (const fill of node.components.fills?.fills ?? []) {
       if (fill.paint.type === 'image' && !assets.has(fill.paint.imageHash)) {
         problems.push({
@@ -192,7 +474,10 @@ function validateAssets(
       }
     }
     for (const stroke of node.components.strokes?.strokes ?? []) {
-      if (stroke.paint.type === 'image' && !assets.has(stroke.paint.imageHash)) {
+      if (
+        stroke.paint.type === 'image' &&
+        !assets.has(stroke.paint.imageHash)
+      ) {
         problems.push({
           kind: 'missing-asset',
           pageIndex,
@@ -205,7 +490,9 @@ function validateAssets(
   }
 }
 
-function buildChildrenIndex(nodeById: ReadonlyMap<string, BaseNode>): Map<string, BaseNode[]> {
+function buildChildrenIndex(
+  nodeById: ReadonlyMap<string, BaseNode>,
+): Map<string, BaseNode[]> {
   const children = new Map<string, BaseNode[]>();
   for (const node of nodeById.values()) {
     if (node.parentId === null) continue;
@@ -216,7 +503,10 @@ function buildChildrenIndex(nodeById: ReadonlyMap<string, BaseNode>): Map<string
   return children;
 }
 
-function collectAncestors(id: string, nodeById: ReadonlyMap<string, BaseNode>): BaseNode[] {
+function collectAncestors(
+  id: string,
+  nodeById: ReadonlyMap<string, BaseNode>,
+): BaseNode[] {
   const ancestors: BaseNode[] = [];
   const seen = new Set<string>([id]);
   let current = nodeById.get(id)?.parentId ?? null;

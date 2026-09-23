@@ -37,6 +37,80 @@ function layerElement(layer: FakeLayer): WebdriverIO.Element {
   } as WebdriverIO.Element;
 }
 
+test('web resolves a duplicate name only inside the requested parent subtree', async () => {
+  let intendedChildMaterialized = false;
+  const selected = new Set<string>();
+  const element = (id: string, y: number, level: number) =>
+    ({
+      elementId: id,
+      async getAttribute(attribute: string) {
+        if (attribute === 'role') return 'treeitem';
+        if (attribute === 'aria-level') return String(level);
+        if (attribute === 'aria-selected') return String(selected.has(id));
+        return null;
+      },
+      async getLocation(axis?: 'x' | 'y') {
+        if (axis === 'y') return y;
+        if (axis === 'x') return 0;
+        return { x: 0, y };
+      },
+    }) as WebdriverIO.Element;
+  const unrelatedChild = element('unrelated-child', 80, 2);
+  const parent = element('parent', 200, 1);
+  const intendedChild = element('intended-child', 228, 2);
+  const laterParent = element('later-parent', 300, 1);
+  const laterChild = element('later-child', 328, 2);
+  const tree = {
+    async $$(selector: string) {
+      if (selector === webNameSelector('Parent')) return [parent];
+      if (selector === '[role="treeitem"]')
+        return [
+          unrelatedChild,
+          parent,
+          ...(intendedChildMaterialized ? [intendedChild] : []),
+          laterParent,
+          laterChild,
+        ];
+      if (selector === webNameSelector('Repeated label'))
+        return intendedChildMaterialized
+          ? [unrelatedChild, intendedChild, laterChild]
+          : [unrelatedChild, laterChild];
+      return [];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return selector === webNameSelector('Layer tree') ? [tree] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        throw new Error('Timed out waiting for test condition');
+      },
+    },
+    false,
+  );
+  const clicked: string[] = [];
+  const input = noopInput();
+  input.clickControl = async (row) => {
+    selected.add(row.elementId);
+    clicked.push(row.elementId);
+  };
+  input.keyboard.press = async (chord) => {
+    assert.equal(chord, 'ArrowRight');
+    intendedChildMaterialized = true;
+  };
+
+  await createLayerActions(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+  ).selectLayerPath(['Parent', 'Repeated label']);
+
+  assert.deepEqual(clicked, ['parent', 'intended-child']);
+});
+
 test('Mac2 resolves a duplicate child name relative to its preceding layer path', async () => {
   const parent: FakeLayer = {
     name: 'Instance',
@@ -123,6 +197,66 @@ test('Mac2 resolves a duplicate child name relative to its preceding layer path'
   assert.deepEqual(pressed, []);
 });
 
+test('macOS Embedded resolves a repeated instance child relative to its parent row', async () => {
+  const selected = new Set<string>();
+  const element = (id: string, y: number, level: number) =>
+    ({
+      elementId: id,
+      async getAttribute(attribute: string) {
+        if (attribute === 'role') return 'treeitem';
+        if (attribute === 'aria-level') return String(level);
+        if (attribute === 'aria-selected') return String(selected.has(id));
+        return null;
+      },
+      async getLocation(axis?: 'x' | 'y') {
+        if (axis === 'y') return y;
+        if (axis === 'x') return 0;
+        return { x: 0, y };
+      },
+    }) as WebdriverIO.Element;
+  const sourceChild = element('source-child', 80, 2);
+  const parent = element('instance', 200, 1);
+  const instanceChild = element('instance-child', 228, 2);
+  const tree = {
+    async $$(selector: string) {
+      if (selector === webNameSelector('Instance')) return [parent];
+      if (selector === webNameSelector('Repeated label'))
+        return [sourceChild, instanceChild];
+      return [];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return selector === webNameSelector('Layer tree') ? [tree] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+  const clicked: string[] = [];
+  const input = noopInput();
+  input.clickControl = async (row) => {
+    selected.add(row.elementId);
+    clicked.push(row.elementId);
+  };
+  input.keyboard.press = async () => {
+    throw new Error('already materialized child must not expand its parent');
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+  ).selectLayerPath(['Instance', 'Repeated label']);
+
+  assert.deepEqual(clicked, ['instance', 'instance-child']);
+});
+
 test('macOS Embedded expands a focused collapsed layer through its tree semantics', async () => {
   let childMaterialized = false;
   const selected = new Set<string>();
@@ -137,6 +271,11 @@ test('macOS Embedded expands a focused collapsed layer through its tree semantic
     async execute() {
       return JSON.stringify({ x: 20, y: 100, width: 200, height: 28 });
     },
+    async getLocation(axis?: 'x' | 'y') {
+      if (axis === 'y') return 100;
+      if (axis === 'x') return 20;
+      return { x: 20, y: 100 };
+    },
   } as unknown as WebdriverIO.Element;
   const child = {
     elementId: 'child',
@@ -145,6 +284,11 @@ test('macOS Embedded expands a focused collapsed layer through its tree semantic
       if (name === 'aria-level') return '2';
       if (name === 'aria-selected') return String(selected.has('Child'));
       return null;
+    },
+    async getLocation(axis?: 'x' | 'y') {
+      if (axis === 'y') return 128;
+      if (axis === 'x') return 20;
+      return { x: 20, y: 128 };
     },
   } as WebdriverIO.Element;
   const tree = {
@@ -234,6 +378,102 @@ test('Mac2 retries a layer click when the first activation does not select it', 
   ).selectLayerPath([layer.name]);
 
   assert.equal(activations, 2);
+});
+
+test('macOS Embedded retries a swallowed layer-row activation once', async () => {
+  let selected = false;
+  const row = {
+    elementId: 'instance-a',
+    async getAttribute(name: string) {
+      if (name === 'role') return 'treeitem';
+      if (name === 'aria-level') return '1';
+      if (name === 'aria-selected') return String(selected);
+      return null;
+    },
+    async getLocation(axis?: 'x' | 'y') {
+      if (axis === 'y') return 200;
+      if (axis === 'x') return 20;
+      return { x: 20, y: 200 };
+    },
+  } as WebdriverIO.Element;
+  const tree = {
+    async $$(selector: string) {
+      return selector === webNameSelector('Instance A') ? [row] : [];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return selector === webNameSelector('Layer tree') ? [tree] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        if (await condition()) return true;
+        throw new Error('Timed out waiting for test condition');
+      },
+    },
+    false,
+  );
+  let activations = 0;
+  const input = noopInput();
+  input.clickControl = async () => {
+    activations += 1;
+    if (activations === 2) selected = true;
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    input,
+  ).selectLayerPath(['Instance A']);
+
+  assert.equal(activations, 2);
+});
+
+test('adds a layer-tree row to the current selection with a real Shift click', async () => {
+  const layer: FakeLayer = { name: 'Vertical frame', y: 200, selected: false };
+  const row = layerElement(layer);
+  const tree = {
+    async $$() {
+      return [row];
+    },
+  };
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        return selector.includes('Layer tree') ? [tree] : [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        assert.equal(await condition(), true);
+        return true;
+      },
+      async getElementRect(elementId: string) {
+        assert.equal(elementId, row.elementId);
+        return { x: 100, y: layer.y, width: 200, height: 28 };
+      },
+    },
+    false,
+  );
+  const input = noopInput();
+  const clicks: unknown[] = [];
+  input.clickBounds = async (bounds, options) => {
+    clicks.push({ bounds, options });
+    layer.selected = true;
+  };
+
+  await createLayerActions(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+  ).addLayerPathToSelection([layer.name]);
+
+  assert.deepEqual(clicks, [
+    {
+      bounds: { x: 100, y: 200, width: 200, height: 28 },
+      options: { whileHolding: ['Shift'] },
+    },
+  ]);
 });
 
 test('renames the selected logical layer through the visible Inspector UI', async () => {

@@ -3,7 +3,7 @@ import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { menuItemClassName } from '@/shared/app-shell/menu/item/menuItemClassName';
 import { useMenuContext } from './Menu';
-import { ToolbarShortcutBadge } from './ShortcutBadge';
+import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge';
 import { SelectionBubble } from './SelectionBubble';
 import { useToolbarContext } from '../context/ToolbarContext';
 import { toolbarControlGeometryClassName } from '../metrics';
@@ -61,7 +61,7 @@ export function ToolbarButton({
       >
         {children}
         {label && <span className='whitespace-nowrap'>{label}</span>}
-        {shortcut && <ToolbarShortcutBadge keys={shortcut} active={active} />}
+        {shortcut && <MenuShortcutBadge keys={shortcut} active={active} />}
       </button>
     );
   }

@@ -26,6 +26,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { filterToTopLevel, LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
+import { bindingTargetKey } from '@repo/engine/tokens';
 import {
   getNodeWorldCorners,
   WorldTransformCache,
@@ -208,6 +209,209 @@ function rotatedGroupScene(): Graph {
 }
 
 describe('TransformInteraction scale — the whole subtree rides on one factor', () => {
+  it('scales authored Auto Layout lengths while preserving modes and linked row gap', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 100, y: 50, width: 200, height: 100, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            mode: 'flex',
+            direction: 'horizontal',
+            sizing: { horizontal: 'fixed', vertical: 'hug' },
+            alignment: { horizontal: 'start', vertical: 'start' },
+            distribution: { mode: 'packed', gap: 30 },
+            wrap: true,
+            counterAxis: { mode: 'auto' },
+            stacking: 'last-on-top',
+            padding: { top: 10, right: 12, bottom: 14, left: 16 },
+            strokesIncludedInLayout: true,
+          },
+        },
+      }),
+      id: 'auto-frame',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 16, y: 10, width: 60, height: 40, rotation: 0 },
+          layoutChild: {
+            sizing: { horizontal: 'fill', vertical: 'hug' },
+            participation: 'flow',
+            bounds: {
+              horizontal: { min: 40, max: 80 },
+              vertical: { min: 20, max: 60 },
+            },
+          },
+        }),
+        id: 'auto-child',
+      },
+      'auto-frame',
+    );
+    const selectedIds = new Set(['auto-frame']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'se');
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    const target = { x: grab.x - 100, y: grab.y - 50 };
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    expect(commits).toEqual(['Scale']);
+    const frame = graph.getNode('auto-frame')!;
+    expect(frame.components.transform).toMatchObject({
+      width: 100,
+      height: 50,
+    });
+    expect(frame.components.children?.flexLayout).toEqual({
+      mode: 'flex',
+      direction: 'horizontal',
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+      alignment: { horizontal: 'start', vertical: 'start' },
+      distribution: { mode: 'packed', gap: 15 },
+      wrap: true,
+      counterAxis: { mode: 'auto' },
+      stacking: 'last-on-top',
+      padding: { top: 5, right: 6, bottom: 7, left: 8 },
+      strokesIncludedInLayout: true,
+    });
+    const child = graph.getNode('auto-child')!;
+    expect(child.components.transform).toMatchObject({
+      x: 8,
+      y: 5,
+      width: 30,
+      height: 20,
+    });
+    expect(child.components.layoutChild).toEqual({
+      sizing: { horizontal: 'fill', vertical: 'hug' },
+      participation: 'flow',
+      bounds: {
+        horizontal: { min: 20, max: 40 },
+        vertical: { min: 10, max: 30 },
+      },
+    });
+  });
+
+  it('takes ownership of every scaled Auto Layout length by clearing its token binding', async () => {
+    const source = { source: '{spacing.scale}' };
+    const unrelatedKey = bindingTargetKey({
+      kind: 'appearance',
+      field: 'opacity',
+    });
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 100, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            mode: 'flex',
+            direction: 'horizontal',
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            alignment: { horizontal: 'start', vertical: 'start' },
+            distribution: { mode: 'packed', gap: 30 },
+            wrap: true,
+            counterAxis: { mode: 'auto', gap: 20 },
+            stacking: 'last-on-top',
+            padding: { top: 10, right: 12, bottom: 14, left: 16 },
+            strokesIncludedInLayout: false,
+          },
+        },
+        valueSources: {
+          sources: Object.fromEntries(
+            (
+              [
+                { kind: 'transform', field: 'width' },
+                { kind: 'transform', field: 'height' },
+                { kind: 'layout', field: 'gap' },
+                { kind: 'layout', field: 'counterAxisSpacing' },
+                { kind: 'layout', field: 'paddingTop' },
+                { kind: 'layout', field: 'paddingRight' },
+                { kind: 'layout', field: 'paddingBottom' },
+                { kind: 'layout', field: 'paddingLeft' },
+              ] as const
+            ).map((target) => [bindingTargetKey(target), source]),
+          ),
+        },
+      }),
+      id: 'bound-frame',
+    });
+    graph.updateComponent('bound-frame', 'valueSources', {
+      sources: {
+        ...graph.getNode('bound-frame')!.components.valueSources!.sources,
+        [unrelatedKey]: source,
+      },
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 16, y: 10, width: 60, height: 40, rotation: 0 },
+          layoutChild: {
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            participation: 'flow',
+            bounds: {
+              horizontal: { min: 40, max: 80 },
+              vertical: { min: 20, max: 60 },
+            },
+          },
+          valueSources: {
+            sources: Object.fromEntries(
+              (
+                [
+                  { kind: 'transform', field: 'minWidth' },
+                  { kind: 'transform', field: 'maxWidth' },
+                  { kind: 'transform', field: 'minHeight' },
+                  { kind: 'transform', field: 'maxHeight' },
+                ] as const
+              ).map((target) => [bindingTargetKey(target), source]),
+            ),
+          },
+        }),
+        id: 'bound-child',
+      },
+      'bound-frame',
+    );
+    graph.updateComponent('bound-child', 'valueSources', {
+      sources: {
+        ...graph.getNode('bound-child')!.components.valueSources!.sources,
+        [unrelatedKey]: source,
+      },
+    });
+
+    const selectedIds = new Set(['bound-frame']);
+    const { ctx } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'se');
+    const target = { x: grab.x - 100, y: grab.y - 50 };
+    const interaction = new TransformInteraction(ctx);
+    expect(
+      interaction.onPointerDown(ptr('pointerdown', grab.x, grab.y), grab, RECT),
+    ).toBe(true);
+    interaction.onPointerMove(
+      ptr('pointermove', target.x, target.y),
+      target,
+      RECT,
+    );
+    await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
+
+    expect(
+      graph.getNode('bound-frame')!.components.valueSources?.sources,
+    ).toEqual({
+      [unrelatedKey]: source,
+    });
+    expect(
+      graph.getNode('bound-child')!.components.valueSources?.sources,
+    ).toEqual({
+      [unrelatedKey]: source,
+    });
+  });
+
   it('commits a turned lopsided group about the published opposite corner', async () => {
     const graph = rotatedGroupScene();
     const selectedIds = new Set(['rotated-group']);

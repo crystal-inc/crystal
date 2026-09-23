@@ -2,36 +2,50 @@ import { describe, it, expect } from 'vitest';
 import { createPenpotBackend } from '../../../src/backends/penpot';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId } from '../../../src/ir/operation';
-import { solid, linearGradient, radialGradient, imageFill } from '../../../src/paint';
+import {
+  solid,
+  linearGradient,
+  radialGradient,
+  imageFill,
+} from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import type { DegradeWarning } from '../../../src/degrade';
 import { createFakePenpot, type FakePage } from './_fakePenpot';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
-import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
+import {
+  colorVariable,
+  numberVariable,
+  variableRef,
+  variableSetRef,
+} from '../../../src/variable';
 
-const rectsOf = (page: FakePage) => page.children.filter((c) => c.type === 'rectangle');
+const rectsOf = (page: FakePage) =>
+  page.children.filter((c) => c.type === 'rectangle');
 
 describe('createPenpotBackend — op stream → penpot.*', () => {
   it('writes private and shared plugin data through distinct native methods', async () => {
     const fake = createFakePenpot();
     const shape = fake.makeShape('rectangle');
-    await createPenpotBackend(fake.penpot, 'plugin.test').commit('plugin data', [
-      {
-        kind: 'set-private-plugin-data',
-        ref: nodeId(shape.id),
-        key: 'state',
-        value: 'private',
-      },
-      {
-        kind: 'set-shared-plugin-data',
-        ref: nodeId(shape.id),
-        namespace: 'com.example',
-        key: 'state',
-        value: 'shared',
-      },
-    ]);
+    await createPenpotBackend(fake.penpot, 'plugin.test').commit(
+      'plugin data',
+      [
+        {
+          kind: 'set-private-plugin-data',
+          ref: nodeId(shape.id),
+          key: 'state',
+          value: 'private',
+        },
+        {
+          kind: 'set-shared-plugin-data',
+          ref: nodeId(shape.id),
+          namespace: 'com.example',
+          key: 'state',
+          value: 'shared',
+        },
+      ],
+    );
     expect(shape.getPluginData?.('state')).toBe('private');
     expect(shape.getSharedPluginData?.('com.example', 'state')).toBe('shared');
   });
@@ -42,14 +56,28 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
       const fake = createFakePenpot();
       const backend = createPenpotBackend(fake.penpot);
       await backend.commit('variable', [
-        { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
-        { kind: 'create-variable', ref: variableRef('variable'), set: variableSetRef('set'), name: 'brand.primary', value },
+        {
+          kind: 'create-variable-set',
+          ref: variableSetRef('set'),
+          name: 'Core',
+        },
+        {
+          kind: 'create-variable',
+          ref: variableRef('variable'),
+          set: variableSetRef('set'),
+          name: 'brand.primary',
+          value,
+        },
       ]);
 
       expect(fake.tokenSets).toHaveLength(1);
       expect(fake.tokenSets[0]).toMatchObject({ name: 'Core' });
       expect(fake.tokenSets[0]!.tokens).toEqual([
-        expect.objectContaining({ type: value.type, name: 'brand.primary', value: value.type === 'number' ? '8' : '#ff0080' }),
+        expect.objectContaining({
+          type: value.type,
+          name: 'brand.primary',
+          value: value.type === 'number' ? '8' : '#ff0080',
+        }),
       ]);
     },
   );
@@ -60,49 +88,135 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
       { kind: 'create', ref: nodeId('board'), nodeKind: 'frame', config: {} },
       { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
       { kind: 'place-node', ref: nodeId('child'), parent: nodeId('board') },
-      { kind: 'set-flex-layout', ref: nodeId('board'), value: flexLayout({
-        mode: 'vertical', primaryAxisAlign: 'space-evenly', crossAxisAlign: 'max',
-        paddingTop: 1, paddingRight: 2, paddingBottom: 3, paddingLeft: 4, gap: 5,
-        widthSizing: 'fixed', heightSizing: 'hug',
-      }) },
-      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('board'), value: flexChildLayout({
-        sizingAlongPrimary: 'fill', sizingAlongCross: 'hug', primaryGrow: 1,
-        isAbsolute: true, minHeight: 20, maxWidth: 80,
-      }) },
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId('board'),
+        value: flexLayout({
+          direction: 'vertical',
+          alignment: { horizontal: 'end', vertical: 'start' },
+          distribution: { mode: 'evenly', gap: 5 },
+          padding: { top: 1, right: 2, bottom: 3, left: 4 },
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+        }),
+      },
+      {
+        kind: 'set-flex-child',
+        ref: nodeId('child'),
+        parent: nodeId('board'),
+        value: flexChildLayout({
+          sizing: { horizontal: 'hug', vertical: 'fill' },
+          participation: 'absolute',
+          bounds: { horizontal: { max: 80 }, vertical: { min: 20 } },
+        }),
+      },
     ]);
 
     const board = page.children[0]!;
     const child = board.children![0]!;
     expect(board.flex).toMatchObject({
-      dir: 'column', wrap: 'nowrap', justifyContent: 'space-evenly', alignItems: 'end',
-      rowGap: 5, columnGap: 5,
-      topPadding: 1, rightPadding: 2, bottomPadding: 3, leftPadding: 4,
-      horizontalSizing: 'fix', verticalSizing: 'auto',
+      dir: 'column',
+      wrap: 'nowrap',
+      justifyContent: 'space-evenly',
+      alignItems: 'end',
+      rowGap: 5,
+      columnGap: 5,
+      topPadding: 1,
+      rightPadding: 2,
+      bottomPadding: 3,
+      leftPadding: 4,
+      horizontalSizing: 'fix',
+      verticalSizing: 'auto',
     });
     expect(child.layoutChild).toMatchObject({
-      horizontalSizing: 'auto', verticalSizing: 'fill', absolute: true,
-      minWidth: null, maxWidth: 80, minHeight: 20, maxHeight: null,
+      horizontalSizing: 'auto',
+      verticalSizing: 'fill',
+      absolute: true,
+      minWidth: null,
+      maxWidth: 80,
+      minHeight: 20,
+      maxHeight: null,
     });
   });
 
-  it.each([
-    flexLayout({ mode: 'horizontal', crossAxisAlign: 'baseline' }),
-    flexLayout({ itemReverseZIndex: true }),
-    flexChildLayout({ sizingAlongPrimary: 'fill', primaryGrow: 2 }),
-  ])('rejects flex values that Penpot cannot represent exactly', async (value) => {
-    const { penpot, page } = createFakePenpot();
+  it('reports Penpot stroke-excluded Flex geometry instead of dropping the semantic difference', async () => {
+    const { penpot } = createFakePenpot();
     const backend = createPenpotBackend(penpot);
-    const operation = 'mode' in value
-      ? { kind: 'set-flex-layout' as const, ref: nodeId('board'), value }
-      : { kind: 'set-flex-child' as const, ref: nodeId('child'), parent: nodeId('board'), value };
-    await expect(backend.commit('unsupported flex', [
+    const warnings = await backend.commit('flex stroke participation', [
       { kind: 'create', ref: nodeId('board'), nodeKind: 'frame', config: {} },
-      { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
-      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('board') },
-      operation,
-    ])).rejects.toThrow(Unavailable);
-    expect(page.children).toEqual([]);
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId('board'),
+        value: flexLayout({ strokesIncludedInLayout: true }),
+      },
+    ]);
+
+    expect(warnings).toEqual([
+      expect.objectContaining({
+        field: 'layoutStrokeParticipation',
+        host: 'penpot',
+        ref: nodeId('board'),
+        from: true,
+        to: false,
+      }),
+    ]);
+
+    const second = createFakePenpot();
+    const lossless = await createPenpotBackend(second.penpot).commit(
+      'flex without stroke participation',
+      [
+        {
+          kind: 'create',
+          ref: nodeId('board'),
+          nodeKind: 'frame',
+          config: {},
+        },
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId('board'),
+          value: flexLayout({ strokesIncludedInLayout: false }),
+        },
+      ],
+    );
+    expect(lossless).toEqual([]);
   });
+
+  it.each([
+    flexLayout({
+      direction: 'horizontal',
+      alignment: { horizontal: 'start', vertical: 'baseline' },
+    }),
+    flexLayout({ stacking: 'first-on-top' }),
+  ])(
+    'rejects flex values that Penpot cannot represent exactly',
+    async (value) => {
+      const { penpot, page } = createFakePenpot();
+      const backend = createPenpotBackend(penpot);
+      const operation = {
+        kind: 'set-flex-layout' as const,
+        ref: nodeId('board'),
+        value,
+      };
+      await expect(
+        backend.commit('unsupported flex', [
+          {
+            kind: 'create',
+            ref: nodeId('board'),
+            nodeKind: 'frame',
+            config: {},
+          },
+          {
+            kind: 'create',
+            ref: nodeId('child'),
+            nodeKind: 'rect',
+            config: {},
+          },
+          { kind: 'place-node', ref: nodeId('child'), parent: nodeId('board') },
+          operation,
+        ]),
+      ).rejects.toThrow(Unavailable);
+      expect(page.children).toEqual([]);
+    },
+  );
 
   it('removes a newly added flex layout when a later handle-dependent write fails', async () => {
     const { penpot, makeShape } = createFakePenpot();
@@ -110,32 +224,115 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const wrongChild = makeShape('rectangle');
     const backend = createPenpotBackend(penpot);
 
-    await expect(backend.commit('rollback new layout', [
-      { kind: 'set-flex-layout', ref: nodeId(board.id), value: flexLayout() },
-      { kind: 'set-flex-child', ref: nodeId(wrongChild.id), parent: nodeId(board.id), value: flexChildLayout() },
-    ])).rejects.toThrow(Unavailable);
+    await expect(
+      backend.commit('rollback new layout', [
+        { kind: 'set-flex-layout', ref: nodeId(board.id), value: flexLayout() },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId(wrongChild.id),
+          parent: nodeId(board.id),
+          value: flexChildLayout(),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
 
     expect(board.flex).toBeUndefined();
+  });
+
+  it('restores align-content on an existing flex layout after a later failure', async () => {
+    const { penpot, makeShape } = createFakePenpot();
+    const board = makeShape('board');
+    const wrongChild = makeShape('rectangle');
+    const flex = board.addFlexLayout!();
+    flex.alignContent = 'start';
+    const backend = createPenpotBackend(penpot);
+
+    await expect(
+      backend.commit('rollback existing layout', [
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId(board.id),
+          value: flexLayout({
+            direction: 'horizontal',
+            wrap: true,
+            counterAxis: { mode: 'space-between', gap: 8 },
+          }),
+        },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId(wrongChild.id),
+          parent: nodeId(board.id),
+          value: flexChildLayout(),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
+
+    expect(board.flex?.alignContent).toBe('start');
+  });
+
+  it('restores an absent align-content value after a later failure', async () => {
+    const { penpot, makeShape } = createFakePenpot();
+    const board = makeShape('board');
+    const wrongChild = makeShape('rectangle');
+    const flex = board.addFlexLayout!();
+    expect(flex.alignContent).toBeUndefined();
+
+    await expect(
+      createPenpotBackend(penpot).commit('rollback absent align content', [
+        {
+          kind: 'set-flex-layout',
+          ref: nodeId(board.id),
+          value: flexLayout({
+            direction: 'horizontal',
+            wrap: true,
+            counterAxis: { mode: 'space-between', gap: 8 },
+          }),
+        },
+        {
+          kind: 'set-flex-child',
+          ref: nodeId(wrongChild.id),
+          parent: nodeId(board.id),
+          value: flexChildLayout(),
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
+
+    expect(board.flex?.alignContent).toBeUndefined();
   });
   it('rejects image-fill writes before creating a shape', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
-    await expect(universal.createRectangle({ fills: [imageFill({ imageHash: 'media-id', scaleMode: 'fit' })] }))
-      .rejects.toThrow(Unavailable);
+    await expect(
+      universal.createRectangle({
+        fills: [imageFill({ imageHash: 'media-id', scaleMode: 'fit' })],
+      }),
+    ).rejects.toThrow(Unavailable);
     expect(page.children).toEqual([]);
   });
 
   it('rejects image-node property patches during preflight', async () => {
     const { penpot, page } = createFakePenpot();
     const backend = createPenpotBackend(penpot);
-    await expect(backend.commit('image patch', [
-      { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: {} },
-      {
-        kind: 'set-image-properties',
-        ref: nodeId('image'),
-        value: { adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 } },
-      },
-    ])).rejects.toThrow(Unavailable);
+    await expect(
+      backend.commit('image patch', [
+        { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: {} },
+        {
+          kind: 'set-image-properties',
+          ref: nodeId('image'),
+          value: {
+            adjustments: {
+              exposure: 0.2,
+              contrast: 0,
+              saturation: 0,
+              temperature: 0,
+              tint: 0,
+              highlights: 0,
+              shadows: 0,
+            },
+          },
+        },
+      ]),
+    ).rejects.toThrow(Unavailable);
     expect(page.children).toEqual([]);
   });
 
@@ -243,14 +440,22 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     // converter's degrades. The stroke still lands (non-fatal).
     const { penpot, page } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
-    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
+    const universal = createUniversal(createPenpotBackend(penpot), {
+      onDegrade: (w) => warnings.push(w),
+    });
 
     const ref = await universal.createRectangle({
-      strokes: [stroke({ color: '#000000', width: 2, dashPattern: [10, 3, 2] })],
+      strokes: [
+        stroke({ color: '#000000', width: 2, dashPattern: [10, 3, 2] }),
+      ],
     });
 
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ field: 'strokeDash', host: 'penpot', ref });
+    expect(warnings[0]).toMatchObject({
+      field: 'strokeDash',
+      host: 'penpot',
+      ref,
+    });
     // ...but non-fatal: the stroke still lands (snapped to a preset).
     expect(rectsOf(page)[0]!.strokes.length).toBe(1);
     expect(rectsOf(page)[0]!.strokes[0]!.strokeStyle).toBe('dashed');
@@ -259,9 +464,13 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
   it('a solid stroke fires NO onDegrade — no false positive', async () => {
     const { penpot } = createFakePenpot();
     const warnings: DegradeWarning[] = [];
-    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
+    const universal = createUniversal(createPenpotBackend(penpot), {
+      onDegrade: (w) => warnings.push(w),
+    });
 
-    await universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] });
+    await universal.createRectangle({
+      strokes: [stroke({ color: '#000000', width: 2 })],
+    });
 
     expect(warnings).toEqual([]);
   });
@@ -271,7 +480,15 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const universal = createUniversal(createPenpotBackend(penpot));
 
     await universal.createRectangle({
-      effects: [effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } })],
+      effects: [
+        effect({
+          type: 'dropShadow',
+          visible: true,
+          radius: 8,
+          color: '#00000040',
+          offset: { x: 2, y: 4 },
+        }),
+      ],
     });
 
     const node = rectsOf(page)[0]!;
@@ -286,7 +503,9 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
 
-    await universal.createRectangle({ effects: [effect({ type: 'blur', visible: true, radius: 12 })] });
+    await universal.createRectangle({
+      effects: [effect({ type: 'blur', visible: true, radius: 12 })],
+    });
 
     const node = rectsOf(page)[0]!;
     expect(node.shadows).toEqual([]); // no shadow effect
@@ -300,7 +519,9 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     node.blur = { type: 'layer-blur', value: 12, hidden: false };
     const backend = createPenpotBackend(penpot);
 
-    await backend.commit('clear blur', [{ kind: 'set-effects', ref: nodeId(node.id), value: [] }]);
+    await backend.commit('clear blur', [
+      { kind: 'set-effects', ref: nodeId(node.id), value: [] },
+    ]);
 
     expect(node.blur).toBeUndefined();
   });
@@ -311,14 +532,27 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
 
     await universal.createRectangle({
       effects: [
-        effect({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' }),
-        effect({ type: 'innerShadow', visible: true, radius: 6, color: '#000000' }),
+        effect({
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          color: '#000000',
+        }),
+        effect({
+          type: 'innerShadow',
+          visible: true,
+          radius: 6,
+          color: '#000000',
+        }),
         effect({ type: 'blur', visible: true, radius: 10 }),
       ],
     });
 
     const node = rectsOf(page)[0]!;
-    expect(node.shadows.map((s) => s.style)).toEqual(['drop-shadow', 'inner-shadow']);
+    expect(node.shadows.map((s) => s.style)).toEqual([
+      'drop-shadow',
+      'inner-shadow',
+    ]);
     expect(node.blur?.value).toBe(10);
   });
 
@@ -327,7 +561,9 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const universal = createUniversal(createPenpotBackend(penpot));
 
     await expect(
-      universal.createRectangle({ effects: [effect({ type: 'backgroundBlur', visible: true, radius: 5 })] }),
+      universal.createRectangle({
+        effects: [effect({ type: 'backgroundBlur', visible: true, radius: 5 })],
+      }),
     ).rejects.toThrow(Unavailable);
     // Atomic pre-flight (assertEffects) rejects before the rect materializes.
     expect(page.children.length).toBe(0);
@@ -396,12 +632,21 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
       { kind: 'create', ref: first, nodeKind: 'rect', config: {} },
       { kind: 'create', ref: second, nodeKind: 'rect', config: {} },
       { kind: 'place-node', ref: first, parent: board },
-      { kind: 'group', ref: group, nodes: [first, second], parent: null, index: 0 },
+      {
+        kind: 'group',
+        ref: group,
+        nodes: [first, second],
+        parent: null,
+        index: 0,
+      },
     ]);
 
     const grouped = page.children[0]!;
     expect(grouped.type).toBe('group');
-    expect(grouped.children?.map((shape) => shape.type)).toEqual(['rectangle', 'rectangle']);
+    expect(grouped.children?.map((shape) => shape.type)).toEqual([
+      'rectangle',
+      'rectangle',
+    ]);
   });
 
   it('writes plain text characters through Penpot text.characters', async () => {
@@ -409,10 +654,17 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const backend = createPenpotBackend(penpot);
 
     await backend.commit('Text', [
-      { kind: 'create', ref: nodeId('text'), nodeKind: 'text', config: { characters: 'Hello' } },
+      {
+        kind: 'create',
+        ref: nodeId('text'),
+        nodeKind: 'text',
+        config: { characters: 'Hello' },
+      },
     ]);
 
-    expect(page.children.find((shape) => shape.type === 'text')?.characters).toBe('Hello');
+    expect(
+      page.children.find((shape) => shape.type === 'text')?.characters,
+    ).toBe('Hello');
   });
 
   it('restores a node to its original parent when a later host mutation fails', async () => {
@@ -422,13 +674,26 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const child = makeShape('rectangle');
     const failing = makeShape('rectangle');
     source.appendChild!(child);
-    failing.resize = () => { throw new Error('resize failed'); };
+    failing.resize = () => {
+      throw new Error('resize failed');
+    };
     const backend = createPenpotBackend(penpot);
 
-    await expect(backend.commit('Move then fail', [
-      { kind: 'place-node', ref: nodeId(child.id), parent: nodeId(target.id) },
-      { kind: 'set-scalar', ref: nodeId(failing.id), prop: 'width', value: 20 },
-    ])).rejects.toThrow('resize failed');
+    await expect(
+      backend.commit('Move then fail', [
+        {
+          kind: 'place-node',
+          ref: nodeId(child.id),
+          parent: nodeId(target.id),
+        },
+        {
+          kind: 'set-scalar',
+          ref: nodeId(failing.id),
+          prop: 'width',
+          value: 20,
+        },
+      ]),
+    ).rejects.toThrow('resize failed');
 
     expect(child.parent).toBe(source);
     expect(source.children).toContain(child);

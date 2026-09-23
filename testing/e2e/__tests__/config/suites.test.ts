@@ -34,6 +34,7 @@ import {
   FRAME_SPEC,
   NATIVE_GATES,
   LIVE_AI_SPEC,
+  TRANSFORM_SPECS,
 } from './_expectedProductSpecs.ts';
 
 function flattenEntries(entries: readonly (string | string[])[]): string[] {
@@ -147,6 +148,8 @@ test("creation profile metadata and explicit native gates are registered", () =>
     ...NATIVE_GATES,
     LIVE_AI_SPEC,
     'specs/editor/creation/text/text-properties.session-parallel.e2e.ts',
+    ...TRANSFORM_SPECS,
+    "specs/editor/auto-layout/auto-layout.conformance.e2e.ts",
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);

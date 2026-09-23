@@ -8,10 +8,9 @@ import type { RGBA } from '@repo/paint';
  *
  * Deliberately WIDER than `TokenType`. A Property leg and a composite KEYWORD
  * part each have a literal grammar without being a Token type anybody can
- * author: `appearance.visible` reads `true`/`false`, and Shadow's `blendMode`
- * reads a bare keyword. Parsing is a grammar question, not a model question,
- * and conflating the two is what made `string` and `boolean` look like Token
- * types in the first place.
+ * author: Shadow's `blendMode` reads a bare keyword. Parsing is a grammar
+ * question, not a model question; Boolean intentionally belongs to both while
+ * a free-form string remains Property-only.
  */
 export type TokenSourceGrammar = TokenType | 'boolean' | 'keyword';
 

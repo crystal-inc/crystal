@@ -95,6 +95,7 @@ describe('test-only embedded WebDriver', () => {
                 'e2e-local-app',
                 'core:default',
                 'dialog:default',
+                'fs:allow-read-file',
                 'fs:allow-write-file',
                 'wdio:default',
                 'wdio-webdriver:default',

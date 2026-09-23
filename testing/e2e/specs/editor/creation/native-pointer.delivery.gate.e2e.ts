@@ -1,14 +1,14 @@
-import { browser, expect } from "@wdio/globals";
+import { browser, expect } from '@wdio/globals';
 
 import {
   E2E_WORKSPACE_LAUNCHER_NAME,
   prepareScenarioLabel,
-} from "../../../harness/core/lifecycle/scenario.ts";
-import type { Rect } from "../../../harness/core/input/input.ts";
-import { createHarness } from "../../../harness/index.ts";
+} from '../../../harness/core/lifecycle/scenario.ts';
+import type { Rect } from '../../../harness/core/input/input.ts';
+import { createHarness } from '../../../harness/index.ts';
 
 interface ObservedPointerEvent {
-  readonly type: "click" | "pointerdown" | "pointermove" | "pointerup";
+  readonly type: 'click' | 'pointerdown' | 'pointermove' | 'pointerup';
   readonly isTrusted: boolean;
   readonly buttons: number;
   readonly shiftKey: boolean;
@@ -17,23 +17,38 @@ interface ObservedPointerEvent {
   readonly targetControlName: string | null;
 }
 
+interface ObservedKeyboardEvent {
+  readonly type: 'keydown' | 'keyup';
+  readonly key: string;
+  readonly code: string;
+  readonly isTrusted: boolean;
+  readonly repeat: boolean;
+}
+
+interface ObservedClipboardEvent {
+  readonly type: 'copy' | 'cut' | 'paste';
+  readonly isTrusted: boolean;
+}
+
 type NativePointerObservationWindow = Window & {
   __crystalNativeDeliveryEvents?: ObservedPointerEvent[];
+  __crystalNativeDeliveryKeyEvents?: ObservedKeyboardEvent[];
+  __crystalNativeDeliveryClipboardEvents?: ObservedClipboardEvent[];
   __crystalNativeDeliveryProbeInstalled?: boolean;
 };
 
 async function prepareScenarioAndInstallProbe(): Promise<Rect> {
   const coldLabel = E2E_WORKSPACE_LAUNCHER_NAME;
-  const resetLabel = prepareScenarioLabel("empty");
+  const resetLabel = prepareScenarioLabel('empty');
   await browser.waitUntil(
     async () =>
       await browser.execute(
         (candidateLabels: readonly string[]) => {
           const mountedLabels = new Set(
             Array.from(
-              document.querySelectorAll<HTMLElement>("button"),
+              document.querySelectorAll<HTMLElement>('button'),
             ).flatMap((candidate) => [
-              candidate.getAttribute("aria-label"),
+              candidate.getAttribute('aria-label'),
               candidate.textContent?.trim() ?? null,
             ]),
           );
@@ -50,13 +65,13 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
   await browser.execute(
     (candidateLabels: readonly string[]) => {
       const controls = Array.from(
-        document.querySelectorAll<HTMLButtonElement>("button"),
+        document.querySelectorAll<HTMLButtonElement>('button'),
       );
       const control = candidateLabels
         .map((label) =>
           controls.find(
             (candidate) =>
-              candidate.getAttribute("aria-label") === label ||
+              candidate.getAttribute('aria-label') === label ||
               candidate.textContent?.trim() === label,
           ),
         )
@@ -76,7 +91,7 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
     async () => {
       bounds = await browser.execute(() => {
         const canvas = Array.from(
-          document.querySelectorAll<HTMLCanvasElement>("canvas"),
+          document.querySelectorAll<HTMLCanvasElement>('canvas'),
         ).find((candidate) => {
           const rect = candidate.getBoundingClientRect();
           return rect.width > 0 && rect.height > 0;
@@ -85,12 +100,14 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
         const rect = canvas.getBoundingClientRect();
         const observationWindow = window as NativePointerObservationWindow;
         observationWindow.__crystalNativeDeliveryEvents = [];
+        observationWindow.__crystalNativeDeliveryKeyEvents = [];
+        observationWindow.__crystalNativeDeliveryClipboardEvents = [];
         if (observationWindow.__crystalNativeDeliveryProbeInstalled !== true) {
           const observe = (event: MouseEvent): void => {
             const target =
               event.target instanceof Element ? event.target : null;
             observationWindow.__crystalNativeDeliveryEvents?.push({
-              type: event.type as ObservedPointerEvent["type"],
+              type: event.type as ObservedPointerEvent['type'],
               isTrusted: event.isTrusted,
               buttons: event.buttons,
               shiftKey: event.shiftKey,
@@ -99,13 +116,33 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
               targetControlName:
                 target
                   ?.closest("button,[role='button']")
-                  ?.getAttribute("aria-label") ?? null,
+                  ?.getAttribute('aria-label') ?? null,
             });
           };
-          document.addEventListener("pointerdown", observe, true);
-          document.addEventListener("pointermove", observe, true);
-          document.addEventListener("pointerup", observe, true);
-          document.addEventListener("click", observe, true);
+          document.addEventListener('pointerdown', observe, true);
+          document.addEventListener('pointermove', observe, true);
+          document.addEventListener('pointerup', observe, true);
+          document.addEventListener('click', observe, true);
+          const observeKey = (event: KeyboardEvent): void => {
+            observationWindow.__crystalNativeDeliveryKeyEvents?.push({
+              type: event.type as ObservedKeyboardEvent['type'],
+              key: event.key,
+              code: event.code,
+              isTrusted: event.isTrusted,
+              repeat: event.repeat,
+            });
+          };
+          document.addEventListener('keydown', observeKey, true);
+          document.addEventListener('keyup', observeKey, true);
+          const observeClipboard = (event: ClipboardEvent): void => {
+            observationWindow.__crystalNativeDeliveryClipboardEvents?.push({
+              type: event.type as ObservedClipboardEvent['type'],
+              isTrusted: event.isTrusted,
+            });
+          };
+          document.addEventListener('copy', observeClipboard, true);
+          document.addEventListener('cut', observeClipboard, true);
+          document.addEventListener('paste', observeClipboard, true);
           observationWindow.__crystalNativeDeliveryProbeInstalled = true;
         }
         return {
@@ -120,18 +157,18 @@ async function prepareScenarioAndInstallProbe(): Promise<Rect> {
     {
       timeout: 30_000,
       interval: 250,
-      timeoutMsg: "Native delivery gate did not materialize a visible canvas",
+      timeoutMsg: 'Native delivery gate did not materialize a visible canvas',
     },
   );
   if (bounds === undefined || bounds === null) {
-    throw new Error("Native delivery gate lost the visible canvas bounds");
+    throw new Error('Native delivery gate lost the visible canvas bounds');
   }
 
   return bounds;
 }
 
-describe("macOS embedded native pointer delivery gate", () => {
-  it("delivers a trusted primary pointer stream to WKWebView", async () => {
+describe('macOS embedded native pointer delivery gate', () => {
+  it('delivers a trusted primary pointer stream to WKWebView', async () => {
     const harness = createHarness();
     const canvas = await prepareScenarioAndInstallProbe();
 
@@ -143,10 +180,10 @@ describe("macOS embedded native pointer delivery gate", () => {
           .__crystalNativeDeliveryEvents ?? [],
     );
     expect(events.map((event) => event.type)).toEqual([
-      "pointermove",
-      "pointerdown",
-      "pointerup",
-      "click",
+      'pointermove',
+      'pointerdown',
+      'pointerup',
+      'click',
     ]);
     expect(events.every((event) => event.isTrusted)).toBe(true);
     expect(events.map((event) => event.buttons)).toEqual([0, 1, 0, 0]);
@@ -159,7 +196,7 @@ describe("macOS embedded native pointer delivery gate", () => {
     ).toBe(1);
   });
 
-  it("delivers a trusted click to the shapes toolbar control", async () => {
+  it('delivers a trusted click to the shapes toolbar control', async () => {
     const harness = createHarness();
     await prepareScenarioAndInstallProbe();
     const shapesMenuBounds = await browser.execute(() => {
@@ -167,7 +204,7 @@ describe("macOS embedded native pointer delivery gate", () => {
         '[aria-label="Shapes menu"]',
       );
       if (control === null) {
-        throw new Error("Native delivery gate could not resolve Shapes menu");
+        throw new Error('Native delivery gate could not resolve Shapes menu');
       }
       const rect = control.getBoundingClientRect();
       return {
@@ -188,13 +225,13 @@ describe("macOS embedded native pointer delivery gate", () => {
         document.querySelector('[aria-label="Shapes options"]') !== null,
     }));
     const controlEvents = result.events.filter(
-      (event) => event.targetControlName === "Shapes menu",
+      (event) => event.targetControlName === 'Shapes menu',
     );
     expect(controlEvents.map((event) => event.type)).toEqual([
-      "pointermove",
-      "pointerdown",
-      "pointerup",
-      "click",
+      'pointermove',
+      'pointerdown',
+      'pointerup',
+      'click',
     ]);
     expect(controlEvents.every((event) => event.isTrusted)).toBe(true);
     expect(
@@ -203,15 +240,15 @@ describe("macOS embedded native pointer delivery gate", () => {
         controlName: event.targetControlName,
       })),
     ).toEqual([
-      { tagName: "svg", controlName: "Shapes menu" },
-      { tagName: "svg", controlName: "Shapes menu" },
-      { tagName: "svg", controlName: "Shapes menu" },
-      { tagName: "svg", controlName: "Shapes menu" },
+      { tagName: 'svg', controlName: 'Shapes menu' },
+      { tagName: 'svg', controlName: 'Shapes menu' },
+      { tagName: 'svg', controlName: 'Shapes menu' },
+      { tagName: 'svg', controlName: 'Shapes menu' },
     ]);
     expect(result.popupPresent).toBe(true);
   });
 
-  it("delivers trusted captured drag events while Shift is held", async () => {
+  it('delivers trusted captured drag events while Shift is held', async () => {
     const harness = createHarness();
     const canvas = await prepareScenarioAndInstallProbe();
 
@@ -219,7 +256,7 @@ describe("macOS embedded native pointer delivery gate", () => {
       bounds: canvas,
       from: { x: 0.35, y: 0.35 },
       to: { x: 0.55, y: 0.5 },
-      whileHolding: ["Shift"],
+      whileHolding: ['Shift'],
     });
 
     const events = await browser.execute(
@@ -227,11 +264,11 @@ describe("macOS embedded native pointer delivery gate", () => {
         (window as NativePointerObservationWindow)
           .__crystalNativeDeliveryEvents ?? [],
     );
-    const downIndex = events.findIndex((event) => event.type === "pointerdown");
-    const upIndex = events.findIndex((event) => event.type === "pointerup");
+    const downIndex = events.findIndex((event) => event.type === 'pointerdown');
+    const upIndex = events.findIndex((event) => event.type === 'pointerup');
     const dragMoves = events.filter(
       (event, index) =>
-        index > downIndex && index < upIndex && event.type === "pointermove",
+        index > downIndex && index < upIndex && event.type === 'pointermove',
     );
     expect(downIndex).toBeGreaterThanOrEqual(0);
     expect(upIndex).toBeGreaterThan(downIndex);
@@ -241,5 +278,56 @@ describe("macOS embedded native pointer delivery gate", () => {
       events.slice(downIndex, upIndex + 1).every((event) => event.shiftKey),
     ).toBe(true);
     expect(dragMoves.every((event) => event.buttons === 1)).toBe(true);
+  });
+
+  it('delivers trusted Escape while a native pointer drag is held', async () => {
+    const harness = createHarness();
+    const canvas = await prepareScenarioAndInstallProbe();
+
+    await harness.input.dragBoundsAndCancel(canvas, {
+      by: { x: 80, y: 80 },
+    });
+
+    const events = await browser.execute(
+      () =>
+        (window as NativePointerObservationWindow)
+          .__crystalNativeDeliveryKeyEvents ?? [],
+    );
+    expect(events).toEqual([
+      {
+        type: 'keydown',
+        key: 'Escape',
+        code: 'Escape',
+        isTrusted: true,
+        repeat: false,
+      },
+      {
+        type: 'keyup',
+        key: 'Escape',
+        code: 'Escape',
+        isTrusted: true,
+        repeat: false,
+      },
+    ]);
+  });
+
+  it('delivers trusted native clipboard events for clipboard chords', async () => {
+    const harness = createHarness();
+    await prepareScenarioAndInstallProbe();
+
+    await harness.input.keyboard.press('Meta+c');
+    await harness.input.keyboard.press('Meta+x');
+    await harness.input.keyboard.press('Meta+v');
+
+    const events = await browser.execute(
+      () =>
+        (window as NativePointerObservationWindow)
+          .__crystalNativeDeliveryClipboardEvents ?? [],
+    );
+    expect(events).toEqual([
+      { type: 'copy', isTrusted: true },
+      { type: 'cut', isTrusted: true },
+      { type: 'paste', isTrusted: true },
+    ]);
   });
 });

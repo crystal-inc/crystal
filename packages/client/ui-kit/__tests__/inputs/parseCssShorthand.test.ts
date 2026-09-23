@@ -90,6 +90,12 @@ describe('parseCssShorthand', () => {
     });
   });
 
+  it('allows signed values only when a field opts into its own policy', () => {
+    expect(parseCssShorthand('-5 -.25rem', { allowNegative: true })).toEqual({
+      values: [-5, -4],
+    });
+  });
+
   it('mixed valid + invalid → error', () => {
     expect(parseCssShorthand('16 abc')).toEqual({ error: expect.any(String) });
   });

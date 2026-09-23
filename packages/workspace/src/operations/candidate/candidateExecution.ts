@@ -47,7 +47,15 @@ export function executePlan(
       }
       case "updateComponent": {
         const { component, value } = operation.patch;
-        graph.updateComponent(operation.nodeId, component, value as never);
+        graph.updateComponent(
+          operation.nodeId,
+          component,
+          value as never,
+          component === "transform" &&
+            operation.patch.preserveFractionalTransform
+            ? { preserveFractionalTransform: true }
+            : undefined,
+        );
         break;
       }
       case "insertCollectionItem":

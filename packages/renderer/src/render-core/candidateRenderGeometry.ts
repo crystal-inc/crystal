@@ -140,15 +140,24 @@ export function prepareCandidateRenderGeometryWithMetrics(
     compareCodeUnits,
     createStages: createDefaultGeometryStages,
   });
-  const result = prepareCandidateRenderGeometry(
-    graph,
-    new SceneGeometryProjection({
-      maxPasses: CANDIDATE_RENDER_READINESS_LIMITS.maxGeometryPasses,
-      environment,
-      textLayoutMetrics: strictProvider,
-    }),
+  const projected = new SceneGeometryProjection({
+    maxPasses: CANDIDATE_RENDER_READINESS_LIMITS.maxGeometryPasses,
+    environment,
+    textLayoutMetrics: strictProvider,
+  }).project(graphGeometryRead(graph));
+  if (unavailable) return metricsFailure(unavailable);
+  const limit = projected.diagnostics.find(
+    ({ kind }) => kind === 'text-measurement-limit',
   );
-  return unavailable ? metricsFailure(unavailable) : result;
+  if (limit) {
+    return metricsFailure(
+      new TextLayoutMetricsError(
+        `candidate geometry admitted ${limit.admittedBytes ?? 0} of ${limit.maxBytes ?? 0} bytes before rejecting ${limit.firstRejectedNodeId ?? 'an unknown node'}`,
+        'measurement-limit-exceeded',
+      ),
+    );
+  }
+  return commitCandidateGeometry(graph, projected);
 }
 
 function nonConvergenceFailure(
@@ -169,6 +178,15 @@ function nonConvergenceFailure(
   });
 }
 
+function commitCandidateGeometry(
+  graph: SceneGraph,
+  result: GeometryProjectionResult,
+): CandidateRenderGeometryResultV1 {
+  if (result.diagnostics.length > 0) return nonConvergenceFailure(result);
+  writeGeometryPlan(graph, result.patches);
+  return { ok: true };
+}
+
 /**
  * Settle a candidate scene's derived geometry before it is rasterized.
  *
@@ -183,7 +201,5 @@ export function prepareCandidateRenderGeometry(
   }),
 ): CandidateRenderGeometryResultV1 {
   const result = projection.project(graphGeometryRead(graph));
-  if (result.diagnostics.length > 0) return nonConvergenceFailure(result);
-  writeGeometryPlan(graph, result.patches);
-  return Object.freeze({ ok: true });
+  return commitCandidateGeometry(graph, result);
 }

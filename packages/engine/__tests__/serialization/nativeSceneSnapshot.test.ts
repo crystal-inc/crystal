@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { perCornerValue, uniformValue } from '@repo/shared';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 import {
   buildTextListDocFragment,
   textFragmentToPmJson,
@@ -52,48 +53,60 @@ describe('NativeSceneSnapshotV4', () => {
   });
   it('uses canonical Theme overrides and preserves node and instance Token sources exactly', () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode(node('frame', 'set', {
-      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
-    }));
-    graph.addNode(node('frame', 'variant', {
-      componentVariant: { coordinates: {} },
-    }), 'set');
-    graph.addNode(node('rect', 'layer', {
-      componentLayer: { id: componentLayerId('card-layer') },
-    }), 'variant');
-    graph.addNode(node('frame', 'root', {
-      instance: { componentSetId: 'set', variantId: 'variant' },
-      valueSources: {
-        sources: {
-          'fills.fill-ref.color': {
-            source: '{color.brand}',
-            subField: 'color',
-            modifier: {
-              type: 'mix',
-              value: '25%',
-              space: 'p3',
-              color: '#ffffffff',
+    graph.addNode(
+      node('frame', 'set', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', {
+        componentVariant: { coordinates: {} },
+      }),
+      'set',
+    );
+    graph.addNode(
+      node('rect', 'layer', {
+        componentLayer: { id: componentLayerId('card-layer') },
+      }),
+      'variant',
+    );
+    graph.addNode(
+      node('frame', 'root', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        valueSources: {
+          sources: {
+            'fill:fill-ref:paint': {
+              source: '{color.brand}',
+              subField: 'color',
+              modifier: {
+                type: 'mix',
+                value: '25%',
+                space: 'p3',
+                color: '#ffffffff',
+              },
             },
           },
         },
-      },
-      themeOverrides: { overrides: { scheme: 'dark' } },
-      instanceOverrides: {
-        properties: [{
-          layerPath: [componentLayerId('card-layer')],
-          property: {
-            kind: 'component-field',
-            component: 'appearance',
-            path: ['opacity'],
-          },
-          value: {
-            kind: 'value',
-            value: 0.5,
-            valueSource: { source: '{opacity.muted}' },
-          },
-        }],
-      },
-    }));
+        themeOverrides: { overrides: { scheme: 'dark' } },
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [componentLayerId('card-layer')],
+              property: {
+                kind: 'component-field',
+                component: 'appearance',
+                path: ['opacity'],
+              },
+              value: {
+                kind: 'value',
+                value: 0.5,
+                valueSource: { source: '{opacity.muted}' },
+              },
+            },
+          ],
+        },
+      }),
+    );
 
     const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
 
@@ -103,7 +116,9 @@ describe('NativeSceneSnapshotV4', () => {
       valueSources: graph.getNode('root')?.components.valueSources,
       instanceOverrides: graph.getNode('root')?.components.instanceOverrides,
     });
-    expect(snapshot.nodes[0]?.components).not.toHaveProperty('variableModeOverrides');
+    expect(snapshot.nodes[0]?.components).not.toHaveProperty(
+      'variableModeOverrides',
+    );
     expect(snapshot).not.toHaveProperty('propertySourceDiagnostics');
     expect(
       decodeNativeSceneSnapshot(snapshot).getNode('root')?.components,
@@ -112,16 +127,59 @@ describe('NativeSceneSnapshotV4', () => {
       valueSources: graph.getNode('root')?.components.valueSources,
       instanceOverrides: graph.getNode('root')?.components.instanceOverrides,
     });
-    expect(() => decodeNativeSceneSnapshot({
-      ...snapshot,
-      nodes: snapshot.nodes.map((snapshotNode) => ({
-        ...snapshotNode,
-        components: {
-          ...snapshotNode.components,
-          variableModeOverrides: { overrides: { scheme: 'dark' } },
+    expect(() =>
+      decodeNativeSceneSnapshot({
+        ...snapshot,
+        nodes: snapshot.nodes.map((snapshotNode) => ({
+          ...snapshotNode,
+          components: {
+            ...snapshotNode.components,
+            variableModeOverrides: { overrides: { scheme: 'dark' } },
+          },
+        })),
+      }),
+    ).toThrow(/variableModeOverrides/);
+  });
+  it('[AL-PROBE-050/054] round-trips current Flex sizing and Auto Layout Token sources exactly', () => {
+    const graph = createStandaloneSceneGraph();
+    const layout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'horizontal' as const,
+      distribution: { mode: 'packed' as const, gap: 12 },
+      padding: { top: 4, right: 8, bottom: 4, left: 8 },
+      sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+    };
+    const frame = node('frame', 'token-layout', {
+      transform: { x: 0, y: 0, width: 48, height: 24, rotation: 0 },
+      children: {
+        flexLayout: layout,
+      },
+      valueSources: {
+        sources: {
+          'layout:gap': { source: '{layout.gap}' },
+          'layout:paddingLeft': { source: '{layout.padding.horizontal}' },
+          'transform:width': { source: '{layout.width}' },
+          'transform:minWidth': { source: '{layout.min-width}' },
+          'transform:maxWidth': { source: '{layout.max-width}' },
         },
-      })),
-    })).toThrow(/variableModeOverrides/);
+      },
+    });
+    graph.addNode(frame);
+
+    const snapshot = encodeNativeSceneSnapshot(graph, [frame.id]);
+    const decoded = decodeNativeSceneSnapshot(snapshot).getNode(frame.id)!;
+
+    expect(decoded.components.children).toMatchObject(
+      frame.components.children!,
+    );
+    expect(decoded.components.valueSources).toEqual(
+      frame.components.valueSources,
+    );
+    expect(
+      encodeNativeSceneSnapshot(decodeNativeSceneSnapshot(snapshot), [
+        frame.id,
+      ]),
+    ).toEqual(snapshot);
   });
   it('checks the native node cap before inspecting or allocating the clone array', () => {
     const nodeOwnKeys = vi.fn(() => {
@@ -184,7 +242,14 @@ describe('NativeSceneSnapshotV4', () => {
     (field, value, expected) => {
       const graph = createStandaloneSceneGraph();
       const source = node('rect', 'basis', {
-        transform: { x: 1, y: 2, width: 30, height: 40, rotation: 17, skew: -13 },
+        transform: {
+          x: 1,
+          y: 2,
+          width: 30,
+          height: 40,
+          rotation: 17,
+          skew: -13,
+        },
       });
       graph.addNode(source);
       graph.updateComponent(source.id, 'transform', { [field]: value });
@@ -193,7 +258,9 @@ describe('NativeSceneSnapshotV4', () => {
       const decoded = decodeNativeSceneSnapshot(snapshot);
 
       expect(snapshot.nodes[0]?.components.transform).toMatchObject(expected);
-      expect(decoded.getNode(source.id)?.components.transform).toMatchObject(expected);
+      expect(decoded.getNode(source.id)?.components.transform).toMatchObject(
+        expected,
+      );
     },
   );
 
@@ -239,8 +306,16 @@ describe('NativeSceneSnapshotV4', () => {
             paint: {
               type: 'linear-gradient',
               stops: [
-                { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                {
+                  id: 'stop-0',
+                  position: 0,
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                {
+                  id: 'stop-1',
+                  position: 1,
+                  color: { r: 0, g: 0, b: 1, a: 1 },
+                },
               ],
               angle: 45,
               transform: [1, 0.1, 0.2, -0.1, 1, 0.3],
@@ -292,19 +367,17 @@ describe('NativeSceneSnapshotV4', () => {
       cornerSmoothing: { cornerSmoothing: 0.4 },
       children: {
         clipContent: true,
-        layout: {
-          mode: 'horizontal',
-          primaryAxisAlign: 'space-between',
-          crossAxisAlign: 'center',
-          paddingTop: 8,
-          paddingRight: 9,
-          paddingBottom: 10,
-          paddingLeft: 11,
-          gap: 12,
-          itemReverseZIndex: false,
-          widthSizing: 'fixed',
-          heightSizing: 'hug',
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'center' },
+          distribution: { mode: 'between', gap: 12 },
+          padding: { top: 8, right: 9, bottom: 10, left: 11 },
           wrap: true,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          strokesIncludedInLayout: true,
         },
       },
       constraints: { horizontal: 'stretch', vertical: 'center' },
@@ -323,7 +396,7 @@ describe('NativeSceneSnapshotV4', () => {
         ],
       },
       valueSources: {
-        sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
+        sources: { 'fill:fill-ref:paint': { source: '{brand.primary}' } },
       },
       themeOverrides: { overrides: { tokenTheme: 'dark' } },
       exportSettings: {
@@ -357,15 +430,12 @@ describe('NativeSceneSnapshotV4', () => {
           tileScale: 1.5,
         },
         layoutChild: {
-          sizingAlongPrimary: 'fill',
-          sizingAlongCross: 'fixed',
-          isAbsolute: false,
-          alignSelf: 'center',
-          primaryGrow: 1,
-          minWidth: 20,
-          maxWidth: 400,
-          minHeight: 10,
-          maxHeight: 300,
+          sizing: { horizontal: 'fill', vertical: 'fixed' },
+          participation: 'flow',
+          bounds: {
+            horizontal: { min: 20, max: 400 },
+            vertical: { min: 10, max: 300 },
+          },
         },
       }),
       'frame',
@@ -1119,7 +1189,9 @@ describe('NativeSceneSnapshotV4', () => {
     // `[topLeft, topRight, bottomRight, bottomLeft]` tuple. Neither is a
     // compatibility path — a snapshot carries the union or it is rejected.
     const legacyTuple = encode();
-    legacyTuple.nodes[0].components.cornerRadius = { cornerRadius: [1, 2, 3, 4] };
+    legacyTuple.nodes[0].components.cornerRadius = {
+      cornerRadius: [1, 2, 3, 4],
+    };
     expect(() => decodeNativeSceneSnapshot(legacyTuple)).toThrow(
       /cornerRadius must be an object/i,
     );
@@ -1134,7 +1206,13 @@ describe('NativeSceneSnapshotV4', () => {
     unknownCorner.nodes[0].components.cornerRadius = {
       cornerRadius: {
         kind: 'per-corner',
-        values: { topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4, top: 5 },
+        values: {
+          topLeft: 1,
+          topRight: 2,
+          bottomRight: 3,
+          bottomLeft: 4,
+          top: 5,
+        },
       },
     };
     expect(() => decodeNativeSceneSnapshot(unknownCorner)).toThrow(
@@ -1189,15 +1267,14 @@ describe('NativeSceneSnapshotV4', () => {
     );
   });
 
-  it('rejects a cross-axis alignSelf outside the narrowed member set', () => {
+  it('rejects removed positional align-self state at the native boundary', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
       node('rect', 'root', {
         layoutChild: {
-          sizingAlongPrimary: 'fixed',
-          sizingAlongCross: 'fixed',
-          isAbsolute: false,
-          alignSelf: 'max',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          participation: 'flow',
+          bounds: { horizontal: {}, vertical: {} },
         },
       }),
     );
@@ -1207,17 +1284,306 @@ describe('NativeSceneSnapshotV4', () => {
       ),
     ).not.toThrow();
 
-    // `stretch` is `sizingAlongCross: 'fill'` and `baseline` is a parent-level
-    // mode; neither is a member, so neither may sneak in over the wire.
-    for (const rejected of ['stretch', 'baseline', 'start']) {
-      const tampered = JSON.parse(
+    const tampered = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    tampered.nodes[0].components.layoutChild.alignSelf = 'center';
+    expect(() => decodeNativeSceneSnapshot(tampered)).toThrow(/alignSelf/i);
+  });
+
+  it('rejects removed vertical-wrap state at the native document boundary', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'root', {
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction: 'horizontal',
+            wrap: true,
+          },
+        },
+      }),
+    );
+
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    snapshot.nodes[0].components.children.flexLayout.direction = 'vertical';
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /wrap.*horizontal|vertical.*wrap/i,
+    );
+  });
+
+  it.each([
+    ['horizontal', 'horizontal'],
+    ['horizontal', 'vertical'],
+    ['vertical', 'vertical'],
+  ] as const)(
+    'rejects Baseline on the %s axis of a %s layout at the native boundary',
+    (axis, direction) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'root', {
+          children: {
+            flexLayout: {
+              ...DEFAULT_FLEX_LAYOUT,
+              direction,
+              alignment: { horizontal: 'center', vertical: 'center' },
+            },
+          },
+        }),
+      );
+
+      const snapshot = JSON.parse(
         JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
       );
-      tampered.nodes[0].components.layoutChild.alignSelf = rejected;
-      expect(() => decodeNativeSceneSnapshot(tampered)).toThrow(
-        /alignSelf is invalid/i,
+      snapshot.nodes[0].components.children.flexLayout.alignment[axis] =
+        'baseline';
+      expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+        /baseline.*horizontal layout.*vertical alignment/i,
+      );
+    },
+  );
+
+  it.each([
+    [{ min: -1 }, /min.*non-negative/i],
+    [{ max: -1 }, /max.*non-negative/i],
+    [{ min: 80, max: 20 }, /min.*must not exceed.*max/i],
+  ] as const)(
+    'rejects a non-canonical layout bound at the native boundary',
+    (horizontal, message) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('rect', 'root', {
+          layoutChild: {
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            participation: 'flow',
+            bounds: { horizontal: {}, vertical: {} },
+          },
+        }),
+      );
+      const snapshot = JSON.parse(
+        JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+      );
+      snapshot.nodes[0].components.layoutChild.bounds.horizontal = horizontal;
+      expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(message);
+    },
+  );
+
+  it.each([
+    {
+      name: 'main-axis Fill under Hug',
+      layout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+      },
+      childSizing: { horizontal: 'fill' as const, vertical: 'fixed' as const },
+      message: /main-axis fill.*hug/i,
+    },
+    {
+      name: 'only cross-axis Fill children under Hug',
+      layout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'fixed' as const, vertical: 'hug' as const },
+      },
+      childSizing: { horizontal: 'fixed' as const, vertical: 'fill' as const },
+      message: /cross-axis fill.*hug/i,
+    },
+    {
+      name: 'automatic distribution on a non-empty Hug main axis',
+      layout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+        distribution: { mode: 'between' as const, gap: 10 },
+      },
+      childSizing: {
+        horizontal: 'fixed' as const,
+        vertical: 'fixed' as const,
+      },
+      message: /automatic distribution.*hug/i,
+    },
+    {
+      name: 'wrapped cross-axis Fill',
+      layout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+        wrap: true,
+      },
+      childSizing: { horizontal: 'fixed' as const, vertical: 'fill' as const },
+      message: /wrapped.*cross-axis fill/i,
+    },
+  ])(
+    'rejects $name at the native graph boundary',
+    ({ layout, childSizing, message }) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'root', { children: { flexLayout: layout } }),
+      );
+      graph.addNode(
+        node('rect', 'child', {
+          layoutChild: {
+            sizing: childSizing,
+            participation: 'flow',
+            bounds: { horizontal: {}, vertical: {} },
+          },
+        }),
+        'root',
+      );
+
+      expect(() => {
+        const snapshot = JSON.parse(
+          JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+        );
+        decodeNativeSceneSnapshot(snapshot);
+      }).toThrow(message);
+    },
+  );
+
+  it('rejects dormant wrapped cross-axis Fill on hidden and absolute children', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'root', {
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            wrap: true,
+          },
+        },
+      }),
+    );
+    for (const [id, participation, visible] of [
+      ['hidden', 'flow', false],
+      ['absolute', 'absolute', true],
+    ] as const) {
+      graph.addNode(
+        node('rect', id, {
+          appearance: { visible },
+          layoutChild: {
+            sizing: { horizontal: 'fixed', vertical: 'fill' },
+            participation,
+            bounds: { horizontal: {}, vertical: {} },
+          },
+        }),
+        'root',
       );
     }
+
+    expect(() => encodeNativeSceneSnapshot(graph, ['root'])).toThrow(
+      /wrapped.*cross-axis fill/i,
+    );
+  });
+
+  it.each(['wrap', 'counterAxis', 'stacking'] as const)(
+    'rejects a missing required current Flex %s field instead of migrating an old snapshot',
+    (field) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'root', {
+          children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+        }),
+      );
+      const snapshot = JSON.parse(
+        JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+      );
+      delete snapshot.nodes[0].components.children.flexLayout[field];
+
+      expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+        new RegExp(`${field}.*required`, 'i'),
+      );
+    },
+  );
+
+  it('rejects unknown virtual property leaves and removed binding target metadata', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', {
+        componentVariant: { coordinates: {} },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'root', {
+        instance: { componentSetId: 'set', variantId: 'variant' },
+        instanceOverrides: {
+          properties: [
+            {
+              layerPath: [],
+              property: {
+                kind: 'component-field',
+                component: 'children',
+                path: ['flexLayout', 'distribution', 'gap'],
+              },
+              value: {
+                kind: 'value',
+                value: 8,
+                valueSource: { source: '{layout.gap}' },
+              },
+            },
+          ],
+        },
+      }),
+    );
+    const malformedPath = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    malformedPath.nodes[0].components.instanceOverrides.properties[0].property.path =
+      ['flexLayout', 'distribution', 'surprise'];
+    expect(() => decodeNativeSceneSnapshot(malformedPath)).toThrow(
+      /canonical property target/i,
+    );
+
+    const removedMetadata = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    removedMetadata.nodes[0].components.instanceOverrides.properties[0].value.valueSource.targetKey =
+      'layout:gap';
+    expect(() => decodeNativeSceneSnapshot(removedMetadata)).toThrow(
+      /targetKey|unknown field/i,
+    );
+
+    const nonBindableSource = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    const sourcedValue =
+      nonBindableSource.nodes[0].components.instanceOverrides.properties[0];
+    sourcedValue.property.path = ['flexLayout', 'direction'];
+    sourcedValue.value.value = 'vertical';
+    expect(() => decodeNativeSceneSnapshot(nonBindableSource)).toThrow(
+      /non-bindable/i,
+    );
+  });
+
+  it.each([
+    'bogus-target-key',
+    'transform:width:extra',
+    'appearance-visibility:extra',
+    'fill::paint',
+  ])('rejects non-canonical value-source target key %s', (targetKey) => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('rect', 'root', {
+        valueSources: {
+          sources: { 'transform:width': { source: '{size.width}' } },
+        },
+      }),
+    );
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    snapshot.nodes[0].components.valueSources.sources = {
+      [targetKey]: { source: '{size.width}' },
+    };
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /canonical binding target/i,
+    );
   });
 
   it('rejects unrelated detached nodes and structurally malformed components', () => {

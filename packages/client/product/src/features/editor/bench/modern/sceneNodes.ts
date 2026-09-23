@@ -12,7 +12,12 @@ import {
   setInstancePropertyOverride,
   type SceneGraph,
 } from '@repo/engine/scene';
-import type { LayoutConfig } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexItemLayout,
+  type FlexLayout,
+} from '@repo/engine/layout';
 import { solidFill, type Fill } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
 import { modernBoardPosition } from './catalog';
@@ -22,24 +27,16 @@ const DENSITY_AXIS = variantAxisId('modern-density');
 const WHITE = { r: 1, g: 1, b: 1, a: 1 };
 const INK = { r: 0.16, g: 0.22, b: 0.33, a: 1 };
 const ACCENT = { r: 0.2, g: 0.4, b: 0.8, a: 1 };
-const LAYOUT: LayoutConfig = {
-  mode: 'vertical',
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  paddingTop: 12,
-  paddingRight: 12,
-  paddingBottom: 12,
-  paddingLeft: 12,
-  gap: 10,
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
+const LAYOUT: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  direction: 'vertical',
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  padding: { top: 12, right: 12, bottom: 12, left: 12 },
 };
-const FLOW_CHILD = {
-  sizingAlongPrimary: 'fixed',
-  sizingAlongCross: 'fill',
-  isAbsolute: false,
-} as const;
+const FLOW_CHILD: FlexItemLayout = {
+  ...DEFAULT_FLEX_ITEM_LAYOUT,
+  sizing: { horizontal: 'fill', vertical: 'fixed' },
+};
 
 function node(
   type: NodeType,
@@ -254,7 +251,10 @@ export function addModernBoard(
         260,
         360,
         {
-          children: { clipContent: cardIndex % 2 === 0, layout: { ...LAYOUT } },
+          children: {
+            clipContent: cardIndex % 2 === 0,
+            flexLayout: { ...LAYOUT },
+          },
           fills: { fills: [fill] },
           cornerRadius: { cornerRadius: uniformValue(12) },
           effects: {

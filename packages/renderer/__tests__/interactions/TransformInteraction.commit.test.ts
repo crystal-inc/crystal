@@ -28,7 +28,7 @@ import {
   nodeLocalAffine,
   WorldTransformCache,
 } from '@repo/engine/geometry';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import type { DirtyFlags } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
@@ -59,10 +59,9 @@ function makeCtx(
       commits.push(label);
       fn(graph);
     },
-    createCreationPropertyCapture: () =>
-      (targets: readonly SceneTarget[]) => {
-        captures.push(targets);
-      },
+    createCreationPropertyCapture: () => (targets: readonly SceneTarget[]) => {
+      captures.push(targets);
+    },
     commitEphemeral: (write: () => void) => write(),
   });
 
@@ -179,6 +178,44 @@ describe('TransformInteraction commit — constraint children are NOT double-app
 });
 
 describe('TransformInteraction commit — sizing-mode side effects', () => {
+  it('detaches only the transform sources changed by a direct resize', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+        valueSources: {
+          sources: {
+            'transform:x': { source: '{position.x}' },
+            'transform:width': { source: '{size.width}' },
+            'transform:height': { source: '{size.height}' },
+          },
+        },
+      }),
+      id: 'sourced',
+    });
+
+    const { ctx, commits } = makeCtx(graph, new Set(['sourced']));
+    const interaction = new TransformInteraction(ctx);
+    interaction.onPointerDown(
+      ptr('pointerdown', 100, 40),
+      { x: 100, y: 40 },
+      RECT,
+    );
+    interaction.onPointerMove(
+      ptr('pointermove', 150, 40),
+      { x: 150, y: 40 },
+      RECT,
+    );
+    await interaction.onPointerUp(ptr('pointerup', 150, 40));
+
+    expect(commits).toEqual(['Resize']);
+    expect(graph.getNode('sourced')!.components.transform.width).toBe(150);
+    expect(graph.getNode('sourced')!.components.valueSources?.sources).toEqual({
+      'transform:x': { source: '{position.x}' },
+      'transform:height': { source: '{size.height}' },
+    });
+  });
+
   it('resizing an auto-layout frame commits widthSizing/heightSizing = fixed', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
@@ -187,8 +224,10 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
       }),
       id: 'af',
     });
-    // DEFAULT_LAYOUT_CONFIG hugs on both axes — so the flip to 'fixed' is visible.
-    graph.updateComponent('af', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
+    // DEFAULT_FLEX_LAYOUT hugs on both axes — so the flip to 'fixed' is visible.
+    graph.updateComponent('af', 'children', {
+      flexLayout: DEFAULT_FLEX_LAYOUT,
+    });
 
     const { ctx, commits } = makeCtx(graph, new Set(['af']));
     const t = new TransformInteraction(ctx);
@@ -198,9 +237,9 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
     await t.onPointerUp(ptr('pointerup', 150, 150));
 
     expect(commits).toEqual(['Resize']);
-    const layout = graph.getNode('af')!.components.children!.layout!;
-    expect(layout.widthSizing).toBe('fixed');
-    expect(layout.heightSizing).toBe('fixed');
+    const layout = graph.getNode('af')!.components.children!.flexLayout!;
+    expect(layout.sizing.horizontal).toBe('fixed');
+    expect(layout.sizing.vertical).toBe('fixed');
   });
 
   it('resizing a text node commits autoResize = fixed', async () => {
@@ -227,6 +266,29 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
 });
 
 describe('TransformInteraction commit — one entry per gesture, cancel discards', () => {
+  it('does not consume a driver detail=2 drag on a non-auto-layout node', async () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
+      }),
+      id: 'a',
+    });
+    const { ctx } = makeCtx(graph, new Set(['a']));
+    const interaction = new TransformInteraction(ctx);
+    const down = { ...ptr('pointerdown', 100, 40), detail: 2 } as PointerEvent;
+
+    expect(interaction.onPointerDown(down, { x: 100, y: 40 }, RECT)).toBe(true);
+    interaction.onPointerMove(
+      ptr('pointermove', 140, 40),
+      { x: 140, y: 40 },
+      RECT,
+    );
+    await interaction.onPointerUp(ptr('pointerup', 140, 40));
+
+    expect(graph.getNode('a')!.components.transform.width).toBe(140);
+  });
+
   it('a plain resize commits the moved node exactly once', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({

@@ -51,7 +51,10 @@ export interface FakeNode {
   bottomLeftRadius: number;
   /** `BlendMixin.effects` — the native ambient figma `Effect[]`, on every scene node. */
   effects: Effect[];
-  componentProperties?: Record<string, { type: string; value: string | boolean }>;
+  componentProperties?: Record<
+    string,
+    { type: string; value: string | boolean }
+  >;
   setProperties?(values: Record<string, string | boolean>): void;
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
@@ -61,7 +64,13 @@ export interface FakeNode {
   characters?: string;
   fontName?: FontName;
   layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
-  primaryAxisAlignItems?: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
+  primaryAxisAlignItems?:
+    | 'MIN'
+    | 'CENTER'
+    | 'MAX'
+    | 'SPACE_BETWEEN'
+    | 'SPACE_AROUND'
+    | 'SPACE_EVENLY';
   counterAxisAlignItems?: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
   paddingTop?: number;
   paddingRight?: number;
@@ -69,6 +78,10 @@ export interface FakeNode {
   paddingLeft?: number;
   itemSpacing?: number;
   itemReverseZIndex?: boolean;
+  strokesIncludedInLayout?: boolean;
+  layoutWrap?: 'NO_WRAP' | 'WRAP';
+  counterAxisSpacing?: number | null;
+  counterAxisAlignContent?: 'AUTO' | 'SPACE_BETWEEN';
   layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
   layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
   layoutPositioning: 'AUTO' | 'ABSOLUTE';
@@ -150,14 +163,27 @@ export function createFakeFigma(): FakeFigma {
     node.parent = null;
   };
 
-  const place = (parent: FakeNode | FakePage, node: FakeNode, index?: number): void => {
+  const place = (
+    parent: FakeNode | FakePage,
+    node: FakeNode,
+    index?: number,
+  ): void => {
     detach(node);
     const target = parent.children ?? [];
-    target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, node);
+    target.splice(
+      index === undefined ? target.length : Math.min(index, target.length),
+      0,
+      node,
+    );
     node.parent = parent;
   };
 
-  const make = (type: string, name: string, width: number, height: number): FakeNode => {
+  const make = (
+    type: string,
+    name: string,
+    width: number,
+    height: number,
+  ): FakeNode => {
     const privatePluginData = new Map<string, string>();
     const sharedPluginData = new Map<string, string>();
     const node: FakeNode = {
@@ -202,7 +228,10 @@ export function createFakeFigma(): FakeFigma {
             setProperties: (values: Record<string, string | boolean>) => {
               for (const [key, value] of Object.entries(values)) {
                 const previous = node.componentProperties?.[key];
-                (node.componentProperties ??= {})[key] = { type: previous?.type ?? 'TEXT', value };
+                (node.componentProperties ??= {})[key] = {
+                  type: previous?.type ?? 'TEXT',
+                  value,
+                };
               }
             },
           }
@@ -210,17 +239,23 @@ export function createFakeFigma(): FakeFigma {
       // Only a frame carries `clipsContent` (BaseFrameMixin) — a rect/ellipse must
       // NOT have the key, so `'clipsContent' in node` is false and the adapter's
       // container guard rejects a clipContent write on it.
-      ...(type === 'FRAME' ? {
-        clipsContent: false,
-        primaryAxisAlignItems: 'MIN' as const,
-        counterAxisAlignItems: 'MIN' as const,
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        itemSpacing: 0,
-        itemReverseZIndex: false,
-      } : {}),
+      ...(type === 'FRAME'
+        ? {
+            clipsContent: false,
+            primaryAxisAlignItems: 'MIN' as const,
+            counterAxisAlignItems: 'MIN' as const,
+            paddingTop: 0,
+            paddingRight: 0,
+            paddingBottom: 0,
+            paddingLeft: 0,
+            itemSpacing: 0,
+            itemReverseZIndex: false,
+            strokesIncludedInLayout: false,
+            layoutWrap: 'NO_WRAP' as const,
+            counterAxisSpacing: null,
+            counterAxisAlignContent: 'AUTO' as const,
+          }
+        : {}),
       ...(type === 'FRAME' || type === 'GROUP' ? { children: [] } : {}),
       ...(type === 'TEXT'
         ? {
@@ -234,7 +269,8 @@ export function createFakeFigma(): FakeFigma {
       ...(type === 'FRAME' || type === 'GROUP'
         ? {
             appendChild: (child: FakeNode) => place(node, child),
-            insertChild: (index: number, child: FakeNode) => place(node, child, index),
+            insertChild: (index: number, child: FakeNode) =>
+              place(node, child, index),
           }
         : {}),
       resize: (w, h) => {
@@ -251,10 +287,11 @@ export function createFakeFigma(): FakeFigma {
         if (value === '') privatePluginData.delete(key);
         else privatePluginData.set(key, value);
       },
-      getSharedPluginData: (namespace, key) => sharedPluginData.get(`${namespace}\0${key}`) ?? '',
+      getSharedPluginData: (namespace, key) =>
+        sharedPluginData.get(`${namespace}\0${key}`) ?? '',
       setSharedPluginData: (namespace, key, value) => {
         const composite = `${namespace}\0${key}`;
-    if (value === '') sharedPluginData.delete(composite);
+        if (value === '') sharedPluginData.delete(composite);
         else sharedPluginData.set(composite, value);
       },
     };
@@ -270,7 +307,9 @@ export function createFakeFigma(): FakeFigma {
           // Real Figma may reflow descendants as soon as auto layout is enabled.
           // Model one indirect mutation so rollback tests cannot accidentally pass
           // with a checkpoint that captures only the operation target.
-          if (enablesLayout) for (const child of node.children ?? []) child.resize(child.width + 7, child.height);
+          if (enablesLayout)
+            for (const child of node.children ?? [])
+              child.resize(child.width + 7, child.height);
         },
       });
     }
@@ -325,20 +364,27 @@ export function createFakeFigma(): FakeFigma {
             collection.removed = true;
             const index = variableCollections.indexOf(collection);
             if (index >= 0) variableCollections.splice(index, 1);
-            for (const variable of [...variables]) if (variable.collection === collection) variable.remove();
+            for (const variable of [...variables])
+              if (variable.collection === collection) variable.remove();
           },
         };
         variableCollections.push(collection);
         return collection;
       },
-      createVariable: (name: string, collection: FakeVariableCollection, resolvedType: 'FLOAT' | 'COLOR') => {
+      createVariable: (
+        name: string,
+        collection: FakeVariableCollection,
+        resolvedType: 'FLOAT' | 'COLOR',
+      ) => {
         const variable: FakeVariable = {
           id: `variable-${++idCounter}`,
           name,
           resolvedType,
           collection,
           valuesByMode: {},
-          setValueForMode: (modeId, value) => { variable.valuesByMode[modeId] = value; },
+          setValueForMode: (modeId, value) => {
+            variable.valuesByMode[modeId] = value;
+          },
           remove: () => {
             const index = variables.indexOf(variable);
             if (index >= 0) variables.splice(index, 1);

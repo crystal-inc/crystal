@@ -1,5 +1,6 @@
 import {
   cropTransformIsIdentity,
+  normalizeTextMaxLines,
   type ArrowheadComponent,
   type ImageComponent,
   type PathComponent,
@@ -739,7 +740,7 @@ export function encodeText(
   // _pad u8 @3 stays zero.
   view.setInt32(
     off + TEXT_CONTAINER_OFFSETS.maxLines,
-    doc.maxLines ?? -1,
+    normalizeTextMaxLines(doc.maxLines) ?? -1,
     true,
   );
   view.setUint16(

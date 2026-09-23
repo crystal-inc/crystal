@@ -25,7 +25,7 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { type RenderCoreCanvasEngine } from '@repo/renderer';
+import type { RenderCoreCanvasEngine } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -167,19 +167,11 @@ export function useCanvasEngine(
       setCurrentLocalScene(localScene);
       const offLocalScene = localScene?.subscribe(() => live.markDirty());
 
-      // Google fonts (e.g. from a .fig import) load asynchronously; text
-      // measured before the face arrives renders in a fallback. Re-sync the
-      // whole scene whenever any font finishes loading so glyphs reflow into the
-      // real typeface.
-      const onFontsLoaded = (): void => live.markDirty('fonts');
-      document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
-
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
         setCurrentLocalScene(null);
         offLocalScene?.();
-        document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         // Dev-only: the render-core profiler handlers close over the engine, so
         // clear them on teardown — otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is

@@ -50,8 +50,8 @@ export const CORNER_SMOOTHING = 'cornerSmoothing:cornerSmoothing';
 //     `sys:parentId` + `sys:index` — read via `graph.getChildIds(parentId)`). ---
 
 export const CHILDREN_CLIP = 'children:clip';
-/** Auto-layout config JSON blob (or absent when the frame is free-form). */
-export const CHILDREN_LAYOUT = 'children:layout';
+/** Current Flex container config JSON blob. */
+export const CHILDREN_FLEX_LAYOUT = 'children:flexLayout';
 
 // --- Layout child (per-item flex-style sizing inside an auto-layout parent) ---
 
@@ -99,13 +99,16 @@ export const INSTANCE_OVERRIDES_PROPERTIES = 'instanceOverrides:properties';
 
 export const COMPONENT_PROPERTY_DEFS_PRESENT = 'componentPropertyDefs:present';
 export const COMPONENT_PROPERTY_DEF_PREFIX = 'componentPropertyDefs:entry:';
-export const COMPONENT_PROPERTY_DEF_ORDER_PREFIX = 'componentPropertyDefs:order:';
+export const COMPONENT_PROPERTY_DEF_ORDER_PREFIX =
+  'componentPropertyDefs:order:';
 export const componentPropertyDefKey = (id: string): string =>
   `${COMPONENT_PROPERTY_DEF_PREFIX}${encodeURIComponent(id)}`;
 /** Per-child references (each a def id) — 3 prefixed scalars, like `arrowheads:*`. */
 export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
-export const COMPONENT_PROPERTY_REF_CHARACTERS = 'componentPropertyRefs:characters';
-export const COMPONENT_PROPERTY_REF_MAIN_COMPONENT = 'componentPropertyRefs:mainComponent';
+export const COMPONENT_PROPERTY_REF_CHARACTERS =
+  'componentPropertyRefs:characters';
+export const COMPONENT_PROPERTY_REF_MAIN_COMPONENT =
+  'componentPropertyRefs:mainComponent';
 /** Resolved per-property values on the instance — nested `Y.Map<defId, value>`
  *  (per-property merge, like `themeOverrides`). */
 export const COMPONENT_PROPERTIES = 'componentProperties';

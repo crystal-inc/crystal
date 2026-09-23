@@ -4,6 +4,7 @@ import { useKeyDown } from '@repo/shared/react';
 import { useCallback, useRef } from 'react';
 import { isTypingInInput } from '@/shared/utils/keyboard';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
+import { awaitWorkspaceActionsIdle } from './workspaceActions';
 
 /**
  * Installs Cmd/Ctrl+Z / Cmd/Ctrl+Shift+Z / Ctrl+Y global listeners that call
@@ -28,37 +29,35 @@ export function useUndoKeyboard(doc: WorkspaceDoc): void {
       // to reach. One press, one step they can see, is the honest response.
       if (historyPending.current) return;
       const engine = getCurrentCanvasEngine();
-      if (!engine) {
-        void action().catch((error: unknown) => {
-          console.error('[product] history action failed', error);
-        });
-        return;
-      }
-
       historyPending.current = true;
-      void engine
-        .beginReset()
+      void awaitWorkspaceActionsIdle(doc)
+        .then(() => engine?.beginReset())
         .then(action)
         .catch((error: unknown) => {
           console.error('[product] history settlement failed', error);
         })
         .finally(() => {
-          engine.endReset();
+          engine?.endReset();
           historyPending.current = false;
         });
     },
-    [],
+    [doc],
   );
 
-  useKeyDown(useCallback((e: KeyboardEvent) => {
-    if (isTypingInInput(e.target)) return;
-    if (!hasMod(e)) return;
-    if (e.key === 'z' && !e.shiftKey) {
-      e.preventDefault();
-      runAfterInteractionSettlement(() => doc.undo.undoAsync());
-    } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
-      e.preventDefault();
-      runAfterInteractionSettlement(() => doc.undo.redoAsync());
-    }
-  }, [doc, runAfterInteractionSettlement]));
+  useKeyDown(
+    useCallback(
+      (e: KeyboardEvent) => {
+        if (isTypingInInput(e.target)) return;
+        if (!hasMod(e)) return;
+        if (e.key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          runAfterInteractionSettlement(() => doc.undo.undoAsync());
+        } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
+          e.preventDefault();
+          runAfterInteractionSettlement(() => doc.undo.redoAsync());
+        }
+      },
+      [doc, runAfterInteractionSettlement],
+    ),
+  );
 }

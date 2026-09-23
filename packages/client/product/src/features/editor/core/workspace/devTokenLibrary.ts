@@ -1,3 +1,5 @@
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+
 /**
  * Dev-only Token library for working ON the Token feature by hand.
  *
@@ -17,7 +19,7 @@
  * `Reference` contributes, what switching a Theme changes.
  *
  * WHAT IT COVERS, deliberately and exhaustively:
- *  - all seventeen types — the fourteen atomic ones and the three composites;
+ *  - all eighteen types — the fifteen atomic ones and the three composites;
  *  - every value form — literal, reference, arithmetic, and a colour modifier;
  *  - every unit the resolver narrows — `px`, `rem`, `%`, and unitless;
  *  - a composite written as PARTS and one written as a whole-token REFERENCE;
@@ -144,6 +146,9 @@ const PRIMITIVES: readonly LibraryToken[] = [
   atomic('number.ratio.golden', 'number', '1.618'),
   atomic('number.grid', 'number', '8'),
 
+  atomic('boolean.true', 'boolean', 'true'),
+  atomic('boolean.false', 'boolean', 'false'),
+
   // `dimension` is the generic length, distinct from the named scales above it
   // — the type a designer reaches for when what they mean is neither spacing
   // nor sizing. One per unit, because the unit is the interesting half.
@@ -213,6 +218,7 @@ const SEMANTIC: readonly LibraryToken[] = [
   atomic('layout.divider', 'dimension', '{dimension.hairline}'),
   atomic('state.opacity.disabled', 'opacity', '{opacity.disabled}'),
   atomic('state.opacity.muted', 'opacity', '{opacity.muted}'),
+  atomic('state.visible', 'boolean', '{boolean.true}'),
 ];
 
 // ── Components: the three composites plus what a component actually asks for ──
@@ -547,18 +553,11 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       transform: { x: 500, y: BAND, width: 260, height: 140, rotation: 0 },
       children: {
         clipContent: false,
-        layout: {
-          mode: 'horizontal',
-          gap: 20,
-          paddingTop: 20,
-          paddingRight: 20,
-          paddingBottom: 20,
-          paddingLeft: 20,
-          primaryAxisAlign: 'min',
-          crossAxisAlign: 'min',
-          itemReverseZIndex: false,
-          widthSizing: 'fixed',
-          heightSizing: 'fixed',
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          distribution: { mode: 'packed', gap: 20 },
+          padding: { top: 20, right: 20, bottom: 20, left: 20 },
         },
       },
       ...fill({ r: 0.98, g: 0.98, b: 0.99, a: 1 }),

@@ -112,9 +112,15 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   },
 
   // The widest umbrella, on the shape that carries the most kinds of length:
-  // Auto Frame has auto-layout (gap + four paddings), a size, corners and a
-  // position. `number` adds what `dimension` refuses — rotation and the
+  // Auto Frame has auto-layout (both gaps + four paddings), a size, corners and
+  // a position. `number` adds what `dimension` refuses — rotation and the
   // opacities — and those arrive as plain rows beneath the grouped ones.
+  //
+  // A frame with layout has TWO gaps: the one along its flow, and the one
+  // between wrapped lines. The second is offered whenever the frame has layout
+  // rather than only while Wrap is on, because the counter axis is part of the
+  // layout the frame carries — a binding made before the toggle is the same
+  // binding after it.
   number: {
     id: 'TOK-SCOPE-002',
     rule: 'a Number Token offers every numeric property of the frame, grouped so the list stays readable',
@@ -125,6 +131,7 @@ const CASES: Record<TokenType, TypeScopeCase> = {
       ['Sizing', 'Height'],
       ['Spacing', 'All'],
       ['Spacing', 'Gap'],
+      ['Spacing', 'Row gap'],
       ['Spacing', 'Horizontal'],
       ['Spacing', 'Vertical'],
       ['Spacing', 'Top'],
@@ -157,6 +164,7 @@ const CASES: Record<TokenType, TypeScopeCase> = {
       ['Sizing', 'Height'],
       ['Spacing', 'All'],
       ['Spacing', 'Gap'],
+      ['Spacing', 'Row gap'],
       ['Spacing', 'Horizontal'],
       ['Spacing', 'Vertical'],
       ['Spacing', 'Top'],
@@ -208,15 +216,16 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   },
 
   // The headline of this file. Spacing is the gaps BETWEEN and AROUND things —
-  // the frame's gap, its four paddings, and where the frame itself sits. Its
-  // whole reason to exist is that clicking it can never resize anything, and
-  // the frame it is read on has a width for it to refuse.
+  // the frame's two gaps, its four paddings, and where the frame itself sits.
+  // Its whole reason to exist is that clicking it can never resize anything,
+  // and the frame it is read on has a width for it to refuse.
   spacing: {
     id: 'TOK-SCOPE-006',
     rule: 'a Spacing Token offers the gaps and the position of the frame, and refuses its width',
     node: [TOKENS_FIXTURE.autoFrame],
     offers: [
       ['Gap'],
+      ['Row gap'],
       ['Padding Top'],
       ['Padding Right'],
       ['Padding Bottom'],
@@ -307,6 +316,13 @@ const CASES: Record<TokenType, TypeScopeCase> = {
     offers: [['Text Decoration']],
   },
 
+  boolean: {
+    id: 'TOK-SCOPE-015',
+    rule: 'a Boolean Token offers layer visibility alone',
+    node: [TOKENS_FIXTURE.rectangle],
+    offers: [['Visibility']],
+  },
+
   // The three composites below are applied WHOLE — a Typography Token is the
   // text style, not one of its fields — so there is nothing to choose between
   // and the menu offers no target at all. Left-clicking is the entire gesture,
@@ -315,21 +331,21 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   // type exactly like the rows above are, and a composite that started offering
   // its parts individually would be a different product.
   typography: {
-    id: 'TOK-SCOPE-015',
+    id: 'TOK-SCOPE-016',
     rule: 'a Typography Token offers no single property to choose — it is applied whole',
     node: [TOKENS_FIXTURE.text],
     offers: [],
   },
 
   shadow: {
-    id: 'TOK-SCOPE-016',
+    id: 'TOK-SCOPE-017',
     rule: 'a Shadow Token offers no single property to choose — it is applied whole',
     node: [TOKENS_FIXTURE.shadowed],
     offers: [],
   },
 
   stroke: {
-    id: 'TOK-SCOPE-017',
+    id: 'TOK-SCOPE-018',
     rule: 'a Stroke Token offers no single property to choose — it is applied whole',
     node: [TOKENS_FIXTURE.rectangle],
     offers: [],

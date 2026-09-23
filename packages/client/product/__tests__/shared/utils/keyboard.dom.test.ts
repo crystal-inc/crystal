@@ -33,6 +33,7 @@ describe('formatShortcutKeys', () => {
     // which is why the primary modifier comes first.
     expect(formatShortcutKeys(['ctrl', 'alt', 'B'])).toBe('⌘⌥B');
     expect(formatShortcutKeys(['ctrl', 'shift', 'G'])).toBe('⌘⇧G');
+    expect(formatShortcutKeys(['ctrl', 'Backspace'])).toBe('⌘⌫');
   });
 
   it('separates the spelled-out modifier names elsewhere', async () => {
@@ -40,10 +41,11 @@ describe('formatShortcutKeys', () => {
     // Without the separator these fuse into `CtrlAltB`.
     expect(formatShortcutKeys(['ctrl', 'alt', 'B'])).toBe('Ctrl+Alt+B');
     expect(formatShortcutKeys(['ctrl', 'shift', 'G'])).toBe('Ctrl+⇧+G');
+    expect(formatShortcutKeys(['ctrl', 'Backspace'])).toBe('Ctrl+Backspace');
   });
 
   it('leaves a lone key alone on either platform — the toolbar badge case', async () => {
-    // `ToolbarShortcutBadge` formats ONE key per `<kbd>`, so the separator must
+    // `MenuShortcutBadge` formats ONE key per `<kbd>`, so the separator must
     // never appear in its output.
     const apple = await loadKeyboardFor(APPLE_UA);
     expect(apple.formatShortcutKeys(['r'])).toBe('R');
@@ -52,5 +54,38 @@ describe('formatShortcutKeys', () => {
     const windows = await loadKeyboardFor(WINDOWS_UA);
     expect(windows.formatShortcutKeys(['r'])).toBe('R');
     expect(windows.formatShortcutKeys(['ctrl'])).toBe('Ctrl');
+  });
+});
+
+describe('isTypingInInput', () => {
+  it('keeps text-entry controls inside their own keyboard editing scope', async () => {
+    const { isTypingInInput } = await loadKeyboardFor(APPLE_UA);
+    for (const type of ['text', 'number', 'email', 'date']) {
+      const input = document.createElement('input');
+      input.type = type;
+      expect(isTypingInInput(input), type).toBe(true);
+    }
+    expect(isTypingInInput(document.createElement('textarea'))).toBe(true);
+    expect(isTypingInInput(document.createElement('select'))).toBe(true);
+    const editable = document.createElement('div');
+    editable.contentEditable = 'true';
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    expect(isTypingInInput(editable)).toBe(true);
+  });
+
+  it('does not let a focused checkbox or other non-text input swallow global shortcuts', async () => {
+    const { isTypingInInput } = await loadKeyboardFor(APPLE_UA);
+    for (const type of [
+      'checkbox',
+      'radio',
+      'range',
+      'color',
+      'file',
+      'button',
+    ]) {
+      const input = document.createElement('input');
+      input.type = type;
+      expect(isTypingInInput(input), type).toBe(false);
+    }
   });
 });

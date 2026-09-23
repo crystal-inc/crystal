@@ -54,7 +54,7 @@ export interface ColorPickerPopoverProps {
   className?: string;
   onChange: (paint: Paint, opacity: number) => void;
   imagePreviewSrc?: string;
-  onImageUpload?: (file: File) => Promise<ImagePaint>;
+  onImagePick?: () => Promise<ImagePaint | null>;
   onClose: () => void;
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
@@ -90,7 +90,7 @@ export function ColorPickerPopover({
   className,
   onChange,
   imagePreviewSrc,
-  onImageUpload,
+  onImagePick,
   onClose,
   onInteractionStart,
   onInteractionEnd,
@@ -344,7 +344,7 @@ export function ColorPickerPopover({
           <ImagePaintEditor
             hasImage={displayPaint.type === 'image'}
             imagePreviewSrc={imagePreviewSrc}
-            onUpload={onImageUpload}
+            onPick={onImagePick}
             onChange={handleImageChange}
           />
         )}

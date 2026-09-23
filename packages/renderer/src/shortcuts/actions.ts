@@ -1,7 +1,9 @@
 import {
+  canAcceptChildInGraph,
   cloneNode,
   createNode,
   hasComponent,
+  type BaseNode,
   isTextEditable,
   type SubPath,
 } from '@repo/engine/nodes';
@@ -14,7 +16,11 @@ import {
   computeSubPathsBounds,
   normalizeSubPaths,
 } from '@repo/engine/paths';
-import { deepCloneSubtree, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  deepCloneSubtree,
+  nodeSceneTarget,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
@@ -23,12 +29,14 @@ import {
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
+import { materializeSceneGeometry } from '../systems/SceneGeometryProjection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
  * actively cleared on canvas copy (see `ClipboardHandler.onCopy`), so it
- * can't carry our node IDs — we keep them here. Paste falls back to this
- * buffer whenever the OS clipboard has no usable external content.
+ * can't carry our node snapshot — we keep an independent authored clone here.
+ * Paste falls back to this buffer whenever the OS clipboard has no usable
+ * external content.
  *
  * TODO(text-node): once canvas text nodes ship, copying one writes its
  * text content to the OS clipboard (text/plain) so external apps can
@@ -36,13 +44,62 @@ import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
  * future step. Until then, copying canvas elements means
  * "internal-only" — pasting into another app gets nothing useful.
  */
-let internalClipboard: string[] = [];
+export type InternalClipboardItem =
+  | {
+      readonly kind: 'subtree';
+      readonly destinationParentId: string | null;
+      readonly rootId: string;
+      readonly nodes: readonly BaseNode[];
+    }
+  | {
+      readonly kind: 'variant';
+      readonly componentSetId: string;
+      readonly variantId: string;
+    };
 
+let internalClipboard: InternalClipboardItem[] = [];
+
+/** Reset hook retained for workspace/test teardown. Non-empty copies use capture. */
 export function setInternalClipboard(ids: readonly string[]): void {
-  internalClipboard = [...ids];
+  if (ids.length > 0) {
+    throw new Error('Use captureInternalClipboard to copy scene nodes');
+  }
+  internalClipboard = [];
 }
 
-export function getInternalClipboard(): readonly string[] {
+export function captureInternalClipboard(
+  graph: Pick<SceneGraphLike, 'getNode' | 'getParent' | 'getDescendants'>,
+  ids: readonly string[],
+): void {
+  internalClipboard = ids.flatMap((id): InternalClipboardItem[] => {
+    const source = graph.getNode(id);
+    if (!source) return [];
+    if (hasComponent(source, 'componentVariant')) {
+      const parent = graph.getParent(source.id);
+      if (parent && hasComponent(parent, 'componentSet')) {
+        return [
+          {
+            kind: 'variant',
+            componentSetId: parent.id,
+            variantId: source.id,
+          },
+        ];
+      }
+    }
+    const nodes = deepCloneSubtree(graph, id, 'independent');
+    if (nodes.length === 0) return [];
+    return [
+      {
+        kind: 'subtree',
+        destinationParentId: source.parentId,
+        rootId: nodes[0]!.id,
+        nodes,
+      },
+    ];
+  });
+}
+
+export function getInternalClipboard(): readonly InternalClipboardItem[] {
   return internalClipboard;
 }
 
@@ -67,8 +124,12 @@ export async function handleDelete(
 
   const graph = context.state.getGraph();
   const deletionIds = [...selectedIds];
+  const affectedIds = new Set<string>();
   const locksToClear = new Set<string>();
   for (const id of deletionIds) {
+    for (const ancestor of graph.getAncestors(id)) {
+      affectedIds.add(ancestor.id);
+    }
     for (const desc of graph.getDescendants(id)) {
       locksToClear.add(desc.id);
     }
@@ -84,6 +145,10 @@ export async function handleDelete(
       components,
       nodeIds: deletionIds,
     });
+    materializeSceneGeometry(
+      graph,
+      [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    );
   });
 
   for (const id of locksToClear) context.state.clearLock(id);
@@ -171,7 +236,7 @@ export async function handleBooleanOp(
 }
 
 /**
- * Place clones of the given source nodes in the graph — the "internal
+ * Place fresh clones of the captured source snapshots in the graph — the "internal
  * paste" half of Cmd+V (the other half is external content like SVG
  * markup / images, handled by `ClipboardHandler.onPaste`).
  *
@@ -183,11 +248,11 @@ export async function handleBooleanOp(
  * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
  * `createInstance`) that the interaction layer otherwise stays clear of.
  */
-export function pasteNodeIds(
+export function pasteInternalClipboard(
   context: SharedEngineContext,
-  nodeIds: readonly string[],
+  items: readonly InternalClipboardItem[],
 ): string[] {
-  if (nodeIds.length === 0) return [];
+  if (items.length === 0) return [];
   const graph = context.state.getGraph();
   const newIds: string[] = [];
   // Track every clone id created in this paste — roots AND descendants —
@@ -196,26 +261,30 @@ export function pasteNodeIds(
   // inside a pasted frame would persist past the paste action.
   const allCloneIds: string[] = [];
 
-  for (const id of nodeIds) {
-    const node = graph.getNode(id);
-    if (!node) continue;
-
-    // Variant (component inside a set) → create instance with this variant active
-    if (hasComponent(node, 'componentVariant')) {
-      const parent = graph.getParent(node.id);
-      if (parent && hasComponent(parent, 'componentSet')) {
-        const t = parent.components.transform;
+  for (const item of items) {
+    if (item.kind === 'variant') {
+      const componentSet = graph.getNode(item.componentSetId);
+      if (componentSet && hasComponent(componentSet, 'componentSet')) {
+        const t = componentSet.components.transform;
         context.state.createInstance(
-          parent.id,
+          componentSet.id,
           { x: t.x + 20, y: t.y + 20 },
-          node.id,
+          item.variantId,
         );
-        continue;
       }
+      continue;
     }
 
-    // ComponentSet or regular node → deep clone
-    const clones = deepCloneSubtree(graph, id, 'independent');
+    const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
+    const clones = deepCloneSubtree(
+      {
+        getNode: (id) => snapshotById.get(id),
+        getDescendants: (rootId) =>
+          rootId === item.rootId ? item.nodes.slice(1) : [],
+      },
+      item.rootId,
+      'independent',
+    );
     if (clones.length === 0) continue;
 
     clones[0]!.components.transform = {
@@ -224,7 +293,15 @@ export function pasteNodeIds(
       y: clones[0]!.components.transform.y + 20,
     };
 
-    const parentId = node.parentId;
+    const destinationParent =
+      item.destinationParentId === null
+        ? undefined
+        : graph.getNode(item.destinationParentId);
+    const parentId =
+      destinationParent &&
+      canAcceptChildInGraph(graph, destinationParent, clones[0]!)
+        ? destinationParent.id
+        : null;
     context.state.addNode(clones[0]!, parentId);
     newIds.push(clones[0]!.id);
     allCloneIds.push(clones[0]!.id);
@@ -245,7 +322,16 @@ export function pasteNodeIds(
   for (const id of allCloneIds) {
     maybeCleanupNode(updatedGraph, id);
   }
-  return newIds.filter((id) => updatedGraph.getNode(id) !== undefined);
+  const survivingIds = newIds.filter(
+    (id) => updatedGraph.getNode(id) !== undefined,
+  );
+  if (survivingIds.length > 0) {
+    // ClipboardHandler invokes this inside its single Paste commit. Persist the
+    // current Flex fixpoint here so clone semantics and both nested/owning
+    // islands are one replayable receipt rather than a later render side effect.
+    materializeSceneGeometry(updatedGraph, survivingIds);
+  }
+  return survivingIds;
 }
 
 /**

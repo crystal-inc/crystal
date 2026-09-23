@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
@@ -504,12 +510,15 @@ describe('SidebarHomeView', () => {
     // The list wrapper matches Tasks' `px-1`, while the disclosure column and
     // depth-specific padding remain the tree's own concern.
     expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
-    // This fixture's root is a leaf, so it has only the grouped type icon and
-    // name — no trailing disclosure control or space reserved for one.
+    // This fixture's root is a leaf, so its trailing group contains only the
+    // visibility action — no disclosure control or reserved disclosure space.
     expect(firstRoot.ariaExpanded).toBeNull();
-    expect(firstRoot.children).toHaveLength(1);
+    expect(firstRoot.children).toHaveLength(2);
     expect(firstRoot.firstElementChild?.children).toHaveLength(2);
     expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
+    expect(
+      within(firstRoot).getByRole('button', { name: 'Hide layer Rect A' }),
+    ).toBeTruthy();
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {
@@ -541,65 +550,37 @@ describe('SidebarHomeView', () => {
     ).toBe(true);
   });
 
-  it('reveals a canvas selection by scrolling the Layers region', async () => {
+  it('marks a canvas selection in the Layers region without scrolling it', async () => {
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: scrollIntoView,
     });
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      callback(performance.now());
-      return 1;
-    });
 
     const { doc } = await renderView();
     const selectedId = doc.getPages()[0]?.sceneGraph.getRootIds()[0];
     expect(selectedId).toBeDefined();
+    const selectedKey = sceneTargetKey(nodeSceneTarget(selectedId!));
     const layersRegion = screen.getByRole('region', { name: 'Layers' });
-    const scrollArea =
-      layersRegion.querySelector<HTMLElement>('.overflow-y-auto');
-    const selectedRow = screen
-      .getAllByRole('treeitem')
-      .find(
-        (row) =>
-          row.dataset.layerKey === sceneTargetKey(nodeSceneTarget(selectedId!)),
-      );
-    expect(scrollArea).not.toBeNull();
-    expect(selectedRow).toBeDefined();
+    // The tree is the scroller — it is virtualized, so it owns the viewport it
+    // measures rather than taking one from the panel above it.
+    const scrollArea = within(layersRegion).getByRole('tree', {
+      name: 'Layer tree',
+    });
 
-    Object.defineProperty(scrollArea!, 'clientHeight', {
-      configurable: true,
-      value: 100,
-    });
-    scrollArea!.scrollTop = 40;
-    vi.spyOn(scrollArea!, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 200,
-      top: 200,
-      right: 200,
-      bottom: 300,
-      left: 0,
-      width: 200,
-      height: 100,
-      toJSON: () => ({}),
-    });
-    vi.spyOn(selectedRow!, 'getBoundingClientRect').mockReturnValue({
-      x: 0,
-      y: 420,
-      top: 420,
-      right: 200,
-      bottom: 450,
-      left: 0,
-      width: 200,
-      height: 30,
-      toJSON: () => ({}),
-    });
+    // The reader's own scroll position. Selecting on the canvas is a statement
+    // about the canvas — it must not move the list out from under them.
+    scrollArea.scrollTop = 40;
 
     act(() => {
       useSelectionStore.getState().select(nodeSceneTarget(selectedId!));
     });
 
-    expect(scrollArea!.scrollTop).toBe(225);
+    const selectedRow = screen
+      .getAllByRole('treeitem')
+      .find((row) => row.dataset.layerKey === selectedKey);
+    expect(selectedRow?.ariaSelected).toBe('true');
+    expect(scrollArea.scrollTop).toBe(40);
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

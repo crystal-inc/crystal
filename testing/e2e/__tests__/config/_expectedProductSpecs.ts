@@ -50,6 +50,10 @@ export const TRANSFORM_SPECS = [
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 
+export const AUTO_LAYOUT_SPECS = [
+  'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
+] as const;
+
 export const TOKENS_SPECS = [
   'specs/editor/tokens/tokens.apply-defaults.e2e.ts',
   'specs/editor/tokens/tokens.authoring.e2e.ts',
@@ -75,6 +79,7 @@ export const DESIGN_AGENT_SPECS = [
 
 export const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
+  ...AUTO_LAYOUT_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
   ...TRANSFORM_SPECS,
   ...TOKENS_SPECS,

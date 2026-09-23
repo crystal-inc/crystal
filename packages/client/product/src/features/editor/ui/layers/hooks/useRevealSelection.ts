@@ -32,22 +32,15 @@ function hierarchyAncestorKeys(target: SceneTarget): SceneTargetKey[] {
   return keys;
 }
 
-function findLayerRow(key: SceneTargetKey): HTMLElement | null {
-  for (const row of document.querySelectorAll<HTMLElement>(
-    '[data-layer-key]',
-  )) {
-    if (row.dataset.layerKey === key) return row;
-  }
-  return null;
-}
-
 /**
- * On every selection change, reveal the primary exact target's row in the
- * layers panel: expand physical and logical ancestors so the row is in the tree, then
- * adjust only the Layers scroll container after one frame to place the row
- * near the middle of its visible area. Assigning that container's `scrollTop`
- * directly avoids `scrollIntoView`, which can also scroll the application
- * document while walking the target's full ancestor chain.
+ * On every selection change, disclose the primary target's row: expand its
+ * physical and logical ancestors so the row is present in the tree.
+ *
+ * It does NOT scroll. Selecting on the canvas is a statement about the canvas,
+ * and moving the panel underneath the reader's own scroll position answers a
+ * question nobody asked — a marquee sweeping a page would drag the list along
+ * with it. A row that is off-screen stays off-screen and simply reads as
+ * selected when the reader scrolls to it.
  *
  * Uses `useMountEffect` (project's documented escape hatch for subscribing
  * to a pub/sub on mount and unsubscribing on unmount) — `useEffect` is
@@ -56,7 +49,6 @@ function findLayerRow(key: SceneTargetKey): HTMLElement | null {
 export function useRevealSelection(): void {
   const {
     actions: { setCollapsedKeys },
-    meta: { scrollContainerRef },
   } = useLayersContext();
 
   useMountEffect(() => {
@@ -67,34 +59,15 @@ export function useRevealSelection(): void {
           ? undefined
           : state.selection.targets.get(state.selection.primaryKey);
       if (!target) return;
-      const targetKey = sceneTargetKey(target);
 
       const ancestors = hierarchyAncestorKeys(target);
-      if (ancestors.length > 0) {
-        setCollapsedKeys((prev) => {
-          const next = new Set(prev);
-          let changed = false;
-          for (const key of ancestors) if (next.delete(key)) changed = true;
-          return changed ? next : prev;
-        });
-      }
+      if (ancestors.length === 0) return;
 
-      requestAnimationFrame(() => {
-        const el = findLayerRow(targetKey);
-        const scrollContainer = scrollContainerRef?.current;
-        if (!el || !scrollContainer) return;
-
-        const containerRect = scrollContainer.getBoundingClientRect();
-        const elementRect = el.getBoundingClientRect();
-        const elementCenterInContent =
-          elementRect.top -
-          containerRect.top +
-          scrollContainer.scrollTop +
-          elementRect.height / 2;
-        scrollContainer.scrollTop = Math.max(
-          0,
-          elementCenterInContent - scrollContainer.clientHeight / 2,
-        );
+      setCollapsedKeys((prev) => {
+        const next = new Set(prev);
+        let changed = false;
+        for (const key of ancestors) if (next.delete(key)) changed = true;
+        return changed ? next : prev;
       });
     });
   });

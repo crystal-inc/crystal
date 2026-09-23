@@ -5,7 +5,7 @@ import {
   defaultTargetsForToken,
 } from '../../src/tokens/apply';
 import { createNode } from '../../src/nodes/factory';
-import { DEFAULT_LAYOUT_CONFIG } from '../../src/layout/defaults';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout/defaults';
 
 // Default-target coverage lives in `./defaultTargets.test.ts` — that file
 // owns the single source of truth for left-click apply behaviour.
@@ -131,10 +131,11 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
   it('spacing → layout fields and position when auto-layout present', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
     });
     expect(compatibleTargetsForToken(frame, 'spacing')).toEqual([
       { kind: 'layout', field: 'gap' },
+      { kind: 'layout', field: 'counterAxisSpacing' },
       { kind: 'layout', field: 'paddingTop' },
       { kind: 'layout', field: 'paddingRight' },
       { kind: 'layout', field: 'paddingBottom' },
@@ -207,7 +208,7 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
   it('dimension umbrella includes layout fields when auto-layout present', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
     });
     const targets = compatibleTargetsForToken(frame, 'dimension');
     expect(targets).toContainEqual({ kind: 'layout', field: 'gap' });
@@ -215,6 +216,10 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
     expect(targets).toContainEqual({ kind: 'layout', field: 'paddingRight' });
     expect(targets).toContainEqual({ kind: 'layout', field: 'paddingBottom' });
     expect(targets).toContainEqual({ kind: 'layout', field: 'paddingLeft' });
+    expect(targets).toContainEqual({
+      kind: 'layout',
+      field: 'counterAxisSpacing',
+    });
   });
 
   it('dimension umbrella excludes cornerRadius targets when node lacks cornerRadius (ellipse)', () => {
@@ -288,7 +293,7 @@ describe('compatibleTargetsForToken — Phase 3 expansions', () => {
   it('number umbrella on auto-layout frame includes layout + rotation', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      children: { clipContent: true, layout: { ...DEFAULT_LAYOUT_CONFIG } },
+      children: { clipContent: true, flexLayout: { ...DEFAULT_FLEX_LAYOUT } },
     });
     const targets = compatibleTargetsForToken(frame, 'number');
     expect(targets).toContainEqual({ kind: 'layout', field: 'gap' });

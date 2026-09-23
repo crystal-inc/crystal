@@ -84,7 +84,7 @@ export function proposeInsertionCandidates(
     if (proposals.length >= 6 || input.dismissed.has(key)) return;
     if (seriesAxis && proposals.filter((p) => p.seriesAxis).length >= 3) return;
     const destination = parentId ? graph.getNode(parentId) : null;
-    if (destination?.components.children?.layout) return;
+    if (destination?.components.children?.flexLayout) return;
     // Collect before cloning: a single large frame cannot allocate an unbounded preview.
     const originals: BaseNode[] = [];
     const visit = (node: BaseNode): boolean => {
@@ -240,7 +240,7 @@ export function proposeInsertionCandidates(
   if (
     frame?.type === 'frame' &&
     ordinary(frame) &&
-    !frame.components.children?.layout
+    !frame.components.children?.flexLayout
   ) {
     const own = children(frame.id);
     const f = geometry(frame);

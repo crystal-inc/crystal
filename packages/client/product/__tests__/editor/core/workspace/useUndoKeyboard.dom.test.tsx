@@ -7,6 +7,7 @@ import {
   type CanvasEngineResetPort,
 } from '@/features/editor/core/engine/currentCanvasEngine';
 import { renderWithDoc } from '../../../_test-utils';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 function deferred(): {
   readonly promise: Promise<void>;
@@ -32,6 +33,41 @@ afterEach(() => {
 });
 
 describe('useUndoKeyboard', () => {
+  it('waits for an in-flight property action before choosing the undo item', async () => {
+    const mutationSettlement = deferred();
+    const engine: CanvasEngineResetPort = {
+      id: 'pending-action-engine',
+      beginReset: vi.fn(async () => undefined),
+      endReset: vi.fn(),
+      resync: vi.fn(),
+      settleApplied: vi.fn(async () => true),
+    };
+    publishCurrentCanvasEngine(engine);
+    const rendered = await renderWithDoc(<UndoKeyboardHarness />);
+    const history = vi
+      .spyOn(rendered.doc.undo, 'undoAsync')
+      .mockImplementation(async () => undefined);
+    const pendingMutation = runWorkspaceAction(
+      rendered.doc,
+      'Pending property edit',
+      () => mutationSettlement.promise,
+    );
+
+    await rendered.user.keyboard(`{${META}>}z{/${META}}`);
+    for (let index = 0; index < 5; index += 1) {
+      await Promise.resolve();
+    }
+
+    expect(engine.beginReset).not.toHaveBeenCalled();
+    expect(history).not.toHaveBeenCalled();
+
+    mutationSettlement.resolve();
+    await pendingMutation;
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(1));
+    expect(engine.beginReset).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(engine.endReset).toHaveBeenCalledTimes(1));
+  });
+
   it.each([
     { name: 'undoAsync', shortcut: `{${META}>}z{/${META}}` },
     {

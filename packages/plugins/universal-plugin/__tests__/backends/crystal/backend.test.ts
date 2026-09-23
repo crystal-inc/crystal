@@ -2,14 +2,28 @@ import { describe, it, expect } from 'vitest';
 import { createCrystalBackend } from '../../../src/backends/crystal';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
-import { solid, linearGradient, radialGradient, imageFill } from '../../../src/paint';
+import {
+  solid,
+  linearGradient,
+  radialGradient,
+  imageFill,
+} from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
-import type { CrystalEffect, CrystalFill, CrystalStroke } from '../../../src/backends/crystal/surface';
+import type {
+  CrystalEffect,
+  CrystalFill,
+  CrystalStroke,
+} from '../../../src/backends/crystal/surface';
 import { createFakeCrystal, type RecordedNode } from './_fakeCrystal';
-import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
+import {
+  colorVariable,
+  numberVariable,
+  variableRef,
+  variableSetRef,
+} from '../../../src/variable';
 
 /** Loose view over a recorded node's buffered component bag (fake stores it as `Record<string, unknown>`). */
 interface Components {
@@ -21,7 +35,8 @@ interface Components {
   strokes?: CrystalStroke[];
   effects?: CrystalEffect[];
 }
-const componentsOf = (node: RecordedNode): Components => node.components as Components;
+const componentsOf = (node: RecordedNode): Components =>
+  node.components as Components;
 
 const SEED_RECT = {
   type: 'rect',
@@ -66,12 +81,24 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     async (value) => {
       const fake = createFakeCrystal();
       await createCrystalBackend(fake.surface).commit('create variable', [
-        { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
-        { kind: 'create-variable', ref: variableRef('variable'), set: variableSetRef('set'), name: 'space.base', value },
+        {
+          kind: 'create-variable-set',
+          ref: variableSetRef('set'),
+          name: 'Core',
+        },
+        {
+          kind: 'create-variable',
+          ref: variableRef('variable'),
+          set: variableSetRef('set'),
+          name: 'space.base',
+          value,
+        },
       ]);
 
       expect(fake.variableSets).toEqual([{ id: 'set-1', name: 'Core' }]);
-      expect(fake.variables).toEqual([{ id: 'variable-2', setId: 'set-1', name: 'space.base', value }]);
+      expect(fake.variables).toEqual([
+        { id: 'variable-2', setId: 'set-1', name: 'space.base', value },
+      ]);
     },
   );
 
@@ -79,15 +106,31 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     const fake = createFakeCrystal();
     fake.seed({ id: 'frame', ...SEED_RECT, type: 'frame' });
     fake.seed({ id: 'child', ...SEED_RECT });
-    const layout = flexLayout({ mode: 'horizontal', gap: 12, widthSizing: 'fixed' });
-    const child = flexChildLayout({ sizingAlongPrimary: 'fill', primaryGrow: 2, minWidth: 20 });
+    const layout = flexLayout({
+      direction: 'horizontal',
+      distribution: { mode: 'packed', gap: 12 },
+      sizing: { horizontal: 'fixed', vertical: 'hug' },
+    });
+    const child = flexChildLayout({
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+      bounds: { horizontal: { min: 20 }, vertical: {} },
+    });
     await createCrystalBackend(fake.surface).commit('set flex', [
       { kind: 'set-flex-layout', ref: nodeId('frame'), value: layout },
-      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value: child },
+      {
+        kind: 'set-flex-child',
+        ref: nodeId('child'),
+        parent: nodeId('frame'),
+        value: child,
+      },
     ]);
 
     expect(fake.updateComponentCalls).toEqual([
-      { nodeId: 'frame', key: 'children', patch: { layout } },
+      {
+        nodeId: 'frame',
+        key: 'children',
+        patch: { flexLayout: { mode: 'flex', ...layout } },
+      },
       { nodeId: 'child', key: 'layoutChild', patch: child },
     ]);
   });
@@ -96,19 +139,41 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     const fake = createFakeCrystal();
     fake.seed({ id: 'image', ...SEED_RECT, type: 'image' });
     const backend = createCrystalBackend(fake.surface);
-    await backend.commit('adjust image', [{
-      kind: 'set-image-properties',
-      ref: nodeId('image'),
-      value: {
-        adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
-      },
-    } as unknown as Operation]);
+    await backend.commit('adjust image', [
+      {
+        kind: 'set-image-properties',
+        ref: nodeId('image'),
+        value: {
+          adjustments: {
+            exposure: 0.2,
+            contrast: 0,
+            saturation: 0,
+            temperature: 0,
+            tint: 0,
+            highlights: 0,
+            shadows: 0,
+          },
+        },
+      } as unknown as Operation,
+    ]);
 
-    expect(fake.updateComponentCalls).toEqual([{
-      nodeId: 'image',
-      key: 'image',
-      patch: { adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 } },
-    }]);
+    expect(fake.updateComponentCalls).toEqual([
+      {
+        nodeId: 'image',
+        key: 'image',
+        patch: {
+          adjustments: {
+            exposure: 0.2,
+            contrast: 0,
+            saturation: 0,
+            temperature: 0,
+            tint: 0,
+            highlights: 0,
+            shadows: 0,
+          },
+        },
+      },
+    ]);
   });
 
   it('flushes removal of an existing node', async () => {
@@ -116,7 +181,9 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     fake.seed({ id: 'existing', ...SEED_RECT });
     const backend = createCrystalBackend(fake.surface);
 
-    await backend.commit('remove existing', [{ kind: 'remove', ref: nodeId('existing') }]);
+    await backend.commit('remove existing', [
+      { kind: 'remove', ref: nodeId('existing') },
+    ]);
 
     expect(fake.removeNodeCalls).toEqual([['existing']]);
   });
@@ -126,7 +193,11 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     const insert = fake.surface.insertNode.bind(fake.surface);
     let calls = 0;
     fake.surface.insertNode = async (input) => {
-      if (++calls === 2) return { ok: false, error: { code: 'insert-failed', message: 'second insert failed' } };
+      if (++calls === 2)
+        return {
+          ok: false,
+          error: { code: 'insert-failed', message: 'second insert failed' },
+        };
       return insert(input);
     };
     const backend = createCrystalBackend(fake.surface);
@@ -176,7 +247,8 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
 
     const paint = comps.fills![0]!.paint;
     expect(paint.type).toBe('linear-gradient');
-    if (paint.type !== 'linear-gradient') throw new Error('expected linear-gradient');
+    if (paint.type !== 'linear-gradient')
+      throw new Error('expected linear-gradient');
     expect(paint.angle).toBe(90);
     expect(paint.stops.length).toBe(2);
     // RGBA stops (0..1 channels) — stop 0 red-ish, stop 1 blue-ish
@@ -191,19 +263,32 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     await universal.createRectangle({ fills: [solid('#00ff00')] });
 
     const comps = componentsOf(fake.nodes[0]!);
-    expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } });
+    expect(comps.fills![0]!.paint).toEqual({
+      type: 'solid',
+      color: { r: 0, g: 1, b: 0, a: 1 },
+    });
   });
 
   it('stores one canonical image fill including adjustments', async () => {
     const fake = createFakeCrystal();
     const universal = createUniversal(createCrystalBackend(fake.surface));
     await universal.createRectangle({
-      fills: [imageFill({
-        imageHash: 'sha256:image',
-        scaleMode: 'tile',
-        tileScale: 2,
-        adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
-      })],
+      fills: [
+        imageFill({
+          imageHash: 'sha256:image',
+          scaleMode: 'tile',
+          tileScale: 2,
+          adjustments: {
+            exposure: 0.2,
+            contrast: 0,
+            saturation: 0,
+            temperature: 0,
+            tint: 0,
+            highlights: 0,
+            shadows: 0,
+          },
+        }),
+      ],
     });
 
     expect(componentsOf(fake.nodes[0]!).fills![0]!.paint).toEqual({
@@ -211,7 +296,15 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
       imageHash: 'sha256:image',
       scaleMode: 'tile',
       tileScale: 2,
-      adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      adjustments: {
+        exposure: 0.2,
+        contrast: 0,
+        saturation: 0,
+        temperature: 0,
+        tint: 0,
+        highlights: 0,
+        shadows: 0,
+      },
     });
   });
 
@@ -242,7 +335,9 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     const fake = createFakeCrystal();
     const universal = createUniversal(createCrystalBackend(fake.surface));
 
-    await universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] });
+    await universal.createRectangle({
+      strokes: [stroke({ color: '#000000', width: 2 })],
+    });
 
     expect(fake.nodes.length).toBe(1);
     const comps = componentsOf(fake.nodes[0]!);
@@ -259,7 +354,13 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
 
     await universal.createRectangle({
       effects: [
-        effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } }),
+        effect({
+          type: 'dropShadow',
+          visible: true,
+          radius: 8,
+          color: '#00000040',
+          offset: { x: 2, y: 4 },
+        }),
         effect({ type: 'blur', visible: true, radius: 12 }),
         effect({ type: 'backgroundBlur', visible: true, radius: 5 }),
       ],
@@ -268,10 +369,19 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
     expect(fake.nodes.length).toBe(1);
     expect(fake.updateComponentCalls.length).toBe(0);
     const comps = componentsOf(fake.nodes[0]!);
-    expect(comps.effects!.map((e) => e.type)).toEqual(['dropShadow', 'blur', 'backgroundBlur']);
+    expect(comps.effects!.map((e) => e.type)).toEqual([
+      'dropShadow',
+      'blur',
+      'backgroundBlur',
+    ]);
     expect(comps.effects![0]!.radius).toBe(8);
     expect(comps.effects![0]!.offset).toEqual({ x: 2, y: 4 });
-    expect(comps.effects![0]!.color).toEqual({ r: 0, g: 0, b: 0, a: 0x40 / 255 });
+    expect(comps.effects![0]!.color).toEqual({
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 0x40 / 255,
+    });
   });
 
   it('creates a LINE natively — the primitive penpot rejects with Unavailable', async () => {
@@ -327,7 +437,9 @@ describe('createCrystalBackend — op stream → deferred surface.* (buffer-then
       { kind: 'set-scalar', ref, prop: 'clipContent', value: true },
     ];
 
-    await expect(backend.commit('clip a rect', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('clip a rect', ops)).rejects.toThrow(
+      Unavailable,
+    );
     expect(fake.nodes.length).toBe(0); // buffer-then-flush → nothing inserted
   });
 
@@ -412,7 +524,9 @@ describe('createCrystalBackend — node name is carried through insertNode (neve
       return nodeId('a');
     });
 
-    expect(fake.updateNodeCalls).toEqual([{ nodeId: 'a', patch: { name: 'renamed' } }]);
+    expect(fake.updateNodeCalls).toEqual([
+      { nodeId: 'a', patch: { name: 'renamed' } },
+    ]);
   });
 });
 
@@ -428,7 +542,11 @@ describe('createCrystalBackend — set-fills / set-strokes on an EXISTING node i
     });
 
     expect(fake.replaceCollectionItemsCalls).toEqual([
-      expect.objectContaining({ nodeId: 'a', collection: 'fills', items: expect.any(Array) }),
+      expect.objectContaining({
+        nodeId: 'a',
+        collection: 'fills',
+        items: expect.any(Array),
+      }),
     ]);
   });
 
@@ -442,7 +560,10 @@ describe('createCrystalBackend — set-fills / set-strokes on an EXISTING node i
       return nodeId('a');
     });
 
-    expect(fake.replaceCollectionItemsCalls[0]).toMatchObject({ nodeId: 'a', collection: 'strokes' });
+    expect(fake.replaceCollectionItemsCalls[0]).toMatchObject({
+      nodeId: 'a',
+      collection: 'strokes',
+    });
   });
 
   it('replaces effects on an existing node', async () => {
@@ -451,11 +572,21 @@ describe('createCrystalBackend — set-fills / set-strokes on an EXISTING node i
     const universal = createUniversal(createCrystalBackend(fake.surface));
 
     await universal.edit('Reshadow', { hydrate: [nodeId('a')] }, (tx) => {
-      tx.node(nodeId('a')).effects = [effect({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' })];
+      tx.node(nodeId('a')).effects = [
+        effect({
+          type: 'dropShadow',
+          visible: true,
+          radius: 4,
+          color: '#000000',
+        }),
+      ];
       return nodeId('a');
     });
 
-    expect(fake.replaceCollectionItemsCalls[0]).toMatchObject({ nodeId: 'a', collection: 'effects' });
+    expect(fake.replaceCollectionItemsCalls[0]).toMatchObject({
+      nodeId: 'a',
+      collection: 'effects',
+    });
   });
 
   it('still lands fills on a NEW node (insertNode component bag = replace on an empty node)', async () => {
@@ -468,7 +599,10 @@ describe('createCrystalBackend — set-fills / set-strokes on an EXISTING node i
 
     const comps = componentsOf(fake.nodes[0]!);
     expect(comps.fills).toHaveLength(1);
-    expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } });
+    expect(comps.fills![0]!.paint).toEqual({
+      type: 'solid',
+      color: { r: 0, g: 1, b: 0, a: 1 },
+    });
   });
 });
 
@@ -480,9 +614,13 @@ describe('createCrystalBackend — text.characters is a READ-ONLY getter (descri
     const fake = createFakeCrystal();
     fake.seed({ id: 'a', ...SEED_RECT });
     const backend = createCrystalBackend(fake.surface);
-    const ops: Operation[] = [{ kind: 'set-scalar', ref: nodeId('a'), prop: 'characters', value: 'hi' }];
+    const ops: Operation[] = [
+      { kind: 'set-scalar', ref: nodeId('a'), prop: 'characters', value: 'hi' },
+    ];
 
-    await expect(backend.commit('set characters', ops)).rejects.toThrow(Unavailable);
+    await expect(backend.commit('set characters', ops)).rejects.toThrow(
+      Unavailable,
+    );
   });
 });
 
@@ -494,10 +632,17 @@ describe('createCrystalBackend — canonical tree and text surfaces', () => {
     const backend = createCrystalBackend(fake.surface);
 
     await backend.commit('Move', [
-      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('parent'), index: 2 },
+      {
+        kind: 'place-node',
+        ref: nodeId('child'),
+        parent: nodeId('parent'),
+        index: 2,
+      },
     ]);
 
-    expect(fake.moveNodeCalls).toEqual([{ nodeId: 'child', newParentId: 'parent', index: 2 }]);
+    expect(fake.moveNodeCalls).toEqual([
+      { nodeId: 'child', newParentId: 'parent', index: 2 },
+    ]);
   });
 
   it('groups materialized nodes and writes text through the canonical surfaces', async () => {
@@ -506,8 +651,18 @@ describe('createCrystalBackend — canonical tree and text surfaces', () => {
 
     await backend.commit('Group and text', [
       { kind: 'create', ref: nodeId('first'), nodeKind: 'rect', config: {} },
-      { kind: 'create', ref: nodeId('text'), nodeKind: 'text', config: { characters: 'Hello' } },
-      { kind: 'group', ref: nodeId('group'), nodes: [nodeId('first'), nodeId('text')], parent: null },
+      {
+        kind: 'create',
+        ref: nodeId('text'),
+        nodeKind: 'text',
+        config: { characters: 'Hello' },
+      },
+      {
+        kind: 'group',
+        ref: nodeId('group'),
+        nodes: [nodeId('first'), nodeId('text')],
+        parent: null,
+      },
     ]);
 
     expect(fake.nodes.some((node) => node.type === 'group')).toBe(true);

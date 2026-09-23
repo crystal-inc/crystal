@@ -925,7 +925,7 @@ impl ProjectionOverrides {
     }
 
     fn policy(&self) -> crate::render::paint::OverridePolicyView<'_> {
-        crate::render::paint::OverridePolicyView::new(&self.values, &[], 0)
+        crate::render::paint::OverridePolicyView::new(&self.values)
     }
 }
 

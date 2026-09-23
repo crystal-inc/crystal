@@ -23,6 +23,7 @@ export function projectAutoFitContainer(
   children: readonly BaseNode[],
 ): AutoFitProjection | null {
   if (
+    node.components.children?.flexLayout != null ||
     !isAutoFittingContainer(node) ||
     !hasComponent(node, 'children') ||
     children.length === 0

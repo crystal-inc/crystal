@@ -1,9 +1,12 @@
-let inputEl: HTMLInputElement | null = null;
+let openRegisteredPicker: (() => void) | null = null;
 
-export function registerImagePickerInput(el: HTMLInputElement | null) {
-  inputEl = el;
+export function registerImagePickerAction(open: () => void): () => void {
+  openRegisteredPicker = open;
+  return () => {
+    if (openRegisteredPicker === open) openRegisteredPicker = null;
+  };
 }
 
 export function openImagePicker() {
-  inputEl?.click();
+  openRegisteredPicker?.();
 }

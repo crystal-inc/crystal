@@ -1,0 +1,377 @@
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createTestNode } from '@repo/engine/testing';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexLayout,
+} from '@repo/engine/layout';
+import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  attachLiveTestScene,
+  clearLiveTestScene,
+  PropertyPanelSelectionHarness,
+} from '@test/_sceneTargetTestUtils';
+import { renderWithDoc } from '../../../../_test-utils';
+import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
+
+const horizontal: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  direction: 'horizontal',
+  distribution: { mode: 'packed', gap: 60 },
+  padding: { top: 10, right: 10, bottom: 10, left: 15 },
+  sizing: { horizontal: 'fixed', vertical: 'hug' },
+  wrap: true,
+};
+
+const vertical: FlexLayout = {
+  ...DEFAULT_FLEX_LAYOUT,
+  direction: 'vertical',
+  distribution: { mode: 'packed', gap: 10 },
+  padding: { top: 20, right: 20, bottom: 20, left: 15 },
+  alignment: { horizontal: 'end', vertical: 'end' },
+  stacking: 'first-on-top',
+  sizing: { horizontal: 'hug', vertical: 'fixed' },
+};
+
+afterEach(() => {
+  cleanup();
+  clearLiveTestScene();
+  useActivePageStore.setState({ activePageId: null });
+  useSelectionStore.setState({ selection: createSceneSelection() });
+});
+
+describe('Auto Layout Properties multi-selection', () => {
+  it('renders every divergent field as Mixed and edits one physical edge atomically', async () => {
+    const { doc, user } = await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['horizontal', 'vertical']}
+        component={TransformInputs}
+      />,
+      {
+        userEventOptions: { delay: null },
+        setup: (workspace) => {
+          const graph = attachLiveTestScene(workspace).sceneGraph;
+          graph.addNode({
+            ...createTestNode('frame', {
+              transform: {
+                x: 0,
+                y: 0,
+                width: 300,
+                height: 100,
+                rotation: 0,
+              },
+              children: {
+                clipContent: true,
+                flexLayout: horizontal,
+              },
+            }),
+            id: 'horizontal',
+          });
+          graph.addNode({
+            ...createTestNode('frame', {
+              transform: {
+                x: 400,
+                y: 0,
+                width: 100,
+                height: 300,
+                rotation: 0,
+              },
+              children: {
+                clipContent: true,
+                flexLayout: vertical,
+              },
+            }),
+            id: 'vertical',
+          });
+        },
+      },
+    );
+    const graph = doc.getPages()[0]!.sceneGraph;
+    doc.undo.stopCapturing();
+    const undoBefore = doc.undo.undoStackLength;
+
+    expect(
+      screen
+        .getByRole('button', { name: 'Horizontal layout' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
+    expect(
+      screen
+        .getByRole('button', { name: 'Vertical layout' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
+    expect(
+      screen.getByRole('button', { name: /Width sizing: Mixed/i }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /Height sizing: Mixed/i }),
+    ).toBeTruthy();
+    expect((screen.getByLabelText('Gap') as HTMLInputElement).placeholder).toBe(
+      'Mixed',
+    );
+    expect(
+      (screen.getByLabelText('Padding shorthand') as HTMLInputElement)
+        .placeholder,
+    ).toBe('Mixed');
+    expect(screen.getByRole('group', { name: 'Mixed alignment' })).toBeTruthy();
+    const topLeft = screen.getByRole('button', {
+      name: 'Top Left alignment',
+    });
+    expect(topLeft.getAttribute('aria-pressed')).toBe('false');
+    expect((topLeft as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Wrap' })).toBeNull();
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Show advanced auto layout options',
+      }),
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Canvas stacking' }).textContent,
+    ).toContain('Mixed');
+
+    await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
+    expect(
+      (screen.getByLabelText('Padding top') as HTMLInputElement).placeholder,
+    ).toBe('Mixed');
+    expect(
+      (screen.getByLabelText('Padding left') as HTMLInputElement).value,
+    ).toBe('15');
+
+    const left = screen.getByLabelText('Padding left');
+    await user.click(left);
+    expect((left as HTMLInputElement).value).toBe('15');
+    await user.clear(left);
+    expect((left as HTMLInputElement).value).toBe('');
+    await user.type(left, '25');
+    expect((left as HTMLInputElement).value).toBe('25');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal')?.components.children?.flexLayout?.padding
+          .left,
+      ).toBe(25);
+      expect(
+        graph.getNode('vertical')?.components.children?.flexLayout?.padding
+          .left,
+      ).toBe(25);
+    });
+    expect(
+      graph.getNode('horizontal')?.components.children?.flexLayout,
+    ).toEqual({
+      ...horizontal,
+      padding: { ...horizontal.padding, left: 25 },
+    });
+    expect(graph.getNode('vertical')?.components.children?.flexLayout).toEqual({
+      ...vertical,
+      padding: { ...vertical.padding, left: 25 },
+    });
+    expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+    act(() => doc.undo.undo());
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal')?.components.children?.flexLayout?.padding
+          .left,
+      ).toBe(15);
+      expect(
+        graph.getNode('vertical')?.components.children?.flexLayout?.padding
+          .left,
+      ).toBe(15);
+    });
+  });
+
+  it('edits physical child sizing consistently across different parent directions', async () => {
+    const { doc, user } = await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (workspace) => {
+        const graph = attachLiveTestScene(workspace).sceneGraph;
+        for (const [id, layout] of [
+          ['horizontal-parent', horizontal],
+          ['vertical-parent', vertical],
+        ] as const) {
+          graph.addNode({
+            ...createTestNode('frame', {
+              children: {
+                clipContent: true,
+                flexLayout: layout,
+              },
+            }),
+            id,
+          });
+        }
+        graph.addNode(
+          {
+            ...createTestNode('rect', {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                sizing: { horizontal: 'fill', vertical: 'fixed' },
+                bounds: { horizontal: { min: 20 }, vertical: {} },
+              },
+            }),
+            id: 'horizontal-child',
+          },
+          'horizontal-parent',
+        );
+        graph.addNode(
+          {
+            ...createTestNode('rect', {
+              layoutChild: {
+                ...DEFAULT_FLEX_ITEM_LAYOUT,
+                sizing: { horizontal: 'fill', vertical: 'fixed' },
+                bounds: { horizontal: { min: 40 }, vertical: {} },
+              },
+            }),
+            id: 'vertical-child',
+          },
+          'vertical-parent',
+        );
+        const page = workspace.getPages()[0]!;
+        useActivePageStore.setState({ activePageId: page.id });
+        useSelectionStore
+          .getState()
+          .setSelection([
+            nodeSceneTarget('horizontal-child'),
+            nodeSceneTarget('vertical-child'),
+          ]);
+      },
+    });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    doc.undo.stopCapturing();
+    const undoBefore = doc.undo.undoStackLength;
+
+    expect(
+      screen.getByRole('combobox', {
+        name: 'Layout child width sizing',
+      }).textContent,
+    ).toContain('Fill');
+    expect(
+      screen.getByRole('combobox', {
+        name: 'Layout child height sizing',
+      }).textContent,
+    ).toContain('Fixed');
+
+    await user.click(
+      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
+    );
+    await user.click(screen.getByRole('option', { name: 'Fixed' }));
+
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal-child')?.components.layoutChild?.sizing
+          .horizontal,
+      ).toBe('fixed');
+      expect(
+        graph.getNode('vertical-child')?.components.layoutChild?.sizing
+          .horizontal,
+      ).toBe('fixed');
+    });
+    expect(
+      graph.getNode('horizontal-child')?.components.layoutChild?.sizing
+        .vertical,
+    ).toBe('fixed');
+    expect(
+      graph.getNode('vertical-child')?.components.layoutChild?.sizing.vertical,
+    ).toBe('fixed');
+    expect(
+      graph.getNode('horizontal-child')?.components.layoutChild?.bounds
+        .horizontal.min,
+    ).toBe(20);
+    expect(
+      graph.getNode('vertical-child')?.components.layoutChild?.bounds.horizontal
+        .min,
+    ).toBe(40);
+    expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+
+    doc.undo.stopCapturing();
+    const beforeHug = doc.undo.undoStackLength;
+    await user.click(
+      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
+    );
+    await user.click(screen.getByRole('option', { name: 'Hug' }));
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal-child')?.components.layoutChild?.sizing
+          .horizontal,
+      ).toBe('hug');
+      expect(
+        graph.getNode('vertical-child')?.components.layoutChild?.sizing
+          .horizontal,
+      ).toBe('hug');
+    });
+    expect(doc.undo.undoStackLength).toBe(beforeHug + 1);
+
+    doc.undo.stopCapturing();
+    const beforeMin = doc.undo.undoStackLength;
+    const minWidth = screen.getByLabelText('Min width');
+    await user.click(minWidth);
+    await user.clear(minWidth);
+    await user.type(minWidth, '30');
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal-child')?.components.layoutChild?.bounds
+          .horizontal.min,
+      ).toBe(30);
+      expect(
+        graph.getNode('vertical-child')?.components.layoutChild?.bounds
+          .horizontal.min,
+      ).toBe(30);
+    });
+    expect(doc.undo.undoStackLength).toBe(beforeMin + 1);
+
+    doc.undo.stopCapturing();
+    const beforeMax = doc.undo.undoStackLength;
+    const maxWidth = screen.getByLabelText('Max width');
+    await user.click(maxWidth);
+    await user.type(maxWidth, '80');
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal-child')?.components.layoutChild?.bounds
+          .horizontal.max,
+      ).toBe(80);
+      expect(
+        graph.getNode('vertical-child')?.components.layoutChild?.bounds
+          .horizontal.max,
+      ).toBe(80);
+    });
+    expect(doc.undo.undoStackLength).toBe(beforeMax + 1);
+  });
+
+  it('hides add/remove when the selection has no common Auto Layout contract', async () => {
+    await renderWithDoc(
+      <PropertyPanelSelectionHarness
+        ids={['with-layout', 'without-layout']}
+        component={TransformInputs}
+      />,
+      {
+        setup: (workspace) => {
+          const graph = attachLiveTestScene(workspace).sceneGraph;
+          graph.addNode({
+            ...createTestNode('frame', {
+              children: {
+                clipContent: true,
+                flexLayout: horizontal,
+              },
+            }),
+            id: 'with-layout',
+          });
+          graph.addNode({
+            ...createTestNode('frame'),
+            id: 'without-layout',
+          });
+        },
+      },
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'Horizontal layout' }),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'No layout' })).toBeNull();
+  });
+});

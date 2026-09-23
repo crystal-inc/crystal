@@ -169,7 +169,7 @@ export function ConstraintsSection({
 
 /** A transparent, rounded hit target laid over one arm (or the centre) of the
  *  constraints pin. The `ConstraintsGlyph` underneath shows state; this only
- *  captures the click and washes a soft primary tint on hover (`.constraint-hit`
+ *  captures the click and washes a soft foreground tint on hover (`.constraint-hit`
  *  in index.css). Positioned via the passed `className`. */
 function EdgeHit({
   label,

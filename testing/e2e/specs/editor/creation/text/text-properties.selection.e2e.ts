@@ -65,9 +65,10 @@ describe('editor text creation properties — canvas selection', () => {
       await seedFromFixture(harness, TEXT_FIXTURE.bold30);
       await enterTextFixture(harness, TEXT_FIXTURE.mixedInline);
       await harness.editor.text.dragSelect(
-        { x: 0.9, y: 0.5 },
-        { x: 0.1, y: 0.5 },
+        { x: 0.55, y: 0.5 },
+        { x: 0, y: 0.5 },
       );
+      await harness.editor.text.waitForRange(0, 5);
       await harness.input.keyboard.press('Escape');
 
       await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
