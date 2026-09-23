@@ -85,7 +85,13 @@ export function decodeFrameCommitReply(
   const values = [12, 20, 28, 36].map((offset) =>
     Number(view.getBigUint64(offset, true)),
   );
-  if (values.some((value) => !Number.isSafeInteger(value) || value <= 0))
+  // Frame/input IDs are positive; graph and viewport revisions start at zero.
+  if (
+    values.some(
+      (value, index) =>
+        !Number.isSafeInteger(value) || value < (index < 2 ? 1 : 0),
+    )
+  )
     return null;
   const presentedAtMs = view.getFloat64(44, true);
   if (!Number.isFinite(presentedAtMs) || presentedAtMs < 0) return null;

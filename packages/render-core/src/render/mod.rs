@@ -18,6 +18,7 @@ pub mod blend;
 // PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
 // lines, marquee, hover, container labels, remote cursors from `ChromeState`.
 pub mod chrome;
+pub(crate) mod coverage;
 // Effect-leaf caching (phase 8d.1): the first consumer of the unified
 // `SnapshotPool`. Bakes a LEAF node's shape+effects once into a snapshot and blits
 // it per tile instead of rebuilding the live filter chain every tile.
@@ -60,7 +61,7 @@ pub use background::{
 };
 pub use chrome::paint_chrome;
 pub use engine::{ExportOutcome, ExportRequestId, ExportStatus, NodeExportRequest, RasterExportStatus, RegionExportRequest, RenderState, MAX_IMAGE_UPLOADS_PER_FRAME, MAX_SNAPSHOT_BAKES_PER_FRAME, MAX_TEXT_LAYOUTS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME};
-pub use eviction::{compute_warm_set, EvictPool, EvictionReport, WarmSet};
+pub use eviction::{EvictPool, EvictionReport, WarmSet};
 pub use frame::{run_frame, run_reindex, Clock, FrameType, InstantClock};
 pub use lod::{lod_flags_for, next_lod_flags, path_simplify_threshold, LodFlags};
 pub use images::{draw_image, EmptyImageProvider, ImageProvider};

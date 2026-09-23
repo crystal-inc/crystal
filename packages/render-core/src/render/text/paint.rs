@@ -3,23 +3,18 @@
 //! list-marker prefix. NO layout here.
 
 use skia_safe::{
-    canvas::SaveLayerRec,
-    image_filters,
-    textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
-    BlendMode, Canvas, Paint, Rect,
+    canvas::SaveLayerRec, image_filters, textlayout::Paragraph, BlendMode, Canvas, Paint, Rect,
 };
 
 use crate::render::paints::rgba_color;
 use crate::scene::paint_data::StrokePosition;
-use crate::text::fonts::FontStore;
 
-use super::{CachedText, ListPrefix};
+use super::CachedText;
 
 /// PER-TILE PAINT (CHEAP): draw the already-laid-out paragraphs at node-local
 /// origin `(x, y)`, shifted by the vertical-align offset `v_offset` (B.7; 0.0
 /// in B.1). Reuses the cached glyph blobs — the tile clip on the canvas
-/// discards the off-tile parts. Does NO layout. `fonts` is taken for the
-/// list-marker prefix path (B.6); B.1 doesn't read it yet.
+/// discards the off-tile parts. Does NO layout, including list markers.
 ///
 /// NODE OPACITY (P0 #2 fix): `opacity` is the node's own accumulated paint-walk
 /// opacity (`body_opacity` in `walk.rs` — same value every other leaf draw call
@@ -33,7 +28,6 @@ use super::{CachedText, ListPrefix};
 /// byte-identical to the pre-fix path.
 pub fn paint_text(
     canvas: &Canvas,
-    fonts: &FontStore,
     cached: &CachedText,
     x: f32,
     y: f32,
@@ -74,7 +68,9 @@ pub fn paint_text(
         for (i, prefix) in cached.prefixes.iter().enumerate() {
             if let Some(prefix) = prefix {
                 let block_top = y + v_offset + cached.block_offsets[i];
-                draw_list_prefix(canvas, fonts, prefix, x + prefix.x, block_top);
+                prefix
+                    .paragraph
+                    .paint(canvas, (x + prefix.x, block_top + prefix.y));
             }
         }
     };
@@ -210,38 +206,4 @@ pub fn paint_text_shadows(
         }
         canvas.restore();
     }
-}
-/// Paint one list marker as a tiny throwaway one-span paragraph. `inline_x` is
-/// the marker's inline origin (node origin + gutter), `block_top` the paragraph's
-/// top in the same space as the body. The marker is positioned so its OWN
-/// first-line baseline lands on `prefix.baseline_y` (the body's first-line
-/// baseline), keeping the marker visually on the text baseline. Laying out 1–3
-/// glyphs per list paragraph is cheap — the body text is still blitted from cache.
-fn draw_list_prefix(
-    canvas: &Canvas,
-    fonts: &FontStore,
-    prefix: &ListPrefix,
-    inline_x: f32,
-    block_top: f32,
-) {
-    let mut pstyle = ParagraphStyle::new();
-    pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
-    let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
-    let mut style = TextStyle::new();
-    style.set_font_size(prefix.font_size);
-    style.set_font_families(&["inter-400-normal"]);
-    style.set_color(rgba_color(prefix.color));
-    builder.push_style(&style);
-    builder.add_text(&prefix.glyph);
-    builder.pop();
-    let mut marker = builder.build();
-    marker.layout(f32::INFINITY);
-    // Skia paints a paragraph from its top-left; offset so the marker's own
-    // baseline aligns with the body's first-line baseline.
-    let marker_baseline = marker
-        .get_line_metrics_at(0)
-        .map(|m| m.baseline as f32)
-        .unwrap_or(prefix.font_size * 0.8);
-    let top = block_top + prefix.baseline_y - marker_baseline;
-    marker.paint(canvas, (inline_x, top));
 }

@@ -1,17 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { componentLayerId, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  nodeSceneTarget,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
 import type { EditTargetContext } from '@repo/engine/nodes';
 import {
+  createPropertyPanelSelection,
   PROPERTY_PANEL_SECTIONS,
   resolvePanelProperty,
-  resolvePropertyPanelSections,
 } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
-function ordinary(node = createTestNode('frame')): EditTargetContext {
-  return { target: nodeSceneTarget(node.id), node };
+function ordinary(node = createTestNode('frame')): ResolvedSceneTarget {
+  return {
+    target: nodeSceneTarget(node.id),
+    node,
+    sourceNode: node,
+    rootInstance: undefined,
+    layerPath: [],
+    parentTarget: null,
+    clipChain: [],
+    worldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+  };
 }
 
 function instanceLayer(node = createTestNode('frame')): EditTargetContext {
@@ -26,6 +39,31 @@ function instanceLayer(node = createTestNode('frame')): EditTargetContext {
 }
 
 describe('propertyPanelRegistry', () => {
+  it('resolves only requested properties and shares their results with section discovery', () => {
+    const node = createTestNode('rect');
+    const components = node.components;
+    let reads = 0;
+    Object.defineProperty(node, 'components', {
+      get() {
+        reads += 1;
+        return components;
+      },
+    });
+    const target = ordinary(node);
+    const selection = createPropertyPanelSelection([target]);
+    expect(reads).toBe(0);
+    const width = selection.property(PROPERTY_TARGET.transform.width);
+    expect(reads).toBeGreaterThan(0);
+    const sections = selection.sections;
+    const afterSections = reads;
+    expect(selection.property(PROPERTY_TARGET.transform.width)).toBe(width);
+    expect(selection.property(PROPERTY_TARGET.transform.height).supported).toBe(
+      true,
+    );
+    expect(selection.sections).toBe(sections);
+    expect(reads).toBe(afterSections);
+  });
+
   it('keeps Product metadata limited to a stable render order', () => {
     expect(PROPERTY_PANEL_SECTIONS.map(({ id }) => id)).toEqual([
       'transform',
@@ -54,9 +92,9 @@ describe('propertyPanelRegistry', () => {
       supported: true,
       decision: { enabled: true },
     });
-    expect(resolvePropertyPanelSections(targets).map(({ id }) => id)).toContain(
-      'fill',
-    );
+    expect(
+      createPropertyPanelSelection(targets).sections.map(({ id }) => id),
+    ).toContain('fill');
   });
 
   it('hides a property unsupported by any member of a mixed selection', () => {

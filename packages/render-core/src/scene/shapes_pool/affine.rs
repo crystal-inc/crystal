@@ -66,7 +66,7 @@ impl Affine {
         ty: 0.0,
     };
 
-    fn translate(tx: f32, ty: f32) -> Affine {
+    pub(crate) fn translate(tx: f32, ty: f32) -> Affine {
         Affine {
             tx,
             ty,
@@ -138,6 +138,12 @@ impl Affine {
             self.a * x + self.c * y + self.tx,
             self.b * x + self.d * y + self.ty,
         )
+    }
+
+    /// Map a displacement without translation (resource pixel density depends
+    /// on these axes, never on distance from the world origin).
+    pub(crate) fn map_vector(&self, x: f32, y: f32) -> (f32, f32) {
+        (self.a * x + self.c * y, self.b * x + self.d * y)
     }
 
     /// AABB of the local rect `(0, 0, w, h)`'s 4 mapped corners.

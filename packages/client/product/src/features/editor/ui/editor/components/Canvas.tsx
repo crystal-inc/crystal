@@ -3,7 +3,6 @@ import { EditorDropOverlay } from '../canvas/EditorDropOverlay';
 import { EditorImagePlacer } from '../canvas/EditorImagePlacer';
 import { CanvasContextMenu } from '../canvas/canvas-context-menu';
 import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
-import { AiFlowCursorOverlay } from '@/features/editor/ai-chat/AiFlowCursorOverlay';
 
 /** Full canvas experience — root + drop overlay + image placer + canvas context menu. */
 export function EditorCanvas() {
@@ -14,7 +13,6 @@ export function EditorCanvas() {
           <EditorDropOverlay />
           <EditorImagePlacer />
           <TextEditorOverlay />
-          <AiFlowCursorOverlay />
         </EditorCanvasRoot>
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>

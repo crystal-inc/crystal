@@ -1,12 +1,8 @@
-use super::raster::ensure_asset_uploaded;
+use super::raster::{ensure_asset_uploaded, UploadOutcome};
 use super::resources::pinned_assets::AssetRegistration;
-use super::snapshot_variants::node_overlaps_range;
-use super::tile_space::visible_interest_rects;
-use super::tiles::update_subtree_tiles;
 use super::{RenderState, MAX_IMAGE_UPLOADS_PER_FRAME};
 use crate::render::images::{fit_device_footprint, AssetFootprint};
 use crate::render::Clock;
-use crate::scene::shape::Shape;
 use skia_safe::{AlphaType, ColorType, Data, Image, ImageInfo};
 use std::sync::Arc;
 
@@ -97,20 +93,6 @@ impl AssetEntry {
 /// `AssetFootprint`'s doc for why this carries BOTH a MAX (upload sizing) and a
 /// MIN (mipmap gate — FIX #6) rollup, not a single `(w, h)` pair.
 type AssetFootprints = std::collections::HashMap<u32, AssetFootprint>;
-
-fn image_reference_ids(state: &RenderState) -> Vec<u32> {
-    let mut ids: Vec<u32> = state.pool.image_ids().collect();
-    ids.extend(state.pool.image_fill_ids());
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
-fn shape_references_asset(shape: &Shape, asset_id: u32) -> bool {
-    shape
-        .visible_image_refs()
-        .any(|image| image.asset_id == asset_id)
-}
 
 /// FIX #17 — CPU-SIDE ASSET BUDGET: the byte cap on the RE-DERIVABLE decoded
 /// rasters (`cpu_source` of ENCODED-path entries). 128 MiB ≈ 32 full-HD RGBA
@@ -234,89 +216,47 @@ pub(super) fn decode_referenced_assets(
     frame_start_ms: f64,
     decode_deadline_ms: f64,
 ) -> Vec<DeferredDecode> {
-    // O(1) SHORT-CIRCUIT: a scene with no image nodes has nothing to decode. The
-    // pool keeps this count incrementally on delta apply, so the common case (no
-    // images — e.g. flat-100k) skips the whole O(N) pool scan below.
-    if state.pool.image_count() == 0 && state.pool.image_fill_ids().next().is_none() {
-        return Vec::new();
-    }
-    // Accumulate, per referenced asset, the LARGEST device footprint across the
-    // visible-or-interest referencing nodes. PHASE 8b.2: only nodes whose painted
-    // AABB overlaps the visible/interest range count — an off-screen image's texture
-    // is never sampled this frame, so uploading it would just churn against the
-    // cross-pool eviction. The interest ring is included so a freshly-scrolled-in
-    // image is uploaded one ring early (no first-paint miss).
-    // Visibility is computed in BAKE space (the tile space the schedule + grid use)
-    // so an asset whose node WILL paint into a scheduled tile is decoded this frame
-    // — using the live scale here would mis-classify nodes at any unsettled zoom.
-    let bake_vp = state.bake_viewport();
-    let (visible, interest) = visible_interest_rects(&bake_vp);
-    let scale = bake_vp.scale;
-    let dpr = bake_vp.dpr;
-    let mut footprints: AssetFootprints = AssetFootprints::new();
-    // Assets referenced by a node overlapping the VISIBLE range (not just the
-    // interest ring) — these get the per-frame upload budget FIRST (see the
-    // ordering below).
-    let mut visible_assets: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    // Iterate ONLY the image-node bucket (O(nodes-per-kind), not O(scene)): the working set is the
-    // scene's image nodes, never the whole pool. Collected first so the immutable
-    // bucket borrow doesn't overlap the per-id `world_aabb` borrows below.
-    let image_ids = image_reference_ids(state);
-    for id in image_ids {
-        let Some(shape) = state.pool.get(id) else {
-            continue;
-        };
-        if !node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr) {
-            continue;
+    super::resource_needs::prepare_resource_needs(
+        state,
+        clock,
+        frame_start_ms + decode_deadline_ms,
+    );
+    state.resource_needs.uploads_pending = false;
+    let factor = state.bake_viewport().factor();
+    let mut footprints = AssetFootprints::new();
+    let mut visible_assets = std::collections::HashSet::new();
+    #[cfg(debug_assertions)]
+    let footprint_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::Footprints);
+    for need in &state.resource_needs.images {
+        if need.visible {
+            visible_assets.insert(need.asset);
         }
-        let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) else {
-            continue;
+        let native = state
+            .assets
+            .get(&need.asset)
+            .and_then(|entry| entry.cpu_source.as_ref());
+        let (dw, dh) = if let Some(native) = native {
+            fit_device_footprint(
+                need.fit,
+                need.width,
+                need.height,
+                native.width() as f32,
+                native.height() as f32,
+                factor,
+            )
+        } else {
+            (need.width * factor, need.height * factor)
         };
-        let is_visible =
-            node_overlaps_range(&state.pool, &state.modifiers, id, visible, scale, dpr);
-        let factor = scale * dpr;
-        // FIX #7 — FIT-AWARE FOOTPRINT: once the asset's native pixel size is
-        // already known (decoded), the node's ACTUAL painted footprint is the
-        // `fit_dst` rect, not the raw world AABB — `cover`/`fill` in a
-        // mismatched-aspect box can paint LARGER than the box in the axis that
-        // isn't dictating the scale (see `fit_device_footprint`'s doc). A
-        // NEVER-DECODED asset (native size not known yet — the very value the
-        // pending decode is about to produce) falls back to the AABB
-        // approximation for this one frame; the very next frame (now decoded)
-        // recomputes with the accurate fit-aware footprint.
-        for image_ref in shape.visible_image_refs() {
-            if is_visible {
-                visible_assets.insert(image_ref.asset_id);
-            }
-            let native_dims = state
-                .assets
-                .get(&image_ref.asset_id)
-                .and_then(|entry| entry.cpu_source.as_ref())
-                .map(|native| (native.width() as f32, native.height() as f32));
-            let (dw, dh) = if let Some((native_w, native_h)) = native_dims {
-                let eff = state.modifiers.effective_local(shape);
-                fit_device_footprint(image_ref.fit, eff.w, eff.h, native_w, native_h, factor)
-            } else {
-                (aabb.w * factor, aabb.h * factor)
-            };
-            footprints
-                .entry(image_ref.asset_id)
-                .or_default()
-                .accumulate(dw, dh);
-        }
+        footprints.entry(need.asset).or_default().accumulate(dw, dh);
     }
 
+    #[cfg(debug_assertions)]
+    drop(footprint_scope);
     let frame = state.frame_counter;
     let mut deferred: Vec<DeferredDecode> = Vec::new();
-    // Assets that gained a GPU texture THIS pass (a first upload, or a re-upload
-    // after eviction). The off-thread RGBA decode path (`register_asset_rgba`)
-    // seats `cpu_source` and fires a bare `markDirty()` with NO scene delta — so
-    // nothing dirties the referencing image node's tiles, and its cached tile keeps
-    // showing the gray placeholder until an unrelated viewport change happens to
-    // re-raster it. That is the "images only appear after I scroll, all-or-nothing"
-    // bug. We collect those asset ids and dirty their tiles below (BEFORE the
-    // schedule's `take_dirty()` a few lines down in `render`), so they re-bake with
-    // the real pixels THIS same frame instead of waiting for a scroll.
+    // Every actual upload changes the representation sampled by cached users,
+    // including a resident texture replaced at a new size or mip mode. Invalidate
+    // through the shared resource-user owner before this frame takes dirty tiles.
     let mut newly_uploaded: Vec<u32> = Vec::new();
     // LEVER 3 budget: how many (re)uploads this pre-paint pass may still do. The
     // post-paint upgrade shares the SAME frame budget (read live via the metric),
@@ -340,12 +280,13 @@ pub(super) fn decode_referenced_assets(
             // re-derive every call, so decode is naturally resumable). Checked
             // BETWEEN uploads, so a single in-flight (atomic, non-divisible) GPU
             // upload overshoots by at most one — never the old whole-batch 90ms.
-            if clock.now_ms() - frame_start_ms >= decode_deadline_ms {
-                break;
-            }
             let Some(entry) = assets.get_mut(&asset_id) else {
                 continue;
             };
+            if clock.now_ms() - frame_start_ms >= decode_deadline_ms {
+                state.resource_needs.uploads_pending = true;
+                break;
+            }
             // LRU stamp: this asset is referenced this frame. Stamped whether or not
             // the upload succeeds, so a decode-failing / deferred asset isn't treated
             // as "coldest" and starved (it's retried regardless). This-frame stamp ALSO
@@ -356,18 +297,17 @@ pub(super) fn decode_referenced_assets(
             // Already-decoded paths (hot or evicted-with-source) → resolve now: the
             // gate decision is known (native size in hand) and any re-upload is cheap.
             if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
-                let had_texture = entry.gpu_texture.is_some();
                 let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
                     .saturating_sub(crate::metrics::image_uploads_this_frame());
                 // Over budget → leave this asset's texture as-is for this frame (stale
                 // blit or placeholder); it's still referenced next frame, so it retries
                 // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-                ensure_asset_uploaded(entry, ctx, footprint, remaining);
-                // The texture just became available (the off-thread RGBA first upload,
-                // or a post-eviction re-upload) → any cached tile of a referencing node
-                // still shows the placeholder, so it must re-raster.
-                if !had_texture && entry.gpu_texture.is_some() {
-                    newly_uploaded.push(asset_id);
+                match ensure_asset_uploaded(entry, ctx, footprint, remaining) {
+                    UploadOutcome::Uploaded => newly_uploaded.push(asset_id),
+                    // A resident old texture supplies coverage, but its required
+                    // replacement must still keep the render loop awake.
+                    UploadOutcome::Deferred => state.resource_needs.uploads_pending = true,
+                    UploadOutcome::Skipped => {}
                 }
                 continue;
             }
@@ -379,25 +319,8 @@ pub(super) fn decode_referenced_assets(
         }
     }
 
-    // Dirty the tiles of every node referencing a freshly-uploaded asset. The
-    // schedule built right after this (off `grid.take_dirty()`) then re-bakes them
-    // with the real image THIS frame — closing the gap where the off-thread RGBA
-    // decode lands with no delta to dirty its tiles. Iterates only the image-node
-    // bucket (an asset can only be referenced by an image node), so this is
-    // O(image nodes), not O(scene), and runs only on the upload frame.
     for asset_id in newly_uploaded {
-        let referencing: Vec<u32> = image_reference_ids(state)
-            .into_iter()
-            .filter(|&id| {
-                state
-                    .pool
-                    .get(id)
-                    .is_some_and(|shape| shape_references_asset(shape, asset_id))
-            })
-            .collect();
-        for id in referencing {
-            update_subtree_tiles(state, id);
-        }
+        super::resource_needs::invalidate_resource_users(state, asset_id);
     }
     deferred
 }
@@ -477,28 +400,14 @@ pub(super) fn upgrade_deferred_assets(
         // frame), spreading a big first-paint batch across frames.
         let remaining =
             MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame());
-        ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining);
-        // Only dirty tiles if the upload actually produced a texture — a malformed
-        // asset OR a budget-deferred upload stays `None` (placeholder persists) and
-        // is retried next frame.
-        if entry.gpu_texture.is_none() {
-            continue;
+        match ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining) {
+            UploadOutcome::Uploaded => {
+                super::resource_needs::invalidate_resource_users(state, d.asset_id);
+                upgraded = true;
+            }
+            UploadOutcome::Deferred => processed_all = false,
+            UploadOutcome::Skipped => {}
         }
-        // Re-derive the tiles of every node referencing this asset so the next
-        // frame's schedule re-bakes them with the real pixels (the upgrade pop).
-        let referencing: Vec<u32> = image_reference_ids(state)
-            .into_iter()
-            .filter(|&id| {
-                state
-                    .pool
-                    .get(id)
-                    .is_some_and(|shape| shape_references_asset(shape, d.asset_id))
-            })
-            .collect();
-        for id in referencing {
-            update_subtree_tiles(state, id);
-        }
-        upgraded = true;
     }
     upgraded || !processed_all
 }
@@ -547,6 +456,7 @@ impl RenderState {
     /// decoded `cpu_source` is RETAINED so the re-upload skips the decode.
     pub fn register_asset(&mut self, id: u32, bytes: Vec<u8>) {
         let registration = Arc::new(AssetRegistration::encoded(bytes));
+        super::resource_needs::invalidate_resource_users(self, id);
         self.assets.register(id, registration, None);
     }
 
@@ -571,6 +481,7 @@ impl RenderState {
     pub fn register_asset_rgba(&mut self, id: u32, rgba: Vec<u8>, w: u32, h: u32) {
         let cpu_source = raster_from_rgba(&rgba, w, h);
         let registration = Arc::new(AssetRegistration::rgba(rgba, w, h));
+        super::resource_needs::invalidate_resource_users(self, id);
         self.assets.register(id, registration, cpu_source);
     }
 
@@ -578,6 +489,7 @@ impl RenderState {
     /// node still referencing the id paints the gray placeholder on the next frame.
     /// No-op for an unknown id.
     pub fn unregister_asset(&mut self, id: u32) {
+        super::resource_needs::invalidate_resource_users(self, id);
         self.assets.remove(id);
     }
 

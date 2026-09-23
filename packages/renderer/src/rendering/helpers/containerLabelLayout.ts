@@ -109,7 +109,8 @@ export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
   if (node.components.appearance.visible === false) return false;
 
   const parent = graph.getParent(node.id);
-  if (parent && getDisplayConfig(parent).hidesChildContainerLabels) return false;
+  if (parent && getDisplayConfig(parent).hidesChildContainerLabels)
+    return false;
 
   return true;
 }
@@ -169,6 +170,53 @@ export interface LayoutContainerLabelsInputs {
   measure: (text: string, fontSize: number) => LabelMeasure;
 }
 
+export interface PreparedContainerLabel {
+  readonly id: string;
+  readonly node: BaseNode;
+  readonly placement: BoxLabelPlacement;
+  readonly area: number;
+}
+
+/** World-space source data; independent of viewport, selection and theme. */
+export function prepareContainerLabels(
+  inputs: Pick<
+    LayoutContainerLabelsInputs,
+    'graph' | 'presence' | 'worldTransformCache'
+  >,
+): readonly PreparedContainerLabel[] {
+  const { graph, presence, worldTransformCache } = inputs;
+
+  // Phase 1: collect eligible nodes + their resolved placements, sorted by node
+  // area so the collision pass keeps the largest container's label and hides
+  // smaller ones.
+  const pending: PreparedContainerLabel[] = [];
+  // Measured once and shared: a gesture's live overrides are one snapshot, and
+  // reading them per node would let two labels in the same frame disagree about
+  // where the drag had got to.
+  const transformFrame = createEffectiveTransformFrame(
+    presence.getLocalPresence(),
+  );
+  for (const [id, node] of graph.getAllNodes()) {
+    if (!eligibleForLabel(node, graph)) continue;
+    const box = effectiveWorldBox(
+      graph,
+      worldTransformCache,
+      presence,
+      id,
+      transformFrame,
+    );
+    if (box === null) continue;
+    const placement = resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT);
+    // A box with no eligible edge — collapsed, or non-finite — has nowhere to
+    // hang a name.
+    if (placement === null) continue;
+    pending.push({ id, node, placement, area: box.width * box.height });
+  }
+  pending.sort((a, b) => b.area - a.area);
+
+  return pending;
+}
+
 /**
  * The single container-label layout pass used by `collectContainerLabelsChrome`.
  * Walks every eligible node, resolves where its name sits through the shared
@@ -201,41 +249,14 @@ export interface LayoutContainerLabelsInputs {
 export function layoutContainerLabels(
   inputs: LayoutContainerLabelsInputs,
 ): LaidOutContainerLabel[] {
-  const { graph, presence, worldTransformCache, viewport, selectedIds, hoveredId, colors, measure } =
-    inputs;
+  return layoutPreparedContainerLabels(prepareContainerLabels(inputs), inputs);
+}
 
-  // Phase 1: collect eligible nodes + their resolved placements, sorted by node
-  // area so the collision pass keeps the largest container's label and hides
-  // smaller ones.
-  interface Pending {
-    id: string;
-    node: BaseNode;
-    placement: BoxLabelPlacement;
-    area: number;
-  }
-  const pending: Pending[] = [];
-  // Measured once and shared: a gesture's live overrides are one snapshot, and
-  // reading them per node would let two labels in the same frame disagree about
-  // where the drag had got to.
-  const transformFrame = createEffectiveTransformFrame(presence.getLocalPresence());
-  for (const [id, node] of graph.getAllNodes()) {
-    if (!eligibleForLabel(node, graph)) continue;
-    const box = effectiveWorldBox(
-      graph,
-      worldTransformCache,
-      presence,
-      id,
-      transformFrame,
-    );
-    if (box === null) continue;
-    const placement = resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT);
-    // A box with no eligible edge — collapsed, or non-finite — has nowhere to
-    // hang a name.
-    if (placement === null) continue;
-    pending.push({ id, node, placement, area: box.width * box.height });
-  }
-  pending.sort((a, b) => b.area - a.area);
-
+export function layoutPreparedContainerLabels(
+  pending: readonly PreparedContainerLabel[],
+  inputs: LayoutContainerLabelsInputs,
+): LaidOutContainerLabel[] {
+  const { graph, viewport, selectedIds, hoveredId, colors, measure } = inputs;
   // Phase 2: per label, resolve color + truncate + collision-check.
   //
   // The collision check asks "does this box overlap anything already placed",
@@ -277,7 +298,12 @@ export function layoutContainerLabels(
 
     const isSelected = selectedIds.has(id);
     const isHovered = hoveredId === id;
-    const color = resolveNodeInteractionColor(graph, node, isSelected || isHovered, colors);
+    const color = resolveNodeInteractionColor(
+      graph,
+      node,
+      isSelected || isHovered,
+      colors,
+    );
 
     // Truncate the name to fit that edge. `truncateToWidth`'s strict-< guard
     // truncates at exact-equal widths (sub-pixel clip safety), matching the
@@ -305,7 +331,9 @@ export function layoutContainerLabels(
     const { aabb } = bounds;
     const overlapping = placedIndex
       .search(aabb)
-      .some((placedId) => getIntersectionArea(aabb, placedAABBs.get(placedId)!) > 0);
+      .some(
+        (placedId) => getIntersectionArea(aabb, placedAABBs.get(placedId)!) > 0,
+      );
     if (overlapping) continue;
     placedIndex.insert(id, aabb);
     placedAABBs.set(id, aabb);

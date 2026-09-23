@@ -48,11 +48,11 @@
 use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
-use crate::trace::generated_schema_v2::CompactFrameContextV2;
-use crate::trace::FrameCommitReply;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
+use crate::trace::generated_schema_v2::CompactFrameContextV2;
+use crate::trace::FrameCommitReply;
 
 /// A one-shot reply channel for a request-reply export. Built with
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
@@ -276,39 +276,24 @@ pub(crate) enum Msg {
     Shutdown,
 }
 
+/// The dependency a read actually needs. Scheduler convergence is not a text
+/// cache validity condition; exports own their independent resource jobs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReadDependency {
+    None,
+    Text(u32),
+    LastFrame,
+    Surface,
+}
+
 impl Msg {
-    /// A read-back reads state that a pending render would change (the screen
-    /// surface for `SamplePixels`; the per-node text-layout cache the `render()`
-    /// pre-pass fills for the text queries; the LAST frame's counters for
-    /// `SavedLayerCount` / `ReadFrameMetrics`). The loop renders-until-`Full`
-    /// BEFORE answering these when the state is dirty — that is what makes the
-    /// integration tests deterministic without a `wait_idle` API.
-    ///
-    /// `FrameCommit` / `ApplyDeltas` / `ResizeSurface` are NOT read-backs: they
-    /// mutate and reply with a status code IMMEDIATELY (before the render pass),
-    /// matching the wasm contract where the caller gets the code synchronously.
-    /// Listing `FrameCommit` would additionally force a render-until-`Full` of the
-    /// PREVIOUS frame ahead of every commit — a whole drain per engine frame, for
-    /// a status that does not read the surface.
-    ///
-    /// Raster export begins are not surface read-backs. Message ordering already
-    /// applies every earlier scene/resource mutation, and acceptance snapshots
-    /// that revision directly. Draining the on-screen schedule here would delay
-    /// the short acceptance reply behind unrelated canvas work. Direct PDF still
-    /// reads synchronous render caches and therefore retains the drain.
-    ///
-    pub(crate) fn is_readback(&self) -> bool {
-        matches!(
-            self,
-            Msg::SavedLayerCount { .. }
-                | Msg::ReadFrameMetrics { .. }
-                | Msg::CaretRectFor { .. }
-                | Msg::SelectionRectsFor { .. }
-                | Msg::PmPosAtPoint { .. }
-                | Msg::TextLayoutSnapshot { .. }
-                | Msg::SamplePixels { .. }
-                | Msg::MeasureLabel { .. }
-                | Msg::ExportNodePdf { .. }
-        )
+    pub(crate) fn read_dependency(&self) -> ReadDependency {
+        match self {
+            Self::CaretRectFor { id, .. } | Self::SelectionRectsFor { id, .. } |
+            Self::PmPosAtPoint { id, .. } | Self::TextLayoutSnapshot { id, .. } => ReadDependency::Text(*id),
+            Self::ReadFrameMetrics { .. } | Self::SavedLayerCount { .. } => ReadDependency::LastFrame,
+            Self::SamplePixels { .. } => ReadDependency::Surface,
+            _ => ReadDependency::None,
+        }
     }
 }

@@ -1,0 +1,35 @@
+{
+  "date": "2026-09-18",
+  "scenario": "template",
+  "scope": "Two live cold-selector runs on the same synthetic scene; not native UI latency or a statistical benchmark",
+  "change": "Share selection and role instructions once in state; resolve structural role evidence from existing context instead of duplicating scene entities",
+  "runs": [
+    {
+      "version": "before",
+      "constructionMs": 21,
+      "selectorMs": 1603,
+      "inputTokens": 21771,
+      "stages": [
+        { "elapsedMs": 1217, "inputTokens": 13998, "requestBytes": 50221, "questions": 23, "instructionCharacters": 21807 },
+        { "elapsedMs": 381, "inputTokens": 7773, "requestBytes": 23550, "questions": 7, "instructionCharacters": 4554 }
+      ],
+      "visible": ["Insert missing contact-name text"]
+    },
+    {
+      "version": "after",
+      "constructionMs": 20,
+      "selectorMs": 1362,
+      "inputTokens": 16060,
+      "stages": [
+        { "elapsedMs": 1003, "inputTokens": 9696, "requestBytes": 32076, "questions": 23, "instructionCharacters": 5483 },
+        { "elapsedMs": 355, "inputTokens": 6364, "requestBytes": 19253, "questions": 5, "instructionCharacters": 3070 }
+      ],
+      "visible": ["Insert missing contact-name text"]
+    }
+  ],
+  "limitations": [
+    "Network and provider timing vary between runs.",
+    "Stage-two question count depends on first-stage model decisions and differs between these runs.",
+    "The shared policies retain the intended semantics; one matched outcome does not demonstrate general quality equivalence."
+  ]
+}

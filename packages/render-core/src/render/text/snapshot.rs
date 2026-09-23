@@ -7,7 +7,7 @@ use crate::text::doc::{TextData, TextSpan};
 use super::textcase::run_source_to_painted_map;
 use super::{CachedText, ParagraphPmRange};
 
-/// v4 carries `CachedText.version`, authored source text and the exact painted
+/// v4 carries the writer-visible revision, authored source text and the exact painted
 /// (textCase-applied) text for every run.
 pub const LAYOUT_SNAPSHOT_VERSION: u8 = 4;
 
@@ -158,10 +158,10 @@ fn serialize_visual_line(
 
 /// Serialize cached layout in node-local PAINT coordinates. `v_offset` is the
 /// exact vertical-alignment translation used by `paint_text` and direct queries.
-pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData, v_offset: f32) -> Vec<u8> {
+pub fn serialize_layout_snapshot(cached: &CachedText, source: &TextData, v_offset: f32, revision: u64) -> Vec<u8> {
     let mut buf = Vec::new();
     buf.push(LAYOUT_SNAPSHOT_VERSION);
-    buf.extend_from_slice(&cached.version.to_le_bytes());
+    buf.extend_from_slice(&revision.to_le_bytes());
     let line_count: usize = cached
         .paragraphs
         .iter()

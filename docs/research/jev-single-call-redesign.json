@@ -1,0 +1,1100 @@
+{
+  "date": "2026-09-18",
+  "scope": "Synthetic real-provider adapter runs; separate processes per version, selectors recreated per scene, connections may be reused within each version. Not a statistical benchmark or native UI latency.",
+  "runs": [
+    {
+      "version": "two-call-baseline",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 16,
+      "selectorMs": 1582,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 17541,
+      "providerCalls": 2,
+      "stages": [
+        {
+          "elapsedMs": 1126,
+          "inputTokens": 10878,
+          "requestBytes": 36234,
+          "questions": 27,
+          "stateCharacters": 12565,
+          "instructionCharacters": 6206
+        },
+        {
+          "elapsedMs": 451,
+          "inputTokens": 6663,
+          "requestBytes": 20398,
+          "questions": 5,
+          "stateCharacters": 15878,
+          "instructionCharacters": 2811
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "two-call-baseline",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 17,
+      "selectorMs": 630,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 16049,
+      "providerCalls": 2,
+      "stages": [
+        {
+          "elapsedMs": 300,
+          "inputTokens": 9680,
+          "requestBytes": 32076,
+          "questions": 23,
+          "stateCharacters": 10606,
+          "instructionCharacters": 5483
+        },
+        {
+          "elapsedMs": 327,
+          "inputTokens": 6369,
+          "requestBytes": 19260,
+          "questions": 5,
+          "stateCharacters": 14480,
+          "instructionCharacters": 3070
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q12_r4_p1",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "two-call-baseline",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 1,
+      "selectorMs": 404,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 3138,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 403,
+          "inputTokens": 3138,
+          "requestBytes": 10139,
+          "questions": 4,
+          "stateCharacters": 5024,
+          "instructionCharacters": 1435
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "speculative-all-noul-rejected",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 16,
+      "selectorMs": 1552,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 38510,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1546,
+          "status": 200,
+          "inputTokens": 38510,
+          "requestBytes": 99227,
+          "questions": 102,
+          "stateCharacters": 59787,
+          "instructionCharacters": 15877
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "speculative-all-noul-rejected",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 17,
+      "selectorMs": 796,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 37970,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 793,
+          "status": 200,
+          "inputTokens": 37970,
+          "requestBytes": 95999,
+          "questions": 95,
+          "stateCharacters": 59449,
+          "instructionCharacters": 14713
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "speculative-all-noul-rejected",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 2,
+      "selectorMs": 391,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 10947,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 390,
+          "status": 200,
+          "inputTokens": 10947,
+          "requestBytes": 26324,
+          "questions": 22,
+          "stateCharacters": 17573,
+          "instructionCharacters": 3651
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "grounded-all-noul-rejected",
+      "scenario": "template",
+      "connection": "first in process",
+      "constructionMs": 91,
+      "selectorMs": 1784,
+      "decision": "none",
+      "reason": "invalid-response",
+      "inputTokens": 41648,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1759,
+          "status": 200,
+          "inputTokens": 41648,
+          "requestBytes": 108695,
+          "questions": 95,
+          "stateCharacters": 59449,
+          "instructionCharacters": 26180
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "direct-choice-uncompacted",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 19,
+      "selectorMs": 1458,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 34642,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1453,
+          "status": 200,
+          "inputTokens": 34642,
+          "requestBytes": 81574,
+          "questions": 27,
+          "stateCharacters": 59787,
+          "instructionCharacters": 8600
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "direct-choice-uncompacted",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 14,
+      "selectorMs": 763,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 34086,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 761,
+          "status": 200,
+          "inputTokens": 34086,
+          "requestBytes": 78604,
+          "questions": 23,
+          "stateCharacters": 59449,
+          "instructionCharacters": 7611
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q12_r4_p0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "direct-choice-uncompacted",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 1,
+      "selectorMs": 347,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 9998,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 347,
+          "status": 200,
+          "inputTokens": 9998,
+          "requestBytes": 22144,
+          "questions": 4,
+          "stateCharacters": 17573,
+          "instructionCharacters": 1701
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "direct-choice-components",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 46,
+      "selectorMs": 1637,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 31661,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1622,
+          "status": 200,
+          "inputTokens": 31661,
+          "requestBytes": 73498,
+          "questions": 27,
+          "stateCharacters": 54875,
+          "instructionCharacters": 7484
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "direct-choice-components",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 33,
+      "selectorMs": 704,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 29530,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 699,
+          "status": 200,
+          "inputTokens": 29530,
+          "requestBytes": 68032,
+          "questions": 23,
+          "stateCharacters": 51915,
+          "instructionCharacters": 6619
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q12_r4_p1",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "direct-choice-components",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 1,
+      "selectorMs": 321,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 7971,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 320,
+          "status": 200,
+          "inputTokens": 7971,
+          "requestBytes": 18656,
+          "questions": 4,
+          "stateCharacters": 14741,
+          "instructionCharacters": 1577
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "metadata-removal-rejected",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 19,
+      "selectorMs": 1356,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 28469,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1350,
+          "status": 200,
+          "inputTokens": 28469,
+          "requestBytes": 67356,
+          "questions": 27,
+          "stateCharacters": 48733,
+          "instructionCharacters": 7484
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "metadata-removal-rejected",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 21,
+      "selectorMs": 496,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 26424,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 493,
+          "status": 200,
+          "inputTokens": 26424,
+          "requestBytes": 62066,
+          "questions": 23,
+          "stateCharacters": 45949,
+          "instructionCharacters": 6619
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q3_r0",
+          "targetIds": [
+            "target-avatar"
+          ],
+          "operation": "style:fills",
+          "after": "[{\"paint\":{\"type\":\"solid\",\"color\":{\"r\":1,\"g\":1,\"b\":1,\"a\":1}},\"opacity\":1,\"visible\":true}]",
+          "sources": [
+            "reference"
+          ]
+        },
+        {
+          "id": "compose_q12_r0_p0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Contact row example",
+              "type": "frame"
+            },
+            {
+              "name": "Profile avatar",
+              "type": "ellipse"
+            },
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            },
+            {
+              "name": "morgan@example.test",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "reference"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "metadata-removal-rejected",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 2,
+      "selectorMs": 321,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 7150,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 320,
+          "status": 200,
+          "inputTokens": 7150,
+          "requestBytes": 17143,
+          "questions": 4,
+          "stateCharacters": 13228,
+          "instructionCharacters": 1577
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "metadata-removal-rejected",
+      "scenario": "feedback",
+      "connection": "subsequent in process",
+      "constructionMs": 10,
+      "selectorMs": 654,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 28791,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 650,
+          "status": 200,
+          "inputTokens": 28791,
+          "requestBytes": 68089,
+          "questions": 27,
+          "stateCharacters": 49405,
+          "instructionCharacters": 7484
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "metadata-removal-rejected",
+      "scenario": "dense",
+      "connection": "subsequent in process",
+      "constructionMs": 196,
+      "selectorMs": 629,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 40671,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 626,
+          "status": 200,
+          "inputTokens": 40671,
+          "requestBytes": 96831,
+          "questions": 72,
+          "stateCharacters": 51791,
+          "instructionCharacters": 17817
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q25_relation0",
+          "targetIds": [
+            "metric-30-label"
+          ],
+          "operation": "y",
+          "after": 58,
+          "sources": [
+            "metric-30"
+          ]
+        },
+        {
+          "id": "compose_q30_r1_p0",
+          "targetIds": [
+            "metric-37"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Metric 1",
+              "type": "frame"
+            },
+            {
+              "name": "Value 1",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "metric-0"
+          ]
+        },
+        {
+          "id": "compose_q5_r0",
+          "targetIds": [
+            "metric-5"
+          ],
+          "operation": "y",
+          "after": 0,
+          "sources": [
+            "target"
+          ]
+        },
+        {
+          "id": "compose_q15_r1_p2",
+          "targetIds": [
+            "metric-18"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Metric 1",
+              "type": "frame"
+            },
+            {
+              "name": "Value 1",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "metric-0"
+          ]
+        },
+        {
+          "id": "compose_q34_r0",
+          "targetIds": [
+            "metric-1"
+          ],
+          "operation": "cornerRadius",
+          "after": 0,
+          "sources": [
+            "target"
+          ]
+        },
+        {
+          "id": "compose_q13_r0",
+          "targetIds": [
+            "metric-15"
+          ],
+          "operation": "y",
+          "after": 0,
+          "sources": [
+            "target"
+          ]
+        },
+        {
+          "id": "compose_q23_r1_p2",
+          "targetIds": [
+            "metric-28"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Metric 1",
+              "type": "frame"
+            },
+            {
+              "name": "Value 1",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "metric-0"
+          ]
+        },
+        {
+          "id": "compose_q19_r0",
+          "targetIds": [
+            "metric-23"
+          ],
+          "operation": "cornerRadius",
+          "after": 0,
+          "sources": [
+            "target"
+          ]
+        },
+        {
+          "id": "compose_q22_r1_p0",
+          "targetIds": [
+            "metric-27"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Metric 1",
+              "type": "frame"
+            },
+            {
+              "name": "Value 1",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "metric-0"
+          ]
+        },
+        {
+          "id": "compose_q12_r0",
+          "targetIds": [
+            "metric-14"
+          ],
+          "operation": "x",
+          "after": 0,
+          "sources": [
+            "target"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "metadata-restored-feedback-still-weak",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 19,
+      "selectorMs": 1376,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 31688,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1371,
+          "status": 200,
+          "inputTokens": 31688,
+          "requestBytes": 73721,
+          "questions": 27,
+          "stateCharacters": 55098,
+          "instructionCharacters": 7484
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "metadata-restored-feedback-still-weak",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 20,
+      "selectorMs": 657,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 29559,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 653,
+          "status": 200,
+          "inputTokens": 29559,
+          "requestBytes": 68255,
+          "questions": 23,
+          "stateCharacters": 52138,
+          "instructionCharacters": 6619
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q12_r4_p0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "metadata-restored-feedback-still-weak",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 1,
+      "selectorMs": 349,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 7984,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 347,
+          "status": 200,
+          "inputTokens": 7984,
+          "requestBytes": 18879,
+          "questions": 4,
+          "stateCharacters": 14964,
+          "instructionCharacters": 1577
+        }
+      ],
+      "visible": []
+    },
+    {
+      "version": "metadata-restored-feedback-still-weak",
+      "scenario": "feedback",
+      "connection": "subsequent in process",
+      "constructionMs": 15,
+      "selectorMs": 483,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 32045,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 479,
+          "status": 200,
+          "inputTokens": 32045,
+          "requestBytes": 74541,
+          "questions": 27,
+          "stateCharacters": 55857,
+          "instructionCharacters": 7484
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "final-feedback-direct-path",
+      "scenario": "feedback",
+      "connection": "first in process",
+      "constructionMs": 17,
+      "selectorMs": 1304,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 32515,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1297,
+          "status": 200,
+          "inputTokens": 32515,
+          "requestBytes": 77431,
+          "questions": 27,
+          "stateCharacters": 55831,
+          "instructionCharacters": 10400
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "final",
+      "scenario": "cards",
+      "connection": "first in process",
+      "constructionMs": 17,
+      "selectorMs": 1375,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 32214,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 1370,
+          "status": 200,
+          "inputTokens": 32214,
+          "requestBytes": 76637,
+          "questions": 27,
+          "stateCharacters": 55098,
+          "instructionCharacters": 10400
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q8_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "final",
+      "scenario": "template",
+      "connection": "subsequent in process",
+      "constructionMs": 14,
+      "selectorMs": 665,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 29967,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 662,
+          "status": 200,
+          "inputTokens": 29967,
+          "requestBytes": 70847,
+          "questions": 23,
+          "stateCharacters": 52138,
+          "instructionCharacters": 9211
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q12_r4_p0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "final",
+      "scenario": "ambiguous",
+      "connection": "subsequent in process",
+      "constructionMs": 1,
+      "selectorMs": 335,
+      "decision": "composed",
+      "reason": null,
+      "inputTokens": 8047,
+      "providerCalls": 1,
+      "stages": [
+        {
+          "elapsedMs": 334,
+          "status": 200,
+          "inputTokens": 8047,
+          "requestBytes": 19203,
+          "questions": 4,
+          "stateCharacters": 14964,
+          "instructionCharacters": 1901
+        }
+      ],
+      "visible": []
+    }
+  ],
+  "limitations": [
+    "All variants and regressions are retained; no quality claims from protocol-only assertion.",
+    "Individual requests vary; first connection often adds latency.",
+    "Direct Choice removes independent Noul verification and current-call role/activity dependency.",
+    "Choice scores are not calibrated acceptance forecasts.",
+    "Dense scene is a payload/latency stress fixture, not labeled as a quality benchmark."
+  ],
+  "retainedDesign": "One direct Choice per family, full proposals with metadata and lossless shared insertion component dictionaries, explicit workflow field grounding. Role/activity heads are independent. No independent Noul on composition path.",
+  "clientScheduling": "Existing 120 ms gesture settlement retained; subsequent fixed 150 ms composition debounce replaced with next-tick coalescing. Native end-to-end timing not measured.",
+  "qualityObservations": [
+    "Final cards: radius16 and shadow; final template: missing name text only; final ambiguous: abstain; final feedback: radius only, corrected shadow suppressed.",
+    "Metadata removal regressed template completion into a nested duplicate row and recolored avatar. Restored metadata.",
+    "Shared correction policy alone did not suppress a corrected shadow; direct context.workflow grounding did in one sample.",
+    "Speculative Noul for every option increased token usage and suppressed good suggestions; discarded."
+  ]
+}

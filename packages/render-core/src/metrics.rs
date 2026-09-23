@@ -191,13 +191,10 @@ pub struct FrameMetrics {
     /// the instance-override text pass is timed separately (see below), so the
     /// two never double-count.
     pub text_layout_us: u32,
-    /// µs laying out INSTANCE-OVERRIDE text (`layout_override_text_nodes`) — the
-    /// `characters` override an instance applies to a text node inside its
-    /// variant subtree, keyed `(node, override_text_hash)`. Split out of
-    /// `text_layout_us` because the pass walks every instance's variant subtree
-    /// with no viewport cull and no budget: a document with many instances pays
-    /// it every frame, and folded into the base text timer that cost was
-    /// indistinguishable from real text layout. ~0 in a doc with no overrides.
+    /// µs draining effective occurrence paragraph layouts under the shared frame
+    /// deadline. Occurrence discovery is included in resource/decode preparation;
+    /// compare their combined cost when assessing preparation changes. Base text
+    /// layout is timed separately by `text_layout_us`.
     pub override_text_us: u32,
     /// µs in the per-tile paint loop (`run_frame` → `paint_one_tile`) — the BIG
     /// one. ~0 on a pure pan (everything blitted from cache, nothing scheduled).

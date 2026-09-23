@@ -25,19 +25,22 @@ export class BatchSiblingAllocator {
    *  helper that increments it (`runNested`). */
   private nestedTxDepth = 0;
 
-  /** Per-OUTER-TRANSACTION sibling cache for `computeIndexAt`'s nested path.
-   *  Keyed by the live Yjs transaction's identity (`ydoc._transaction`): the
-   *  first nested `computeIndexAt` in a batch seeds a parent's entry with ONE
-   *  O(all nodes) scan, and the mutators that change `sys:parentId`/`sys:index`
-   *  during the batch (`addNode`, `moveNode`, `removeNode`, `removeNodeOnly`,
-   *  `reorderChildren`) keep it in lockstep incrementally. Without this, every
-   *  nested `addNode` re-scanned and re-sorted ALL of `yNodes` — O(n²·log n)
-   *  for a batched bulk insert (a 10k append took >30s; the flat-100k bench
-   *  scene never finished). A new outer transaction invalidates by identity. */
+  /** One live scan seeds ALL parent groups on first use in a transaction.
+   *  Seeding each parent separately makes a nested import quadratic even when
+   *  every parent has only a handful of children. Mutators maintain the groups
+   *  incrementally; only an explicit reorder needs its own group refreshed. */
   private batchSiblingsTx: unknown = null;
-  private batchSiblingsCache = new Map<string | null, { id: string; sysIndex: string }[]>();
+  private batchSiblingsCache = new Map<
+    string | null,
+    { id: string; sysIndex: string }[]
+  >();
+  private reorderedParents = new Set<string>();
 
-  constructor(ydoc: Y.Doc, yNodes: Y.Map<Y.Map<unknown>>, nodeIndex: NodeIndex) {
+  constructor(
+    ydoc: Y.Doc,
+    yNodes: Y.Map<Y.Map<unknown>>,
+    nodeIndex: NodeIndex,
+  ) {
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.nodeIndex = nodeIndex;
@@ -71,21 +74,35 @@ export class BatchSiblingAllocator {
     // sorted ids into a freshly added wrapper).
     if (this.nestedTxDepth === 0) {
       const siblings = this.nodeIndex.sortedChildIdsOf(parentId);
-      if (siblings.length === 0 || index === undefined || index >= siblings.length) {
+      if (
+        siblings.length === 0 ||
+        index === undefined ||
+        index >= siblings.length
+      ) {
         const lastId = siblings[siblings.length - 1];
-        const last = lastId ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined) : undefined;
+        const last = lastId
+          ? (this.yNodes.get(lastId)?.get(SYS_INDEX) as string | undefined)
+          : undefined;
         return indexAfter(last ?? null);
       }
       const prevId = siblings[index - 1];
       const nextId = siblings[index];
-      const prev = prevId ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined) : undefined;
-      const next = nextId ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined) : undefined;
+      const prev = prevId
+        ? (this.yNodes.get(prevId)?.get(SYS_INDEX) as string | undefined)
+        : undefined;
+      const next = nextId
+        ? (this.yNodes.get(nextId)?.get(SYS_INDEX) as string | undefined)
+        : undefined;
       return indexBetween(prev ?? null, next ?? null);
     }
 
     const siblings = this.batchSiblingsOf(parentId);
 
-    if (siblings.length === 0 || index === undefined || index >= siblings.length) {
+    if (
+      siblings.length === 0 ||
+      index === undefined ||
+      index >= siblings.length
+    ) {
       const last = siblings[siblings.length - 1]?.sysIndex;
       return indexAfter(last ?? null);
     }
@@ -94,26 +111,44 @@ export class BatchSiblingAllocator {
     return indexBetween(prev ?? null, next ?? null);
   }
 
-  /** The live sibling list of `parentId` DURING the current outer transaction,
-   *  sorted by `sys:index` — seeded with one full `yNodes` scan on first use
-   *  per (transaction, parent), then maintained incrementally by the sys-index
-   *  mutators (see `batchSiblingsTx`). Equivalent to the old per-call scan of
-   *  live `yNodes`, minus the quadratic re-scan-and-sort per insert. */
-  private batchSiblingsOf(parentId: string | null): { id: string; sysIndex: string }[] {
+  /** Sorted siblings reflecting prior writes in this same transaction. */
+  private batchSiblingsOf(
+    parentId: string | null,
+  ): { id: string; sysIndex: string }[] {
     if (this.batchSiblingsTx !== this.ydoc._transaction) {
       this.batchSiblingsTx = this.ydoc._transaction;
       this.batchSiblingsCache = new Map();
+      this.reorderedParents.clear();
+      for (const [id, yNode] of this.yNodes) {
+        const parent = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
+        let siblings = this.batchSiblingsCache.get(parent);
+        if (!siblings) {
+          siblings = [];
+          this.batchSiblingsCache.set(parent, siblings);
+        }
+        siblings.push({ id, sysIndex: yNode.get(SYS_INDEX) as string });
+      }
+      for (const siblings of this.batchSiblingsCache.values()) {
+        siblings.sort((a, b) =>
+          a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
+        );
+      }
     }
     let list = this.batchSiblingsCache.get(parentId);
     if (!list) {
       list = [];
-      for (const [id, yNode] of this.yNodes) {
-        if (yNode.get(SYS_PARENT_ID) === parentId) {
-          list.push({ id, sysIndex: yNode.get(SYS_INDEX) as string });
-        }
-      }
-      list.sort((a, b) => (a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0));
       this.batchSiblingsCache.set(parentId, list);
+    }
+    if (parentId !== null && this.reorderedParents.delete(parentId)) {
+      // Membership is maintained by record/drop even after invalidation. Only
+      // this group's ordering changed, so refresh its entries without scanning
+      // every other parent in the scene.
+      for (const entry of list) {
+        entry.sysIndex = this.yNodes.get(entry.id)!.get(SYS_INDEX) as string;
+      }
+      list.sort((a, b) =>
+        a.sysIndex < b.sysIndex ? -1 : a.sysIndex > b.sysIndex ? 1 : 0,
+      );
     }
     return list;
   }
@@ -123,18 +158,28 @@ export class BatchSiblingAllocator {
    *  stale one from a previous batch) they no-op and the next
    *  `batchSiblingsOf` re-seeds from live `yNodes`. */
   private isLive(): boolean {
-    return this.batchSiblingsTx === this.ydoc._transaction && this.ydoc._transaction != null;
+    return (
+      this.batchSiblingsTx === this.ydoc._transaction &&
+      this.ydoc._transaction != null
+    );
   }
 
   /** Record `id`'s freshly-written `sys:index` under `parentId` in the batch
    *  sibling cache (sorted insert; appends — the bulk-import case — hit the
-   *  O(1) push fast path). No-op when the cache isn't live or the parent
-   *  hasn't been seeded (the next seed scan will see the live write). */
+   *  O(1) push fast path). Also establishes groups for parents created after
+   *  the initial scan. Invalidated reorders are re-read on next allocation. */
   record(parentId: string | null, id: string, sysIndex: string): void {
     if (!this.isLive()) return;
-    const list = this.batchSiblingsCache.get(parentId);
-    if (!list) return;
-    if (list.length === 0 || list[list.length - 1]!.sysIndex < sysIndex) {
+    let list = this.batchSiblingsCache.get(parentId);
+    if (!list) {
+      list = [];
+      this.batchSiblingsCache.set(parentId, list);
+    }
+    if (
+      (parentId !== null && this.reorderedParents.has(parentId)) ||
+      list.length === 0 ||
+      list[list.length - 1]!.sysIndex < sysIndex
+    ) {
       list.push({ id, sysIndex });
       return;
     }
@@ -158,10 +203,11 @@ export class BatchSiblingAllocator {
     if (at >= 0) list.splice(at, 1);
   }
 
-  /** A reorder rewrites the parent's whole sys:index chain — drop the batch
-   *  sibling cache entry so a later nested `computeIndexAt` re-seeds from the
-   *  live (rewritten) state instead of the stale snapshot. */
+  /** A reorder rewrites the parent's sys:index chain. Keep membership, but
+   *  refresh the group's ordering before the next nested allocation. */
   invalidateForReorder(parentId: string): void {
-    if (this.isLive()) this.batchSiblingsCache.delete(parentId);
+    if (this.isLive()) {
+      this.reorderedParents.add(parentId);
+    }
   }
 }

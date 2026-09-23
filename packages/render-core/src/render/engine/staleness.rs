@@ -8,11 +8,66 @@ use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
 use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid, tile_baked_world_rect};
 use crate::tiles::pool::TexturePool;
 use super::{RenderState, alloc_render_target};
 use super::tile_space::tile_on_screen;
+
+/// Memoize the diagnostic fingerprint against every input that can change its
+/// candidate set. Resource completion may change membership without an authored
+/// edit; zoom may reuse a tile coordinate at a different bake factor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ContentHashInputs {
+    epoch: u64,
+    membership: u64,
+    factor: u32,
+}
+
+impl ContentHashInputs {
+    fn new(epoch: u64, grid: &TileGrid, factor: f32) -> Self {
+        Self { epoch, membership: grid.membership_revision(), factor: factor.to_bits() }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ContentHashCache {
+    entries: std::collections::HashMap<Tile, (ContentHashInputs, u64)>,
+}
+
+impl ContentHashCache {
+    /// Painting already needs this fingerprint. Publish the same observation to
+    /// the diagnostic memo so finalization does not query/sort that tile again.
+    pub(super) fn record(
+        &mut self, tile: Tile, epoch: u64, grid: &TileGrid,
+        pool: &ShapesPool, modifiers: &Modifiers, factor: f32,
+    ) -> u64 {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileFingerprint);
+
+        let hash = tile_content_hash(grid, pool, modifiers, tile, factor);
+        self.entries.insert(tile, (ContentHashInputs::new(epoch, grid, factor), hash));
+        hash
+    }
+
+    fn current(
+        &mut self, tile: Tile, epoch: u64, grid: &TileGrid,
+        pool: &ShapesPool, modifiers: &Modifiers, factor: f32,
+    ) -> (u64, bool) {
+        let inputs = ContentHashInputs::new(epoch, grid, factor);
+        if let Some(&(cached, hash)) = self.entries.get(&tile) {
+            if cached == inputs { return (hash, false); }
+        }
+        (self.record(tile, epoch, grid, pool, modifiers, factor), true)
+    }
+
+    pub(super) fn remove(&mut self, tile: Tile) {
+        self.entries.remove(&tile);
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
 
 /// CONTENT fingerprint of a BAKE tile: the node-set covering the tile's world
 /// footprint, each node's id + EFFECTIVE geometry (position / size / rotation /
@@ -76,20 +131,10 @@ pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
         }
         visible += 1;
         if let Some(&baked) = state.tile_content_versions.get(&tile) {
-            // BLOK 3.3: within one content epoch a tile's fingerprint cannot
-            // change — memoize it, so a pure pan/zoom (no deltas, no modifier
-            // writes) hashes each visible tile at most ONCE per epoch instead
-            // of every frame (the old per-frame O(visible × nodes-per-tile)).
-            let current = match state.content_hash_cache.get(&tile) {
-                Some(&(e, h)) if e == epoch => h,
-                _ => {
-                    recomputes += 1;
-                    let h =
-                        tile_content_hash(&state.grid, &state.pool, &state.modifiers, tile, bf);
-                    state.content_hash_cache.insert(tile, (epoch, h));
-                    h
-                }
-            };
+            let (current, recomputed) = state.content_hash_cache.current(
+                tile, epoch, &state.grid, &state.pool, &state.modifiers, bf,
+            );
+            recomputes += u32::from(recomputed);
             if baked != current {
                 stale += 1;
             }
@@ -153,7 +198,6 @@ pub(super) fn count_phantom_pixels(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layouts: &dyn TextLayoutProvider,
     lod: LodFlags,
 ) -> u32 {
@@ -235,7 +279,6 @@ pub(super) fn count_phantom_pixels(
                 viewport,
                 images,
                 instances,
-                fonts,
                 text_layouts,
                 lod,
                 false, // full fidelity (at rest) — match the settled cached bake
@@ -244,7 +287,7 @@ pub(super) fn count_phantom_pixels(
         };
         match (bucket > 0).then(|| bleed.get(ctx, bucket)).flatten() {
             Some(scratch) => {
-                bake_tile_with_bleed(scratch, temp, tile, viewport.factor(), bucket, paint_into);
+                bake_tile_with_bleed(scratch, temp, bucket, paint_into);
             }
             None => {
                 // Direct bake needs the explicit clear the scratch path's Src
@@ -395,3 +438,7 @@ mod content_staleness_tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+#[path = "staleness_tests_metal.rs"]
+mod tests_metal;

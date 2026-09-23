@@ -24,8 +24,6 @@ import {
   WorkSpaceContext,
   useWorkSpaceValue,
 } from '@/features/editor/templates/primary/WorkSpaceContext';
-import { AiFlowDemoPresenceProvider } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
-import type { AiFlowDemoState } from '@/features/editor/ai-chat/aiFlowDemoRun';
 
 afterEach(() => {
   cleanup();
@@ -42,125 +40,89 @@ afterEach(() => {
 
 function SidebarHarness({
   availableModels = [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
-  showAiCursor = false,
   showProviderRun = false,
 }: Readonly<{
   availableModels?: readonly { id: string; displayName: string }[];
-  showAiCursor?: boolean;
   showProviderRun?: boolean;
 }>) {
   const [open, setOpen] = useState(false);
-  const [aiTaskRunning, setAiTaskRunning] = useState(showAiCursor);
+  const [aiTaskRunning, setAiTaskRunning] = useState(showProviderRun);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
     availableModels,
   });
-  const cursorTaskId = showAiCursor ? value.tasks[0]?.id : undefined;
   const providerTaskId = showProviderRun ? value.tasks[0]?.id : undefined;
-  const workspaceValue = providerTaskId
-    ? {
-        ...value,
-        agentRun: (taskId: string) =>
-          taskId === providerTaskId
-            ? {
-                state: {
-                  kind: 'running' as const,
-                  timing: { startedAt: Date.now() },
-                  projection: {
-                    runId: 'provider-run',
-                    rootNodeId: 'provider-root',
-                    diagnostics: [],
-                    nodes: {
-                      'provider-root': {
-                        id: 'provider-root',
-                        parentId: null,
-                        label: 'Root',
-                        status: 'running' as const,
-                        capabilities: {
-                          directInput: false,
-                          targetedStop: false,
+  const workspaceValue =
+    providerTaskId && aiTaskRunning
+      ? {
+          ...value,
+          agentRun: (taskId: string) =>
+            taskId === providerTaskId
+              ? {
+                  state: {
+                    kind: 'running' as const,
+                    timing: { startedAt: Date.now() },
+                    projection: {
+                      runId: 'provider-run',
+                      rootNodeId: 'provider-root',
+                      diagnostics: [],
+                      nodes: {
+                        'provider-root': {
+                          id: 'provider-root',
+                          parentId: null,
+                          label: 'Root',
+                          status: 'running' as const,
+                          capabilities: {
+                            directInput: false,
+                            targetedStop: false,
+                          },
+                          transcript: [],
+                          transcriptTurnIdByItemId: {},
                         },
-                        transcript: [],
-                        transcriptTurnIdByItemId: {},
-                      },
-                      'provider-layout': {
-                        id: 'provider-layout',
-                        parentId: 'provider-root',
-                        label: 'Layout agent',
-                        status: 'running' as const,
-                        capabilities: {
-                          directInput: false,
-                          targetedStop: true,
+                        'provider-layout': {
+                          id: 'provider-layout',
+                          parentId: 'provider-root',
+                          label: 'Layout agent',
+                          status: 'running' as const,
+                          capabilities: {
+                            directInput: false,
+                            targetedStop: true,
+                          },
+                          transcript: [],
+                          transcriptTurnIdByItemId: {},
                         },
-                        transcript: [],
-                        transcriptTurnIdByItemId: {},
-                      },
-                      'provider-content': {
-                        id: 'provider-content',
-                        parentId: 'provider-root',
-                        label: 'Content agent',
-                        status: 'completed' as const,
-                        capabilities: {
-                          directInput: false,
-                          targetedStop: false,
+                        'provider-content': {
+                          id: 'provider-content',
+                          parentId: 'provider-root',
+                          label: 'Content agent',
+                          status: 'completed' as const,
+                          capabilities: {
+                            directInput: false,
+                            targetedStop: false,
+                          },
+                          transcript: [],
+                          transcriptTurnIdByItemId: {},
                         },
-                        transcript: [],
-                        transcriptTurnIdByItemId: {},
                       },
                     },
                   },
-                },
-                stop: vi.fn(async () => false),
-                cancel: vi.fn(() => true),
-                reset: vi.fn(),
-              }
-            : value.agentRun(taskId),
-      }
-    : value;
-  const aiFlowState: AiFlowDemoState = {
-    runningTaskIds: cursorTaskId && aiTaskRunning ? [cursorTaskId] : [],
-    presences: cursorTaskId
-      ? [
-          {
-            taskId: cursorTaskId,
-            subagentId: 'layout',
-            label: 'Layout agent',
-            color: '#2F6BFF',
-            status: 'working',
-            cursor: null,
-          },
-          {
-            taskId: cursorTaskId,
-            subagentId: 'content',
-            label: 'Content agent',
-            color: '#8B5CF6',
-            status: 'working',
-            cursor: null,
-          },
-          {
-            taskId: cursorTaskId,
-            subagentId: 'visual',
-            label: 'Visual agent',
-            color: '#F97316',
-            status: 'stopped',
-            cursor: null,
-          },
-        ]
-      : [],
-  };
-
+                  stop: vi.fn(async () => false),
+                  cancel: vi.fn(() => true),
+                  reset: vi.fn(),
+                }
+              : value.agentRun(taskId),
+        }
+      : value;
   return (
     <WorkSpaceContext value={workspaceValue}>
-      <AiFlowDemoPresenceProvider state={aiFlowState}>
-        <SidebarHomeView />
-        <button type='button' onClick={value.createTask}>
-          Seed saved task
-        </button>
-        <button type='button' onClick={() => setAiTaskRunning(false)}>
-          Stop AI run
-        </button>
-      </AiFlowDemoPresenceProvider>
+      <SidebarHomeView />
+      <button type='button' onClick={value.createTask}>
+        Seed saved task
+      </button>
+      <button type='button' onClick={() => setAiTaskRunning(false)}>
+        Stop AI run
+      </button>
     </WorkSpaceContext>
   );
 }
@@ -168,13 +130,11 @@ function SidebarHarness({
 /** Renders the view over a page holding a few layers, so the tree has content. */
 function renderView(
   availableModels?: readonly { id: string; displayName: string }[],
-  showAiCursor = false,
   showProviderRun = false,
 ) {
   return renderWithDoc(
     <SidebarHarness
       availableModels={availableModels}
-      showAiCursor={showAiCursor}
       showProviderRun={showProviderRun}
     />,
     {
@@ -456,7 +416,7 @@ describe('SidebarHomeView', () => {
   });
 
   it('shows provider loading without provider cursors in the task row', async () => {
-    const { user } = await renderView(undefined, false, true);
+    const { user } = await renderView(undefined, true);
 
     await seedSavedTask(user);
 

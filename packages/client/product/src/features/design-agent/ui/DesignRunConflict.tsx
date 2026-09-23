@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type {
   DesignRunCommandAvailabilityV2,
   DesignRunCommandIntentV2,
-} from '../designRunSession';
+} from '../runtime/designRunSession';
 import type {
   DesignRunConflictResolutionV2,
   DesignRunConflictReviewV2,

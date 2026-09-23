@@ -1,13 +1,13 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
+import type { DesignRunSessionV2 } from '@/features/design-agent/runtime/designRunSession';
 import {
   DesignRunApplicationProvider,
   DesignRunWorkspaceProvider,
   useDesignRunWorkspacePanel,
   type DesignRunProductRuntimeV2,
-} from '@/features/design-agent/DesignRunWorkspaceProvider';
+} from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { DesignRunPanel } from '@/features/design-agent/ui/DesignRunPanel';
 
 /** A panel view the way the devtools tab mounts one: from the bound document. */

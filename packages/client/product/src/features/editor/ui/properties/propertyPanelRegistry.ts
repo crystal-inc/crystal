@@ -1,7 +1,7 @@
 import {
   propertyTargetKey,
-  resolveEditDecision,
-  type EditDecision,
+  resolvePropertyAvailability,
+  type PropertyAvailability,
   type EditTargetContext,
   type PropertyTarget,
 } from '@repo/engine/nodes';
@@ -28,10 +28,7 @@ export interface PropertyPanelSectionDefinition {
   readonly properties: readonly PropertyTarget[];
 }
 
-export interface PanelPropertyAvailability {
-  readonly supported: boolean;
-  readonly decision: EditDecision;
-}
+export type PanelPropertyAvailability = PropertyAvailability;
 
 export interface PropertyPanelSectionState {
   readonly id: PropertyPanelSectionId;
@@ -122,27 +119,15 @@ export function resolvePanelProperty(
   targets: readonly EditTargetContext[],
   property: PropertyTarget,
 ): PanelPropertyAvailability {
-  const decisions = targets.map((target) =>
-    resolveEditDecision({ property, targets: [target] }),
-  );
-  return {
-    supported:
-      decisions.length > 0 &&
-      decisions.every(
-        (decision) => decision.enabled || decision.reason !== 'unsupported',
-      ),
-    decision: resolveEditDecision({ property, targets }),
-  };
+  return resolvePropertyAvailability({ property, targets });
 }
 
 /** Hide unsupported sections; keep supported-but-restricted sections disabled. */
-export function resolvePropertyPanelSections(
-  targets: readonly EditTargetContext[],
+function collectSections(
+  resolve: (property: PropertyTarget) => PanelPropertyAvailability,
 ): readonly PropertyPanelSectionState[] {
   return PROPERTY_PANEL_SECTIONS.flatMap((section) => {
-    const properties = section.properties.map((property) =>
-      resolvePanelProperty(targets, property),
-    );
+    const properties = section.properties.map(resolve);
     const supported = properties.filter(({ supported }) => supported);
     return supported.length === 0
       ? []
@@ -160,6 +145,15 @@ export function createPropertyPanelSelection(
   targets: readonly ResolvedSceneTarget[],
 ): PropertyPanelSelection {
   const properties = new Map<string, PanelPropertyAvailability>();
+  let sections: readonly PropertyPanelSectionState[] | undefined;
+  const property = (target: PropertyTarget): PanelPropertyAvailability => {
+    const key = propertyTargetKey(target);
+    const cached = properties.get(key);
+    if (cached) return cached;
+    const availability = resolvePanelProperty(targets, target);
+    properties.set(key, availability);
+    return availability;
+  };
   const nodeIds = targets.flatMap(({ target }) =>
     target.kind === 'node' ? [target.nodeId] : [],
   );
@@ -170,14 +164,12 @@ export function createPropertyPanelSelection(
     bindingNodeId:
       targets.length === 1 && nodeIds.length === 1 ? nodeIds[0] : undefined,
     key: targets.map(({ target }) => sceneTargetKey(target)).join('\n'),
-    sections: resolvePropertyPanelSections(targets),
-    property: (property) => {
-      const key = propertyTargetKey(property);
-      const cached = properties.get(key);
-      if (cached) return cached;
-      const availability = resolvePanelProperty(targets, property);
-      properties.set(key, availability);
-      return availability;
+    // Style projections may consume just one property. Do not derive every
+    // section until requested; section discovery and fields share this snapshot's
+    // decisions. Callers recreate the model when effective targets change.
+    get sections() {
+      return (sections ??= collectSections(property));
     },
+    property,
   };
 }

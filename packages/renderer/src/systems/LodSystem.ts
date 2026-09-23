@@ -12,16 +12,10 @@ import { lodFlagsFor, nextLodFlags, type LodFlags } from '../core/lod';
  * Registered early in the system layer so the flags are current before scene
  * serialization and rendering in the same frame.
  *
- * Cheap on pan: it only does work when `dirty.viewport` is set, and only calls
- * `dirtyTracker.markAll()` when a flag actually CHANGES. Each flag has its own
- * hysteresis dead-band (`nextLodFlags`), so a scale jittering at a threshold
- * holds the prior flag — a pan (same scale) or an in-band zoom is a no-op. Only
- * a real threshold crossing flips a flag and triggers a full `markAll()` resync
- * (O(N)); the hysteresis is what keeps those crossings rare, and LOD flags only
- * change at far zoom-out, so the full resync is infrequent in practice.
- *
- * NOTE: a debounced gesture-freeze (skip recompute mid-zoom-gesture, apply once
- * on settle) could be layered on later for huge pages — see core/lod.ts header.
+ * Camera-derived flags are published before chrome is collected in this frame.
+ * A viewport change already updates native/web render-core and label layout;
+ * it does not change document nodes, geometry, tokens, or editing state.
+ * Keep the hysteresis, but do not turn a flag transition into a scene resync.
  */
 export class LodSystem implements EngineSystem {
   readonly name = 'lod';
@@ -50,10 +44,6 @@ export class LodSystem implements EngineSystem {
 
     this.current = next;
     writeFlags(this.context.lodFlags, next);
-    // A flag changed → shapes/renderers must re-run their redraw to pick it up.
-    // Named, so a profiler can tell an LOD step from the other whole-scene
-    // resyncs: this one fires from INSIDE the systems pass, on a zoom step.
-    this.context.dirtyTracker.markAll('lod-flags');
   }
 
   destroy(): void {}

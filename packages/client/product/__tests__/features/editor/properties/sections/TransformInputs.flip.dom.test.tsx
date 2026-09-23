@@ -134,7 +134,7 @@ describe('TransformInputs flip buttons', () => {
     expect(after.flipHorizontal).toBe(true);
   });
 
-  it('treats separate parents as separate flip scopes in one atomic action', async () => {
+  it('reflects members of separate parents around the shared frame in one atomic action', async () => {
     const { doc, user } = await renderSelection([
       { id: 'a', x: 10, y: 20, width: 20, height: 30, parentId: 'p1' },
       { id: 'b', x: 90, y: 110, width: 40, height: 50, parentId: 'p2' },
@@ -155,13 +155,21 @@ describe('TransformInputs flip buttons', () => {
     await act(async () => awaitWorkspaceActionsIdle(doc));
     unsubscribe();
 
-    for (const id of ['a', 'b']) {
+    // Both parents start at (200,300): the shared world Y hull is 320..460.
+    const expectedY = { a: 130, b: 20 };
+    for (const id of ['a', 'b'] as const) {
       expect(transformOf(doc, id).x).toBeCloseTo(before.get(id)!.x, 8);
-      expect(transformOf(doc, id).y).toBeCloseTo(before.get(id)!.y, 8);
+      expect(transformOf(doc, id).y).toBeCloseTo(expectedY[id], 8);
       expect(transformOf(doc, id).flipHorizontal).toBe(true);
     }
     expect(notifications).toBe(1);
     expect(doc.undo.undoStackLength).toBe(historyBefore + 1);
+    await act(async () => { doc.undo.undo(); });
+    for (const id of ['a', 'b']) expect(transformOf(doc, id)).toEqual(before.get(id));
+    await act(async () => { doc.undo.redo(); });
+    for (const id of ['a', 'b'] as const) {
+      expect(transformOf(doc, id).y).toBeCloseTo(expectedY[id], 8);
+    }
   });
 
   it('rejects a reentrant click while the first awaited flip action is active', async () => {

@@ -414,10 +414,20 @@ export class LocalScene implements LocalSceneView {
     this.record(owner, 'visibility', [id]);
   }
 
-  private statesExcluding(excluded?: OverlayOwner): readonly OwnerState[] {
-    return [...this.owners]
-      .filter(([owner]) => owner !== excluded)
-      .map(([, state]) => state);
+  private statesExcluding(excluded?: OverlayOwner): Iterable<OwnerState> {
+    // Most reads include every owner. Iterate the existing collection instead
+    // of copying/filtering/mapping it for each node and each projection layer.
+    return excluded === undefined
+      ? this.owners.values()
+      : this.statesWithoutOwner(excluded);
+  }
+
+  private *statesWithoutOwner(
+    excluded: OverlayOwner,
+  ): IterableIterator<OwnerState> {
+    for (const [owner, state] of this.owners) {
+      if (owner !== excluded) yield state;
+    }
   }
 
   private effectiveGhost(
@@ -431,7 +441,23 @@ export class LocalScene implements LocalSceneView {
   }
 
   private isHiddenByAny(id: NodeId, excluded?: OverlayOwner): boolean {
-    return this.statesExcluding(excluded).some((state) => state.hidden.has(id));
+    for (const state of this.statesExcluding(excluded)) {
+      if (state.hidden.has(id)) return true;
+    }
+    return false;
+  }
+
+  *getEffectiveNodes(): IterableIterator<BaseNode> {
+    const committed = this.mainScene.getAllNodes();
+    for (const id of committed.keys()) {
+      const node = this.getEffectiveNode(id);
+      if (node) yield node;
+    }
+    for (const id of this.ghostIds()) {
+      if (committed.has(id)) continue;
+      const node = this.getEffectiveNode(id);
+      if (node) yield node;
+    }
   }
 
   getEffectiveNode(id: NodeId): BaseNode | undefined {
@@ -510,7 +536,9 @@ export class LocalScene implements LocalSceneView {
     excluded?: OverlayOwner,
   ): readonly LocalSceneChildEntry[] {
     if (parentId !== null && this.isHiddenByAny(parentId, excluded)) return [];
-    const states = this.statesExcluding(excluded);
+    // Child merging makes several passes over the same owner order. Materialize
+    // once at this boundary; single-node reads above remain streaming.
+    const states = [...this.statesExcluding(excluded)];
     const reparented = new Set<NodeId>();
     for (const state of states)
       for (const id of state.reparents.keys()) reparented.add(id);
@@ -590,29 +618,41 @@ export class LocalScene implements LocalSceneView {
   }
 
   ghostIds(): IterableIterator<NodeId> {
-    return new Set(
-      this.statesExcluding().flatMap((state) => [...state.ghosts.keys()]),
-    ).values();
+    const ids = new Set<NodeId>();
+    for (const state of this.owners.values()) {
+      for (const id of state.ghosts.keys()) ids.add(id);
+    }
+    return ids.values();
   }
 
   isReparented(id: NodeId): boolean {
-    return this.statesExcluding().some((state) => state.reparents.has(id));
+    for (const state of this.owners.values()) {
+      if (state.reparents.has(id)) return true;
+    }
+    return false;
   }
 
   reparentedIds(): IterableIterator<NodeId> {
-    return new Set(
-      this.statesExcluding().flatMap((state) => [...state.reparents.keys()]),
-    ).values();
+    const ids = new Set<NodeId>();
+    for (const state of this.owners.values()) {
+      for (const id of state.reparents.keys()) ids.add(id);
+    }
+    return ids.values();
   }
 
   isOverridden(id: NodeId): boolean {
-    return this.statesExcluding().some((state) => state.overrides.has(id));
+    for (const state of this.owners.values()) {
+      if (state.overrides.has(id)) return true;
+    }
+    return false;
   }
 
   overriddenIds(): IterableIterator<NodeId> {
-    return new Set(
-      this.statesExcluding().flatMap((state) => [...state.overrides.keys()]),
-    ).values();
+    const ids = new Set<NodeId>();
+    for (const state of this.owners.values()) {
+      for (const id of state.overrides.keys()) ids.add(id);
+    }
+    return ids.values();
   }
 
   isHidden(id: NodeId): boolean {
@@ -620,19 +660,26 @@ export class LocalScene implements LocalSceneView {
   }
 
   hiddenIds(): IterableIterator<NodeId> {
-    return new Set(
-      this.statesExcluding().flatMap((state) => [...state.hidden]),
-    ).values();
+    const ids = new Set<NodeId>();
+    for (const state of this.owners.values()) {
+      for (const id of state.hidden.keys()) ids.add(id);
+    }
+    return ids.values();
   }
 
   isReordered(id: NodeId): boolean {
-    return this.statesExcluding().some((state) => state.reorders.has(id));
+    for (const state of this.owners.values()) {
+      if (state.reorders.has(id)) return true;
+    }
+    return false;
   }
 
   reorderedIds(): IterableIterator<NodeId> {
-    return new Set(
-      this.statesExcluding().flatMap((state) => [...state.reorders.keys()]),
-    ).values();
+    const ids = new Set<NodeId>();
+    for (const state of this.owners.values()) {
+      for (const id of state.reorders.keys()) ids.add(id);
+    }
+    return ids.values();
   }
 
   isEmpty(): boolean {

@@ -6,7 +6,10 @@
 // negative code into the SAME recovery ladder the sync path uses (arm a re-BULK
 // next frame). The eyedropper awaits its (possibly async) sampler.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
@@ -16,7 +19,10 @@ import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { CanvasStateProvider } from '../../src/types';
-import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../src/core/PresenceProvider';
 import {
   getInputLatencyProbe,
   registerInputLatencyHostPixelReadbackCapability,
@@ -249,21 +255,11 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       clientWidth: { value: 800 },
       clientHeight: { value: 600 },
     });
-    engine.init(
-      container,
-      makeStateProvider(graph).provider,
-      makePresence(),
-    );
+    engine.init(container, makeStateProvider(graph).provider, makePresence());
     const latencies: unknown[] = [];
     engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
     const probe = getInputLatencyProbe(ownedCanvas)!;
-    probe.markInput(
-      null,
-      performance.now(),
-      0,
-      0,
-      ownedCanvas,
-    );
+    probe.markInput(null, performance.now(), 0, 0, ownedCanvas);
     flushFrames(1); // Build the pre-input pixel baseline.
     latencies.length = 0;
 
@@ -481,13 +477,7 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       sceneRevision: 8,
       viewportRevision: 9,
     };
-    probe!.markInput(
-      teardownIdentity,
-      performance.now(),
-      0,
-      0,
-      ownedCanvas,
-    );
+    probe!.markInput(teardownIdentity, performance.now(), 0, 0, ownedCanvas);
     engine.destroy();
     expect(latencies).toEqual([
       expect.objectContaining({ kind: 'unsupported', inputSeq: 7 }),
@@ -635,7 +625,7 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
 });
 
 describe('native presented scene capture', () => {
-  it.each(['reset', 'destroy', 'graph'] as const)(
+  it.each(['reset', 'destroy', 'graph', 'overlay'] as const)(
     'rejects a presentation completing after %s invalidates its binding',
     async (action) => {
       const { core } = asyncRecordingCore([]);
@@ -645,9 +635,11 @@ describe('native presented scene capture', () => {
       }) => void;
       core.awaitPresentedScene = vi.fn(
         () =>
-          new Promise<{hostInstance:string;sceneGeneration:string} | null>((resolve) => {
-            complete = resolve;
-          }),
+          new Promise<{ hostInstance: string; sceneGeneration: string } | null>(
+            (resolve) => {
+              complete = resolve;
+            },
+          ),
       );
       const graph = seedGraph();
       const state = makeStateProvider(graph).provider;
@@ -659,6 +651,11 @@ describe('native presented scene capture', () => {
       expect(core.awaitPresentedScene).toHaveBeenCalledOnce();
       if (action === 'reset') await engine.beginReset();
       else if (action === 'destroy') engine.destroy();
+      else if (action === 'overlay')
+        engine
+          .getLocalScene()!
+          .forOwner(Symbol('test'))
+          .addGhost(createTestNode('rect'), null, 'a0');
       else state.getGraph = () => seedGraph();
       complete({ hostInstance: 'native-1', sceneGeneration: '9' });
       expect(await capture).toBe(false);

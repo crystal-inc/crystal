@@ -167,14 +167,11 @@ jobs:
       # to the PHYSICAL path, so they land in .private/crystal-server/node_modules.
       # Without the mirror, tsc cannot resolve the server's dependencies.
       #
-      # crystal-ai is deliberately not initialized: this guard only compiles the
-      # pinned server, and its narrowly-scoped token cannot read the AI repo.
-      # Allow exactly that missing workspace while keeping every other manifest
-      # submodule strict. Explicit assertions keep the physical pnpm wiring visible.
+      # Explicit assertions keep the physical pnpm wiring visible.
       - name: Restore workspace symlinks
         run: |
           set -euo pipefail
-          bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-ai
+          bash scripts/ensure-links.sh
           for link in .private/crystal-server/node_modules .private/crystal-server/.private/crystal; do
             if [ ! -L "$link" ]; then
               echo "✗ required symlink missing or not a symlink: $link"
@@ -224,6 +221,8 @@ jobs:
           echo "✓ server resolved at $(pnpm ls --filter server --depth -1 --json | jq -r '.[0].path')"
 
       - name: Typecheck the pinned server against these contracts
+        # The source-first server graph exceeds Node's ~2 GiB runner default.
+        # Keep the complete check and leave headroom for the compiler's heap.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types

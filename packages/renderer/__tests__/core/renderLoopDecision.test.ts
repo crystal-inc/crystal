@@ -126,7 +126,7 @@ function runFrame(
   const shouldRun = scheduler.shouldRun(dirty.isEmpty, tracker.hasPending());
   scheduler.consumeRender(); // BEFORE render work
   if (shouldRun && opts.throwsInRender) {
-    // Error-recovery / LOD path: markAll fires only on a frame that ran work.
+    // Error-recovery path: markAll fires only on a frame that ran work.
     tracker.markAll();
   }
   return scheduler.shouldKeepLooping(tracker.hasPending());

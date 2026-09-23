@@ -294,7 +294,7 @@ pub fn snapshot_text_layout_payload(
     let constraint = layout_width(text.auto_resize, box_w);
     let cached = layout_text(fonts, &text, constraint, box_h, revision as u64, None);
     let v_offset = text_vertical_offset(Some(&text), box_h, cached.total_height);
-    Ok(serialize_layout_snapshot(&cached, &text, v_offset))
+    Ok(serialize_layout_snapshot(&cached, &text, v_offset, revision as u64))
 }
 
 fn parse_text_layout_payload(

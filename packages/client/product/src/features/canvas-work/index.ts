@@ -1,4 +1,4 @@
-export { canvasGenerationDependencies } from './canvasGenerationDependencies';
+export { currentCanvasWorkTarget } from './currentCanvasWorkTarget';
 export {
   createCanvasWorkExecutor,
   type CanvasWorkExecutor,

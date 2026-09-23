@@ -5,7 +5,7 @@ import { createConversationApplication } from './features/conversations/applicat
 import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
 import { createApiConversationRuntime } from './features/conversations/runtime/ApiConversationRuntime';
 import { browserAuthSession } from './features/auth/authSession';
-import { createEditorDesignAgentRuntime } from './features/design-agent/createDesignAgentRuntime';
+import { createEditorDesignAgentRuntime } from './features/design-agent/composition/createDesignAgentRuntime';
 import { env } from './env';
 import { createLocalDocumentConnection } from './features/editor/core/workspace/connectLocalDocument';
 

@@ -450,3 +450,105 @@ fn presence_gesture_engages_fast_mode_immediately() {
         "a presence transform gesture engages fast-mode IMMEDIATELY (on the first gesture frame)"
     );
 }
+
+#[test]
+fn first_full_frame_after_motion_has_restored_fidelity() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("fast-mode completion: no Metal device — skipping");
+        return;
+    };
+    settle_at_rest(&mut state);
+    state.set_modifier(1, 5.0, 5.0);
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
+    state.render(1000.0, &clock);
+    assert!(state.fast_mode_active_for_test());
+    state.clean_modifiers();
+
+    // Match the actual on-demand host: it stops at the FIRST Full, rather
+    // than unconditionally driving extra idle frames as the gating tests do.
+    for frame in 0..20 {
+        let outcome = state.render(1000.0, &clock);
+        if outcome == render_core::render::FrameType::Full {
+            assert!(
+                !state.fast_mode_active_for_test(),
+                "Full on idle frame {frame} would let the host sleep before fidelity restoration"
+            );
+            return;
+        }
+    }
+    panic!("motion must converge to a full-quality Full frame");
+}
+
+#[test]
+fn first_full_pixels_do_not_change_with_extra_idle_frames() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("fast-mode pixels: no Metal device — skipping");
+        return;
+    };
+    let mut scene = bulk_header(1);
+    write_upsert(
+        &mut scene,
+        &core_bytes(
+            1, 0, KIND_RECT, 200.3, 200.3, 160.4, 120.4,
+            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+        ),
+        &[fills_section(RED), vec![0, 0]].concat(),
+    );
+    state.apply_deltas(&scene);
+    settle_at_rest(&mut state);
+    state.set_modifier(1, 5.0, 5.0);
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
+    state.render(1000.0, &clock);
+    state.clean_modifiers();
+    let mut completed = false;
+    for _ in 0..20 {
+        if state.render(1000.0, &clock) == render_core::render::FrameType::Full {
+            completed = true;
+            break;
+        }
+    }
+    assert!(completed);
+    let first_full = state.read_screen_rgba_for_test();
+    for _ in 0..8 {
+        state.render(1000.0, &clock);
+    }
+    let settled = state.read_screen_rgba_for_test();
+    let changed = first_full
+        .chunks_exact(4)
+        .zip(settled.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        changed, 0,
+        "Full must not leave cached pixels waiting for an unscheduled fidelity restoration"
+    );
+}
+
+#[test]
+fn explicit_fast_mode_override_does_not_keep_the_host_awake_forever() {
+    let Some(mut state) = fresh_state() else {
+        eprintln!("fast-mode override completion: no Metal device — skipping");
+        return;
+    };
+    settle_at_rest(&mut state);
+    state.set_fast_mode(true);
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
+    let mut completed = false;
+    for _ in 0..20 {
+        if state.render(1000.0, &clock) == render_core::render::FrameType::Full {
+            completed = true;
+            break;
+        }
+    }
+    assert!(
+        completed,
+        "a caller-owned override must not schedule endless idle frames"
+    );
+    assert!(state.fast_mode_active_for_test());
+}

@@ -1,5 +1,5 @@
-import { designRunReviewBindingMatches } from '../reviewArtifact';
-import type { DesignRunViewStateV2 } from '../designRunReducer';
+import { designRunReviewBindingMatches } from '../review/reviewArtifact';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
 import type {
   DesignRunCheckpointPresentationV2,
   DesignRunReviewStateV2,
@@ -100,6 +100,7 @@ export function designRunCanvasPresentationMatches(
 ): boolean {
   return (
     presentation?.status === 'PROJECTED' &&
+    presentation.nativePresented === true &&
     reviewState?.status === 'READY' &&
     view !== undefined &&
     presentation.runId === view.runId &&

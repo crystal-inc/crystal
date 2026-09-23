@@ -5,6 +5,8 @@ import type { AgentRunEvent, AgentModelSummary } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
+import { createChatRecovery } from '@/features/editor/ai-chat/chatRecovery';
+import { AiChatSpace } from '@/features/editor/ai-chat/AiChatSpace';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
 import { renderWithDoc } from '../../../_test-utils';
 
@@ -123,7 +125,10 @@ function Harness({
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 describe('useAiChatTasks ready-preview admission', () => {
   it('cancels the accepted provider stream through its submission signal', async () => {
@@ -538,3 +543,362 @@ describe('useAiChatTasks ready-preview admission', () => {
     releaseFirst();
   });
 });
+
+function DraftHarness({
+  persistence,
+}: {
+  persistence: EditorConversationPersistence;
+}) {
+  const tasks = useAiChatTasks({
+    availableModels: MODELS,
+    conversationPersistence: persistence,
+  });
+  const [visible, setVisible] = useState(true);
+  const [taskId, setTaskId] = useState(initialTask.id);
+  return (
+    <>
+      <button onClick={() => setVisible((value) => !value)}>
+        Toggle panel
+      </button>
+      <button
+        onClick={() =>
+          setTaskId((value) =>
+            value === initialTask.id ? 'other' : initialTask.id,
+          )
+        }
+      >
+        Switch task
+      </button>
+      {visible ? (
+        <AiChatSpace
+          key={taskId}
+          task={tasks.tasks.find((task) => task.id === taskId)!}
+          availableModels={MODELS}
+          onSelectModel={() => undefined}
+          draft={tasks.draft(taskId)}
+          recoverySaveError={tasks.recoverySaveError}
+          onReviewPendingMessage={(messageId) =>
+            tasks.reviewPendingMessage(taskId, messageId)
+          }
+          onDraftChange={(update) => tasks.updateDraft(taskId, update)}
+          onSendMessage={(content) => tasks.sendMessage(taskId, content)}
+          agentRun={tasks.agentRun(taskId)}
+          pendingMessages={tasks.pendingMessages(taskId)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+it('restores each task draft after switching and remounting the panel', async () => {
+  const persistence: EditorConversationPersistence = {
+    initialTasks: [initialTask, { ...initialTask, id: 'other' }],
+    sendMessage: vi.fn(),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  const { user } = await renderWithDoc(
+    <DraftHarness persistence={persistence} />,
+  );
+  await user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'First unsent draft',
+  );
+  await user.click(screen.getByRole('button', { name: 'Switch task' }));
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('');
+  await user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Second draft',
+  );
+  await user.click(screen.getByRole('button', { name: 'Switch task' }));
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('First unsent draft');
+  await user.click(screen.getByRole('button', { name: 'Toggle panel' }));
+  await user.click(screen.getByRole('button', { name: 'Toggle panel' }));
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('First unsent draft');
+});
+
+it('shows queued input and retains its delivery error across panel remounts', async () => {
+  let rejectQueued!: (error: Error) => void;
+  const queued = new Promise<AiTask>((_resolve, reject) => {
+    rejectQueued = reject;
+  });
+  const persistence: EditorConversationPersistence = {
+    initialTasks: [initialTask, { ...initialTask, id: 'other' }],
+    sendMessage: vi.fn(
+      async (
+        _task,
+        text,
+        onAccepted,
+        onEvent,
+        _scope,
+        _id,
+        _signal,
+        delivery,
+      ) => {
+        if (text === 'Start') {
+          onAccepted?.(initialTask);
+          for (const event of lifecycle('run-1', 'turn-1').slice(0, 2))
+            onEvent?.(event);
+          return new Promise<AiTask>(() => undefined);
+        }
+        delivery?.onQueued?.();
+        return queued;
+      },
+    ),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  const { user } = await renderWithDoc(
+    <DraftHarness persistence={persistence} />,
+  );
+  await user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Start{Enter}',
+  );
+  await user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Follow up{Enter}',
+  );
+  expect(
+    await screen.findByText(
+      'Queued — will send when the current turn finishes',
+    ),
+  ).toBeTruthy();
+  await user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Another draft',
+  );
+  await user.click(screen.getByRole('button', { name: 'Toggle panel' }));
+  rejectQueued(new Error('Conversation continuation is unavailable'));
+  await user.click(screen.getByRole('button', { name: 'Toggle panel' }));
+  expect(
+    await screen.findByText('Conversation continuation is unavailable'),
+  ).toBeTruthy();
+  expect(screen.getByText('Follow up')).toBeTruthy();
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('Another draft');
+});
+
+it('restores task drafts after recreating the whole hook and isolates workspaces', async () => {
+  const persistence: EditorConversationPersistence = {
+    workspaceId: 'draft-workspace',
+    initialTasks: [initialTask, { ...initialTask, id: 'other' }],
+    sendMessage: vi.fn(),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  const first = await renderWithDoc(<DraftHarness persistence={persistence} />);
+  await first.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Saved first draft',
+  );
+  await first.user.click(screen.getByRole('button', { name: 'Switch task' }));
+  await first.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Saved second draft',
+  );
+  first.unmount();
+  const second = await renderWithDoc(
+    <DraftHarness persistence={persistence} />,
+  );
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('Saved first draft');
+  await second.user.click(screen.getByRole('button', { name: 'Switch task' }));
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('Saved second draft');
+  second.unmount();
+  await renderWithDoc(
+    <DraftHarness
+      persistence={{ ...persistence, workspaceId: 'another-workspace' }}
+    />,
+  );
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('');
+});
+
+it('recovers a queued follow-up after hook recreation without automatically sending it', async () => {
+  const sendMessage = vi.fn<EditorConversationPersistence['sendMessage']>(
+    async (
+      _task,
+      text,
+      onAccepted,
+      onEvent,
+      _scope,
+      _id,
+      _signal,
+      delivery,
+    ) => {
+      if (text === 'Start') {
+        onAccepted?.(initialTask);
+        for (const event of lifecycle('run-1', 'turn-1').slice(0, 2))
+          onEvent?.(event);
+      } else delivery?.onQueued?.();
+      return new Promise<AiTask>(() => undefined);
+    },
+  );
+  const persistence: EditorConversationPersistence = {
+    workspaceId: 'queue-workspace',
+    initialTasks: [initialTask],
+    sendMessage,
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  const first = await renderWithDoc(<DraftHarness persistence={persistence} />);
+  await first.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Start{Enter}',
+  );
+  await first.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Recovered follow-up{Enter}',
+  );
+  expect(
+    await screen.findByText(
+      'Queued — will send when the current turn finishes',
+    ),
+  ).toBeTruthy();
+  first.unmount();
+  const restored = await renderWithDoc(
+    <DraftHarness persistence={persistence} />,
+  );
+  expect(screen.getByText('Recovered follow-up')).toBeTruthy();
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+  await restored.user.click(
+    screen.getByRole('button', { name: 'Review message' }),
+  );
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('Recovered follow-up');
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+});
+
+it('changes recovery scope when the workspace changes without remounting the hook', async () => {
+  const persistence: EditorConversationPersistence = {
+    workspaceId: 'first-workspace',
+    initialTasks: [initialTask],
+    sendMessage: vi.fn(),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  const view = await renderWithDoc(<DraftHarness persistence={persistence} />);
+  await view.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'First workspace draft',
+  );
+  view.rerender(
+    <DraftHarness
+      persistence={{ ...persistence, workspaceId: 'second-workspace' }}
+    />,
+  );
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('');
+  await view.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Second workspace draft',
+  );
+  view.rerender(<DraftHarness persistence={persistence} />);
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('First workspace draft');
+});
+
+it('does not let an old delivery overwrite a newer hook instance draft', async () => {
+  let finish!: (task: AiTask) => void;
+  const pending = new Promise<AiTask>((resolve) => {
+    finish = resolve;
+  });
+  const persistence: EditorConversationPersistence = {
+    workspaceId: 'stale-owner-workspace',
+    initialTasks: [initialTask],
+    sendMessage: vi.fn(async (_task, _text, onAccepted) => {
+      onAccepted?.(initialTask);
+      return pending;
+    }),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  const first = await renderWithDoc(<DraftHarness persistence={persistence} />);
+  await first.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'Start{Enter}',
+  );
+  first.unmount();
+  const second = await renderWithDoc(
+    <DraftHarness persistence={persistence} />,
+  );
+  await second.user.type(
+    screen.getByRole('textbox', { name: 'Ask AI' }),
+    'New owner draft',
+  );
+  finish(initialTask);
+  await pending;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  second.unmount();
+  await renderWithDoc(<DraftHarness persistence={persistence} />);
+  expect(
+    screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' }).value,
+  ).toBe('New owner draft');
+});
+
+it.each([true, false])(
+  'never offers a known durable message for recovery (known on mount=%s)',
+  async (knownOnMount) => {
+    const recovery = createChatRecovery('known-delivery');
+    recovery.rememberTask(initialTask, false);
+    recovery.setPending({
+      [initialTask.id]: [
+        {
+          id: 'accepted-message',
+          role: 'user',
+          content: 'Already accepted',
+          delivery: 'queued',
+        },
+      ],
+    });
+    const delivered: AiTask = {
+      ...initialTask,
+      messages: [
+        {
+          id: 'accepted-message',
+          turnId: 'turn',
+          role: 'user',
+          content: 'Already accepted',
+        },
+      ],
+    };
+    const persistence: EditorConversationPersistence = {
+      workspaceId: 'known-delivery',
+      initialTasks: [knownOnMount ? delivered : initialTask],
+      sendMessage: vi.fn(),
+      rename: vi.fn(),
+      delete: vi.fn(),
+    };
+    const view = await renderWithDoc(
+      <DraftHarness persistence={persistence} />,
+    );
+    if (!knownOnMount) {
+      expect(
+        screen.getByRole('button', { name: 'Review message' }),
+      ).toBeTruthy();
+      view.rerender(
+        <DraftHarness
+          persistence={{ ...persistence, initialTasks: [delivered] }}
+        />,
+      );
+    }
+    expect(screen.getAllByText('Already accepted')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Review message' })).toBeNull();
+    expect(persistence.sendMessage).not.toHaveBeenCalled();
+  },
+);

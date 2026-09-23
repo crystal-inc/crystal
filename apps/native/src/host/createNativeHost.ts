@@ -25,7 +25,6 @@ import { createNativeTextMeasurementCore } from './render-core/textMeasurementCo
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
-import { decodeNativeBytes } from './render-core/nativeFrameCodec';
 
 function createWebviewNavigation(): NavigationHost {
   return {
@@ -104,36 +103,8 @@ function nativePickedFile(path: string): PickedFile {
   };
 }
 
-async function devFilePickerOverride(): Promise<PickedFile | null> {
-  if (!import.meta.env.DEV) return null;
-  const path = await invoke<string | null>('dev_file_picker_override_path');
-  if (!path) return null;
-
-  const name = localFileName(path);
-  let loaded: Promise<File> | undefined;
-  return {
-    name,
-    localReference: localFileReference(path),
-    toFile() {
-      loaded ??= invoke<unknown>('dev_read_file_picker_override').then(
-        (result) => {
-          const bytes = decodeNativeBytes(result);
-          if (!bytes) {
-            throw new Error('Native development file reply was not binary');
-          }
-          return new File([bytes.slice().buffer], name);
-        },
-      );
-      return loaded;
-    },
-  };
-}
-
 async function pickFiles(request: PickFilesRequest): Promise<PickFilesResult> {
   try {
-    const override = await devFilePickerOverride();
-    if (override) return { status: 'selected', files: [override] };
-
     const selected = await open({
       multiple: request.selection === 'multiple',
       directory: false,

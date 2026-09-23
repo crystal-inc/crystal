@@ -16,8 +16,12 @@ node_modules
 
 # Testing
 coverage
-/e2e/artifacts/
-/e2e/.tmp/
+/testing/e2e/artifacts/
+/testing/e2e/.tmp/
+# Baseline records written by testing/perf/cli/recordBaseline.ts. A full run is
+# ~150 KB; on CI these are committed to the perf-baselines orphan branch, never
+# to a source branch.
+/testing/perf/baselines/
 
 # Turbo
 .turbo

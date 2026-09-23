@@ -2,7 +2,7 @@ use skia_safe::{gpu, sampling_options::FilterMode, Color, Paint, SamplingOptions
 use crate::render::{LodFlags, Viewport, paint_tile};
 use crate::render::background::{paint_background, paint_pixel_grid_overlay};
 use crate::render::bleed::{bake_tile_with_bleed, bleed_bucket_for};
-use crate::render::chrome::paint_chrome;
+use crate::render::chrome::paint_chrome_with_strokes;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::paint::relevant_ids_for_tile;
@@ -10,7 +10,6 @@ use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::text::fonts::FontStore;
 use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid};
 use crate::tiles::pool::TexturePool;
 use super::{BleedScratches, RenderState, alloc_render_target};
@@ -35,13 +34,14 @@ pub(super) fn paint_one_tile(
     viewport: &Viewport,
     images: &dyn ImageProvider,
     instances: &dyn InstanceProvider,
-    fonts: &FontStore,
     text_layout: &dyn TextLayoutProvider,
     bleed: &mut BleedScratches,
     lod: LodFlags,
     fast_mode: bool,
     tile: Tile,
 ) {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TilePaint);
     // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
     // with a resident texture is a cache HIT (scheduled because it's dirty → a
     // re-bake of cached pixels); an absent texture is a cache MISS (a fresh
@@ -60,6 +60,8 @@ pub(super) fn paint_one_tile(
     // We can't borrow `ctx` inside the FnOnce AND pass it mutably elsewhere, so
     // build the surface up-front only when absent.
     if !textures.contains(tile) {
+        #[cfg(debug_assertions)]
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileSurfaceAcquire);
         // RECYCLE the evicted tile's GPU surface instead of allocating a new render
         // target per new tile. Allocating a render target (FBO) at render time is an
         // implicit `glFinish` pipeline stall (Ganesh's `glCheckFramebufferStatus`),
@@ -89,34 +91,11 @@ pub(super) fn paint_one_tile(
     // is scale-invariant (canonical), so query by this BAKE tile's WORLD footprint
     // instead of a same-space tile key. Empty when no shape overlaps — then
     // `paint_tile` paints nothing for this tile.
-    let candidates = grid.ids_in_world(&crate::tiles::grid::tile_baked_world_rect(
-        tile,
-        viewport.factor(),
-    ));
-    let mut relevant = relevant_ids_for_tile(&candidates, pool);
-
-    // ADAPTIVE BLEED (audit BLOK 4 / P1): only a LAYER blur samples the
-    // scratch's rendered pixels, so the margin need is the largest layer-blur
-    // write extent (3σ = 1.5·radius, device px) among the tile's relevant
-    // nodes. Bucket 0 (no blur in reach — the common tile) paints STRAIGHT
-    // into the tile surface: no scratch pass, no copy-back.
-    //
-    // TWO-PHASE: the bucket decision reads the EXACT-tile relevant set (a
-    // blurred subtree whose output reaches this tile is always in it — the
-    // per-side index reach covers 1.5·radius); with a margin chosen, the
-    // WALK's relevant set is re-derived over the PADDED footprint so content
-    // living only in the margin band (what the blur must sample) is painted
-    // into the scratch instead of being pruned at the tile edge.
-    let bucket = tile_bleed_bucket(pool, &relevant, viewport.factor());
-    if bucket > 0 {
-        let mut padded = crate::tiles::grid::tile_baked_world_rect(tile, viewport.factor());
-        let pad_world = bucket as f32 / viewport.factor();
-        padded.x -= pad_world;
-        padded.y -= pad_world;
-        padded.w += 2.0 * pad_world;
-        padded.h += 2.0 * pad_world;
-        relevant = relevant_ids_for_tile(&grid.ids_in_world(&padded), pool);
-    }
+    let region = query_paint_region(
+        grid, pool, crate::tiles::grid::tile_baked_world_rect(tile, viewport.factor()), viewport.factor(),
+    );
+    let bucket = region.bucket;
+    let relevant = region.relevant.unwrap_or_else(|| relevant_ids_for_tile(&region.candidates, pool));
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
@@ -130,7 +109,6 @@ pub(super) fn paint_one_tile(
                 viewport,
                 images,
                 instances,
-                fonts,
                 text_layout,
                 lod,
                 fast_mode,
@@ -146,13 +124,48 @@ pub(super) fn paint_one_tile(
             // +margin base, so the center extract is byte-identical to a
             // direct bake for content that doesn't sample the margin.
             Some(scratch) => {
-                bake_tile_with_bleed(scratch, surface, tile, viewport.factor(), bucket, paint_into);
+                bake_tile_with_bleed(scratch, surface, bucket, paint_into);
             }
             // Direct bake (bucket 0, or a scratch alloc failure): `paint_tile`
             // clears the tile and owns the whole transform — the pre-A3b path.
             None => paint_into(surface.canvas()),
         }
     }
+}
+
+pub(super) struct PaintRegion {
+    pub candidates: std::collections::HashSet<u32>,
+    relevant: Option<std::collections::HashSet<u32>>,
+    bucket: i32,
+}
+
+/// Candidates and ancestor context for the pixels a paint region samples.
+/// Resource preparation uses the same expanded query as tile painting so blur
+/// margins cannot paint resources that the preparation pass never admitted.
+pub(super) fn query_paint_region(
+    grid: &TileGrid,
+    pool: &ShapesPool,
+    mut world: crate::tiles::grid::Bounds,
+    factor: f32,
+) -> PaintRegion {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::RegionQuery);
+    let mut candidates = grid.ids_in_world(&world);
+    // Resource discovery only needs candidates. Ancestors are needed for the
+    // raster walk, or to resolve effects that expand the sampled region.
+    let mut relevant = (pool.effect_node_count() > 0)
+        .then(|| relevant_ids_for_tile(&candidates, pool));
+    let bucket = relevant.as_ref().map_or(0, |ids| tile_bleed_bucket(pool, ids, factor));
+    if bucket > 0 {
+        let pad = bucket as f32 / factor;
+        world.x -= pad;
+        world.y -= pad;
+        world.w += 2.0 * pad;
+        world.h += 2.0 * pad;
+        candidates = grid.ids_in_world(&world);
+        relevant = None;
+    }
+    PaintRegion { candidates, relevant, bucket }
 }
 
 /// The bleed bucket a tile's bake needs: the smallest bucket covering the
@@ -171,6 +184,8 @@ pub(crate) fn tile_bleed_bucket(
     relevant: &std::collections::HashSet<u32>,
     factor: f32,
 ) -> i32 {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::BleedBucket);
     let mut need: f32 = 0.0;
     for &id in relevant {
         let Some(s) = pool.get(id) else { continue };
@@ -253,6 +268,9 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
 
 
 pub(super) fn time_compose_passes(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::Compose);
+
     let t = crate::metrics::now();
     blit_visible(state);
     crate::metrics::with_metrics(|m| m.blit_visible_us = crate::metrics::elapsed_us(t));
@@ -275,7 +293,11 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
     crate::metrics::with_metrics(|m| m.blit_chrome_us = crate::metrics::elapsed_us(t));
 
     let t = crate::metrics::now();
-    state.ctx.flush_and_submit();
+    {
+        #[cfg(debug_assertions)]
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeSubmit);
+        state.ctx.flush_and_submit();
+    }
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
 }
 
@@ -293,14 +315,14 @@ fn blit_pixel_grid_overlay(state: &mut RenderState) {
 
 
 fn blit_chrome(state: &mut RenderState) {
-    paint_chrome(
-        state.screen.canvas(),
-        &state.chrome,
-        &state.viewport,
-        &state.fonts,
-        // LOD gate (8c.1): the held `show_labels` flag (with hysteresis) hides
-        // container labels below LOD_MIN_LABEL.
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeChrome);
+
+    let size = (state.screen.width(), state.screen.height());
+    paint_chrome_with_strokes(
+        state.screen.canvas(), &state.chrome, &state.viewport, &state.fonts,
         state.lod_flags.show_labels,
+        |canvas, batches| state.coverage.draw(&mut state.ctx, canvas, size, state.budget, batches),
     );
 }
 
@@ -338,6 +360,9 @@ fn blit_chrome(state: &mut RenderState) {
 /// no scale-stretch; `draw_image_rect` maps the tile image into an arbitrary dest
 /// rect, which is what the stale-scale stretch needs.)
 fn blit_visible(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeVisible);
+
     // The stale-blit composes ALL cached tiles (any bake factor), culled to the
     // screen rect below — a "visible tiles" range in the CURRENT space wouldn't
     // cover stale-factor tiles anyway.
@@ -509,6 +534,120 @@ mod tests {
         }
     }
 
+    #[test]
+    fn region_expansion_keeps_resources_across_a_tile_edge_for_ancestor_and_variant_blur() {
+        use super::query_paint_region;
+        use crate::tiles::grid::{Bounds, TileGrid, TileRange};
+        use std::collections::HashSet;
+        for inherited_variant in [false, true] {
+            for factor in [0.05, 1.0, 4.0] {
+                let mut pool = ShapesPool::new();
+                pool.upsert(blurred(1, EffectKind::BackgroundBlur, 40.0));
+                pool.upsert(Shape {
+                    id: 2,
+                    parent: if inherited_variant { 0 } else { 1 },
+                    kind: if inherited_variant {
+                        Kind::Instance
+                    } else {
+                        Kind::Rect
+                    },
+                    instance_variant: inherited_variant.then_some(1),
+                    ..Shape::default()
+                });
+                pool.upsert(Shape {
+                    id: 3,
+                    ..Shape::default()
+                });
+                let mut grid = TileGrid::new();
+                grid.update(
+                    2,
+                    TileRange {
+                        min_col: 0,
+                        max_col: 0,
+                        min_row: 0,
+                        max_row: 0,
+                    },
+                );
+                grid.update(
+                    3,
+                    TileRange {
+                        min_col: 1,
+                        max_col: 1,
+                        min_row: 0,
+                        max_row: 0,
+                    },
+                );
+                let region = query_paint_region(
+                    &grid,
+                    &pool,
+                    Bounds {
+                        x: 0.,
+                        y: 0.,
+                        w: 512.,
+                        h: 512.,
+                    },
+                    factor,
+                );
+                assert!(region.bucket > 0);
+                assert_eq!(region.candidates, HashSet::from([2, 3]));
+                let context = region
+                    .relevant
+                    .unwrap_or_else(|| super::relevant_ids_for_tile(&region.candidates, &pool));
+                let expected = if inherited_variant {
+                    HashSet::from([2, 3])
+                } else {
+                    HashSet::from([1, 2, 3])
+                };
+                assert_eq!(context, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn region_without_effects_preserves_parent_context_for_painting() {
+        use super::query_paint_region;
+        use crate::tiles::grid::{Bounds, TileGrid, TileRange};
+        use std::collections::HashSet;
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            kind: Kind::Frame,
+            ..Shape::default()
+        });
+        pool.upsert(Shape {
+            id: 2,
+            parent: 1,
+            ..Shape::default()
+        });
+        let mut grid = TileGrid::new();
+        grid.update(
+            2,
+            TileRange {
+                min_col: -1,
+                max_col: -1,
+                min_row: 0,
+                max_row: 0,
+            },
+        );
+        let region = query_paint_region(
+            &grid,
+            &pool,
+            Bounds {
+                x: -512.,
+                y: 0.,
+                w: 512.,
+                h: 512.,
+            },
+            2.,
+        );
+        assert_eq!(region.bucket, 0);
+        assert_eq!(region.candidates, HashSet::from([2]));
+        let context = region
+            .relevant
+            .unwrap_or_else(|| super::relevant_ids_for_tile(&region.candidates, &pool));
+        assert_eq!(context, HashSet::from([1, 2]));
+    }
+
     /// A backgroundBlur READS the scratch's rendered pixels just as a layer blur
     /// WRITES into them, so it must claim the same margin. Budgeting only the
     /// layer blur leaves a frosted panel straddling a tile boundary resolving
@@ -572,3 +711,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+#[path = "compose_chrome_tests_metal.rs"]
+mod chrome_tests_metal;

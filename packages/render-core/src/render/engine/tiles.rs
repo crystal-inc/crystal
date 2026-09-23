@@ -17,6 +17,7 @@ use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen
 pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> {
     state.bake_factors.remove(&tile);
     state.tile_content_versions.remove(&tile);
+    state.content_hash_cache.remove(tile);
     state.textures.remove(tile)
 }
 
@@ -135,6 +136,9 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
 /// (This replaced the old O(scene) timesliced grid reindex — the 300–566 ms zoom
 /// stall — with a scalar bump + a fresh schedule.)
 pub(super) fn start_settle_retile(state: &mut RenderState) {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileRetile);
+
     // RETAIN the OUTGOING band as a previous generation so the settle re-bake never
     // blanks (coverage-aware retain — Chromium `cc`'s model, one generation deep).
     // Snapshot each on-screen cached tile BEFORE the bump: Skia copy-on-write keeps
@@ -225,7 +229,7 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         // layout isn't cached yet (first frame); the pre-pass re-derives this
         // node's range once it lays out (see `layout_text_nodes`).
         let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
-            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, state.text_layout.get(&id))
+            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, state.valid_cached_text(id))
         } else {
             [0.0, 0.0, eff.w, eff.h]
         };

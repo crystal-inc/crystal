@@ -62,7 +62,7 @@ describe('LodSystem', () => {
     expect(markAll).not.toHaveBeenCalled();
   });
 
-  it('marks all dirty + updates flags when a zoom crosses a flag boundary', () => {
+  it('updates flags without invalidating the scene when zoom crosses a boundary', () => {
     const { context, markAll, viewport, lodFlags } = makeContext(1);
     const sys = new LodSystem();
     sys.init(context);
@@ -73,14 +73,14 @@ describe('LodSystem', () => {
     viewport.scale = 0.15;
     sys.update(makeDirty({ viewport: true }));
 
-    expect(markAll).toHaveBeenCalledTimes(1);
+    expect(markAll).not.toHaveBeenCalled();
     expect(lodFlags.showShadows).toBe(false);
     expect(lodFlags.showContainerLabels).toBe(false);
     expect(lodFlags.solidFills).toBe(true);
     expect(lodFlags.showText).toBe(true); // text only hides VERY far out
   });
 
-  it('restores flags + marks all dirty when zooming back in', () => {
+  it('restores flags without invalidating the scene when zooming back in', () => {
     const { context, markAll, viewport, lodFlags } = makeContext(0.15);
     const sys = new LodSystem();
     sys.init(context);
@@ -89,7 +89,7 @@ describe('LodSystem', () => {
     viewport.scale = 1;
     sys.update(makeDirty({ viewport: true }));
 
-    expect(markAll).toHaveBeenCalledTimes(1);
+    expect(markAll).not.toHaveBeenCalled();
     expect(lodFlags).toEqual(FULL_DETAIL);
   });
 
