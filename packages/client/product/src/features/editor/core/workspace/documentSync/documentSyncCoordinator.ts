@@ -80,6 +80,7 @@ export class DocumentSyncCoordinator {
 
   private async drain(accountId: string, signal: AbortSignal): Promise<void> {
     const { outbox, transport } = this.dependencies;
+    const renewed = new Set<string>();
     const assertAccount = () => {
       signal.throwIfAborted();
       if (this.dependencies.getAccountId() !== accountId)
@@ -104,22 +105,56 @@ export class DocumentSyncCoordinator {
           state: 'transferring',
         });
       }
-      if (record.state !== 'committing') {
+      let payload: unknown;
+      try {
+        let replayed = false;
+        if (record.state !== 'committing') {
+          assertAccount();
+          try {
+            const uploaded = await transport.upload(record, signal);
+            assertAccount();
+            if (uploaded.uploadId !== record.uploadId)
+              throw new Error(
+                'The upload ticket does not match the pending bytes.',
+              );
+            record = await outbox.setTransfer(record.operationId, {
+              uploadUrl: record.uploadUrl,
+              uploadId: uploaded.uploadId,
+              state: 'committing',
+            });
+          } catch (error) {
+            if (!hasStatus(error, 403)) throw error;
+            // HEAD has no error body. The authenticated commit resolves a lost
+            // receipt or reports the exact ticket error; status alone cannot
+            // distinguish expiry from revoked document/session authority.
+            assertAccount();
+            payload = await this.dependencies.commit(record, signal);
+            replayed = true;
+          }
+        }
         assertAccount();
-        const uploaded = await transport.upload(record, signal);
+        if (!replayed) payload = await this.dependencies.commit(record, signal);
+      } catch (error) {
         assertAccount();
-        if (uploaded.uploadId !== record.uploadId)
-          throw new Error(
-            'The upload ticket does not match the pending bytes.',
-          );
-        record = await outbox.setTransfer(record.operationId, {
-          uploadUrl: record.uploadUrl,
-          uploadId: uploaded.uploadId,
-          state: 'committing',
+        if (
+          !hasStatus(error, 403) ||
+          !('code' in error) ||
+          error.code !== 'UPLOAD_ACCESS_DENIED' ||
+          renewed.has(record.operationId)
+        )
+          throw error;
+        renewed.add(record.operationId);
+        // Ticket issuance rechecks document authority. Keep the old durable
+        // record until a replacement is authorized and saved atomically.
+        const ticket = await this.dependencies.createTicket(record, signal);
+        assertAccount();
+        await outbox.setTransfer(record.operationId, {
+          uploadUrl: ticket.url,
+          uploadId: ticket.uploadId,
+          state: 'transferring',
         });
+        continue;
       }
-      assertAccount();
-      const payload = await this.dependencies.commit(record, signal);
       assertAccount();
       let receipt: DocumentSyncReceipt;
       if (record.kind === 'seed') {
@@ -180,9 +215,14 @@ export function createDocumentSyncHttp(input: {
     );
     if (!response.ok) {
       if (response.status === 401) input.session.invalidate();
+      const payload: unknown = await response.json().catch(() => null);
+      const code = z.object({ error: z.string() }).safeParse(payload);
       throw Object.assign(
         new Error('Could not sync this document. Please retry.'),
-        { status: response.status },
+        {
+          status: response.status,
+          code: code.success ? code.data.error : null,
+        },
       );
     }
     return response.json();
@@ -224,4 +264,16 @@ export function createDocumentSyncHttp(input: {
       );
     },
   };
+}
+
+function hasStatus(
+  error: unknown,
+  status: number,
+): error is object & { status: number } {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'status' in error &&
+    error.status === status
+  );
 }

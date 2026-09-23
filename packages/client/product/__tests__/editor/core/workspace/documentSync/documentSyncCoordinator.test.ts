@@ -1,7 +1,10 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { expect, it, vi } from 'vitest';
 import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
-import { DocumentSyncCoordinator } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
+import {
+  DocumentSyncCoordinator,
+  createDocumentSyncHttp,
+} from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
 
 function fixture() {
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
@@ -159,4 +162,187 @@ it('resumes the same ticket and operation after an interrupted transfer', async 
   await f.make().resume('a');
   expect(f.upload.mock.calls[0][0]).toEqual(f.upload.mock.calls[1][0]);
   expect(f.createTicket).toHaveBeenCalledTimes(1);
+});
+
+it.each(['transferring', 'committing'] as const)(
+  'renews an expired %s ticket once while retaining frozen identity',
+  async (state) => {
+    const f = fixture();
+    const seed = await f.outbox.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'w',
+      bytes: new Uint8Array([1, 2]),
+    });
+    await f.outbox.setTransfer(seed.operationId, {
+      state,
+      uploadId: 'expired',
+      uploadUrl: 'https://server/rpc/uploads/expired',
+    });
+    if (state === 'transferring')
+      f.upload.mockRejectedValueOnce(
+        Object.assign(new Error('HEAD denied'), { status: 403 }),
+      );
+    f.commit.mockRejectedValueOnce(
+      Object.assign(new Error('Expired ticket'), {
+        status: 403,
+        code: 'UPLOAD_ACCESS_DENIED',
+      }),
+    );
+    await f.make().resume('a');
+    expect(f.createTicket).toHaveBeenCalledTimes(1);
+    expect(f.commit.mock.calls[0][0]).toMatchObject({
+      operationId: seed.operationId,
+      uploadId: 'expired',
+    });
+    expect(f.commit.mock.calls[1][0]).toMatchObject({
+      operationId: seed.operationId,
+      uploadId: 'staged-test',
+      sha256: seed.sha256,
+      bytes: seed.bytes,
+    });
+    expect(await f.outbox.get(seed.operationId)).toBeNull();
+  },
+);
+
+it.each([
+  { status: 401, code: 'UPLOAD_ACCESS_DENIED' },
+  { status: 403, code: 'AUTH_REQUEST_FORBIDDEN' },
+  { status: 403 },
+])('does not renew after auth/ambiguous commit failure %j', async (failure) => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  await f.outbox.setTransfer(seed.operationId, {
+    state: 'committing',
+    uploadId: 'old',
+    uploadUrl: 'https://server/rpc/uploads/old',
+  });
+  f.commit.mockRejectedValue(Object.assign(new Error('Denied'), failure));
+  await expect(f.make().resume('a')).rejects.toThrow('Denied');
+  expect(f.createTicket).not.toHaveBeenCalled();
+  expect((await f.outbox.get(seed.operationId))?.bytes).toEqual(seed.bytes);
+});
+
+it('bounds repeated ticket denial to one renewal per drain', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  await f.outbox.setTransfer(seed.operationId, {
+    state: 'committing',
+    uploadId: 'old',
+    uploadUrl: 'https://server/rpc/uploads/old',
+  });
+  f.commit.mockRejectedValue(
+    Object.assign(new Error('Denied'), {
+      status: 403,
+      code: 'UPLOAD_ACCESS_DENIED',
+    }),
+  );
+  await expect(f.make().resume('a')).rejects.toThrow('Denied');
+  expect(f.createTicket).toHaveBeenCalledTimes(1);
+  expect(f.commit).toHaveBeenCalledTimes(2);
+  expect((await f.outbox.get(seed.operationId))?.sha256).toBe(seed.sha256);
+});
+
+it('exposes exact commit error codes for renewal without conflating auth denial', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  const http = createDocumentSyncHttp({
+    baseUrl: 'https://server',
+    getAccountId: () => 'a',
+    session: { getCsrfToken: async () => 'csrf', invalidate: vi.fn() },
+    fetch: vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: 'UPLOAD_ACCESS_DENIED' }), {
+          status: 403,
+        }),
+    ),
+  });
+  await expect(
+    http.commit(seed, new AbortController().signal),
+  ).rejects.toMatchObject({ status: 403, code: 'UPLOAD_ACCESS_DENIED' });
+});
+
+it('retains the old ticket if renewal is denied by document authority', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  const old = await f.outbox.setTransfer(seed.operationId, {
+    state: 'committing',
+    uploadId: 'old',
+    uploadUrl: 'https://server/rpc/uploads/old',
+  });
+  f.commit.mockRejectedValue(
+    Object.assign(new Error('Expired ticket'), {
+      status: 403,
+      code: 'UPLOAD_ACCESS_DENIED',
+    }),
+  );
+  f.createTicket.mockRejectedValue(
+    Object.assign(new Error('Document access denied'), {
+      status: 403,
+      code: 'LOCAL_DOCUMENT_ACCESS_DENIED',
+    }),
+  );
+  await expect(f.make().resume('a')).rejects.toThrow('Document access denied');
+  expect(f.createTicket).toHaveBeenCalledTimes(1);
+  expect(await f.outbox.get(seed.operationId)).toEqual(old);
+  expect(f.upload).not.toHaveBeenCalled();
+});
+
+it('renews an update without changing its generation or update ID', async () => {
+  const f = fixture();
+  const update = await f.outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([2]),
+    generation: 7,
+    updateId: 'stable-update',
+  });
+  await f.outbox.setTransfer(update.operationId, {
+    state: 'committing',
+    uploadId: 'old',
+    uploadUrl: 'https://server/rpc/uploads/old',
+  });
+  const commit = vi.fn(async (_record: typeof update) => ({
+    generation: 7,
+    updateId: 'stable-update',
+    serverSeq: 12,
+    stateHash: 'hash',
+  }));
+  commit.mockRejectedValueOnce(
+    Object.assign(new Error('Expired ticket'), {
+      status: 403,
+      code: 'UPLOAD_ACCESS_DENIED',
+    }),
+  );
+  const coordinator = new DocumentSyncCoordinator({
+    outbox: f.outbox,
+    transport: { upload: f.upload },
+    createTicket: f.createTicket,
+    commit,
+    getAccountId: () => 'a',
+  });
+  await coordinator.resume('a');
+  expect(commit.mock.calls[1][0]).toMatchObject({
+    operationId: update.operationId,
+    generation: 7,
+    updateId: 'stable-update',
+    bytes: update.bytes,
+    sha256: update.sha256,
+  });
+  expect(await f.outbox.get(update.operationId)).toBeNull();
 });
