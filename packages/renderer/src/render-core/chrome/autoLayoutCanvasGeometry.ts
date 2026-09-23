@@ -1,0 +1,266 @@
+import {
+  mapAffinePoint,
+  type Affine2D,
+  type Point,
+} from '@repo/engine/geometry';
+import {
+  resolveCurrentLayoutBox,
+  type FlexSideInsets,
+} from '@repo/engine/layout';
+import type { BaseNode } from '@repo/engine/nodes';
+import {
+  classifyAutoLayoutLines,
+  type AutoLayoutInsertionItem,
+} from '../../interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
+
+export type AutoLayoutCanvasSegment = readonly [Point, Point];
+export type AutoLayoutCanvasQuad = readonly [Point, Point, Point, Point];
+export type AutoLayoutGapAxis = 'main' | 'counter';
+export type AutoLayoutPaddingSide = keyof FlexSideInsets;
+
+export interface AutoLayoutCanvasInput {
+  /** Current effective fields, including preview size/layout/strokes. */
+  readonly node: BaseNode;
+  /** Full effective frame-to-world affine, including every ancestor. */
+  readonly worldAffine: Affine2D;
+  /** Visible flow reservations in structural order, in parent-local axes.
+   * Exclude hidden/absolute children before projection. For transformed children,
+   * supply their reserved AABB, not their untransformed border box. */
+  readonly items: readonly AutoLayoutInsertionItem[];
+  /** From FlexLayoutResolution.stats.lines.map(line => line.itemCount).
+   * Supply for exact Wrap membership, especially with signed overlap. */
+  readonly lineItemCounts?: readonly number[];
+}
+
+export interface AutoLayoutPaddingHandle {
+  readonly id: `padding:${AutoLayoutPaddingSide}`;
+  readonly side: AutoLayoutPaddingSide;
+  readonly value: number;
+  readonly position: Point;
+  /** From the participating stroke's inner edge to the content boundary. */
+  readonly segment: AutoLayoutCanvasSegment;
+}
+
+interface AutoLayoutGapIdentity {
+  readonly id: `gap:${AutoLayoutGapAxis}:${number}:${number}`;
+  readonly axis: AutoLayoutGapAxis;
+  /** Main gaps name their row; counter gaps name the preceding row. */
+  readonly row: number;
+  /** Slot among the supplied flow children, not structural child index. */
+  readonly slot: number;
+}
+
+export interface AutoLayoutGapHandle extends AutoLayoutGapIdentity {
+  readonly value: number | 'Auto';
+  readonly position: Point;
+  readonly segment: AutoLayoutCanvasSegment;
+}
+
+export interface AutoLayoutGapBand extends AutoLayoutGapIdentity {
+  readonly quad: AutoLayoutCanvasQuad;
+}
+
+export interface AutoLayoutCanvasGeometry {
+  readonly contentQuad: AutoLayoutCanvasQuad;
+  readonly paddingHandles: readonly AutoLayoutPaddingHandle[];
+  readonly gapBands: readonly AutoLayoutGapBand[];
+  readonly gapHandles: readonly AutoLayoutGapHandle[];
+  /** Index by flow slot. Shared seams are the very same segments as gap handles.
+   * At a Wrap boundary the canonical slot is the start of the following row. */
+  readonly insertionSegments: readonly AutoLayoutCanvasSegment[];
+}
+
+/** Project existing layout geometry only; this never runs a second flex solver. */
+export function projectAutoLayoutCanvas(
+  input: AutoLayoutCanvasInput,
+): AutoLayoutCanvasGeometry | null {
+  const { node, worldAffine, items } = input;
+  const layout = node.components.children?.flexLayout;
+  const box = resolveCurrentLayoutBox(node);
+  if (!layout || !box) return null;
+
+  const { width, height } = node.components.transform;
+  const { contentInsets: insets, layoutStroke: stroke } = box;
+  const left = insets.left;
+  const right = Math.max(left, width - insets.right);
+  const top = insets.top;
+  const bottom = Math.max(top, height - insets.bottom);
+  const centerX = (left + right) / 2;
+  const centerY = (top + bottom) / 2;
+  const point = (x: number, y: number): Point =>
+    mapAffinePoint(worldAffine, { x, y });
+  const segment = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): AutoLayoutCanvasSegment => [point(x1, y1), point(x2, y2)];
+  const quad = (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ): AutoLayoutCanvasQuad => [
+    point(x1, y1),
+    point(x2, y1),
+    point(x2, y2),
+    point(x1, y2),
+  ];
+  const midpoint = ([a, b]: AutoLayoutCanvasSegment): Point => ({
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  });
+  const padding = (
+    side: AutoLayoutPaddingSide,
+    edge: AutoLayoutCanvasSegment,
+  ): AutoLayoutPaddingHandle => ({
+    id: `padding:${side}`,
+    side,
+    value: box.padding[side],
+    segment: edge,
+    position: midpoint(edge),
+  });
+  const paddingHandles = [
+    padding('top', segment(centerX, stroke.top, centerX, top)),
+    padding('right', segment(width - stroke.right, centerY, right, centerY)),
+    padding(
+      'bottom',
+      segment(centerX, height - stroke.bottom, centerX, bottom),
+    ),
+    padding('left', segment(stroke.left, centerY, left, centerY)),
+  ];
+  const horizontal = layout.direction === 'horizontal';
+  const lines = classifyAutoLayoutLines(
+    items,
+    layout.direction,
+    layout.wrap,
+    input.lineItemCounts,
+  );
+  const mainStart = (item: AutoLayoutInsertionItem) =>
+    horizontal ? item.x : item.y;
+  const mainEnd = (item: AutoLayoutInsertionItem) =>
+    mainStart(item) + (horizontal ? item.width : item.height);
+  const mainSegment = (
+    main: number,
+    crossStart: number,
+    crossEnd: number,
+  ): AutoLayoutCanvasSegment =>
+    horizontal
+      ? segment(main, crossStart, main, crossEnd)
+      : segment(crossStart, main, crossEnd, main);
+  const gapBands: AutoLayoutGapBand[] = [];
+  const gapHandles: AutoLayoutGapHandle[] = [];
+  const insertionSegments: AutoLayoutCanvasSegment[] = [];
+
+  const gap = (
+    axis: AutoLayoutGapAxis,
+    row: number,
+    slot: number,
+    start: number,
+    end: number,
+    crossStart: number,
+    crossEnd: number,
+    value: number | 'Auto',
+  ) => {
+    const identity: AutoLayoutGapIdentity = {
+      id: `gap:${axis}:${row}:${slot}`,
+      axis,
+      row,
+      slot,
+    };
+    const alongX = axis === 'main' ? horizontal : !horizontal;
+    const middle = (start + end) / 2;
+    const seam = alongX
+      ? segment(middle, crossStart, middle, crossEnd)
+      : segment(crossStart, middle, crossEnd, middle);
+    gapHandles.push({
+      ...identity,
+      value,
+      segment: seam,
+      position: midpoint(seam),
+    });
+    if (end > start) {
+      gapBands.push({
+        ...identity,
+        quad: alongX
+          ? quad(start, crossStart, end, crossEnd)
+          : quad(crossStart, start, crossEnd, end),
+      });
+    }
+    return seam;
+  };
+
+  for (const [row, line] of lines.entries()) {
+    const first = line.items[0]!;
+    insertionSegments[line.start] = mainSegment(
+      mainStart(first),
+      line.crossStart,
+      line.crossEnd,
+    );
+    for (let index = 1; index < line.items.length; index++) {
+      const slot = line.start + index;
+      insertionSegments[slot] = gap(
+        'main',
+        row,
+        slot,
+        mainEnd(line.items[index - 1]!),
+        mainStart(line.items[index]!),
+        line.crossStart,
+        line.crossEnd,
+        layout.distribution.mode === 'packed'
+          ? layout.distribution.gap
+          : 'Auto',
+      );
+    }
+    insertionSegments[line.start + line.items.length] = mainSegment(
+      mainEnd(line.items.at(-1)!),
+      line.crossStart,
+      line.crossEnd,
+    );
+  }
+  for (let row = 0; row < lines.length - 1; row++) {
+    const before = lines[row]!;
+    const after = lines[row + 1]!;
+    gap(
+      'counter',
+      row,
+      after.start,
+      before.crossEnd,
+      after.crossStart,
+      Math.min(before.mainStart, after.mainStart),
+      Math.max(before.mainEnd, after.mainEnd),
+      layout.counterAxis.mode === 'space-between'
+        ? 'Auto'
+        : (layout.counterAxis.gap ?? layout.distribution.gap),
+    );
+  }
+  if (items.length === 0) {
+    insertionSegments.push(
+      horizontal
+        ? segment(left, top, left, bottom)
+        : segment(left, top, right, top),
+    );
+  }
+  return {
+    contentQuad: quad(left, top, right, bottom),
+    paddingHandles,
+    gapBands,
+    gapHandles,
+    insertionSegments,
+  };
+}
+
+/** Project the slot selected by resolveAutoLayoutInsertionIndex, without a
+ * second insertion policy. Callers retaining a projection can index its array. */
+export function insertionSegment(
+  input: AutoLayoutCanvasInput,
+  slot: number,
+): AutoLayoutCanvasSegment | null {
+  const geometry = projectAutoLayoutCanvas(input);
+  if (!geometry) return null;
+  return (
+    geometry.insertionSegments[
+      Math.max(0, Math.min(Math.trunc(slot), input.items.length))
+    ] ?? null
+  );
+}
