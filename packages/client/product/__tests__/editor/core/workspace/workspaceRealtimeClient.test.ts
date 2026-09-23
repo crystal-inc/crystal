@@ -160,6 +160,176 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it.each([false, true])(
+    'serializes live frames behind a binary read and ignores disposed reads: %s',
+    async (disposeEarly) => {
+      const doc = await openDoc();
+      const server = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: doc.id },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(server);
+      server.ydoc.getMap('meta').set('downloaded', 'snapshot');
+      const bytes = Y.encodeStateAsUpdate(server.ydoc);
+      const vector = Y.encodeStateVector(server.ydoc);
+      const hash = 'sha256:' + sha256(bytes);
+      const update = captureUpdate(server.ydoc, () =>
+        server.ydoc.getMap('meta').set('downloaded', 'live'),
+      );
+      let complete!: (response: Response) => void;
+      vi.stubGlobal(
+        'fetch',
+        () =>
+          new Promise<Response>((resolve) => {
+            complete = resolve;
+          }),
+      );
+      const socket = new FakeSocket();
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v1', 'proof'],
+        head,
+        webSocketFactory: () => socket,
+      });
+      try {
+        const started = client.start().catch(() => undefined);
+        socket.open();
+        socket.message({
+          kind: 'snapshotPointer',
+          documentId,
+          access: 'viewer',
+          generation: 3,
+          currentServerSeq: 5,
+          stateHash: digest('a'),
+          snapshotUpdateDigest: hash,
+          stateVector: toBase64(vector),
+          digest: hash,
+          byteLength: bytes.byteLength,
+          url: '/rpc/documents/document-1/snapshot',
+        });
+        socket.message({
+          kind: 'remoteUpdate',
+          documentId,
+          generation: 3,
+          updateId: 'remote-after-pointer',
+          serverSeq: 6,
+          stateHash: nextStateHash(digest('a'), update),
+          update: toBase64(update),
+        });
+        expect(head.store.getSnapshot().serverSequence).toBeNull();
+        if (disposeEarly) await client.dispose();
+        complete(new Response(new Uint8Array(bytes)));
+        await started;
+        if (disposeEarly) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBeUndefined();
+        } else {
+          await vi.waitFor(() =>
+            expect(head.store.getSnapshot().serverSequence).toBe(6),
+          );
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBe('live');
+        }
+      } finally {
+        await client.dispose();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+  it.each(['valid', 'digest', 'length', 'moved', 'revoked'] as const)(
+    'verifies binary bootstrap: %s',
+    async (mode) => {
+      const doc = await openDoc();
+      const server = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: doc.id },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(server);
+      server.ydoc.getMap('meta').set('downloaded', 'verified');
+      const bytes = Y.encodeStateAsUpdate(server.ydoc);
+      const hash = 'sha256:' + sha256(bytes);
+      const sockets: FakeSocket[] = [];
+      const head = createWorkspaceHeadController(doc.id);
+      const revoked = vi.fn();
+      const fetcher = vi.fn(
+        async () =>
+          new Response(
+            mode === 'moved' || mode === 'revoked'
+              ? null
+              : new Uint8Array(bytes),
+            {
+              status: mode === 'moved' ? 409 : mode === 'revoked' ? 401 : 200,
+            },
+          ),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        head,
+        webSocketFactory: () => {
+          const socket = new FakeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+        onAuthenticationRevoked: revoked,
+      });
+      try {
+        const started = client.start();
+        const outcome = started.catch((error: unknown) => error);
+        sockets[0]!.open();
+        sockets[0]!.message({
+          kind: 'snapshotPointer',
+          documentId,
+          access: 'viewer',
+          generation: 3,
+          currentServerSeq: 5,
+          stateHash: digest('a'),
+          snapshotUpdateDigest: hash,
+          stateVector: toBase64(Y.encodeStateVector(server.ydoc)),
+          digest: mode === 'digest' ? digest('b') : hash,
+          byteLength: bytes.byteLength + (mode === 'length' ? 1 : 0),
+          url:
+            '/rpc/documents/document-1/snapshot?generation=3&serverSeq=5&digest=' +
+            encodeURIComponent(hash),
+        });
+        if (mode === 'moved') {
+          await vi.waitFor(() => expect(sockets).toHaveLength(2));
+          expect(head.store.getSnapshot().serverSequence).toBeNull();
+          sockets[1]!.open();
+          sockets[1]!.message(accepted(doc, { generation: 4 }));
+          await outcome;
+          expect(head.store.getSnapshot().generation).toBe(4);
+        } else if (mode === 'valid') {
+          await started;
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBe('verified');
+          expect(head.store.getSnapshot().serverSequence).toBe(5);
+          expect(fetcher).toHaveBeenCalledWith(
+            expect.stringContaining('https://crystal.test/rpc/documents/'),
+            expect.objectContaining({
+              credentials: 'include',
+              cache: 'no-store',
+            }),
+          );
+        } else {
+          const error = await outcome;
+          expect(error).toBeInstanceOf(WorkspaceRealtimeProtocolError);
+          if (mode !== 'revoked')
+            expect(error).toHaveProperty(
+              'message',
+              'DOCUMENT_SNAPSHOT_DIGEST_MISMATCH',
+            );
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBeUndefined();
+          if (mode === 'revoked') expect(revoked).toHaveBeenCalledOnce();
+        }
+      } finally {
+        await client.dispose();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
   it('keeps the recorded 76px LIVE label unchanged while sending real user edits, then resumes its 75px intrinsic layout', async () => {
     const doc = await openDoc();
     const connected = await startConnected({ doc });
