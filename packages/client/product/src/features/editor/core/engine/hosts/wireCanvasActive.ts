@@ -11,5 +11,11 @@ import type { NativeRenderCoreHost } from '@/platform';
  */
 export function wireCanvasActive(host: NativeRenderCoreHost): () => void {
   host.setCanvasActive(true);
-  return () => host.setCanvasActive(false);
+  // The Metal layer is behind the webview. Clear the page background only
+  // while that layer is live; other routes need the opaque page background.
+  document.documentElement.classList.add('native-canvas-active');
+  return () => {
+    document.documentElement.classList.remove('native-canvas-active');
+    host.setCanvasActive(false);
+  };
 }

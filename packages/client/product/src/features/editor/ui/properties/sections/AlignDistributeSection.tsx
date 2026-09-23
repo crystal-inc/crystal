@@ -69,7 +69,7 @@ function AlignButton({
       title={label}
       onClick={onClick}
       disabled={disabled}
-      className='inline-flex h-6 w-6 items-center justify-center rounded text-foreground-secondary hover:bg-[var(--color-surface-tertiary)] disabled:opacity-30 disabled:hover:bg-transparent'
+      className='inline-flex h-6 w-6 items-center justify-center rounded text-foreground-secondary hover:bg-bg-tertiary disabled:opacity-30 disabled:hover:bg-transparent'
     >
       {icon}
     </button>

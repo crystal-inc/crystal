@@ -121,6 +121,14 @@
   body {
     font-family: var(--font-sans);
     font-weight: 375;
+    color: var(--foreground);
+    background: var(--bg);
+  }
+
+  /* The native canvas is a Metal layer behind the transparent webview.
+     An opaque page background would hide both its lighter surface and shapes. */
+  .native-canvas-active body {
+    background: transparent;
   }
 
   /* Canvas app: never scroll or rubber-band the PAGE. Harmless on desktop
@@ -211,6 +219,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* Safe-area insets (iOS notch / status bar / home indicator), exposed as
      tokens so floating chrome can clear them under `viewport-fit=cover`. On
      every non-iOS target `env(safe-area-inset-*)` resolves to 0px, so these are
@@ -432,36 +441,37 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Background */
-  --bg: #0f0f14;
-  --bg-secondary: #161620;
-  --bg-tertiary: #1e1e2a;
+  --bg: #101010;
+  --bg-secondary: #151515;
+  --bg-tertiary: #222222;
 
   /* Surface (panels, cards) */
   --surface: rgba(255, 255, 255, 0.06);
   --surface-hover: rgba(255, 255, 255, 0.1);
   --surface-active: rgba(255, 255, 255, 0.14);
-  --surface-elevated: rgba(30, 30, 45, 0.85);
+  --surface-elevated: #222222;
 
   /* Primary */
   --primary: #6b8aff;
   --primary-hover: #839eff;
-  --primary-foreground: #0f0f14;
+  --primary-foreground: #101010;
 
   /* Accent */
   --accent: #9b7fff;
   --accent-hover: #b199ff;
-  --accent-foreground: #0f0f14;
+  --accent-foreground: #101010;
 
   /* AI accent — pink, slightly cooler for dark mode. */
   --ai: #e29aed;
   --ai-hover: #f1b0ff;
 
   /* Foreground (text) */
-  --foreground: #eaedf3;
-  --foreground-secondary: #eaedf3;
-  --foreground-muted: #eaedf3;
-  --foreground-subtle: #8a8a8a;
+  --foreground: #e8e8e8;
+  --foreground-secondary: #d1d1d1;
+  --foreground-muted: #b8b8b8;
+  --foreground-subtle: #a8a8a8;
 
   /* Borders */
   --border: rgba(255, 255, 255, 0.1);
@@ -507,45 +517,45 @@
   --page-group-purple: #9b7fff;
 
   /* App chrome (dark) — same roles, inverted ramp. */
-  --app-shell-bg: #17171b;
-  --app-surface-bg: #1f1f26;
-  --app-control-bg: rgba(255, 255, 255, 0.06);
-  --app-control-hover-bg: rgba(255, 255, 255, 0.1);
-  --app-menu-fg: rgba(234, 237, 243, 0.68);
-  --app-menu-selected-bg: rgba(255, 255, 255, 0.18);
-  --app-row-hover-bg: rgba(255, 255, 255, 0.08);
-  --app-inverted-bg: #2b2b31;
+  --app-shell-bg: #101010;
+  --app-surface-bg: #151515;
+  --app-control-bg: #2b2b2d;
+  --app-control-hover-bg: #343436;
+  --app-menu-fg: #dedede;
+  --app-menu-selected-bg: #2b2b2d;
+  --app-row-hover-bg: #242424;
+  --app-inverted-bg: #2b2b2d;
   --app-inverted-foreground: #ffffff;
-  --app-ink: #eaedf3;
-  --app-label-muted: rgba(234, 237, 243, 0.55);
+  --app-ink: #e8e8e8;
+  --app-label-muted: #a8a8a8;
 
   /* Glass */
-  --glass-bg: rgba(255, 255, 255, 0.14);
+  --glass-bg: rgba(21, 21, 21, 0.93);
   /* See light-theme block for what this drives. */
-  --glass-surface-rgb: 255 255 255;
+  --glass-surface-rgb: 21 21 21;
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-shadow:
     0 1px 2px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.12),
     inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
   --glass-blur: 20px;
 
-  /* Panel (floating, nearly solid with subtle glass) */
-  --panel-bg: rgba(20, 20, 28, 0.97);
-  --panel-border: rgba(255, 255, 255, 0.08);
+  /* Panel (floating, opaque over the native canvas) */
+  --panel-bg: #151515;
+  --panel-border: rgba(255, 255, 255, 0.14);
   --panel-shadow:
     0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.1),
     0 8px 20px rgba(0, 0, 0, 0.15), 0 24px 48px rgba(0, 0, 0, 0.2);
-  --panel-separator: rgba(255, 255, 255, 0.06);
-  --panel-input-bg: rgba(255, 255, 255, 0.04);
+  --panel-separator: rgba(255, 255, 255, 0.1);
+  --panel-input-bg: #2b2b2d;
 
   /* See light block. Inverted to a light cool tone so inactive pins stay
      visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
   --constraint-idle: #d3dbf5;
 
-  /* Scrollbar (dark) — the dark-theme property-input surface. */
-  --scrollbar-thumb: var(--panel-input-bg);
-  --scrollbar-thumb-hover: var(--panel-input-bg);
-  --scrollbar-thumb-active: var(--panel-input-bg);
+  /* Scrollbar (dark) — distinct from the input surface so the thumb stays visible. */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.24);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
+  --scrollbar-thumb-active: rgba(255, 255, 255, 0.45);
 
   /* Primary button glass */
   --primary-gradient: linear-gradient(
