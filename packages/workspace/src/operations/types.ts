@@ -161,6 +161,8 @@ export interface SetTextContentInput {
 export interface ApplyAutoLayoutInput {
   nodeIds: readonly NodeId[];
   config?: Partial<FlexLayout>;
+  /** Nest a single already-laid-out host in a new Auto Layout frame. */
+  wrapExistingAutoLayout?: boolean;
 }
 
 export interface RemoveAutoLayoutInput {
