@@ -1,0 +1,162 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { expect, it, vi } from 'vitest';
+import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
+import { DocumentSyncCoordinator } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
+
+function fixture() {
+  const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+  const upload = vi.fn(async (record: { operationId: string }) => {
+    expect(await outbox.get(record.operationId)).not.toBeNull();
+    return { uploadId: 'staged-test' };
+  });
+  const commit = vi.fn(
+    async (record: Awaited<ReturnType<typeof outbox.freezeSeed>>) => ({
+      documentId: record.workspaceId,
+      generation: 1,
+      snapshotDigest: record.sha256,
+    }),
+  );
+  const createTicket = vi.fn(async () => ({
+    uploadId: 'staged-test',
+    url: 'https://server/rpc/uploads/staged-test',
+  }));
+  const make = () =>
+    new DocumentSyncCoordinator({
+      outbox,
+      transport: { upload },
+      createTicket,
+      commit,
+      getAccountId: () => 'a',
+    });
+  return { outbox, upload, commit, createTicket, make };
+}
+
+it('restarts at commit after a lost response, retaining exact seed identity through later edits', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1, 2]),
+  });
+  f.commit.mockRejectedValueOnce(new Error('Lost response'));
+  await expect(f.make().resume('a')).rejects.toThrow('Lost response');
+  expect((await f.outbox.get(seed.operationId))?.state).toBe('committing');
+  const coordinator = f.make();
+  await coordinator.enqueueUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'u1',
+    bytes: new Uint8Array([3]),
+  });
+  await coordinator.enqueueUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'u2',
+    bytes: new Uint8Array([4]),
+  });
+  expect((await f.outbox.get(seed.operationId))?.bytes).toEqual(
+    new Uint8Array([1, 2]),
+  );
+  expect((await f.outbox.get(seed.operationId))?.sha256).toBe(seed.sha256);
+  // Retry the seed alone; update ordering belongs to the realtime handoff task.
+  f.commit.mockImplementation(async (record) =>
+    record.kind === 'seed'
+      ? {
+          documentId: record.workspaceId,
+          generation: 1,
+          snapshotDigest: record.sha256,
+        }
+      : Promise.reject(new Error('Update queued')),
+  );
+  await coordinator.resume('a').catch(() => undefined);
+  expect(
+    f.upload.mock.calls.filter(
+      ([record]) => record.operationId === seed.operationId,
+    ),
+  ).toHaveLength(1);
+  expect(
+    f.commit.mock.calls.filter(
+      ([record]) => record.operationId === seed.operationId,
+    ),
+  ).toHaveLength(2);
+  expect(await f.outbox.get(seed.operationId)).toBeNull();
+});
+
+it('coalesces concurrent resume and leaves another account untouched', async () => {
+  const f = fixture();
+  await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  const other = await f.outbox.freezeSeed({
+    accountId: 'b',
+    workspaceId: 'w',
+    bytes: new Uint8Array([2]),
+  });
+  const coordinator = f.make();
+  await Promise.all([
+    coordinator.resume('a'),
+    coordinator.resume('a'),
+    coordinator.resume('a'),
+  ]);
+  expect(f.upload).toHaveBeenCalledTimes(1);
+  expect(await f.outbox.get(other.operationId)).not.toBeNull();
+  await expect(coordinator.resume('b')).rejects.toThrow();
+});
+
+it('keeps the ticket and frozen bytes after 401, resuming only when explicitly authenticated', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  f.upload.mockRejectedValueOnce(
+    Object.assign(new Error('Expired session'), { status: 401 }),
+  );
+  const coordinator = f.make();
+  await expect(coordinator.resume('a')).rejects.toThrow('Expired session');
+  expect((await f.outbox.get(seed.operationId))?.uploadUrl).toContain(
+    'staged-test',
+  );
+  await f.make().resume('a');
+  expect(f.createTicket).toHaveBeenCalledTimes(1);
+  expect(f.upload).toHaveBeenCalledTimes(2);
+  expect(await f.outbox.get(seed.operationId)).toBeNull();
+});
+
+it('does not clear immutable bytes when a receipt refers to another snapshot', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  f.commit.mockResolvedValueOnce({
+    documentId: 'w',
+    generation: 1,
+    snapshotDigest: 'wrong',
+  });
+  await expect(f.make().resume('a')).rejects.toThrow('receipt');
+  expect((await f.outbox.get(seed.operationId))?.bytes).toEqual(seed.bytes);
+  expect((await f.outbox.get(seed.operationId))?.state).toBe('committing');
+});
+
+it('resumes the same ticket and operation after an interrupted transfer', async () => {
+  const f = fixture();
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  f.upload.mockRejectedValueOnce(new Error('Offline'));
+  await expect(f.make().resume('a')).rejects.toThrow('Offline');
+  const pending = await f.outbox.get(seed.operationId);
+  expect(pending?.uploadUrl).toBe('https://server/rpc/uploads/staged-test');
+  await f.make().resume('a');
+  expect(f.upload.mock.calls[0][0]).toEqual(f.upload.mock.calls[1][0]);
+  expect(f.createTicket).toHaveBeenCalledTimes(1);
+});

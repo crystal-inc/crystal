@@ -1,0 +1,177 @@
+type BaseRecord = Readonly<{
+  accountId: string;
+  workspaceId: string;
+  operationId: string;
+  bytes: Uint8Array;
+  sha256: string;
+  byteLength: number;
+  uploadUrl: string | null;
+  uploadId: string | null;
+  state: 'frozen' | 'transferring' | 'committing';
+}>;
+
+export type OutboxRecord = BaseRecord &
+  (
+    | Readonly<{ kind: 'seed'; generation: null; updateId: null }>
+    | Readonly<{ kind: 'update'; generation: number; updateId: string }>
+  );
+export type SeedInput = Pick<BaseRecord, 'accountId' | 'workspaceId' | 'bytes'>;
+export type UpdateInput = SeedInput & { generation: number; updateId: string };
+
+/** Route-independent storage: no open WorkspaceDoc or live CRDT is required. */
+export class DocumentSyncOutbox {
+  private readonly database: Promise<IDBDatabase>;
+
+  constructor(input: { indexedDB?: IDBFactory; name?: string } = {}) {
+    this.database = new Promise((resolve, reject) => {
+      const request = (input.indexedDB ?? globalThis.indexedDB).open(
+        input.name ?? 'crystal-document-sync-outbox',
+        1,
+      );
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore('operations', {
+          keyPath: 'operationId',
+        });
+        store.createIndex('account', 'accountId');
+        store.createIndex('identity', 'identity', { unique: true });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  freezeSeed(input: SeedInput): Promise<OutboxRecord> {
+    return this.freeze({
+      ...input,
+      kind: 'seed',
+      generation: null,
+      updateId: null,
+    });
+  }
+
+  freezeUpdate(input: UpdateInput): Promise<OutboxRecord> {
+    return this.freeze({ ...input, kind: 'update' });
+  }
+
+  private async freeze(
+    input: SeedInput &
+      (
+        | { kind: 'seed'; generation: null; updateId: null }
+        | { kind: 'update'; generation: number; updateId: string }
+      ),
+  ): Promise<OutboxRecord> {
+    // Copy before the first await: callers may continue editing immediately.
+    const bytes = input.bytes.slice();
+    if (!bytes.length || bytes.length > 128 * 1024 * 1024)
+      throw new Error('This document is too large to sync (maximum 128 MiB).');
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    const identity = JSON.stringify([
+      input.accountId,
+      input.workspaceId,
+      input.kind,
+      input.generation,
+      input.updateId,
+    ]);
+    const record: OutboxRecord = {
+      ...input,
+      bytes,
+      sha256,
+      byteLength: bytes.length,
+      operationId: crypto.randomUUID(),
+      uploadUrl: null,
+      uploadId: null,
+      state: 'frozen',
+    };
+    return this.transaction('readwrite', (store, done, fail) => {
+      const request = store.index('identity').get(identity);
+      request.onsuccess = () => {
+        const existing: OutboxRecord | undefined = request.result;
+        if (existing) {
+          if (input.kind === 'update' && existing.sha256 !== sha256) {
+            fail(
+              new Error('An update ID cannot be reused for different bytes.'),
+            );
+            return;
+          }
+          done(existing);
+        } else {
+          store.add({ ...record, identity });
+          done(record);
+        }
+      };
+    });
+  }
+
+  get(operationId: string): Promise<OutboxRecord | null> {
+    return this.transaction('readonly', (store, done) => {
+      const request = store.get(operationId);
+      request.onsuccess = () => done(request.result ?? null);
+    });
+  }
+
+  list(accountId: string): Promise<OutboxRecord[]> {
+    return this.transaction('readonly', (store, done) => {
+      const request = store.index('account').getAll(accountId);
+      request.onsuccess = () => done(request.result);
+    });
+  }
+
+  setTransfer(
+    operationId: string,
+    transfer: Pick<BaseRecord, 'uploadUrl' | 'uploadId' | 'state'>,
+  ): Promise<OutboxRecord> {
+    return this.transaction('readwrite', (store, done, fail) => {
+      const request = store.get(operationId);
+      request.onsuccess = () => {
+        if (!request.result) {
+          fail(new Error('The pending upload no longer exists.'));
+          return;
+        }
+        const record = { ...request.result, ...transfer };
+        store.put(record);
+        done(record);
+      };
+    });
+  }
+
+  remove(operationId: string): Promise<void> {
+    return this.transaction('readwrite', (store, done) => {
+      store.delete(operationId);
+      done(undefined);
+    });
+  }
+
+  private async transaction<T>(
+    mode: IDBTransactionMode,
+    run: (
+      store: IDBObjectStore,
+      done: (value: T) => void,
+      fail: (error: Error) => void,
+    ) => void,
+  ): Promise<T> {
+    const database = await this.database;
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction('operations', mode);
+      let result: T;
+      transaction.oncomplete = () => resolve(result);
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () =>
+        reject(
+          transaction.error ?? new Error('Could not save the pending upload.'),
+        );
+      run(
+        transaction.objectStore('operations'),
+        (value) => {
+          result = value;
+        },
+        (error) => {
+          transaction.abort();
+          reject(error);
+        },
+      );
+    });
+  }
+}
