@@ -58,7 +58,7 @@ Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, et
 
 `pnpm sync:rules` chains into `sync:agents`, so you never need to call both manually. `postinstall` runs `sync:rules` automatically after `pnpm install`.
 
-**A README that lives in a private submodule (`apps/server`) is NEVER published as a rule here.** `crystal` is public and `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would republish a private design into the public tree with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so another submodule would be covered by its manifest data line alone. When editing that README, the private repository is the only place the change lands — agents working in `apps/server` read the README directly.
+**A README that lives in a private submodule (`apps/server`) is NEVER published as a rule here.** `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would copy that repository's design into this one with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so another submodule would be covered by its manifest data line alone. When editing that README, the private repository is the only place the change lands — agents working in `apps/server` read the README directly.
 
 For deeper context on how rules, skills, and instructions are authored and propagated across agent integrations, see the `oneagent` skill in `.oneagent/skills/oneagent/`.
 
@@ -121,9 +121,9 @@ handoffs under that directory live on the author's machine and are **never
 committed**, even though the work they describe is. Other project documentation
 under `docs/` is committed normally.
 
-This repository is public, and a planning document describes intent, tradeoffs
-and unshipped direction that nobody has decided to publish. The code is the
-deliverable; the reasoning that produced it is not.
+A planning document describes intent, tradeoffs and unshipped direction that
+nobody has decided to share. The code is the deliverable; the reasoning that
+produced it is not.
 
 Skills that generate these documents are configured accordingly, but they are
 third-party defaults and can drift back on update — so if you find a plan or

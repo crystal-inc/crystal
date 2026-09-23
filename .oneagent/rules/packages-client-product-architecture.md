@@ -33,13 +33,28 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
 
 Consumers import through explicit subpaths — there is no root barrel.
 
-| Import                                     | What                                      |
-| ------------------------------------------ | ----------------------------------------- |
-| `@repo/product/ProductApp`                 | the whole application, rendered by a host |
-| `@repo/product/composition`                | service composition for the running app   |
-| `@repo/product/createLocalProductServices` | the local (browser/native) service set    |
-| `@repo/product/platform`                   | `ClientHost` contract + registry          |
-| `@repo/product/styles.css`                 | the product stylesheet                    |
+| Import | What |
+| --- | --- |
+| `@repo/product/ProductApp` | the whole application, rendered by a host |
+| `@repo/product/composition` | service composition for the running app |
+| `@repo/product/createLocalProductServices` | the local (browser/native) service set |
+| `@repo/product/platform` | `ClientHost` contract + registry |
+| `@repo/product/design-agent` | the design-agent surface: durable runs, the canvas review, protocol types |
+| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
+| `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
+| `@repo/product/styles.css` | the product stylesheet |
+
+`editor-engine` is published for the headless `@repo/perf` harness, which boots
+the real editor to count work. A harness supplying its own state provider or
+its own plugin subset would drift from production without anyone noticing, so
+the composition is exported rather than re-implemented.
+
+`bench` is published for the same harness's committed-scene generator
+(`testing/perf/cli/generateScenes.ts`): it builds the exact scenes these
+scene-building functions already produce and captures them as fixtures, so a
+second hand-written scene builder can never quietly diverge from the one the
+in-app bench screens use.
 
 ## `ClientHost` — the one platform seam
 
@@ -212,6 +227,8 @@ prop, no `forwardRef`.
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
 - **Colours come from theme tokens**, never hardcoded values.
+- **Never import `@repo/product/testing` from production code** — the subpath
+  export exists so test-only usage stays visible in imports.
 
 ## Testing
 

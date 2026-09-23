@@ -1,0 +1,330 @@
+name: perf
+
+on: pull_request
+
+concurrency:
+  group: perf-${{ github.head_ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  bench:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+
+      # Before the toolchain, not after: a scoped-out run then pays for the
+      # checkout alone. Step-level, never `on: paths` — that would leave a
+      # required check permanently pending on out-of-scope pull requests.
+      - name: Skip unless perf-relevant paths changed
+        id: scope
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          CHANGED=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          # Herestring, never `echo |`: `grep -q` closes the pipe on its first
+          # match, and under pipefail that SIGPIPE reads as "no match".
+          if grep -qE '^(packages/(engine|renderer|render-core|workspace|paint|shared|client/product)|testing/perf)/' <<< "$CHANGED"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup pnpm
+        if: steps.scope.outputs.run == 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # crystal is private: an unauthenticated fetch fails every run. A 404
+      # from the refs API means "not recorded yet" (normal); any other
+      # failure is real and must not collapse into that same signal.
+      - name: Fetch baseline branch
+        id: baseline_fetch
+        if: steps.scope.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -o pipefail
+          if REF_OUT=$(gh api "repos/$REPO/git/ref/heads/perf-baselines" 2>&1); then
+            CRED=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)
+            # Actions masks the token, not its base64 encoding, and this rides
+            # in argv. Register the derived form before it is ever used.
+            echo "::add-mask::$CRED"
+            if git -c http.extraheader="AUTHORIZATION: basic ${CRED}" \
+                fetch origin perf-baselines:perf-baselines; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+            else
+              MSG="git fetch of perf-baselines failed after the ref was confirmed to exist"
+              echo "::error title=Baseline fetch failed::$MSG"
+              echo "exists=error" >> "$GITHUB_OUTPUT"
+              echo "message=$MSG" >> "$GITHUB_OUTPUT"
+            fi
+          elif ! grep -q "HTTP 404" <<< "$REF_OUT"; then
+            MSG=$(tr '\n' ' ' <<< "$REF_OUT")
+            echo "::error title=Baseline fetch failed::gh api could not confirm perf-baselines: $MSG"
+            echo "exists=error" >> "$GITHUB_OUTPUT"
+            echo "message=could not confirm the perf-baselines branch: $MSG" >> "$GITHUB_OUTPUT"
+          # A missing REF and an unreadable REPO both surface as HTTP 404, so
+          # confirm the repo itself answers before reading one as "not yet".
+          elif gh api "repos/$REPO" >/dev/null 2>&1; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            MSG="the repository itself is not readable with this token — the perf-baselines 404 says nothing about whether a baseline exists"
+            echo "::error title=Baseline fetch failed::$MSG"
+            echo "exists=error" >> "$GITHUB_OUTPUT"
+            echo "message=$MSG" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Bounds the ancestor walk so existence checks stay cheap on a
+      # long-lived repo; a baseline further back logs a warning and this
+      # run reports "no baseline" rather than silently under-searching.
+      - name: Resolve nearest baseline
+        id: baseline
+        if: steps.scope.outputs.run == 'true' && steps.baseline_fetch.outputs.exists == 'true'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          DIR="$GITHUB_WORKSPACE/.perf-baselines-checkout"
+          MERGE_BASE=$(git merge-base "origin/$BASE_REF" HEAD)
+          TOTAL=$(git rev-list --count "$MERGE_BASE")
+          # --max-count bounds the walk at the PRODUCER. `| head -n 500` kills
+          # git with SIGPIPE, and pipefail turns that into a failed step.
+          ANCESTORS=$(git rev-list --max-count=500 "$MERGE_BASE")
+          WALKED=$(grep -c '' <<< "$ANCESTORS")
+          if [ "$TOTAL" -gt "$WALKED" ]; then
+            echo "::warning title=Baseline candidate walk truncated::merge-base $MERGE_BASE has $TOTAL ancestor commits; only the nearest $WALKED were checked for a recorded baseline"
+          fi
+          # Extract only the nearest recorded baseline. The orphan branch keeps
+          # one file per merge forever; `git archive | tar -x` materialised all
+          # of them on every run to read one.
+          mkdir -p "$DIR/baselines"
+          RECORDED=$(git ls-tree -r --name-only perf-baselines baselines/)
+          for SHA in $ANCESTORS; do
+            if grep -qxF "baselines/${SHA}.json" <<< "$RECORDED"; then
+              git show "perf-baselines:baselines/${SHA}.json" > "$DIR/baselines/${SHA}.json"
+              echo "resolved baseline $SHA"
+              break
+            fi
+          done
+          # Its own statement, never inlined into `echo`: a substitution that
+          # fails inside an argument keeps echo's exit 0, and an empty
+          # candidate list renders as the ordinary "no baseline found".
+          CANDIDATES=$(paste -sd, - <<< "$ANCESTORS")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "candidates=$CANDIDATES" >> "$GITHUB_OUTPUT"
+
+      - name: Measure HEAD
+        if: steps.scope.outputs.run == 'true'
+        run: pnpm --filter @repo/perf perf --json head.json
+
+      - name: Compare and render
+        if: steps.scope.outputs.run == 'true'
+        env:
+          BASELINE_DIR: ${{ steps.baseline.outputs.dir }}
+          BASELINE_CANDIDATES: ${{ steps.baseline.outputs.candidates }}
+          BASELINE_FETCH_ERROR: ${{ steps.baseline_fetch.outputs.message }}
+        run: |
+          ARGS=(--head head.json --out comment.md)
+          if [ -n "$BASELINE_DIR" ]; then
+            ARGS+=(--baselines-dir "$BASELINE_DIR" --candidates "$BASELINE_CANDIDATES")
+          fi
+          if [ -n "$BASELINE_FETCH_ERROR" ]; then
+            ARGS+=(--baseline-error "$BASELINE_FETCH_ERROR")
+          fi
+          pnpm --filter @repo/perf exec tsx cli/compare.ts "${ARGS[@]}"
+
+      # `gh` needs its own credential; reporting never blocks (R-4), so a
+      # post/patch failure here must not fail the job — but it must SAY so,
+      # or an auth/rate-limit failure is a green job with no comment.
+      - name: Post or update PR comment
+        if: steps.scope.outputs.run == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          warn() { echo "::warning title=perf comment not posted::$1"; exit 1; }
+          MARKER=$(head -n 1 testing/perf/comment.md) \
+            || warn "could not read the rendered comment at testing/perf/comment.md"
+          # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
+          # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
+            | jq -s -r --arg marker "$MARKER" \
+              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+            || warn "could not list comments on #$PR (auth, rate limit, or API error)"
+          # -F, not -f: only `--field` expands `@path` to file contents. `-f` would
+          # post the literal string "@testing/perf/comment.md" as the whole comment.
+          if [ -n "$ID" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@testing/perf/comment.md \
+              || warn "could not update comment $ID on #$PR"
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@testing/perf/comment.md \
+              || warn "could not post a new comment on #$PR"
+          fi
+
+      - name: Upload results artifact
+        if: steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: testing/perf/head.json
+          retention-days: 7
+
+  # Opt-in paired A/B timing: base sha vs head sha, same runner, same job —
+  # a stored baseline compares different machines/days, invalid for a
+  # millisecond (see the @repo/perf README's "Why counters, not timings").
+  timing:
+    if: >-
+      github.event.pull_request.draft == false &&
+      contains(github.event.pull_request.labels.*.name, 'perf-timing')
+    runs-on: ubuntu-latest
+    # Decision rule (brief step 2): drop this gate once a live run shows
+    # timing adding <5min beyond the counters job; else keep it opt-in.
+    # Local total ~8min (see below) — unmeasured on a runner; keep the gate.
+    # R-1: repeat=200, not the brief's 1000 (infeasible) — hover/drag-one/
+    # marquee @ mixed-1506; one side measured 2:32 locally (task-7-report.md).
+    # Provisional on a hosted runner, like vitest.config.ts's testTimeout.
+    timeout-minutes: 45
+    steps:
+      - name: Set working paths
+        run: |
+          {
+            echo "BASE_JSON=$RUNNER_TEMP/perf-timing-base.json"
+            echo "HEAD_JSON=$RUNNER_TEMP/perf-timing-head.json"
+            echo "TIMING_MD=$RUNNER_TEMP/perf-timing-comment.md"
+          } >> "$GITHUB_ENV"
+
+      - name: Checkout base sha
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install (base)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Measure base sha
+        run: |
+          pnpm --filter @repo/perf perf \
+            --script hover --script drag-one --script marquee \
+            --scene mixed-1506 --repeat 200 --json "$BASE_JSON"
+
+      # `clean: true` (the default) wipes untracked files, which is why
+      # $BASE_JSON lives outside $GITHUB_WORKSPACE — this checkout must not
+      # delete the measurement the previous steps just wrote.
+      - name: Checkout head sha
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          submodules: false
+
+      - name: Install (head)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Measure head sha
+        run: |
+          pnpm --filter @repo/perf perf \
+            --script hover --script drag-one --script marquee \
+            --scene mixed-1506 --repeat 200 --json "$HEAD_JSON"
+
+      # Hand-built, not `renderComment`: reusing it would inject the same
+      # COMMENT_MARKER as the counters job's comment and risk patching over
+      # its full delta table with this job's 3-script subset.
+      - name: Render timing section
+        run: |
+          set -o pipefail
+          {
+            echo "<!-- perf-timing-bot -->"
+            echo ""
+            echo "## Paired A/B timing (base vs head, this runner only)"
+            echo ""
+            echo "<details>"
+            echo "<summary>Timing (not compared)</summary>"
+            echo ""
+            echo "| Script · scene | Base ms | Head ms |"
+            echo "| --- | --- | --- |"
+            # Joined on (script, scene), never by index: the two sides are
+            # separate checkouts, so a catalogue change between base and head
+            # would otherwise pair the wrong rows or divide by a null.
+            jq -n --slurpfile b "$BASE_JSON" --slurpfile h "$HEAD_JSON" -r '
+              ($h[0].timing // []) | INDEX("\(.script)|\(.scene)") as $head
+              | ($b[0].timing // [])[]
+              | . as $row
+              | ($head["\(.script)|\(.scene)"] | if . then (.totalMs | round | tostring) else "not measured" end) as $after
+              | "| \($row.script) · \($row.scene) | \($row.totalMs | round) | \($after) |"
+            '
+            echo ""
+            echo "</details>"
+          } > "$TIMING_MD"
+
+      # `gh` needs its own credential; a post/patch failure here must not
+      # fail the job (same rule as the counters job's equivalent step), but
+      # it must say so rather than leaving a green job with no comment.
+      - name: Post or update timing comment
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          warn() { echo "::warning title=perf timing comment not posted::$1"; exit 1; }
+          MARKER=$(head -n 1 "$TIMING_MD") || warn "could not read the rendered timing comment at $TIMING_MD"
+          # `--jq '.[]'` streams one comment per line so `jq -s` can slurp across
+          # pages; `--jq '.'` emits one array PER PAGE and yields an id per page.
+          ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[]' \
+            | jq -s -r --arg marker "$MARKER" \
+              '[.[] | select((.body // "") | contains($marker))][0].id // empty') \
+            || warn "could not list comments on #$PR (auth, rate limit, or API error)"
+          # -F, not -f: only `--field` expands `@path` to file contents.
+          if [ -n "$ID" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$ID" -F body=@"$TIMING_MD" \
+              || warn "could not update comment $ID on #$PR"
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$TIMING_MD" \
+              || warn "could not post a new comment on #$PR"
+          fi
+
+      - name: Upload timing artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-timing-results
+          path: |
+            ${{ env.BASE_JSON }}
+            ${{ env.HEAD_JSON }}
+          retention-days: 7

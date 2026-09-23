@@ -1,0 +1,19 @@
+{
+  "id": "pan",
+  "scene": "mixed-4506",
+  "steps": [
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "cold", "x": -500, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "cold", "x": -1000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "cold", "x": -2000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "cold", "x": -3000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "cold", "x": -4000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "warm", "x": -500, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "warm", "x": -1000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "warm", "x": -2000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "warm", "x": -3000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "camera", "phase": "warm", "x": -4000, "y": 0, "scale": 1, "frames": 5 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "rotate",
+  "scene": "mixed-1506",
+  "steps": [
+    { "kind": "pointer", "phase": "setup", "from": [62.5, 62.5], "to": [62.5, 62.5], "steps": 0 },
+    { "kind": "pointer", "phase": "cold", "from": [135.6066, 135.6066], "to": [27.14, 97.86], "steps": 20 },
+    { "kind": "pointer", "phase": "warm", "from": [135.6066, 135.6066], "to": [97.86, 27.14], "steps": 20 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

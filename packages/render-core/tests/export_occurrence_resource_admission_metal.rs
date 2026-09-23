@@ -415,7 +415,7 @@ fn export_omega(font_id: u32, format: u32) -> Option<(i32, i32, Vec<u8>)> {
     state.register_font(
         1,
         1,
-        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400,
         0,
         0,

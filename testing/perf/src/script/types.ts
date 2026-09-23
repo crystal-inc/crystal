@@ -1,0 +1,66 @@
+/**
+ * A scenario script, as data. Every step carries a `phase` label — the axis a caller groups
+ * counters by. It is NOT an id: nothing requires it unique within a script.
+ */
+export type Step =
+  | {
+      kind: 'pointer';
+      phase: string;
+      from: [number, number];
+      to: [number, number];
+      steps: number;
+      buttons?: number;
+      shift?: boolean;
+      /**
+       * When true, dispatches ONLY the interpolated `pointermove`s — no bracketing down/up,
+       * matching how a real hover never fires either. `buttons` is ignored; `from` itself is
+       * visited by a real `pointermove` since there is no `pointerdown` to carry it.
+       */
+      hover?: boolean;
+    }
+  | {
+      kind: 'key';
+      phase: string;
+      key: string;
+      ctrl?: boolean;
+      shift?: boolean;
+      repeat?: number;
+    }
+  | {
+      kind: 'camera';
+      phase: string;
+      x: number;
+      y: number;
+      scale: number;
+      frames: number;
+    }
+  | {
+      kind: 'tool';
+      phase: string;
+      /** Delegates through the injected `CanvasStateProvider`, the same seam `camera` uses —
+       *  `useToolShortcuts` is a React hook `bootEditor` never mounts, so this reaches the
+       *  same store one layer lower instead. */
+      tool: string;
+      subTool?: string;
+    }
+  | { kind: 'idle'; phase: string; frames: number }
+  | { kind: 'settle'; phase: string; maxFrames: number };
+
+export interface Script {
+  id: string;
+  /** A `SCENE_MANIFEST` id — inert to the interpreter; the runner that loads
+   *  a scene before executing a script's steps reads this, `runScript` does
+   *  not. */
+  scene: string;
+  steps: Step[];
+}
+
+export interface StepOutcome {
+  phase: string;
+  executed: boolean;
+  /** Why an unexecuted step was skipped instead of run. */
+  skipReason?: string;
+  /** Kind-specific fact about HOW a step completed. Today only `settle` emits one — quiesced
+   *  vs. hit `maxFrames` — so a capped run can't be misread as a fast one. */
+  note?: string;
+}

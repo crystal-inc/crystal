@@ -279,7 +279,7 @@ fn replacing_a_secondary_fallback_face_invalidates_other_authored_families() {
     state.register_font(
         99,
         100,
-        include_bytes!("../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400,
         0,
         0,

@@ -1088,7 +1088,7 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
 #[test]
 fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
     use crate::text::fonts::FontFlags;
-    let lobster = include_bytes!("../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+    let lobster = include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let alias = numeric_alias(5, 400, false);
     let probe = "Crystal 2026";
 
@@ -1133,7 +1133,7 @@ fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
 #[test]
 fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
     use crate::text::fonts::FontFlags;
-    let lobster = include_bytes!("../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+    let lobster = include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
     let family_alias = numeric_alias(5, 400, false);
     let subset_alias = format!("{family_alias}@2147483648");
@@ -1201,7 +1201,7 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
 #[test]
 fn logical_font_family_uses_secondary_face_for_a_missing_script() {
     use crate::text::fonts::FontFlags;
-    let lobster = include_bytes!("../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+    let lobster = include_bytes!("../../../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
     let family_alias = numeric_alias(5, 400, false);
     let subset_alias = format!("{family_alias}@2147483648");

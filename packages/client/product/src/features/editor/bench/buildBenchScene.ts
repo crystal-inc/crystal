@@ -240,7 +240,15 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
   );
 }
 
-function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
+/**
+ * Exported (rather than kept private like its `buildRects`/`buildText`/…
+ * siblings) so `@repo/perf`'s committed-scene generator can build a THIRD
+ * "mixed" size outside the fixed `BENCH_SCENES` catalog (`mixed-1k` and
+ * `mixed-10k` only) without a second, drifting implementation of the same
+ * grid. `count` is grid CELLS, not total nodes — ~5% of cells become a
+ * 10-child frame, so the graph's actual node count runs ~1.5x `count`.
+ */
+export function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
   const rnd = lcg(seed);
   graph.batchUpdate(() => {
     for (let i = 0; i < count; i++) {
