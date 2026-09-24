@@ -96,7 +96,7 @@ interface InstanceBodyHit {
   readonly target: SceneTarget;
 }
 
-const AUTO_LAYOUT_VISUAL_DWELL_MS = 300;
+const AUTO_LAYOUT_VISUAL_DWELL_MS = 50;
 
 /**
  * SelectionHandler — selection input dispatch.
@@ -146,6 +146,7 @@ export class SelectionHandler extends BaseInputHandler {
         key !== this.autoLayoutSelectionKey ||
         key !== this.currentAutoLayoutSelectionKey() ||
         !this.autoLayoutToolIsMove ||
+        this.spacingInteraction?.activeHit ||
         this.autoLayoutViewportKey !== this.currentAutoLayoutViewportKey()
       )
         return;
@@ -234,8 +235,6 @@ export class SelectionHandler extends BaseInputHandler {
     )
       return;
     this.autoLayoutCanvasPoint = point;
-    this.autoLayoutVisualHitKey = null;
-    this.autoLayoutVisualDwell.cancel();
     // The wake gate reads only candidate components. Layout and instance-tree
     // resolution belong to the collector or an explicit target read, not every
     // pointer event. The previous flag lets leaving the frame erase its chrome.
@@ -253,11 +252,34 @@ export class SelectionHandler extends BaseInputHandler {
           node?.components.children?.flexLayout || node?.components.instance,
         );
       });
+    // Once a band is revealed, motion within that same hit keeps it visible.
+    // Resolve the hit only in this revealed state; the ordinary pointer path
+    // stays cheap and continues to use the stationary dwell timer.
+    const revealedHit =
+      this.autoLayoutVisualHitKey !== null &&
+      !contextChanged &&
+      relevant &&
+      !this.spacingInteraction?.activeHit
+        ? (this.autoLayoutPointer?.target ?? null)
+        : null;
+    const staysInRevealedHit =
+      this.autoLayoutVisualHitKey !== null &&
+      revealedHit !== null &&
+      this.autoLayoutVisualHitKey ===
+        `${revealedHit.frameId}/${revealedHit.handle.id}`;
+    if (!staysInRevealedHit) {
+      this.autoLayoutVisualHitKey = null;
+      this.autoLayoutVisualDwell.cancel();
+      if (
+        relevant &&
+        this.autoLayoutSelectionKey &&
+        !this.spacingInteraction?.activeHit
+      )
+        this.autoLayoutVisualDwell.schedule(this.autoLayoutSelectionKey);
+    }
     if (relevant || this.autoLayoutPointerRelevant)
       this.context.requestRender();
     this.autoLayoutPointerRelevant = relevant;
-    if (relevant && this.autoLayoutSelectionKey)
-      this.autoLayoutVisualDwell.schedule(this.autoLayoutSelectionKey);
   }
 
   private currentAutoLayoutSelectionKey(): SceneTargetKey | null {
@@ -619,6 +641,10 @@ export class SelectionHandler extends BaseInputHandler {
             )
           : interaction?.onPointerDown(event, worldPoint, canvasRect);
       if (started && interaction) {
+        if (interaction === this.spacingInteraction) {
+          this.autoLayoutVisualDwell.cancel();
+          this.autoLayoutVisualHitKey = null;
+        }
         this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
         this.activeInteraction = interaction;
         return;
