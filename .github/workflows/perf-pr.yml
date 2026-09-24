@@ -1,6 +1,19 @@
 name: perf
 
-on: pull_request
+on:
+  pull_request:
+    # GitHub's default pull_request activity types omit draft transitions and
+    # label changes. These events keep the job-level gates below responsive:
+    # bench starts when a PR becomes ready, while timing starts when its
+    # opt-in label is added without requiring an unrelated commit.
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - labeled
+      - unlabeled
 
 concurrency:
   group: perf-${{ github.head_ref }}
@@ -12,7 +25,12 @@ permissions:
 
 jobs:
   bench:
-    if: github.event.pull_request.draft == false
+    # Label-only events exist to activate/deactivate the opt-in timing job;
+    # do not repeat the full counters benchmark for them.
+    if: >-
+      github.event.pull_request.draft == false &&
+      github.event.action != 'labeled' &&
+      github.event.action != 'unlabeled'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
