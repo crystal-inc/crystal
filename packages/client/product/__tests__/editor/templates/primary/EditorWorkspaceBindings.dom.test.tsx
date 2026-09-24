@@ -69,6 +69,11 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
+  // Autocomplete requires a live Yjs document and is outside these shell
+  // acquisition assertions, just like the canvas itself.
+  CanvasAutocomplete: () => null,
+}));
 vi.mock('@/features/editor/core/hooks', () => ({
   useDisableBrowserZoom: () => undefined,
   useZoomKeyboard: () => undefined,

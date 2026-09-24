@@ -2,6 +2,17 @@
 
 Stan: projekt zachowania na canvasie potwierdzony przez użytkownika po rundach Q1–Q19, 24.09.2026. Zakres obejmuje wyłącznie liniowy Auto Layout (poziomy, pionowy, Wrap); Grid jest wyłączony. Podstawą porównania są aktualne strony pomocy Figma, osadzone w nich demonstracje i bieżąca obserwacja użytkownika.
 
+## Późniejsze decyzje dla implementacji
+
+Poniższe ustalenia z dalszych iteracji zastępują sprzeczne z nimi punkty pierwotnego drzewa decyzji i macierzy stanów:
+
+- Po wskazaniu konkretnego gapu pokazujemy pasy wszystkich gapów, a po wskazaniu paddingu tylko pas tej strony. Sama ramka nie ujawnia pasów. Odczyt rozpoczyna się po 40 ms przebywania kursora w obszarze, także gdy kursor się porusza; ujawnienie trwa do wyjścia z obszaru.
+- Edycję odstępu można rozpocząć wyłącznie na uchwycie z powiększonym obszarem trafienia. Hover nad pasem służy do odczytu.
+- Hover nad niezaznaczoną ramką obrysowuje przerywaną linią każde widoczne dziecko osobno. Zaznaczenie pojedynczego dziecka ramki Auto Layout pokazuje wyłącznie przerywany obrys **zewnętrznej krawędzi rodzica**. Grubość tej linii to 0,7 px.
+- Ramka Auto Layout może otrzymać hover także wtedy, gdy ma dzieci: nad dzieckiem hover należy do dziecka, a w wolnym obszarze ramki do ramki.
+- Wspólny kolor obrysów zaznaczenia, paddingu i przerywanych linii to `#0D99FF`; etykieta ramki ma `#0273D7`. Gap jest różowy.
+- Panel pokazuje padding jako dwie pary: lewy/prawy oraz górny/dolny, a po przejściu na edycję poszczególnych boków jako cztery pola. Etykiety sekcji mają wspólny styl 9 px. Zaawansowane ustawienia gapu pozostają ukryte w panelu, przy zachowaniu danych z importu.
+
 ## Kontekst istniejący
 
 - [Research Figma i audyt Crystal](./figma-auto-layout-canvas-research.md) rozdziela potwierdzone zachowania Figmy od propozycji dla Crystal.
@@ -42,18 +53,18 @@ Stan: projekt zachowania na canvasie potwierdzony przez użytkownika po rundach 
 
 ## Robocza macierz stanów canvasu
 
-| Stan | Docelowy sygnał według odpowiedzi użytkownika | Otwarte doprecyzowanie |
-| --- | --- | --- |
-| Jedna ramka Auto Layout niezaznaczona, hover | Przerywana wewnętrzna granica content box po odjęciu niezerowego paddingu, bez uchwytów. | Dokładna geometria ma pochodzić z tego samego layoutu co pozycje dzieci. |
-| Ramka zaznaczona, kursor poza jej obszarem | Dotychczasowa ramka zaznaczenia; przerywana granica znika. | Brak nowego stałego badge. |
-| Zaznaczona ramka, hover jej obszaru | Niebieskie kontrolki paddingu i delikatne różowe pasy gapu. | Paleta potwierdzona przez użytkownika jako obecna w Figmie; tekst pomocy opisuje kolor uchwytów paddingu inaczej niż animacja aktywnego gestu. |
-| Hover konkretnego gapu | Pasy i uchwyty wszystkich gapów stają się wyraźniejsze; liczba tylko przy wskazanym. | Zmiana widoczności nie zmienia geometrii układu. |
-| Hover uchwytu paddingu | Liczba tylko przy wskazanej stronie, reszta niebieskich uchwytów bez etykiet. | Klik otwiera wpisanie liczby; drag edytuje. |
-| Hover gapu `Auto` | Etykieta `Auto` tylko przy wskazanym gapie; typ dystrybucji w panelu. | Nie sugerować edycji wyliczonej liczby. |
-| Gap zero/ujemny | Mały uchwyt na logicznej granicy zamiast pasa między dziećmi. | Obszar trafienia musi pozostać dostępny przy nakładaniu dzieci. |
-| Aktywne przeciąganie paddingu/gapu | Wartość i geometria zmieniają się na żywo, zgodnie z gestami Figma. | Kolizje z resize, drag dziecka i limitami geometrii. |
-| Multi-selection | Brak kontrolek Auto Layout; obecne zachowanie zaznaczenia. | Nie dotyczy. |
-| Bardzo mały zoom | Delikatny sygnał odstępu bez kolidujących etykiet i uchwytów. | Panel zachowuje pełną edycję. |
+| Stan                                         | Docelowy sygnał według odpowiedzi użytkownika                                            | Otwarte doprecyzowanie                                                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jedna ramka Auto Layout niezaznaczona, hover | Przerywana wewnętrzna granica content box po odjęciu niezerowego paddingu, bez uchwytów. | Dokładna geometria ma pochodzić z tego samego layoutu co pozycje dzieci.                                                                       |
+| Ramka zaznaczona, kursor poza jej obszarem   | Dotychczasowa ramka zaznaczenia; przerywana granica znika.                               | Brak nowego stałego badge.                                                                                                                     |
+| Zaznaczona ramka, hover jej obszaru          | Niebieskie kontrolki paddingu i delikatne różowe pasy gapu.                              | Paleta potwierdzona przez użytkownika jako obecna w Figmie; tekst pomocy opisuje kolor uchwytów paddingu inaczej niż animacja aktywnego gestu. |
+| Hover konkretnego gapu                       | Pasy i uchwyty wszystkich gapów stają się wyraźniejsze; liczba tylko przy wskazanym.     | Zmiana widoczności nie zmienia geometrii układu.                                                                                               |
+| Hover uchwytu paddingu                       | Liczba tylko przy wskazanej stronie, reszta niebieskich uchwytów bez etykiet.            | Klik otwiera wpisanie liczby; drag edytuje.                                                                                                    |
+| Hover gapu `Auto`                            | Etykieta `Auto` tylko przy wskazanym gapie; typ dystrybucji w panelu.                    | Nie sugerować edycji wyliczonej liczby.                                                                                                        |
+| Gap zero/ujemny                              | Mały uchwyt na logicznej granicy zamiast pasa między dziećmi.                            | Obszar trafienia musi pozostać dostępny przy nakładaniu dzieci.                                                                                |
+| Aktywne przeciąganie paddingu/gapu           | Wartość i geometria zmieniają się na żywo, zgodnie z gestami Figma.                      | Kolizje z resize, drag dziecka i limitami geometrii.                                                                                           |
+| Multi-selection                              | Brak kontrolek Auto Layout; obecne zachowanie zaznaczenia.                               | Nie dotyczy.                                                                                                                                   |
+| Bardzo mały zoom                             | Delikatny sygnał odstępu bez kolidujących etykiet i uchwytów.                            | Panel zachowuje pełną edycję.                                                                                                                  |
 
 ## Kontrole i szczegóły implementacyjne
 
