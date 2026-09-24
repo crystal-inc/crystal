@@ -27,6 +27,7 @@ import {
 } from './documentSync/retryAfter';
 import type {
   AppliedWorkspaceAuthorityV1,
+  WorkspaceConnectivityV1,
   WorkspaceHeadController,
 } from './workspaceHead';
 
@@ -270,6 +271,8 @@ export interface WorkspaceRealtimeClientOptions {
   ) => DesignAgentCommitReceiptV1 | null;
   /** Authenticated same-origin document reads; defaults to the global fetch. */
   readonly fetch?: typeof globalThis.fetch;
+  /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
+  readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
 }
 
 export class WorkspaceRealtimeProtocolError extends Error {
@@ -331,6 +334,18 @@ function retryAfterMsOf(error: unknown): number {
 
 const RECONNECT_BASE_DELAY_MS = 250;
 const RECONNECT_MAX_DELAY_MS = 30_000;
+// 2 x the 5 s head-reconcile cadence without an applied row.
+const REPLAY_DEGRADED_AFTER_MS = 10_000;
+
+function defaultSetTimer(callback: () => void, delay: number): () => void {
+  const timeout = setTimeout(callback, delay);
+  return () => clearTimeout(timeout);
+}
+
+/** Connected states in which local edits keep flowing. */
+function isLive(connectivity: WorkspaceConnectivityV1): boolean {
+  return connectivity === 'online' || connectivity === 'degraded';
+}
 
 export type ReconnectBackoff = Readonly<{
   /** `minDelayMs` (e.g. Retry-After) is added to the jittered delay, never replacing it. */
@@ -347,12 +362,7 @@ export function createReconnectBackoff(
   }> = {},
 ): ReconnectBackoff {
   const random = input.random ?? Math.random;
-  const setTimer =
-    input.setTimer ??
-    ((callback, delay) => {
-      const timeout = setTimeout(callback, delay);
-      return () => clearTimeout(timeout);
-    });
+  const setTimer = input.setTimer ?? defaultSetTimer;
   let attempt = 0;
   return Object.freeze({
     schedule(reconnect: () => void, minDelayMs = 0) {
@@ -577,6 +587,7 @@ export function createWorkspaceRealtimeClient(
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
   const readLatestReceipt =
     options.readLatestReceipt ?? defaultReadLatestReceipt;
+  const setTimer = options.setTimer ?? defaultSetTimer;
   const fetchDocument: typeof globalThis.fetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const pending: PendingUpdate[] = [];
@@ -615,8 +626,36 @@ export function createWorkspaceRealtimeClient(
   let cancelReplayRetry: (() => void) | null = null;
   let holdOutgoingUntilReconciled = false;
   let snapshotDownload: AbortController | null = null;
+  let cancelStallTimer: (() => void) | null = null;
+
+  const clearStallTimer = (): void => {
+    cancelStallTimer?.();
+    cancelStallTimer = null;
+  };
+
+  // Measures time without an applied row, across in-place retries and hangs.
+  const armStallTimer = (): void => {
+    clearStallTimer();
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const cancel = setTimer(() => {
+      if (cancelStallTimer !== cancel) return;
+      cancelStallTimer = null;
+      if (
+        disposed ||
+        epoch !== socketEpoch ||
+        socket !== activeSocket ||
+        reconcileTarget === null
+      )
+        return;
+      if (options.head.store.getSnapshot().connectivity === 'online')
+        options.head.setConnectivity('degraded');
+    }, REPLAY_DEGRADED_AFTER_MS);
+    cancelStallTimer = cancel;
+  };
 
   const abortReconciliation = (): void => {
+    clearStallTimer();
     reconcileTarget = null;
     holdOutgoingUntilReconciled = false;
     cancelReplayRetry?.();
@@ -899,6 +938,7 @@ export function createWorkspaceRealtimeClient(
         if (!isCurrent()) return;
         try {
           applyReplayedUpdate(row);
+          armStallTimer();
         } catch (error) {
           // Verified bytes that cannot be applied are an integrity failure.
           throw error instanceof WorkspaceRealtimeProtocolError
@@ -923,6 +963,7 @@ export function createWorkspaceRealtimeClient(
     if (reconcileTarget === null || serverSeq > reconcileTarget.serverSeq)
       reconcileTarget = Object.freeze({ serverSeq, stateHash });
     if (reconciliation !== null) return;
+    if (cancelStallTimer === null) armStallTimer();
     const controller = new AbortController();
     reconciliation = controller;
     const epoch = socketEpoch;
@@ -940,6 +981,7 @@ export function createWorkspaceRealtimeClient(
         const next = reconcileTarget;
         if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
         else {
+          clearStallTimer();
           holdOutgoingUntilReconciled = false;
           markConnectionSettled();
         }
@@ -1011,7 +1053,7 @@ export function createWorkspaceRealtimeClient(
       !outgoingReady ||
       holdOutgoingUntilReconciled ||
       socket?.readyState !== 1 ||
-      head.connectivity !== 'online' ||
+      !isLive(head.connectivity) ||
       head.generation === null ||
       pending.length === 0
     ) {
@@ -1157,7 +1199,7 @@ export function createWorkspaceRealtimeClient(
           throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
         }
         stagedReceipts.set(update.updateId, receipt);
-        if (options.head.store.getSnapshot().connectivity === 'online')
+        if (isLive(options.head.store.getSnapshot().connectivity))
           handleAcceptedUpdate(
             { kind: 'updateAccepted', documentId, ...receipt },
             true,

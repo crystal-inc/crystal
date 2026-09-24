@@ -49,3 +49,7 @@ export {
   useCanvasTokensActions,
   useCanvasTokensRequested,
 } from './useCanvasTokens';
+export {
+  useWorkspaceSyncStatus,
+  type WorkspaceSyncStatus,
+} from './useWorkspaceSyncStatus';

@@ -5,6 +5,8 @@ const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 export type WorkspaceConnectivityV1 =
   | 'connecting'
   | 'online'
+  /** Connected, but the head has been behind an advertised target too long. */
+  | 'degraded'
   | 'reconnecting'
   | 'offline'
   | 'revoked'

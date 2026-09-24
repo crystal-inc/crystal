@@ -2,8 +2,10 @@ import { useState, type ReactNode } from 'react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
+  WorkspaceConnectionProvider,
   WorkspaceDocProvider,
   WorkspaceHeadProvider,
+  type WorkspaceConnectionActions,
 } from './WorkspaceDocContext';
 import {
   createWorkspaceRealtimeClient,
@@ -42,6 +44,7 @@ type OpenResource = Readonly<{
   document: WorkspaceDoc;
   head: WorkspaceHeadController;
   client: WorkspaceRealtimeClient;
+  connection: WorkspaceConnectionActions;
   /** Retracts this document's head from the application-lifetime registry. */
   unpublishHead: () => void;
 }>;
@@ -123,7 +126,20 @@ function WorkspaceRealtimeDocumentProvider({
             ? (signal) => sync.waitForPendingUpdates(documentId, signal)
             : undefined,
         });
-        return Object.freeze({ document, head, client, unpublishHead });
+        const connection = Object.freeze({
+          retry: () => {
+            void client.retryConnection().catch((error: unknown) => {
+              onError?.(error);
+            });
+          },
+        });
+        return Object.freeze({
+          document,
+          head,
+          client,
+          connection,
+          unpublishHead,
+        });
       } catch (error) {
         unpublishHead?.();
         await document.destroy();
@@ -178,7 +194,9 @@ function WorkspaceRealtimeDocumentProvider({
   return (
     <WorkspaceDocProvider value={resource.document}>
       <WorkspaceHeadProvider value={resource.head.store}>
-        {children}
+        <WorkspaceConnectionProvider value={resource.connection}>
+          {children}
+        </WorkspaceConnectionProvider>
       </WorkspaceHeadProvider>
     </WorkspaceDocProvider>
   );

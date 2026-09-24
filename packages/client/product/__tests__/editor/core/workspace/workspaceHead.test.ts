@@ -68,6 +68,25 @@ describe('workspace authoritative head store', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('reports degraded sync until the next applied head returns it online', () => {
+    const { store, setConnectivity, publishApplied } =
+      createWorkspaceHeadController('document-1');
+    const authority = {
+      generation: 1,
+      serverSequence: 1,
+      stateHash: digest('a'),
+      lastDesignAgentReceipt: null,
+    };
+    publishApplied(authority);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    setConnectivity('degraded');
+    expect(store.getSnapshot().connectivity).toBe('degraded');
+    publishApplied(authority);
+    expect(store.getSnapshot().connectivity).toBe('online');
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
   it('records why sync stopped only while failed', () => {
     const { store, setConnectivity, publishApplied } =
       createWorkspaceHeadController('document-1');

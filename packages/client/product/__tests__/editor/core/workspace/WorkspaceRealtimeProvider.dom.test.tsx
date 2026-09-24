@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -10,6 +11,8 @@ import {
   useWorkspaceDoc,
   useWorkspaceHeadSnapshot,
 } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import type { WorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { TopBarSyncStatus } from '@/features/editor/templates/primary/TopBarSyncStatus';
 
 const docs: WorkspaceDoc[] = [];
 
@@ -70,6 +73,46 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     await waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(openDocument).toHaveBeenCalledOnce();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('retries the realtime client from the sync status and reports a failed retry', async () => {
+    const doc = await createDoc('document-1');
+    const onError = vi.fn();
+    const failure = new Error('still unavailable');
+    const retryConnection = vi.fn(async () => {
+      throw failure;
+    });
+    let head!: WorkspaceHeadController;
+    const createClient: WorkspaceRealtimeProviderClientFactory = vi.fn(
+      (options) => {
+        head = options.head;
+        return {
+          start: vi.fn(async () => undefined),
+          dispose: vi.fn(async () => undefined),
+          retryConnection,
+        };
+      },
+    );
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='document-1'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        openDocument={async () => doc}
+        createClient={createClient}
+        onError={onError}
+      >
+        <TopBarSyncStatus />
+      </WorkspaceRealtimeProvider>,
+    );
+    await waitFor(() => expect(createClient).toHaveBeenCalledOnce());
+    act(() => head.setConnectivity('failed'));
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: 'Retry sync' }),
+    );
+    expect(retryConnection).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
   });
 
   it('renders the IndexedDB-backed cache while authoritative reconciliation is pending', async () => {

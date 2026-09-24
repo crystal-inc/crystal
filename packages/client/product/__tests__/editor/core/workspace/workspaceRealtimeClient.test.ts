@@ -148,6 +148,7 @@ async function startConnected(input: {
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
   reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
   replayRetryBackoff?: WorkspaceRealtimeClientOptions['replayRetryBackoff'];
+  setTimer?: WorkspaceRealtimeClientOptions['setTimer'];
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -170,12 +171,46 @@ async function startConnected(input: {
     onAuthenticationRevoked: input.onAuthenticationRevoked,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
     fetch: input.fetch,
+    setTimer: input.setTimer,
   });
   const started = client.start();
   socket.open();
   socket.message(accepted(input.doc));
   await started;
   return { client, factory, head, socket };
+}
+
+/** Records every client timer so a test fires exactly the one it means. */
+function timerRecorder() {
+  const timers: Array<{
+    delay: number;
+    fire: () => void;
+    cancelled: boolean;
+    fired: boolean;
+  }> = [];
+  return {
+    timers,
+    setTimer: (callback: () => void, delay: number) => {
+      const timer = {
+        delay,
+        cancelled: false,
+        fired: false,
+        fire: () => {
+          timer.fired = true;
+          callback();
+        },
+      };
+      timers.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    },
+    /** Armed, neither cancelled nor fired yet. */
+    live: (delay: number) =>
+      timers.filter(
+        (timer) => timer.delay === delay && !timer.cancelled && !timer.fired,
+      ),
+  };
 }
 
 type ReplayRow = Readonly<{
@@ -2750,6 +2785,143 @@ describe('canonical head reconciliation', () => {
     expect(factory).toHaveBeenCalledTimes(2);
     expect(head.store.getSnapshot().connectivity).toBe('online');
     expect(updates()).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('reports degraded after 10 s without replay progress, and returns online when the head is reached', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, { gate }) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    expect(timer.live(10_000)).toHaveLength(1);
+    timer.live(10_000)[0]!.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('degraded');
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        connectivity: 'online',
+      }),
+    );
+    expect(timer.live(10_000)).toHaveLength(0);
+    await client.dispose();
+  });
+
+  it('re-arms the stall timer on each applied row', async () => {
+    const doc = await openDoc();
+    const rows = replayRows(
+      twoEdits(doc).map((row, index) => ({
+        bytes: row.bytes,
+        inline: index === 0,
+      })),
+    );
+    const healthy = replayServer(rows);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
+      if (/\/updates\/\d+/.test(new URL(input).pathname)) await gate;
+      return healthy(input, init);
+    });
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    const first = timer.live(10_000)[0]!;
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(first.cancelled).toBe(true);
+    expect(timer.live(10_000)).toHaveLength(1);
+    first.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    timer.live(10_000)[0]!.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('degraded');
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        connectivity: 'online',
+      }),
+    );
+    await client.dispose();
+  });
+
+  it('keeps sending local edits while degraded', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, {
+        gate: new Promise<void>(() => undefined),
+      }) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    timer.live(10_000)[0]!.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('degraded');
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
+    expect(
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update'),
+    ).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('does not report degraded for a socket that has since closed', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, {
+        gate: new Promise<void>(() => undefined),
+      }) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    const stall = timer.live(10_000)[0]!;
+    socket.serverClose();
+    expect(stall.cancelled).toBe(true);
+    stall.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('reconnecting');
     await client.dispose();
   });
 
