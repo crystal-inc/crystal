@@ -135,14 +135,16 @@ describe('current Flex basic authoring', () => {
         ?.stacking,
     ).toBe('first-on-top');
 
-    const padding = screen.getByLabelText('Padding shorthand');
-    await user.clear(padding);
-    await user.type(padding, '-10');
+    const padding = screen.getByLabelText('Padding left and right');
+    await user.click(padding);
+    const paddingEdit = screen.getByLabelText('Padding left and right');
+    await user.clear(paddingEdit);
+    await user.type(paddingEdit, '-10');
     await user.tab();
     await waitFor(() => {
       expect(
         graph.getNode('frame')?.components.children?.flexLayout?.padding,
-      ).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
+      ).toEqual({ top: 10, right: 0, bottom: 10, left: 0 });
     });
   });
 

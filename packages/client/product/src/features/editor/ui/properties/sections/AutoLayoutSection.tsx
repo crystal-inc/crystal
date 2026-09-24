@@ -1,6 +1,6 @@
 import { useState, type ComponentType } from 'react';
 import { PropertyInput } from '../inputs';
-import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
+import { PaddingPairInputs } from '../inputs/PaddingPairInputs';
 import { PropertyModeButton } from '../components/PropertyModeButton';
 import { useAutoLayout } from '../hooks/useAutoLayout';
 import {
@@ -168,6 +168,8 @@ export function AutoLayoutDetails({
     setStrokesIncludedInLayout,
     setStacking,
     patchPadding,
+    paddingHorizontalEdit,
+    paddingVerticalEdit,
     setCounterAxisMode,
     setPaddingTop,
     paddingTopEdit,
@@ -337,7 +339,12 @@ export function AutoLayoutDetails({
             }
           >
             <Properties.Stack gap='1.5'>
-              <PaddingShorthandInput layout={layout!} onCommit={patchPadding} />
+              <PaddingPairInputs
+                layout={layout!}
+                onCommit={patchPadding}
+                horizontalEdit={paddingHorizontalEdit}
+                verticalEdit={paddingVerticalEdit}
+              />
               {perSidePadding && (
                 <Properties.Grid className='gap-1.5'>
                   {/* Each label is a glyph, so without an `ariaLabel` the field has
