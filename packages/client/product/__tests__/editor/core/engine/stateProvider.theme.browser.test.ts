@@ -12,9 +12,9 @@ describe('CanvasStateProvider theme', () => {
     const provider = createStateProvider();
 
     useAppThemeStore.getState().setTheme('light');
-    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
+    expect(provider.getTheme().selectionColor).toBe(0x1696f5ff);
 
     useAppThemeStore.getState().setTheme('dark');
-    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
+    expect(provider.getTheme().selectionColor).toBe(0x1696f5ff);
   });
 });
