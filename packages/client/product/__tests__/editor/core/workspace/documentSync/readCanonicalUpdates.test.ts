@@ -358,6 +358,25 @@ describe('readCanonicalUpdates', () => {
     },
   );
 
+  it('reports an invalid inline row as a rejection of the read', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
+    const fetcher = vi.fn(async () =>
+      json(page([{ ...item!, update: '!!not base64!!' }])),
+    );
+    const generator = readCanonicalUpdates({
+      endpoint: origin,
+      documentId,
+      generation: 3,
+      afterSeq: 5,
+      targetSeq: 6,
+      signal: new AbortController().signal,
+      fetch: fetcher as unknown as typeof fetch,
+    });
+    await expect(generator.next()).rejects.toThrow(
+      'DOCUMENT_REPLAY_BASE64_INVALID',
+    );
+  });
+
   it('hashes rows with WebCrypto, never with the JS digest', async () => {
     const binary = new Uint8Array(4096).fill(5);
     const items = chain([

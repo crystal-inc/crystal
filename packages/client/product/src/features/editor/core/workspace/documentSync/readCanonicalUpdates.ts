@@ -261,7 +261,7 @@ async function fetchVerifiedBinaryUpdate(
   return verifyBytes(item, new Uint8Array(buffer));
 }
 
-function decodeAndVerifyInlineUpdate(
+async function decodeAndVerifyInlineUpdate(
   item: ReplayItem & { update: string },
 ): Promise<Uint8Array> {
   let binary: string;
