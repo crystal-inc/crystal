@@ -3,16 +3,74 @@ import fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
 
+it('stores immutable binary handles so transfer metadata does not serialize the full byte array', async () => {
+  const indexedDB = new IDBFactory();
+  const name = 'blob-outbox';
+  const outbox = new DocumentSyncOutbox({ indexedDB, name });
+  const frozen = await outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1, 2, 3]),
+  });
+  const db = await new Promise<IDBDatabase>((resolve) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => resolve(request.result);
+  });
+  const readStored = () =>
+    new Promise<{ bytes: Blob; identity: string }>((resolve) => {
+      const request = db
+        .transaction('operations')
+        .objectStore('operations')
+        .get(frozen.operationId);
+      request.onsuccess = () => resolve(request.result);
+    });
+  try {
+    expect((await readStored()).bytes).toBeInstanceOf(Blob);
+    frozen.bytes.fill(9);
+    const transferring = await outbox.setTransfer(frozen.operationId, {
+      uploadId: 'ticket',
+      uploadUrl: '/rpc/uploads/ticket',
+      state: 'transferring',
+    });
+    transferring.bytes.fill(8);
+    expect((await readStored()).bytes).toBeInstanceOf(Blob);
+    expect((await outbox.get(frozen.operationId))?.bytes).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
+    // Older installations may still have a typed-array record. Keep it readable.
+    const stored = await readStored();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction('operations', 'readwrite');
+      tx.objectStore('operations').put({
+        ...transferring,
+        identity: stored.identity,
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      tx.oncomplete = () => resolve();
+    });
+    expect((await outbox.get(frozen.operationId))?.bytes).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
+    expect((await outbox.list('a'))[0]?.bytes).toEqual(
+      new Uint8Array([1, 2, 3]),
+    );
+  } finally {
+    db.close();
+  }
+});
+
 it('freezes a seed once and survives restart without sharing mutable byte arrays', async () => {
   const indexedDB = new IDBFactory();
   const outbox = new DocumentSyncOutbox({ indexedDB });
   const bytes = new TextEncoder().encode('abc');
-  const frozen = await outbox.freezeSeed({
+  const freezing = outbox.freezeSeed({
     accountId: 'a',
     workspaceId: 'w',
     bytes,
   });
+  // Mutate before the first asynchronous digest/storage step completes.
   bytes.fill(0);
+  const frozen = await freezing;
   frozen.bytes.fill(1);
   const second = await outbox.freezeSeed({
     accountId: 'a',
@@ -27,6 +85,21 @@ it('freezes a seed once and survives restart without sharing mutable byte arrays
     (await new DocumentSyncOutbox({ indexedDB }).get(frozen.operationId))
       ?.bytes,
   ).toEqual(new TextEncoder().encode('abc'));
+  await outbox.setTransfer(frozen.operationId, {
+    uploadUrl: '/rpc/uploads/resumable-ticket',
+    uploadId: 'resumable-ticket',
+    state: 'transferring',
+  });
+  const restarted = new DocumentSyncOutbox({ indexedDB });
+  const resumed = await restarted.get(frozen.operationId);
+  expect(resumed).toMatchObject({
+    operationId: frozen.operationId,
+    sha256: frozen.sha256,
+    uploadUrl: '/rpc/uploads/resumable-ticket',
+    uploadId: 'resumable-ticket',
+    state: 'transferring',
+  });
+  expect(resumed?.bytes).toEqual(new TextEncoder().encode('abc'));
 });
 
 it('roundtrips arbitrary frozen bytes while isolating accounts', async () => {
