@@ -20,6 +20,10 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
+import {
+  MAX_RETRY_AFTER_MS,
+  parseRetryAfter,
+} from './documentSync/retryAfter';
 import type {
   AppliedWorkspaceAuthorityV1,
   WorkspaceHeadController,
@@ -317,11 +321,18 @@ function isTransientReplayFailure(error: unknown): boolean {
   );
 }
 
+function retryAfterMsOf(error: unknown): number {
+  return error instanceof CanonicalUpdateHttpError
+    ? (error.retryAfterMs ?? 0)
+    : 0;
+}
+
 const RECONNECT_BASE_DELAY_MS = 250;
 const RECONNECT_MAX_DELAY_MS = 30_000;
 
 export type ReconnectBackoff = Readonly<{
-  schedule: (reconnect: () => void) => () => void;
+  /** `minDelayMs` (e.g. Retry-After) is added to the jittered delay, never replacing it. */
+  schedule: (reconnect: () => void, minDelayMs?: number) => () => void;
   /** Call after a completed handshake, never merely on socket open. */
   reset: () => void;
 }>;
@@ -342,13 +353,15 @@ export function createReconnectBackoff(
     });
   let attempt = 0;
   return Object.freeze({
-    schedule(reconnect: () => void) {
+    schedule(reconnect: () => void, minDelayMs = 0) {
       const ceiling = Math.min(
         RECONNECT_MAX_DELAY_MS,
         RECONNECT_BASE_DELAY_MS * 2 ** Math.min(attempt, 16),
       );
       attempt += 1;
-      return setTimer(reconnect, Math.floor(random() * ceiling));
+      // Additive rather than max(): a shared Retry-After must not re-herd clients.
+      const floor = Math.min(Math.max(0, minDelayMs), MAX_RETRY_AFTER_MS);
+      return setTimer(reconnect, floor + Math.floor(random() * ceiling));
     },
     reset() {
       attempt = 0;
@@ -549,8 +562,10 @@ export function createWorkspaceRealtimeClient(
   const defaultBackoff = options.scheduleReconnect
     ? null
     : (options.reconnectBackoff ?? createReconnectBackoff());
-  const scheduleReconnect =
-    options.scheduleReconnect ?? defaultBackoff!.schedule;
+  const scheduleReconnect: ReconnectBackoff['schedule'] =
+    options.scheduleReconnect
+      ? (reconnect) => options.scheduleReconnect!(reconnect)
+      : defaultBackoff!.schedule;
   const replayRetryBackoff =
     options.replayRetryBackoff ?? createReconnectBackoff();
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
@@ -926,7 +941,7 @@ export function createWorkspaceRealtimeClient(
             reconciliation = null;
             const next = reconcileTarget;
             if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
-          });
+          }, retryAfterMsOf(error));
           return;
         }
         reconcileTarget = null;
@@ -959,7 +974,7 @@ export function createWorkspaceRealtimeClient(
       });
   }
 
-  function scheduleReconnectAfterLoss(): void {
+  function scheduleReconnectAfterLoss(minDelayMs = 0): void {
     options.head.setConnectivity(
       options.head.store.getSnapshot().serverSequence === null
         ? 'offline'
@@ -970,7 +985,7 @@ export function createWorkspaceRealtimeClient(
     cancelReconnect = scheduleReconnect(() => {
       cancelReconnect = null;
       void connect().catch(() => undefined);
-    });
+    }, minDelayMs);
   }
 
   const pump = (): void => {
@@ -1297,12 +1312,12 @@ export function createWorkspaceRealtimeClient(
     const isCurrent = (): boolean =>
       !disposed && epoch === socketEpoch && socket === activeSocket;
     // A transient download failure costs a fresh handshake, never `failed`.
-    const retryHandshake = (): void => {
+    const retryHandshake = (minDelayMs = 0): void => {
       socket = null;
       clearSocketListeners();
       releaseSocketInFlight();
       activeSocket?.close(1000, 'workspace snapshot retry');
-      scheduleReconnectAfterLoss();
+      scheduleReconnectAfterLoss(minDelayMs);
     };
     const download = new AbortController();
     snapshotDownload = download;
@@ -1332,7 +1347,10 @@ export function createWorkspaceRealtimeClient(
           return;
         }
         if (TRANSIENT_REPLAY_HTTP_STATUSES.has(response.status)) {
-          retryHandshake();
+          retryHandshake(
+            parseRetryAfter(response.headers.get('retry-after'), Date.now()) ??
+              0,
+          );
           return;
         }
         throw new WorkspaceRealtimeProtocolError(

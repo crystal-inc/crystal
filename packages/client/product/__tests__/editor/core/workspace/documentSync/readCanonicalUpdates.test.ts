@@ -353,6 +353,33 @@ describe('readCanonicalUpdates', () => {
     },
   );
 
+  it('carries Retry-After on an HTTP error', async () => {
+    const busy = (headers: Record<string, string>) =>
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: 'DOCUMENT_REPLAY_BUSY' }), {
+            status: 503,
+            headers,
+          }),
+      );
+    const delayed = await collect({
+      fetch: busy({ 'retry-after': '3' }) as unknown as typeof fetch,
+    }).catch((cause: unknown) => cause);
+    expect(delayed).toBeInstanceOf(CanonicalUpdateHttpError);
+    expect(delayed).toMatchObject({ status: 503, retryAfterMs: 3000 });
+    const dated = await collect({
+      fetch: busy({
+        'retry-after': 'Sun, 06 Nov 1994 08:49:37 GMT',
+      }) as unknown as typeof fetch,
+      now: () => Date.UTC(1994, 10, 6, 8, 49, 35),
+    }).catch((cause: unknown) => cause);
+    expect(dated).toMatchObject({ retryAfterMs: 2000 });
+    const plain = await collect({
+      fetch: busy({}) as unknown as typeof fetch,
+    }).catch((cause: unknown) => cause);
+    expect(plain).toMatchObject({ status: 503, retryAfterMs: null });
+  });
+
   it('reports a revoked binary row read as an HTTP error', async () => {
     const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
     const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
