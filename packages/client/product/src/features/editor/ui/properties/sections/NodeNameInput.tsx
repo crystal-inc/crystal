@@ -65,7 +65,7 @@ export function NodeNameInput({
               type='button'
               aria-label='Rename selected layer'
               onClick={handleStartEdit}
-              className="relative w-full min-w-0 cursor-text truncate text-left text-section-label font-medium text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
+              className="relative w-full min-w-0 cursor-text truncate text-left text-section-label font-medium leading-tight text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
             >
               {nodeName}
             </button>
@@ -174,7 +174,7 @@ function NameInput({
       type='text'
       aria-label='Node name'
       {...bindings}
-      className='min-w-0 bg-transparent border-none text-section-label font-medium text-foreground focus:outline-none'
+      className='min-w-0 bg-transparent border-none text-section-label font-medium leading-tight text-foreground focus:outline-none'
     />
   );
 }
