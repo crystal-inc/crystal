@@ -1,4 +1,8 @@
 import {
+  resolveAutoLayoutCanvasState,
+  type AutoLayoutPointer,
+} from '../../render-core/chrome/autoLayoutCanvasState';
+import {
   screenDistanceToWorld,
   screenToWorld,
   type Point,
@@ -115,6 +119,59 @@ interface InstanceBodyHit {
  */
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
+  private autoLayoutCanvasPoint: Point | null = null;
+  private autoLayoutPointerRelevant = false;
+
+  get autoLayoutPointer(): AutoLayoutPointer | null {
+    const canvasPoint = this.autoLayoutCanvasPoint;
+    const context = this.context;
+    const worldPoint = canvasPoint
+      ? screenToWorld(canvasPoint.x, canvasPoint.y, context.state.getViewport())
+      : null;
+    return worldPoint
+      ? {
+          worldPoint,
+          get target() {
+            return (
+              resolveAutoLayoutCanvasState(context, worldPoint)?.hit ?? null
+            );
+          },
+        }
+      : null;
+  }
+
+  clearAutoLayoutPointer(): void {
+    if (this.autoLayoutCanvasPoint === null) return;
+    this.autoLayoutCanvasPoint = null;
+    this.autoLayoutPointerRelevant = false;
+    this.context.requestRender();
+  }
+
+  private updateAutoLayoutPointer(point: Point): void {
+    const previous = this.autoLayoutCanvasPoint;
+    if (previous?.x === point.x && previous.y === point.y) return;
+    this.autoLayoutCanvasPoint = point;
+    // The wake gate reads only candidate components. Layout and instance-tree
+    // resolution belong to the collector or an explicit target read, not every
+    // pointer event. The previous flag lets leaving the frame erase its chrome.
+    const { state } = this.context;
+    const selection = state.getSelection();
+    const candidates = [...selection.targets.values(), selection.hoveredTarget];
+    const relevant =
+      state.getActiveTool().activeTool === 'move' &&
+      selection.targets.size <= 1 &&
+      candidates.some((target) => {
+        if (!target) return false;
+        if (target.kind === 'instance-layer') return true;
+        const node = this.context.localScene.getEffectiveNode(target.nodeId);
+        return Boolean(
+          node?.components.children?.flexLayout || node?.components.instance,
+        );
+      });
+    if (relevant || this.autoLayoutPointerRelevant)
+      this.context.requestRender();
+    this.autoLayoutPointerRelevant = relevant;
+  }
 
   /**
    * This handler performs TWO measured gestures, and which one is running is a
@@ -649,6 +706,7 @@ export class SelectionHandler extends BaseInputHandler {
     // marquee (cursor is "selecting empty space", not pointing at anything).
     const isMarquee = this.activeInteraction === this.marqueeInteraction;
     if (isMarquee) {
+      this.clearAutoLayoutPointer();
       if (this.context.state.getSelection().hoveredTarget !== null) {
         this.context.state.setHovered(null);
       }
@@ -670,6 +728,7 @@ export class SelectionHandler extends BaseInputHandler {
     canvasY: number,
     worldPoint: { x: number; y: number },
   ): void {
+    this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
     const state = this.context.state;
 
     // Skip hover entirely when the user is in a non-move tool — creation,
@@ -916,6 +975,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.autoLayoutCanvasPoint = null;
     this.unsubscribeRotationSession?.();
     this.unsubscribeRotationSession = null;
     this.rotationSession?.destroy();

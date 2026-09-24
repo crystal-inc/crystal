@@ -1,3 +1,6 @@
+import * as flexLayout from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { LocalScene } from '@repo/engine/scene';
 /**
  * Unit tests for `SelectionHandler.updateHover` — the hover routing logic
  * driven by `onPointerMove`. Three paths feed into hover state:
@@ -13,7 +16,7 @@
  * label-layout/text pipeline.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import {
@@ -651,4 +654,52 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
 
     expect(h.selection.selectedIds.has(frame.id)).toBe(true);
   });
+});
+
+describe('SelectionHandler Auto Layout pointer', () => {
+  it('wakes chrome when the hovered target stays unchanged, then clears pointer chrome on leave', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const h = makeHarness(graph);
+    h.ctx.localScene = new LocalScene(graph);
+    h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+    const repaint = vi.spyOn(h.ctx, 'requestRender');
+    const solve = vi.spyOn(flexLayout, 'resolveFlexLayout');
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    handler.onPointerMove(move(120, 60), canvas);
+    const hovered = h.selection.hoveredId;
+    repaint.mockClear();
+    handler.onPointerMove(move(120, 5), canvas);
+    expect(h.selection.hoveredId).toBe(hovered);
+    expect(solve).not.toHaveBeenCalled();
+    solve.mockRestore();
+    expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:top');
+    expect(repaint).toHaveBeenCalled();
+    repaint.mockClear();
+    handler.clearAutoLayoutPointer();
+    expect(handler.autoLayoutPointer).toBeNull();
+    expect(repaint).toHaveBeenCalled();
+  });
+});
+
+it('reprojects the stationary Auto Layout pointer after a viewport change', () => {
+  const graph = createStandaloneSceneGraph();
+  const h = makeHarness(graph);
+  const handler = new SelectionHandler();
+  handler.init(h.ctx);
+  handler.onPointerMove(move(120, 60), makeCanvas());
+  h.ctx.state.getViewport = () => ({ x: 20, y: 10, scale: 2 });
+  expect(handler.autoLayoutPointer?.worldPoint).toEqual({ x: 50, y: 25 });
 });

@@ -1,3 +1,5 @@
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import type { AutoLayoutPointer } from '../../../src/render-core/chrome/autoLayoutCanvasState';
 import { ContainerLabelPreparation } from '../../../src/render-core/chrome/ContainerLabelPreparation';
 import type { ComponentIndexChange } from '@repo/engine/scene';
 /**
@@ -81,6 +83,7 @@ import {
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 
 interface Plugins {
+  autoLayoutPointer?: AutoLayoutPointer | null;
   marquee?: MarqueeState | null;
   snapGuides?: readonly SnapLine[];
   pen?: PenPreviewState | null;
@@ -152,7 +155,10 @@ function makeContext(
 
   // The fork's plugin set: 'selection' is the SelectionHandler (marquee getter),
   // 'snap' is the SnapGuideStore (getGuides), 'pen-creation' is the handler.
-  const selection = { marquee: plugins.marquee ?? null };
+  const selection = {
+    marquee: plugins.marquee ?? null,
+    autoLayoutPointer: plugins.autoLayoutPointer ?? null,
+  };
   const snap = { getGuides: () => plugins.snapGuides ?? [] };
   const penHandler = { getPenPreviewState: () => plugins.pen ?? null };
 
@@ -2125,5 +2131,50 @@ describe('ContainerLabelPreparation source lifetime', () => {
     opts.localPresence = null;
     expect(preparation.read().labels).toEqual(initial.labels);
     preparation.dispose();
+  });
+});
+
+describe('ChromeProducer — contextual Auto Layout', () => {
+  it('reads live pointer chrome and removes it after pointer leave', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    let pointer: AutoLayoutPointer | null = {
+      worldPoint: { x: 120, y: 5 },
+      target: null,
+    };
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([frame.id]) },
+    );
+    const original = context.getPlugin;
+    context.getPlugin = <T>(name: string): T | undefined =>
+      name === 'selection'
+        ? ({
+            get autoLayoutPointer() {
+              return pointer;
+            },
+          } as T)
+        : original<T>(name);
+    const producer = new ChromeProducer(context);
+    expect(
+      producer
+        .build()
+        .autoLayoutMarks.filter((mark) => mark.kind === 'padding-handle'),
+    ).toHaveLength(4);
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      true,
+    );
+    pointer = null;
+    expect(producer.build().autoLayoutMarks).toEqual([]);
   });
 });
