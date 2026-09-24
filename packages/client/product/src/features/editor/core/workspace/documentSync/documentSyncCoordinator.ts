@@ -8,11 +8,20 @@ import {
 } from './outbox';
 import type { TusTransport } from './tusTransport';
 
-const seedReceipt = z.object({
+const seededReceipt = z.object({
+  status: z.undefined().optional(),
   documentId: z.string(),
   generation: z.number().int().positive(),
   snapshotDigest: z.string(),
 });
+const seedReceipt = z.union([
+  seededReceipt.extend({
+    status: z.literal('existing'),
+    requestDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+    snapshotDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  }),
+  seededReceipt,
+]);
 const updateReceipt = z.object({
   generation: z.number().int().positive(),
   updateId: z.string(),
@@ -178,7 +187,10 @@ export class DocumentSyncCoordinator {
           receipt = seedReceipt.parse(payload);
           if (
             receipt.documentId !== record.workspaceId ||
-            receipt.snapshotDigest.replace(/^sha256:/, '') !== record.sha256
+            (receipt.status === 'existing'
+              ? receipt.requestDigest
+              : receipt.snapshotDigest
+            ).replace(/^sha256:/, '') !== record.sha256
           )
             throw new Error(
               'The document receipt does not match the pending snapshot.',

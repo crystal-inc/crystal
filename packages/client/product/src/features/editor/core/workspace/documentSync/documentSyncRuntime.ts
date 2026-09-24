@@ -96,6 +96,9 @@ export function createDocumentSyncRuntime(input: {
     if (!authorized() || record.accountId !== accountId) return;
     retryDelay = 500;
     if ('documentId' in receipt) {
+      // Both seed publication and an authenticated existing outcome release
+      // only the connection gate. Realtime reconciles the retained local doc
+      // by state vector; an existing outcome does not ACK its local edits.
       // Recovery can finish before an editor has attached. Remember completion
       // so a subsequently attached route cannot recreate this seed.
       const job = jobs.get(record.workspaceId) ?? {
