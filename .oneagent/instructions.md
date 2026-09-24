@@ -74,6 +74,8 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - `web architecture` (`apps-web-architecture.md`) — the browser composition root: installs the browser `ClientHost` and renders `ProductApp`
 - `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the shared editor over a native Metal `RenderHost` behind a transparent webview
 
+When launching or previewing the native desktop app, read **Previewing a native worktree** in `apps/native/README.md` and select the exact worktree bundle ID.
+
 `apps/server` has NO rule here by design (see Agent config sync above) — its README lives in the private submodule and is read in place.
 
 ## Stack

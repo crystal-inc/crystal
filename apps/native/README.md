@@ -44,6 +44,29 @@ Native E2E builds reuse that exact worktree profile, while their WebView remains
 incognito. The single `native` lifecycle script selects `dev`, `e2e`, or
 `release`; use the package commands instead of invoking Cargo/Tauri directly.
 
+### Previewing a native worktree
+
+Before launching or selecting a desktop preview, identify the worktree's
+running app and frontend server:
+
+```bash
+ps -axo pid,ppid,command | rg 'cargo-tauri|/Crystal$|vite'
+lsof -nP -iTCP -sTCP:LISTEN
+lsof -a -p PID -d cwd # replace PID with the Crystal process ID
+```
+
+Match the Crystal process's working directory and its Tauri `devUrl` to the
+intended worktree and listening frontend port. A shared `CARGO_TARGET_DIR` can
+put the executable under another worktree, so its binary path alone is not
+proof of which source tree is running. The `cargo-tauri` command contains this
+worktree's exact `com.crystal.design.dev.w<digest>` identifier; select that
+bundle ID (or its exact app path) in desktop automation, rather than the
+display name `Crystal`. Check the app inventory before binding to it: macOS
+automation can launch an app when asked for a name, path, or bundle ID. Reuse
+the matching running app; if it is absent from the inventory, investigate
+before asking automation to open it. If a stale duplicate needs to be closed,
+stop only that identified process; leave other active worktrees running.
+
 Endpoint commands:
 
 ```bash
