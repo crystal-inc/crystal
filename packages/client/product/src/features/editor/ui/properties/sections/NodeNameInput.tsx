@@ -15,7 +15,7 @@ import { PropertyInput } from '../inputs';
 import { valueOrFallback } from '@/features/editor/core/utils/mixed';
 
 const COORDINATE_INPUT_CLASSNAME =
-  'h-5 w-14 gap-0.5 !px-0 hover:bg-surface-hover focus-within:bg-surface-hover [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle hover:[&_input]:text-foreground-secondary focus-within:[&_input]:text-foreground-secondary';
+  'h-5 w-14 gap-0.5 !px-0 text-caption hover:bg-surface-hover focus-within:bg-surface-hover [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle hover:[&_input]:text-foreground-secondary focus-within:[&_input]:text-foreground-secondary';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
  *  name, coordinates, and a trailing create-component action. */
