@@ -225,6 +225,12 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
       write(editLabelFor('stacking'), { stacking }),
     setPaddingTop: (top: number) =>
       write(editLabelFor('paddingTop'), { padding: { top } }),
+    paddingHorizontalEdit: liveEdit.binding('padding', (value) => ({
+      padding: { left: value, right: value },
+    })),
+    paddingVerticalEdit: liveEdit.binding('padding', (value) => ({
+      padding: { top: value, bottom: value },
+    })),
     paddingTopEdit: liveEdit.binding('paddingTop', (top) => ({
       padding: { top },
     })),

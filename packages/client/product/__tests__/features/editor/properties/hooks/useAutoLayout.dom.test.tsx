@@ -265,6 +265,49 @@ describe('useAutoLayout', () => {
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
+  it('horizontal padding scrub previews both sides and commits one undo entry', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0].sceneGraph;
+    const frame = createNode('frame', {
+      children: { flexLayout: baseLayout },
+    });
+    graph.addNode(frame);
+    const localScene = new LocalScene(graph);
+    setCurrentLocalScene(localScene);
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(
+      () => useAutoLayout(useResolvedNodeTargets([frame.id])),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.paddingHorizontalEdit.begin();
+      result.current.paddingHorizontalEdit.write(12);
+      result.current.paddingHorizontalEdit.write(18);
+    });
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.padding,
+    ).toEqual({ top: 8, right: 8, bottom: 8, left: 8 });
+    expect(
+      localScene.getEffectiveNode(frame.id)?.components.children?.flexLayout
+        ?.padding,
+    ).toEqual({ top: 8, right: 18, bottom: 8, left: 18 });
+
+    act(() => result.current.paddingHorizontalEdit.end());
+    await waitFor(() => {
+      expect(
+        graph.getNode(frame.id)?.components.children?.flexLayout?.padding,
+      ).toEqual({ top: 8, right: 18, bottom: 8, left: 18 });
+    });
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    act(() => doc.undo.undo());
+    expect(
+      graph.getNode(frame.id)?.components.children?.flexLayout?.padding,
+    ).toEqual({ top: 8, right: 8, bottom: 8, left: 8 });
+  });
+
   it('cancels source and reflow previews when the canvas page projection changes', async () => {
     const { doc, wrapper } = await setup();
     const graph = doc.getPages()[0].sceneGraph;

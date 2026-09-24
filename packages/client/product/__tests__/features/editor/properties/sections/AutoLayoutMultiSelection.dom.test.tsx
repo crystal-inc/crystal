@@ -115,7 +115,11 @@ describe('Auto Layout Properties multi-selection', () => {
       'Mixed',
     );
     expect(
-      (screen.getByLabelText('Padding shorthand') as HTMLInputElement)
+      (screen.getByLabelText('Padding left and right') as HTMLInputElement)
+        .placeholder,
+    ).toBe('Mixed');
+    expect(
+      (screen.getByLabelText('Padding top and bottom') as HTMLInputElement)
         .placeholder,
     ).toBe('Mixed');
     expect(screen.getByRole('group', { name: 'Mixed alignment' })).toBeTruthy();
@@ -184,6 +188,20 @@ describe('Auto Layout Properties multi-selection', () => {
           .left,
       ).toBe(15);
     });
+
+    doc.undo.stopCapturing();
+    const beforePair = doc.undo.undoStackLength;
+    const horizontalPair = screen.getByLabelText('Padding left and right');
+    await user.type(horizontalPair, '22{Enter}');
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal')?.components.children?.flexLayout?.padding,
+      ).toEqual({ top: 10, right: 22, bottom: 10, left: 22 });
+      expect(
+        graph.getNode('vertical')?.components.children?.flexLayout?.padding,
+      ).toEqual({ top: 20, right: 22, bottom: 20, left: 22 });
+    });
+    expect(doc.undo.undoStackLength).toBe(beforePair + 1);
   });
 
   it('edits physical child sizing consistently across different parent directions', async () => {
