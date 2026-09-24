@@ -2225,7 +2225,10 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
 });
 
 describe('SelectionHandler Auto Layout spacing', () => {
-  function spacing(gap = 20) {
+  function spacing(
+    gap = 20,
+    direction: 'horizontal' | 'vertical' = 'horizontal',
+  ) {
     const test = setup(['f'], { undoable: true });
     test.ctx.interactionSurface = document.createElement('div');
     document.body.append(test.ctx.interactionSurface);
@@ -2238,6 +2241,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     test.graph.updateComponent('f', 'children', {
       flexLayout: {
         ...DEFAULT_FLEX_LAYOUT,
+        direction,
         sizing: { horizontal: 'fixed', vertical: 'fixed' },
         padding: { top: 20, right: 20, bottom: 20, left: 20 },
         distribution: { mode: 'packed', gap },
@@ -2330,14 +2334,18 @@ describe('SelectionHandler Auto Layout spacing', () => {
     },
   );
   it.each([
-    ['right', 690, 500, 1, 0],
-    ['bottom', 550, 590, 0, 1],
-    ['left', 410, 500, 1, 0],
-    ['top', 550, 410, 0, 1],
+    ['horizontal', 'right', 690, 500, 1, 0],
+    ['horizontal', 'bottom', 550, 590, 0, 1],
+    ['horizontal', 'left', 410, 500, 1, 0],
+    ['horizontal', 'top', 550, 410, 0, 1],
+    ['vertical', 'right', 690, 500, 1, 0],
+    ['vertical', 'bottom', 550, 590, 0, 1],
+    ['vertical', 'left', 410, 500, 1, 0],
+    ['vertical', 'top', 550, 410, 0, 1],
   ] as const)(
-    'increases %s padding in the positive local direction and decreases it in reverse',
-    async (side, x, y, dx, dy) => {
-      const t = spacing();
+    '%s layout increases %s padding in the positive local direction and decreases it in reverse',
+    async (direction, side, x, y, dx, dy) => {
+      const t = spacing(20, direction);
       await send(t, 'pointerdown', x, y);
       expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
         `padding:${side}`,
