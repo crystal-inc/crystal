@@ -29,13 +29,17 @@ export function PaddingPairInputs({
   verticalEdit,
 }: PaddingPairInputsProps) {
   const horizontalMixed =
-    isMixed(layout.paddingLeft) ||
-    isMixed(layout.paddingRight) ||
-    layout.paddingLeft !== layout.paddingRight;
+    isMixed(layout.paddingLeft) || isMixed(layout.paddingRight);
   const verticalMixed =
-    isMixed(layout.paddingTop) ||
-    isMixed(layout.paddingBottom) ||
-    layout.paddingTop !== layout.paddingBottom;
+    isMixed(layout.paddingTop) || isMixed(layout.paddingBottom);
+  const horizontalDisplay =
+    !horizontalMixed && layout.paddingLeft !== layout.paddingRight
+      ? `${layout.paddingLeft}, ${layout.paddingRight}`
+      : undefined;
+  const verticalDisplay =
+    !verticalMixed && layout.paddingTop !== layout.paddingBottom
+      ? `${layout.paddingTop}, ${layout.paddingBottom}`
+      : undefined;
 
   return (
     <div className='grid min-w-0 grid-cols-2 gap-1.5'>
@@ -44,6 +48,7 @@ export function PaddingPairInputs({
         ariaLabel='Padding left and right'
         value={valueOrFallback<number>(layout.paddingLeft, 0)}
         mixed={horizontalMixed}
+        displayValueOverride={horizontalDisplay}
         onChange={(value) => onCommit({ left: value, right: value })}
         editBinding={horizontalEdit}
         min={0}
@@ -53,6 +58,7 @@ export function PaddingPairInputs({
         ariaLabel='Padding top and bottom'
         value={valueOrFallback<number>(layout.paddingTop, 0)}
         mixed={verticalMixed}
+        displayValueOverride={verticalDisplay}
         onChange={(value) => onCommit({ top: value, bottom: value })}
         editBinding={verticalEdit}
         min={0}

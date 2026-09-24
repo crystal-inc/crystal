@@ -181,11 +181,11 @@ describe('PropertiesPanel — instance descendant', () => {
         true,
       );
     }
-    await rendered.user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
+    ).toBeNull();
     expect(
       isDisabled(await screen.findByRole('combobox', { name: 'Distribution' })),
     ).toBe(true);

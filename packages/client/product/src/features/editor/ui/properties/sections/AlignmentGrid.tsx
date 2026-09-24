@@ -50,8 +50,8 @@ export function AlignmentGrid({
               <span
                 className={`block rounded-full transition-all ${
                   active
-                    ? 'w-[7px] h-[7px] bg-foreground'
-                    : 'w-[5px] h-[5px] bg-foreground-muted/25 group-hover:bg-foreground-muted'
+                    ? 'size-[6px] bg-foreground'
+                    : 'size-[4.5px] bg-foreground-muted/25 group-hover:bg-foreground-muted'
                 }`}
               />
             </button>

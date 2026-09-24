@@ -4,6 +4,8 @@ export interface InputContextValue {
   state: {
     value: number;
     displayValue: string;
+    editValue: string;
+    hasDisplayOverride: boolean;
     editing: boolean;
     scrubbing: boolean;
     readOnly: boolean;
@@ -25,6 +27,7 @@ export const InputContext = createContext<InputContextValue | null>(null);
 
 export function useInputContext(): InputContextValue {
   const ctx = use(InputContext);
-  if (!ctx) throw new Error('Input.* components must be used inside <Input.Provider>');
+  if (!ctx)
+    throw new Error('Input.* components must be used inside <Input.Provider>');
   return ctx;
 }

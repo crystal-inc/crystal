@@ -49,7 +49,7 @@ describe('PaddingPairInputs', () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
-  it('marks only the unequal or mixed pair as Mixed and can unify it', async () => {
+  it('shows unequal opposite sides in order without changing either on focus', async () => {
     const onCommit = vi.fn();
     const { user } = await renderWithDoc(
       <PaddingPairInputs
@@ -57,7 +57,7 @@ describe('PaddingPairInputs', () => {
           paddingLeft: 8,
           paddingRight: 16,
           paddingTop: 12,
-          paddingBottom: 12,
+          paddingBottom: 20,
         }}
         onCommit={onCommit}
       />,
@@ -69,10 +69,35 @@ describe('PaddingPairInputs', () => {
     const vertical = screen.getByRole('textbox', {
       name: 'Padding top and bottom',
     }) as HTMLInputElement;
-    expect(horizontal.placeholder).toBe('Mixed');
-    expect(vertical.value).toBe('12');
+    expect(horizontal.value).toBe('8, 16');
+    expect(vertical.value).toBe('12, 20');
 
-    await user.type(horizontal, '20{Enter}');
+    await user.click(horizontal);
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Padding left and right',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('8');
+    await user.tab();
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(
+      (
+        screen.getByRole('textbox', {
+          name: 'Padding left and right',
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('8, 16');
+
+    await user.click(horizontal);
+    await user.clear(
+      screen.getByRole('textbox', { name: 'Padding left and right' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Padding left and right' }),
+      '20{Enter}',
+    );
     expect(onCommit).toHaveBeenCalledExactlyOnceWith({ left: 20, right: 20 });
   });
 
