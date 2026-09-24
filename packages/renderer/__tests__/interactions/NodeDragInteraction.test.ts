@@ -72,7 +72,7 @@ function makeProvider(
       theme: 'light',
       dotColor: 0,
       background: 0,
-      selectionColor: 0x0066ff,
+      selectionColor: 0x0d99ffff,
       backgroundPattern: 'dots',
       canvasColor: '#fff',
     }),
@@ -460,7 +460,10 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
       expect.objectContaining({ kind: 'insertion-slot', color: 0x0d99ffff }),
     );
     await drag.onPointerUp(new PointerEvent('pointercancel'));
-    expect(marks()).toEqual([]);
+    // The selected child's parent outline persists; only the drag slot clears.
+    expect(marks()).toEqual([
+      expect.objectContaining({ kind: 'content-dash', color: 0x0d99ffff }),
+    ]);
   });
 
   it.each([

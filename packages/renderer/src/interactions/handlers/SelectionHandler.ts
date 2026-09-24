@@ -138,21 +138,20 @@ export class SelectionHandler extends BaseInputHandler {
   private autoLayoutToolIsMove = false;
   private autoLayoutViewportKey = '';
   private autoLayoutVisualHitKey: string | null = null;
-  /** The drag-entry timer also implements the stationary-pointer dwell here. */
+  /** Reuses the drag-entry timer for time spent inside one spacing band. */
   private readonly autoLayoutVisualDwell = new FrameEnterDwell(
     AUTO_LAYOUT_VISUAL_DWELL_MS,
     (key) => {
       if (
-        key !== this.autoLayoutSelectionKey ||
-        key !== this.currentAutoLayoutSelectionKey() ||
+        this.autoLayoutSelectionKey !== this.currentAutoLayoutSelectionKey() ||
         !this.autoLayoutToolIsMove ||
         this.spacingInteraction?.activeHit ||
         this.autoLayoutViewportKey !== this.currentAutoLayoutViewportKey()
       )
         return;
       const hit = this.autoLayoutPointer?.target;
-      if (!hit) return;
-      this.autoLayoutVisualHitKey = `${hit.frameId}/${hit.handle.id}`;
+      if (!hit || key !== `${hit.frameId}/${hit.handle.id}`) return;
+      this.autoLayoutVisualHitKey = key;
       this.context.requestRender();
     },
   );
@@ -252,30 +251,25 @@ export class SelectionHandler extends BaseInputHandler {
           node?.components.children?.flexLayout || node?.components.instance,
         );
       });
-    // Once a band is revealed, motion within that same hit keeps it visible.
-    // Resolve the hit only in this revealed state; the ordinary pointer path
-    // stays cheap and continues to use the stationary dwell timer.
-    const revealedHit =
-      this.autoLayoutVisualHitKey !== null &&
-      !contextChanged &&
+    // The timer belongs to a specific band, not a pointer position. Movement
+    // within that band preserves both the countdown and a revealed visual.
+    const hit =
       relevant &&
+      this.autoLayoutSelectionKey &&
       !this.spacingInteraction?.activeHit
-        ? (this.autoLayoutPointer?.target ?? null)
+        ? this.autoLayoutPointer?.target
         : null;
+    const hitKey = hit ? `${hit.frameId}/${hit.handle.id}` : null;
     const staysInRevealedHit =
-      this.autoLayoutVisualHitKey !== null &&
-      revealedHit !== null &&
-      this.autoLayoutVisualHitKey ===
-        `${revealedHit.frameId}/${revealedHit.handle.id}`;
+      !contextChanged &&
+      hitKey !== null &&
+      this.autoLayoutVisualHitKey === hitKey;
     if (!staysInRevealedHit) {
       this.autoLayoutVisualHitKey = null;
-      this.autoLayoutVisualDwell.cancel();
-      if (
-        relevant &&
-        this.autoLayoutSelectionKey &&
-        !this.spacingInteraction?.activeHit
-      )
-        this.autoLayoutVisualDwell.schedule(this.autoLayoutSelectionKey);
+      if (contextChanged || this.autoLayoutVisualDwell.pending !== hitKey) {
+        this.autoLayoutVisualDwell.cancel();
+        if (hitKey) this.autoLayoutVisualDwell.schedule(hitKey);
+      }
     }
     if (relevant || this.autoLayoutPointerRelevant)
       this.context.requestRender();

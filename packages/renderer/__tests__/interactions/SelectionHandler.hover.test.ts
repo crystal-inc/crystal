@@ -743,14 +743,19 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     return { graph, frame, child, h, handler, canvas };
   }
 
-  it('delays the gap reveal while preserving the immediate spacing hit', () => {
+  it('reveals a gap 30 ms after entry despite motion within that gap', () => {
     vi.useFakeTimers();
     const { handler, canvas } = layoutFixture();
     try {
       handler.onPointerMove(move(50, 20), canvas);
       expect(handler.autoLayoutPointer?.target?.handle.id).toMatch(/^gap:/);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(15);
+      handler.onPointerMove(move(51, 20), canvas);
+      expect(handler.autoLayoutPointer?.target?.handle.id).toMatch(/^gap:/);
+      vi.advanceTimersByTime(14);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(1);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
         /^gap:/,
       );
@@ -880,7 +885,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
 });
 
 describe('SelectionHandler Auto Layout pointer', () => {
-  it('wakes chrome when the hovered target stays unchanged, then clears pointer chrome on leave', () => {
+  it('tracks spacing in a selected frame, but skips layout outside its bounds', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
       transform: { width: 240, height: 120 },
@@ -906,17 +911,81 @@ describe('SelectionHandler Auto Layout pointer', () => {
     repaint.mockClear();
     handler.onPointerMove(move(120, 5), canvas);
     expect(h.selection.hoveredId).toBe(hovered);
-    expect(solve).not.toHaveBeenCalled();
-    solve.mockRestore();
+    expect(solve).toHaveBeenCalled();
     expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:top');
     expect(repaint).toHaveBeenCalled();
+    solve.mockClear();
+    handler.onPointerMove(move(300, 60), canvas);
+    expect(solve).not.toHaveBeenCalled();
+    solve.mockRestore();
     repaint.mockClear();
     handler.clearAutoLayoutPointer();
     expect(handler.autoLayoutPointer).toBeNull();
     expect(repaint).toHaveBeenCalled();
   });
 
-  it('reveals padding after 30 ms of stillness and keeps it visible within the same side', () => {
+  it('restarts the 30 ms reveal when the pointer changes padding sides or leaves a band', () => {
+    vi.useFakeTimers();
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const h = makeHarness(graph);
+    h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    try {
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(15);
+      handler.onPointerMove(move(5, 60), canvas);
+      expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
+      vi.advanceTimersByTime(15);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(15);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:left',
+      );
+
+      handler.onPointerMove(move(120, 60), canvas);
+      expect(handler.autoLayoutPointer?.target).toBeNull();
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(15);
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(15);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(15);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+
+      handler.onPointerMove(move(120, 60), canvas);
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(15);
+      handler.onPointerMove(move(120, 60), canvas);
+      vi.advanceTimersByTime(15);
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(15);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(15);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+    } finally {
+      handler.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('reveals padding after 30 ms within one side and keeps it visible there', () => {
     vi.useFakeTimers();
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
@@ -942,7 +1011,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(15);
       handler.onPointerMove(move(121, 5), canvas);
-      vi.advanceTimersByTime(29);
+      vi.advanceTimersByTime(14);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(1);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
