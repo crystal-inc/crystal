@@ -137,6 +137,9 @@ export interface GeometryConfig {
    * creation and mutation path gets the same behavior automatically.
    */
   transformWritePrecision: 'rounded' | 'exact';
+  /** The node owns a rectangular border contour whose four physical stroke
+   * sides can be authored independently. */
+  supportsPerSideStroke: boolean;
 }
 
 export interface ExportConfig {
@@ -149,11 +152,15 @@ export interface ExportConfig {
 export interface AutoLayoutConfig {
   /** Participates in flex-style auto-layout flow when nested in a flow frame. */
   participates: boolean;
-  /** This type can host an auto-layout configuration on itself
-   *  (i.e. `node.components.children.layout` may be written). Distinct from
+  /** This type can host a flex-layout configuration on itself
+   *  (i.e. `node.components.children.flexLayout` may be written). Distinct from
    *  `parenting.acceptsChildren` — section accepts children but does not host
    *  auto-layout. Read via `getAutoLayoutConfig(node).hosts`. */
   hosts: boolean;
+  /** Node type to convert to before applying Auto Layout, or null when the
+   * type should be wrapped instead. The operation reads this policy instead
+   * of branching on concrete node kinds. */
+  hostConversionTarget: NodeType | null;
 }
 
 export interface CreationSize {

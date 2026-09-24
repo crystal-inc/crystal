@@ -14,6 +14,7 @@ import {
   type PlannedVariantSwitchWrite,
 } from '../../src/operations';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 
 const PAGE_ID = 'page';
 const LABEL = componentLayerId('label');
@@ -306,7 +307,15 @@ describe('variant switch planning', () => {
   });
 
   it('preserves placement and valid overrides while adopting an untouched incoming size', () => {
-    const { graph, components, instance, large } = fixture();
+    const { graph, components, instance, small, large } = fixture();
+    for (const variant of [small, large]) {
+      graph.updateComponent(variant.id, 'children', {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      });
+    }
     instance.components.instanceOverrides = {
       properties: [
         {
@@ -322,6 +331,15 @@ describe('variant switch planning', () => {
           layerPath: [LABEL],
           property: { kind: 'text-field', field: 'content' },
           value: { kind: 'value', value: 'Buy now' },
+        },
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'padding', 'left'],
+          },
+          value: { kind: 'value', value: 24 },
         },
         {
           layerPath: [OLD_ONLY],
@@ -361,6 +379,7 @@ describe('variant switch planning', () => {
     expect(overridesOf(result.plan)).toEqual([
       instance.components.instanceOverrides.properties[0],
       instance.components.instanceOverrides.properties[1],
+      instance.components.instanceOverrides.properties[2],
     ]);
   });
 

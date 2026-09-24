@@ -250,6 +250,24 @@ export class InteractionLayer extends EngineLayer {
       }
       throw error;
     }
+    // A gesture in flight owns chrome that lives NOWHERE ELSE — the marquee
+    // band, a creation preview, the guides a snap is drawing. None of it is in
+    // the document, so no scene or selection change announces it, and a frame
+    // has to be asked for or the gesture is invisible until something else
+    // happens to wake the loop. The marquee spent a long time relying on
+    // exactly that accident: it wrote the selection every move, which woke the
+    // loop even when the selection was unchanged. Over empty canvas there is
+    // no such write, and the band simply was not drawn.
+    //
+    // Asked for HERE, once, rather than in each gesture: this is the only place
+    // that knows a gesture is latched, so an interaction cannot be written that
+    // forgets to draw itself. `activeBefore` covers the release — `pointerup`
+    // clears the handler inside `dispatch`, and the frame that removes the band
+    // is the one that matters most. An idle hover latches nothing and so still
+    // wakes nothing; render-on-demand is unchanged outside a gesture.
+    if (activeBefore !== null || this.activeHandler !== null) {
+      this.context?.requestRender();
+    }
     if (measuring) {
       recordInteractionEventCost({
         type: event.type,

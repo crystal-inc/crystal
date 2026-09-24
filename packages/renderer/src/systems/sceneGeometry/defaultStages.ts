@@ -1,17 +1,18 @@
 import {
-  getAutoLayoutConfig,
   getParentingConfig,
   hasComponent,
   type TextCreationProperties,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
+  canonicalizeFlexState,
+  createRuntimeFlexState,
+  isCurrentFlexFlowChild,
   getNodeConstraints,
   hasAutoLayout,
-  resolveAutoLayout,
+  resolveFlexLayout,
   resolveConstraints,
   type ConstraintChildInput,
-  type LayoutChildInput,
 } from '@repo/engine/layout';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import { TextLayoutMetricsError } from '../../text-metrics/types';
@@ -31,15 +32,47 @@ import type {
   GeometryStage,
   SceneGeometryPlan,
 } from './types';
-import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
+import {
+  isCurrentFlexFractionalTransform,
+  markCurrentFlexFractionalTransform,
+} from './types';
+import {
+  GeometryInvalidInputError,
+  type GeometryProjectionEnvironment,
+} from '../../geometry-projection/environment';
 import type { TextMeasurementAdmission } from '../../text-metrics/types';
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
   id: string,
   transform: TransformComponent,
+  preserveCurrentFlexFraction = false,
 ): void {
-  plan.set(id, { ...plan.get(id), transform });
+  const previous = plan.get(id);
+  const patch = {
+    ...previous,
+    transform,
+  };
+  plan.set(
+    id,
+    preserveCurrentFlexFraction || isCurrentFlexFractionalTransform(previous)
+      ? markCurrentFlexFractionalTransform(patch)
+      : patch,
+  );
+}
+
+function isEffectivelyVisible(read: GeometryReadView, id: string): boolean {
+  const visited = new Set<string>();
+  let currentId: string | null | undefined = id;
+  while (currentId) {
+    const current = read.getNode(currentId);
+    if (!current) return false;
+    if (!current.components.appearance.visible) return false;
+    if (visited.has(currentId)) return false;
+    visited.add(currentId);
+    currentId = read.getParentId(currentId);
+  }
+  return currentId === null;
 }
 
 /**
@@ -177,57 +210,108 @@ export function projectAutoLayout(
 
   for (const frameId of frames) {
     const frame = effective.getNode(frameId);
-    const layout = frame?.components.children?.layout;
-    if (!frame || !layout) continue;
-    const wantsBaseline =
-      layout.mode === 'horizontal' && layout.crossAxisAlign === 'baseline';
-    const children: LayoutChildInput[] = [];
-    for (const childId of effective.getChildIds(frameId)) {
-      const child = effective.getNode(childId);
-      if (!child || !getAutoLayoutConfig(child).participates) continue;
-      const input: LayoutChildInput = {
-        id: childId,
-        transform: child.components.transform,
-        layoutChild: child.components.layoutChild,
-      };
-      if (wantsBaseline && !textMeasurementAdmission?.exhausted) {
-        // The caret style goes with the node id it belongs to, so the baseline
-        // oracle builds the SAME measurement request the sizing stage built
-        // for this node — a cache hit on one revision, not a second layout.
-        const activeProperties =
-          activeTextCreationProperties?.nodeId === childId
-            ? activeTextCreationProperties.value
-            : undefined;
-        const baseline = resolveAutoLayoutBaselineOffset(
-          child,
-          environment,
-          textLayoutMetrics,
-          activeProperties ? caretParagraphStyle(activeProperties) : undefined,
-          textMeasurementAdmission,
-        );
-        if (baseline !== null && baseline !== undefined)
-          input.baselineOffset = baseline;
+    if (!frame || !isEffectivelyVisible(effective, frameId)) continue;
+    const flexLayout = frame?.components.children?.flexLayout;
+    if (frame && flexLayout) {
+      const effectiveFrameVisible = isEffectivelyVisible(effective, frameId);
+      const children = [];
+      for (const childId of effective.getChildIds(frameId)) {
+        const child = effective.getNode(childId);
+        if (!child) continue;
+        children.push(child);
       }
-      children.push(input);
-    }
-    const { frameSize, children: positions } = resolveAutoLayout(
-      frame.components.transform,
-      layout,
-      children,
-    );
-    const frameTransform = frame.components.transform;
-    if (
-      frameTransform.width !== frameSize.width ||
-      frameTransform.height !== frameSize.height
-    ) {
-      setDesiredTransform(plan, frameId, { ...frameTransform, ...frameSize });
-    }
-    for (const [childId, position] of positions) {
-      const child = effective.getNode(childId);
-      if (!child) continue;
-      const current = child.components.transform;
-      if (!geometryValueEqual(current, { ...current, ...position })) {
-        setDesiredTransform(plan, childId, { ...current, ...position });
+      const wantsBaseline =
+        effectiveFrameVisible &&
+        flexLayout.direction === 'horizontal' &&
+        flexLayout.alignment.vertical === 'baseline';
+      const baselineOffsets = new Map<string, number | null | undefined>();
+      if (wantsBaseline) {
+        for (const child of children) {
+          if (!isCurrentFlexFlowChild(child)) continue;
+          if (textMeasurementAdmission?.exhausted) break;
+          const activeProperties =
+            activeTextCreationProperties?.nodeId === child.id
+              ? activeTextCreationProperties.value
+              : undefined;
+          const baseline = resolveAutoLayoutBaselineOffset(
+            child,
+            environment,
+            textLayoutMetrics,
+            activeProperties
+              ? caretParagraphStyle(activeProperties)
+              : undefined,
+            textMeasurementAdmission,
+          );
+          baselineOffsets.set(child.id, baseline);
+        }
+      }
+      const authored = createRuntimeFlexState(
+        frame,
+        children,
+        {
+          surface: 'native-scene',
+          revision: 'crystal-flex-1',
+        },
+        effectiveFrameVisible,
+        baselineOffsets,
+      );
+      if (authored) {
+        const canonicalResult = canonicalizeFlexState(authored);
+        if (
+          canonicalResult.diagnostics.length > 0 ||
+          canonicalResult.truncatedDiagnosticCount > 0
+        ) {
+          throw new GeometryInvalidInputError([
+            ...canonicalResult.diagnostics.map(({ code, path }) => ({
+              code,
+              path: `${frameId}.${path}`,
+            })),
+            ...(canonicalResult.truncatedDiagnosticCount === 0
+              ? []
+              : [
+                  {
+                    code: 'diagnostics-truncated',
+                    path: `${frameId}.canonicalization`,
+                  },
+                ]),
+          ]);
+        }
+        const canonical = canonicalResult.state;
+        const resolution = resolveFlexLayout(canonical);
+        if (resolution.diagnostics.length > 0) {
+          throw new GeometryInvalidInputError(
+            resolution.diagnostics.map(({ code, path }) => ({
+              code,
+              path: `${frameId}.${path}`,
+            })),
+          );
+        }
+        if (
+          !geometryValueEqual(frame.components.transform, resolution.container)
+        ) {
+          setDesiredTransform(
+            plan,
+            frameId,
+            {
+              ...frame.components.transform,
+              ...resolution.container,
+            },
+            true,
+          );
+        }
+        for (const [childId, position] of resolution.items) {
+          const child = effective.getNode(childId);
+          if (!child) continue;
+          const current = child.components.transform;
+          if (!geometryValueEqual(current, position)) {
+            setDesiredTransform(
+              plan,
+              childId,
+              { ...current, ...position },
+              true,
+            );
+          }
+        }
       }
     }
   }
@@ -270,16 +354,16 @@ const groupResizeStage: GeometryStage = {
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
       const parent = group.parentId ? read.getNode(group.parentId) : undefined;
-      const parentLayout = parent?.components.children?.layout;
+      const parentLayout = parent?.components.children?.flexLayout;
       const childLayout = group.components.layoutChild;
-      if (!parentLayout || !childLayout || childLayout.isAbsolute) continue;
-      const primaryIsWidth = parentLayout.mode === 'horizontal';
-      const fillWidth = primaryIsWidth
-        ? childLayout.sizingAlongPrimary === 'fill'
-        : childLayout.sizingAlongCross === 'fill';
-      const fillHeight = primaryIsWidth
-        ? childLayout.sizingAlongCross === 'fill'
-        : childLayout.sizingAlongPrimary === 'fill';
+      if (
+        !parentLayout ||
+        !childLayout ||
+        childLayout.participation === 'absolute'
+      )
+        continue;
+      const fillWidth = childLayout.sizing.horizontal === 'fill';
+      const fillHeight = childLayout.sizing.vertical === 'fill';
       const baseTransform = baseGroup.components.transform;
       const transform = group.components.transform;
       const scaleX =
@@ -325,12 +409,7 @@ const constraintsStage: GeometryStage = {
       environment?.compareCodeUnits,
     )) {
       const frame = read.getNode(id);
-      if (
-        !frame ||
-        !getParentingConfig(frame).acceptsChildren ||
-        hasAutoLayout(frame)
-      )
-        continue;
+      if (!frame || !getParentingConfig(frame).acceptsChildren) continue;
       if (!getParentingConfig(frame).constrainsChildren) continue;
       const current = frame.components.transform;
       const base = baseRead.getNode(id)?.components.transform;
@@ -345,7 +424,12 @@ const constraintsStage: GeometryStage = {
       const children: ConstraintChildInput[] = [];
       for (const childId of baseRead.getChildIds(id)) {
         const child = baseRead.getNode(childId);
-        if (!child) continue;
+        if (
+          !child ||
+          (hasAutoLayout(frame) &&
+            child.components.layoutChild?.participation !== 'absolute')
+        )
+          continue;
         const transform = child.components.transform;
         children.push({
           id: childId,

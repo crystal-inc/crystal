@@ -4,10 +4,13 @@
  * text wrap/line-break geometry is NOT stored on the node, so the serializer takes
  * an injected provider for positioned lines. This is that provider.
  *
- * Positions come only from render-core's revision-gated snapshot. Authored run
- * styles are flattened without measurement and zipped to those canonical run
- * spans. A miss/stale snapshot returns `null`, so SVG records its existing
- * unpositioned-text degradation instead of fabricating geometry.
+ * Positions come only from render-core. A retained node first uses its
+ * revision-gated snapshot; when a native cache has not warmed yet, the provider
+ * asks the same authority synchronously with the current node payload (the path
+ * virtual occurrences already require). Authored run styles are flattened
+ * without measurement and zipped to those canonical run spans. If both paths
+ * miss, SVG records its existing unpositioned-text degradation instead of
+ * fabricating geometry.
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
@@ -35,9 +38,15 @@ export function createTextGeometryProvider(
       const node = occurrence?.node ?? graph.getNode(nodeId);
       if (!node || !hasComponent(node, 'text')) return null;
 
+      // Native retained snapshots are warmed over async IPC. SVG/plugin export
+      // is synchronous, so its first read can legitimately miss that cache.
+      // Reuse the payload-in canonical path already required by virtual
+      // occurrences; the direct node is the exact materialization being
+      // exported and therefore a valid same-call request.
       const layout = occurrence
         ? resolveOccurrenceLayoutSnapshotFromSource(occurrence)
-        : resolveLayoutSnapshotFromSource(nodeId);
+        : (resolveLayoutSnapshotFromSource(nodeId) ??
+          resolveOccurrenceLayoutSnapshotFromSource({ key: nodeId, node }));
       if (layout === null) return null;
       const authored = flattenTextNode(node, () => 0);
       if (authored === undefined) return null;

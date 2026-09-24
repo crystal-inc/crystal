@@ -6,6 +6,7 @@ import { setNodeTokenThemeOverride } from '@repo/workspace';
 import { useScenePageId } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 interface TokenThemeOverridesResult {
   overrides: Record<string, string>;
@@ -34,12 +35,17 @@ export function useTokenThemeOverrides(nodeId: string): TokenThemeOverridesResul
   const setOverride = useCallback((groupId: string, themeId: string | null) => {
     if (!pageId) return;
     void runWorkspaceAction(doc, 'Set node theme', (mutation) => {
-      const result = setNodeTokenThemeOverride(doc, mutation, {
-        pageId,
-        sceneTarget: { kind: 'node', nodeId },
-        groupId,
-        themeId,
-      });
+      const result = setNodeTokenThemeOverride(
+        doc,
+        mutation,
+        {
+          pageId,
+          sceneTarget: { kind: 'node', nodeId },
+          groupId,
+          themeId,
+        },
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
       if (!result.ok) throw new Error(`Theme override failed: ${result.reason}`);
     });
   }, [doc, nodeId, pageId]);

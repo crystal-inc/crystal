@@ -29,7 +29,7 @@ function frameWithComponentSet(id: string, defaultVariantId: string): BaseNode {
         locked: false,
         blendMode: 'normal',
       },
-      children: { clipContent: false, layout: null },
+      children: { clipContent: false },
       componentSet: { defaultVariantId, variantAxes: [] },
     },
   };

@@ -1,25 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 
-const { concreteLoadRenderCore, productionDetachedRenderer, createProductionDetachedRenderer } =
-  vi.hoisted(() => {
-    const productionDetachedRenderer = Object.freeze({
-      createSession: vi.fn(),
-    });
-    return {
-      concreteLoadRenderCore: vi.fn(),
-      productionDetachedRenderer,
-      createProductionDetachedRenderer: vi.fn(() => productionDetachedRenderer),
-    };
+const {
+  concreteLoadRenderCore,
+  productionDetachedRenderer,
+  createProductionDetachedRenderer,
+} = vi.hoisted(() => {
+  const productionDetachedRenderer = Object.freeze({
+    createSession: vi.fn(),
   });
+  return {
+    concreteLoadRenderCore: vi.fn(),
+    productionDetachedRenderer,
+    createProductionDetachedRenderer: vi.fn(() => productionDetachedRenderer),
+  };
+});
 
 vi.mock('../../src/host/loadRenderCore.web', () => ({
   loadRenderCore: concreteLoadRenderCore,
 }));
 
-vi.mock('../../src/host/detached-renderer/createDetachedRenderCoreHost.web', () => ({
-  createDetachedRenderCoreHost: createProductionDetachedRenderer,
-}));
+vi.mock(
+  '../../src/host/detached-renderer/createDetachedRenderCoreHost.web',
+  () => ({
+    createDetachedRenderCoreHost: createProductionDetachedRenderer,
+  }),
+);
 
 import { createWebHost } from '../../src/host/createWebHost';
 
@@ -105,13 +111,17 @@ describe('createWebHost', () => {
 
   it('persists with a transient browser download and reports failures', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
     const createObjectURL = vi.fn(() => 'blob:test');
     const revokeObjectURL = vi.fn();
     Object.assign(URL, { createObjectURL, revokeObjectURL });
     const host = createWebHost();
 
-    await expect(host.files.save('hello', 'hello.txt', 'text/plain')).resolves.toBe('saved');
+    await expect(
+      host.files.save('hello', 'hello.txt', 'text/plain'),
+    ).resolves.toBe('saved');
     expect(createObjectURL).toHaveBeenCalledOnce();
     expect(click).toHaveBeenCalledOnce();
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:test');
@@ -119,6 +129,62 @@ describe('createWebHost', () => {
     createObjectURL.mockImplementationOnce(() => {
       throw new Error('blocked');
     });
-    await expect(host.files.save('hello', 'hello.txt', 'text/plain')).resolves.toBe('failed');
+    await expect(
+      host.files.save('hello', 'hello.txt', 'text/plain'),
+    ).resolves.toBe('failed');
+  });
+
+  it('opens a connected browser picker with normalized filters and multiple selection', async () => {
+    const click = vi
+      .spyOn(HTMLInputElement.prototype, 'click')
+      .mockImplementation(() => {});
+    const host = createWebHost();
+
+    const pending = host.files.pickFiles({
+      selection: 'multiple',
+      filters: [
+        {
+          label: 'Images',
+          extensions: ['png', 'svg'],
+          mediaTypes: ['image/png'],
+        },
+      ],
+    });
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+
+    expect(input).not.toBeNull();
+    expect(input?.isConnected).toBe(true);
+    expect(input?.multiple).toBe(true);
+    expect(input?.accept).toBe('.png,.svg,image/png');
+    expect(click).toHaveBeenCalledOnce();
+
+    const first = new File(['one'], 'one.png', { type: 'image/png' });
+    const second = new File(['two'], 'two.svg', { type: 'image/svg+xml' });
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [first, second],
+    });
+    input?.dispatchEvent(new Event('change'));
+
+    const result = await pending;
+    expect(result.status).toBe('selected');
+    if (result.status !== 'selected')
+      throw new Error('Expected selected files');
+    await expect(result.files[0].toFile()).resolves.toBe(first);
+    await expect(result.files[1].toFile()).resolves.toBe(second);
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('reports browser picker cancellation and removes the transient input', async () => {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    const pending = createWebHost().files.pickFiles({ selection: 'single' });
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]');
+
+    input?.dispatchEvent(new Event('cancel'));
+
+    await expect(pending).resolves.toEqual({ status: 'cancelled' });
+    expect(input?.isConnected).toBe(false);
   });
 });

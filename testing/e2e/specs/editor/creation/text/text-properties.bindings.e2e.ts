@@ -116,7 +116,6 @@ describe('editor text creation properties — bindings and exclusions', () => {
       for (const property of [
         'Decoration: None',
         'Case: None',
-        'Vertical trim: No trim',
         'List style: No list',
         'Truncate text: No truncation',
       ]) {

@@ -468,14 +468,28 @@ export function dedupeElements<Element>(
   return unique;
 }
 
-export async function findAllByAccessibleName<Element>(
+export function findAllByAccessibleName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<readonly WebdriverIO.Element[]>;
+export function findAllByAccessibleName<Element>(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
   root: AccessibleNameSearchRoot<Element>,
+): Promise<readonly Element[]>;
+export async function findAllByAccessibleName<Element>(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  root?: AccessibleNameSearchRoot<Element>,
 ): Promise<readonly Element[]> {
   const selector = selectorForAccessibleName(target, automationProfile, name);
-  return findAllElements(root, selector);
+  return findAllElements(
+    root ?? (browser as unknown as AccessibleNameSearchRoot<Element>),
+    selector,
+  );
 }
 
 /**

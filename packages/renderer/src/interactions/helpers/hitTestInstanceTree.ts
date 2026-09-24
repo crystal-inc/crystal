@@ -4,7 +4,7 @@ import {
   isInertContainer,
 } from '@repo/engine/nodes';
 import {
-  distanceToPlacedBox,
+  nodeClipContainsPoint,
   nodeBoxDistance,
   nodeShapeDistance,
   onNodeOutlineBand,
@@ -18,22 +18,15 @@ import {
 /**
  * Whether the point survives every clip on the way down to this layer.
  *
- * A clip is its bare `width × height` in its own local space, which is why it
- * is measured with `distanceToPlacedBox` rather than with `nodeBoxDistance`: a
- * clipping ancestor's own stroke does not widen the region it permits, and the
- * ancestor may not even be a target in this tree.
+ * A clip is the ancestor's stroke-free fill contour in its own local space, so
+ * rounded and smoothed corners agree with what render-core masks away.
  */
 function survivesClips(
   target: ResolvedSceneTarget,
   worldPoint: Point,
 ): boolean {
-  return target.clipChain.every(
-    (clip) =>
-      distanceToPlacedBox(
-        clip.worldAffine,
-        { minX: 0, minY: 0, maxX: clip.width, maxY: clip.height },
-        worldPoint,
-      ) === 0,
+  return target.clipChain.every((clip) =>
+    nodeClipContainsPoint(clip.node, clip.worldAffine, worldPoint),
   );
 }
 
@@ -51,10 +44,9 @@ function survivesClips(
  * straight line to the box the layer is drawn in, taken through the layer's own
  * affine. There is nothing left for these two paths to disagree about.
  *
- * Clipping stays RECTANGULAR and is a GATE rather than a distance: an ancestor's
- * clip is its own `width × height` in its own local space, which already handles
- * rotation and skew, and a clipping ancestor's corner radius is deliberately not
- * honoured. So the allowance stops dead at a clip edge — a layer is not
+ * Clipping is a GATE rather than a distance: an ancestor's stroke-free fill
+ * contour handles rotation, skew, rounded corners and corner smoothing. So the
+ * allowance stops dead at a clip edge — a layer is not
  * grabbable one unit outside the clip that hides it, even though it would be one
  * unit outside its own outline. Measuring to the CLIPPED region would mean
  * intersecting the contour with the clip, which nothing here does yet.

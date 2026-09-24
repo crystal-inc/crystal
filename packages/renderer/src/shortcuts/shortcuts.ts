@@ -20,5 +20,4 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   { key: ['u', 's', 'i', 'e'], modifiers: ['mod', 'alt'], action: handleBooleanOp },
   { key: 'k', modifiers: ['mod', 'alt'], action: (ctx) => ctx.state.createComponentFromSelection() },
   { key: 'e', modifiers: ['mod'], action: handleFlatten },
-  { key: 'a', modifiers: ['shift'], action: (ctx) => ctx.state.toggleAutoLayoutOnSelection() },
 ];

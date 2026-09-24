@@ -19,6 +19,7 @@ import { EmbeddedLocatorService } from '../../services/embeddedWebdriver/Embedde
 import { MACOS_TARGET } from '../../harness/core/runtime/target.ts';
 
 const EMBEDDED_EDITOR_SPECS = [
+  'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
   'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts',
   'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts',
   'specs/editor/creation/create-arrow.e2e.ts',

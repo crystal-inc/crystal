@@ -22,7 +22,10 @@ function imageNode(id: string): BaseNode {
 }
 
 /** A valid one-page IR: a single image node whose asset resolves in `assets`. */
-function validIR(nodeIds: readonly string[] = ['img-1'], hash = HASH): SourceImportIR {
+function validIR(
+  nodeIds: readonly string[] = ['img-1'],
+  hash = HASH,
+): SourceImportIR {
   const nodes = nodeIds.map(imageNode);
   return {
     pages: [
@@ -43,7 +46,9 @@ describe('finalizeSourceImport', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-valid' });
     const page = doc.getPages()[0]!;
 
-    const result = await finalizeSourceImport(doc, validIR(), { label: 'Import' });
+    const result = await finalizeSourceImport(doc, validIR(), {
+      label: 'Import',
+    });
 
     expect(doc.getImage(HASH)).toEqual(BYTES);
     expect(page.sceneGraph.getNode('img-1')).toBeDefined();
@@ -55,7 +60,9 @@ describe('finalizeSourceImport', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-undo' });
     const page = doc.getPages()[0]!;
 
-    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), { label: 'Import' });
+    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), {
+      label: 'Import',
+    });
     expect(page.sceneGraph.getNode('img-1')).toBeDefined();
     expect(page.sceneGraph.getNode('img-2')).toBeDefined();
 
@@ -75,7 +82,9 @@ describe('finalizeSourceImport', () => {
     const page = doc.getPages()[0]!;
 
     const spy = vi.spyOn(doc, 'addImage');
-    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), { label: 'Import' });
+    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), {
+      label: 'Import',
+    });
 
     expect(spy).toHaveBeenCalledTimes(1);
     expect(doc.getImage(HASH)).toEqual(BYTES);
@@ -84,13 +93,17 @@ describe('finalizeSourceImport', () => {
   });
 
   it('skips staging an asset hash already present in the registry (dedup)', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-dedup-present' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'finalize-dedup-present',
+    });
 
     const original = new Uint8Array([9, 9, 9]);
     doc.addImage(HASH, original);
 
     const spy = vi.spyOn(doc, 'addImage');
-    await finalizeSourceImport(doc, validIR(['img-1'], HASH), { label: 'Import' });
+    await finalizeSourceImport(doc, validIR(['img-1'], HASH), {
+      label: 'Import',
+    });
 
     expect(spy).not.toHaveBeenCalled();
     // The pre-existing bytes are untouched — finalize never overwrote them.
@@ -98,7 +111,9 @@ describe('finalizeSourceImport', () => {
   });
 
   it('rejects an invalid IR with a typed error and writes NOTHING', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-invalid' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'finalize-invalid',
+    });
     const page = doc.getPages()[0]!;
     const nodesBefore = page.sceneGraph.getAllNodes().size;
 
@@ -116,11 +131,90 @@ describe('finalizeSourceImport', () => {
       warnings: [],
     };
 
-    await expect(finalizeSourceImport(doc, invalid, { label: 'Import' })).rejects.toBeInstanceOf(
-      SourceImportValidationError,
-    );
+    await expect(
+      finalizeSourceImport(doc, invalid, { label: 'Import' }),
+    ).rejects.toBeInstanceOf(SourceImportValidationError);
 
     // Aborted before any write: no node added, no asset staged.
+    expect(page.sceneGraph.getAllNodes().size).toBe(nodesBefore);
+    expect(doc.getImage(HASH)).toBeNull();
+  });
+
+  it.each([
+    {
+      label: 'non-finite',
+      mutate: (ir: SourceImportIR) => {
+        ir.pages[0]!.nodes[0]!.components.transform.x = Number.NaN;
+      },
+      problem: 'invalid-node',
+    },
+    {
+      label: 'oversized geometry',
+      mutate: (ir: SourceImportIR) => {
+        ir.pages[0]!.nodes[0]!.components.transform.width = 1_000_000_001;
+      },
+      problem: 'invalid-node',
+    },
+    {
+      label: 'partial node',
+      mutate: (ir: SourceImportIR) => {
+        (
+          ir.pages[0]!.nodes[0] as unknown as { components: unknown }
+        ).components = {};
+      },
+      problem: 'invalid-node',
+    },
+  ])(
+    'rejects $label input before any graph or asset write',
+    async ({ label, mutate, problem }) => {
+      const doc = await WorkspaceTesting.open({
+        workspaceId: `finalize-${label}`,
+      });
+      const page = doc.getPages()[0]!;
+      const nodesBefore = page.sceneGraph.getAllNodes().size;
+      const ir = validIR();
+      mutate(ir);
+
+      await expect(
+        finalizeSourceImport(doc, ir, { label: 'Import' }),
+      ).rejects.toMatchObject({
+        problems: [expect.objectContaining({ kind: problem })],
+      });
+      expect(page.sceneGraph.getAllNodes().size).toBe(nodesBefore);
+      expect(doc.getImage(HASH)).toBeNull();
+    },
+  );
+
+  it('rejects a page above the import node budget before any write', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'finalize-node-budget',
+    });
+    const page = doc.getPages()[0]!;
+    const nodesBefore = page.sceneGraph.getAllNodes().size;
+    const node = imageNode('same-runtime-node');
+    const oversized: SourceImportIR = {
+      pages: [
+        {
+          meta: { name: 'Too large' },
+          nodes: Array.from({ length: 10_001 }, (_, index) => ({
+            ...node,
+            id: `node-${index}`,
+          })),
+          rootIds: [],
+          imageNodeAssets: new Map(),
+        },
+      ],
+      assets: new Map([[HASH, BYTES]]),
+      warnings: [],
+    };
+
+    await expect(
+      finalizeSourceImport(doc, oversized, { label: 'Import' }),
+    ).rejects.toMatchObject({
+      problems: [
+        expect.objectContaining({ kind: 'resource-limit', resource: 'nodes' }),
+      ],
+    });
     expect(page.sceneGraph.getAllNodes().size).toBe(nodesBefore);
     expect(doc.getImage(HASH)).toBeNull();
   });

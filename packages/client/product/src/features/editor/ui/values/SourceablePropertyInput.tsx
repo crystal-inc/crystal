@@ -1,6 +1,15 @@
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
-import { asPureReference, bindingTargetKey, formatNumberLiteral, type BindingTarget, type TokenType, expectedTypeForTarget, isPropertySourceTarget } from '@repo/engine/tokens';
+import {
+  asPureReference,
+  bindingTargetKey,
+  formatNumberLiteral,
+  type BindingTarget,
+  type TokenType,
+  expectedTypeForTarget,
+  isPropertySourceTarget,
+} from '@repo/engine/tokens';
 import type {
   ClearBindingIntent,
   SetBindingSourceIntent,
@@ -229,7 +238,8 @@ export function SourceablePropertyInput({
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
     // px when there's no entry.
-    setDraft(entrySource ?? pxText);
+    const initialDraft = entrySource ?? pxText;
+    setDraft(initialDraft);
     setError(false);
     setFocused(true);
   }
@@ -369,8 +379,13 @@ export function SourceablePropertyInput({
   function handleDraftChange(next: string) {
     // The label's pointerdown deliberately preserves DOM focus. If the user
     // types again after scrubbing, re-enter source editing on that first input.
-    setFocused(true);
-    setDraft(next);
+    // Keep the controlled DOM value synchronized before the next native key
+    // event. Under a busy property panel, a queued render could otherwise
+    // briefly restore the previous draft and make `25` arrive as `5`.
+    flushSync(() => {
+      setFocused(true);
+      setDraft(next);
+    });
   }
 
   return (
@@ -415,7 +430,7 @@ export function SourceablePropertyInput({
             // (`w-full min-w-0`). Putting `flex-1` on the input instead is inert
             // (its parent is the block `relative` wrapper) and the input overflows
             // the cell to the right.
-            containerClassName='flex-1 min-w-0'
+            containerClassName='min-w-8 flex-1'
             className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
           />
 

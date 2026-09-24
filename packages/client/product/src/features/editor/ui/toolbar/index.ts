@@ -4,7 +4,7 @@ import { ToolbarGroup } from './components/Group'
 import { ToolbarButton } from './components/Button'
 import { ToolbarSeparator } from './components/Separator'
 import { ToolbarMenu } from './components/Menu'
-import { ToolbarShortcutBadge } from './components/ShortcutBadge'
+import { MenuShortcutBadge } from '@/shared/app-shell/menu/ShortcutBadge'
 
 export const Toolbar = {
   Provider: ToolbarProvider,
@@ -13,7 +13,7 @@ export const Toolbar = {
   Button: ToolbarButton,
   Separator: ToolbarSeparator,
   Menu: ToolbarMenu,
-  ShortcutBadge: ToolbarShortcutBadge,
+  ShortcutBadge: MenuShortcutBadge,
 } as const
 
 export type { ToolbarContextValue } from './context/ToolbarContext'

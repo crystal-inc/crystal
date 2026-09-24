@@ -110,9 +110,10 @@ async function readMenuPanels(): Promise<readonly MenuPanel[]> {
     browser,
     MENU_PANEL_SELECTOR,
   );
-  const ids = await Promise.all(
-    elements.map((element) => element.getAttribute('id')),
-  );
+  const ids: Array<string | null> = [];
+  for (const element of elements) {
+    ids.push(await element.getAttribute('id'));
+  }
   return elements.map((element, index) => {
     const id = ids[index];
     return Object.freeze({
@@ -128,9 +129,10 @@ async function readSubmenuPanelIds(): Promise<ReadonlySet<string>> {
     browser,
     OPEN_SUBMENU_TRIGGER_SELECTOR,
   );
-  const owned = await Promise.all(
-    triggers.map((trigger) => trigger.getAttribute('aria-controls')),
-  );
+  const owned: Array<string | null> = [];
+  for (const trigger of triggers) {
+    owned.push(await trigger.getAttribute('aria-controls'));
+  }
   return new Set(
     owned.filter(
       (value): value is string => typeof value === 'string' && value.length > 0,
@@ -146,19 +148,32 @@ async function readSubmenuPanelIds(): Promise<ReadonlySet<string>> {
  * panel that opened it, so a panel's descendants are exactly its OWN rows and
  * never a submenu's.
  *
- * The label is the row's visible text. The decorative parts a row can carry —
- * the submenu chevron, a keyboard-shortcut hint — are `aria-hidden`, and an
- * icon contributes no text; a hint would still read back as part of the label,
- * which is the one place this differs from the computed accessible name.
+ * The label follows the row's DOM accessibility contract. WebKit's WebDriver
+ * currently reports `getComputedLabel()` as the raw text content here, which
+ * incorrectly includes descendants explicitly marked `aria-hidden`. Reading
+ * the DOM directly keeps those decorative shortcut hints out of the action's
+ * public name on both Chromium and the embedded WKWebView.
  */
 async function readMenuRows(panel: MenuPanel): Promise<readonly MenuRow[]> {
   const elements = await findAllElements<WebdriverIO.Element>(
     panel.element,
     MENU_ROW_SELECTOR,
   );
-  const labels = await Promise.all(
-    elements.map(async (element) => (await element.getText()).trim()),
-  );
+  const labels: string[] = [];
+  for (const element of elements) {
+    labels.push(
+      await browser.execute((row: Element) => {
+        const explicitName = row.getAttribute('aria-label');
+        if (explicitName !== null) return explicitName.trim();
+
+        const clone = row.cloneNode(true) as Element;
+        clone
+          .querySelectorAll('[aria-hidden="true"]')
+          .forEach((hidden) => hidden.remove());
+        return (clone.textContent ?? '').trim();
+      }, element),
+    );
+  }
   return elements.map((element, index) =>
     Object.freeze({ element, label: labels[index] ?? '' }),
   );
@@ -260,7 +275,9 @@ export function createContextMenu(
     trigger: string,
   ): Promise<MenuPanel> => {
     const row = await waitForRow(panel, trigger);
-    if ((await row.element.getAttribute('aria-haspopup')) !== SUBMENU_HASPOPUP) {
+    if (
+      (await row.element.getAttribute('aria-haspopup')) !== SUBMENU_HASPOPUP
+    ) {
       throw new Error(
         `Context menu item ${JSON.stringify(trigger)} is not a submenu trigger`,
       );

@@ -1,10 +1,17 @@
 export {
   propagateValueSources,
   propagateAllValueSources,
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
+  type ValueSourcePropagationOptions,
+  type ValueSourceResolutionSnapshot,
 } from './propagateValueSources';
 export {
   setPropertySource,
+  setPropertySources,
+  type PropertySourcesResult,
   type SetPropertySourceInput,
+  type SetPropertySourcesInput,
 } from './setPropertySource';
 export {
   createToken,

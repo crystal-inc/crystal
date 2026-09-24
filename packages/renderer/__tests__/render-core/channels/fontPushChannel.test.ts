@@ -54,14 +54,14 @@ describe('fontPushChannel', () => {
 
   it('repaints after a late font registration replaces rendered fallback glyphs', () => {
     const registerFont = vi.fn();
-    const markDirty = vi.fn();
+    const fontReady = vi.fn();
     const channel = createFontPushChannel({
       getCore: () => ({ registerFont }),
       getSerializer: () => ({
         resolveFontId: () => 7,
         resolveFontFaceId: () => 7,
       }),
-      markDirty,
+      fontReady,
     } as unknown as FontPushChannelDeps);
     const dispose = channel.install();
 
@@ -79,7 +79,7 @@ describe('fontPushChannel', () => {
       new Uint8Array([1, 2, 3]),
       { weight: 400, italic: false },
     );
-    expect(markDirty).toHaveBeenCalledOnce();
+    expect(fontReady).toHaveBeenCalledOnce();
     dispose();
   });
 
@@ -95,7 +95,7 @@ describe('fontPushChannel', () => {
         resolveFontId: () => 7,
         resolveFontFaceId,
       }),
-      markDirty: vi.fn(),
+      fontReady: vi.fn(),
     } as unknown as FontPushChannelDeps);
 
     registry.entries = [

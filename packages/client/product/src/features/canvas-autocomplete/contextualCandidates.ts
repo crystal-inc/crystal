@@ -190,7 +190,7 @@ export function proposeContextualCandidates(
   // Existing local gaps and alignment, not arbitrary coordinates guessed by a model.
   const parent = graph.getParent(selectedId);
   if (
-    !parent?.components.children?.layout &&
+    !parent?.components.children?.flexLayout &&
     target.eligible.includes('x') &&
     target.eligible.includes('y')
   ) {

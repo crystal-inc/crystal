@@ -5,6 +5,7 @@ import {
   encodeNativeSceneSnapshot,
 } from '../../src/serialization';
 import { componentLayerId, variantAxisId } from '../../src/scene';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 
 describe('persistent component identity', () => {
   function addComponentSource(
@@ -68,6 +69,21 @@ describe('persistent component identity', () => {
             layerPath: [labelLayerId],
             property: { kind: 'node-field', field: 'name' },
             value: { kind: 'value', value: 'Custom label' },
+          },
+          {
+            layerPath: [],
+            property: {
+              kind: 'component-field',
+              component: 'children',
+              path: ['flexLayout'],
+            },
+            value: {
+              kind: 'value',
+              value: {
+                ...DEFAULT_FLEX_LAYOUT,
+                distribution: { mode: 'packed', gap: 24 },
+              },
+            },
           },
         ],
       },
@@ -275,9 +291,10 @@ describe('persistent component identity', () => {
         };
       }>;
     };
-    snapshot.nodes[0]!.components.instanceOverrides.properties[0]!.value.valueSource = {
-      source: 123,
-    };
+    snapshot.nodes[0]!.components.instanceOverrides.properties[0]!.value.valueSource =
+      {
+        source: 123,
+      };
 
     expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
       /valueSource\.source/i,

@@ -10,6 +10,40 @@ import type {
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
+export interface FilePickerFilter {
+  readonly label: string;
+  /** Lower-case extensions without a leading dot. */
+  readonly extensions: readonly string[];
+  readonly mediaTypes?: readonly string[];
+}
+
+export interface PickFilesRequest {
+  readonly selection: 'single' | 'multiple';
+  readonly filters?: readonly FilePickerFilter[];
+}
+
+export interface PickedFile {
+  readonly name: string;
+  readonly size?: number;
+  readonly mediaType?: string;
+  /** Native-only reference for features that hand a local path to another process. */
+  readonly localReference?: LocalFileReference;
+  /** Materializes file bytes only when the consumer is ready to process them. */
+  toFile(): Promise<File>;
+}
+
+export type PickFilesResult =
+  | {
+      readonly status: 'selected';
+      readonly files: readonly [PickedFile, ...PickedFile[]];
+    }
+  | { readonly status: 'cancelled' }
+  | {
+      readonly status: 'failed';
+      readonly code: 'unavailable' | 'busy' | 'system';
+      readonly retryable: boolean;
+    };
+
 export interface LocalFileReference {
   readonly path: string;
   readonly name: string;
@@ -55,7 +89,8 @@ export interface FileHost {
     filename: string,
     mimeType: string,
   ): Promise<SaveResult>;
-  pickLocalFiles?(): Promise<readonly LocalFileReference[]>;
+  pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
+  readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
     listener: (event: LocalFileDragEvent) => void,
   ): Promise<() => void>;
@@ -75,7 +110,10 @@ export interface ToolbarGlassRect {
 export type ToolbarGlassMode = 'liquid' | 'vibrancy' | 'unavailable';
 
 export interface ToolbarGlassHost {
-  sync(rects: readonly ToolbarGlassRect[], viewportHeight: number): Promise<ToolbarGlassMode>;
+  sync(
+    rects: readonly ToolbarGlassRect[],
+    viewportHeight: number,
+  ): Promise<ToolbarGlassMode>;
   clear(): Promise<void>;
 }
 

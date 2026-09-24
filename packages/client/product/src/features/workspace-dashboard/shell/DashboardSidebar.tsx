@@ -1,7 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { Clock, Folder, Plus } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
+import { useAppThemeStore } from '@/shared/stores/theme';
 import type { TeamId } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { DashboardRoute } from '@/navigation/routes';
@@ -18,7 +22,7 @@ import { CreateProjectDialog } from '../projects/create-project/CreateProjectDia
  *
  * It sits ON THE SHELL, to the left of the work-surface sheet, the way an AI
  * app's sidebar does and the way the editor's own left panel pushes the
- * canvas aside: navigation is chrome, so it shares the chrome's white rather
+ * canvas aside: navigation is chrome, so it shares the chrome's colour rather
  * than floating as a card inside the content it navigates.
  */
 /** The sidebar's width, shared with the titlebar: the bar's brand starts
@@ -71,6 +75,7 @@ function SidebarRow({
   active?: boolean;
   onClick: () => void;
 }) {
+  const theme = useAppThemeStore((state) => state.theme);
   return (
     <button
       type='button'
@@ -86,7 +91,14 @@ function SidebarRow({
       // chrome's hover grey: the row and the surface it opens are one thing,
       // the way a selected tab shares its page's paper.
       style={
-        active ? { backgroundColor: DEFAULT_WORK_SURFACE_COLOR } : undefined
+        active
+          ? {
+              backgroundColor: resolveWorkSurfaceColor(
+                DEFAULT_WORK_SURFACE_COLOR,
+                theme,
+              ),
+            }
+          : undefined
       }
     >
       <span className='flex size-[15px] shrink-0 items-center justify-center text-foreground-subtle'>
@@ -118,12 +130,8 @@ function ProjectRows({
           key={project.id}
           icon={<Folder aria-hidden='true' size={15} strokeWidth={1.75} />}
           label={project.name}
-          active={
-            route.screen === 'project' && route.projectId === project.id
-          }
-          onClick={() =>
-            navigate({ screen: 'project', projectId: project.id })
-          }
+          active={route.screen === 'project' && route.projectId === project.id}
+          onClick={() => navigate({ screen: 'project', projectId: project.id })}
         />
       ))}
     </>

@@ -355,6 +355,7 @@ export function Select(props: SelectProps): JSX.Element {
                     }
                   : {}),
                 zIndex: menuZIndex,
+                minWidth: menuMinWidth,
               }}
               className={cn(
                 'z-50 outline-none',

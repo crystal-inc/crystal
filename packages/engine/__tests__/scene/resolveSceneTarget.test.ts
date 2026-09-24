@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { nodeLocalAffine, nodeWorldAffine } from '../../src/geometry';
 import type { ComponentIndexReader } from '../../src/scene/ComponentIndexReader';
-import { resolveSceneTarget } from '../../src/scene/resolveSceneTarget';
+import {
+  resolveSceneTarget,
+  resolveSceneTargets,
+} from '../../src/scene/resolveSceneTarget';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -100,5 +103,48 @@ describe('resolveSceneTarget', () => {
       components: { transform: { width: 240, height: 120, rotation: 25 } },
     });
     expect(resolved?.worldAffine).toEqual(nodeLocalAffine(resolved!.node));
+  });
+
+  it('shares one occurrence projection across a multi-target selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    graph.addNode(instance);
+    const components = createTestComponentIndex(graph);
+    const getVariant = vi.spyOn(components, 'getVariant');
+    resolveSceneTarget({
+      pageId: 'page',
+      graph,
+      components,
+      target: { kind: 'node', nodeId: instance.id },
+    });
+    const callsForOneProjection = getVariant.mock.calls.length;
+    getVariant.mockClear();
+
+    const resolved = resolveSceneTargets({
+      pageId: 'page',
+      graph,
+      components,
+      targets: [
+        { kind: 'node', nodeId: instance.id },
+        { kind: 'node', nodeId: instance.id },
+      ],
+    });
+
+    expect(resolved).toHaveLength(2);
+    expect(getVariant).toHaveBeenCalledTimes(callsForOneProjection);
   });
 });

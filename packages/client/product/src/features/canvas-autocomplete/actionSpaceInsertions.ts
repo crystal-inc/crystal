@@ -165,7 +165,7 @@ function resolvePlacement(
   const parent = parentId ? graph.getNode(parentId) : undefined;
   if (
     (parentId && !parent) ||
-    parent?.components.children?.layout ||
+    parent?.components.children?.flexLayout ||
     (parent &&
       (!canAcceptChildInGraph(graph, parent, source) ||
         !editable(input, parent)))

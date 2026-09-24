@@ -15,6 +15,12 @@ import { ensureAssetLoaded, hasAsset } from '../channels/assetRegistry';
  *   reference key on) outlives the node id space.
  */
 export class DeltaWireRegistry {
+  private readonly onRetire: ((nodeId: string) => void) | undefined;
+
+  constructor(onRetire?: (nodeId: string) => void) {
+    this.onRetire = onRetire;
+  }
+
   /**
    * Intern table mapping string node ids to compact u32 ids the binary
    * protocol speaks. Monotonic counter starting at 1 — 0 is reserved for the
@@ -231,7 +237,10 @@ export class DeltaWireRegistry {
       for (const childId of [...children]) this.retireSubtree(childId);
     }
     this.childOrder.delete(nodeId);
-    if (this.interned.delete(nodeId)) this.retired.add(nodeId);
+    if (this.interned.delete(nodeId)) {
+      this.retired.add(nodeId);
+      this.onRetire?.(nodeId);
+    }
     this.parentOf.delete(nodeId);
   }
 }

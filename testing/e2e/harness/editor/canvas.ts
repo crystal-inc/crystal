@@ -366,20 +366,44 @@ export function createEditorCanvas(
     () => resolveCanvasRoot(target, automationProfile),
     () => resolveCanvasVisibleBounds(target, automationProfile),
   );
+  /**
+   * The Canvas and the node inside it, resolved ONE AT A TIME.
+   *
+   * WebKit's WebDriver crosses concurrent element lookups: asking for the
+   * Canvas root and for a scene node in the same tick can hand back the node's
+   * reference for BOTH. Measured on the embedded macOS profile with a single
+   * rectangle on the canvas, the "root" answered to `aria-label="Rectangle"`
+   * and reported the rectangle's own box, so every pixel sample was taken
+   * relative to the node instead of the Canvas — which put the sample back at
+   * the canvas origin and read the empty background there. The same file
+   * already documents WebKit returning a fresh root reference whose descendant
+   * query then resolves empty; this is that defect's other face.
+   *
+   * Sequential is also what the protocol asks for, so this is CONFORMANCE
+   * rather than a workaround: a WebDriver session owns a request queue and, in
+   * the words of the specification's own note, "in a session that is only a
+   * HTTP session only one command can run at a time" (W3C WebDriver §8, §15.6).
+   * WebKit's remote end has an open bug admitting it does not enforce that
+   * queue — https://bugs.webkit.org/show_bug.cgi?id=323444 — whose sibling
+   * 323447 describes pending callbacks being "silently replaced on the
+   * HashMap", which is exactly how one request comes back wearing another's
+   * answer. WebdriverIO neither serializes nor warns, so the client is the only
+   * place the rule can be kept.
+   *
+   * Two sequential round-trips cost a few milliseconds per sample and are the
+   * only thing that makes the pair trustworthy, so the wait is not conditional
+   * on the profile: one ordering rule beats two that have to be kept in step.
+   */
   const resolveNodeCaptureBounds = async (
     name: string,
     padding = 0,
   ): Promise<
     Readonly<{ root: WebdriverIO.Element; rootBounds: Rect; nodeBounds: Rect }>
   > => {
-    const [root, node] = await Promise.all([
-      resolveCanvasRoot(target, automationProfile),
-      resolveCanvasNode(target, automationProfile, name),
-    ]);
-    const [rootBounds, authoredNodeBounds] = await Promise.all([
-      elementBounds(root),
-      elementBounds(node),
-    ]);
+    const root = await resolveCanvasRoot(target, automationProfile);
+    const node = await resolveCanvasNode(target, automationProfile, name);
+    const rootBounds = await elementBounds(root);
+    const authoredNodeBounds = await elementBounds(node);
     const heldDragBounds = getActiveHeldDragBounds(input);
     const effectiveBounds = effectiveHeldCreationBounds(
       authoredNodeBounds,
@@ -477,7 +501,9 @@ export function createEditorCanvas(
     ): Promise<CanvasPixel> {
       const tolerance = options.tolerance ?? DEFAULT_PIXEL_TOLERANCE;
       if (!Number.isFinite(tolerance) || tolerance < 0) {
-        throw new Error('Canvas pixel tolerance must be finite and non-negative');
+        throw new Error(
+          'Canvas pixel tolerance must be finite and non-negative',
+        );
       }
       const sample = { at: options.at, padding: options.padding };
       return waitUntilValue(

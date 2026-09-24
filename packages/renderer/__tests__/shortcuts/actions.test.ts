@@ -17,6 +17,9 @@ import {
   handleDelete,
   handleEnterEditing,
   handleFlatten,
+  captureInternalClipboard,
+  getInternalClipboard,
+  pasteInternalClipboard,
 } from '../../src/shortcuts/actions';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { selectedNodeIds } from '../../src/selection/projectSceneSelection';
@@ -166,6 +169,155 @@ function boxCornersOnContour(vertices: readonly PathVertex[]): number {
   ).length;
 }
 
+describe('pasteInternalClipboard', () => {
+  it('falls back to the root when the captured parent no longer accepts the node', () => {
+    const graph = createStandaloneSceneGraph();
+    const originalParent = createTestNode('frame');
+    graph.addNode(originalParent);
+    const source = createTestNode('rect');
+    graph.addNode(source, originalParent.id);
+
+    captureInternalClipboard(graph, [source.id]);
+    graph.removeNode(originalParent.id);
+    graph.addNode({
+      ...createTestNode('text'),
+      id: originalParent.id,
+    });
+
+    const [cloneId] = pasteInternalClipboard(
+      {
+        state: {
+          getGraph: () => graph,
+          addNode: (
+            node: Parameters<typeof graph.addNode>[0],
+            parentId?: string | null,
+          ) => graph.addNode(node, parentId ?? undefined),
+        },
+      } as unknown as SharedEngineContext,
+      getInternalClipboard(),
+    );
+
+    expect(cloneId).toBeDefined();
+    expect(graph.getNode(cloneId!)?.parentId).toBeNull();
+  });
+
+  it('preserves current nested semantics and settles the owning Hug island', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 70, height: 60, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 5 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    graph.addNode(outer);
+    const source = createTestNode('frame', {
+      transform: { x: 10, y: 10, width: 50, height: 40, rotation: 0 },
+      children: {
+        clipContent: true,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'vertical',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'center', vertical: 'end' },
+          distribution: { mode: 'packed', gap: 7 },
+          wrap: true,
+          counterAxis: { mode: 'space-between', gap: 13 },
+          stacking: 'first-on-top',
+          padding: { top: 3, right: 4, bottom: 5, left: 6 },
+          strokesIncludedInLayout: true,
+        },
+      },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 0.25, g: 0.5, b: 0.75, a: 1 },
+            },
+            weight: uniformValue(4),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(source, outer.id);
+    const child = createTestNode('rect', {
+      transform: { x: 6, y: 3, width: 20, height: 10, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    graph.addNode(child, source.id);
+    const state = {
+      getGraph: () => graph,
+      addNode: (
+        node: Parameters<typeof graph.addNode>[0],
+        parentId?: string | null,
+      ) => graph.addNode(node, parentId ?? undefined),
+    };
+
+    const capturedFlexLayout = structuredClone(
+      source.components.children!.flexLayout,
+    );
+    captureInternalClipboard(graph, [source.id]);
+    graph.updateComponent(source.id, 'children', {
+      flexLayout: {
+        ...source.components.children!.flexLayout!,
+        distribution: { mode: 'packed', gap: 33 },
+      },
+    });
+
+    const [cloneId] = pasteInternalClipboard(
+      { state } as unknown as SharedEngineContext,
+      getInternalClipboard(),
+    );
+
+    expect(cloneId).toBeDefined();
+    expect(graph.getNode(outer.id)?.components.transform).toMatchObject({
+      width: 125,
+      height: 60,
+    });
+    const clone = graph.getNode(cloneId!)!;
+    expect(clone.parentId).toBe(outer.id);
+    expect(clone.components.children?.flexLayout).toEqual(capturedFlexLayout);
+    expect(clone.components.strokes).toEqual(source.components.strokes);
+    const [clonedChildId] = graph.getChildIds(clone.id);
+    expect(clonedChildId).toBeDefined();
+    expect(clonedChildId).not.toBe(child.id);
+
+    graph.updateComponent(clone.id, 'children', {
+      flexLayout: {
+        ...clone.components.children!.flexLayout!,
+        distribution: { mode: 'packed', gap: 99 },
+      },
+    });
+    expect(
+      graph.getNode(source.id)?.components.children?.flexLayout?.distribution,
+    ).toEqual({ mode: 'packed', gap: 33 });
+  });
+});
+
 describe('handleEnterEditing', () => {
   it('does not partially enter text editing in a mixed exact selection', () => {
     const graph = createStandaloneSceneGraph();
@@ -195,6 +347,56 @@ describe('handleEnterEditing', () => {
 });
 
 describe('handleDelete', () => {
+  it('settles a current Hug parent inside the Delete action', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 65, height: 30, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 5 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    graph.addNode(frame);
+    const first = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 10, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    const second = createTestNode('rect', {
+      transform: { x: 35, y: 10, width: 20, height: 10, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+    const fixture = deleteContext(graph, new Set([second.id]));
+
+    await handleDelete(fixture.context);
+
+    expect(fixture.commitLabels).toEqual(['Delete']);
+    expect(graph.getNode(frame.id)?.components.transform).toMatchObject({
+      width: 40,
+      height: 30,
+    });
+  });
+
   it('does not partially delete the concrete node in a mixed exact selection', async () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect');

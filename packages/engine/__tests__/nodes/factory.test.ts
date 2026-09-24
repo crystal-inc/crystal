@@ -53,18 +53,21 @@ describe('createNode', () => {
   });
 
   it('defaults a missing transform at the dynamic boundary', () => {
-    expect(createNode('rect', {} as CreateNodeInit).components.transform).toEqual(
-      EXPLICIT_TRANSFORM,
-    );
+    expect(
+      createNode('rect', {} as CreateNodeInit).components.transform,
+    ).toEqual(EXPLICIT_TRANSFORM);
   });
 
   it('does not treat inherited transform fields as partial overrides', () => {
-    const inheritedTransform = Object.create(
-      { ...EXPLICIT_TRANSFORM, x: 42, width: 24 },
-    ) as typeof EXPLICIT_TRANSFORM;
+    const inheritedTransform = Object.create({
+      ...EXPLICIT_TRANSFORM,
+      x: 42,
+      width: 24,
+    }) as typeof EXPLICIT_TRANSFORM;
 
     expect(
-      createNode('rect', { transform: inheritedTransform }).components.transform,
+      createNode('rect', { transform: inheritedTransform }).components
+        .transform,
     ).toEqual(EXPLICIT_TRANSFORM);
   });
 
@@ -670,7 +673,7 @@ describe('node defaults definitions', () => {
       content: undefined,
     });
     expect(defaults).toEqual({
-      children: { clipContent: false, layout: null },
+      children: { clipContent: false, flexLayout: undefined },
       effects: { effects: [] },
     });
     // A group has no paint box, but owns subtree-composited effects.

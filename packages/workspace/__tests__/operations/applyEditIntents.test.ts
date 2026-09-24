@@ -8,6 +8,7 @@ import {
   type SubPath,
 } from '@repo/engine/nodes';
 import { componentLayerId, resolveSceneTarget } from '@repo/engine/scene';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { applyEditIntents } from '../../src/operations/applyEditIntents';
@@ -70,9 +71,9 @@ describe('applyEditIntents', () => {
               property: {
                 kind: 'component-field',
                 component: 'layoutChild',
-                path: ['isAbsolute'],
+                path: ['participation'],
               },
-              value: true,
+              value: 'absolute',
             },
           ],
         }),
@@ -80,10 +81,70 @@ describe('applyEditIntents', () => {
 
     expect(result.ok).toBe(true);
     expect(fixture.graph.getNode(child.id)?.components.layoutChild).toEqual({
-      sizingAlongPrimary: 'fixed',
-      sizingAlongCross: 'fixed',
-      isAbsolute: true,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      participation: 'absolute',
+      bounds: { horizontal: {}, vertical: {} },
     });
+  });
+
+  it('creates and clears an optional counter-axis leaf through canonical storage', async () => {
+    const fixture = await workspaceFixture('edit-intents-counter-axis');
+    const container = createTestNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    container.id = 'container';
+    await fixture.doc.atomic('Add container', () =>
+      fixture.graph.addNode(container),
+    );
+    const property = {
+      kind: 'component-field' as const,
+      component: 'children' as const,
+      path: ['flexLayout', 'counterAxis', 'gap'] as const,
+    };
+
+    const setResult = await fixture.runner.run(
+      'Set counter-axis gap',
+      (mutation) =>
+        applyEditIntents(fixture.doc, mutation, {
+          pageId: fixture.pageId,
+          intents: [
+            {
+              kind: 'set-property',
+              target: { kind: 'node', nodeId: container.id },
+              property,
+              value: 12,
+            },
+          ],
+        }),
+    );
+
+    expect(setResult.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(container.id)?.components.children?.flexLayout
+        ?.counterAxis,
+    ).toEqual({ mode: 'auto', gap: 12 });
+
+    const clearResult = await fixture.runner.run(
+      'Clear counter-axis gap',
+      (mutation) =>
+        applyEditIntents(fixture.doc, mutation, {
+          pageId: fixture.pageId,
+          intents: [
+            {
+              kind: 'set-property',
+              target: { kind: 'node', nodeId: container.id },
+              property,
+              value: undefined,
+            },
+          ],
+        }),
+    );
+
+    expect(clearResult.ok).toBe(true);
+    expect(
+      fixture.graph.getNode(container.id)?.components.children?.flexLayout
+        ?.counterAxis,
+    ).toEqual({ mode: 'auto' });
   });
 
   it('clears value-source metadata through the canonical binding primitive', async () => {

@@ -212,7 +212,7 @@ describe('instance override groups', () => {
       isInstanceRootOverrideProperty({
         kind: 'component-field',
         component: 'layoutChild',
-        path: ['isAbsolute'],
+        path: ['participation'],
       }),
     ).toBe(false);
     expect(

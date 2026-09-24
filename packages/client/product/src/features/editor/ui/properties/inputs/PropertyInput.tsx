@@ -29,6 +29,8 @@ interface PropertyInputProps {
   nodeId?: string;
   sceneTarget?: SceneTarget;
   target?: BindingTarget;
+  /** Hide the add-token shortcut, but keep existing bindings manageable. */
+  showUnboundTokenPicker?: boolean;
   /** Multi-selection: render empty value with `"Mixed"` placeholder. */
   mixed?: boolean;
   /** Optional popover contents (e.g. per-node value list) shown when the input
@@ -58,6 +60,7 @@ export function PropertyInput({
   nodeId,
   sceneTarget,
   target,
+  showUnboundTokenPicker = true,
   mixed,
   mixedDetails,
   ariaLabel,
@@ -100,11 +103,11 @@ export function PropertyInput({
         aria-label={bindingAccessibleName}
         value={boundPath}
         onClick={openPicker}
-        className='max-w-[60px]'
+        className='max-w-[60px] flex-1 justify-end'
       >
         <TokenBindingPill path={boundPath} />
       </Input.Action>
-    ) : (
+    ) : showUnboundTokenPicker ? (
       <Input.HoverAction
         aria-label={bindingAccessibleName}
         value='unbound'
@@ -112,7 +115,7 @@ export function PropertyInput({
       >
         <Braces size={10} />
       </Input.HoverAction>
-    );
+    ) : null;
 
   // The picker popover — shared by both paths once an anchor rect is set.
   const picker = anchorRect && sourceable && target && (

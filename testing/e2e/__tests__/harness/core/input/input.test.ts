@@ -220,6 +220,8 @@ function installMacBrowser(options?: {
 
 interface EmbeddedRecording {
   readonly nativeCalls: unknown[];
+  readonly nativeHeldCalls: unknown[];
+  readonly nativeReleaseCalls: number[];
   readonly w3cPerformCalls: Array<readonly W3cInputSource[]>;
   readonly w3cReleaseCalls: number[];
 }
@@ -244,6 +246,7 @@ function nativePerformSuccess(
       position: null,
       pressedButtons: [],
       pressedModifiers: [],
+      pressedKeys: [],
     },
     nativeDispatchLog: [],
   };
@@ -251,6 +254,8 @@ function nativePerformSuccess(
 
 function installEmbeddedBrowser(): EmbeddedRecording {
   const nativeCalls: unknown[] = [];
+  const nativeHeldCalls: unknown[] = [];
+  const nativeReleaseCalls: number[] = [];
   const w3cPerformCalls: Array<readonly W3cInputSource[]> = [];
   const w3cReleaseCalls: number[] = [];
   _setGlobal(
@@ -262,7 +267,15 @@ function installEmbeddedBrowser(): EmbeddedRecording {
         nativeCalls.push(request);
         return nativePerformSuccess(request);
       },
-      async crystalReleaseNativePointer() {},
+      async crystalBeginNativePointer(
+        request: NativePointerProgramRequest,
+      ): Promise<NativePerformSuccess> {
+        nativeHeldCalls.push(request);
+        return nativePerformSuccess(request);
+      },
+      async crystalReleaseNativePointer() {
+        nativeReleaseCalls.push(nativeReleaseCalls.length + 1);
+      },
       async performActions(sources: readonly W3cInputSource[]) {
         w3cPerformCalls.push(sources);
       },
@@ -275,7 +288,13 @@ function installEmbeddedBrowser(): EmbeddedRecording {
     },
     false,
   );
-  return { nativeCalls, w3cPerformCalls, w3cReleaseCalls };
+  return {
+    nativeCalls,
+    nativeHeldCalls,
+    nativeReleaseCalls,
+    w3cPerformCalls,
+    w3cReleaseCalls,
+  };
 }
 
 interface TouchRecording {
@@ -785,7 +804,7 @@ test('Mac2 ordinary pointer input is one complete canonical W3C request', async 
   assert.deepEqual(recording.classicCalls, []);
 });
 
-test('Mac2 public Space drag and drag-and-cancel fail before driver access', async () => {
+test('Mac2 rejects Space drag but routes drag-and-cancel through one native program', async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
@@ -798,14 +817,12 @@ test('Mac2 public Space drag and drag-and-cancel fail before driver access', asy
     }),
     /Space/,
   );
-  await assert.rejects(
-    input.dragBoundsAndCancel(BOUNDS, { by: { x: 60, y: 30 } }),
-    /Escape/,
-  );
+  await input.dragBoundsAndCancel(BOUNDS, { by: { x: 60, y: 30 } });
   assert.deepEqual(recording.performCalls, []);
   assert.deepEqual(recording.pauseCalls, []);
   assert.deepEqual(recording.releaseCalls, []);
-  assert.deepEqual(recording.executeCalls, []);
+  assert.equal(recording.nativeCalls.length, 1);
+  assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
 });
 
 test('embedded input uses native pointer and keeps standalone keyboard and wheel on W3C', async () => {
@@ -826,6 +843,19 @@ test('embedded input uses native pointer and keeps standalone keyboard and wheel
     [['key'], ['wheel']],
   );
   assert.deepEqual(recording.w3cReleaseCalls, [1, 2]);
+});
+
+test('embedded drag-and-cancel uses one atomic native pointer-key program', async () => {
+  const recording = installEmbeddedBrowser();
+  const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+
+  await input.dragBoundsAndCancel(BOUNDS, { by: { x: 60, y: 30 } });
+
+  assert.equal(recording.nativeCalls.length, 1);
+  assert.deepEqual(recording.nativeHeldCalls, []);
+  assert.deepEqual(recording.w3cPerformCalls, []);
+  assert.deepEqual(recording.w3cReleaseCalls, []);
+  assert.deepEqual(recording.nativeReleaseCalls, []);
 });
 
 test('embedded input routes a matched modifier click through one native program', async () => {
@@ -1265,6 +1295,50 @@ test('Mac2 refuses to click a control that remains outside the window after scro
     ),
     /remained outside its scroll container after page-runtime scrolling/i,
   );
+  assert.equal(performCalls, 0);
+});
+
+test('Mac2 names a control after document scrolling even when XCTest retains its old bounds', async () => {
+  let runtimeScrollCalls = 0;
+  let clickCalls = 0;
+  let performCalls = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getElementRect(elementId: string) {
+        if (elementId === 'layer-tree') {
+          return { x: 136, y: 121, width: 256, height: 388 };
+        }
+        // Mac2 can retain the pre-scroll AX geometry for this element id even
+        // though the page runtime has centered the DOM row.
+        return { x: 140, y: 481, width: 248, height: 32 };
+      },
+      async getElementAttribute() {
+        return 'Main component';
+      },
+      async crystalScrollAccessibleControlIntoView() {
+        runtimeScrollCalls += 1;
+      },
+      async execute(command: string) {
+        if (command === 'macos: click') clickCalls += 1;
+      },
+      async performActions() {
+        performCalls += 1;
+      },
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'stale-layer-row' } as WebdriverIO.Element,
+    {
+      scrollContainer: { elementId: 'layer-tree' } as WebdriverIO.Element,
+    },
+  );
+
+  assert.equal(runtimeScrollCalls, 1);
+  assert.equal(clickCalls, 1);
   assert.equal(performCalls, 0);
 });
 

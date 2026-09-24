@@ -6,6 +6,7 @@ import {
   translateAffine,
 } from '@repo/engine/geometry';
 import { createTestNode } from '@repo/engine/testing';
+import { uniformValue } from '@repo/shared';
 import {
   componentLayerId,
   nodeSceneTarget,
@@ -24,6 +25,14 @@ const root = createTestNode('frame', {
   instanceOverrides: { properties: [] },
 });
 root.id = 'instance';
+
+function clipNode(width: number, height: number, cornerRadius = 0) {
+  return createTestNode('frame', {
+    transform: { x: 0, y: 0, width, height, rotation: 0 },
+    children: { clipContent: true },
+    cornerRadius: { cornerRadius: uniformValue(cornerRadius) },
+  });
+}
 
 function layer(
   id: string,
@@ -118,9 +127,8 @@ describe('hitTestInstanceTree', () => {
       y: 0,
       clipChain: [
         {
+          node: clipNode(20, 20),
           worldAffine: translateAffine(0, 0),
-          width: 20,
-          height: 20,
         },
       ],
     });
@@ -197,11 +205,36 @@ describe('hitTestInstanceTree', () => {
       y: 0,
       width: 100,
       height: 100,
-      clipChain: [{ worldAffine: translateAffine(0, 0), width: 40, height: 100 }],
+      clipChain: [
+        {
+          node: clipNode(40, 100),
+          worldAffine: translateAffine(0, 0),
+        },
+      ],
     });
     // Squarely on the rectangle both times; only the second is inside the clip.
     expect(hitTestInstanceTree(tree([clipped]), { x: 60, y: 50 })).toBeNull();
-    expect(hitTestInstanceTree(tree([clipped]), { x: 20, y: 50 })).toBe(clipped);
+    expect(hitTestInstanceTree(tree([clipped]), { x: 20, y: 50 })).toBe(
+      clipped,
+    );
+  });
+
+  it('honours rounded corners in an inherited clip', () => {
+    const clipped = layer('rounded-clip', {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      clipChain: [
+        {
+          node: clipNode(100, 100, 40),
+          worldAffine: translateAffine(0, 0),
+        },
+      ],
+    });
+
+    expect(hitTestInstanceTree(tree([clipped]), { x: 2, y: 2 })).toBeNull();
+    expect(hitTestInstanceTree(tree([clipped]), { x: 50, y: 2 })).toBe(clipped);
   });
 
   it('forgives a near miss on a layer, the same distance anything else gets', () => {

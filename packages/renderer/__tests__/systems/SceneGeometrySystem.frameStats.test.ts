@@ -9,7 +9,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
-import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+} from '../../src/systems/SceneGeometryProjection';
+import { GeometryResourcePendingError } from '../../src/geometry-projection';
 import type { DirtyFlags } from '../../src/types';
 
 /** A dirty set naming one node — enough to make the systems pass run. */
@@ -67,6 +71,26 @@ describe('SceneGeometrySystem per-frame counters', () => {
     expect(stats.patches).toBeGreaterThan(0);
     expect(stats.passes).toBeGreaterThan(0);
     expect(stats.nonConvergence).toBe(0);
+  });
+
+  it('does not count a resource-pending diagnostic as non-convergence', () => {
+    const { graph } = graphNeedingOneRefit();
+    const projection = new SceneGeometryProjection({
+      stages: [
+        {
+          name: 'pending-font',
+          project() {
+            throw new GeometryResourcePendingError('font:Inter:400:normal');
+          },
+        },
+      ],
+    });
+    const system = new SceneGeometrySystem(projection);
+    system.init(makeContext(graph));
+
+    system.update();
+
+    expect(system.takeFrameStats().nonConvergence).toBe(0);
   });
 
   it('reports nothing written once the scene has settled', () => {

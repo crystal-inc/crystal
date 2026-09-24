@@ -52,6 +52,7 @@ const KEY_SYMBOLS: Record<string, string> = {
   ctrl: MOD_KEY_SYMBOL,
   shift: '⇧',
   alt: ALT_KEY_SYMBOL,
+  backspace: isApplePlatform ? '⌫' : 'Backspace',
 };
 
 /**
@@ -71,24 +72,43 @@ export function formatShortcutKeys(keys: readonly string[]): string {
 }
 
 /**
- * Tag names where keystrokes should be treated as user typing (and global
- * shortcuts suppressed). Kept as a typed tuple so a `string` mistakenly
- * compared against won't typecheck.
+ * Tag names that can own text-entry or keyboard-editing semantics. INPUT is
+ * refined by type below: a checkbox keeps focus after a click, but it is not a
+ * text editor and must not swallow global Undo/Duplicate/tool shortcuts.
  */
 export const TYPING_TAGS = ['INPUT', 'TEXTAREA', 'SELECT'] as const;
 export type TypingTag = (typeof TYPING_TAGS)[number];
 
+const NON_TYPING_INPUT_TYPES = new Set([
+  'button',
+  'checkbox',
+  'color',
+  'file',
+  'hidden',
+  'image',
+  'radio',
+  'range',
+  'reset',
+  'submit',
+]);
+
 /**
  * Returns `true` when the active element is a text-entry field — used by
  * keyboard shortcut handlers to bail out so the user can type freely.
- * Detects `INPUT` / `TEXTAREA` / `SELECT` plus any `contentEditable` element.
+ * Detects text-editing INPUT types, TEXTAREA / SELECT, and any
+ * `contentEditable` element. Non-text INPUT controls deliberately remain in
+ * the global-shortcut scope after they are clicked.
  */
 export function isTypingInInput(
   target: EventTarget | null = document.activeElement,
 ): boolean {
   const el = target as Element | null;
   if (!el || !('tagName' in el)) return false;
-  if ((TYPING_TAGS as readonly string[]).includes(el.tagName)) return true;
+  if (el.tagName === 'INPUT') {
+    const type = (el as HTMLInputElement).type.toLowerCase();
+    return !NON_TYPING_INPUT_TYPES.has(type);
+  }
+  if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
   return (el as HTMLElement).isContentEditable === true;
 }
 

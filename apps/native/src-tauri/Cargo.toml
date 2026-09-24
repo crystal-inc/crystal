@@ -16,6 +16,7 @@ members = [
     "plugins/tauri-plugin-crystal-credentials",
     "plugins/tauri-plugin-crystal-dev-profile",
     "plugins/tauri-plugin-crystal-e2e-runtime",
+    "vendor/wry",
 ]
 resolver = "2"
 
@@ -105,3 +106,6 @@ render-core = { path = "../../../packages/render-core", features = ["metal", "te
 # same bounded serializer and image-stream fixes.
 [patch.crates-io]
 krilla = { path = "../../../packages/render-core/vendor/krilla" }
+# Keep the macOS upload panel alive when AppKit returns nil from +[NSOpenPanel openPanel].
+# Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.
+wry = { path = "vendor/wry" }

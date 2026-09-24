@@ -33,14 +33,34 @@ export type StructurePropertyTarget =
 
 export type SetPropertyTarget = SettablePropertyTarget;
 
-export type LayoutPropertyTarget = Extract<
-  SetPropertyTarget,
-  {
-    readonly kind: 'component-field';
-    readonly component: 'children';
-    readonly path: readonly ['layout', PropertyKey];
-  }
->;
+export type LayoutPropertyTarget =
+  Extract<
+    SetPropertyTarget,
+    {
+      readonly kind: 'component-field';
+      readonly component: 'children' | 'layoutChild' | 'transform';
+    }
+  > extends infer Target
+    ? Target extends {
+        readonly component: 'children';
+        readonly path: readonly ['flexLayout', ...unknown[]];
+      }
+      ? Target
+      : Target extends {
+            readonly component: 'layoutChild';
+            readonly path: readonly [
+              'sizing' | 'participation' | 'bounds',
+              ...unknown[],
+            ];
+          }
+        ? Target
+        : Target extends {
+              readonly component: 'transform';
+              readonly path: readonly ['width' | 'height'];
+            }
+          ? Target
+          : never
+    : never;
 
 export type SetPropertyIntent<
   Property extends SetPropertyTarget = SetPropertyTarget,
@@ -173,7 +193,17 @@ export interface SetBindingSourceIntent {
 }
 
 export type ClearLayoutBindingIntent = Omit<ClearBindingIntent, 'binding'> & {
-  readonly binding: Extract<BindingTarget, { readonly kind: 'layout' }>;
+  readonly binding:
+    | Extract<BindingTarget, { readonly kind: 'layout' }>
+    | (Extract<BindingTarget, { readonly kind: 'transform' }> & {
+        readonly field:
+          | 'width'
+          | 'height'
+          | 'minWidth'
+          | 'maxWidth'
+          | 'minHeight'
+          | 'maxHeight';
+      });
 };
 
 /** Exact source edits accepted by the specialized auto-layout projection. */

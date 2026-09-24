@@ -37,7 +37,7 @@ const capabilities = {
   protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
   platform: 'macos',
   supportedCoordinateSpaces: ['viewport-css-pixels', 'screen-points'],
-  supportedDevices: ['pointer', 'modifier-state'],
+  supportedDevices: ['pointer', 'modifier-state', 'physical-key'],
 };
 
 const runtimeBase = {
@@ -93,6 +93,7 @@ function performSuccess(programId = request.programId): unknown {
       position: { x: 220, y: 180 },
       pressedButtons: [],
       pressedModifiers: [],
+      pressedKeys: [],
     },
     nativeDispatchLog: [],
   };
@@ -109,6 +110,7 @@ function releaseSuccess(): NativeReleaseSuccess {
       position: null,
       pressedButtons: [],
       pressedModifiers: [],
+      pressedKeys: [],
     },
   };
 }
@@ -141,6 +143,7 @@ function nativeError(
       position: null,
       pressedButtons: [],
       pressedModifiers: [],
+      pressedKeys: [],
     },
   };
 }
@@ -730,7 +733,7 @@ test('protocol-version mismatch rejects before perform and cleanup start', async
 
   await assert.rejects(
     browser.call('crystalPerformNativePointer', request),
-    /expected protocol version 3/,
+    /expected protocol version 4/,
   );
   assert.deepEqual(
     browser.invokeCalls.map(({ command }) => command),
@@ -1015,12 +1018,13 @@ test('explicit release is idempotent and validates a fully cleared response', as
       position: { x: 1, y: 1 },
       pressedButtons: [],
       pressedModifiers: [],
+      pressedKeys: [],
     },
   });
   await register(invalidBrowser);
   await assert.rejects(
     invalidBrowser.call('crystalReleaseNativePointer'),
-    /expected cleared position, pressed buttons, and pressed modifiers/,
+    /expected cleared position, pressed buttons, pressed modifiers, and pressed keys/,
   );
 });
 

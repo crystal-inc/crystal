@@ -28,7 +28,6 @@ import {
 } from '@repo/engine/nodes';
 import {
   affineBoxCenter,
-  getWorldTransform,
   WorldTransformCache,
   SpatialIndex,
 } from '@repo/engine/geometry';
@@ -905,43 +904,12 @@ describe('SelectionHandler — async transform terminal serialization', () => {
     },
   );
 
-  it('does not let a pointer stream overlap a delayed Escape terminal', async () => {
-    const {
-      graph,
-      handler,
-      state,
-      selectedIds,
-      canvas,
-      presence,
-      ctx,
-      pressKeydown,
-    } = setup(['a'], { initializeHandler: false });
+  it('allows a fresh pointer stream after Escape cancels the active transform', async () => {
+    const { graph, handler, selectedIds, canvas, presence, ctx, pressKeydown } =
+      setup(['a'], { initializeHandler: false });
     const layer = new InteractionLayer();
     layer.register(handler);
     layer.initAll(ctx);
-    let firstApplied!: () => void;
-    let releaseFirst!: () => void;
-    const applied = new Promise<void>((resolve) => {
-      firstApplied = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    let commitCount = 0;
-    const commit: CanvasStateProvider['commit'] = vi.fn(
-      async (_label, finalize) => {
-        commitCount += 1;
-        graph.batchUpdate(() =>
-          finalize(graph, createTestSceneGraphsByPage(graph, 'page-1')),
-        );
-        if (commitCount === 1) {
-          firstApplied();
-          await gate;
-        }
-      },
-    );
-    Object.assign(state, { commit });
-
     try {
       layer.route(
         pointerEvent('pointerdown', {
@@ -962,33 +930,26 @@ describe('SelectionHandler — async transform terminal serialization', () => {
       pressKeydown(
         new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
       );
-      await applied;
-      expect(graph.getNode('a')!.components.transform.x).toBe(50);
-
-      // InteractionLayer has released pointer 1 for Escape. The handler's own
-      // terminal barrier must still reject pointer 2 while the async NodeDrag
-      // terminal owns its state; otherwise its eventual cleanup erases this
-      // new stream's moveState and preview.
-      layer.route(
-        pointerEvent('pointerdown', {
-          clientX: 220,
-          clientY: 220,
-          pointerId: 2,
-        }),
-        canvas,
-      );
-      layer.route(
-        pointerEvent('pointermove', {
-          clientX: 260,
-          clientY: 220,
-          pointerId: 2,
-        }),
-        canvas,
-      );
+      await drainInteractionTasks(ctx);
+      expect(graph.getNode('a')!.components.transform.x).toBe(0);
       expect(selectedIds).toEqual(new Set(['a']));
 
-      releaseFirst();
-      await drainInteractionTasks(ctx);
+      layer.route(
+        pointerEvent('pointerdown', {
+          clientX: 220,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
+      layer.route(
+        pointerEvent('pointermove', {
+          clientX: 260,
+          clientY: 220,
+          pointerId: 2,
+        }),
+        canvas,
+      );
       layer.route(
         pointerEvent('pointerup', {
           clientX: 260,
@@ -997,35 +958,8 @@ describe('SelectionHandler — async transform terminal serialization', () => {
         }),
         canvas,
       );
-
-      // Once the Escape terminal settles, a fresh stream must recover normally.
-      layer.route(
-        pointerEvent('pointerdown', {
-          clientX: 220,
-          clientY: 220,
-          pointerId: 3,
-        }),
-        canvas,
-      );
-      layer.route(
-        pointerEvent('pointermove', {
-          clientX: 260,
-          clientY: 220,
-          pointerId: 3,
-        }),
-        canvas,
-      );
-      layer.route(
-        pointerEvent('pointerup', {
-          clientX: 260,
-          clientY: 220,
-          pointerId: 3,
-        }),
-        canvas,
-      );
       await drainInteractionTasks(ctx);
 
-      expect(commit).toHaveBeenCalledTimes(2);
       expect(graph.getNode('b')!.components.transform.x).toBe(240);
       expect(presence.getLocalPresence()).toBeNull();
     } finally {
@@ -1334,8 +1268,8 @@ describe('SelectionHandler — container label is a grab surface', () => {
   });
 });
 
-describe('SelectionHandler — Escape finalizes visible gestures', () => {
-  it('Alt-dragging rich text finalized by Escape preserves content in one undoable commit and ignores late pointerup', async () => {
+describe('SelectionHandler — Escape cancels visible gestures', () => {
+  it('cancels an Alt-dragged rich-text duplicate without changing its source or undo history', async () => {
     const sourceId = 'source-text';
     const { graph, handler, state, selectedIds, canvas, ctx, ydoc, undo } =
       setup([sourceId], { initializeHandler: false, undoable: true });
@@ -1459,28 +1393,21 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       await handler.onEscape(escapeContext(canvas, 430, 220)).task;
 
       const original = graph.getNode(sourceId)!;
-      const duplicate = graph.getNode(copyId)!;
-      expect(duplicate.components.text!.doc).not.toBe(
-        original.components.text!.doc,
-      );
+      expect(graph.getNode(copyId)).toBeUndefined();
       expect(textFragmentToPmJson(original.components.text!.doc)).toEqual(
         expectedTextJson,
       );
-      expect(textFragmentToPmJson(duplicate.components.text!.doc)).toEqual(
-        expectedTextJson,
-      );
-      expect(state.commit).toHaveBeenCalledTimes(1);
-      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+      expect(selectedIds).toEqual(new Set([sourceId]));
+      expect(state.commit).not.toHaveBeenCalled();
+      expect(undo!.undoStack.length).toBe(undoBefore);
 
       await handler.onPointerUp(
         pointerEvent('pointerup', { clientX: 430, clientY: 220 }),
         canvas,
       );
-      expect(state.commit).toHaveBeenCalledTimes(1);
-      expect(undo!.undoStack.length).toBe(undoBefore + 1);
-
-      undo!.undo();
       expect(graph.getNode(copyId)).toBeUndefined();
+      expect(state.commit).not.toHaveBeenCalled();
+      expect(undo!.undoStack.length).toBe(undoBefore);
       expect(
         textFragmentToPmJson(graph.getNode(sourceId)!.components.text!.doc),
       ).toEqual(expectedTextJson);
@@ -1491,7 +1418,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     }
   });
 
-  it('Alt-drag overlapping staged absorbers stay acyclic', async () => {
+  it('cancels overlapping staged Alt-drag absorbers without mutating hierarchy', async () => {
     const sourceIds = ['source-section-a', 'source-section-b'];
     const ordinaryTargetId = 'ordinary-target';
     const { graph, handler, state, selectedIds, canvas, ctx, ydoc, undo } =
@@ -1598,10 +1525,6 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
         { x: 1210, y: 150 },
         canvas.getBoundingClientRect(),
       );
-      const previewRootOrder = ctx.localScene
-        .getEffectiveChildEntries(null)
-        .map(({ id }) => id);
-
       await handler.onEscape(escapeContext(canvas, 1210, 150)).task;
 
       expect(findHierarchyCycle(graph)).toBeNull();
@@ -1609,20 +1532,18 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
         expect(graph.getNode(sourceId)).toEqual(sourceBefore[index]);
       }
       for (const copyId of copyIds) {
-        expect(graph.getNode(copyId)?.parentId).toBeNull();
+        expect(graph.getNode(copyId)).toBeUndefined();
       }
-      expect(copyIds).toContain(graph.getNode(ordinaryTargetId)?.parentId);
+      expect(graph.getNode(ordinaryTargetId)?.parentId).toBeNull();
       expect(
         moveNodeSpy.mock.calls.filter(
           ([movedId, parentId]) =>
             movedId === ordinaryTargetId &&
             copyIds.includes(parentId as string),
         ),
-      ).toHaveLength(1);
-      expect(graph.getRootIds()).toEqual(
-        previewRootOrder.filter((id) => id !== ordinaryTargetId),
-      );
-      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+      ).toHaveLength(0);
+      expect(snapshotGraph(graph)).toEqual(beforeGesture);
+      expect(undo!.undoStack.length).toBe(undoBefore);
 
       const afterTerminal = snapshotGraph(graph);
       await handler.onPointerUp(
@@ -1634,10 +1555,8 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
         canvas,
       );
       expect(snapshotGraph(graph)).toEqual(afterTerminal);
-      expect(state.commit).toHaveBeenCalledTimes(1);
-      expect(undo!.undoStack.length).toBe(undoBefore + 1);
-
-      undo!.undo();
+      expect(state.commit).not.toHaveBeenCalled();
+      expect(undo!.undoStack.length).toBe(undoBefore);
       expect(snapshotGraph(graph)).toEqual(beforeGesture);
     } finally {
       moveNodeSpy.mockRestore();
@@ -1647,7 +1566,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     }
   });
 
-  it('Alt-drag finalized by Escape absorbs overlapping siblings in the same undo entry and ignores late pointerup', async () => {
+  it('cancels Alt-drag absorption and ignores its late pointerup', async () => {
     const sectionLabelPoint = { clientX: 100, clientY: 340 };
     const hitTestLabel = (x: number, y: number) =>
       x === sectionLabelPoint.clientX && y === sectionLabelPoint.clientY
@@ -1700,7 +1619,6 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     layer.register(handler);
     layer.initAll(ctx);
     const beforeGesture = snapshotGraph(graph);
-    const targetWorldBefore = getWorldTransform(graph, target.id);
     const undoBefore = undo!.undoStack.length;
 
     try {
@@ -1738,11 +1656,10 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       );
       await drainInteractionTasks(ctx);
 
-      expect(graph.getNode(target.id)?.parentId).toBe(copyId);
-      expect(getWorldTransform(graph, target.id)).toMatchObject(
-        targetWorldBefore,
-      );
-      expect(undo!.undoStack.length).toBe(undoBefore + 1);
+      expect(graph.getNode(copyId)).toBeUndefined();
+      expect(graph.getNode(target.id)?.parentId).toBeNull();
+      expect(snapshotGraph(graph)).toEqual(beforeGesture);
+      expect(undo!.undoStack.length).toBe(undoBefore);
 
       const afterTerminal = snapshotGraph(graph);
       layer.route(
@@ -1755,10 +1672,8 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       );
       await Promise.resolve();
       expect(snapshotGraph(graph)).toEqual(afterTerminal);
-      expect(state.commit).toHaveBeenCalledTimes(1);
-      expect(undo!.undoStack.length).toBe(undoBefore + 1);
-
-      undo!.undo();
+      expect(state.commit).not.toHaveBeenCalled();
+      expect(undo!.undoStack.length).toBe(undoBefore);
       expect(snapshotGraph(graph)).toEqual(beforeGesture);
     } finally {
       layer.destroy();
@@ -1767,7 +1682,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     }
   });
 
-  it('Alt-drag finalized by Escape is one undoable action and ignores late pointerup', async () => {
+  it('cancels Alt-drag without creating an undo action and ignores late pointerup', async () => {
     const labelPoint = { clientX: 450, clientY: 390 };
     const hitTestLabel = (x: number, y: number) =>
       x === labelPoint.clientX && y === labelPoint.clientY ? 'f' : null;
@@ -1824,18 +1739,12 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
         y: 640,
       });
 
-      // A long gesture must not rely on UndoManager's capture timeout to merge
-      // threshold-cross duplication with terminal movement.
       undo!.stopCapturing();
       pressKeydown(
         new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
       );
-      await vi.waitFor(() => expect(state.commit).toHaveBeenCalledTimes(1));
-
-      expect(graph.getNode(stagedCopyId)?.components.transform).toMatchObject({
-        x: 580,
-        y: 640,
-      });
+      await drainInteractionTasks(ctx);
+      expect(graph.getNode(stagedCopyId)).toBeUndefined();
 
       layer.route(
         pointerEvent('pointerup', { clientX: 650, clientY: 650, altKey: true }),
@@ -1843,10 +1752,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       );
       await Promise.resolve();
 
-      expect(state.commit).toHaveBeenCalledTimes(1);
-      expect(graph.getRootIds()).toHaveLength(before.size + 1);
-
-      undo!.undo();
+      expect(state.commit).not.toHaveBeenCalled();
       expect(graph.getAllNodes()).toEqual(before);
     } finally {
       layer.destroy();
@@ -1855,7 +1761,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     }
   });
 
-  it('routes Escape through InteractionLayer and commits a path vertex drag once', async () => {
+  it('routes Escape through InteractionLayer and cancels a path vertex drag', async () => {
     const { graph, handler, state, canvas, ctx, pressKeydown } = setup(
       ['path-1'],
       { editingPath: true, initializeHandler: false },
@@ -1877,27 +1783,23 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       pressKeydown(
         new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
       );
-      await vi.waitFor(() => expect(state.commit).toHaveBeenCalledTimes(1));
+      await drainInteractionTasks(ctx);
 
       layer.route(
         pointerEvent('pointerup', { clientX: 322, clientY: 12 }),
         canvas,
       );
 
-      expect(state.commit).toHaveBeenCalledTimes(1);
-      expect(state.commit).toHaveBeenCalledWith(
-        'Edit path',
-        expect.any(Function),
-      );
+      expect(state.commit).not.toHaveBeenCalled();
       expect(
         graph.getNode('path-1')?.components.path?.subPaths[0]?.vertices[0],
-      ).toMatchObject({ x: 20, y: 10 });
+      ).toMatchObject({ x: 0, y: 0 });
     } finally {
       layer.destroy();
     }
   });
 
-  it('routes Escape through InteractionLayer and finishes scale at its visible preview', async () => {
+  it('routes Escape through InteractionLayer and cancels scale', async () => {
     const { graph, handler, state, canvas, ctx, pressKeydown } = setup(['a'], {
       initializeHandler: false,
     });
@@ -1926,21 +1828,17 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       pressKeydown(
         new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }),
       );
-      await vi.waitFor(() =>
-        expect(state.commit).toHaveBeenCalledWith(
-          'Scale',
-          expect.any(Function),
-        ),
-      );
+      await drainInteractionTasks(ctx);
 
-      expect(graph.getNode('a')?.components.transform.width).toBe(120);
+      expect(state.commit).not.toHaveBeenCalled();
+      expect(graph.getNode('a')?.components.transform.width).toBe(100);
     } finally {
       layer.destroy();
     }
   });
 
-  it('finishes a node drag at the current preview instead of reverting it', async () => {
-    const { graph, handler, canvas } = setup(['a']);
+  it('cancels a node drag and restores committed geometry', async () => {
+    const { graph, handler, canvas, state } = setup(['a']);
 
     handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 50, clientY: 50 }),
@@ -1955,13 +1853,14 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     await resolution.task;
 
     expect(graph.getNode('a')?.components.transform).toMatchObject({
-      x: 40,
-      y: 20,
+      x: 0,
+      y: 0,
     });
+    expect(state.commit).not.toHaveBeenCalled();
     expect(resolution.releasePointer).toBe(true);
   });
 
-  it('finishes resize and rotate gestures at their visible previews', async () => {
+  it('cancels resize and rotate gestures', async () => {
     const resize = setup(['a']);
     resize.handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 100, clientY: 50 }),
@@ -1972,7 +1871,8 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       resize.canvas,
     );
     await resize.handler.onEscape(escapeContext(resize.canvas, 120, 50)).task;
-    expect(resize.graph.getNode('a')?.components.transform.width).toBe(120);
+    expect(resize.graph.getNode('a')?.components.transform.width).toBe(100);
+    expect(resize.state.commit).not.toHaveBeenCalled();
 
     const rotate = setup(['a']);
     rotate.handler.onPointerDown(
@@ -1984,13 +1884,12 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       rotate.canvas,
     );
     await rotate.handler.onEscape(escapeContext(rotate.canvas, 50, -50)).task;
-    expect(rotate.graph.getNode('a')?.components.transform.rotation).not.toBe(
-      0,
-    );
+    expect(rotate.graph.getNode('a')?.components.transform.rotation).toBe(0);
+    expect(rotate.state.commit).not.toHaveBeenCalled();
   });
 
-  it('finishes a corner-radius adjustment at the visible preview', async () => {
-    const { graph, handler, canvas } = setup(['a']);
+  it('cancels a corner-radius adjustment', async () => {
+    const { graph, handler, canvas, state } = setup(['a']);
     graph.updateComponent('a', 'cornerRadius', {
       cornerRadius: uniformValue(0),
     });
@@ -2006,8 +1905,9 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     await handler.onEscape(escapeContext(canvas, 36, 36)).task;
 
     expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(
-      uniformValue(36),
+      uniformValue(0),
     );
+    expect(state.commit).not.toHaveBeenCalled();
   });
 
   it('consumes Escape without ending an active marquee', () => {
@@ -2195,7 +2095,10 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     const set = {
       ...createNode('frame', {
         transform: { x: 1000, y: 1000, width: 100, height: 100, rotation: 0 },
-        componentSet: { defaultVariantId: 'component-variant', variantAxes: [] },
+        componentSet: {
+          defaultVariantId: 'component-variant',
+          variantAxes: [],
+        },
       }),
       id: 'component-set',
     };
@@ -2207,7 +2110,10 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       id: 'component-variant',
     };
     const source = {
-      ...createNode('line', { ...hairline(10, 50), componentLayer: { id: layerId } }),
+      ...createNode('line', {
+        ...hairline(10, 50),
+        componentLayer: { id: layerId },
+      }),
       id: 'component-hairline',
     };
     const instance = {
@@ -2234,9 +2140,13 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
           ? { address: { pageId, nodeId }, node: set, scene: graph }
           : undefined,
       getComponentSet: ({ pageId, nodeId }) =>
-        pageId === 'page-1' && nodeId === set.id ? graph.getNode(set.id) : undefined,
+        pageId === 'page-1' && nodeId === set.id
+          ? graph.getNode(set.id)
+          : undefined,
       getVariant: ({ pageId, componentSetId, variantId }) =>
-        pageId === 'page-1' && componentSetId === set.id && variantId === variant.id
+        pageId === 'page-1' &&
+        componentSetId === set.id &&
+        variantId === variant.id
           ? graph.getNode(variant.id)
           : undefined,
       getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>

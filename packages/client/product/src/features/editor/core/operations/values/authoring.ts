@@ -22,8 +22,14 @@ import type {
   TokenSetCreateResult,
   TokenWriteResult,
 } from '@repo/engine/tokens';
+import {
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
+  propagateValueSources,
+} from '@repo/workspace';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 // ── createTokenSet ──────────────────────────────────────────────────────
 
@@ -77,9 +83,19 @@ export async function setToken(input: SetTokenInput): Promise<TokenAuthoringResu
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Set token', (mutation) =>
-    _setToken(mutation.tokens(), input),
-  );
+  return runWorkspaceAction(doc, 'Set token', async (mutation) => {
+    const oldPath = doc.tokenStore.getToken(input.tokenId)?.path;
+    const result = await _setToken(mutation.tokens(), input);
+    if (result.ok) {
+      propagateValueSources(
+        doc,
+        mutation,
+        new Set(oldPath ? [oldPath, input.path] : [input.path]),
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
+    }
+    return result;
+  });
 }
 
 // ── removeToken ─────────────────────────────────────────────────────────
@@ -112,9 +128,19 @@ export async function removeToken(input: RemoveTokenInput): Promise<TokenAuthori
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Remove token', (mutation) =>
-    _removeToken(mutation.tokens(), input),
-  );
+  return runWorkspaceAction(doc, 'Remove token', async (mutation) => {
+    const path = doc.tokenStore.getToken(input.tokenId)?.path;
+    const result = await _removeToken(mutation.tokens(), input);
+    if (result.ok && path) {
+      propagateValueSources(
+        doc,
+        mutation,
+        new Set([path]),
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
+    }
+    return result;
+  });
 }
 
 // ── renameToken ─────────────────────────────────────────────────────────
@@ -309,7 +335,20 @@ export async function setActiveTokenTheme(input: SetActiveTokenThemeInput): Prom
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return runWorkspaceAction(doc, 'Set active mode', (mutation) =>
-    _setActiveTheme(mutation.tokens(), input),
-  );
+  return runWorkspaceAction(doc, 'Set active mode', async (mutation) => {
+    const before = captureValueSourceResolutions(
+      doc,
+      TOKEN_GEOMETRY_PROPAGATION,
+    );
+    const result = await _setActiveTheme(mutation.tokens(), input);
+    if (result.ok) {
+      propagateChangedValueSources(
+        doc,
+        mutation,
+        before,
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
+    }
+    return result;
+  });
 }

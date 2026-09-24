@@ -12,6 +12,7 @@ import {
   resolvePanelProperty,
 } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { PROPERTY_TARGET } from '@/features/editor/ui/properties/propertyTargets';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 function ordinary(node = createTestNode('frame')): ResolvedSceneTarget {
   return {
@@ -127,20 +128,7 @@ describe('propertyPanelRegistry', () => {
       createTestNode('frame', {
         children: {
           clipContent: false,
-          layout: {
-            mode: 'horizontal',
-            primaryAxisAlign: 'min',
-            crossAxisAlign: 'min',
-            paddingTop: 0,
-            paddingRight: 0,
-            paddingBottom: 0,
-            paddingLeft: 0,
-            gap: 0,
-            itemReverseZIndex: false,
-            widthSizing: 'fixed',
-            heightSizing: 'fixed',
-            wrap: false,
-          },
+          flexLayout: DEFAULT_FLEX_LAYOUT,
         },
       }),
     );
@@ -154,7 +142,9 @@ describe('propertyPanelRegistry', () => {
       PROPERTY_TARGET.transform.flipHorizontal,
       PROPERTY_TARGET.constraints.horizontal,
       PROPERTY_TARGET.constraints.vertical,
-      ...Object.values(PROPERTY_TARGET.children.layout),
+      PROPERTY_TARGET.children.flexLayout,
+      PROPERTY_TARGET.children.flexLayoutLeaf.direction,
+      PROPERTY_TARGET.children.flexLayoutLeaf.wrap,
       ...Object.values(PROPERTY_TARGET.layoutChild),
     ];
     for (const property of blocked) {
@@ -167,6 +157,8 @@ describe('propertyPanelRegistry', () => {
       PROPERTY_TARGET.name,
       PROPERTY_TARGET.fills,
       PROPERTY_TARGET.children.clipContent,
+      PROPERTY_TARGET.children.flexLayoutLeaf.distribution.gap,
+      PROPERTY_TARGET.children.flexLayoutLeaf.padding.left,
     ]) {
       expect(resolvePanelProperty([target], allowed)).toMatchObject({
         supported: true,

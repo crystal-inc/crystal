@@ -58,6 +58,7 @@ test("embedded control activation uses the transformed DOM rect for its ordinary
             position: { x: 50, y: 40 },
             pressedButtons: [],
             pressedModifiers: [],
+            pressedKeys: [],
           },
           nativeDispatchLog: [],
         };

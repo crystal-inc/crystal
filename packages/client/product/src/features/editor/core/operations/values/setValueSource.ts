@@ -52,6 +52,7 @@ import { useActivePageStore } from '../../stores/activePage';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 export interface SetValueSourceInput {
   nodeId: string;
@@ -102,13 +103,15 @@ export async function setNumericPropertySource(
   const prepared = await runWorkspaceAction(
     input.doc,
     'Edit value',
-    (mutation) =>
-      setWorkspacePropertySource(input.doc, mutation, {
+    (mutation) => {
+      const result = setWorkspacePropertySource(input.doc, mutation, {
         pageId: input.pageId,
         sceneTarget: input.sceneTarget,
         bindingTarget: input.target,
         authoredSource: input.text,
-      }),
+      }, TOKEN_GEOMETRY_PROPAGATION);
+      return result;
+    },
   );
   return prepared.ok
     ? { ok: true, data: prepared.value }
