@@ -743,17 +743,17 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     return { graph, frame, child, h, handler, canvas };
   }
 
-  it('reveals a gap 30 ms after entry despite motion within that gap', () => {
+  it('reveals a gap 40 ms after entry despite motion within that gap', () => {
     vi.useFakeTimers();
     const { handler, canvas } = layoutFixture();
     try {
       handler.onPointerMove(move(50, 20), canvas);
       expect(handler.autoLayoutPointer?.target?.handle.id).toMatch(/^gap:/);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.onPointerMove(move(51, 20), canvas);
       expect(handler.autoLayoutPointer?.target?.handle.id).toMatch(/^gap:/);
-      vi.advanceTimersByTime(14);
+      vi.advanceTimersByTime(19);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(1);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
@@ -765,7 +765,7 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       handler.onPointerMove(move(50, 20), canvas);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(/^gap:/);
     } finally {
       handler.destroy();
@@ -778,14 +778,14 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     const { handler, canvas } = layoutFixture();
     try {
       handler.onPointerMove(move(50, 20), canvas);
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(/^gap:/);
 
       handler.onPointerDown(down(50, 20), canvas);
       expect(handler.autoLayoutPointer?.activeHit?.handle.id).toMatch(/^gap:/);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       handler.onPointerMove(move(52, 20), canvas);
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
     } finally {
       handler.destroy();
@@ -924,7 +924,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
     expect(repaint).toHaveBeenCalled();
   });
 
-  it('restarts the 30 ms reveal when the pointer changes padding sides or leaves a band', () => {
+  it('restarts the 40 ms reveal when the pointer changes padding sides or leaves a band', () => {
     vi.useFakeTimers();
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
@@ -945,12 +945,12 @@ describe('SelectionHandler Auto Layout pointer', () => {
     const canvas = makeCanvas();
     try {
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.onPointerMove(move(5, 60), canvas);
       expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:left',
       );
@@ -958,24 +958,24 @@ describe('SelectionHandler Auto Layout pointer', () => {
       handler.onPointerMove(move(120, 60), canvas);
       expect(handler.autoLayoutPointer?.target).toBeNull();
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:top',
       );
 
       handler.onPointerMove(move(120, 60), canvas);
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.onPointerMove(move(120, 60), canvas);
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:top',
       );
@@ -985,7 +985,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
     }
   });
 
-  it('reveals padding after 30 ms within one side and keeps it visible there', () => {
+  it('reveals padding after 40 ms within one side and keeps it visible there', () => {
     vi.useFakeTimers();
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
@@ -1009,9 +1009,9 @@ describe('SelectionHandler Auto Layout pointer', () => {
       handler.onPointerMove(move(120, 5), canvas);
       expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:top');
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.onPointerMove(move(121, 5), canvas);
-      vi.advanceTimersByTime(14);
+      vi.advanceTimersByTime(19);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(1);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
@@ -1023,7 +1023,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       h.setActiveTool('move');
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(29);
+      vi.advanceTimersByTime(39);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(1);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
@@ -1033,7 +1033,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
       h.ctx.state.getViewport = () => ({ x: 1, y: 0, scale: 1 });
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:top',
       );
@@ -1045,7 +1045,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
       handler.onPointerMove(move(5, 60), canvas);
       expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:left',
       );
@@ -1053,7 +1053,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       handler.onPointerMove(move(120, 5), canvas);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:top',
       );
@@ -1085,13 +1085,13 @@ describe('SelectionHandler Auto Layout pointer', () => {
     const canvas = makeCanvas();
     try {
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(15);
+      vi.advanceTimersByTime(20);
       handler.clearAutoLayoutPointer();
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer).toBeNull();
 
       handler.onPointerMove(move(120, 5), canvas);
-      vi.advanceTimersByTime(30);
+      vi.advanceTimersByTime(40);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
         'padding:top',
       );
@@ -1101,7 +1101,7 @@ describe('SelectionHandler Auto Layout pointer', () => {
       h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
       handler.onPointerMove(move(120, 5), canvas);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
-      vi.advanceTimersByTime(29);
+      vi.advanceTimersByTime(39);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(1);
       expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
