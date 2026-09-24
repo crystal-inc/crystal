@@ -45,6 +45,7 @@ import {
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import {
   hitTestInstanceTree,
+  instanceLayerHitDistance,
   resolveInstanceClickTarget,
 } from '../helpers/hitTestInstanceTree';
 import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
@@ -405,7 +406,25 @@ export class SelectionHandler extends BaseInputHandler {
         kind: 'label',
         distancePx: labels.hitTestLabelDistance?.(x, y) ?? 0,
       });
-    if (rawHitId && rawHitId !== spacingHit.frameId)
+    // A broad-phase instance id stands for every virtual descendant. Compare
+    // exact scene targets before excluding the active frame's own body.
+    const instanceBody = this.resolveInstanceBodyHit(rawHitId, worldPoint);
+    if (
+      instanceBody &&
+      sceneTargetKey(instanceBody.raw.target) !==
+        sceneTargetKey(spacingHit.target)
+    ) {
+      candidates.push({
+        kind: 'body',
+        distancePx:
+          instanceLayerHitDistance(
+            instanceBody.raw,
+            worldPoint,
+            SLICE_OUTLINE_HIT_PX / viewport.scale,
+            GRAB_HIT_PADDING / viewport.scale,
+          ) * viewport.scale,
+      });
+    } else if (!instanceBody && rawHitId && rawHitId !== spacingHit.frameId)
       candidates.push({
         kind: 'body',
         distancePx:

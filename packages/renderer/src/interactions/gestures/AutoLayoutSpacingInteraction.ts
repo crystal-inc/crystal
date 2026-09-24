@@ -103,6 +103,7 @@ interface SpacingGesture {
   session: LayoutLiveEditSession;
   inverse: Affine2D;
   start: Point;
+  lastPoint: Point;
   screenStart: Point;
   horizontal: boolean;
   moved: boolean;
@@ -112,6 +113,13 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
   private gesture: SpacingGesture | null = null;
   private input: AutoLayoutValueInput | null = null;
   private unsubscribe: (() => void) | null = null;
+  private unsubscribeKeyDown: (() => void) | null = null;
+  private unsubscribeKeyUp: (() => void) | null = null;
+  private readonly onModifierChange = (event: KeyboardEvent): void => {
+    if (event.key !== 'Alt' && event.key !== 'Shift') return;
+    if (this.gesture?.moved && !this.input)
+      this.previewDrag(this.gesture.lastPoint, event);
+  };
   constructor(
     private readonly context: SharedEngineContext,
     private readonly trackInputCommit: (task: Promise<void>) => void,
@@ -146,6 +154,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     const session = new LayoutLiveEditSession({
       state: this.context.state,
       localScene: this.context.localScene,
+      previewMode: 'replace',
     });
     session.begin();
     this.gesture = {
@@ -153,6 +162,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       session,
       inverse,
       start: mapAffinePoint(inverse, point),
+      lastPoint: point,
       screenStart: { x: event.clientX, y: event.clientY },
       moved: false,
       horizontal:
@@ -162,6 +172,12 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
             ? false
             : state.direction === 'horizontal',
     };
+    this.unsubscribeKeyDown = this.context.keyboard.onKeydown(
+      this.onModifierChange,
+    );
+    this.unsubscribeKeyUp = this.context.keyboard.onKeyup(
+      this.onModifierChange,
+    );
     this.unsubscribe = this.context.state.subscribe(() => {
       const current = this.gesture;
       if (!current) return;
@@ -189,6 +205,16 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     )
       return;
     gesture.moved = true;
+    gesture.lastPoint = point;
+    this.previewDrag(point, event);
+  }
+
+  private previewDrag(
+    point: Point,
+    event: Pick<KeyboardEvent, 'altKey' | 'shiftKey'>,
+  ): void {
+    const gesture = this.gesture;
+    if (!gesture) return;
     const local = mapAffinePoint(gesture.inverse, point);
     let delta = gesture.horizontal
       ? local.x - gesture.start.x
@@ -222,6 +248,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       return;
     }
     if (gesture.moved) {
+      this.previewDrag(gesture.lastPoint, event);
       await this.commit();
       return;
     }
@@ -276,6 +303,10 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     this.gesture = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.unsubscribeKeyDown?.();
+    this.unsubscribeKeyUp?.();
+    this.unsubscribeKeyDown = null;
+    this.unsubscribeKeyUp = null;
     const input = this.input;
     this.input = null;
     input?.destroy();
