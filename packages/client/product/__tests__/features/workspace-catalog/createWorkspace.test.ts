@@ -5,7 +5,8 @@ import type {
   WorkspaceId,
   WorkspaceLocation,
 } from '@repo/workspace';
-import { workspaceDbName } from '@repo/workspace';
+import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
+import { claimImportHandoff } from '@repo/workspace/operations';
 import {
   createWorkspace,
   registerImportedWorkspace,
@@ -75,6 +76,41 @@ describe('workspace catalog application creation', () => {
       actorId: userId,
       at: 42,
     });
+  });
+
+  it('materializes a seeded local document before registering it', async () => {
+    const fake = makeCatalog();
+    const workspaceId = `created-${crypto.randomUUID()}`;
+    const awaitAuthority = async () => 'await-authority' as const;
+    let registeredPages: number | undefined;
+    const create = fake.catalog.createWorkspace;
+    fake.catalog.createWorkspace = vi.fn(async (input) => {
+      const probe = await WorkspaceDoc.open({
+        workspaceId: input.id,
+        onFreshDocument: awaitAuthority,
+      });
+      registeredPages = probe.isAwaitingAuthority()
+        ? 0
+        : probe.getPages().length;
+      await probe.destroy();
+      return create(input);
+    });
+
+    await createWorkspace({
+      catalog: fake.catalog,
+      location: { kind: 'project', teamId, projectId },
+      generateId: () => workspaceId,
+    });
+
+    const doc = await WorkspaceDoc.open({
+      workspaceId,
+      onFreshDocument: awaitAuthority,
+    });
+    claimImportHandoff(workspaceId);
+    expect(registeredPages).toBe(1);
+    expect(doc.isAwaitingAuthority()).toBe(false);
+    expect(doc.getPages()).toHaveLength(1);
+    await doc.destroy();
   });
 
   it.each([
