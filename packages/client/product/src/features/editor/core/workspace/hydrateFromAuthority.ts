@@ -1,5 +1,5 @@
 import {
-  WorkspaceSchemaVersionError,
+  WorkspaceAuthoritativeStateEmptyError,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { WorkspaceHeadStore } from './workspaceHead';
@@ -39,8 +39,7 @@ export function hydrateFromAuthority(
       .completeFreshHydration('authoritative')
       .catch((error: unknown) =>
         onFailure(
-          error instanceof WorkspaceSchemaVersionError &&
-            error.version === 'AUTHORITATIVE_STATE_EMPTY'
+          error instanceof WorkspaceAuthoritativeStateEmptyError
             ? serverLoadFailure(error)
             : error,
         ),
