@@ -1,0 +1,226 @@
+import { sha256 } from '@repo/shared';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CanonicalUpdateHttpError,
+  CanonicalUpdateIntegrityError,
+  readCanonicalUpdates,
+  type CanonicalUpdate,
+} from '@/features/editor/core/workspace/documentSync/readCanonicalUpdates';
+
+const origin = 'https://crystal.test';
+const documentId = 'document-1';
+const base = digest('a');
+
+function digest(fill: string): string {
+  return `sha256:${fill.repeat(64)}`;
+}
+
+function hashBytes(bytes: Uint8Array): string {
+  return `sha256:${sha256(bytes)}`;
+}
+
+type Row = Readonly<{ serverSeq: number; bytes: Uint8Array }>;
+
+function chain(rows: readonly Row[]) {
+  let stateHash = base;
+  return rows.map((row) => {
+    const updateHash = hashBytes(row.bytes);
+    stateHash = `sha256:${sha256(`${stateHash}\0${updateHash}`)}`;
+    return {
+      serverSeq: row.serverSeq,
+      generation: 3,
+      updateId: `row-${row.serverSeq}`,
+      updateHash,
+      stateHash,
+      byteLength: row.bytes.byteLength,
+      update: Buffer.from(row.bytes).toString('base64') as string | null,
+    };
+  });
+}
+
+function page(
+  items: ReturnType<typeof chain>,
+  overrides: Readonly<Record<string, unknown>> = {},
+) {
+  const last = items.at(-1);
+  return {
+    documentId,
+    generation: 3,
+    headSeq: last?.serverSeq ?? 0,
+    headStateHash: last?.stateHash ?? base,
+    items,
+    nextSeq: last?.serverSeq ?? 0,
+    hasMore: false,
+    ...overrides,
+  };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+async function collect(
+  input: Partial<Parameters<typeof readCanonicalUpdates>[0]> &
+    Pick<Parameters<typeof readCanonicalUpdates>[0], 'fetch'>,
+): Promise<CanonicalUpdate[]> {
+  const rows: CanonicalUpdate[] = [];
+  for await (const row of readCanonicalUpdates({
+    endpoint: origin,
+    documentId,
+    generation: 3,
+    afterSeq: 5,
+    targetSeq: 7,
+    signal: new AbortController().signal,
+    ...input,
+  })) {
+    rows.push(row);
+  }
+  return rows;
+}
+
+describe('readCanonicalUpdates', () => {
+  it('reads contiguous pages with credentials, no-store, no redirects and the abort signal', async () => {
+    const items = chain([
+      { serverSeq: 6, bytes: new Uint8Array([1, 2]) },
+      { serverSeq: 7, bytes: new Uint8Array([3]) },
+    ]);
+    const controller = new AbortController();
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes('afterSeq=5')
+        ? json(page([items[0]!], { headSeq: 7, hasMore: true }))
+        : json(page([items[1]!])),
+    );
+    const rows = await collect({
+      fetch: fetcher as unknown as typeof fetch,
+      signal: controller.signal,
+    });
+    expect(rows.map((row) => [row.serverSeq, [...row.update]])).toEqual([
+      [6, [1, 2]],
+      [7, [3]],
+    ]);
+    expect(rows[1]).toMatchObject({
+      generation: 3,
+      updateId: 'row-7',
+      stateHash: items[1]!.stateHash,
+    });
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      `${origin}/rpc/documents/document-1/updates?generation=3&afterSeq=5`,
+      `${origin}/rpc/documents/document-1/updates?generation=3&afterSeq=6`,
+    ]);
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        credentials: 'include',
+        cache: 'no-store',
+        redirect: 'error',
+        signal: controller.signal,
+      }),
+    );
+  });
+
+  it('fetches a 5 MiB pointer row from the same-origin row URL and verifies it', async () => {
+    const bytes = new Uint8Array(5 * 1024 * 1024).fill(7);
+    const [item] = chain([{ serverSeq: 6, bytes }]);
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes('/updates/6')
+        ? new Response(bytes, {
+            headers: { 'content-type': 'application/octet-stream' },
+          })
+        : json(page([{ ...item!, update: null }])),
+    );
+    const rows = await collect({
+      fetch: fetcher as unknown as typeof fetch,
+      targetSeq: 6,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.update.byteLength).toBe(bytes.byteLength);
+    expect(fetcher.mock.calls[1]![0]).toBe(
+      `${origin}/rpc/documents/document-1/updates/6?generation=3`,
+    );
+    expect(fetcher.mock.calls[1]![1]).toMatchObject({
+      credentials: 'include',
+      cache: 'no-store',
+      redirect: 'error',
+    });
+  });
+
+  it.each([
+    ['inline digest', { updateHash: digest('b') }],
+    ['inline length', { byteLength: 3 }],
+    ['sequence gap', { serverSeq: 7 }],
+    ['generation', { generation: 4 }],
+  ] as const)('fails closed on a mismatched %s', async (_label, patch) => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1, 2]) }]);
+    const fetcher = vi.fn(async () => json(page([{ ...item!, ...patch }])));
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 6 }),
+    ).rejects.toBeInstanceOf(CanonicalUpdateIntegrityError);
+  });
+
+  it('fails closed on a binary row whose bytes do not match the page digest', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1, 2]) }]);
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes('/updates/6')
+        ? new Response(new Uint8Array([9, 9]))
+        : json(page([{ ...item!, update: null }])),
+    );
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 6 }),
+    ).rejects.toThrow('DOCUMENT_REPLAY_UPDATE_HASH_MISMATCH');
+  });
+
+  it('rejects a page that makes no progress toward the target', async () => {
+    const fetcher = vi.fn(async () =>
+      json(page([], { headSeq: 5, nextSeq: 5 })),
+    );
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch }),
+    ).rejects.toThrow('DOCUMENT_REPLAY_NO_PROGRESS');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects oversized pages before decoding their rows', async () => {
+    const rows = chain(
+      Array.from({ length: 65 }, (_, index) => ({
+        serverSeq: 6 + index,
+        bytes: new Uint8Array([index]),
+      })),
+    );
+    const fetcher = vi.fn(async () => json(page(rows)));
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 70 }),
+    ).rejects.toBeInstanceOf(CanonicalUpdateIntegrityError);
+  });
+
+  it.each([
+    [401, 'UNAUTHENTICATED'],
+    [403, 'FORBIDDEN'],
+    [409, 'DOCUMENT_HEAD_MOVED'],
+    [410, 'DOCUMENT_HISTORY_UNAVAILABLE'],
+  ] as const)(
+    'reports page status %i as an HTTP error',
+    async (status, error) => {
+      const fetcher = vi.fn(async () => json({ error }, status));
+      const failure = await collect({
+        fetch: fetcher as unknown as typeof fetch,
+      }).catch((cause: unknown) => cause);
+      expect(failure).toBeInstanceOf(CanonicalUpdateHttpError);
+      expect(failure).toMatchObject({ status, code: error });
+    },
+  );
+
+  it('reports a revoked binary row read as an HTTP error', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes('/updates/6')
+        ? json({ error: 'FORBIDDEN' }, 403)
+        : json(page([{ ...item!, update: null }])),
+    );
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 6 }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+});
