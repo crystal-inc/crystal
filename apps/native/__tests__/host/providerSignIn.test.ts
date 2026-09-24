@@ -115,4 +115,17 @@ describe('provider sign-in through the system browser', () => {
     expect(callbackCode('crystal-auth://callback?code=' + 'x'.repeat(513))).toBeNull();
     expect(callbackCode('crystal-auth://callback?token=abc')).toBeNull();
   });
+
+  it('accepts the installed development app scheme instead of the release scheme', async () => {
+    vi.stubEnv('VITE_NATIVE_AUTH_SCHEME', 'crystal-auth-dev-898c3b4ab794');
+    vi.resetModules();
+    try {
+      const { callbackCode: devCallbackCode } = await import('../../src/host/providerSignIn');
+      expect(devCallbackCode('crystal-auth-dev-898c3b4ab794://callback?code=abc')).toBe('abc');
+      expect(devCallbackCode('crystal-auth://callback?code=abc')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
 });
