@@ -1,8 +1,16 @@
 import { autoLayoutCanvasPreviewStore } from '../../systems/AutoLayoutCanvasPreviewStore';
 import { readAutoLayoutInsertion } from './AutoLayoutInsertionPreview';
-import type { Point } from '@repo/engine/geometry';
+import { mapAffinePoint, type Point } from '@repo/engine/geometry';
+import {
+  resolveInstanceTree,
+  resolveSceneTarget,
+  sceneTargetKey,
+  type SceneTarget,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import {
   resolveAutoLayoutCanvasState,
   type AutoLayoutCanvasHandle,
@@ -33,6 +41,10 @@ export function collectAutoLayoutCanvasChrome(
     marks: [],
     labels: [],
   };
+  const parentOutline = inputs.readOnly
+    ? null
+    : selectedChildAutoLayoutParentDash(inputs.context);
+  if (parentOutline) result.marks.push(parentOutline.mark);
   const previewLabels: FlatChromeLabel[] = [];
   for (const preview of autoLayoutCanvasPreviewStore(
     inputs.context,
@@ -97,15 +109,39 @@ export function collectAutoLayoutCanvasChrome(
       ? state.hit
       : inputs.hoverHit;
   if (!state.selected) {
+    // Selecting a child already identifies this parent by its outer edge.
+    // Hovering empty space inside that same frame must not add child or
+    // content dashes to the selected-child context.
+    if (
+      parentOutline &&
+      sceneTargetKey(parentOutline.target) === sceneTargetKey(state.target)
+    ) {
+      appendPreviewLabels(
+        result.labels,
+        previewLabels,
+        inputs.occupiedLabels,
+        scale,
+      );
+      return result;
+    }
+    const accent =
+      inputs.hoverOutlineColor ??
+      inputs.context.state.getTheme().selectionColor;
     if (geometry.paddingHandles.some((handle) => handle.value !== 0))
       result.marks.push({
         kind: 'content-dash',
         points: geometry.contentQuad,
-        color:
-          inputs.hoverOutlineColor ??
-          inputs.context.state.getTheme().selectionColor,
+        color: accent,
         state: 'emphasized',
       });
+    result.marks.push(
+      ...state.childQuads.map((points) => ({
+        kind: 'content-dash' as const,
+        points,
+        color: accent,
+        state: 'emphasized' as const,
+      })),
+    );
     appendPreviewLabels(
       result.labels,
       previewLabels,
@@ -202,6 +238,91 @@ export function collectAutoLayoutCanvasChrome(
     scale,
   );
   return result;
+}
+
+/** Selection context is independent of hover and can persist off canvas. */
+function selectedChildAutoLayoutParentDash(
+  context: SharedEngineContext,
+): { mark: FlatAutoLayoutMark; target: SceneTarget } | null {
+  const { state } = context;
+  const selection = state.getSelection();
+  const presence = context.presence.getLocalPresence();
+  if (
+    selection.targets.size !== 1 ||
+    state.getActiveTool().activeTool !== 'move' ||
+    presence?.kind === 'drag' ||
+    presence?.kind === 'resize' ||
+    presence?.kind === 'rotate' ||
+    presence?.kind === 'scale' ||
+    state.getEditingPathId() !== null ||
+    state.getEditingState().nodeId !== null
+  )
+    return null;
+  const target = selection.targets.values().next().value;
+  if (!target) return null;
+  // Presence and LocalScene both hold in-flight geometry. A gesture's Presence
+  // overrides are decoded from committed nodes; stacking both would apply its
+  // transform twice. Semantic layout edits use LocalScene without Presence.
+  const committed = state.getGraph();
+  const graph = presence?.overrides.size
+    ? presenceSceneGraph(committed, context.worldTransformCache, presence)
+    : context.localScene.isEmpty()
+      ? committed
+      : effectiveSceneGraph(committed, context.localScene);
+  const sceneRead = {
+    pageId: state.getActivePageId(),
+    graph,
+    components: state.getComponentIndex(),
+  };
+  // An occurrence tree already contains the selected instance layer and its
+  // logical parent. Resolve it once rather than walking the instance twice on
+  // every chrome frame.
+  const tree =
+    target.kind === 'instance-layer'
+      ? resolveInstanceTree({
+          ...sceneRead,
+          instanceId: target.instanceId,
+        })
+      : null;
+  const child =
+    target.kind === 'instance-layer'
+      ? tree?.layers.find(
+          (layer) => sceneTargetKey(layer.target) === sceneTargetKey(target),
+        )
+      : resolveSceneTarget({ ...sceneRead, target });
+  const parentTarget = child?.parentTarget;
+  if (!parentTarget) return null;
+  const parent = tree
+    ? sceneTargetKey(tree.root.target) === sceneTargetKey(parentTarget)
+      ? tree.root
+      : tree.layers.find(
+          (layer) =>
+            sceneTargetKey(layer.target) === sceneTargetKey(parentTarget),
+        )
+    : resolveSceneTarget({
+        ...sceneRead,
+        target: parentTarget,
+      });
+  if (
+    !parent?.node.components.children?.flexLayout ||
+    !parent.node.components.appearance.visible
+  )
+    return null;
+  const { width, height } = parent.node.components.transform;
+  return {
+    target: parentTarget,
+    mark: {
+      kind: 'content-dash',
+      points: [
+        mapAffinePoint(parent.worldAffine, { x: 0, y: 0 }),
+        mapAffinePoint(parent.worldAffine, { x: width, y: 0 }),
+        mapAffinePoint(parent.worldAffine, { x: width, y: height }),
+        mapAffinePoint(parent.worldAffine, { x: 0, y: height }),
+      ],
+      color: state.getTheme().selectionColor,
+      state: 'emphasized',
+    },
+  };
 }
 
 interface ScreenLabelBox {

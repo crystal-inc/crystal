@@ -56,6 +56,8 @@ export interface AutoLayoutCanvasState {
   readonly target: SceneTarget;
   readonly selected: boolean;
   readonly geometry: AutoLayoutCanvasGeometry;
+  /** Exact outer borders of direct visible children for unselected hover chrome. */
+  readonly childQuads: readonly AutoLayoutCanvasQuad[];
   readonly handles: readonly AutoLayoutCanvasHandle[];
   readonly hit: AutoLayoutCanvasHit | null;
   /** Only the small painted knob and its hit allowance can start an edit. */
@@ -67,6 +69,19 @@ export interface AutoLayoutCanvasState {
 
 const HANDLE_CLEARANCE_PX = 12;
 const HIT_RADIUS_PX = 8;
+
+function childBorderQuad(
+  node: BaseNode,
+  worldAffine: Affine2D,
+): AutoLayoutCanvasQuad {
+  const { width, height } = node.components.transform;
+  return [
+    mapAffinePoint(worldAffine, { x: 0, y: 0 }),
+    mapAffinePoint(worldAffine, { x: width, y: 0 }),
+    mapAffinePoint(worldAffine, { x: width, y: height }),
+    mapAffinePoint(worldAffine, { x: 0, y: height }),
+  ];
+}
 
 /** Paint and click share the same surviving controls. Hide both members of a
  * collision so ordering cannot leave one arbitrary control on a tiny frame. */
@@ -225,6 +240,7 @@ export function resolveAutoLayoutCanvasState(
       frame,
     );
     let children: BaseNode[];
+    const childQuads: AutoLayoutCanvasQuad[] = [];
     if (source.components.instance) {
       // The existing occurrence API resolves one instance tree. Reuse that one
       // result for both the active target and its direct effective children.
@@ -269,28 +285,49 @@ export function resolveAutoLayoutCanvasState(
       }
       node = resolved.node;
       worldAffine = resolved.worldAffine;
-      children = tree!.layers
-        .filter(
-          (layer) =>
-            layer.parentTarget !== null &&
-            sceneTargetKey(layer.parentTarget) === sceneTargetKey(target),
-        )
-        .map((layer) => layer.node);
+      const targetKey = sceneTargetKey(target);
+      const directLayers = tree!.layers.filter(
+        (layer) =>
+          layer.parentTarget !== null &&
+          sceneTargetKey(layer.parentTarget) === targetKey,
+      );
+      children = directLayers.map((layer) => layer.node);
+      if (!selected && node.components.children?.flexLayout) {
+        for (const layer of directLayers) {
+          if (layer.node.components.appearance.visible)
+            childQuads.push(childBorderQuad(layer.node, layer.worldAffine));
+        }
+      }
     } else {
       if (target.kind !== 'node') return null;
       children = graph.getChildIds(node.id).flatMap((id) => {
         const child = graph.getNode(id);
-        return child
-          ? [
-              projectAuthoredEditNode(
+        if (!child) return [];
+        const projected = projectAuthoredEditNode(
+          graph,
+          worldTransformCache,
+          child,
+          presence,
+          frame,
+        );
+        if (
+          !selected &&
+          node.components.children?.flexLayout &&
+          projected.components.appearance.visible
+        ) {
+          childQuads.push(
+            childBorderQuad(
+              projected,
+              resolveEffectiveWorldAffine(
                 graph,
                 worldTransformCache,
-                child,
-                presence,
+                child.id,
                 frame,
               ),
-            ]
-          : [];
+            ),
+          );
+        }
+        return [projected];
       });
     }
     if (
@@ -361,6 +398,7 @@ export function resolveAutoLayoutCanvasState(
       worldAffine,
       direction: node.components.children.flexLayout.direction,
       geometry,
+      childQuads,
       handles,
       editHit: hitAutoLayoutHandles(target, handles, point, scale),
       hit: activeHit

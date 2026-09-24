@@ -97,6 +97,58 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBeNull();
   });
 
+  it('hovers an Auto Layout frame body outside its child and the child inside it', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+      },
+    });
+    graph.addNode(frame);
+    const child = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
+    graph.addNode(child, frame.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(move(200, 200), canvas);
+    expect(h.selection.hoveredId).toBe(frame.id);
+
+    handler.onPointerMove(move(30, 30), canvas);
+    expect(h.selection.hoveredId).toBe(child.id);
+  });
+
+  it('selects an Auto Layout frame by clicking the empty body around its child', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+      },
+    });
+    graph.addNode(frame);
+    graph.addNode(
+      createTestNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+      }),
+      frame.id,
+    );
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerDown(down(200, 200), canvas);
+    await handler.onPointerUp(up(200, 200), canvas);
+
+    expect(h.selection.selectedIds).toEqual(new Set([frame.id]));
+  });
+
   it('sets hoveredId to the frame when hovering its name label (via hitTestLabel)', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {
@@ -718,7 +770,9 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       ).toBe(120);
       expect(graph.getNode(child.id)?.components.transform.x).toBe(60);
       handler.onPointerMove(move(80, 20), canvas);
-      expect.soft(h.selection.hoveredId, 'vacated child footprint').toBeNull();
+      expect
+        .soft(h.selection.hoveredId, 'vacated child footprint reveals AL frame')
+        .toBe(frame.id);
       handler.onPointerMove(move(140, 20), canvas);
       expect
         .soft(h.selection.hoveredId, 'drawn child footprint')
@@ -732,14 +786,14 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     }
   });
   it('refreshes hover after the current spacing drag sample moves the child', () => {
-    const { child, h, handler, canvas } = layoutFixture();
+    const { frame, child, h, handler, canvas } = layoutFixture();
     try {
       handler.onPointerDown(down(50, 20), canvas);
       handler.onPointerMove(move(90, 20), canvas);
       expect(
         h.ctx.localScene.getEffectiveNode(child.id)?.components.transform.x,
       ).toBe(100);
-      expect(h.selection.hoveredId).toBeNull();
+      expect(h.selection.hoveredId).toBe(frame.id);
     } finally {
       handler.destroy();
     }
