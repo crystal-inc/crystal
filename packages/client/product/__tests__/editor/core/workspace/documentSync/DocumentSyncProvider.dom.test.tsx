@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Blob as CloneableBlob } from 'node:buffer';
 import { IDBFactory } from 'fake-indexeddb';
 import { WorkspaceDoc } from '@repo/workspace';
 import * as Y from 'yjs';
@@ -21,10 +22,14 @@ import {
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 const sessions: BrowserAuthSession[] = [];
+// fake-indexeddb uses Node structuredClone, which cannot clone jsdom's Blob.
+// Use the platform Blob implementation rather than replacing outbox behavior.
+beforeEach(() => vi.stubGlobal('Blob', CloneableBlob));
 afterEach(() => {
   cleanup();
   for (const session of sessions.splice(0)) session.invalidate();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function Editor() {

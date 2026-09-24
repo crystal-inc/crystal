@@ -1,3 +1,5 @@
+import { hashFrozenBlob } from './hashFrozenBlob';
+
 type BaseRecord = Readonly<{
   accountId: string;
   workspaceId: string;
@@ -17,6 +19,22 @@ export type OutboxRecord = BaseRecord &
   );
 export type SeedInput = Pick<BaseRecord, 'accountId' | 'workspaceId' | 'bytes'>;
 export type UpdateInput = SeedInput & { generation: number; updateId: string };
+
+// IndexedDB clones Blob handles without synchronously serializing the binary
+// payload on every ticket/state update. Typed arrays remain readable for outboxes
+// written by earlier builds; callers still receive independent byte arrays.
+type StoredRecord<T extends OutboxRecord = OutboxRecord> =
+  T extends OutboxRecord
+    ? Omit<T, 'bytes'> & { bytes: Blob | Uint8Array }
+    : never;
+
+async function materialize(record: StoredRecord): Promise<OutboxRecord> {
+  const bytes =
+    record.bytes instanceof Blob
+      ? new Uint8Array(await record.bytes.arrayBuffer())
+      : record.bytes;
+  return { ...record, bytes };
+}
 
 /** Route-independent storage: no open WorkspaceDoc or live CRDT is required. */
 export class DocumentSyncOutbox {
@@ -94,14 +112,22 @@ export class DocumentSyncOutbox {
         | { kind: 'update'; generation: number; updateId: string }
       ),
   ): Promise<OutboxRecord> {
-    // Copy before the first await: callers may continue editing immediately.
-    const bytes = input.bytes.slice();
-    if (!bytes.length || bytes.length > 128 * 1024 * 1024)
+    if (!input.bytes.length || input.bytes.length > 128 * 1024 * 1024)
       throw new Error('This document is too large to sync (maximum 128 MiB).');
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const sha256 = Array.from(new Uint8Array(digest), (byte) =>
-      byte.toString(16).padStart(2, '0'),
-    ).join('');
+    // Blob captures immutable bytes before callers continue editing. Read them
+    // asynchronously so the snapshot copy and WebCrypto's own input copy do not
+    // occupy one UI task, and reuse the same handle for IndexedDB persistence.
+    const source =
+      input.bytes.buffer instanceof ArrayBuffer
+        ? new Uint8Array(
+            input.bytes.buffer,
+            input.bytes.byteOffset,
+            input.bytes.byteLength,
+          )
+        : input.bytes.slice();
+    const frozenBlob = new Blob([source]);
+    const sha256 = await hashFrozenBlob(frozenBlob);
+    const bytes = new Uint8Array(await frozenBlob.arrayBuffer());
     const identity = JSON.stringify([
       input.accountId,
       input.workspaceId,
@@ -119,10 +145,11 @@ export class DocumentSyncOutbox {
       uploadId: null,
       state: 'frozen',
     };
-    return this.transaction('readwrite', (store, done, fail) => {
+    const storedRecord: StoredRecord = { ...record, bytes: frozenBlob };
+    return this.transaction<StoredRecord>('readwrite', (store, done, fail) => {
       const request = store.index('identity').get(identity);
       request.onsuccess = () => {
-        const existing: OutboxRecord | undefined = request.result;
+        const existing: StoredRecord | undefined = request.result;
         if (existing) {
           if (input.kind === 'update' && existing.sha256 !== sha256) {
             fail(
@@ -132,43 +159,43 @@ export class DocumentSyncOutbox {
           }
           done(existing);
         } else {
-          store.add({ ...record, identity });
+          store.add({ ...storedRecord, identity });
           done(record);
         }
       };
-    });
+    }).then(materialize);
   }
 
   get(operationId: string): Promise<OutboxRecord | null> {
-    return this.transaction('readonly', (store, done) => {
+    return this.transaction<StoredRecord | null>('readonly', (store, done) => {
       const request = store.get(operationId);
       request.onsuccess = () => done(request.result ?? null);
-    });
+    }).then((record) => (record === null ? null : materialize(record)));
   }
 
   list(accountId: string): Promise<OutboxRecord[]> {
-    return this.transaction('readonly', (store, done) => {
+    return this.transaction<StoredRecord[]>('readonly', (store, done) => {
       const request = store.index('account').getAll(accountId);
       request.onsuccess = () => done(request.result);
-    });
+    }).then((records) => Promise.all(records.map(materialize)));
   }
 
   setTransfer(
     operationId: string,
     transfer: Pick<BaseRecord, 'uploadUrl' | 'uploadId' | 'state'>,
   ): Promise<OutboxRecord> {
-    return this.transaction('readwrite', (store, done, fail) => {
+    return this.transaction<StoredRecord>('readwrite', (store, done, fail) => {
       const request = store.get(operationId);
       request.onsuccess = () => {
         if (!request.result) {
           fail(new Error('The pending upload no longer exists.'));
           return;
         }
-        const record = { ...request.result, ...transfer };
+        const record: StoredRecord = { ...request.result, ...transfer };
         store.put(record);
         done(record);
       };
-    });
+    }).then(materialize);
   }
 
   remove(operationId: string): Promise<void> {
