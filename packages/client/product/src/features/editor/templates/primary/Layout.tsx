@@ -74,6 +74,8 @@ import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
 import { TOOLBAR_EDGE_GAP } from '@/features/editor/ui/toolbar/metrics';
 import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import {
   PageTabConnectedWorkSurfaceFrame,
   PageTabWorkSurfaceBridge,
@@ -248,6 +250,7 @@ function PrimaryEditorBody({
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
   const { background } = useCanvasPreferences();
+  const { theme } = useTheme();
   const rootIds = useSceneRootIds();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
@@ -366,7 +369,9 @@ function PrimaryEditorBody({
               style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
             >
               <Editor.Content>
-                <PageTabWorkSurfaceBridge canvasColor={background.color}>
+                <PageTabWorkSurfaceBridge
+                  canvasColor={resolveWorkSurfaceColor(background.color, theme)}
+                >
                   <div className='flex flex-col flex-1 min-w-0'>
                     <AppShell.TopBar
                       aria-label='Editor titlebar'
