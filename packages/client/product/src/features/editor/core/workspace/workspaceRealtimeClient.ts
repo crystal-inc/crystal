@@ -58,6 +58,7 @@ const rejectionReasonSchema = z.enum([
   'document-not-found',
   'room-full',
   'rate-limited',
+  'document-integrity',
 ]);
 
 const authoritativeUpdateSchema = z
@@ -1417,6 +1418,20 @@ export function createWorkspaceRealtimeClient(
     pump();
   };
 
+  // The server quarantined the stored document. Terminal: local edits stay in
+  // IndexedDB, and only a user retry rejoins once the room has been reloaded.
+  const stopForDocumentIntegrity = (): void => {
+    options.head.setConnectivity('failed', 'document-integrity');
+    rejectHandshake(
+      new WorkspaceRealtimeProtocolError('DOCUMENT_INTEGRITY_FAILED'),
+    );
+    const stoppedSocket = socket;
+    socket = null;
+    clearSocketListeners();
+    releaseSocketInFlight();
+    stoppedSocket?.close(1000, 'document integrity');
+  };
+
   const handleFrame = (frame: ServerFrame): void | Promise<void> => {
     switch (frame.kind) {
       case 'snapshotPointer':
@@ -1457,6 +1472,10 @@ export function createWorkspaceRealtimeClient(
         return;
       case 'kicked':
         assertDocumentFence(frame, documentId, currentGeneration());
+        if (frame.reason === 'document-integrity') {
+          stopForDocumentIntegrity();
+          return;
+        }
         options.head.setConnectivity('revoked');
         if (frame.reason === 'unauthenticated') {
           options.onAuthenticationRevoked?.();
@@ -1472,6 +1491,10 @@ export function createWorkspaceRealtimeClient(
         }
         return;
       case 'rejected':
+        if (frame.reason === 'document-integrity') {
+          stopForDocumentIntegrity();
+          return;
+        }
         if (
           frame.reason === 'unauthenticated' ||
           frame.reason === 'forbidden'
