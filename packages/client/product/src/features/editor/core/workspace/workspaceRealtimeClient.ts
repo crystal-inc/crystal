@@ -20,6 +20,7 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
+import { digestSha256 } from './documentSync/digestSha256';
 import {
   MAX_RETRY_AFTER_MS,
   parseRetryAfter,
@@ -404,8 +405,12 @@ function hashUpdate(update: Uint8Array): string {
   return `sha256:${sha256(update)}`;
 }
 
+function chainStateHash(previous: string, updateHash: string): string {
+  return `sha256:${sha256(`${previous}\0${updateHash}`)}`;
+}
+
 function advanceStateHash(previous: string, update: Uint8Array): string {
-  return `sha256:${sha256(`${previous}\0${hashUpdate(update)}`)}`;
+  return chainStateHash(previous, hashUpdate(update));
 }
 
 function hasUpdateContent(update: Uint8Array): boolean {
@@ -574,6 +579,16 @@ export function createWorkspaceRealtimeClient(
   const fetchDocument: typeof globalThis.fetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const pending: PendingUpdate[] = [];
+  // Pending items are frozen, so each large local update is hashed once.
+  const pendingHashes = new WeakMap<PendingUpdate, string>();
+  const hashOfPending = (item: PendingUpdate): string => {
+    let hash = pendingHashes.get(item);
+    if (hash === undefined) {
+      hash = hashUpdate(item.update);
+      pendingHashes.set(item, hash);
+    }
+    return hash;
+  };
   const seenUpdates = new Map<string, SeenUpdate>();
   const stagedUpdates = new Set<string>();
   const stagedReceipts = new Map<string, LargeUpdateReceipt>();
@@ -812,7 +827,8 @@ export function createWorkspaceRealtimeClient(
     if (row.serverSeq !== head.serverSequence + 1) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_REPLAY_SEQUENCE_GAP');
     }
-    if (advanceStateHash(head.stateHash, row.update) !== row.stateHash) {
+    // `readCanonicalUpdates` verified `updateHash` against these exact bytes.
+    if (chainStateHash(head.stateHash, row.updateHash) !== row.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     const local =
@@ -822,7 +838,7 @@ export function createWorkspaceRealtimeClient(
     if (
       row.updateId !== null &&
       (seenUpdates.has(row.updateId) ||
-        (local !== undefined && hashUpdate(local.update) !== row.updateHash))
+        (local !== undefined && hashOfPending(local) !== row.updateHash))
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
@@ -1063,7 +1079,7 @@ export function createWorkspaceRealtimeClient(
       prior &&
       (prior.serverSequence !== frame.serverSeq ||
         prior.stateHash !== frame.stateHash ||
-        prior.updateHash !== hashUpdate(update.update))
+        prior.updateHash !== hashOfPending(update))
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
@@ -1080,7 +1096,8 @@ export function createWorkspaceRealtimeClient(
     }
     if (
       (frame.serverSeq === head.serverSequence + 1 &&
-        advanceStateHash(head.stateHash, update.update) !== frame.stateHash) ||
+        chainStateHash(head.stateHash, hashOfPending(update)) !==
+          frame.stateHash) ||
       (frame.serverSeq === head.serverSequence &&
         frame.stateHash !== head.stateHash)
     ) {
@@ -1090,7 +1107,7 @@ export function createWorkspaceRealtimeClient(
       frame.updateId,
       Object.freeze({
         serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update.update),
+        updateHash: hashOfPending(update),
         stateHash: frame.stateHash,
       }),
     );
@@ -1372,11 +1389,12 @@ export function createWorkspaceRealtimeClient(
     }
     if (!isCurrent()) return;
     const bytes = new Uint8Array(buffer);
-    if (
-      bytes.byteLength !== frame.byteLength ||
-      hashUpdate(bytes) !== frame.digest ||
-      frame.digest !== frame.snapshotUpdateDigest
-    ) {
+    const matches =
+      bytes.byteLength === frame.byteLength &&
+      frame.digest === frame.snapshotUpdateDigest &&
+      (await digestSha256(bytes)) === frame.digest;
+    if (!isCurrent()) return;
+    if (!matches) {
       throw new WorkspaceRealtimeProtocolError(
         'DOCUMENT_SNAPSHOT_DIGEST_MISMATCH',
       );

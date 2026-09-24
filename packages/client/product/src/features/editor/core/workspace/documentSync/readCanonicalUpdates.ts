@@ -1,5 +1,5 @@
-import { sha256 } from '@repo/shared';
 import { z } from 'zod';
+import { digestSha256 } from './digestSha256';
 import { parseRetryAfter } from './retryAfter';
 
 const MAX_PAGE_ITEMS = 64;
@@ -180,14 +180,13 @@ async function request(
   throw new CanonicalUpdateHttpError(response.status, code, retryAfterMs);
 }
 
-function hashBytes(bytes: Uint8Array): string {
-  return `sha256:${sha256(bytes)}`;
-}
-
-function verifyBytes(item: ReplayItem, bytes: Uint8Array): Uint8Array {
+async function verifyBytes(
+  item: ReplayItem,
+  bytes: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array> {
   if (bytes.byteLength !== item.byteLength)
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_LENGTH_MISMATCH');
-  if (hashBytes(bytes) !== item.updateHash)
+  if ((await digestSha256(bytes)) !== item.updateHash)
     throw new CanonicalUpdateIntegrityError(
       'DOCUMENT_REPLAY_UPDATE_HASH_MISMATCH',
     );
@@ -262,7 +261,9 @@ async function fetchVerifiedBinaryUpdate(
   return verifyBytes(item, new Uint8Array(buffer));
 }
 
-function decodeAndVerifyInlineUpdate(item: ReplayItem & { update: string }) {
+function decodeAndVerifyInlineUpdate(
+  item: ReplayItem & { update: string },
+): Promise<Uint8Array> {
   let binary: string;
   try {
     binary = atob(item.update);
@@ -289,7 +290,7 @@ export async function* readCanonicalUpdates(
       const update =
         item.update === null
           ? await fetchVerifiedBinaryUpdate(input, item)
-          : decodeAndVerifyInlineUpdate({ ...item, update: item.update });
+          : await decodeAndVerifyInlineUpdate({ ...item, update: item.update });
       input.signal.throwIfAborted();
       yield Object.freeze({
         generation: item.generation,
