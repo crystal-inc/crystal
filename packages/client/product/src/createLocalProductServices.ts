@@ -1,6 +1,7 @@
-import { createLocalWorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
+import { createLocalWorkspaceCatalog } from '@repo/workspace';
 import type { ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
+import { createWorkspacePreviewSource } from './features/workspace-preview/generation/workspacePreviewSource';
 import { createConversationApplication } from './features/conversations/application/createConversationApplication';
 import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
 import { createApiConversationRuntime } from './features/conversations/runtime/ApiConversationRuntime';
@@ -58,9 +59,7 @@ export function createLocalProductServices(): ProductServices {
       // Resolved per host: the browser variant allocates its own offscreen
       // renderer, every other host reports the capability absent.
       createRenderer: createWorkspacePreviewRenderer,
-      createSource: () => ({
-        open: (workspaceId) => WorkspaceDoc.open({ workspaceId }),
-      }),
+      createSource: createWorkspacePreviewSource,
       queryOptions: localQueryOptions,
       mutationOptions: localMutationOptions,
     },
