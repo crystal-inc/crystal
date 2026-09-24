@@ -62,7 +62,11 @@ it.each([
     const fetchCapabilities = vi.fn(
       async () =>
         new Response(
-          JSON.stringify({ maxBodyBytes: 8 * 1024 * 1024, creationWithUpload }),
+          JSON.stringify({
+            maxBodyBytes: 8 * 1024 * 1024,
+            maxDocumentBytes: 128 * 1024 * 1024,
+            creationWithUpload,
+          }),
         ),
     );
     const transport = createTusTransport({
@@ -121,6 +125,7 @@ it('does not retry a 401 or send another account ticket', async () => {
         new Response(
           JSON.stringify({
             maxBodyBytes: 8 * 1024 * 1024,
+            maxDocumentBytes: 128 * 1024 * 1024,
             creationWithUpload: true,
           }),
         ),
@@ -153,4 +158,46 @@ it('does not retry a 401 or send another account ticket', async () => {
     'account changed',
   );
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('uses the server document budget before transferring bytes', async () => {
+  const send = vi.fn();
+  const transport = createTusTransport({
+    baseUrl: 'https://server',
+    getAccountId: () => 'a',
+    getSessionId: () => 's',
+    session: { getCsrfToken: async () => 'csrf', invalidate: vi.fn() },
+    fetch: async () =>
+      new Response(
+        JSON.stringify({
+          maxBodyBytes: 8,
+          maxDocumentBytes: 1,
+          creationWithUpload: true,
+        }),
+      ),
+    httpStack: {
+      getName: () => 'fake',
+      createRequest: (method, url) => ({
+        getMethod: () => method,
+        getURL: () => url,
+        setHeader: () => undefined,
+        getHeader: () => '',
+        setProgressHandler: () => undefined,
+        getUnderlyingObject: () => ({ withCredentials: false }),
+        abort: async () => undefined,
+        send,
+      }),
+    },
+  });
+
+  await expect(
+    transport.upload({
+      accountId: 'a',
+      operationId: 'too-large',
+      bytes: new Uint8Array([1, 2]),
+      uploadUrl: 'https://server/rpc/uploads/id',
+      uploadId: 'id',
+    }),
+  ).rejects.toThrow('too large');
+  expect(send).not.toHaveBeenCalled();
 });

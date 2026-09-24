@@ -186,8 +186,10 @@ export class DocumentSyncOutbox {
         | { kind: 'update'; generation: number; updateId: string }
       ),
   ): Promise<OutboxRecord> {
-    if (!input.bytes.length || input.bytes.length > 128 * 1024 * 1024)
-      throw new Error('This document is too large to sync (maximum 128 MiB).');
+    // Keep bytes durable even offline. The authenticated server publishes the
+    // document limit with upload capabilities and enforces it at ticket issue.
+    if (!input.bytes.length)
+      throw new Error('Cannot sync an empty document update.');
     // Blob captures immutable bytes before callers continue editing. Read them
     // asynchronously so the snapshot copy and WebCrypto's own input copy do not
     // occupy one UI task, and reuse the same handle for IndexedDB persistence.
