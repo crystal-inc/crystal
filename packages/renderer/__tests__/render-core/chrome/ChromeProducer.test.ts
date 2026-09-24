@@ -738,7 +738,7 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
           { x: 40, y: 10 },
           { x: 40, y: 90 },
         ],
-        color: 0x0d99ffff,
+        color: context.state.getTheme().selectionColor,
         state: 'emphasized',
       },
     ]);

@@ -147,8 +147,10 @@ export function createStateProvider(): AppCanvasStateProvider {
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const selectionRaw =
-        style.getPropertyValue('--selection').trim() || '#2196F3';
+      const selectionRaw = style.getPropertyValue('--selection').trim();
+      if (!selectionRaw) {
+        throw new Error('Missing required --selection canvas color token');
+      }
       const background = cssToRgb24(canvasBg.color);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight — so they carry alpha (a translucent `--selection` is honored);

@@ -17,7 +17,6 @@ import {
   type AutoLayoutCanvasHit,
 } from './autoLayoutCanvasState';
 
-const PADDING_COLOR = 0x0d99ffff;
 const GAP_COLOR = 0xf24eabff;
 const LABEL_FONT_PX = 11;
 
@@ -26,8 +25,6 @@ export interface CollectAutoLayoutCanvasChromeInputs {
   readonly pointer: Point | null;
   /** Host permission, when present. The current product has no global read-only mode. */
   readonly readOnly?: boolean;
-  /** Accent used by the hovered frame outline, including component instances. */
-  readonly hoverOutlineColor?: number;
   readonly activeHit?: AutoLayoutCanvasHit | null;
   readonly hoverHit?: AutoLayoutCanvasHit | null;
   /** Labels already placed by selection and container-name chrome. */
@@ -41,6 +38,7 @@ export function collectAutoLayoutCanvasChrome(
     marks: [],
     labels: [],
   };
+  const selectionColor = inputs.context.state.getTheme().selectionColor;
   const parentOutline = inputs.readOnly
     ? null
     : selectedChildAutoLayoutParentDash(inputs.context);
@@ -52,7 +50,7 @@ export function collectAutoLayoutCanvasChrome(
     result.marks.push({
       kind: 'content-dash',
       points: preview.points,
-      color: PADDING_COLOR,
+      color: selectionColor,
       state: 'emphasized',
     });
     const a = preview.points[preview.axis === 'horizontal' ? 0 : 1];
@@ -71,7 +69,7 @@ export function collectAutoLayoutCanvasChrome(
       normalY: -1,
       gapPx: 8,
       fontSize: LABEL_FONT_PX,
-      color: PADDING_COLOR,
+      color: selectionColor,
       align: 'center',
       text: preview.label,
     });
@@ -84,7 +82,7 @@ export function collectAutoLayoutCanvasChrome(
     result.marks.push({
       kind: 'insertion-slot',
       points: [a, b, a, b],
-      color: PADDING_COLOR,
+      color: selectionColor,
       state: 'emphasized',
     });
   }
@@ -124,21 +122,18 @@ export function collectAutoLayoutCanvasChrome(
       );
       return result;
     }
-    const accent =
-      inputs.hoverOutlineColor ??
-      inputs.context.state.getTheme().selectionColor;
     if (geometry.paddingHandles.some((handle) => handle.value !== 0))
       result.marks.push({
         kind: 'content-dash',
         points: geometry.contentQuad,
-        color: accent,
+        color: selectionColor,
         state: 'emphasized',
       });
     result.marks.push(
       ...state.childQuads.map((points) => ({
         kind: 'content-dash' as const,
         points,
-        color: accent,
+        color: selectionColor,
         state: 'emphasized' as const,
       })),
     );
@@ -157,7 +152,7 @@ export function collectAutoLayoutCanvasChrome(
     result.marks.push({
       kind: 'gap-band',
       points: band.quad,
-      color: PADDING_COLOR,
+      color: selectionColor,
       state: 'emphasized',
     });
   }
@@ -182,7 +177,7 @@ export function collectAutoLayoutCanvasChrome(
     result.marks.push({
       kind: padding ? 'padding-handle' : 'gap-handle',
       points: [a, b, a, b],
-      color: padding ? PADDING_COLOR : GAP_COLOR,
+      color: padding ? selectionColor : GAP_COLOR,
       state: padding
         ? hit?.handle.id === handle.id
           ? 'emphasized'
@@ -226,7 +221,7 @@ export function collectAutoLayoutCanvasChrome(
       normalY: -1,
       gapPx: 8,
       fontSize: LABEL_FONT_PX,
-      color: hit.handle.id.startsWith('padding:') ? PADDING_COLOR : GAP_COLOR,
+      color: hit.handle.id.startsWith('padding:') ? selectionColor : GAP_COLOR,
       align: 'center',
       text: String(hit.handle.value),
     });

@@ -260,7 +260,7 @@ describe('contextual Auto Layout chrome', () => {
       false,
     );
   });
-  it('uses the exact hover outline accent for the content boundary', () => {
+  it('uses the selection color for the hovered content and child boundaries', () => {
     const f = fixture();
     const accent = 0x2878e6ff;
     const theme = f.ctx.state.getTheme();
@@ -280,6 +280,35 @@ describe('contextual Auto Layout chrome', () => {
             mark.color === accent &&
             mark.state === 'emphasized',
         ),
+    ).toBe(true);
+  });
+  it('uses the shared selection color for padding and dashed Auto Layout outlines', () => {
+    const f = fixture();
+    const accent = 0x3468c8ff;
+    const theme = f.ctx.state.getTheme();
+    vi.spyOn(f.ctx.state, 'getTheme').mockReturnValue({
+      ...theme,
+      selectionColor: accent,
+    });
+
+    const padding = f.collect(30, 6);
+    expect(
+      padding.marks.filter((mark) => mark.color !== 0xf24eabff),
+    ).not.toHaveLength(0);
+    expect(
+      padding.marks
+        .filter((mark) => mark.color !== 0xf24eabff)
+        .every((mark) => mark.color === accent),
+    ).toBe(true);
+    expect(padding.labels.map((label) => label.color)).toEqual([accent]);
+
+    f.ctx.state.clearSelection();
+    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
+    expect(
+      collectAutoLayoutCanvasChrome({
+        context: f.ctx,
+        pointer: { x: 100, y: 80 },
+      }).marks.every((mark) => mark.color === accent),
     ).toBe(true);
   });
   it('omits only the content boundary at zero padding while keeping child dashes', () => {
@@ -366,7 +395,7 @@ describe('contextual Auto Layout chrome', () => {
         kind: 'gap-band',
         points: state?.geometry.paddingBands.find((band) => band.side === side)
           ?.quad,
-        color: 0x0d99ffff,
+        color: f.ctx.state.getTheme().selectionColor,
         state: 'emphasized',
       },
     ]);
