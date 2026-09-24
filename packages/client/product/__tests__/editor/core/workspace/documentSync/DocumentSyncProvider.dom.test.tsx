@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Blob as CloneableBlob } from 'node:buffer';
 import { IDBFactory } from 'fake-indexeddb';
 import { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
 import * as Y from 'yjs';
 import {
   createBrowserAuthSession,
@@ -37,7 +38,7 @@ function Editor() {
   return <header aria-label='Editor titlebar'>{doc.id}</header>;
 }
 
-async function fixture() {
+async function fixture({ awaitingAuthority = false } = {}) {
   let userId = 'account-a';
   const session = createBrowserAuthSession({
     baseUrl: 'https://server',
@@ -63,6 +64,9 @@ async function fixture() {
   sessions.push(session);
   const doc = await WorkspaceDoc.open({
     workspaceId: `local-draft-${crypto.randomUUID()}`,
+    onFreshDocument: awaitingAuthority
+      ? async () => 'await-authority'
+      : undefined,
   });
   const capture = vi.spyOn(doc, 'captureSnapshot');
   const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
@@ -585,4 +589,26 @@ it('does not replace a completed receipt with a stale pending-seed lookup result
   expect(f.capture).not.toHaveBeenCalled();
   expect(f.probe).not.toHaveBeenCalled();
   expect(await f.outbox.list('account-a')).toHaveLength(0);
+});
+
+it('seeds a document awaiting authority only after the server reports it missing', async () => {
+  const f = await fixture({ awaitingAuthority: true });
+  expect(f.doc.isAwaitingAuthority()).toBe(true);
+  f.probe.mockResolvedValue({ status: 'missing' });
+  f.upload.mockImplementation(() => new Promise(() => undefined));
+  const complete = vi.spyOn(f.doc, 'completeFreshHydration');
+  render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  expect(complete).toHaveBeenCalledWith('seed');
+  expect(complete.mock.invocationCallOrder[0]!).toBeLessThan(
+    f.capture.mock.invocationCallOrder[0]!,
+  );
+  const [seed] = await f.outbox.list('account-a');
+  const seeded = await WorkspaceTesting.openFromUpdate(
+    { workspaceId: f.doc.id },
+    seed!.bytes,
+  );
+  expect(seeded.getPages()).toHaveLength(1);
+  await seeded.destroy();
 });
