@@ -2741,8 +2741,20 @@ describe('ChromeProducer — contextual Auto Layout', () => {
       ...pointer,
       target:
         resolveAutoLayoutCanvasState(context, pointer.worldPoint)?.hit ?? null,
+      visualTarget: null,
     };
     expect(pointer.target?.handle.id).toBe('padding:top');
+    expect(
+      producer.build().autoLayoutMarks.every((mark) => mark.state === 'quiet'),
+    ).toBe(true);
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      false,
+    );
+    pointer = { ...pointer, visualTarget: pointer.target };
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      true,
+    );
+    pointer = { ...pointer, visualTarget: null, activeHit: pointer.target };
     expect(producer.build().labels.some((label) => label.text === '10')).toBe(
       true,
     );

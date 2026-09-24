@@ -49,6 +49,8 @@ export interface AutoLayoutCanvasHit {
 export interface AutoLayoutPointer {
   readonly worldPoint: Point;
   readonly activeHit?: AutoLayoutCanvasHit | null;
+  /** Hover winner after the stationary reveal delay; null hides bands and value. */
+  readonly visualTarget?: AutoLayoutCanvasHit | null;
   readonly target: AutoLayoutCanvasHit | null;
 }
 export interface AutoLayoutCanvasState {

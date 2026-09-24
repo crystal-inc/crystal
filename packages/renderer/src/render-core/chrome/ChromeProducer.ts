@@ -589,12 +589,14 @@ export class ChromeProducer {
 
     const spacingPointer =
       ctx.getPlugin<MarqueeSource>('selection')?.autoLayoutPointer;
+    const visualTarget = spacingPointer?.visualTarget;
     // The collector also reads the gesture's insertion decision. Gather it on
     // every build, including creation tools with no selection spacing pointer.
     const autoLayout = collectAutoLayoutCanvasChrome({
       context: ctx,
       activeHit: spacingPointer?.activeHit,
-      hoverHit: spacingPointer?.target,
+      hoverHit:
+        visualTarget === undefined ? spacingPointer?.target : visualTarget,
       pointer: spacingPointer?.worldPoint ?? null,
       occupiedLabels: [
         ...(selection?.sizeBadges ?? []),

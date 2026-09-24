@@ -38,6 +38,7 @@ import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
+import { FrameEnterDwell } from '../gestures/NodeDragInteraction/FrameEnterDwell';
 import {
   MarqueeInteraction,
   type MarqueeState,
@@ -95,6 +96,8 @@ interface InstanceBodyHit {
   readonly target: SceneTarget;
 }
 
+const AUTO_LAYOUT_VISUAL_DWELL_MS = 300;
+
 /**
  * SelectionHandler — selection input dispatch.
  *
@@ -131,6 +134,27 @@ export class SelectionHandler extends BaseInputHandler {
   private spacingInteraction!: AutoLayoutSpacingInteraction;
   private autoLayoutCanvasPoint: Point | null = null;
   private autoLayoutPointerRelevant = false;
+  private autoLayoutSelectionKey: SceneTargetKey | null = null;
+  private autoLayoutToolIsMove = false;
+  private autoLayoutViewportKey = '';
+  private autoLayoutVisualHitKey: string | null = null;
+  /** The drag-entry timer also implements the stationary-pointer dwell here. */
+  private readonly autoLayoutVisualDwell = new FrameEnterDwell(
+    AUTO_LAYOUT_VISUAL_DWELL_MS,
+    (key) => {
+      if (
+        key !== this.autoLayoutSelectionKey ||
+        key !== this.currentAutoLayoutSelectionKey() ||
+        !this.autoLayoutToolIsMove ||
+        this.autoLayoutViewportKey !== this.currentAutoLayoutViewportKey()
+      )
+        return;
+      const hit = this.autoLayoutPointer?.target;
+      if (!hit) return;
+      this.autoLayoutVisualHitKey = `${hit.frameId}/${hit.handle.id}`;
+      this.context.requestRender();
+    },
+  );
 
   get autoLayoutPointer(): AutoLayoutPointer | null {
     const canvasPoint = this.autoLayoutCanvasPoint;
@@ -152,6 +176,21 @@ export class SelectionHandler extends BaseInputHandler {
         ? hit
         : null;
     };
+    const readVisualTarget = (): AutoLayoutCanvasHit | null => {
+      if (
+        !this.autoLayoutVisualHitKey ||
+        !this.autoLayoutToolIsMove ||
+        context.state.getActiveTool().activeTool !== 'move' ||
+        this.autoLayoutViewportKey !== this.currentAutoLayoutViewportKey()
+      )
+        return null;
+      const hit = readTarget();
+      return hit &&
+        this.autoLayoutVisualHitKey === `${hit.frameId}/${hit.handle.id}` &&
+        this.autoLayoutSelectionKey === this.currentAutoLayoutSelectionKey()
+        ? hit
+        : null;
+    };
     return worldPoint
       ? {
           worldPoint,
@@ -159,21 +198,44 @@ export class SelectionHandler extends BaseInputHandler {
           get target() {
             return readTarget();
           },
+          get visualTarget() {
+            return readVisualTarget();
+          },
         }
       : null;
   }
 
   clearAutoLayoutPointer(): void {
+    this.autoLayoutVisualDwell.cancel();
+    this.autoLayoutVisualHitKey = null;
     if (this.autoLayoutCanvasPoint === null) return;
     this.autoLayoutCanvasPoint = null;
     this.autoLayoutPointerRelevant = false;
     this.context.requestRender();
   }
 
-  private updateAutoLayoutPointer(point: Point): void {
+  private updateAutoLayoutPointer(point: Point, force = false): void {
+    const selectionKey = this.currentAutoLayoutSelectionKey();
+    const toolIsMove = this.context.state.getActiveTool().activeTool === 'move';
+    const viewportKey = this.currentAutoLayoutViewportKey();
+    const contextChanged =
+      selectionKey !== this.autoLayoutSelectionKey ||
+      toolIsMove !== this.autoLayoutToolIsMove ||
+      viewportKey !== this.autoLayoutViewportKey;
+    this.autoLayoutSelectionKey = selectionKey;
+    this.autoLayoutToolIsMove = toolIsMove;
+    this.autoLayoutViewportKey = viewportKey;
     const previous = this.autoLayoutCanvasPoint;
-    if (previous?.x === point.x && previous.y === point.y) return;
+    if (
+      !force &&
+      !contextChanged &&
+      previous?.x === point.x &&
+      previous.y === point.y
+    )
+      return;
     this.autoLayoutCanvasPoint = point;
+    this.autoLayoutVisualHitKey = null;
+    this.autoLayoutVisualDwell.cancel();
     // The wake gate reads only candidate components. Layout and instance-tree
     // resolution belong to the collector or an explicit target read, not every
     // pointer event. The previous flag lets leaving the frame erase its chrome.
@@ -181,7 +243,7 @@ export class SelectionHandler extends BaseInputHandler {
     const selection = state.getSelection();
     const candidates = [...selection.targets.values(), selection.hoveredTarget];
     const relevant =
-      state.getActiveTool().activeTool === 'move' &&
+      toolIsMove &&
       selection.targets.size <= 1 &&
       candidates.some((target) => {
         if (!target) return false;
@@ -194,6 +256,39 @@ export class SelectionHandler extends BaseInputHandler {
     if (relevant || this.autoLayoutPointerRelevant)
       this.context.requestRender();
     this.autoLayoutPointerRelevant = relevant;
+    if (relevant && this.autoLayoutSelectionKey)
+      this.autoLayoutVisualDwell.schedule(this.autoLayoutSelectionKey);
+  }
+
+  private currentAutoLayoutSelectionKey(): SceneTargetKey | null {
+    const targets = this.context.state.getSelection().targets;
+    return targets.size === 1
+      ? sceneTargetKey(targets.values().next().value!)
+      : null;
+  }
+
+  private currentAutoLayoutViewportKey(): string {
+    const { x, y, scale } = this.context.state.getViewport();
+    return `${x}/${y}/${scale}`;
+  }
+
+  private syncAutoLayoutSelection(): void {
+    const key = this.currentAutoLayoutSelectionKey();
+    const toolIsMove = this.context.state.getActiveTool().activeTool === 'move';
+    const viewportKey = this.currentAutoLayoutViewportKey();
+    if (
+      key === this.autoLayoutSelectionKey &&
+      toolIsMove === this.autoLayoutToolIsMove &&
+      viewportKey === this.autoLayoutViewportKey
+    )
+      return;
+    this.autoLayoutSelectionKey = key;
+    this.autoLayoutToolIsMove = toolIsMove;
+    this.autoLayoutViewportKey = viewportKey;
+    this.autoLayoutVisualHitKey = null;
+    this.autoLayoutVisualDwell.cancel();
+    if (this.autoLayoutCanvasPoint)
+      this.updateAutoLayoutPointer(this.autoLayoutCanvasPoint, true);
   }
 
   /**
@@ -287,12 +382,18 @@ export class SelectionHandler extends BaseInputHandler {
 
   init(context: SharedEngineContext): void {
     super.init(context);
+    this.autoLayoutSelectionKey = this.currentAutoLayoutSelectionKey();
+    this.autoLayoutToolIsMove =
+      context.state.getActiveTool().activeTool === 'move';
+    this.autoLayoutViewportKey = this.currentAutoLayoutViewportKey();
     this.rotationSession = new SelectionRotationSession();
-    const observeRotationSession = () =>
+    const observeRotationSession = () => {
       this.rotationSession.observeSelection(
         context.state.getGraph(),
         new Set(selectedNodeIds(context.state.getSelection())),
       );
+      this.syncAutoLayoutSelection();
+    };
     observeRotationSession();
     this.unsubscribeRotationSession = context.state.subscribe(
       observeRotationSession,
@@ -1140,6 +1241,8 @@ export class SelectionHandler extends BaseInputHandler {
 
   destroy(): void {
     this.autoLayoutCanvasPoint = null;
+    this.autoLayoutVisualDwell.cancel();
+    this.autoLayoutVisualHitKey = null;
     this.unsubscribeRotationSession?.();
     this.unsubscribeRotationSession = null;
     this.rotationSession?.destroy();
