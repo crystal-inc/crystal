@@ -1,3 +1,4 @@
+import { readAutoLayoutInsertion } from './AutoLayoutInsertionPreview';
 import type { Point } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
@@ -27,6 +28,18 @@ export function collectAutoLayoutCanvasChrome(
     marks: [],
     labels: [],
   };
+  const insertion = inputs.readOnly
+    ? null
+    : readAutoLayoutInsertion(inputs.context);
+  if (insertion) {
+    const [a, b] = insertion.segment;
+    result.marks.push({
+      kind: 'insertion-slot',
+      points: [a, b, a, b],
+      color: PADDING_COLOR,
+      state: 'emphasized',
+    });
+  }
   const state = resolveAutoLayoutCanvasState(
     inputs.context,
     inputs.pointer,

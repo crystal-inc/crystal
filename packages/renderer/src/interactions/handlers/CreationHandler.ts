@@ -1,5 +1,7 @@
 import {
   canonicalLinearSegment,
+  invertAffine,
+  mapAffinePoint,
   screenToWorld,
   getParentWorldOffset,
   type Point,
@@ -15,6 +17,7 @@ import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
   getCreationDefinitionByType,
+  getParentingConfigByType,
   isTextEditable,
   type BaseNode,
   type CreateNodeInit,
@@ -32,7 +35,7 @@ import {
   type ContainedSiblingCaptureActivation,
   type ReversibleSiblingReparent,
 } from '@repo/engine/operations';
-import { hasAutoLayout, isCurrentFlexFlowChild } from '@repo/engine/layout';
+import { hasAutoLayout } from '@repo/engine/layout';
 import type {
   CanvasHistoryReceipt,
   InteractionMode,
@@ -58,9 +61,12 @@ import {
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
-  resolveAutoLayoutInsertionIndex,
-  resolveAutoLayoutStructuralIndex,
-} from '../gestures/NodeDragInteraction/autoLayoutInsertion';
+  autoLayoutWorldAffine,
+  chooseAutoLayoutInsertion,
+  findAutoLayoutInsertionTarget,
+  publishAutoLayoutInsertion,
+  type AutoLayoutInsertionPreview,
+} from '../../render-core/chrome/AutoLayoutInsertionPreview';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -73,6 +79,7 @@ interface ElementConfig {
 }
 
 interface DiscreteCreateOptions {
+  insertionPreview: AutoLayoutInsertionPreview | null;
   interactionId?: string | null;
   preserveFractionalPosition?: boolean;
   creationProperties?: TextCreationProperties;
@@ -151,36 +158,6 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
   }
 }
 
-/** Spatial insertion is determined by the pointer, never by selection state. */
-function autoLayoutInsertionIndex(
-  graph: SceneGraphLike,
-  parentId: string | null,
-  localX: number,
-  localY: number,
-): number | undefined {
-  if (parentId === null) return undefined;
-  const layout = graph.getNode(parentId)?.components.children?.flexLayout;
-  if (!layout) return undefined;
-  const structuralIds = graph.getChildIdsLive(parentId);
-  const candidates = structuralIds.flatMap((id) => {
-    const node = graph.getNode(id);
-    if (!node || !isCurrentFlexFlowChild(node)) return [];
-    return [{ id, ...node.components.transform }];
-  });
-  const flowSlot = resolveAutoLayoutInsertionIndex(
-    candidates,
-    localX,
-    localY,
-    layout.direction,
-    layout.wrap === true,
-  );
-  return resolveAutoLayoutStructuralIndex(
-    structuralIds,
-    candidates.map(({ id }) => id),
-    flowSlot,
-  );
-}
-
 /**
  * Shape creation (drag-to-size).
  *
@@ -203,7 +180,7 @@ export class CreationHandler extends BaseInputHandler {
   private startY = 0;
   private authoredCreation: AuthoredCreationLifecycle | null = null;
   private parentFrameId: string | null = null;
-  private parentOffset = { x: 0, y: 0 };
+  private insertionPreview: AutoLayoutInsertionPreview | null = null;
   private interactionId: string | null = null;
   /** Monotonic token used to suppress stale post-commit selection/tool UX. */
   private interactionGeneration = 0;
@@ -274,6 +251,23 @@ export class CreationHandler extends BaseInputHandler {
     // Defer authored insertion until the pointer crosses the drag threshold.
     // A plain click keeps its discrete-placement behavior.
     this.tracker.begin(worldPoint);
+    const parenting = getParentingConfigByType(config.type);
+    const candidateId = parenting.rootOnly
+      ? null
+      : findAutoLayoutInsertionTarget(this.context, worldPoint);
+    const candidate = candidateId
+      ? this.context.state.getGraph().getNode(candidateId)
+      : null;
+    const parentId =
+      candidate &&
+      (parenting.allowedParentTypes === null ||
+        parenting.allowedParentTypes.includes(candidate.type))
+        ? candidateId
+        : null;
+    this.insertionPreview = parentId
+      ? chooseAutoLayoutInsertion(this.context, parentId, worldPoint)
+      : null;
+    publishAutoLayoutInsertion(this.context, this.insertionPreview);
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
@@ -436,9 +430,15 @@ export class CreationHandler extends BaseInputHandler {
     const graph = state.getGraph();
     const node = this.buildCreationNode();
     this.parentFrameId = this.resolveParent(node);
-    this.parentOffset = this.parentFrameId
-      ? getParentWorldOffset(graph, this.parentFrameId)
-      : { x: 0, y: 0 };
+    // Resolve once before insertion. Both direct and discrete creation consume
+    // this stored structural index; chrome never recomputes the pointer slot.
+    this.insertionPreview = this.parentFrameId
+      ? chooseAutoLayoutInsertion(this.context, this.parentFrameId, {
+          x: this.startX,
+          y: this.startY,
+        })
+      : null;
+    publishAutoLayoutInsertion(this.context, this.insertionPreview);
 
     const initialPatch = this.authoredGeometryPatch(worldPoint);
     node.components.transform = initialPatch.transform;
@@ -478,18 +478,14 @@ export class CreationHandler extends BaseInputHandler {
     };
     this.authoredCreation = lifecycle;
 
+    const insertionPreview = this.insertionPreview;
     const task = state.commitWithHistoryReceipt(
       `Create ${config.type}`,
       (mutationGraph) => {
         mutationGraph.addNode(
           authoredNode,
           parentId ?? undefined,
-          autoLayoutInsertionIndex(
-            mutationGraph,
-            parentId,
-            this.startX - this.parentOffset.x,
-            this.startY - this.parentOffset.y,
-          ),
+          insertionPreview?.structuralIndex,
         );
         if (containedSiblingCaptureActivation) {
           overlay.overrideNode(nodeId, { fills: { fills: [] } });
@@ -556,8 +552,7 @@ export class CreationHandler extends BaseInputHandler {
     return {
       transform: {
         ...geometry.transform,
-        x: geometry.transform.x - this.parentOffset.x,
-        y: geometry.transform.y - this.parentOffset.y,
+        ...this.localCreationPoint(geometry.transform),
       },
       points: { points: geometry.points },
     };
@@ -568,8 +563,7 @@ export class CreationHandler extends BaseInputHandler {
     const y = Math.min(this.startY, worldPoint.y);
     return {
       transform: {
-        x: x - this.parentOffset.x,
-        y: y - this.parentOffset.y,
+        ...this.localCreationPoint({ x, y }),
         width: Math.max(MIN_SIZE, Math.abs(worldPoint.x - this.startX)),
         height: Math.max(MIN_SIZE, Math.abs(worldPoint.y - this.startY)),
         rotation: 0,
@@ -732,7 +726,16 @@ export class CreationHandler extends BaseInputHandler {
    */
   private resolveParent(node: BaseNode): string | null {
     const graph = this.context.state.getGraph();
-    const candidateParentId = findFrameAtPoint(graph, this.startX, this.startY);
+    const legacyParentId = findFrameAtPoint(graph, this.startX, this.startY);
+    const candidateParentId =
+      findAutoLayoutInsertionTarget(this.context, {
+        x: this.startX,
+        y: this.startY,
+      }) ??
+      (legacyParentId &&
+      !graph.getNode(legacyParentId)?.components.children?.flexLayout
+        ? legacyParentId
+        : null);
     const candidateParent = candidateParentId
       ? graph.getNode(candidateParentId)
       : null;
@@ -742,19 +745,31 @@ export class CreationHandler extends BaseInputHandler {
       : null;
   }
 
+  private localCreationPoint(
+    point: Point,
+    parentId = this.parentFrameId,
+  ): Point {
+    const graph = this.context.state.getGraph();
+    if (parentId && graph.getNode(parentId)?.components.children?.flexLayout) {
+      return mapAffinePoint(
+        invertAffine(autoLayoutWorldAffine(this.context, graph, parentId)),
+        point,
+      );
+    }
+    const offset = getParentWorldOffset(graph, parentId);
+    return { x: point.x - offset.x, y: point.y - offset.y };
+  }
+
   /** Offset a WORLD-space node to LOCAL coords under `parentId`. */
   private toLocalNode(node: BaseNode, parentId: string | null): BaseNode {
     if (!parentId) return node;
-    const offset = getParentWorldOffset(
-      this.context.state.getGraph(),
-      parentId,
-    );
     const t = node.components.transform;
+    const local = this.localCreationPoint(t, parentId);
     return {
       ...node,
       components: {
         ...node.components,
-        transform: { ...t, x: t.x - offset.x, y: t.y - offset.y },
+        transform: { ...t, ...local },
       },
     };
   }
@@ -811,8 +826,10 @@ export class CreationHandler extends BaseInputHandler {
     };
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
+    const insertionPreview = this.insertionPreview;
     this.reset();
     await this.discreteCreate(localNode, parentId, false, {
+      insertionPreview,
       interactionId,
       preserveFractionalPosition: true,
       returnToMove: finishOptions.returnToMove,
@@ -843,8 +860,10 @@ export class CreationHandler extends BaseInputHandler {
     });
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
+    const insertionPreview = this.insertionPreview;
     this.reset();
     await this.discreteCreate(localNode, parentId, false, {
+      insertionPreview,
       interactionId,
       returnToMove: finishOptions.returnToMove,
     });
@@ -874,8 +893,10 @@ export class CreationHandler extends BaseInputHandler {
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
     const interactionId = this.interactionId;
+    const insertionPreview = this.insertionPreview;
     this.reset();
     await this.discreteCreate(localNode, parentId, true, {
+      insertionPreview,
       interactionId,
       creationProperties,
       returnToMove: finishOptions.returnToMove,
@@ -904,6 +925,10 @@ export class CreationHandler extends BaseInputHandler {
       parentId,
       transform: localNode.components.transform,
     }));
+    const insertionPreview =
+      options.insertionPreview?.parentId === parentId
+        ? options.insertionPreview
+        : null;
     await state.commit(label, () => {
       const graph = state.getGraph();
       devTrace('creation.discrete-finalize-entered', () => ({
@@ -914,12 +939,7 @@ export class CreationHandler extends BaseInputHandler {
       graph.addNode(
         localNode,
         parentId ?? undefined,
-        autoLayoutInsertionIndex(
-          graph,
-          parentId,
-          localNode.components.transform.x,
-          localNode.components.transform.y,
-        ),
+        insertionPreview?.structuralIndex,
         {
           preserveFractionalPosition: options.preserveFractionalPosition,
         },
@@ -1026,6 +1046,8 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private reset(): void {
+    publishAutoLayoutInsertion(this.context, null);
+    this.insertionPreview = null;
     if (this.interactionId !== null) {
       devTrace('creation.reset', () => ({
         interactionId: this.interactionId,
@@ -1038,7 +1060,6 @@ export class CreationHandler extends BaseInputHandler {
     this.config = null;
     this.authoredCreation = null;
     this.parentFrameId = null;
-    this.parentOffset = { x: 0, y: 0 };
     this.interactionId = null;
     this.pointerMoveCount = 0;
     this.creationPropertySession = null;
