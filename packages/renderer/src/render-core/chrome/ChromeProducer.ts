@@ -41,6 +41,7 @@ import {
 } from './collectContainerLabelsChrome';
 import {
   hitTestLabel as pickLabelAt,
+  labelHitDistance,
   type LabelHitInfo,
 } from '../../interactions/helpers/chromeHitTest';
 import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
@@ -577,11 +578,13 @@ export class ChromeProducer {
       this.lastScale = viewport.scale;
     }
 
+    const spacingPointer =
+      ctx.getPlugin<MarqueeSource>('selection')?.autoLayoutPointer;
     const autoLayout = collectAutoLayoutCanvasChrome({
       context: ctx,
-      pointer:
-        ctx.getPlugin<MarqueeSource>('selection')?.autoLayoutPointer
-          ?.worldPoint ?? null,
+      activeHit: spacingPointer?.activeHit,
+      hoverHit: spacingPointer?.target,
+      pointer: spacingPointer?.worldPoint ?? null,
     });
 
     return buildChromeState({
@@ -648,7 +651,7 @@ export class ChromeProducer {
    * the whole container width and never an upright box around a turned name.
    * Returns the node id under the point, or null.
    */
-  hitTestLabel(screenX: number, screenY: number): string | null {
+  private labelHitQuads(): LabelHitInfo[] {
     const source = this.context.lodFlags.showContainerLabels
       ? this.labelPreparation.read()
       : null;
@@ -663,7 +666,18 @@ export class ChromeProducer {
       const l = laid[i]!;
       quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
-    return pickLabelAt(screenX, screenY, quads);
+    return quads;
+  }
+
+  hitTestLabel(screenX: number, screenY: number): string | null {
+    return pickLabelAt(screenX, screenY, this.labelHitQuads());
+  }
+
+  hitTestLabelDistance(screenX: number, screenY: number): number | null {
+    const quads = this.labelHitQuads();
+    const id = pickLabelAt(screenX, screenY, quads);
+    const label = quads.find((item) => item.nodeId === id);
+    return label ? labelHitDistance(screenX, screenY, label.quad) : null;
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */

@@ -1,3 +1,5 @@
+import { SELECTION_HANDLE_SIZE } from '../../config';
+import { rotationControlScreenPoint } from '../helpers/chromeHitTest';
 import {
   getParentWorldOffset,
   screenDistanceToWorld,
@@ -374,6 +376,30 @@ export class TransformInteraction implements CanvasInteraction {
     // The geometry travels WITH the hit: it carries the scopes the boxes were
     // measured from, and `hit.scopeIndex` points into exactly that array.
     return { hit: hitTestHandles(screenX, screenY, geometry), geometry };
+  }
+
+  hitDistance(screenX: number, screenY: number): number | null {
+    const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
+    if (!hit) return null;
+    if (hit.type === 'handle') {
+      const handle = geometry.handles.find(
+        (item) =>
+          item.position === hit.position && item.scopeIndex === hit.scopeIndex,
+      )!;
+      const half = SELECTION_HANDLE_SIZE / 2;
+      return Math.hypot(
+        Math.max(0, Math.abs(screenX - handle.screenX) - half),
+        Math.max(0, Math.abs(screenY - handle.screenY) - half),
+      );
+    }
+    return Math.min(
+      ...geometry.corners
+        .filter((corner) => corner.scopeIndex === hit.scopeIndex)
+        .map((corner) => {
+          const point = rotationControlScreenPoint(corner);
+          return Math.hypot(screenX - point.x, screenY - point.y);
+        }),
+    );
   }
 
   private getCursorManager() {

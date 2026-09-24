@@ -2,6 +2,7 @@ import {
   invertAffine,
   mapAffinePoint,
   type Point,
+  type Affine2D,
 } from '@repo/engine/geometry';
 import {
   canonicalizeFlexState,
@@ -42,9 +43,11 @@ export interface AutoLayoutCanvasHit {
   readonly handle: AutoLayoutCanvasHandle;
   /** CSS pixels to the painted band or short knob, for cross-kind arbitration. */
   readonly distancePx: number;
+  readonly knobDistancePx: number;
 }
 export interface AutoLayoutPointer {
   readonly worldPoint: Point;
+  readonly activeHit?: AutoLayoutCanvasHit | null;
   readonly target: AutoLayoutCanvasHit | null;
 }
 export interface AutoLayoutCanvasState {
@@ -55,6 +58,8 @@ export interface AutoLayoutCanvasState {
   readonly handles: readonly AutoLayoutCanvasHandle[];
   readonly hit: AutoLayoutCanvasHit | null;
   readonly scale: number;
+  readonly worldAffine: Affine2D;
+  readonly direction: 'horizontal' | 'vertical';
 }
 
 const HANDLE_CLEARANCE_PX = 12;
@@ -165,6 +170,7 @@ export function hitAutoLayoutHandles(
         target,
         handle,
         distancePx,
+        knobDistancePx: knobDistance(point, handle, scale) * scale,
       };
   }
   return hit;
@@ -175,6 +181,7 @@ export function resolveAutoLayoutCanvasState(
   context: SharedEngineContext,
   point: Point | null,
   readOnly = false,
+  activeHit: AutoLayoutCanvasHit | null = null,
 ): AutoLayoutCanvasState | null {
   const { state, worldTransformCache } = context;
   const selection = state.getSelection();
@@ -306,7 +313,7 @@ export function resolveAutoLayoutCanvasState(
       )
         return null;
     }
-    if (selected) {
+    if (selected && !activeHit) {
       let local: Point;
       try {
         local = mapAffinePoint(invertAffine(worldAffine), point);
@@ -350,15 +357,25 @@ export function resolveAutoLayoutCanvasState(
       frameId,
       target,
       selected,
+      worldAffine,
+      direction: node.components.children.flexLayout.direction,
       geometry,
       handles,
-      hit: hitAutoLayoutHandles(
-        target,
-        handles,
-        point,
-        scale,
-        geometry.gapBands,
-      ),
+      hit: activeHit
+        ? {
+            ...activeHit,
+            handle:
+              [...geometry.paddingHandles, ...geometry.gapHandles].find(
+                (handle) => handle.id === activeHit.handle.id,
+              ) ?? activeHit.handle,
+          }
+        : hitAutoLayoutHandles(
+            target,
+            handles,
+            point,
+            scale,
+            geometry.gapBands,
+          ),
       scale,
     };
   };

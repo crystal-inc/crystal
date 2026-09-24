@@ -1,6 +1,12 @@
 import {
+  arbitrateAutoLayoutHit,
+  type AutoLayoutCompetitor,
+} from '../helpers/autoLayoutCanvasHit';
+import { AutoLayoutSpacingInteraction } from '../gestures/AutoLayoutSpacingInteraction';
+import {
   resolveAutoLayoutCanvasState,
   type AutoLayoutPointer,
+  type AutoLayoutCanvasHit,
 } from '../../render-core/chrome/autoLayoutCanvasState';
 import {
   screenDistanceToWorld,
@@ -9,6 +15,7 @@ import {
 } from '@repo/engine/geometry';
 import {
   findClickTarget,
+  nodeHitDistance,
   nodeSceneTarget,
   resolveInstanceTree,
   sceneTargetKey,
@@ -119,6 +126,8 @@ interface InstanceBodyHit {
  */
 export class SelectionHandler extends BaseInputHandler {
   readonly name = 'selection';
+  private cornerInteraction!: CornerRadiusInteraction;
+  private spacingInteraction!: AutoLayoutSpacingInteraction;
   private autoLayoutCanvasPoint: Point | null = null;
   private autoLayoutPointerRelevant = false;
 
@@ -128,13 +137,26 @@ export class SelectionHandler extends BaseInputHandler {
     const worldPoint = canvasPoint
       ? screenToWorld(canvasPoint.x, canvasPoint.y, context.state.getViewport())
       : null;
+    const readTarget = (): AutoLayoutCanvasHit | null => {
+      if (!worldPoint || !canvasPoint) return null;
+      const active = this.spacingInteraction?.activeHit;
+      if (active)
+        return (
+          resolveAutoLayoutCanvasState(context, worldPoint, false, active)
+            ?.hit ?? null
+        );
+      const hit = resolveAutoLayoutCanvasState(context, worldPoint)?.hit;
+      return hit &&
+        this.resolveSpacingWinner(hit, worldPoint, canvasPoint) === 'spacing'
+        ? hit
+        : null;
+    };
     return worldPoint
       ? {
           worldPoint,
+          activeHit: this.spacingInteraction?.activeHit,
           get target() {
-            return (
-              resolveAutoLayoutCanvasState(context, worldPoint)?.hit ?? null
-            );
+            return readTarget();
           },
         }
       : null;
@@ -279,9 +301,17 @@ export class SelectionHandler extends BaseInputHandler {
       this.rotationSession,
     );
     this.nodeDrag = new NodeDragInteraction(context);
+    this.cornerInteraction = new CornerRadiusInteraction(context);
+    this.spacingInteraction = new AutoLayoutSpacingInteraction(
+      context,
+      (task) => {
+        void context.interactionTasks.track(this.trackTerminalTask(task)!);
+      },
+    );
     this.controlInteractions = [
+      this.spacingInteraction,
       new PathEditInteraction(context),
-      new CornerRadiusInteraction(context),
+      this.cornerInteraction,
       this.transformInteraction,
     ];
     this.canvasInteractions = [this.nodeDrag, this.marqueeInteraction];
@@ -334,6 +364,64 @@ export class SelectionHandler extends BaseInputHandler {
     };
   }
 
+  private resolveSpacingWinner(
+    spacingHit: AutoLayoutCanvasHit,
+    worldPoint: Point,
+    canvasPoint: Point,
+    bodyId?: string | null,
+    scene = this.pointingScene(),
+  ): AutoLayoutCompetitor {
+    const viewport = this.context.state.getViewport();
+    const selectedIds = selectedNodeIds(this.context.state.getSelection());
+    const rawHitId =
+      bodyId === undefined
+        ? hitTestGrab(
+            scene.graph,
+            worldPoint,
+            viewport,
+            this.context.spatialIndex,
+            selectedIds,
+            this.instanceEffectiveBox(),
+            scene.unindexed,
+          )
+        : bodyId;
+    const labels = this.context.getPlugin<{
+      hitTestLabel(x: number, y: number): string | null;
+      hitTestLabelDistance?(x: number, y: number): number | null;
+    }>('containerLabels');
+    const { x, y } = canvasPoint;
+    const candidates: Array<{
+      kind: AutoLayoutCompetitor;
+      distancePx: number;
+    }> = [];
+    const transform = this.transformInteraction.hitDistance(x, y);
+    const corner = this.cornerInteraction.hitDistance(x, y);
+    if (transform !== null)
+      candidates.push({ kind: 'transform', distancePx: transform });
+    if (corner !== null)
+      candidates.push({ kind: 'corner', distancePx: corner });
+    if (labels?.hitTestLabel(x, y))
+      candidates.push({
+        kind: 'label',
+        distancePx: labels.hitTestLabelDistance?.(x, y) ?? 0,
+      });
+    if (rawHitId && rawHitId !== spacingHit.frameId)
+      candidates.push({
+        kind: 'body',
+        distancePx:
+          nodeHitDistance(
+            scene.graph,
+            rawHitId,
+            worldPoint,
+            SLICE_OUTLINE_HIT_PX / viewport.scale,
+            selectedIds,
+            GRAB_HIT_PADDING / viewport.scale,
+            this.instanceEffectiveBox(),
+          ) * viewport.scale,
+      });
+    return arbitrateAutoLayoutHit(spacingHit, candidates);
+  }
+
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.terminalTask !== null) return;
     // A new press supersedes whatever the previous one had earned but never
@@ -354,8 +442,9 @@ export class SelectionHandler extends BaseInputHandler {
     //    label-only).
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
+      hitTestLabelDistance?(x: number, y: number): number | null;
     }>('containerLabels');
-    const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
+    let labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
     // 2. Body grab resolver (world-space, deepest visible). Every element is
     //    grabbable from within GRAB_HIT_PADDING of the shape it draws; the
@@ -374,6 +463,49 @@ export class SelectionHandler extends BaseInputHandler {
       this.instanceEffectiveBox(),
       unindexed,
     );
+
+    // Arbitrate only when a visible AL control overlaps the press. Other
+    // selections retain the established control/label dispatch untouched.
+    const spacingHit = resolveAutoLayoutCanvasState(
+      this.context,
+      worldPoint,
+    )?.hit;
+    let spacingWinner: AutoLayoutCompetitor | null = null;
+    if (spacingHit) {
+      spacingWinner = this.resolveSpacingWinner(
+        spacingHit,
+        worldPoint,
+        { x: canvasX, y: canvasY },
+        rawHitId,
+        { graph, unindexed },
+      );
+      if (spacingWinner !== 'label') labelHitId = null;
+      const interaction =
+        spacingWinner === 'spacing'
+          ? this.spacingInteraction
+          : spacingWinner === 'corner'
+            ? this.cornerInteraction
+            : spacingWinner === 'transform'
+              ? this.transformInteraction
+              : null;
+      const started =
+        interaction === this.spacingInteraction
+          ? this.spacingInteraction.onPointerDown(
+              event,
+              worldPoint,
+              canvasRect,
+              spacingHit,
+            )
+          : interaction?.onPointerDown(event, worldPoint, canvasRect);
+      if (started && interaction) {
+        this.updateAutoLayoutPointer({ x: canvasX, y: canvasY });
+        this.activeInteraction = interaction;
+        return;
+      }
+      // Auto gaps are read-only canvas controls; a press is consumed without
+      // allowing it to turn into a child drag or a numeric spacing intent.
+      if (spacingWinner === 'spacing') return;
+    }
 
     // 3. Label hit short-circuits drill: clicking a container's name label
     //    selects that container directly. The only way to select a top-level
@@ -409,7 +541,7 @@ export class SelectionHandler extends BaseInputHandler {
     // Controls are painted above the selected body, so they own the press
     // before body-level modifier semantics (Alt drill / Shift toggle). This is
     // also what lets a resize begin with either modifier already held.
-    for (const interaction of this.controlInteractions) {
+    for (const interaction of spacingWinner ? [] : this.controlInteractions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
         return;
@@ -937,6 +1069,10 @@ export class SelectionHandler extends BaseInputHandler {
     }
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
+    if (!interaction && this.spacingInteraction.activeHit) {
+      this.spacingInteraction.cancel();
+      return { handled: true, releasePointer: false };
+    }
     if (!interaction) return { handled: false, releasePointer: false };
     const cancellationEvent = new PointerEvent('pointercancel', {
       pointerId: pointerEvent.pointerId,

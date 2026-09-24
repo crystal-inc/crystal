@@ -4,6 +4,7 @@ import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
 import {
   resolveAutoLayoutCanvasState,
   type AutoLayoutCanvasHandle,
+  type AutoLayoutCanvasHit,
 } from './autoLayoutCanvasState';
 
 const PADDING_COLOR = 0x0d99ffff;
@@ -15,6 +16,8 @@ export interface CollectAutoLayoutCanvasChromeInputs {
   readonly pointer: Point | null;
   /** Host permission, when present. The current product has no global read-only mode. */
   readonly readOnly?: boolean;
+  readonly activeHit?: AutoLayoutCanvasHit | null;
+  readonly hoverHit?: AutoLayoutCanvasHit | null;
 }
 
 export function collectAutoLayoutCanvasChrome(
@@ -28,9 +31,14 @@ export function collectAutoLayoutCanvasChrome(
     inputs.context,
     inputs.pointer,
     inputs.readOnly,
+    inputs.activeHit,
   );
   if (!state) return result;
-  const { geometry, handles, hit, scale } = state;
+  const { geometry, handles, scale } = state;
+  const hit =
+    inputs.activeHit || inputs.hoverHit === undefined
+      ? state.hit
+      : inputs.hoverHit;
   if (!state.selected) {
     if (geometry.paddingHandles.some((handle) => handle.value !== 0))
       result.marks.push({
