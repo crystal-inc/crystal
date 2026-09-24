@@ -74,6 +74,11 @@ the matching running app; if it is absent from the inventory, investigate
 before asking automation to open it. If a stale duplicate needs to be closed,
 stop only that identified process; leave other active worktrees running.
 
+When attaching the desktop app to an already-running Vite server, run
+`pnpm --filter native prepare:wasm` first. Starting only the native process
+does not run Vite's `predev:macos` hook, so its WASM asset can otherwise remain
+stale.
+
 Endpoint commands:
 
 ```bash
