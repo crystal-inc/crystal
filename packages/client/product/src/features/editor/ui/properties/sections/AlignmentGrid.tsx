@@ -19,6 +19,7 @@ export function AlignmentGrid({
   onChange: (horizontal: FlexAlignment, vertical: FlexAlignment) => void;
 }) {
   const mixedDirection = isMixed(direction);
+  // Two h-7 property inputs with the standard gap-1.5 between them.
   return (
     <div
       role='group'
@@ -27,10 +28,9 @@ export function AlignmentGrid({
           ? 'Mixed alignment'
           : 'Alignment'
       }
-      className='grid w-full grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
+      className='grid h-[3.875rem] w-full grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
       style={{
         background: 'var(--panel-input-bg)',
-        height: 88,
         padding: 3,
       }}
     >
