@@ -300,3 +300,103 @@ it('retries a failed transfer using the same frozen bytes without interrupting t
   expect(f.probe).toHaveBeenCalledOnce();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('keeps the resumed seed receipt authoritative when preparation persistence crosses navigation', async () => {
+  const f = await fixture();
+  const frozen = await f.outbox.freezeSeed({
+    accountId: 'account-a',
+    workspaceId: f.doc.id,
+    bytes: f.doc.captureSnapshot().update,
+  });
+  f.capture.mockClear();
+  f.doc.ydoc.getMap('later-edit').set('text', 'Newer than the frozen seed');
+  f.probe.mockResolvedValue({ status: 'missing' });
+  let completeUpload!: () => void;
+  f.upload.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        completeUpload = () => resolve({ uploadId: 'ticket' });
+      }),
+  );
+  let releasePersistence!: () => void;
+  const persistenceGate = new Promise<void>((resolve) => {
+    releasePersistence = resolve;
+  });
+  const persist = f.outbox.freezeSeed.bind(f.outbox);
+  const freeze = vi
+    .spyOn(f.outbox, 'freezeSeed')
+    .mockImplementation(async (seed) => {
+      await persistenceGate;
+      return persist(seed);
+    });
+  f.commit.mockImplementation(async (record) => {
+    if (record.operationId !== frozen.operationId)
+      throw Object.assign(new Error('Duplicate seed'), { status: 409 });
+    return {
+      documentId: record.workspaceId,
+      generation: 1,
+      snapshotDigest: record.sha256,
+    };
+  });
+  const view = render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  view.rerender(<f.App editor={false} />);
+  await act(async () => completeUpload());
+  await waitFor(async () =>
+    expect(await f.outbox.get(frozen.operationId)).toBeNull(),
+  );
+  await act(async () => {
+    releasePersistence();
+    await Promise.all(freeze.mock.results.map((result) => result.value));
+  });
+  expect(f.capture).not.toHaveBeenCalled();
+  expect(freeze).not.toHaveBeenCalled();
+  expect(await f.outbox.list('account-a')).toHaveLength(0);
+  view.rerender(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.upload).toHaveBeenCalledOnce();
+});
+
+it('does not replace a completed receipt with a stale pending-seed lookup result', async () => {
+  const f = await fixture();
+  const frozen = await f.outbox.freezeSeed({
+    accountId: 'account-a',
+    workspaceId: f.doc.id,
+    bytes: f.doc.captureSnapshot().update,
+  });
+  f.capture.mockClear();
+  let finishLookup!: () => void;
+  const hasSeed = f.outbox.hasSeed.bind(f.outbox);
+  vi.spyOn(f.outbox, 'hasSeed').mockImplementation(async (...args) => {
+    const result = await hasSeed(...args);
+    await new Promise<void>((resolve) => {
+      finishLookup = resolve;
+    });
+    return result;
+  });
+  let completeUpload!: () => void;
+  f.upload.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        completeUpload = () => resolve({ uploadId: 'ticket' });
+      }),
+  );
+  const view = render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(finishLookup).toBeTypeOf('function'));
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  view.rerender(<f.App editor={false} />);
+  await act(async () => completeUpload());
+  await waitFor(async () =>
+    expect(await f.outbox.get(frozen.operationId)).toBeNull(),
+  );
+  await act(async () => finishLookup());
+  view.rerender(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.capture).not.toHaveBeenCalled();
+  expect(f.probe).not.toHaveBeenCalled();
+  expect(await f.outbox.list('account-a')).toHaveLength(0);
+});

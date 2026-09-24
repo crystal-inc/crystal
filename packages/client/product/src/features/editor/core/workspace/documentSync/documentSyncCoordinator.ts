@@ -51,6 +51,10 @@ export class DocumentSyncCoordinator {
     await this.dependencies.outbox.freezeSeed(input);
   }
 
+  hasPendingSeed(accountId: string, workspaceId: string): Promise<boolean> {
+    return this.dependencies.outbox.hasSeed(accountId, workspaceId);
+  }
+
   async enqueueUpdate(input: UpdateInput): Promise<void> {
     await this.dependencies.outbox.freezeUpdate(input);
   }
