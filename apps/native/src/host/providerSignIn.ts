@@ -8,7 +8,7 @@
  * accepts exactly one shape, and only while an attempt is waiting for it.
  */
 
-const CALLBACK_PROTOCOL = 'crystal-auth:';
+const CALLBACK_PROTOCOL = `${import.meta.env.VITE_NATIVE_AUTH_SCHEME || 'crystal-auth'}:`;
 const CALLBACK_HOST = 'callback';
 const MAX_CODE_LENGTH = 512;
 

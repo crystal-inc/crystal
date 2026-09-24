@@ -367,6 +367,13 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
                 let window = app.get_webview_window("main").expect("main window");
+                #[cfg(target_os = "macos")]
+                // Keep the WebView transparent for the Metal canvas, but give the native
+                // window an opaque fallback. A failed top-level navigation can replace
+                // the app document with unstyled JSON before React can draw a background.
+                <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
+                    .window()
+                    .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
                 let scale = window.scale_factor().unwrap_or(2.0);
                 // `inner_size` is device (physical) pixels — the drawable, the
                 // screen surface, and the viewport all work in device px.
