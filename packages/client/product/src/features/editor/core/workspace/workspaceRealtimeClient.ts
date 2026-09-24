@@ -233,7 +233,7 @@ export interface WorkspaceRealtimeClientOptions {
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
   /** Receive while application-owned operations settle before diffing cached state. */
-  readonly waitForPendingUpdates?: () => Promise<void>;
+  readonly waitForPendingUpdates?: (signal: AbortSignal) => Promise<void>;
   readonly readLatestReceipt?: (
     document: WorkspaceDoc,
   ) => DesignAgentCommitReceiptV1 | null;
@@ -486,6 +486,7 @@ export function createWorkspaceRealtimeClient(
   let cachedStateAtAttach: Uint8Array | null = null;
   let cachedPendingUpdateId: string | null = null;
   let outgoingReady = options.waitForPendingUpdates === undefined;
+  const outgoingReadinessController = new AbortController();
   let readinessPending = false;
   let bootstrapWhileWaiting = false;
 
@@ -1069,7 +1070,7 @@ export function createWorkspaceRealtimeClient(
     if (!outgoingReady && !readinessPending && options.waitForPendingUpdates) {
       readinessPending = true;
       void options
-        .waitForPendingUpdates()
+        .waitForPendingUpdates(outgoingReadinessController.signal)
         .then(() => {
           if (disposed) return;
           outgoingReady = true;
@@ -1245,6 +1246,7 @@ export function createWorkspaceRealtimeClient(
     async dispose() {
       if (disposed) return;
       disposed = true;
+      outgoingReadinessController.abort();
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();

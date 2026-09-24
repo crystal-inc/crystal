@@ -163,6 +163,40 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it('aborts each disposed client readiness wait while an application upload stays pending', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const waitForPendingUpdates = vi.fn(
+      (signal?: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => {
+          signals.push(signal);
+          signal?.addEventListener('abort', () => reject(signal.reason), {
+            once: true,
+          });
+        }),
+    );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const doc = await openDoc(`dispose-${attempt}`);
+      const socket = new FakeSocket();
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://server',
+        webSocketProtocols: ['proof'],
+        head: createWorkspaceHeadController(doc.id),
+        webSocketFactory: () => socket,
+        waitForPendingUpdates,
+      });
+      const started = client.start();
+      socket.open();
+      socket.message(accepted(doc));
+      await started;
+      await client.dispose();
+      expect(signals[attempt]?.aborted).toBe(true);
+    }
+    expect(signals.filter((signal) => signal && !signal.aborted)).toHaveLength(
+      0,
+    );
+  });
+
   it('retries rejected staging with the same pending bytes and update ID', async () => {
     const doc = await openDoc();
     const enqueueLargeUpdate = vi

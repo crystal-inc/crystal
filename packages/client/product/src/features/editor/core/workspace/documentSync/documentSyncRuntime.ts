@@ -21,7 +21,10 @@ export interface DocumentSyncRuntime {
   /** Detach the editor without cancelling the application-owned job. */
   ensureConnected(document: WorkspaceDoc, onConnected: () => void): () => void;
   enqueueLargeUpdate(input: LargeUpdateInput): Promise<LargeUpdateReceipt>;
-  waitForPendingUpdates(workspaceId: string): Promise<void>;
+  waitForPendingUpdates(
+    workspaceId: string,
+    signal: AbortSignal,
+  ): Promise<void>;
 }
 
 type Listener = { document: WorkspaceDoc; connected(): void };
@@ -300,14 +303,36 @@ export function createDocumentSyncRuntime(input: {
         job.listeners.delete(listener);
       };
     },
-    waitForPendingUpdates(workspaceId) {
+    waitForPendingUpdates(workspaceId, signal) {
+      if (signal.aborted) return Promise.reject(signal.reason);
       if (!authorized())
         return Promise.reject(new Error('The upload account changed.'));
       return new Promise<void>((resolve, reject) => {
         const listeners = outgoingWaiters.get(workspaceId) ?? new Set();
-        listeners.add({ resolve, reject });
+        const cleanup = () => {
+          signal.removeEventListener('abort', abort);
+          listeners.delete(listener);
+          if (
+            listeners.size === 0 &&
+            outgoingWaiters.get(workspaceId) === listeners
+          )
+            outgoingWaiters.delete(workspaceId);
+        };
+        const listener = {
+          resolve() {
+            cleanup();
+            resolve();
+          },
+          reject(error: unknown) {
+            cleanup();
+            reject(error);
+          },
+        };
+        const abort = () => listener.reject(signal.reason);
+        listeners.add(listener);
         outgoingWaiters.set(workspaceId, listeners);
-        void releaseOutgoing(workspaceId).catch(reject);
+        signal.addEventListener('abort', abort, { once: true });
+        void releaseOutgoing(workspaceId).catch(listener.reject);
       });
     },
     async enqueueLargeUpdate(update) {

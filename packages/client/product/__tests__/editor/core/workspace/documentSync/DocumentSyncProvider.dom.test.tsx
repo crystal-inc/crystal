@@ -193,7 +193,9 @@ it.each(['live', 'restored'] as const)(
     view.rerender(<f.App />);
     await screen.findByRole('banner', { name: 'Editor titlebar' });
     await waitFor(() => expect(f.createClient).toHaveBeenCalledTimes(2));
-    const ready = f.createClient.mock.calls[1]![0].waitForPendingUpdates!();
+    const ready = f.createClient.mock.calls[1]![0].waitForPendingUpdates!(
+      new AbortController().signal,
+    );
     let settled = false;
     void ready.then(() => {
       settled = true;
@@ -213,6 +215,56 @@ it.each(['live', 'restored'] as const)(
     expect(await f.outbox.list('account-a')).toHaveLength(0);
   },
 );
+
+it('unregisters aborted route waiters without cancelling the durable upload', async () => {
+  const f = await fixture();
+  let finish!: () => void;
+  f.upload.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ uploadId: 'ticket' });
+      }),
+  );
+  f.commit.mockResolvedValue({
+    generation: 1,
+    updateId: 'original-id',
+    serverSeq: 2,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  });
+  render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  const runtime = f.createDocumentSync.mock.results[0]!.value;
+  const completion = runtime.enqueueLargeUpdate({
+    workspaceId: f.doc.id,
+    generation: 1,
+    updateId: 'original-id',
+    bytes: new Uint8Array([1, 2]),
+  });
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const ready = runtime.waitForPendingUpdates(f.doc.id, controller.signal);
+    const rejected = expect(ready).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    controller.abort();
+    await rejected;
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  }
+  expect(f.upload).toHaveBeenCalledTimes(1);
+  expect(await f.outbox.list('account-a')).toHaveLength(1);
+  expect(f.commit).not.toHaveBeenCalled();
+  const finalController = new AbortController();
+  const remove = vi.spyOn(finalController.signal, 'removeEventListener');
+  const ready = runtime.waitForPendingUpdates(f.doc.id, finalController.signal);
+  await act(async () => finish());
+  await completion;
+  await ready;
+  expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  expect(f.upload).toHaveBeenCalledTimes(1);
+  expect(await f.outbox.list('account-a')).toHaveLength(0);
+});
 
 it('opens the local editor during an unresolved probe without capturing or starting realtime', async () => {
   const f = await fixture();
