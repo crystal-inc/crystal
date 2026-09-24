@@ -404,6 +404,10 @@ export class WorkspaceDoc {
    * collide with persisted state on subsequent visits (amplified 2× under
    * React StrictMode effects).
    *
+   * With `onFreshDocument` answering `'await-authority'`, an empty document
+   * skips the seed and resolves still awaiting; `completeFreshHydration`
+   * finishes it and `whenHydrated` reports completion.
+   *
    * Tests that want an isolated, in-memory doc should use
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
    */

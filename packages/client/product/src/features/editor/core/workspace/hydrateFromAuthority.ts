@@ -1,5 +1,13 @@
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  WorkspaceSchemaVersionError,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import type { WorkspaceHeadStore } from './workspaceHead';
+
+const SERVER_LOAD_FAILURE = 'Could not load this workspace from the server.';
+
+const serverLoadFailure = (cause?: unknown) =>
+  new Error(SERVER_LOAD_FAILURE, { cause });
 
 /**
  * Completes a document that is awaiting authority once the realtime client
@@ -22,12 +30,21 @@ export function hydrateFromAuthority(
     const snapshot = head.getSnapshot();
     if (snapshot.connectivity === 'failed') {
       stop();
-      onFailure(new Error('Could not load this workspace from the server.'));
+      onFailure(serverLoadFailure());
       return;
     }
     if (snapshot.serverSequence === null) return;
     stop();
-    document.completeFreshHydration('authoritative').catch(onFailure);
+    document
+      .completeFreshHydration('authoritative')
+      .catch((error: unknown) =>
+        onFailure(
+          error instanceof WorkspaceSchemaVersionError &&
+            error.version === 'AUTHORITATIVE_STATE_EMPTY'
+            ? serverLoadFailure(error)
+            : error,
+        ),
+      );
   };
   if (stopped) return stop;
   unsubscribe = head.subscribe(check);
