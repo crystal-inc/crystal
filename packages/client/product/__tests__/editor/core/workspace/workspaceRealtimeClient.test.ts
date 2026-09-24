@@ -14,6 +14,7 @@ import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import {
   WorkspaceRealtimeProtocolError,
+  chainStateHash,
   createReconnectBackoff,
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeSocket,
@@ -3645,7 +3646,11 @@ describe('reconnect cursor (workspace protocol v2)', () => {
       updates: [],
     });
     await reconnect;
-    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    // Behind the verified head, the client is not live until the replay lands.
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'reconnecting',
+    });
     expect(updates(socket)).toHaveLength(0);
     open();
     await vi.waitFor(() =>
@@ -3769,7 +3774,7 @@ describe("a writer's own staged row", () => {
     await writer.client.dispose();
   });
 
-  it('replays the row once the receipt wait outlasts the replay deadline', async () => {
+  it("replays another writer's row immediately while its own upload is unacknowledged", async () => {
     const doc = await openDoc();
     const { server, bytes } = remoteEdit(doc, (s) =>
       s.getMap('meta').set('someone-else', 1),
@@ -3785,19 +3790,46 @@ describe("a writer's own staged row", () => {
       serverSeq: 6,
       stateHash: rows[0]!.stateHash,
     });
-    expect(fetcher).not.toHaveBeenCalled();
-    const [wait] = writer.timer.live(10_000);
-    expect(wait).toBeDefined();
-    wait!.fire();
     await vi.waitFor(() =>
       expect(writer.head.store.getSnapshot().serverSequence).toBe(6),
     );
+    // No timer had to fire: the foreign hint does not chain from the staged bytes.
+    expect(writer.timer.timers.filter((timer) => timer.fired)).toEqual([]);
     expect(pageCalls(fetcher)).toHaveLength(1);
     expect(doc.ydoc.getMap('meta').get('someone-else')).toBe(1);
     await writer.client.dispose();
   });
 
-  it("replays when its own receipt lands after another writer's row", async () => {
+  it('falls back to replaying its own row when the receipt never arrives', async () => {
+    const doc = await openDoc();
+    const rows: ReplayRow[] = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) =>
+      replayServer(rows)(input, init),
+    );
+    const writer = await stagedWriter(doc, fetcher);
+    rows.push(
+      ...replayRows([{ bytes: writer.large, updateId: 'update-local-1' }]),
+    );
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    // The replay-stall timer is the only safety net for a lost receipt.
+    const [stall] = writer.timer.live(10_000);
+    expect(stall).toBeDefined();
+    stall!.fire();
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(pageCalls(fetcher as never)).toHaveLength(1);
+    await writer.client.dispose();
+  });
+
+  it("settles its own receipt after replaying another writer's row", async () => {
     const doc = await openDoc();
     const { server, bytes } = remoteEdit(doc, (s) =>
       s.getMap('meta').set('first-writer', 1),
@@ -3820,7 +3852,6 @@ describe("a writer's own staged row", () => {
       serverSeq: 6,
       stateHash: rows[0]!.stateHash,
     });
-    expect(fetcher).not.toHaveBeenCalled();
     writer.receipt({
       generation: 3,
       updateId: 'update-local-1',
@@ -3836,5 +3867,16 @@ describe("a writer's own staged row", () => {
     expect(doc.ydoc.getMap('meta').get('first-writer')).toBe(1);
     expect(pageCalls(fetcher as never)).toHaveLength(1);
     await writer.client.dispose();
+  });
+});
+
+describe('state hash chain', () => {
+  it('advances exactly as the server op log does', () => {
+    // Same vector as the server's document-state-hash test.
+    expect(
+      chainStateHash(`sha256:${'0'.repeat(64)}`, `sha256:${'1'.repeat(64)}`),
+    ).toBe(
+      'sha256:8b881c467875aabc7317067539ae55c1f3c18c7606d23a1c35f4229a298161a9',
+    );
   });
 });

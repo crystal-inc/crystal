@@ -351,8 +351,6 @@ const SETTLED_DWELL_MS = 10_000;
 const HANDSHAKE_TIMEOUT_MS = 20_000;
 // Server close code: this workspace protocol version is retired.
 const PROTOCOL_RETIRED_CLOSE_CODE = 4426;
-// How long a hint for this client's own staged row waits for its receipt.
-const OWN_ROW_RECEIPT_WAIT_MS = REPLAY_DEGRADED_AFTER_MS;
 
 function defaultSetTimer(callback: () => void, delay: number): () => void {
   const timeout = setTimeout(callback, delay);
@@ -433,7 +431,8 @@ function hashUpdate(update: Uint8Array): string {
   return `sha256:${sha256(update)}`;
 }
 
-function chainStateHash(previous: string, updateHash: string): string {
+/** The op-log state chain; twin of the server's `advanceDocumentStateHash`. */
+export function chainStateHash(previous: string, updateHash: string): string {
   return `sha256:${sha256(`${previous}\0${updateHash}`)}`;
 }
 
@@ -647,14 +646,11 @@ export function createWorkspaceRealtimeClient(
   let cancelSettledDwell: (() => void) | null = null;
   let cancelHandshakeTimer: (() => void) | null = null;
   let ownRowTarget: ReconcileTarget | null = null;
-  let cancelOwnRowWait: (() => void) | null = null;
 
   // Returns the head a superseded wait for this client's own staged row targeted.
   const stopWaitingForOwnRow = (): ReconcileTarget | null => {
     const target = ownRowTarget;
     ownRowTarget = null;
-    cancelOwnRowWait?.();
-    cancelOwnRowWait = null;
     return target;
   };
 
@@ -676,13 +672,13 @@ export function createWorkspaceRealtimeClient(
     const cancel = setTimer(() => {
       if (cancelStallTimer !== cancel) return;
       cancelStallTimer = null;
-      if (
-        disposed ||
-        epoch !== socketEpoch ||
-        socket !== activeSocket ||
-        reconcileTarget === null
-      )
+      if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
+      // The receipt for the own staged row never came: replay the row instead.
+      if (ownRowTarget !== null) {
+        resumeAfterOwnRow();
         return;
+      }
+      if (reconcileTarget === null) return;
       if (options.head.store.getSnapshot().connectivity === 'online')
         options.head.setConnectivity('degraded');
     }, REPLAY_DEGRADED_AFTER_MS);
@@ -1084,12 +1080,26 @@ export function createWorkspaceRealtimeClient(
       });
   }
 
-  const awaitingOwnStagedReceipt = (): boolean =>
-    inFlightUpdateId !== null &&
-    stagedUpdates.has(inFlightUpdateId) &&
-    !stagedReceipts.has(inFlightUpdateId);
+  /** Whether `target` is provably the row of this client's unacknowledged staged upload. */
+  const isOwnStagedRow = (
+    headStateHash: string,
+    target: ReconcileTarget,
+  ): boolean => {
+    if (
+      inFlightUpdateId === null ||
+      !stagedUpdates.has(inFlightUpdateId) ||
+      stagedReceipts.has(inFlightUpdateId)
+    )
+      return false;
+    const item = pending.find((entry) => entry.updateId === inFlightUpdateId);
+    // The server commits a staged row only when its digest matches these bytes.
+    return (
+      item !== undefined &&
+      chainStateHash(headStateHash, hashOfPending(item)) === target.stateHash
+    );
+  };
 
-  const resumeAfterOwnRow = (): void => {
+  function resumeAfterOwnRow(): void {
     const waited = stopWaitingForOwnRow();
     if (waited === null) return;
     try {
@@ -1097,32 +1107,13 @@ export function createWorkspaceRealtimeClient(
     } catch (error) {
       failProtocol(error);
     }
-  };
+  }
 
-  // A staged commit hints its head before its receipt arrives. The receipt
-  // proves that row from bytes held here, so downloading it is the fallback.
+  // A staged commit hints its head before its receipt arrives, and the receipt
+  // proves the row from bytes held here. The stall timer is the fallback.
   const waitForOwnRow = (target: ReconcileTarget): void => {
-    if (ownRowTarget !== null) {
-      if (
-        ownRowTarget.serverSeq === target.serverSeq &&
-        ownRowTarget.stateHash !== target.stateHash
-      ) {
-        throw new WorkspaceRealtimeProtocolError(
-          'DOCUMENT_STATE_HASH_MISMATCH',
-        );
-      }
-      return;
-    }
     ownRowTarget = target;
-    const epoch = socketEpoch;
-    const activeSocket = socket;
-    const cancel = setTimer(() => {
-      if (cancelOwnRowWait !== cancel) return;
-      cancelOwnRowWait = null;
-      if (!disposed && epoch === socketEpoch && socket === activeSocket)
-        resumeAfterOwnRow();
-    }, OWN_ROW_RECEIPT_WAIT_MS);
-    cancelOwnRowWait = cancel;
+    if (cancelStallTimer === null) armStallTimer();
   };
 
   function scheduleReconnectAfterLoss(minDelayMs = 0): void {
@@ -1369,13 +1360,6 @@ export function createWorkspaceRealtimeClient(
       ) {
         throw new WorkspaceRealtimeProtocolError('RECONNECT_HEAD_MISMATCH');
       }
-      // The server verified the head held here: the socket is live again, even
-      // before any replay lands (a cursor at the head has nothing to replay).
-      publishApplied(
-        applied.generation!,
-        applied.serverSequence!,
-        applied.stateHash!,
-      );
       if (applied.serverSequence! < frame.currentServerSeq) {
         resolveHandshake();
         // Reconcile first, then retry pending local updates on the new head.
@@ -1383,6 +1367,12 @@ export function createWorkspaceRealtimeClient(
         reconcileToHead(frame.currentServerSeq, frame.stateHash);
         return;
       }
+      // Already at the verified head: nothing to replay, so the socket is live.
+      publishApplied(
+        applied.generation!,
+        applied.serverSequence!,
+        applied.stateHash!,
+      );
     }
     resolveHandshake();
     markConnectionSettled();
@@ -1437,19 +1427,18 @@ export function createWorkspaceRealtimeClient(
       });
       return;
     }
+    const target: ReconcileTarget = Object.freeze({
+      serverSeq: frame.serverSeq,
+      stateHash: frame.stateHash,
+    });
     if (
       frame.update === undefined &&
       frame.serverSeq === head.serverSequence + 1 &&
       reconciliation === null &&
       reconcileTarget === null &&
-      awaitingOwnStagedReceipt()
+      isOwnStagedRow(head.stateHash, target)
     ) {
-      waitForOwnRow(
-        Object.freeze({
-          serverSeq: frame.serverSeq,
-          stateHash: frame.stateHash,
-        }),
-      );
+      waitForOwnRow(target);
       return;
     }
     reconcileToHead(frame.serverSeq, frame.stateHash);
