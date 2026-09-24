@@ -349,6 +349,8 @@ const REPLAY_DEGRADED_AFTER_MS = 10_000;
 const SETTLED_DWELL_MS = 10_000;
 // gRPC MIN_CONNECT_TIMEOUT: socket creation to the first valid server frame.
 const HANDSHAKE_TIMEOUT_MS = 20_000;
+// Server close code: this workspace protocol version is retired.
+const PROTOCOL_RETIRED_CLOSE_CODE = 4426;
 
 function defaultSetTimer(callback: () => void, delay: number): () => void {
   const timeout = setTimeout(callback, delay);
@@ -1761,6 +1763,13 @@ export function createWorkspaceRealtimeClient(
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
+        if (code === PROTOCOL_RETIRED_CLOSE_CODE) {
+          options.head.setConnectivity('failed', 'protocol-retired');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('WORKSPACE_PROTOCOL_RETIRED'),
+          );
+          return;
+        }
         if (code === 4401 || code === 4403) {
           rejectHandshake(
             new WorkspaceRealtimeProtocolError('SESSION_REVOKED'),

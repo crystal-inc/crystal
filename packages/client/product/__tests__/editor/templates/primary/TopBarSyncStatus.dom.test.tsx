@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 function renderStatus(
   connectivity: WorkspaceConnectivityV1,
-  failure?: 'document-integrity',
+  failure?: 'document-integrity' | 'protocol-retired',
 ) {
   const head = createWorkspaceHeadController('document-1');
   const retry = vi.fn();
@@ -75,6 +75,16 @@ describe('TopBarSyncStatus', () => {
       "This document can't sync right now because its saved data failed a safety check. Your local changes are kept.",
     );
     expect(screen.getByRole('button', { name: 'Retry sync' })).toBeTruthy();
+  });
+
+  it('asks for an update, without a retry, when the sync protocol is retired', () => {
+    renderStatus('failed', 'protocol-retired');
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('Update required');
+    expect(status.textContent).toContain(
+      'This version of Crystal can no longer sync. Reload or update the app to keep syncing. Your local changes are kept.',
+    );
+    expect(screen.queryByRole('button', { name: 'Retry sync' })).toBeNull();
   });
 
   it.each(['offline', 'failed'] as const)(

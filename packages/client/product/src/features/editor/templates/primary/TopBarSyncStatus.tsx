@@ -7,6 +7,33 @@ import { TOP_BAR_TEXT_BUTTON_CLASS_NAME } from './topBarStyles';
 const KEPT_LOCALLY = 'Your edits are kept on this device until sync resumes.';
 const INTEGRITY_STOP =
   "This document can't sync right now because its saved data failed a safety check. Your local changes are kept.";
+const PROTOCOL_RETIRED =
+  'This version of Crystal can no longer sync. Reload or update the app to keep syncing. Your local changes are kept.';
+
+function detailOf(status: WorkspaceSyncStatus): string {
+  if (status.kind !== 'failed') return KEPT_LOCALLY;
+  switch (status.reason) {
+    case 'document-integrity':
+      return INTEGRITY_STOP;
+    case 'protocol-retired':
+      return PROTOCOL_RETIRED;
+    case null:
+      return KEPT_LOCALLY;
+  }
+}
+
+function failedLabelOf(
+  reason: Extract<WorkspaceSyncStatus, { kind: 'failed' }>['reason'],
+): string {
+  switch (reason) {
+    case 'document-integrity':
+      return 'Sync blocked';
+    case 'protocol-retired':
+      return 'Update required';
+    case null:
+      return 'Sync stopped';
+  }
+}
 
 function labelOf(status: WorkspaceSyncStatus): string {
   switch (status.kind) {
@@ -17,9 +44,7 @@ function labelOf(status: WorkspaceSyncStatus): string {
     case 'offline':
       return 'Offline';
     case 'failed':
-      return status.reason === 'document-integrity'
-        ? 'Sync blocked'
-        : 'Sync stopped';
+      return failedLabelOf(status.reason);
     case 'revoked':
       return 'Access removed';
   }
@@ -28,16 +53,16 @@ function labelOf(status: WorkspaceSyncStatus): string {
 /**
  * Top-bar sync health. The live region is always mounted and filled only
  * while the document is not syncing normally, so each change is announced.
- * Offline and stopped states offer a retry; every other state recovers itself.
+ * Offline and stopped states offer a retry, except a retired protocol, which
+ * needs an app update; every other state recovers itself.
  */
 export function TopBarSyncStatus() {
   const status = useWorkspaceSyncStatus();
-  const detail =
-    status?.kind === 'failed' && status.reason === 'document-integrity'
-      ? INTEGRITY_STOP
-      : KEPT_LOCALLY;
+  const detail = status ? detailOf(status) : KEPT_LOCALLY;
+  // A retired protocol fails the same way on every retry; only an update helps.
   const retry =
-    status?.kind === 'offline' || status?.kind === 'failed'
+    status?.kind === 'offline' ||
+    (status?.kind === 'failed' && status.reason !== 'protocol-retired')
       ? status.retry
       : null;
   return (
