@@ -1,62 +1,60 @@
 /**
- * Dwell timer for drag-into-frame absorption.
+ * Dwell timer for drag-into-frame absorption and Auto Layout spacing reveal.
  *
- * Entering a frame is deferred: the pointer must hover over a candidate
- * frame for `delay` ms before it's considered "eligible for absorption".
- * Quick pass-throughs do not fire. Leaving a frame (cancel) is immediate.
+ * The owner decides what counts as dwelling by choosing when to call schedule:
+ * frame dragging restarts on movement; spacing reveal restarts only when the
+ * pointer enters a different band. Leaving the target (cancel) is immediate.
  *
- * This version does no graph mutation — it only notifies the owning gesture
- * when the timer fires, so the gesture can record the intended reparent and
- * commit it on pointerup.
+ * The timer does no graph mutation. It only notifies its owner when it fires;
+ * the frame drag can then preview reparenting, while spacing can reveal chrome.
  */
 export class FrameEnterDwell {
-  private frameId: string | null = null;
+  private targetKey: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   private readonly delay: number;
-  private readonly onFire: (frameId: string) => void;
+  private readonly onFire: (targetKey: string) => void;
 
-  constructor(delay: number, onFire: (frameId: string) => void) {
+  constructor(delay: number, onFire: (targetKey: string) => void) {
     this.delay = delay;
     this.onFire = onFire;
   }
 
   /**
-   * Start (or restart) the dwell timer for the given frame. Every call
-   * resets the countdown — the timer only fires if the pointer stays
-   * still for `delay` ms. Quick pass-throughs (continuous pointermove)
-   * therefore never trigger entry, matching the "pause to enter" UX.
+   * Start (or restart) the dwell timer for the given target. Every call
+   * resets the countdown; the owner decides whether motion within that target
+   * should call schedule again.
    */
-  schedule(frameId: string): void {
+  schedule(targetKey: string): void {
     this.cancel();
-    this.frameId = frameId;
+    this.targetKey = targetKey;
     this.timer = setTimeout(() => {
-      const id = this.frameId!;
-      this.frameId = null;
+      const key = this.targetKey!;
+      this.targetKey = null;
       this.timer = null;
-      this.onFire(id);
+      this.onFire(key);
     }, this.delay);
   }
 
-  /** Cancel a pending entry without firing (e.g. cursor left the frame). */
+  /** Cancel a pending dwell without firing (e.g. cursor left the target). */
   cancel(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
-    this.frameId = null;
+    this.targetKey = null;
   }
 
   /**
-   * Fire immediately if a frame is pending, and return it. Used on
-   * pointerup so releasing the mouse still commits the pending frame.
+   * Fire immediately if a target is pending, and return its key. Frame dragging
+   * uses this on pointerup so releasing still commits the pending frame.
    * Returns null if nothing is pending.
    */
   flush(): string | null {
-    const id = this.frameId;
+    const key = this.targetKey;
     this.cancel();
-    return id;
+    return key;
   }
 
   get pending(): string | null {
-    return this.frameId;
+    return this.targetKey;
   }
 }
