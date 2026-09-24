@@ -413,3 +413,87 @@ it('hits the short zero-gap knob with slop without grabbing its entire logical s
   ).toMatchObject({ handle: { id: 'gap:main:0:1' }, distancePx: 7 });
   expect(resolveAutoLayoutCanvasState(f.ctx, { x: 52, y: 88 })?.hit).toBeNull();
 });
+
+it.each(['source lock', 'effective lock override'] as const)(
+  'hides spacing and hit targets below a logical instance ancestor with %s',
+  (lockMode) => {
+    const f = fixture({}, 0);
+    const source = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: {
+        defaultVariantId: 'locked-parent-variant',
+        variantAxes: [],
+      },
+    });
+    const variant = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'locked-parent-variant';
+    const parentLayerId = componentLayerId('parent');
+    const layoutLayerId = componentLayerId('grandchild-layout');
+    const parent = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      componentLayer: { id: parentLayerId },
+    });
+    const layout = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      componentLayer: { id: layoutLayerId },
+      children: f.frame.components.children,
+    });
+    source.addNode(set);
+    source.addNode(variant, set.id);
+    source.addNode(parent, variant.id);
+    source.addNode(layout, parent.id);
+    const instance = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    f.graph.addNode(instance);
+    f.ctx.state.getComponentIndex = () => ({
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: source }
+          : undefined,
+      getComponentSet: () => set,
+      getVariant: () => variant,
+      getVariantLayer: ({ layerPath }) =>
+        layerPath.at(-1) === layoutLayerId ? layout : parent,
+      getInstances: () => [],
+    });
+    f.ctx.state.getSelection = () =>
+      targetSelection([
+        {
+          kind: 'instance-layer',
+          instanceId: instance.id,
+          layerPath: [parentLayerId, layoutLayerId],
+        },
+      ]);
+    const pointer = { x: 120, y: 6 };
+    expect(f.collect(pointer.x, pointer.y).marks).toHaveLength(4);
+    expect(resolveAutoLayoutCanvasState(f.ctx, pointer)?.hit?.handle.id).toBe(
+      'padding:top',
+    );
+
+    if (lockMode === 'source lock') {
+      source.updateComponent(parent.id, 'appearance', { locked: true });
+    } else {
+      f.graph.updateComponent(instance.id, 'instanceOverrides', {
+        properties: [
+          {
+            layerPath: [parentLayerId],
+            property: {
+              kind: 'component-field',
+              component: 'appearance',
+              path: ['locked'],
+            },
+            value: { kind: 'value', value: true },
+          },
+        ],
+      });
+    }
+    expect(f.collect(pointer.x, pointer.y)).toEqual({ marks: [], labels: [] });
+    expect(resolveAutoLayoutCanvasState(f.ctx, pointer)).toBeNull();
+  },
+);

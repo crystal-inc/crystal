@@ -239,6 +239,26 @@ export function resolveAutoLayoutCanvasState(
                 sceneTargetKey(layer.target) === sceneTargetKey(target),
             );
       if (!resolved) return null;
+      // Logical parents are absent from the concrete graph's ancestry. Read
+      // their effective locks from this same occurrence tree so source locks
+      // and instance overrides govern descendant controls identically.
+      const occurrenceTargets = new Map(
+        [tree!.root, ...tree!.layers].map((layer) => [
+          sceneTargetKey(layer.target),
+          layer,
+        ]),
+      );
+      let parentTarget = resolved.parentTarget;
+      while (parentTarget !== null) {
+        const ancestor = occurrenceTargets.get(sceneTargetKey(parentTarget));
+        if (!ancestor) break; // Concrete page ancestors are checked below.
+        if (
+          ancestor.node.components.appearance.locked ||
+          !ancestor.node.components.appearance.visible
+        )
+          return null;
+        parentTarget = ancestor.parentTarget;
+      }
       node = resolved.node;
       worldAffine = resolved.worldAffine;
       children = tree!.layers
