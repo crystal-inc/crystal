@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_RETRY_AFTER_MS,
   parseRetryAfter,
@@ -22,15 +22,13 @@ describe('parseRetryAfter', () => {
   it.each([IMF_FIXDATE, RFC_850, ASCTIME])(
     'parses the HTTP-date %s as UTC, independent of the local time zone',
     (value) => {
-      const zone = process.env.TZ;
       try {
-        for (const tz of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
-          process.env.TZ = tz;
+        for (const zone of ['UTC', 'America/New_York', 'Asia/Tokyo']) {
+          vi.stubEnv('TZ', zone);
           expect(parseRetryAfter(value, NOW)).toBe(7000);
         }
       } finally {
-        if (zone === undefined) delete process.env.TZ;
-        else process.env.TZ = zone;
+        vi.unstubAllEnvs();
       }
     },
   );
