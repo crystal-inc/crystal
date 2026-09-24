@@ -3701,3 +3701,140 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     await client.dispose();
   });
 });
+
+describe("a writer's own staged row", () => {
+  type Receipt = Readonly<{
+    generation: number;
+    updateId: string;
+    serverSeq: number;
+    stateHash: string;
+  }>;
+
+  async function stagedWriter(doc: WorkspaceDoc, fetcher = vi.fn()) {
+    let settle!: (receipt: Receipt) => void;
+    const enqueueLargeUpdate = vi.fn(
+      () =>
+        new Promise<Receipt>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const timer = timerRecorder();
+    const connected = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+      fetch: fetcher as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    const large = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    expect(enqueueLargeUpdate).toHaveBeenCalledOnce();
+    return {
+      ...connected,
+      large,
+      timer,
+      receipt: (receipt: Receipt) => settle(receipt),
+    };
+  }
+
+  it('waits for its own receipt instead of downloading the row it wrote', async () => {
+    const doc = await openDoc();
+    const fetcher = vi.fn();
+    const writer = await stagedWriter(doc, fetcher);
+    const ownHash = nextStateHash(digest('a'), writer.large);
+    // The commit publishes its hint before the receipt reaches the writer.
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: ownHash,
+    });
+    await Promise.resolve();
+    expect(fetcher).not.toHaveBeenCalled();
+    writer.receipt({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 6,
+      stateHash: ownHash,
+    });
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        stateHash: ownHash,
+        connectivity: 'online',
+      }),
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+    await writer.client.dispose();
+  });
+
+  it('replays the row once the receipt wait outlasts the replay deadline', async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('someone-else', 1),
+    );
+    server.destroy();
+    const rows = replayRows([{ bytes }]);
+    const fetcher = replayServer(rows);
+    const writer = await stagedWriter(doc, fetcher);
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    const [wait] = writer.timer.live(10_000);
+    expect(wait).toBeDefined();
+    wait!.fire();
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(pageCalls(fetcher)).toHaveLength(1);
+    expect(doc.ydoc.getMap('meta').get('someone-else')).toBe(1);
+    await writer.client.dispose();
+  });
+
+  it("replays when its own receipt lands after another writer's row", async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('first-writer', 1),
+    );
+    server.destroy();
+    const fetchRows: ReplayRow[] = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) =>
+      replayServer(fetchRows)(input, init),
+    );
+    const writer = await stagedWriter(doc, fetcher);
+    const rows = replayRows([
+      { bytes },
+      { bytes: writer.large, updateId: 'update-local-1' },
+    ]);
+    fetchRows.push(...rows);
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    writer.receipt({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        stateHash: rows[1]!.stateHash,
+      }),
+    );
+    expect(doc.ydoc.getMap('meta').get('first-writer')).toBe(1);
+    expect(pageCalls(fetcher as never)).toHaveLength(1);
+    await writer.client.dispose();
+  });
+});
