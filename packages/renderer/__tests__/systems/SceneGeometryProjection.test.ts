@@ -453,4 +453,68 @@ describe('LayoutLiveEditSession', () => {
     ).toBe('absolute');
     expect(graph.getNode(children[2]!.id)?.components.transform.y).toBe(10);
   });
+  it.each([
+    [undefined, 20, 30],
+    ['replace' as const, 8, 18],
+  ])(
+    'keeps default panel accumulation and supports complete preview replacement (%s)',
+    async (previewMode, expectedGap, expectedChildX) => {
+      const { graph, frame, second, localScene, state } = setup();
+      const session = new LayoutLiveEditSession({
+        state,
+        localScene,
+        previewMode,
+      });
+      session.begin();
+      session.preview([setLayoutGap(frame.id, 20)]);
+      session.preview([
+        createSetPropertyIntent(
+          { kind: 'node', nodeId: frame.id },
+          {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'padding', 'top'],
+          },
+          4,
+        ),
+      ]);
+      expect(
+        localScene.getEffectiveNode(frame.id)!.components.children!.flexLayout!
+          .distribution.gap,
+      ).toBe(expectedGap);
+      expect(
+        localScene.getEffectiveNode(second.id)!.components.transform.x,
+      ).toBe(expectedChildX);
+      await session.commit('Layout');
+      expect(
+        graph.getNode(frame.id)!.components.children!.flexLayout!.distribution
+          .gap,
+      ).toBe(expectedGap);
+      expect(
+        graph.getNode(frame.id)!.components.children!.flexLayout!.padding.top,
+      ).toBe(4);
+    },
+  );
+
+  it('removes source and derived previews when the replacement set becomes empty', async () => {
+    const { graph, frame, second, localScene, state } = setup();
+    const session = new LayoutLiveEditSession({
+      state,
+      localScene,
+      previewMode: 'replace',
+    });
+    session.begin();
+    session.preview([setLayoutGap(frame.id, 20)]);
+    expect(localScene.getEffectiveNode(second.id)!.components.transform.x).toBe(
+      30,
+    );
+    session.preview([]);
+    expect(localScene.isEmpty()).toBe(true);
+    await session.commit('Layout');
+    expect(
+      graph.getNode(frame.id)!.components.children!.flexLayout!.distribution
+        .gap,
+    ).toBe(8);
+    expect(graph.getNode(second.id)!.components.transform.x).toBe(18);
+  });
 });

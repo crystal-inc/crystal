@@ -971,7 +971,11 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   private sourceIds = new Set<string>();
   private derivedIds = new Set<string>();
 
-  constructor(localScene: LocalScene, readLatest: () => LayoutEditRead) {
+  constructor(
+    localScene: LocalScene,
+    readLatest: () => LayoutEditRead,
+    private readonly previewMode: 'merge' | 'replace',
+  ) {
     this.localScene = localScene;
     this.readLatest = readLatest;
   }
@@ -987,13 +991,22 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   }
 
   preview(_owner: OverlayOwner, intents: readonly LayoutEditIntent[]): void {
-    const next = new Map(this.intentsByKey);
+    const next = new Map<string, LayoutEditIntent>(
+      this.previewMode === 'replace' ? [] : this.intentsByKey,
+    );
     for (const intent of intents) {
       next.set(editIntentKey(intent), intent);
     }
     this.buildSourcePlan(this.readLatest(), [...next.values()]);
     this.intentsByKey.clear();
     for (const [key, intent] of next) this.intentsByKey.set(key, intent);
+    if (next.size === 0) {
+      this.source?.clear();
+      this.derived?.clear();
+      this.sourceIds.clear();
+      this.derivedIds.clear();
+      return;
+    }
     this.refresh(true);
   }
 
@@ -1103,7 +1116,8 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   ): void {
     owner.batch(() => {
       for (const id of previousIds)
-        if (!plan.has(id)) owner.releaseOverride(id);
+        if (this.previewMode === 'replace' || !plan.has(id))
+          owner.releaseOverride(id);
       for (const [id, patch] of plan) owner.overrideNode(id, patch);
     });
     previousIds.clear();
@@ -1128,6 +1142,8 @@ export class LayoutLiveEditSession {
     readonly state: CanvasStateProvider;
     readonly localScene: LocalScene;
     readonly owner?: OverlayOwner;
+    /** Merge supports successive panel fields; replace treats each gesture sample as complete. */
+    readonly previewMode?: 'merge' | 'replace';
   }) {
     this.state = options.state;
     const readLatest = (): LayoutEditRead => ({
@@ -1138,6 +1154,7 @@ export class LayoutLiveEditSession {
     this.projection = new LayoutLiveEditProjection(
       options.localScene,
       readLatest,
+      options.previewMode ?? 'merge',
     );
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('layout-live-edit'),

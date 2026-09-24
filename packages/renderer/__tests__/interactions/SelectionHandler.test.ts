@@ -3,7 +3,10 @@ import { mapAffinePoint, transformAffine } from '@repo/engine/geometry';
 import { resolveAutoLayoutCanvasState } from '../../src/render-core/chrome/autoLayoutCanvasState';
 import { targetSelection } from '../_sceneSelection';
 import { resolveSceneTarget } from '@repo/engine/scene';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+} from '@repo/engine/layout';
 import { materializeSceneGeometry } from '../../src/systems/SceneGeometryProjection';
 /**
  * SelectionHandler — shift/alt/shift-drag state machine.
@@ -263,6 +266,7 @@ interface Setup {
   undo: Y.UndoManager | null;
   stateSubscriberCount(): number;
   pressKeydown(event: KeyboardEvent): void;
+  pressKeyup(event: KeyboardEvent): void;
 }
 
 function setup(
@@ -398,6 +402,7 @@ function setup(
     }) as DOMRect;
 
   const keydownListeners = new Set<(event: KeyboardEvent) => void>();
+  const keyupListeners = new Set<(event: KeyboardEvent) => void>();
   const ctx = {
     app: {} as unknown,
     canvas,
@@ -413,7 +418,10 @@ function setup(
         keydownListeners.add(listener);
         return () => keydownListeners.delete(listener);
       }),
-      onKeyup: vi.fn(() => () => {}),
+      onKeyup: vi.fn((listener: (event: KeyboardEvent) => void) => {
+        keyupListeners.add(listener);
+        return () => keyupListeners.delete(listener);
+      }),
     } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
@@ -447,6 +455,9 @@ function setup(
     stateSubscriberCount: providerHarness.subscriberCount,
     pressKeydown: (event) => {
       for (const listener of keydownListeners) listener(event);
+    },
+    pressKeyup: (event) => {
+      for (const listener of keyupListeners) listener(event);
     },
   };
 }
@@ -2685,6 +2696,172 @@ describe('SelectionHandler Auto Layout spacing', () => {
     await t.ctx.interactionTasks.beginReset();
     t.ctx.interactionTasks.endReset();
     expect(padding(t).left).toBe(42);
+    t.handler.destroy();
+  });
+  it.each([
+    [
+      { altKey: true },
+      {},
+      { top: 20, right: 20, bottom: 20, left: 44 },
+      ['paddingTop', 'paddingRight', 'paddingBottom'],
+    ],
+    [
+      { altKey: true, shiftKey: true },
+      { altKey: true },
+      { top: 20, right: 44, bottom: 20, left: 44 },
+      ['paddingTop', 'paddingBottom'],
+    ],
+  ])(
+    'restores excluded sides and bindings when modifiers change from %j to %j',
+    async (initial, final, expected, retained) => {
+      const t = spacing();
+      const sources = Object.fromEntries(
+        ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'].map(
+          (field) => [`layout:${field}`, { source: `{${field}}` }],
+        ),
+      );
+      t.graph.updateComponent('f', 'valueSources', { sources });
+      t.undo!.clear();
+      await send(t, 'pointerdown', 410, 500, initial);
+      await send(t, 'pointermove', 424, 500, initial);
+      t.pressKeyup(
+        new KeyboardEvent('keyup', {
+          key: 'shiftKey' in initial && initial.shiftKey ? 'Shift' : 'Alt',
+          ...final,
+        }),
+      );
+      expect(padding(t)).toEqual({
+        ...expected,
+        left: 34,
+        right: 'altKey' in final && final.altKey ? 34 : 20,
+      });
+      await send(t, 'pointermove', 434, 500, final);
+      expect(padding(t)).toEqual(expected);
+      const changedKey =
+        'shiftKey' in initial && initial.shiftKey ? 'Shift' : 'Alt';
+      t.pressKeydown(
+        new KeyboardEvent('keydown', { key: changedKey, ...initial }),
+      );
+      expect(padding(t).right).toBe(44);
+      if (changedKey === 'Shift') expect(padding(t).top).toBe(44);
+      t.pressKeyup(new KeyboardEvent('keyup', { key: changedKey, ...final }));
+      expect(padding(t)).toEqual(expected);
+      const remaining = Object.fromEntries(
+        retained.map((field) => [`layout:${field}`, { source: `{${field}}` }]),
+      );
+      expect(
+        t.ctx.localScene.getEffectiveNode('f')!.components.valueSources!
+          .sources,
+      ).toEqual(remaining);
+      await send(t, 'pointerup', 434, 500, final);
+      expect(padding(t)).toEqual(expected);
+      expect(t.graph.getNode('f')!.components.valueSources!.sources).toEqual(
+        remaining,
+      );
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.undo!.undo();
+      expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+      expect(t.graph.getNode('f')!.components.valueSources!.sources).toEqual(
+        sources,
+      );
+      t.handler.destroy();
+    },
+  );
+
+  it('lets an instance child win outside the short gap knob while keeping the knob draggable', async () => {
+    const t = spacing();
+    const source = createStandaloneSceneGraph();
+    const set = {
+      ...createNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createNode('frame', {
+        transform: { width: 300, height: 200 },
+        componentVariant: { coordinates: {} },
+        children: t.graph.getNode('f')!.components.children,
+      }),
+      id: 'variant',
+    };
+    source.addNode(set);
+    source.addNode(variant, set.id);
+    for (const id of ['one', 'two'])
+      source.addNode(
+        {
+          ...createNode('rect', {
+            transform: { width: 70, height: 60 },
+            componentLayer: { id: componentLayerId(id) },
+          }),
+          id,
+        },
+        variant.id,
+      );
+    const coverId = componentLayerId('cover');
+    source.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 90, y: 20, width: 20, height: 40 },
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            participation: 'absolute',
+          },
+          componentLayer: { id: coverId },
+        }),
+        id: 'cover',
+      },
+      variant.id,
+    );
+    materializeSceneGeometry(source, [variant.id]);
+    t.graph.removeNode('c');
+    t.graph.removeNode('d');
+    t.graph.updateComponent('f', 'instance', {
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    t.graph.updateComponent('f', 'instanceOverrides', { properties: [] });
+    t.state.getComponentIndex = () => ({
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: source }
+          : undefined,
+      getComponentSet: () => set,
+      getVariant: () => source.getNode(variant.id),
+      getVariantLayer: ({ layerPath }) =>
+        [...source.getAllNodes().values()].find(
+          (node) => node.components.componentLayer?.id === layerPath.at(-1),
+        ),
+      getInstances: () => [],
+    });
+    let selection = targetSelection([nodeSceneTarget('f')]);
+    t.state.getSelection = () => selection;
+    t.state.select = (targets) => {
+      selection = targetSelection(targets);
+    };
+    reconcileSpatialIndex(t.graph, t.ctx.spatialIndex, new Set(['__all__']));
+    t.undo!.clear();
+    await send(t, 'pointermove', 500, 425);
+    expect(t.handler.autoLayoutPointer?.target).toBeNull();
+    await send(t, 'pointerdown', 500, 425);
+    await send(t, 'pointerup', 500, 425);
+    expect([...selection.targets.values()]).toEqual([
+      { kind: 'instance-layer', instanceId: 'f', layerPath: [coverId] },
+    ]);
+    selection = targetSelection([nodeSceneTarget('f')]);
+    await send(t, 'pointerdown', 500, 450);
+    await send(t, 'pointermove', 512, 450);
+    await send(t, 'pointerup', 512, 450);
+    const resolved = resolveSceneTarget({
+      pageId: 'page-1',
+      graph: t.graph,
+      components: t.state.getComponentIndex(),
+      target: nodeSceneTarget('f'),
+    });
+    expect(
+      resolved!.node.components.children!.flexLayout!.distribution.gap,
+    ).toBe(32);
+    expect(t.undo!.undoStack).toHaveLength(1);
     t.handler.destroy();
   });
 });
