@@ -5,8 +5,16 @@ import {
 import type { WorkspaceHeadStore } from './workspaceHead';
 
 const SERVER_LOAD_FAILURE = 'Could not load this workspace from the server.';
-const PROTOCOL_RETIRED_FAILURE =
-  'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.';
+
+/** Terminal for this build: retrying the same client cannot succeed. */
+export class WorkspaceProtocolRetiredError extends Error {
+  constructor() {
+    super(
+      'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.',
+    );
+    this.name = 'WorkspaceProtocolRetiredError';
+  }
+}
 
 const serverLoadFailure = (cause?: unknown) =>
   new Error(SERVER_LOAD_FAILURE, { cause });
@@ -34,7 +42,7 @@ export function hydrateFromAuthority(
       stop();
       onFailure(
         snapshot.syncFailure === 'protocol-retired'
-          ? new Error(PROTOCOL_RETIRED_FAILURE)
+          ? new WorkspaceProtocolRetiredError()
           : serverLoadFailure(),
       );
       return;

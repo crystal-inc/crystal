@@ -3822,8 +3822,12 @@ describe("a writer's own staged row", () => {
     const [stall] = writer.timer.live(10_000);
     expect(stall).toBeDefined();
     stall!.fire();
+    expect(writer.head.store.getSnapshot().connectivity).toBe('degraded');
     await vi.waitFor(() =>
-      expect(writer.head.store.getSnapshot().serverSequence).toBe(6),
+      expect(writer.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        connectivity: 'online',
+      }),
     );
     expect(pageCalls(fetcher as never)).toHaveLength(1);
     await writer.client.dispose();

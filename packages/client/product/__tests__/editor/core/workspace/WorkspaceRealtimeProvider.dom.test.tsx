@@ -347,6 +347,9 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Could not load this workspace from the server.',
     );
+    expect(
+      screen.getByRole('button', { name: 'Retry connection' }),
+    ).toBeTruthy();
     expect(screen.queryByTestId('doc')).toBeNull();
     session.invalidate();
   });
@@ -358,6 +361,10 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.',
     );
+    // Retrying the same build cannot succeed, so no retry is offered.
+    expect(
+      screen.queryByRole('button', { name: 'Retry connection' }),
+    ).toBeNull();
     expect(screen.queryByTestId('doc')).toBeNull();
     session.invalidate();
   });

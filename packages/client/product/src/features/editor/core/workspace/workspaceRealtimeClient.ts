@@ -675,6 +675,8 @@ export function createWorkspaceRealtimeClient(
       if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
       // The receipt for the own staged row never came: replay the row instead.
       if (ownRowTarget !== null) {
+        if (options.head.store.getSnapshot().connectivity === 'online')
+          options.head.setConnectivity('degraded');
         resumeAfterOwnRow();
         return;
       }
