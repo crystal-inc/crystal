@@ -140,6 +140,7 @@ async function startConnected(input: {
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
+  reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -153,7 +154,10 @@ async function startConnected(input: {
     head,
     webSocketFactory: factory,
     createUpdateId: vi.fn(() => `update-local-${++updateOrdinal}`),
-    scheduleReconnect: input.scheduleReconnect ?? (() => () => undefined),
+    scheduleReconnect:
+      input.scheduleReconnect ??
+      (input.reconnectBackoff ? undefined : () => () => undefined),
+    reconnectBackoff: input.reconnectBackoff,
     readLatestReceipt: input.readLatestReceipt,
     onAuthenticationRevoked: input.onAuthenticationRevoked,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
@@ -2640,5 +2644,145 @@ describe('realtime reconnect backoff', () => {
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
+  });
+
+  function remoteRows(doc: WorkspaceDoc) {
+    const { server, bytes: first } = remoteEdit(doc, (edit) =>
+      edit.getMap('meta').set('split-a', 1),
+    );
+    const second = captureUpdate(server, () =>
+      server.getMap('meta').set('split-b', 2),
+    );
+    server.destroy();
+    return replayRows([{ bytes: first }, { bytes: second }]);
+  }
+
+  it('keeps growing through a healthy handshake whose reconcile keeps failing, and resets once it settles', async () => {
+    const doc = await openDoc();
+    const rows = remoteRows(doc);
+    let replayStatus: number | undefined = 503;
+    const healthy = replayServer(rows);
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
+      replayStatus
+        ? new Response(JSON.stringify({ error: 'UNAVAILABLE' }), {
+            status: replayStatus,
+          })
+        : healthy(input, init),
+    );
+    const timer = recordingTimer();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      reconnectBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: timer.setTimer,
+      }),
+    });
+    const shortHandshake = () => {
+      timer.callbacks.shift()!();
+      socket.open();
+      socket.message({
+        kind: 'missingUpdates',
+        documentId,
+        generation: 3,
+        currentServerSeq: 7,
+        stateHash: rows[1]!.stateHash,
+        updates: [],
+      });
+    };
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() => expect(timer.delays).toEqual([250]));
+    shortHandshake();
+    await vi.waitFor(() => expect(timer.delays).toEqual([250, 500]));
+    shortHandshake();
+    await vi.waitFor(() => expect(timer.delays).toEqual([250, 500, 1000]));
+    replayStatus = undefined;
+    shortHandshake();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        connectivity: 'online',
+      }),
+    );
+    socket.serverClose();
+    expect(timer.delays).toEqual([250, 500, 1000, 250]);
+    await client.dispose();
+  });
+
+  it('does not interrupt a staged upload in flight when a replay failure reconnects', async () => {
+    const doc = await openDoc();
+    const rows = remoteRows(doc);
+    let resolve!: (receipt: {
+      generation: number;
+      updateId: string;
+      serverSeq: number;
+      stateHash: string;
+    }) => void;
+    const enqueueLargeUpdate = vi.fn(
+      () =>
+        new Promise<{
+          generation: number;
+          updateId: string;
+          serverSeq: number;
+          stateHash: string;
+        }>((done) => {
+          resolve = done;
+        }),
+    );
+    const timer = recordingTimer();
+    const { client, head, socket } = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+      fetch: replayServer(rows, { pageStatus: 503 }) as unknown as typeof fetch,
+      reconnectBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: timer.setTimer,
+      }),
+    });
+    const large = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    doc.ydoc.getMap('meta').set('small', true);
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() => expect(timer.delays).toEqual([250]));
+    timer.callbacks.shift()!();
+    socket.open();
+    socket.message(accepted(doc));
+    const stateHash = nextStateHash(digest('a'), large);
+    resolve({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 6,
+      stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        stateHash,
+      }),
+    );
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(
+        socket.sent
+          .map((frame) => JSON.parse(frame))
+          .filter((frame) => frame.kind === 'update')
+          .map((frame) => frame.updateId),
+      ).toEqual(['update-local-2']),
+    );
+    await client.dispose();
   });
 });

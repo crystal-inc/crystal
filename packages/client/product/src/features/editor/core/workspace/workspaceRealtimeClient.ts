@@ -246,6 +246,8 @@ export interface WorkspaceRealtimeClientOptions {
   ) => WorkspaceRealtimeSocket;
   readonly createUpdateId?: () => string;
   readonly scheduleReconnect?: (reconnect: () => void) => () => void;
+  /** Delay policy when `scheduleReconnect` is not supplied. */
+  readonly reconnectBackoff?: ReconnectBackoff;
   /** Clears the in-memory browser authority after an exact unauthenticated signal. */
   readonly onAuthenticationRevoked?: () => void;
   readonly enqueueLargeUpdate?: (
@@ -525,7 +527,7 @@ export function createWorkspaceRealtimeClient(
   const createSocket = options.webSocketFactory ?? defaultSocketFactory;
   const defaultBackoff = options.scheduleReconnect
     ? null
-    : createReconnectBackoff();
+    : (options.reconnectBackoff ?? createReconnectBackoff());
   const scheduleReconnect =
     options.scheduleReconnect ?? defaultBackoff!.schedule;
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
@@ -588,8 +590,13 @@ export function createWorkspaceRealtimeClient(
       inFlightUpdateId = null;
   };
 
-  const resolveHandshake = (): void => {
+  // Settled = handshake done and nothing left to reconcile; only then may the
+  // reconnect backoff start over, so a failing replay keeps growing it.
+  const markConnectionSettled = (): void => {
     defaultBackoff?.reset();
+  };
+
+  const resolveHandshake = (): void => {
     resolveConnection?.();
     resolveConnection = null;
     rejectConnection = null;
@@ -870,7 +877,10 @@ export function createWorkspaceRealtimeClient(
         // A hint merged after the loop's last check must still be served.
         const next = reconcileTarget;
         if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
-        else holdOutgoingUntilReconciled = false;
+        else {
+          holdOutgoingUntilReconciled = false;
+          markConnectionSettled();
+        }
         pump();
       })
       .catch((error: unknown) => {
@@ -1155,6 +1165,7 @@ export function createWorkspaceRealtimeClient(
       }
     }
     resolveHandshake();
+    markConnectionSettled();
     pump();
   };
 
@@ -1287,6 +1298,7 @@ export function createWorkspaceRealtimeClient(
     queueCachedStateMissingFromServer(stateVector);
     publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     resolveHandshake();
+    markConnectionSettled();
     pump();
   };
 
