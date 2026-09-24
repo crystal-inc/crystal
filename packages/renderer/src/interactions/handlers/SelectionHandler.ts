@@ -457,9 +457,9 @@ export class SelectionHandler extends BaseInputHandler {
     const editingState = this.context.state.getEditingState();
 
     // 1. Label hit (screen-space) — clicking a container's name label always
-    //    selects that container, regardless of drill scope. This is the only
-    //    way to select a top-level frame or any section (their bodies are
-    //    label-only).
+    //    selects that container, regardless of drill scope. Sections and
+    //    ordinary top-level frames with children have label-only bodies;
+    //    Auto Layout frames also offer their body as a selection surface.
     const labels = this.context.getPlugin<{
       hitTestLabel(x: number, y: number): string | null;
       hitTestLabelDistance?(x: number, y: number): number | null;

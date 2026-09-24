@@ -448,7 +448,19 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       expect.objectContaining({ text: 'Max 400' }),
     );
     store.clearPreview();
-    expect(producer.build().autoLayoutMarks).toEqual([]);
+    expect(producer.build().autoLayoutMarks).toEqual([
+      {
+        kind: 'content-dash',
+        points: [
+          { x: 0, y: 0 },
+          { x: 320, y: 0 },
+          { x: 320, y: 120 },
+          { x: 0, y: 120 },
+        ],
+        color: context.state.getTheme().selectionColor,
+        state: 'emphasized',
+      },
+    ]);
   });
 
   it('keeps the preview boundary but hides its label when an existing canvas label occupies it', () => {
