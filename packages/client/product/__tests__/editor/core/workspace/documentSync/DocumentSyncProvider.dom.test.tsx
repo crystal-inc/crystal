@@ -133,7 +133,7 @@ async function fixture({ awaitingAuthority = false } = {}) {
           <WorkspaceRealtimeProvider
             documentId={doc.id}
             endpoint='wss://server'
-            webSocketProtocols={['crystal-workspace-v1', 'proof']}
+            webSocketProtocols={['crystal-workspace-v2', 'proof']}
             openDocument={openDocument}
             createClient={createClient}
           >

@@ -63,6 +63,8 @@ export class AuthSessionUnavailableError extends Error {
   }
 }
 
+// Bumped when the realtime wire contract changes; the server closes a retired one.
+const WORKSPACE_REALTIME_SUBPROTOCOL = 'crystal-workspace-v2';
 const BOOTSTRAPPING = Object.freeze({
   status: 'bootstrapping',
 }) satisfies BrowserAuthSnapshot;
@@ -335,7 +337,7 @@ export function createBrowserAuthSession(
     getCsrfToken,
     async requireRealtimeProtocols() {
       return Object.freeze([
-        'crystal-workspace-v1',
+        WORKSPACE_REALTIME_SUBPROTOCOL,
         await getCsrfToken(),
       ]) as readonly [string, string];
     },

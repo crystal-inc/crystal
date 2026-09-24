@@ -158,7 +158,7 @@ async function startConnected(input: {
     document: input.doc,
     roomId: input.doc.id,
     endpoint: 'wss://crystal.test/realtime/workspace',
-    webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+    webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
     head,
     webSocketFactory: factory,
     createUpdateId: vi.fn(() => `update-local-${++updateOrdinal}`),
@@ -548,6 +548,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       if (mode === 'op-log')
         second.message({
           kind: 'missingUpdates',
+          access: 'editor',
           documentId: doc.id,
           generation: 3,
           currentServerSeq: 6,
@@ -743,7 +744,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => {
         const socket = new FakeSocket();
@@ -846,7 +847,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const client = createWorkspaceRealtimeClient({
         document: doc,
         endpoint: 'wss://crystal.test/realtime/workspace',
-        webSocketProtocols: ['crystal-workspace-v1', 'proof'],
+        webSocketProtocols: ['crystal-workspace-v2', 'proof'],
         head,
         webSocketFactory: () => socket,
       });
@@ -924,7 +925,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const client = createWorkspaceRealtimeClient({
         document: doc,
         endpoint: 'wss://crystal.test/realtime/workspace',
-        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
         head,
         webSocketFactory: () => {
           const socket = new FakeSocket();
@@ -1008,7 +1009,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       fetch: fetcher as unknown as typeof fetch,
       reconnectBackoff: { schedule, reset: vi.fn() },
@@ -1278,6 +1279,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
           : {
               kind,
               documentId,
+              access: 'editor',
               generation: 3,
               currentServerSeq: 6,
               stateHash,
@@ -1317,7 +1319,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const client = createWorkspaceRealtimeClient({
         document: doc,
         endpoint: 'wss://crystal.test/realtime/workspace',
-        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
         head,
         webSocketFactory: () => socket,
       });
@@ -1357,7 +1359,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
     });
@@ -1389,7 +1391,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: async () => ['crystal-workspace-v1', proof],
+      webSocketProtocols: async () => ['crystal-workspace-v2', proof],
       webSocketFactory: factory,
       head: createWorkspaceHeadController(doc.id),
       onAuthenticationRevoked: revoked,
@@ -1437,11 +1439,11 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const pending = client.retryConnection();
       const before = sockets.length;
       expect(protocols).toHaveBeenCalledTimes(before + 1);
-      release(['crystal-workspace-v1', proof]);
+      release(['crystal-workspace-v2', proof]);
       await Promise.resolve();
       expect(factory).toHaveBeenLastCalledWith(
         'wss://crystal.test/realtime/workspace',
-        ['crystal-workspace-v1', proof],
+        ['crystal-workspace-v2', proof],
       );
       const socket = sockets[before]!;
       socket.open();
@@ -1469,7 +1471,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       'REALTIME_CLIENT_DISPOSED',
     );
     await client.dispose();
-    release(['crystal-workspace-v1', 'late-proof']);
+    release(['crystal-workspace-v2', 'late-proof']);
     await pending;
     expect(factory).not.toHaveBeenCalled();
   });
@@ -1510,7 +1512,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: factory,
       scheduleReconnect: () => () => undefined,
@@ -1520,14 +1522,16 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(head.store.getSnapshot().serverSequence).toBeNull();
     expect(factory).toHaveBeenCalledWith(
       'wss://crystal.test/realtime/workspace',
-      ['crystal-workspace-v1', 'csrf-proof'],
+      ['crystal-workspace-v2', 'csrf-proof'],
     );
     socket.open();
-    expect(JSON.parse(socket.sent[0]!)).toMatchObject({
+    // A first connection has no head to claim.
+    expect(JSON.parse(socket.sent[0]!)).toEqual({
       kind: 'hello',
       documentId,
       roomId: documentId,
-      lastSeenServerSeq: 0,
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      cursor: null,
     });
     socket.message(accepted(doc));
 
@@ -1555,7 +1559,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -1593,7 +1597,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       createUpdateId: vi.fn(() => 'cached-offline-update'),
@@ -1639,7 +1643,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => sockets.shift()!,
       scheduleReconnect: () => () => undefined,
@@ -1717,7 +1721,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -1865,7 +1869,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => sockets.shift()!,
       createUpdateId,
@@ -1886,7 +1890,11 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const reconnected = client.retryConnection();
     second.open();
     const hello = JSON.parse(second.sent[0]!);
-    expect(hello.lastSeenServerSeq).toBe(5);
+    expect(hello.cursor).toEqual({
+      generation: 3,
+      serverSeq: 5,
+      stateHash: digest('a'),
+    });
     second.message(accepted(doc));
     await reconnected;
     const updateFrame = second.sent
@@ -1950,6 +1958,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const secondHash = nextStateHash(firstHash, secondUpdate);
     const reconnectFrame = {
       kind: 'missingUpdates',
+      access: 'editor',
       documentId,
       generation: 3,
       currentServerSeq: 7,
@@ -2016,7 +2025,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const client = createWorkspaceRealtimeClient({
         document: doc,
         endpoint: 'wss://crystal.test/realtime/workspace',
-        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
         head,
         webSocketFactory: () => socket,
         scheduleReconnect: reconnect.schedule,
@@ -2058,7 +2067,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -2098,7 +2107,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -3113,6 +3122,7 @@ describe('canonical head reconciliation', () => {
     socket.open();
     socket.message({
       kind: 'missingUpdates',
+      access: 'editor',
       documentId,
       generation: 3,
       currentServerSeq: 7,
@@ -3254,7 +3264,7 @@ describe('realtime reconnect backoff', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head: createWorkspaceHeadController(doc.id),
       webSocketFactory: () => socket,
       reconnectBackoff: createReconnectBackoff({
@@ -3299,7 +3309,7 @@ describe('realtime reconnect backoff', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: reconnect.schedule,
@@ -3325,7 +3335,7 @@ describe('realtime reconnect backoff', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -3462,6 +3472,193 @@ describe('realtime reconnect backoff', () => {
     expect(socket.closeCalls).toEqual([]);
     expect(factory).toHaveBeenCalledTimes(1);
     expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    await client.dispose();
+  });
+});
+
+describe('reconnect cursor (workspace protocol v2)', () => {
+  const hellos = (socket: FakeSocket) =>
+    socket.sent
+      .map((frame) => JSON.parse(frame))
+      .filter((frame) => frame.kind === 'hello');
+  const updates = (socket: FakeSocket) =>
+    socket.sent
+      .map((frame) => JSON.parse(frame))
+      .filter((frame) => frame.kind === 'update');
+
+  function missingRows(doc: WorkspaceDoc) {
+    const { server, bytes: first } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('missed-a', 1),
+    );
+    const second = captureUpdate(server, () =>
+      server.getMap('meta').set('missed-b', 2),
+    );
+    server.destroy();
+    return replayRows([{ bytes: first }, { bytes: second }]);
+  }
+
+  it('advertises its verified cursor on reconnect', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({ doc });
+    socket.serverClose(1006);
+    const reconnect = client.retryConnection();
+    socket.open();
+    expect(hellos(socket)[1]).toEqual({
+      kind: 'hello',
+      documentId,
+      roomId: documentId,
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      cursor: { generation: 3, serverSeq: 5, stateHash: digest('a') },
+    });
+    socket.message(accepted(doc));
+    await reconnect;
+    await client.dispose();
+  });
+
+  it('withholds the cursor while the cached-state diff is still owed', async () => {
+    const doc = await openDoc();
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    let socketIndex = 0;
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => sockets[socketIndex++]!,
+      createUpdateId: () => 'owed-cached-diff',
+      scheduleReconnect: () => () => undefined,
+      waitForPendingUpdates: () => ready,
+    });
+    const started = client.start();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    // Made while outgoing is not ready: only the cached-state diff can carry it.
+    doc.ydoc.getMap('meta').set('edit-before-ready', 'kept');
+    release();
+    await vi.waitFor(() => expect(socketIndex).toBe(2));
+    sockets[1]!.open();
+    expect(hellos(sockets[1]!)[0]).toMatchObject({ cursor: null });
+    const serverSnapshot = Y.encodeStateAsUpdate(server);
+    sockets[1]!.message(
+      accepted(doc, {
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        snapshotUpdateDigest: `sha256:${sha256(serverSnapshot)}`,
+        sync: toBase64(
+          Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc.ydoc)),
+        ),
+      }),
+    );
+    await vi.waitFor(() => expect(updates(sockets[1]!)).toHaveLength(1));
+    Y.applyUpdate(
+      server,
+      Uint8Array.from(Buffer.from(updates(sockets[1]!)[0].update, 'base64')),
+    );
+    expect(server.getMap('meta').get('edit-before-ready')).toBe('kept');
+    server.destroy();
+    await client.dispose();
+  });
+
+  it('adopts access from missingUpdates', async () => {
+    const doc = await openDoc();
+    const { client, head, socket } = await startConnected({ doc });
+    socket.serverClose(1006);
+    doc.ydoc.getMap('meta').set('pending-while-offline', true);
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'viewer',
+      documentId,
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      updates: [],
+    });
+    await expect(reconnect).resolves.toBeUndefined();
+    expect(updates(socket)).toHaveLength(0);
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'failed',
+    });
+    expect(socket.closeCalls.at(-1)).toEqual([
+      4400,
+      'workspace protocol violation',
+    ]);
+    await client.dispose();
+  });
+
+  it('goes online and sends pending edits when the verified cursor is at the head', async () => {
+    const doc = await openDoc();
+    const { client, head, socket } = await startConnected({ doc });
+    socket.serverClose(1006);
+    doc.ydoc.getMap('meta').set('pending-at-head', true);
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'editor',
+      documentId,
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      updates: [],
+    });
+    await reconnect;
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'online',
+    });
+    expect(updates(socket)).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('resumes a reconnect through HTTP replay, then sends pending edits', async () => {
+    const doc = await openDoc();
+    const rows = missingRows(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const fetcher = replayServer(rows, { gate });
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetcher as unknown as typeof fetch,
+    });
+    socket.serverClose(1006);
+    doc.ydoc.getMap('meta').set('pending-x', 'x');
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'editor',
+      documentId,
+      generation: 3,
+      currentServerSeq: 7,
+      stateHash: rows[1]!.stateHash,
+      updates: [],
+    });
+    await reconnect;
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    expect(updates(socket)).toHaveLength(0);
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        stateHash: rows[1]!.stateHash,
+      }),
+    );
+    await vi.waitFor(() => expect(updates(socket)).toHaveLength(1));
+    expect(
+      new URL(pageCalls(fetcher)[0]![0]).searchParams.get('afterSeq'),
+    ).toBe('5');
+    expect(doc.ydoc.getMap('meta').get('missed-b')).toBe(2);
     await client.dispose();
   });
 });
