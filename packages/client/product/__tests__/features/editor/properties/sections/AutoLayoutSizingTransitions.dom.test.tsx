@@ -1,6 +1,10 @@
+import { AutoLayoutCanvasPreviewStore } from '../../../../../../../renderer/src/systems/AutoLayoutCanvasPreviewStore';
+import type { SharedEngineContext } from '@repo/renderer';
+import { LocalScene } from '@repo/engine/scene';
+import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createTestNode } from '@repo/engine/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTestNode, createTestComponentIndex } from '@repo/engine/testing';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -31,6 +35,7 @@ interface ChildPatch {
 
 afterEach(() => {
   cleanup();
+  publishCurrentCanvasEngine(null);
   clearLiveTestScene();
 });
 
@@ -128,6 +133,128 @@ async function renderFixture(
 }
 
 describe('auto-layout sizing transitions', () => {
+  it('publishes hover/focus previews and clears them on dismissal and unmount without history', async () => {
+    const { user, doc, undoBefore, graph, unmount } = await renderFixture(
+      'child',
+      LayoutChildInputs,
+      'fixed',
+      hugLayout,
+      { maxWidth: 400 },
+    );
+    const setPreview = vi.fn();
+    const clearPreview = vi.fn();
+    publishCurrentCanvasEngine({
+      id: 'preview',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+      autoLayoutPreview: { setPreview, clearPreview },
+    });
+    await user.click(
+      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
+    );
+    await user.hover(screen.getByRole('option', { name: 'Fill' }));
+    expect(setPreview).toHaveBeenLastCalledWith({
+      target: { kind: 'node', nodeId: 'child' },
+      kind: 'child-sizing',
+      axis: 'horizontal',
+      value: 'fill',
+    });
+    expect(graph.getNode('child')?.components.transform.width).toBe(100);
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
+    await user.keyboard('{Escape}');
+    expect(clearPreview).toHaveBeenCalled();
+    await user.click(
+      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('option', { name: 'Fixed' }),
+      ),
+    );
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('option', { name: 'Fill' }),
+      ),
+    );
+    expect(setPreview).toHaveBeenLastCalledWith({
+      target: { kind: 'node', nodeId: 'child' },
+      kind: 'child-sizing',
+      axis: 'horizontal',
+      value: 'fill',
+    });
+    await user.keyboard('{Escape}');
+    await user.hover(screen.getByLabelText('Toggle size limits'));
+    expect(setPreview).toHaveBeenLastCalledWith({
+      target: { kind: 'node', nodeId: 'child' },
+      kind: 'bounds',
+    });
+    await user.unhover(screen.getByLabelText('Toggle size limits'));
+    await user.click(screen.getByLabelText('Toggle size limits'));
+    expect(setPreview).toHaveBeenLastCalledWith({
+      target: { kind: 'node', nodeId: 'child' },
+      kind: 'bounds',
+    });
+    await user.hover(screen.getByLabelText('Max width'));
+    expect(setPreview).toHaveBeenLastCalledWith({
+      target: { kind: 'node', nodeId: 'child' },
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'max',
+    });
+    clearPreview.mockClear();
+    unmount();
+    expect(clearPreview).toHaveBeenCalled();
+  });
+
+  it('shows the same resulting width on canvas hover and the committed panel edit', async () => {
+    const { user, graph, doc, undoBefore } = await renderFixture(
+      'child',
+      LayoutChildInputs,
+      'fixed',
+    );
+    const pageId = doc.getPages()[0]!.id;
+    const store = new AutoLayoutCanvasPreviewStore({
+      state: {
+        getGraph: () => graph,
+        getActivePageId: () => pageId,
+        getComponentIndex: () => createTestComponentIndex(graph, pageId),
+        getSelection: () => ({
+          targets: new Map([['child', { kind: 'node', nodeId: 'child' }]]),
+        }),
+      },
+      localScene: new LocalScene(graph),
+      requestRender: () => {},
+    } as unknown as SharedEngineContext);
+    publishCurrentCanvasEngine({
+      id: 'parity',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+      autoLayoutPreview: store,
+    });
+    await user.click(
+      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
+    );
+    await user.hover(screen.getByRole('option', { name: 'Fill' }));
+    const preview = store.resolve()[0]!;
+    expect(preview.label).toBe('200');
+    expect(preview.points[1].x - preview.points[0].x).toBe(200);
+    expect(graph.getNode('child')?.components.transform.width).toBe(100);
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
+    await user.click(screen.getByRole('option', { name: 'Fill' }));
+    await waitFor(() =>
+      expect(graph.getNode('child')?.components.transform.width).toBe(
+        Number(preview.label),
+      ),
+    );
+    expect(store.resolve()).toEqual([]);
+    expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
+  });
+
   it('makes a child Fill edit win over parent Hug and reflows in the same receipt', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',

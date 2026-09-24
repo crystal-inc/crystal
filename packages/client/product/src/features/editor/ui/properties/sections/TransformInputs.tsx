@@ -1,3 +1,4 @@
+import { useAutoLayoutCanvasPreview } from '../hooks/useAutoLayoutCanvasPreview';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
 import type { FlexContainerSizing } from '@repo/engine/layout';
@@ -72,17 +73,26 @@ function SizingToggle({
   axis,
   mode,
   onCycle,
+  onPreview,
+  onClearPreview,
 }: {
   axis: 'W' | 'H';
   mode: FlexContainerSizing | symbol;
   onCycle: () => void;
+  onPreview: () => void;
+  onClearPreview: () => void;
 }): ReactNode {
   return (
     <button
       type='button'
+      onMouseEnter={onPreview}
+      onMouseLeave={onClearPreview}
+      onFocus={onPreview}
+      onBlur={onClearPreview}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
+        onClearPreview();
         onCycle();
       }}
       aria-label={`${axis === 'W' ? 'Width' : 'Height'} sizing: ${
@@ -148,6 +158,7 @@ export function TransformInputs({
     : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
   const clipContentInputId = useId();
+  const preview = useAutoLayoutCanvasPreview(selection);
   const firstId = selection.bindingNodeId;
   const singleSceneTarget =
     selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
@@ -184,6 +195,17 @@ export function TransformInputs({
     <SizingToggle
       axis='W'
       mode={layout.widthSizing}
+      onPreview={() =>
+        preview.show({
+          kind: 'container-sizing',
+          axis: 'horizontal',
+          value:
+            isMixed(layout.widthSizing) || layout.widthSizing === 'hug'
+              ? 'fixed'
+              : 'hug',
+        })
+      }
+      onClearPreview={preview.clear}
       onCycle={() =>
         setWidthSizing(
           isMixed(layout.widthSizing) || layout.widthSizing === 'hug'
@@ -199,6 +221,17 @@ export function TransformInputs({
     <SizingToggle
       axis='H'
       mode={layout.heightSizing}
+      onPreview={() =>
+        preview.show({
+          kind: 'container-sizing',
+          axis: 'vertical',
+          value:
+            isMixed(layout.heightSizing) || layout.heightSizing === 'hug'
+              ? 'fixed'
+              : 'hug',
+        })
+      }
+      onClearPreview={preview.clear}
       onCycle={() =>
         setHeightSizing(
           isMixed(layout.heightSizing) || layout.heightSizing === 'hug'

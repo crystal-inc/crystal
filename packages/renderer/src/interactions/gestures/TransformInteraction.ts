@@ -20,6 +20,9 @@ import {
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  canFillAutoLayoutAxis,
+  childFillFixesParent,
   clampLayoutChildSize,
   getNodeAutoLayout,
   hasAutoLayout,
@@ -454,6 +457,60 @@ export class TransformInteraction implements CanvasInteraction {
       const field =
         hit.position === 'e' || hit.position === 'w' ? 'width' : 'height';
       const axis = field === 'width' ? 'horizontal' : 'vertical';
+      if (e.altKey) {
+        const parent = node ? graph.getParent(id) : null;
+        const parentLayout = parent ? getNodeAutoLayout(parent) : null;
+        if (
+          !node ||
+          !parent ||
+          !canFillAutoLayoutAxis(node, parentLayout, axis) ||
+          [node, ...graph.getAncestors(id)].some(
+            (n) =>
+              n.components.appearance.locked ||
+              !n.components.appearance.visible,
+          )
+        )
+          return true;
+        void this.context.state.commit('Resize to Fill', (commitGraph) => {
+          const current = commitGraph.getNode(id);
+          const currentParent = commitGraph.getParent(id);
+          const currentLayout = currentParent
+            ? getNodeAutoLayout(currentParent)
+            : null;
+          if (
+            !current ||
+            !currentParent ||
+            !currentLayout ||
+            !canFillAutoLayoutAxis(current, currentLayout, axis)
+          )
+            return;
+          const item =
+            current.components.layoutChild ?? DEFAULT_FLEX_ITEM_LAYOUT;
+          if (
+            childFillFixesParent(
+              current,
+              currentLayout,
+              commitGraph
+                .getChildren(currentParent.id)
+                .filter(isCurrentFlexFlowChild),
+              axis,
+              'fill',
+            )
+          ) {
+            commitGraph.updateComponent(currentParent.id, 'children', {
+              flexLayout: {
+                ...currentLayout,
+                sizing: { ...currentLayout.sizing, [axis]: 'fixed' },
+              },
+            });
+          }
+          commitGraph.updateComponent(id, 'layoutChild', {
+            ...item,
+            sizing: { ...item.sizing, [axis]: 'fill' },
+          });
+        });
+        return true;
+      }
       if (node && layout) {
         if (layout.sizing[axis] !== 'hug') {
           void this.context.state.commit('Resize to Hug', (commitGraph) => {

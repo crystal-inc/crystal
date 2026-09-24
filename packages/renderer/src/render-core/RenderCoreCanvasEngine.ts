@@ -1,3 +1,5 @@
+import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
+import type { AutoLayoutSizingPreviewPort } from '../systems/autoLayoutSizingPreview';
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
 import type { CanvasStateProvider } from '../types';
 import type {
@@ -1038,6 +1040,7 @@ export class RenderCoreCanvasEngine {
 
   /** Freeze input and wait for all interaction work started before reset. */
   public beginReset(): Promise<void> {
+    this.autoLayoutPreview.clearPreview();
     this.presentationResetting = true;
     this.invalidatePresentation();
     return this.interactions.beginReset();
@@ -1193,7 +1196,19 @@ export class RenderCoreCanvasEngine {
     this.markDirty('context-restore');
   }
 
+  public readonly autoLayoutPreview: AutoLayoutSizingPreviewPort = {
+    setPreview: (preview) => {
+      if (this.context)
+        autoLayoutCanvasPreviewStore(this.context).setPreview(preview);
+    },
+    clearPreview: () => {
+      if (this.context)
+        autoLayoutCanvasPreviewStore(this.context).clearPreview();
+    },
+  };
+
   destroy(): void {
+    this.autoLayoutPreview.clearPreview();
     this.destroyed = true;
     this.invalidatePresentation();
     this.presentationListeners.clear();

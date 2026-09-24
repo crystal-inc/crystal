@@ -1,3 +1,4 @@
+import { autoLayoutCanvasPreviewStore } from '../../systems/AutoLayoutCanvasPreviewStore';
 import { readAutoLayoutInsertion } from './AutoLayoutInsertionPreview';
 import type { Point } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -28,6 +29,44 @@ export function collectAutoLayoutCanvasChrome(
     marks: [],
     labels: [],
   };
+  for (const preview of autoLayoutCanvasPreviewStore(
+    inputs.context,
+  ).resolve()) {
+    result.marks.push({
+      kind: 'content-dash',
+      points: preview.points,
+      color: PADDING_COLOR,
+      state: 'emphasized',
+    });
+    const a = preview.points[preview.axis === 'horizontal' ? 0 : 1];
+    const b = preview.points[preview.axis === 'horizontal' ? 1 : 2];
+    const scale = inputs.context.state.getViewport().scale;
+    const anchorX = (a.x + b.x) / 2;
+    const anchorY = (a.y + b.y) / 2;
+    const widthPx = preview.label.length * 7 + 12;
+    if (
+      Math.hypot(b.x - a.x, b.y - a.y) * scale < widthPx ||
+      result.labels.some(
+        (label) =>
+          Math.abs(label.anchorX - anchorX) * scale < widthPx &&
+          Math.abs(label.anchorY - anchorY) * scale < 24,
+      )
+    )
+      continue;
+    result.labels.push({
+      anchorX,
+      anchorY,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: -1,
+      gapPx: 8,
+      fontSize: LABEL_FONT_PX,
+      color: PADDING_COLOR,
+      align: 'center',
+      text: preview.label,
+    });
+  }
   const insertion = inputs.readOnly
     ? null
     : readAutoLayoutInsertion(inputs.context);

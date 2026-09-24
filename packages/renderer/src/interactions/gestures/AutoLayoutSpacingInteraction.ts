@@ -120,10 +120,15 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     if (this.gesture?.moved && !this.input)
       this.previewDrag(this.gesture.lastPoint, event);
   };
+  private readonly context: SharedEngineContext;
+  private readonly trackInputCommit: (task: Promise<void>) => void;
   constructor(
-    private readonly context: SharedEngineContext,
-    private readonly trackInputCommit: (task: Promise<void>) => void,
-  ) {}
+    context: SharedEngineContext,
+    trackInputCommit: (task: Promise<void>) => void,
+  ) {
+    this.context = context;
+    this.trackInputCommit = trackInputCommit;
+  }
 
   get activeHit(): AutoLayoutCanvasHit | null {
     return this.gesture?.hit ?? null;

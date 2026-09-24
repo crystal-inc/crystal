@@ -1,8 +1,12 @@
+import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
 import {
   chooseAutoLayoutInsertion,
   publishAutoLayoutInsertion,
 } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
-import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import {
+  DEFAULT_FLEX_LAYOUT,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+} from '@repo/engine/layout';
 import {
   resolveAutoLayoutCanvasState,
   type AutoLayoutPointer,
@@ -40,6 +44,7 @@ import {
 } from '@repo/engine/scene';
 import {
   createTestNode,
+  createTestComponentIndex,
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
 import { getDisplayConfig, type NodeComponents } from '@repo/engine/nodes';
@@ -196,6 +201,243 @@ function makeContext(
 }
 
 describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
+  it('previews Fill and min/max boundaries without changing the scene', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { width: 320, height: 120 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      },
+    });
+    const child = createTestNode('rect', {
+      transform: { width: 100, height: 20 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { max: 400 }, vertical: {} },
+      },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([child.id]) },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    const producer = new ChromeProducer(context);
+    const version = graph.getVersion();
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      axis: 'horizontal',
+      kind: 'child-sizing',
+      value: 'fill',
+    });
+    const preview = producer.build();
+    expect(preview.labels).toContainEqual(
+      expect.objectContaining({ text: '320' }),
+    );
+    expect(preview.autoLayoutMarks).toContainEqual(
+      expect.objectContaining({
+        kind: 'content-dash',
+        points: [
+          { x: 0, y: 0 },
+          { x: 320, y: 0 },
+          { x: 320, y: 20 },
+          { x: 0, y: 20 },
+        ],
+      }),
+    );
+    expect(graph.getNode(child.id)?.components.transform.width).toBe(100);
+    expect(graph.getVersion()).toBe(version);
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      axis: 'horizontal',
+      kind: 'bound',
+      bound: 'max',
+    });
+    expect(producer.build().labels).toContainEqual(
+      expect.objectContaining({ text: 'Max 400' }),
+    );
+    store.clearPreview();
+    expect(producer.build().autoLayoutMarks).toEqual([]);
+  });
+
+  it('clears a sizing preview when selection changes, including multi-selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+    });
+    graph.addNode(frame);
+    const selectedIds = new Set([frame.id]);
+    const context = makeContext({}, { graph, selectedIds });
+    const store = autoLayoutCanvasPreviewStore(context);
+    store.setPreview({
+      target: { kind: 'node', nodeId: frame.id },
+      axis: 'horizontal',
+      kind: 'container-sizing',
+      value: 'hug',
+    });
+    expect(store.resolve()).toHaveLength(1);
+    selectedIds.add('other');
+    expect(store.resolve()).toEqual([]);
+    selectedIds.delete('other');
+    expect(store.resolve()).toEqual([]);
+  });
+
+  it('maps a minimum boundary through a rotated ancestor without moving the scene', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createTestNode('frame', {
+      transform: { x: 50, y: 30, rotation: 90, width: 300, height: 200 },
+    });
+    const child = createTestNode('rect', {
+      transform: { x: 10, y: 20, width: 100, height: 40 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 70 }, vertical: {} },
+      },
+    });
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([child.id]) },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      axis: 'horizontal',
+      kind: 'bound',
+      bound: 'min',
+    });
+    const preview = store.resolve()[0]!;
+    expect(preview.label).toBe('Min 70');
+    expect(
+      Math.hypot(
+        preview.points[1].x - preview.points[0].x,
+        preview.points[1].y - preview.points[0].y,
+      ),
+    ).toBeCloseTo(70);
+    expect(preview.points[1].x).toBeCloseTo(preview.points[0].x);
+    expect(graph.getNode(child.id)?.components.transform.width).toBe(100);
+    graph.updateComponent(parent.id, 'appearance', { locked: true });
+    expect(store.resolve()).toEqual([]);
+  });
+
+  it('previews all authored limits and omits absent bounds', () => {
+    const graph = createStandaloneSceneGraph();
+    const child = createTestNode('rect', {
+      transform: { width: 100, height: 40 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 70, max: 300 }, vertical: { max: 60 } },
+      },
+    });
+    graph.addNode(child);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([child.id]) },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    store.setPreview({
+      target: { kind: 'node', nodeId: child.id },
+      kind: 'bounds',
+    });
+    expect(store.resolve().map((item) => item.label)).toEqual([
+      'Min 70',
+      'Max 300',
+      'Max 60',
+    ]);
+    graph.updateComponent(child.id, 'layoutChild', {
+      bounds: { horizontal: {}, vertical: {} },
+    });
+    expect(store.resolve()).toEqual([]);
+  });
+
+  it('respects restricted instance sizing and previews authored occurrence bounds without mutation', () => {
+    const graph = createStandaloneSceneGraph();
+    const layerId = componentLayerId('child');
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    const variant = {
+      ...createTestNode('frame', {
+        transform: { width: 200, height: 100 },
+        componentVariant: { coordinates: {} },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+      }),
+      id: 'variant',
+    };
+    const child = createTestNode('rect', {
+      transform: { width: 40, height: 20 },
+      componentLayer: { id: layerId },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 70 }, vertical: {} },
+      },
+    });
+    const instance = createTestNode('frame', {
+      transform: { x: 300, y: 100, width: 200, height: 100 },
+      instance: { componentSetId: set.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(child, variant.id);
+    graph.addNode(instance);
+    const target = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const;
+    const context = makeContext(
+      {},
+      {
+        graph,
+        componentIndex: createTestComponentIndex(graph, 'page'),
+        selection: targetSelection([target]),
+      },
+    );
+    const store = autoLayoutCanvasPreviewStore(context);
+    const before = graph.getVersion();
+    store.setPreview({
+      target,
+      kind: 'child-sizing',
+      axis: 'horizontal',
+      value: 'fill',
+    });
+    expect(store.resolve()).toEqual([]);
+    store.setPreview({
+      target,
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'min',
+    });
+    const preview = store.resolve()[0]!;
+    expect(preview.label).toBe('Min 70');
+    expect(preview.points).toEqual([
+      { x: 300, y: 100 },
+      { x: 370, y: 100 },
+      { x: 370, y: 120 },
+      { x: 300, y: 120 },
+    ]);
+    expect(graph.getVersion()).toBe(before);
+    expect(
+      graph.getNode(child.id)?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fixed');
+    expect(
+      graph.getNode(instance.id)?.components.instanceOverrides?.properties,
+    ).toEqual([]);
+  });
+
   it('emits the published insertion slot with a creation tool and no spacing pointer', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createTestNode('frame', {
