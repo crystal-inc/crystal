@@ -69,9 +69,6 @@ const OBSERVED_STORES: readonly StoreApi<unknown>[] = [
  *
  * - `setAssetByteResolver` (a `@repo/renderer` global) — `createRenderCoreEngine`
  *   re-installs it on every boot, before any frame runs.
- * - `useSceneStore.graph` pointing at a destroyed graph — `attachSceneGraph`
- *   replaces `graph`, `version` and `structuralVersion` wholesale on the next
- *   boot. (It is reset here anyway, since the store is reset as a whole.)
  */
 export function __resetForMeasurement(): void {
   // FIRST: the viewport's in-flight animation frame id is module-level, not

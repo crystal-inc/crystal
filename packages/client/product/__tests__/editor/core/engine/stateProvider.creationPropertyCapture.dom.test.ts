@@ -278,8 +278,10 @@ describe('CanvasStateProvider creation-property capture — real canvas gestures
       height: 160,
     });
 
-    detachOtherGraph();
+    // Release the old editor observer before detaching the active replacement
+    // graph. The store now correctly publishes null after its final owner leaves.
     await harness.cleanup();
+    detachOtherGraph();
     await otherDoc.destroy();
   });
 });

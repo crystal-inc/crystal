@@ -153,11 +153,17 @@ beforeEach(() => {
   openCalls.length = 0;
   activePageState.activePageId = null;
   vi.clearAllMocks();
+  delete window.__seed;
+  delete window.__seedTokens;
+  delete window.__designerDebug;
 });
 
 afterEach(() => {
   cleanup();
   setCurrentDoc(null);
+  delete window.__seed;
+  delete window.__seedTokens;
+  delete window.__designerDebug;
   vi.restoreAllMocks();
 });
 
@@ -183,6 +189,30 @@ describe('useBootstrapWorkspace', () => {
     unmount();
     expect(getCurrentDoc()).toBeNull();
     expect(document.destroyed).toBe(false);
+  });
+
+  it('removes document-bound dev helpers when the editor unmounts', async () => {
+    const { unmount } = renderHook(() =>
+      useBootstrapWorkspace('ws-debug-cleanup'),
+    );
+    const doc = new FakeDoc('debug-cleanup');
+
+    await act(async () => {
+      openCalls[0]!.resolve({ workspaceId: 'ws-debug-cleanup', doc });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(window.__seed).toBeTypeOf('function');
+    expect(window.__seedTokens).toBeTypeOf('function');
+    expect(window.__designerDebug).toBeDefined();
+
+    unmount();
+
+    expect(window.__seed).toBeUndefined();
+    expect(window.__seedTokens).toBeUndefined();
+    expect(window.__designerDebug).toBeUndefined();
+    expect(doc.destroyed).toBe(true);
   });
 
   it('publishes the doc to currentDoc once bootstrap resolves', async () => {
@@ -297,6 +327,11 @@ describe('useBootstrapWorkspace', () => {
     });
 
     expect((getCurrentDoc() as unknown as FakeDoc | null)?.id).toBe('B');
+    const winnerHelpers = {
+      seed: window.__seed,
+      seedTokens: window.__seedTokens,
+      debug: window.__designerDebug,
+    };
 
     // Loser A resolves second. Its .then() runs with cancelled=true,
     // calls A.dispose() — must NOT touch currentDoc.
@@ -311,6 +346,9 @@ describe('useBootstrapWorkspace', () => {
     expect(final?.id).toBe('B');
     expect(docA.destroyed).toBe(true);
     expect(docB.destroyed).toBe(false);
+    expect(window.__seed).toBe(winnerHelpers.seed);
+    expect(window.__seedTokens).toBe(winnerHelpers.seedTokens);
+    expect(window.__designerDebug).toBe(winnerHelpers.debug);
   });
 
   it('preserves activePageId when loser resolves AFTER winner (StrictMode race vs shared store)', async () => {
