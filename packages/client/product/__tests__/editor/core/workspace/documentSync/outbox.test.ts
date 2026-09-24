@@ -1,7 +1,94 @@
 import { IDBFactory } from 'fake-indexeddb';
 import fc from 'fast-check';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
+
+it('reserves concurrent updates before asynchronous hashing and schedules without reading bytes', async () => {
+  const indexedDB = new IDBFactory();
+  const outbox = new DocumentSyncOutbox({ indexedDB });
+  const concurrent = new DocumentSyncOutbox({ indexedDB });
+  await concurrent.hasUpdate('a', 'w');
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    bytes: new Uint8Array([1]),
+  };
+  let release!: () => void;
+  let started!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const hashing = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const hashingSpy = vi
+    .spyOn(crypto.subtle, 'digest')
+    .mockImplementationOnce(async (...args) => {
+      started();
+      await blocked;
+      return digest(...args);
+    });
+  try {
+    const first = outbox.freezeUpdate({ ...input, updateId: 'first' });
+    await hashing;
+    await Promise.all([
+      concurrent.freezeUpdate({ ...input, updateId: 'second' }),
+      outbox.freezeUpdate({ ...input, updateId: 'third' }),
+    ]);
+    const reopened = new DocumentSyncOutbox({ indexedDB });
+    // Recovery can finish the durable first record while its original hasher is suspended.
+    expect((await reopened.list('a')).map((record) => record.updateId)).toEqual(
+      ['first', 'second', 'third'],
+    );
+    const reading = vi.spyOn(Blob.prototype, 'arrayBuffer');
+    try {
+      expect(await reopened.listEntries('a')).toHaveLength(3);
+      expect(reading).not.toHaveBeenCalled();
+    } finally {
+      reading.mockRestore();
+    }
+    release();
+    await first;
+  } finally {
+    release();
+    hashingSpy.mockRestore();
+  }
+});
+
+it('recovers exact bytes and ordering after interruption between durable reservation and digest', async () => {
+  const indexedDB = new IDBFactory();
+  const original = new DocumentSyncOutbox({ indexedDB });
+  const input = {
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    bytes: new Uint8Array([1, 2, 3]),
+  };
+  const hashing = vi
+    .spyOn(crypto.subtle, 'digest')
+    .mockRejectedValueOnce(new Error('Process stopped'));
+  try {
+    await expect(
+      original.freezeUpdate({ ...input, updateId: 'first' }),
+    ).rejects.toThrow('Process stopped');
+  } finally {
+    hashing.mockRestore();
+  }
+  const reopened = new DocumentSyncOutbox({ indexedDB });
+  await reopened.freezeUpdate({ ...input, updateId: 'second' });
+  const records = await reopened.list('a');
+  expect(records.map((record) => record.updateId)).toEqual(['first', 'second']);
+  expect(records[0]).toMatchObject({
+    bytes: input.bytes,
+    sha256: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+  });
+  expect(
+    await reopened.freezeUpdate({ ...input, updateId: 'first' }),
+  ).toMatchObject({ operationId: records[0]?.operationId });
+  expect(await reopened.listEntries('a')).toHaveLength(2);
+});
 
 it('stores immutable binary handles so transfer metadata does not serialize the full byte array', async () => {
   const indexedDB = new IDBFactory();
