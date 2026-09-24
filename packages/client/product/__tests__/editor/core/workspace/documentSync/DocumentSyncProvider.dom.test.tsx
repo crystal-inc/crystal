@@ -413,6 +413,67 @@ it('reads persisted local edits when navigation closes the editor before a missi
   expect(f.start).not.toHaveBeenCalled();
 });
 
+it('reopens the losing local seed after a lost existing response and releases it for state-vector reconciliation', async () => {
+  const f = await fixture();
+  const canonical = new Y.Doc();
+  Y.applyUpdate(canonical, f.doc.captureSnapshot().update);
+  canonical.getMap('local-edit').set('remote', 'Winner edit');
+  f.doc.ydoc.getMap('local-edit').set('local', 'Losing seed edit');
+  const seed = await f.outbox.freezeSeed({
+    accountId: 'account-a',
+    workspaceId: f.doc.id,
+    bytes: f.doc.captureSnapshot().update,
+  });
+  const outcome = {
+    status: 'existing' as const,
+    documentId: f.doc.id,
+    generation: 1,
+    snapshotDigest: `sha256:${'a'.repeat(64)}`,
+    requestDigest: `sha256:${seed.sha256}`,
+  };
+  f.commit.mockRejectedValue(new Error('Lost response'));
+  const first = render(<f.App />);
+  await waitFor(() => expect(f.commit).toHaveBeenCalled());
+  expect(f.start).not.toHaveBeenCalled();
+  f.doc.ydoc.getMap('local-edit').set('later', 'After seed freeze');
+  first.unmount();
+  f.commit.mockResolvedValue(outcome);
+  // A fresh provider/runtime resumes the durable operation and opens local storage.
+  const second = render(<f.App />);
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.createDocumentSync).toHaveBeenCalledTimes(2);
+  expect(f.upload).toHaveBeenCalledOnce();
+  expect(await f.outbox.list('account-a')).toHaveLength(0);
+  const reopened = f.createClient.mock.calls.at(-1)![0].document;
+  expect(reopened.id).toBe(seed.workspaceId);
+  expect(reopened.ydoc.getMap('local-edit').toJSON()).toEqual({
+    local: 'Losing seed edit',
+    later: 'After seed freeze',
+  });
+  // The seed outcome has not marked these bytes server-persisted or overwritten
+  // them. The existing realtime state-vector exchange can deliver both sides.
+  const localDelta = Y.encodeStateAsUpdate(
+    reopened.ydoc,
+    Y.encodeStateVector(canonical),
+  );
+  const remoteDelta = Y.encodeStateAsUpdate(
+    canonical,
+    Y.encodeStateVector(reopened.ydoc),
+  );
+  Y.applyUpdate(canonical, localDelta);
+  Y.applyUpdate(reopened.ydoc, remoteDelta);
+  expect(canonical.getMap('local-edit').toJSON()).toEqual({
+    remote: 'Winner edit',
+    local: 'Losing seed edit',
+    later: 'After seed freeze',
+  });
+  expect(reopened.ydoc.getMap('local-edit').toJSON()).toEqual(
+    canonical.getMap('local-edit').toJSON(),
+  );
+  second.unmount();
+  canonical.destroy();
+});
+
 it('retries a failed transfer using the same frozen bytes without interrupting the editor', async () => {
   const f = await fixture();
   f.probe.mockResolvedValue({ status: 'missing' });

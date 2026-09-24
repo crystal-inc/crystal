@@ -322,6 +322,53 @@ it('does not clear immutable bytes when a receipt refers to another snapshot', a
   expect((await f.outbox.get(seed.operationId))?.state).toBe('committing');
 });
 
+it.each([true, false])(
+  'validates an existing outcome against frozen request bytes (matching: %s)',
+  async (matching) => {
+    const f = fixture();
+    const seed = await f.outbox.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'w',
+      bytes: Uint8Array.of(7),
+    });
+    const outcome = {
+      status: 'existing',
+      documentId: 'w',
+      generation: 1,
+      snapshotDigest: `sha256:${'a'.repeat(64)}`,
+      requestDigest: `sha256:${matching ? seed.sha256 : 'b'.repeat(64)}`,
+    };
+    const commit = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Lost response'))
+      .mockResolvedValue(outcome);
+    const onReceipt = vi.fn();
+    const make = () =>
+      new DocumentSyncCoordinator({
+        outbox: f.outbox,
+        transport: { upload: f.upload },
+        createTicket: f.createTicket,
+        commit,
+        onReceipt,
+        getAccountId: () => 'a',
+      });
+    await expect(make().resume('a')).rejects.toThrow('Lost response');
+    if (matching) {
+      await make().resume('a');
+      expect(await f.outbox.get(seed.operationId)).toBeNull();
+      expect(onReceipt).toHaveBeenCalledWith(
+        expect.objectContaining({ operationId: seed.operationId }),
+        outcome,
+      );
+    } else {
+      await expect(make().resume('a')).rejects.toThrow('receipt');
+      expect((await f.outbox.get(seed.operationId))?.bytes).toEqual(seed.bytes);
+      expect(onReceipt).not.toHaveBeenCalled();
+    }
+    expect(f.upload).toHaveBeenCalledTimes(1);
+  },
+);
+
 it('resumes the same ticket and operation after an interrupted transfer', async () => {
   const f = fixture();
   const seed = await f.outbox.freezeSeed({
