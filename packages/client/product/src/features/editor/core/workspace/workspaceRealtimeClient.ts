@@ -8,6 +8,10 @@ import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
+  LargeUpdateInput,
+  LargeUpdateReceipt,
+} from './documentSync/documentSyncRuntime';
+import type {
   AppliedWorkspaceAuthorityV1,
   WorkspaceHeadController,
 } from './workspaceHead';
@@ -17,6 +21,7 @@ const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 // carry the complete snapshot. Match the server snapshot store's 128 MiB budget.
 const MAX_DOCUMENT_FRAME_BYTES = 128 * 1024 * 1024;
 const MAX_STATE_VECTOR_BYTES = 2_000_000;
+const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
 const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
   kind: 'workspace-realtime-remote',
 });
@@ -224,6 +229,9 @@ export interface WorkspaceRealtimeClientOptions {
   readonly scheduleReconnect?: (reconnect: () => void) => () => void;
   /** Clears the in-memory browser authority after an exact unauthenticated signal. */
   readonly onAuthenticationRevoked?: () => void;
+  readonly enqueueLargeUpdate?: (
+    input: LargeUpdateInput,
+  ) => Promise<LargeUpdateReceipt>;
   readonly readLatestReceipt?: (
     document: WorkspaceDoc,
   ) => DesignAgentCommitReceiptV1 | null;
@@ -460,6 +468,8 @@ export function createWorkspaceRealtimeClient(
     options.readLatestReceipt ?? defaultReadLatestReceipt;
   const pending: PendingUpdate[] = [];
   const seenUpdates = new Map<string, SeenUpdate>();
+  const stagedUpdates = new Set<string>();
+  const stagedReceipts = new Map<string, LargeUpdateReceipt>();
   let socket: WorkspaceRealtimeSocket | null = null;
   let detachSocketListeners: (() => void) | null = null;
   let socketEpoch = 0;
@@ -619,7 +629,6 @@ export function createWorkspaceRealtimeClient(
       socket?.readyState !== 1 ||
       head.connectivity !== 'online' ||
       head.generation === null ||
-      inFlightUpdateId !== null ||
       pending.length === 0
     ) {
       return;
@@ -631,6 +640,26 @@ export function createWorkspaceRealtimeClient(
       return;
     }
     const next = pending[0]!;
+    const receipt = stagedReceipts.get(next.updateId);
+    if (receipt) {
+      handleAcceptedUpdate(
+        { kind: 'updateAccepted', documentId, ...receipt },
+        true,
+      );
+      return;
+    }
+    if (inFlightUpdateId !== null) return;
+    if (stagedUpdates.has(next.updateId)) {
+      inFlightUpdateId = next.updateId;
+      return;
+    }
+    if (
+      4 * Math.ceil(next.update.byteLength / 3) >
+      MAX_WEBSOCKET_UPDATE_CHARACTERS
+    ) {
+      stageUpdate(next, head.generation);
+      return;
+    }
     const frame: WorkspaceRealtimeClientUpdateFrameV1 = Object.freeze({
       kind: 'update',
       documentId,
@@ -644,6 +673,7 @@ export function createWorkspaceRealtimeClient(
 
   const handleAcceptedUpdate = (
     frame: Extract<ServerFrame, { kind: 'updateAccepted' }>,
+    durableReceipt = false,
   ): void => {
     const head = options.head.store.getSnapshot();
     assertDocumentFence(frame, documentId, head.generation);
@@ -661,10 +691,35 @@ export function createWorkspaceRealtimeClient(
     if (head.serverSequence === null || head.stateHash === null) {
       throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
     }
-    if (frame.serverSeq !== head.serverSequence + 1) {
+    const prior = seenUpdates.get(frame.updateId);
+    if (
+      prior &&
+      (prior.serverSequence !== frame.serverSeq ||
+        prior.stateHash !== frame.stateHash ||
+        prior.updateHash !== hashUpdate(update.update))
+    ) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
+    }
+    if (frame.serverSeq <= head.serverSequence && !prior && !durableReceipt) {
+      // A snapshot proves the head, not this operation's identity. Recommit
+      // the frozen bytes/ID so the durable op-log checks their digest before
+      // accepting an old receipt; never infer acceptance from sequence alone.
+      stageUpdate(update, frame.generation, frame);
+      return;
+    }
+    if (frame.serverSeq > head.serverSequence + 1) {
+      if (durableReceipt) {
+        retryFromServer();
+        return;
+      }
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_SEQUENCE_GAP');
     }
-    if (advanceStateHash(head.stateHash, update.update) !== frame.stateHash) {
+    if (
+      (frame.serverSeq === head.serverSequence + 1 &&
+        advanceStateHash(head.stateHash, update.update) !== frame.stateHash) ||
+      (frame.serverSeq === head.serverSequence &&
+        frame.stateHash !== head.stateHash)
+    ) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     seenUpdates.set(
@@ -677,14 +732,66 @@ export function createWorkspaceRealtimeClient(
     );
     const index = pending.findIndex((item) => item.updateId === frame.updateId);
     pending.splice(index, 1);
+    stagedReceipts.delete(frame.updateId);
+    stagedUpdates.delete(frame.updateId);
     if (cachedPendingUpdateId === frame.updateId) {
       cachedPendingUpdateId = null;
       cachedStateAtAttach = null;
     }
     inFlightUpdateId = null;
-    publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    if (frame.serverSeq > head.serverSequence)
+      publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     pump();
   };
+
+  // HTTP work runs outside the incoming frame chain so remote edits remain live.
+  function stageUpdate(
+    update: PendingUpdate,
+    generation: number,
+    expected?: LargeUpdateReceipt,
+  ): void {
+    if (stagedUpdates.has(update.updateId)) return;
+    if (!options.enqueueLargeUpdate)
+      throw new WorkspaceRealtimeProtocolError(
+        'DURABLE_UPDATE_TRANSPORT_REQUIRED',
+      );
+    inFlightUpdateId = update.updateId;
+    stagedUpdates.add(update.updateId);
+    void options
+      .enqueueLargeUpdate({
+        workspaceId: documentId,
+        generation,
+        updateId: update.updateId,
+        bytes: update.update.slice(),
+      })
+      .then((receipt) => {
+        if (
+          disposed ||
+          !pending.some((item) => item.updateId === update.updateId)
+        )
+          return;
+        if (
+          receipt.generation !== generation ||
+          receipt.updateId !== update.updateId ||
+          !sequenceSchema.safeParse(receipt.serverSeq).success ||
+          !digestSchema.safeParse(receipt.stateHash).success ||
+          (expected &&
+            (expected.serverSeq !== receipt.serverSeq ||
+              expected.stateHash !== receipt.stateHash))
+        ) {
+          throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
+        }
+        stagedReceipts.set(update.updateId, receipt);
+        if (options.head.store.getSnapshot().connectivity === 'online')
+          handleAcceptedUpdate(
+            { kind: 'updateAccepted', documentId, ...receipt },
+            true,
+          );
+      })
+      .catch((error: unknown) => {
+        if (!disposed) failProtocol(error);
+      });
+  }
 
   const handleBootstrap = (
     frame: Extract<
@@ -946,6 +1053,10 @@ export function createWorkspaceRealtimeClient(
     );
     const previous = socket;
     socket = null;
+    // A replaced socket cannot deliver its ACK. Replay its exact queued ID;
+    // application-owned staged commits continue independently of this socket.
+    if (inFlightUpdateId !== null && !stagedUpdates.has(inFlightUpdateId))
+      inFlightUpdateId = null;
     clearSocketListeners();
     previous?.close(1000, 'workspace reconnect');
     const epoch = ++socketEpoch;
