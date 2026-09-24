@@ -123,6 +123,10 @@ describe('ProductApp editor route composition', () => {
         }),
     });
     await session.bootstrap();
+    // A returning profile: the local cache renders before the server answers.
+    const cached = await WorkspaceDoc.open({ workspaceId });
+    await cached.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 150));
     const capture = vi.spyOn(WorkspaceDoc.prototype, 'captureSnapshot');
     const probe = vi.fn(
       () => new Promise<{ status: 'existing' }>(() => undefined),
@@ -179,6 +183,73 @@ describe('ProductApp editor route composition', () => {
     expect(createDocumentSync).toHaveBeenCalledOnce();
     expect(probe).toHaveBeenCalledOnce();
     expect(screen.queryByText('Retry connection')).toBeNull();
+    view.unmount();
+    session.invalidate();
+  });
+
+  it('waits for the server before seeding a document this profile has never cached', async () => {
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://server',
+      fetch: async () =>
+        Response.json({
+          principal: {
+            userId: 'account-a',
+            sessionId: 'session-a',
+            email: 'a@example.test',
+            roles: ['user'],
+          },
+          csrfToken: 'proof',
+          expiresAt: Date.now() + 3600_000,
+          refreshAfter: Date.now() + 3500_000,
+          providers: [],
+        }),
+    });
+    await session.bootstrap();
+    const capture = vi.spyOn(WorkspaceDoc.prototype, 'captureSnapshot');
+    const probe = vi.fn(
+      () => new Promise<{ status: 'existing' }>(() => undefined),
+    );
+    const local = createLocalProductServices();
+    const fake = createFakeWorkspaceCatalog();
+    window.history.replaceState(
+      null,
+      '',
+      `/editor/uncached-${crypto.randomUUID()}`,
+    );
+    const view = render(
+      <ProductApp
+        composition={{
+          screens: {},
+          services: {
+            ...local,
+            auth: { session },
+            createDocumentSync: () =>
+              createDocumentSyncRuntime({
+                session,
+                probe,
+                createCoordinator: () => ({
+                  hasPendingSeed: async () => false,
+                  hasPendingUpdate: async () => false,
+                  enqueueSeed: async () => undefined,
+                  enqueueUpdate: async () => undefined,
+                  resume: async () => undefined,
+                  stop: async () => undefined,
+                }),
+              }),
+            workspaceCatalog: {
+              ...local.workspaceCatalog,
+              createWorkspaceCatalog: async () => fake.catalog,
+            },
+          },
+        }}
+      />,
+    );
+    await waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    expect(screen.getByText('Opening workspace…')).toBeTruthy();
+    expect(
+      screen.queryByRole('banner', { name: 'Editor titlebar' }),
+    ).toBeNull();
+    expect(capture).not.toHaveBeenCalled();
     view.unmount();
     session.invalidate();
   });

@@ -222,6 +222,11 @@ export function createDocumentSyncRuntime(input: {
           (await (input.openDocument ?? WorkspaceDoc.open)({ workspaceId }));
         try {
           if (!stillPending()) return;
+          // A document awaiting authority is seeded only once the server
+          // reports it missing; this is the creator path.
+          if (document.isAwaitingAuthority())
+            await document.completeFreshHydration('seed');
+          if (!stillPending()) return;
           job.bytes = document.captureSnapshot().update;
         } finally {
           if (!attached) await document.destroy();

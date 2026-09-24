@@ -3,10 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import * as Y from 'yjs';
+import {
+  createBrowserAuthSession,
+  type BrowserAuthSession,
+} from '@/features/auth/authSession';
 import {
   WorkspaceRealtimeProvider,
+  type WorkspaceRealtimeOpenDocument,
   type WorkspaceRealtimeProviderClientFactory,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import type { WorkspaceRealtimeClientOptions } from '@/features/editor/core/workspace/workspaceRealtimeClient';
+import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import type { DocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import {
   useWorkspaceDoc,
   useWorkspaceHeadSnapshot,
@@ -202,5 +211,168 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     expect((await screen.findByTestId('doc')).textContent).toBe('document-2');
     expect(openDocument).toHaveBeenCalledTimes(2);
     view.unmount();
+  });
+});
+
+const REMOTE = Symbol('authoritative-remote');
+
+async function authenticatedSession(): Promise<BrowserAuthSession> {
+  const session = createBrowserAuthSession({
+    baseUrl: 'https://server',
+    fetch: vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            principal: {
+              userId: 'account-a',
+              sessionId: 'session-a',
+              email: 'a@example.test',
+              roles: ['user'],
+            },
+            csrfToken: 'proof',
+            expiresAt: Date.now() + 3600_000,
+            refreshAfter: Date.now() + 3500_000,
+            providers: [],
+          }),
+        ),
+    ),
+  });
+  await session.bootstrap();
+  return session;
+}
+
+function connectedSync(): DocumentSyncRuntime {
+  return {
+    start: () => () => undefined,
+    ensureConnected: (_document, connected) => {
+      queueMicrotask(connected);
+      return () => undefined;
+    },
+    enqueueLargeUpdate: vi.fn(),
+    waitForPendingUpdates: vi.fn(async () => undefined),
+  };
+}
+
+describe('WorkspaceRealtimeProvider fresh hydration', () => {
+  async function renderJoiningClient(
+    start: (options: WorkspaceRealtimeClientOptions) => Promise<void>,
+  ) {
+    const session = await authenticatedSession();
+    const localOrigins: unknown[] = [];
+    const openDocument = vi.fn(
+      async (input: Parameters<WorkspaceRealtimeOpenDocument>[0]) => {
+        const doc = await WorkspaceTesting.open(input);
+        docs.push(doc);
+        doc.ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
+          if (origin !== REMOTE) localOrigins.push(origin);
+        });
+        return doc;
+      },
+    );
+    const createClient: WorkspaceRealtimeProviderClientFactory = vi.fn(
+      (options) => ({
+        start: () => start(options),
+        dispose: vi.fn(async () => undefined),
+        retryConnection: vi.fn(async () => undefined),
+      }),
+    );
+    render(
+      <DocumentSyncProvider
+        session={session}
+        createDocumentSync={() => connectedSync()}
+      >
+        <WorkspaceRealtimeProvider
+          documentId='shared-document'
+          endpoint='wss://crystal.test/realtime/workspace'
+          webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+          openDocument={openDocument}
+          createClient={createClient}
+          fallback={<p role='status'>Opening workspace…</p>}
+        >
+          <Probe />
+        </WorkspaceRealtimeProvider>
+      </DocumentSyncProvider>,
+    );
+    return { session, openDocument, localOrigins };
+  }
+
+  it('hydrates a joining client from the authoritative state without seeding a page', async () => {
+    const creator = await createDoc('shared-document');
+    const [creatorPage] = creator.getPages();
+    let joined!: WorkspaceDoc;
+    const { session, localOrigins } = await renderJoiningClient(
+      async (options) => {
+        joined = options.document;
+        Y.applyUpdate(
+          options.document.ydoc,
+          creator.captureSnapshot().update,
+          REMOTE,
+        );
+        options.head.publishApplied({
+          generation: 1,
+          serverSequence: 1,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+          lastDesignAgentReceipt: null,
+        });
+      },
+    );
+    expect((await screen.findByTestId('doc')).textContent).toBe(
+      'shared-document',
+    );
+    expect(joined.getPages().map((page) => page.id)).toEqual([creatorPage!.id]);
+    expect(localOrigins).toEqual([]);
+    session.invalidate();
+  });
+
+  it('keeps the fallback while the authoritative head has not arrived', async () => {
+    const { session, openDocument } = await renderJoiningClient(
+      () => new Promise<void>(() => undefined),
+    );
+    await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
+    expect(openDocument.mock.calls[0]![0].onFreshDocument).toBeTypeOf(
+      'function',
+    );
+    expect(await screen.findByRole('status')).toBeTruthy();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('shows the failure surface when sync fails before authority arrives', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.setConnectivity('failed', 'document-integrity');
+    });
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('keeps seeding locally when no document sync can answer for the server', async () => {
+    const openDocument = vi.fn(
+      async (input: Parameters<WorkspaceRealtimeOpenDocument>[0]) => {
+        const doc = await WorkspaceTesting.open(input);
+        docs.push(doc);
+        return doc;
+      },
+    );
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='local-only'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        openDocument={openDocument}
+        createClient={() => ({
+          start: vi.fn(async () => undefined),
+          dispose: vi.fn(async () => undefined),
+          retryConnection: vi.fn(async () => undefined),
+        })}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+    expect((await screen.findByTestId('doc')).textContent).toBe('local-only');
+    expect(openDocument.mock.calls[0]![0].onFreshDocument).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
   WorkspaceConnectionProvider,
@@ -18,10 +18,14 @@ import {
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
+import { hydrateFromAuthority } from './hydrateFromAuthority';
 
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
+  onFreshDocument?: WorkspaceDocOptions['onFreshDocument'];
 }) => Promise<WorkspaceDoc>;
+
+const awaitAuthority = async () => 'await-authority' as const;
 
 export type WorkspaceRealtimeProviderClientFactory = (
   options: WorkspaceRealtimeClientOptions,
@@ -105,8 +109,23 @@ function WorkspaceRealtimeDocumentProvider({
   useMountEffect(() => {
     let cancelled = false;
     let detachSync: (() => void) | undefined;
+    let detachAuthority: (() => void) | undefined;
+    const fail = (error: unknown) => {
+      if (cancelled) return;
+      setFailure(
+        error instanceof Error
+          ? error.message
+          : 'Could not open this workspace.',
+      );
+      onError?.(error);
+    };
     const opening = lifecycle.open(async () => {
-      const document = await openDocument({ workspaceId: documentId });
+      // Only the sync runtime can report a missing document and seed it, so
+      // without one a fresh document keeps its local seed.
+      const document = await openDocument({
+        workspaceId: documentId,
+        onFreshDocument: sync ? awaitAuthority : undefined,
+      });
       let unpublishHead: (() => void) | undefined;
       try {
         const head = createWorkspaceHeadController(documentId);
@@ -150,7 +169,17 @@ function WorkspaceRealtimeDocumentProvider({
     void opening
       .then((opened) => {
         if (cancelled) return;
-        setResource(opened);
+        detachAuthority = hydrateFromAuthority(
+          opened.document,
+          opened.head.store,
+          fail,
+        );
+        opened.document.whenHydrated().then(
+          () => {
+            if (!cancelled) setResource(opened);
+          },
+          () => undefined,
+        );
         let connecting = false;
         const connect = () => {
           if (cancelled || connecting) return;
@@ -163,19 +192,11 @@ function WorkspaceRealtimeDocumentProvider({
         if (sync) detachSync = sync.ensureConnected(opened.document, connect);
         else connect();
       })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setFailure(
-            error instanceof Error
-              ? error.message
-              : 'Could not open this workspace.',
-          );
-          onError?.(error);
-        }
-      });
+      .catch(fail);
 
     return () => {
       cancelled = true;
+      detachAuthority?.();
       detachSync?.();
       void lifecycle.drain(opening);
     };
