@@ -2,7 +2,7 @@ name: crystal-native
 options:
   bundleIdPrefix: com.crystal.design
   deploymentTarget:
-    iOS: 14.0
+    iOS: 17.4
 fileGroups: [../../src]
 configs:
   debug: debug
