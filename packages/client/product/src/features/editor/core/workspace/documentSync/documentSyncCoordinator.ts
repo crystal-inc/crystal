@@ -89,6 +89,7 @@ export class DocumentSyncCoordinator {
   private async drain(accountId: string, signal: AbortSignal): Promise<void> {
     const { outbox, transport } = this.dependencies;
     const renewed = new Set<string>();
+    const blockedDocuments = new Map<string, unknown>();
     const assertAccount = () => {
       signal.throwIfAborted();
       if (this.dependencies.getAccountId() !== accountId)
@@ -101,93 +102,129 @@ export class DocumentSyncCoordinator {
       records.sort(
         (a, b) => Number(a.kind !== 'seed') - Number(b.kind !== 'seed'),
       );
-      let record = records[0];
-      if (!record) return;
-      assertAccount();
-      if (!record.uploadUrl) {
-        const ticket = await this.dependencies.createTicket(record, signal);
-        assertAccount();
-        record = await outbox.setTransfer(record.operationId, {
-          uploadUrl: ticket.url,
-          uploadId: ticket.uploadId,
-          state: 'transferring',
-        });
+      let record = records.find(
+        (candidate) => !blockedDocuments.has(candidate.workspaceId),
+      );
+      if (!record) {
+        // Report the retained failure only after unrelated documents have drained.
+        if (blockedDocuments.size) throw blockedDocuments.values().next().value;
+        return;
       }
-      let payload: unknown;
       try {
-        let replayed = false;
-        if (record.state !== 'committing') {
+        assertAccount();
+        if (!record.uploadUrl) {
+          const ticket = await this.dependencies.createTicket(record, signal);
           assertAccount();
-          try {
-            const uploaded = await transport.upload(record, signal);
+          record = await outbox.setTransfer(record.operationId, {
+            uploadUrl: ticket.url,
+            uploadId: ticket.uploadId,
+            state: 'transferring',
+          });
+        }
+        let payload: unknown;
+        try {
+          let replayed = false;
+          if (record.state !== 'committing') {
             assertAccount();
-            if (uploaded.uploadId !== record.uploadId)
-              throw new Error(
-                'The upload ticket does not match the pending bytes.',
-              );
-            record = await outbox.setTransfer(record.operationId, {
-              uploadUrl: record.uploadUrl,
-              uploadId: uploaded.uploadId,
-              state: 'committing',
-            });
-          } catch (error) {
-            if (!hasStatus(error, 403)) throw error;
-            // HEAD has no error body. The authenticated commit resolves a lost
-            // receipt or reports the exact ticket error; status alone cannot
-            // distinguish expiry from revoked document/session authority.
-            assertAccount();
-            payload = await this.dependencies.commit(record, signal);
-            replayed = true;
+            try {
+              const uploaded = await transport.upload(record, signal);
+              assertAccount();
+              if (uploaded.uploadId !== record.uploadId)
+                throw new Error(
+                  'The upload ticket does not match the pending bytes.',
+                );
+              record = await outbox.setTransfer(record.operationId, {
+                uploadUrl: record.uploadUrl,
+                uploadId: uploaded.uploadId,
+                state: 'committing',
+              });
+            } catch (error) {
+              if (!hasStatus(error, 403)) throw error;
+              // HEAD has no error body. The authenticated commit resolves a lost
+              // receipt or reports the exact ticket error; status alone cannot
+              // distinguish expiry from revoked document/session authority.
+              assertAccount();
+              payload = await this.dependencies.commit(record, signal);
+              replayed = true;
+            }
           }
+          assertAccount();
+          if (!replayed)
+            payload = await this.dependencies.commit(record, signal);
+        } catch (error) {
+          assertAccount();
+          if (
+            !hasStatus(error, 403) ||
+            !('code' in error) ||
+            error.code !== 'UPLOAD_ACCESS_DENIED' ||
+            renewed.has(record.operationId)
+          )
+            throw error;
+          renewed.add(record.operationId);
+          // Ticket issuance rechecks document authority. Keep the old durable
+          // record until a replacement is authorized and saved atomically.
+          const ticket = await this.dependencies.createTicket(record, signal);
+          assertAccount();
+          await outbox.setTransfer(record.operationId, {
+            uploadUrl: ticket.url,
+            uploadId: ticket.uploadId,
+            state: 'transferring',
+          });
+          continue;
         }
         assertAccount();
-        if (!replayed) payload = await this.dependencies.commit(record, signal);
+        let receipt: DocumentSyncReceipt;
+        if (record.kind === 'seed') {
+          receipt = seedReceipt.parse(payload);
+          if (
+            receipt.documentId !== record.workspaceId ||
+            receipt.snapshotDigest.replace(/^sha256:/, '') !== record.sha256
+          )
+            throw new Error(
+              'The document receipt does not match the pending snapshot.',
+            );
+        } else {
+          receipt = updateReceipt.parse(payload);
+          if (
+            receipt.generation !== record.generation ||
+            receipt.updateId !== record.updateId
+          )
+            throw new Error(
+              'The update receipt does not match the pending update.',
+            );
+        }
+        await outbox.remove(record.operationId);
+        this.dependencies.onReceipt?.(record, receipt);
       } catch (error) {
         assertAccount();
-        if (
-          !hasStatus(error, 403) ||
-          !('code' in error) ||
-          error.code !== 'UPLOAD_ACCESS_DENIED' ||
-          renewed.has(record.operationId)
-        )
-          throw error;
-        renewed.add(record.operationId);
-        // Ticket issuance rechecks document authority. Keep the old durable
-        // record until a replacement is authorized and saved atomically.
-        const ticket = await this.dependencies.createTicket(record, signal);
-        assertAccount();
-        await outbox.setTransfer(record.operationId, {
-          uploadUrl: ticket.url,
-          uploadId: ticket.uploadId,
-          state: 'transferring',
-        });
-        continue;
+        if (!isDocumentFailure(error)) throw error;
+        // Retain the failed operation and every later operation for this document.
+        // A future explicit drain may retry it; this pass must not spin on it.
+        blockedDocuments.set(record.workspaceId, error);
       }
-      assertAccount();
-      let receipt: DocumentSyncReceipt;
-      if (record.kind === 'seed') {
-        receipt = seedReceipt.parse(payload);
-        if (
-          receipt.documentId !== record.workspaceId ||
-          receipt.snapshotDigest.replace(/^sha256:/, '') !== record.sha256
-        )
-          throw new Error(
-            'The document receipt does not match the pending snapshot.',
-          );
-      } else {
-        receipt = updateReceipt.parse(payload);
-        if (
-          receipt.generation !== record.generation ||
-          receipt.updateId !== record.updateId
-        )
-          throw new Error(
-            'The update receipt does not match the pending update.',
-          );
-      }
-      await outbox.remove(record.operationId);
-      this.dependencies.onReceipt?.(record, receipt);
     }
   }
+}
+
+function isDocumentFailure(error: unknown): boolean {
+  if (error === null || typeof error !== 'object' || !('status' in error))
+    return false;
+  const { status } = error;
+  if (status === 403)
+    return (
+      'code' in error &&
+      (error.code === 'LOCAL_DOCUMENT_ACCESS_DENIED' ||
+        error.code === 'UPLOAD_ACCESS_DENIED')
+    );
+  // Unknown authority failures stop the account, as do network/rate-limit errors.
+  return (
+    typeof status === 'number' &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 401 &&
+    status !== 408 &&
+    status !== 429
+  );
 }
 
 /** Document endpoints stay here; the byte transport has no document semantics. */
