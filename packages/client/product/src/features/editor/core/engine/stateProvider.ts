@@ -2,7 +2,12 @@ import type { CanvasStateProvider } from '@repo/renderer';
 import type { ComponentIndexReader } from '@repo/engine/scene';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { ToolId } from '@/features/editor/core/types/tools';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  createCacheScope,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 import {
   useSceneStore,
   requireGraph,
@@ -33,9 +38,11 @@ import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdit
 
 import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
-let cachedTheme: string | null = null;
-let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
-  null;
+const themeCacheScope = createCacheScope();
+const cachedTheme = themeCacheScope.slot<string | null>(null);
+const cachedThemeResult = themeCacheScope.slot<ReturnType<
+  CanvasStateProvider['getTheme']
+> | null>(null);
 
 /**
  * Drop the memo above. Module-scoped, so it outlives any provider instance.
@@ -51,8 +58,7 @@ let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null =
  * `__resetForMeasurement` in the `./testing` subpath, never by product code.
  */
 export function __resetThemeCacheForMeasurement(): void {
-  cachedTheme = null;
-  cachedThemeResult = null;
+  themeCacheScope.clear();
 }
 
 const getCreationProperties: CanvasStateProvider['getCreationProperties'] = (
@@ -141,8 +147,8 @@ export function createStateProvider(): AppCanvasStateProvider {
       const { theme } = useAppThemeStore.getState();
       const canvasBg = useCanvasPreferencesStore.getState().background;
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
-      if (cachedTheme === cacheKey && cachedThemeResult)
-        return cachedThemeResult;
+      if (cachedTheme.current === cacheKey && cachedThemeResult.current)
+        return cachedThemeResult.current;
 
       const style = getComputedStyle(document.documentElement);
       const dotColorRaw =
@@ -157,8 +163,8 @@ export function createStateProvider(): AppCanvasStateProvider {
       // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
       const selectionColor = cssToRgba32(selectionRaw);
 
-      cachedTheme = cacheKey;
-      cachedThemeResult = {
+      cachedTheme.current = cacheKey;
+      cachedThemeResult.current = {
         theme,
         dotColor,
         background,
@@ -166,7 +172,7 @@ export function createStateProvider(): AppCanvasStateProvider {
         backgroundPattern: canvasBg.pattern,
         canvasColor,
       };
-      return cachedThemeResult;
+      return cachedThemeResult.current;
     },
 
     getEditingPathId: () => useSelectionStore.getState().editingPathId,
