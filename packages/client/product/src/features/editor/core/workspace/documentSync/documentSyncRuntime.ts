@@ -42,7 +42,7 @@ export function createDocumentSyncRuntime(input: {
     onReceipt: (record: OutboxRecord, receipt: DocumentSyncReceipt) => void,
   ): Pick<
     DocumentSyncCoordinator,
-    'enqueueSeed' | 'enqueueUpdate' | 'resume' | 'stop'
+    'enqueueSeed' | 'enqueueUpdate' | 'hasPendingSeed' | 'resume' | 'stop'
   >;
   openDocument?: typeof WorkspaceDoc.open;
 }): DocumentSyncRuntime {
@@ -79,12 +79,17 @@ export function createDocumentSyncRuntime(input: {
     if (!authorized() || record.accountId !== accountId) return;
     retryDelay = 500;
     if ('documentId' in receipt) {
-      const job = jobs.get(record.workspaceId);
-      if (job) {
-        job.status = 'ready';
-        job.bytes = undefined;
-        notify(job);
-      }
+      // Recovery can finish before an editor has attached. Remember completion
+      // so a subsequently attached route cannot recreate this seed.
+      const job = jobs.get(record.workspaceId) ?? {
+        status: 'ready',
+        running: false,
+        listeners: new Set<Listener>(),
+      };
+      jobs.set(record.workspaceId, job);
+      job.status = 'ready';
+      job.bytes = undefined;
+      notify(job);
     } else {
       const key = updateKey({
         ...record,
@@ -146,12 +151,25 @@ export function createDocumentSyncRuntime(input: {
     if (job.running || job.status !== 'pending') return;
     job.running = true;
     const signal = controller.signal;
-    try {
-      const probe = await input.probe(workspaceId, signal);
+    const stillPending = () => {
       signal.throwIfAborted();
-      if (!available()) return;
-      // A resumed seed may have committed while this probe was in flight.
-      if (job.status !== 'pending') return;
+      return available() && job.status === 'pending';
+    };
+    try {
+      // Startup recovery owns any already-frozen seed. Do not recapture or
+      // hash newer local state while that exact durable operation is draining.
+      const pendingSeed = await coordinator.hasPendingSeed(
+        accountId!,
+        workspaceId,
+      );
+      if (!stillPending()) return;
+      if (pendingSeed) {
+        job.status = 'seeding';
+        requestDrain();
+        return;
+      }
+      const probe = await input.probe(workspaceId, signal);
+      if (!stillPending()) return;
       if (probe.status === 'existing') {
         retryDelay = 500;
         job.status = 'ready';
@@ -166,20 +184,19 @@ export function createDocumentSyncRuntime(input: {
           attached ??
           (await (input.openDocument ?? WorkspaceDoc.open)({ workspaceId }));
         try {
-          signal.throwIfAborted();
-          if (!available()) return;
+          if (!stillPending()) return;
           job.bytes = document.captureSnapshot().update;
         } finally {
           if (!attached) await document.destroy();
         }
       }
-      signal.throwIfAborted();
+      if (!stillPending()) return;
       await coordinator.enqueueSeed({
         accountId: accountId!,
         workspaceId,
         bytes: job.bytes,
       });
-      signal.throwIfAborted();
+      if (!stillPending()) return;
       job.status = 'seeding';
       job.bytes = undefined;
       requestDrain();

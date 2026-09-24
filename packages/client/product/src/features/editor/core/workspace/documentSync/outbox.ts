@@ -53,6 +53,21 @@ export class DocumentSyncOutbox {
     return this.freeze({ ...input, kind: 'update' });
   }
 
+  /** Identity-only lookup: do not materialize a potentially 128 MiB blob. */
+  hasSeed(accountId: string, workspaceId: string): Promise<boolean> {
+    return this.transaction('readonly', (store, done) => {
+      const identity = JSON.stringify([
+        accountId,
+        workspaceId,
+        'seed',
+        null,
+        null,
+      ]);
+      const request = store.index('identity').getKey(identity);
+      request.onsuccess = () => done(request.result !== undefined);
+    });
+  }
+
   private async freeze(
     input: SeedInput &
       (

@@ -71,3 +71,24 @@ it('rejects reused update identity with different bytes without losing the origi
   ).rejects.toThrow();
   expect((await outbox.get(original.operationId))?.bytes).toEqual(input.bytes);
 });
+
+it('identifies pending seeds by account and document, excluding updates and removed seeds', async () => {
+  const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+  const seed = await outbox.freezeSeed({
+    accountId: 'a',
+    workspaceId: 'w',
+    bytes: new Uint8Array([1]),
+  });
+  await outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'other',
+    generation: 1,
+    updateId: 'u',
+    bytes: new Uint8Array([2]),
+  });
+  expect(await outbox.hasSeed('a', 'w')).toBe(true);
+  expect(await outbox.hasSeed('b', 'w')).toBe(false);
+  expect(await outbox.hasSeed('a', 'other')).toBe(false);
+  await outbox.remove(seed.operationId);
+  expect(await outbox.hasSeed('a', 'w')).toBe(false);
+});
