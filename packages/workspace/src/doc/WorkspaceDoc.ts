@@ -107,6 +107,16 @@ export interface WorkspaceDocOptions {
 
 export type WorkspaceFreshDocumentDecision = 'seed' | 'await-authority';
 
+/** The server answered for a document awaiting authority but supplied no state. */
+export class WorkspaceAuthoritativeStateEmptyError extends Error {
+  readonly code = 'AUTHORITATIVE_STATE_EMPTY' as const;
+
+  constructor(workspaceId: string) {
+    super(`Authoritative state for workspace ${workspaceId} is empty`);
+    this.name = 'WorkspaceAuthoritativeStateEmptyError';
+  }
+}
+
 /** An immutable, self-contained Yjs state capture suitable for rendering. */
 export interface WorkspaceDocumentSnapshot {
   workspaceId: string;
@@ -1286,7 +1296,7 @@ export class WorkspaceDoc {
       try {
         const kind = inspectHydratedRootTypes(this.ydoc);
         if (source === 'authoritative' && kind === 'fresh')
-          throw new WorkspaceSchemaVersionError('AUTHORITATIVE_STATE_EMPTY');
+          throw new WorkspaceAuthoritativeStateEmptyError(this.workspaceId);
         await this.initializeHydrated(source === 'seed' ? 'fresh' : kind);
         this.awaitingAuthority = false;
       } finally {

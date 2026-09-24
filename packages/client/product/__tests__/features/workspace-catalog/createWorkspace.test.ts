@@ -47,6 +47,10 @@ async function deleteDatabase(name: string): Promise<void> {
 }
 
 afterEach(async () => {
+  // Release each warm creation handle; deletion then completes once its
+  // pooled document closes the connection.
+  for (const workspaceId of createdWorkspaceIds)
+    claimImportHandoff(workspaceId);
   await Promise.all(
     [...createdWorkspaceIds].map((workspaceId) =>
       deleteDatabase(workspaceDbName(workspaceId)),

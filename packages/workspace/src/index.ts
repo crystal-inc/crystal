@@ -64,6 +64,7 @@ export type {
 } from './preview';
 
 export {
+  WorkspaceAuthoritativeStateEmptyError,
   WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,

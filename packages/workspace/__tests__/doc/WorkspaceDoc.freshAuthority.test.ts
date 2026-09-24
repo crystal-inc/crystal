@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { WorkspaceDoc, WorkspaceSchemaVersionError } from '@repo/workspace';
+import {
+  WorkspaceAuthoritativeStateEmptyError,
+  WorkspaceDoc,
+} from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 
 const docs: WorkspaceDoc[] = [];
@@ -101,10 +104,10 @@ describe('WorkspaceDoc fresh hydration awaiting authority', () => {
     );
     const completion = doc.completeFreshHydration('authoritative');
     await expect(completion).rejects.toBeInstanceOf(
-      WorkspaceSchemaVersionError,
+      WorkspaceAuthoritativeStateEmptyError,
     );
     await expect(completion).rejects.toMatchObject({
-      version: 'AUTHORITATIVE_STATE_EMPTY',
+      code: 'AUTHORITATIVE_STATE_EMPTY',
     });
     expect(doc.isAwaitingAuthority()).toBe(true);
     expect(isEmptyDoc(doc.ydoc)).toBe(true);
