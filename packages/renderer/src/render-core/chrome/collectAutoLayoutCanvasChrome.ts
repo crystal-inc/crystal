@@ -20,6 +20,8 @@ export interface CollectAutoLayoutCanvasChromeInputs {
   readonly readOnly?: boolean;
   readonly activeHit?: AutoLayoutCanvasHit | null;
   readonly hoverHit?: AutoLayoutCanvasHit | null;
+  /** Labels already placed by selection and container-name chrome. */
+  readonly occupiedLabels?: readonly FlatChromeLabel[];
 }
 
 export function collectAutoLayoutCanvasChrome(
@@ -29,6 +31,7 @@ export function collectAutoLayoutCanvasChrome(
     marks: [],
     labels: [],
   };
+  const previewLabels: FlatChromeLabel[] = [];
   for (const preview of autoLayoutCanvasPreviewStore(
     inputs.context,
   ).resolve()) {
@@ -44,16 +47,8 @@ export function collectAutoLayoutCanvasChrome(
     const anchorX = (a.x + b.x) / 2;
     const anchorY = (a.y + b.y) / 2;
     const widthPx = preview.label.length * 7 + 12;
-    if (
-      Math.hypot(b.x - a.x, b.y - a.y) * scale < widthPx ||
-      result.labels.some(
-        (label) =>
-          Math.abs(label.anchorX - anchorX) * scale < widthPx &&
-          Math.abs(label.anchorY - anchorY) * scale < 24,
-      )
-    )
-      continue;
-    result.labels.push({
+    if (Math.hypot(b.x - a.x, b.y - a.y) * scale < widthPx) continue;
+    previewLabels.push({
       anchorX,
       anchorY,
       tangentX: 1,
@@ -85,7 +80,15 @@ export function collectAutoLayoutCanvasChrome(
     inputs.readOnly,
     inputs.activeHit,
   );
-  if (!state) return result;
+  if (!state) {
+    appendPreviewLabels(
+      result.labels,
+      previewLabels,
+      inputs.occupiedLabels,
+      inputs.context.state.getViewport().scale,
+    );
+    return result;
+  }
   const { geometry, handles, scale } = state;
   const hit =
     inputs.activeHit || inputs.hoverHit === undefined
@@ -99,6 +102,12 @@ export function collectAutoLayoutCanvasChrome(
         color: PADDING_COLOR,
         state: 'quiet',
       });
+    appendPreviewLabels(
+      result.labels,
+      previewLabels,
+      inputs.occupiedLabels,
+      scale,
+    );
     return result;
   }
   const gapState: FlatAutoLayoutMark['state'] = hit?.handle.id.startsWith(
@@ -168,7 +177,77 @@ export function collectAutoLayoutCanvasChrome(
       text: String(hit.handle.value),
     });
   }
+  appendPreviewLabels(
+    result.labels,
+    previewLabels,
+    inputs.occupiedLabels,
+    scale,
+  );
   return result;
+}
+
+interface ScreenLabelBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/** Conservative screen-space box matching the native label's tangent, align
+ * and outward gap. The same viewport pan moves every label equally, so only
+ * scale matters when comparing their bounds. */
+function screenLabelBox(label: FlatChromeLabel, scale: number): ScreenLabelBox {
+  const tangentLength = Math.hypot(label.tangentX, label.tangentY);
+  const ux = tangentLength > 0 ? label.tangentX / tangentLength : 1;
+  const uy = tangentLength > 0 ? label.tangentY / tangentLength : 0;
+  const vx = -uy;
+  const vy = ux;
+  const outward = vx * label.normalX + vy * label.normalY >= 0 ? 1 : -1;
+  const width = label.text.length * label.fontSize * 0.65 + 4;
+  const height = label.fontSize * 1.3 + 4;
+  const x0 =
+    label.align === 'start' ? 0 : label.align === 'end' ? -width : -width / 2;
+  const y0 = outward > 0 ? label.gapPx : -label.gapPx - height;
+  const anchorX = label.anchorX * scale;
+  const anchorY = label.anchorY * scale;
+  const corners = [
+    [x0, y0],
+    [x0 + width, y0],
+    [x0 + width, y0 + height],
+    [x0, y0 + height],
+  ].map(([x, y]) => ({
+    x: anchorX + ux * x! + vx * y!,
+    y: anchorY + uy * x! + vy * y!,
+  }));
+  return {
+    minX: Math.min(...corners.map((point) => point.x)),
+    minY: Math.min(...corners.map((point) => point.y)),
+    maxX: Math.max(...corners.map((point) => point.x)),
+    maxY: Math.max(...corners.map((point) => point.y)),
+  };
+}
+
+function boxesOverlap(a: ScreenLabelBox, b: ScreenLabelBox): boolean {
+  return (
+    a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY
+  );
+}
+
+function appendPreviewLabels(
+  labels: FlatChromeLabel[],
+  previews: readonly FlatChromeLabel[],
+  occupied: readonly FlatChromeLabel[] | undefined,
+  scale: number,
+): void {
+  const boxes = [...(occupied ?? []), ...labels].map((label) =>
+    screenLabelBox(label, scale),
+  );
+  for (const preview of previews) {
+    const box = screenLabelBox(preview, scale);
+    if (boxes.some((other) => boxesOverlap(box, other))) continue;
+    labels.push(preview);
+    boxes.push(box);
+  }
 }
 
 /** A conservative text box in CSS pixels. Labels disappear before controls;

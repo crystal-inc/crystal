@@ -255,6 +255,62 @@ describe('auto-layout sizing transitions', () => {
     expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
   });
 
+  it('previews a legal cross-axis Hug edit with a locked Fill child and matches its commit', async () => {
+    const layout: FlexLayout = {
+      ...hugLayout,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    };
+    const { user, graph, doc } = await renderFixture(
+      'parent',
+      TransformInputs,
+      'fixed',
+      layout,
+      { verticalSizing: 'fill' },
+      { verticalSizing: 'fixed' },
+    );
+    graph.updateComponent('child', 'appearance', { locked: true });
+    const pageId = doc.getPages()[0]!.id;
+    const store = new AutoLayoutCanvasPreviewStore({
+      state: {
+        getGraph: () => graph,
+        getActivePageId: () => pageId,
+        getComponentIndex: () => createTestComponentIndex(graph, pageId),
+        getSelection: () => ({
+          targets: new Map([['parent', { kind: 'node', nodeId: 'parent' }]]),
+        }),
+      },
+      localScene: new LocalScene(graph),
+      requestRender: () => {},
+    } as unknown as SharedEngineContext);
+    publishCurrentCanvasEngine({
+      id: 'cross-hug-parity',
+      beginReset: async () => {},
+      endReset: () => {},
+      resync: () => {},
+      settleApplied: async () => true,
+      autoLayoutPreview: store,
+    });
+    const toggle = screen.getByRole('button', { name: /Height sizing: Fixed/ });
+    await user.hover(toggle);
+    const preview = store.resolve()[0];
+    expect(preview).toBeDefined();
+    const previewHeight = preview!.points[2].y - preview!.points[1].y;
+    expect(graph.getNode('parent')?.components.transform.height).toBe(40);
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(
+        graph.getNode('parent')?.components.children?.flexLayout?.sizing
+          .vertical,
+      ).toBe('hug'),
+    );
+    expect(
+      graph.getNode('child')?.components.layoutChild?.sizing.vertical,
+    ).toBe('fill');
+    expect(graph.getNode('parent')?.components.transform.height).toBe(
+      previewHeight,
+    );
+  });
+
   it('makes a child Fill edit win over parent Hug and reflows in the same receipt', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',

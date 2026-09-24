@@ -587,6 +587,10 @@ export class ChromeProducer {
       activeHit: spacingPointer?.activeHit,
       hoverHit: spacingPointer?.target,
       pointer: spacingPointer?.worldPoint ?? null,
+      occupiedLabels: [
+        ...(selection?.sizeBadges ?? []),
+        ...(this.cachedLabels ?? []),
+      ],
     });
 
     return buildChromeState({
