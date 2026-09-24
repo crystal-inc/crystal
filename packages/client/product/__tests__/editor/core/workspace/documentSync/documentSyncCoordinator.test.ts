@@ -34,6 +34,100 @@ function fixture() {
   return { outbox, upload, commit, createTicket, make };
 }
 
+it.each([
+  { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED', phase: 'ticket' },
+  { status: 413, code: 'DOCUMENT_TOO_LARGE', phase: 'commit' },
+  { status: 422, code: 'INVALID_UPDATE', phase: 'commit' },
+])(
+  'isolates a terminal document failure %j without overtaking its bytes',
+  async ({ phase, ...failure }) => {
+    const f = fixture();
+    const first = await f.outbox.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'failed',
+      bytes: new Uint8Array([1, 2]),
+    });
+    const later = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'failed',
+      generation: 1,
+      updateId: 'later',
+      bytes: new Uint8Array([3]),
+    });
+    const other = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'other',
+      generation: 1,
+      updateId: 'other-update',
+      bytes: new Uint8Array([4]),
+    });
+    const error = Object.assign(new Error('Document rejected'), failure);
+    const coordinator = new DocumentSyncCoordinator({
+      outbox: f.outbox,
+      getAccountId: () => 'a',
+      transport: { upload: f.upload },
+      createTicket: async (record) => {
+        if (record.workspaceId === 'failed' && phase === 'ticket') throw error;
+        return f.createTicket();
+      },
+      commit: async (record) => {
+        if (record.workspaceId === 'failed') throw error;
+        return {
+          generation: 1,
+          updateId: 'other-update',
+          serverSeq: 1,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+        };
+      },
+    });
+    await expect(coordinator.resume('a')).rejects.toBe(error);
+    expect(await f.outbox.get(other.operationId)).toBeNull();
+    expect(await f.outbox.get(first.operationId)).toMatchObject({
+      bytes: first.bytes,
+      sha256: first.sha256,
+    });
+    expect(await f.outbox.get(later.operationId)).toMatchObject(later);
+    // Each new pass may retry the failed document, but cannot spin or skip its head.
+    await expect(coordinator.resume('a')).rejects.toBe(error);
+    expect(await f.outbox.get(later.operationId)).toMatchObject(later);
+  },
+);
+
+it.each([
+  { status: 401, code: 'UNAUTHORIZED' },
+  { status: 403, code: 'AUTH_REQUEST_FORBIDDEN' },
+  { status: 403 },
+  { status: 408 },
+  { status: 429 },
+  { status: 503 },
+  {},
+])(
+  'stops all documents for an account or transient failure %j',
+  async (failure) => {
+    const f = fixture();
+    const seed = await f.outbox.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'first',
+      bytes: new Uint8Array([1]),
+    });
+    const other = await f.outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'other',
+      generation: 1,
+      updateId: 'next',
+      bytes: new Uint8Array([2]),
+    });
+    const error = Object.assign(new Error('Unavailable'), failure);
+    f.createTicket.mockRejectedValueOnce(error);
+    const coordinator = f.make();
+    await expect(coordinator.resume('a')).rejects.toBe(error);
+    expect(await f.outbox.get(seed.operationId)).toMatchObject(seed);
+    expect(await f.outbox.get(other.operationId)).toMatchObject(other);
+    expect(f.upload).not.toHaveBeenCalled();
+    expect(f.createTicket).toHaveBeenCalledTimes(1);
+  },
+);
+
 it.each(['generation', 'updateId', 'stateHash'] as const)(
   'retains update bytes on an invalid receipt %s',
   async (field) => {
