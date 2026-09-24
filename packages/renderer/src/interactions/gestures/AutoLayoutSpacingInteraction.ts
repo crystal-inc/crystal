@@ -1,0 +1,292 @@
+import {
+  invertAffine,
+  mapAffinePoint,
+  type Affine2D,
+  type Point,
+} from '@repo/engine/geometry';
+import { componentFieldTarget } from '@repo/engine/nodes';
+import {
+  createSetPropertyIntent,
+  type LayoutEditIntent,
+} from '@repo/engine/operations';
+import { sceneTargetKey } from '@repo/engine/scene';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
+import {
+  resolveAutoLayoutCanvasState,
+  type AutoLayoutCanvasHit,
+} from '../../render-core/chrome/autoLayoutCanvasState';
+import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
+import type { CanvasInteraction } from '../CanvasInteraction';
+import { AutoLayoutValueInput } from './AutoLayoutValueInput';
+
+type Side = 'top' | 'right' | 'bottom' | 'left';
+const opposite: Record<Side, Side> = {
+  top: 'bottom',
+  right: 'left',
+  bottom: 'top',
+  left: 'right',
+};
+const bindings = {
+  top: 'paddingTop',
+  right: 'paddingRight',
+  bottom: 'paddingBottom',
+  left: 'paddingLeft',
+} as const;
+
+/** Same leaf writes, normalization and binding removal as the properties panel. */
+export function spacingIntents(
+  hit: AutoLayoutCanvasHit,
+  value: number,
+  modifiers: { altKey: boolean; shiftKey: boolean },
+): LayoutEditIntent[] {
+  if (!Number.isFinite(value) || hit.handle.value === 'Auto') return [];
+  const { target, handle } = hit;
+  if ('side' in handle) {
+    const sides: Side[] = modifiers.altKey
+      ? modifiers.shiftKey
+        ? ['top', 'right', 'bottom', 'left']
+        : [handle.side, opposite[handle.side]]
+      : [handle.side];
+    return sides.flatMap((side): LayoutEditIntent[] => [
+      createSetPropertyIntent(
+        target,
+        componentFieldTarget('children', [
+          'flexLayout',
+          'padding',
+          side,
+        ] as const),
+        Math.max(0, value),
+      ),
+      {
+        kind: 'clear-binding',
+        target,
+        binding: { kind: 'layout', field: bindings[side] },
+      },
+    ]);
+  }
+  const rounded =
+    Math.abs(value) === 0.005 ? 0 : Number.parseFloat(value.toFixed(2));
+  const gap = Object.is(rounded, -0) ? 0 : rounded;
+  return [
+    handle.axis === 'main'
+      ? createSetPropertyIntent(
+          target,
+          componentFieldTarget('children', [
+            'flexLayout',
+            'distribution',
+            'gap',
+          ] as const),
+          gap,
+        )
+      : createSetPropertyIntent(
+          target,
+          componentFieldTarget('children', [
+            'flexLayout',
+            'counterAxis',
+            'gap',
+          ] as const),
+          gap,
+        ),
+    {
+      kind: 'clear-binding',
+      target,
+      binding: {
+        kind: 'layout',
+        field: handle.axis === 'main' ? 'gap' : 'counterAxisSpacing',
+      },
+    },
+  ];
+}
+
+interface SpacingGesture {
+  hit: AutoLayoutCanvasHit;
+  session: LayoutLiveEditSession;
+  inverse: Affine2D;
+  start: Point;
+  screenStart: Point;
+  horizontal: boolean;
+  moved: boolean;
+}
+
+export class AutoLayoutSpacingInteraction implements CanvasInteraction {
+  private gesture: SpacingGesture | null = null;
+  private input: AutoLayoutValueInput | null = null;
+  private unsubscribe: (() => void) | null = null;
+  constructor(
+    private readonly context: SharedEngineContext,
+    private readonly trackInputCommit: (task: Promise<void>) => void,
+  ) {}
+
+  get activeHit(): AutoLayoutCanvasHit | null {
+    return this.gesture?.hit ?? null;
+  }
+
+  onPointerDown(
+    event: PointerEvent,
+    point: Point,
+    _canvasRect: DOMRect,
+    picked?: AutoLayoutCanvasHit,
+  ): boolean {
+    this.cancel();
+    const state = resolveAutoLayoutCanvasState(this.context, point);
+    const hit = state?.hit;
+    if (!state || !hit || hit.handle.value === 'Auto') return false;
+    if (
+      picked &&
+      (sceneTargetKey(picked.target) !== sceneTargetKey(hit.target) ||
+        picked.handle.id !== hit.handle.id)
+    )
+      return false;
+    let inverse: Affine2D;
+    try {
+      inverse = invertAffine(state.worldAffine);
+    } catch {
+      return false;
+    }
+    const session = new LayoutLiveEditSession({
+      state: this.context.state,
+      localScene: this.context.localScene,
+    });
+    session.begin();
+    this.gesture = {
+      hit,
+      session,
+      inverse,
+      start: mapAffinePoint(inverse, point),
+      screenStart: { x: event.clientX, y: event.clientY },
+      moved: false,
+      horizontal:
+        'side' in hit.handle
+          ? hit.handle.side === 'left' || hit.handle.side === 'right'
+          : hit.handle.axis === 'counter'
+            ? false
+            : state.direction === 'horizontal',
+    };
+    this.unsubscribe = this.context.state.subscribe(() => {
+      const current = this.gesture;
+      if (!current) return;
+      const selection = this.context.state.getSelection();
+      if (
+        selection.targets.size !== 1 ||
+        !selection.targets.has(sceneTargetKey(current.hit.target)) ||
+        !resolveAutoLayoutCanvasState(this.context, point, false, current.hit)
+      )
+        this.cancel();
+    });
+    this.context.requestRender();
+    return true;
+  }
+
+  onPointerMove(event: PointerEvent, point: Point): void {
+    const gesture = this.gesture;
+    if (!gesture || this.input) return;
+    if (
+      !gesture.moved &&
+      Math.hypot(
+        event.clientX - gesture.screenStart.x,
+        event.clientY - gesture.screenStart.y,
+      ) < 3
+    )
+      return;
+    gesture.moved = true;
+    const local = mapAffinePoint(gesture.inverse, point);
+    let delta = gesture.horizontal
+      ? local.x - gesture.start.x
+      : local.y - gesture.start.y;
+    const handle = gesture.hit.handle;
+    if (
+      'side' in handle &&
+      (handle.side === 'right' || handle.side === 'bottom')
+    )
+      delta *= -1;
+    const step = !('side' in handle) && event.shiftKey ? 10 : 1;
+    this.preview(Number(handle.value) + Math.round(delta / step) * step, event);
+  }
+
+  private preview(
+    value: number,
+    modifiers = { altKey: false, shiftKey: false },
+  ): void {
+    if (!this.gesture) return;
+    this.gesture.session.preview(
+      spacingIntents(this.gesture.hit, value, modifiers),
+    );
+    this.context.requestRender();
+  }
+
+  async onPointerUp(event: PointerEvent): Promise<void> {
+    const gesture = this.gesture;
+    if (!gesture) return;
+    if (event.type === 'pointercancel' || event.type === 'lostpointercapture') {
+      this.cancel();
+      return;
+    }
+    if (gesture.moved) {
+      await this.commit();
+      return;
+    }
+    if (!('side' in gesture.hit.handle)) {
+      this.cancel();
+      return;
+    }
+    const surface = this.context.interactionSurface;
+    if (!surface) {
+      this.cancel();
+      return;
+    }
+    const viewport = this.context.state.getViewport();
+    const canvasRect = this.context.canvas.getBoundingClientRect();
+    const surfaceRect = surface.getBoundingClientRect();
+    const position = gesture.hit.handle.position;
+    this.input = new AutoLayoutValueInput({
+      surface,
+      position: {
+        x:
+          position.x * viewport.scale +
+          viewport.x +
+          canvasRect.left -
+          surfaceRect.left,
+        y:
+          position.y * viewport.scale +
+          viewport.y +
+          canvasRect.top -
+          surfaceRect.top,
+      },
+      value: gesture.hit.handle.value,
+      preview: (value) => this.preview(value),
+      commit: () => {
+        this.trackInputCommit(this.commit());
+      },
+      cancel: () => this.cancel(),
+    });
+  }
+
+  private async commit(): Promise<void> {
+    const gesture = this.gesture;
+    if (!gesture) return;
+    this.detach();
+    try {
+      await gesture.session.commit('Auto layout spacing');
+    } finally {
+      gesture.session.cancel();
+      this.context.requestRender();
+    }
+  }
+  private detach(): void {
+    this.gesture = null;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    const input = this.input;
+    this.input = null;
+    input?.destroy();
+  }
+  cancel(): void {
+    const gesture = this.gesture;
+    this.detach();
+    gesture?.session.cancel();
+    if (gesture) this.context.requestRender();
+  }
+  destroy(): void {
+    this.cancel();
+  }
+}

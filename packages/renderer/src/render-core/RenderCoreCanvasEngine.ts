@@ -477,11 +477,13 @@ export class RenderCoreCanvasEngine {
     // the same-named provider so the shared handler needs no engine-specific branch.
     const labelHitProvider: EnginePlugin & {
       hitTestLabel(x: number, y: number): string | null;
+      hitTestLabelDistance(x: number, y: number): number | null;
     } = {
       name: 'containerLabels',
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
+      hitTestLabelDistance: (x, y) => this.graphBinding.hitTestLabelDistance(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 

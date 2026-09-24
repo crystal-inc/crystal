@@ -289,3 +289,16 @@ export function hitTestLabel(screenX: number, screenY: number, labels: readonly 
   }
   return null;
 }
+
+/** Distance to the painted oriented label, excluding its grab allowance. */
+export function labelHitDistance(screenX: number, screenY: number, quad: LabelHitInfo['quad']): number {
+  const point = { x: screenX, y: screenY };
+  if (labelQuadContains(quad, point, 0)) return 0;
+  return Math.min(...quad.map((a, index) => {
+    const b = quad[(index + 1) % 4]!;
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = dx * dx + dy * dy;
+    const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
+    return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
+  }));
+}
