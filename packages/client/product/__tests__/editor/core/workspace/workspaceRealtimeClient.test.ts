@@ -1970,6 +1970,52 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await connected.client.dispose();
   });
 
+  it.each(['kicked', 'rejected'] as const)(
+    'stops without reconnecting when the server quarantines the document (%s)',
+    async (kind) => {
+      const doc = await openDoc();
+      const revoked = vi.fn();
+      const reconnect = backoffScheduler();
+      const socket = new FakeSocket();
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        head,
+        webSocketFactory: () => socket,
+        scheduleReconnect: reconnect.schedule,
+        onAuthenticationRevoked: revoked,
+      });
+      const started = client.start();
+      socket.open();
+      if (kind === 'kicked') {
+        socket.message(accepted(doc));
+        await started;
+        socket.message({
+          kind: 'kicked',
+          documentId,
+          generation: 3,
+          reason: 'document-integrity',
+        });
+      } else {
+        socket.message({ kind: 'rejected', reason: 'document-integrity' });
+        await expect(started).rejects.toThrow('DOCUMENT_INTEGRITY_FAILED');
+      }
+      socket.serverClose(1011);
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'document-integrity',
+      });
+      expect(socket.closeCalls).toEqual([[1000, 'document integrity']]);
+      expect(revoked).not.toHaveBeenCalled();
+      expect(reconnect.schedule).not.toHaveBeenCalled();
+      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('kept', 1), doc);
+      expect(doc.ydoc.getMap('meta').get('kept')).toBe(1);
+      await client.dispose();
+    },
+  );
+
   it('verifies a full-snapshot compaction fallback before applying it', async () => {
     const doc = await openDoc();
     const socket = new FakeSocket();

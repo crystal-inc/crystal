@@ -10,6 +10,9 @@ export type WorkspaceConnectivityV1 =
   | 'revoked'
   | 'failed';
 
+/** Why sync stopped, when the server named a reason worth telling the user. */
+export type WorkspaceSyncFailureV1 = 'document-integrity';
+
 export type AuthoritativeWorkspaceHeadV1 = Readonly<{
   serverSequence: number;
   stateHash: string;
@@ -21,6 +24,8 @@ export type WorkspaceHeadSnapshotV1 = Readonly<{
   serverSequence: number | null;
   stateHash: string | null;
   connectivity: WorkspaceConnectivityV1;
+  /** Set only while `connectivity` is `failed`. */
+  syncFailure: WorkspaceSyncFailureV1 | null;
   lastDesignAgentReceipt: DesignAgentCommitReceiptV1 | null;
 }>;
 
@@ -50,7 +55,10 @@ export type AppliedWorkspaceAuthorityV1 = Readonly<{
 export interface WorkspaceHeadController {
   readonly store: WorkspaceHeadStore;
   publishApplied(authority: AppliedWorkspaceAuthorityV1): void;
-  setConnectivity(connectivity: WorkspaceConnectivityV1): void;
+  setConnectivity(
+    connectivity: WorkspaceConnectivityV1,
+    failure?: WorkspaceSyncFailureV1,
+  ): void;
 }
 
 export class WorkspaceHeadUnavailableError extends Error {
@@ -99,6 +107,7 @@ export function createWorkspaceHeadController(
     serverSequence: null,
     stateHash: null,
     connectivity: 'connecting',
+    syncFailure: null,
     lastDesignAgentReceipt: null,
   });
   const listeners = new Set<() => void>();
@@ -205,12 +214,21 @@ export function createWorkspaceHeadController(
         serverSequence: authority.serverSequence,
         stateHash: authority.stateHash,
         connectivity: 'online',
+        syncFailure: null,
         lastDesignAgentReceipt: authority.lastDesignAgentReceipt,
       });
     },
-    setConnectivity(connectivity: WorkspaceConnectivityV1) {
-      if (snapshot.connectivity === connectivity) return;
-      emit({ ...snapshot, connectivity });
+    setConnectivity(
+      connectivity: WorkspaceConnectivityV1,
+      failure?: WorkspaceSyncFailureV1,
+    ) {
+      const syncFailure = connectivity === 'failed' ? (failure ?? null) : null;
+      if (
+        snapshot.connectivity === connectivity &&
+        snapshot.syncFailure === syncFailure
+      )
+        return;
+      emit({ ...snapshot, connectivity, syncFailure });
     },
   });
 }
