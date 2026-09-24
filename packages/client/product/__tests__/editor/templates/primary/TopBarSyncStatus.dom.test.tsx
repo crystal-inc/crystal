@@ -106,6 +106,19 @@ describe('TopBarSyncStatus', () => {
     expect(region.textContent).toBe('');
   });
 
+  it('keeps the Retry press animation off under reduced motion', () => {
+    renderStatus('offline');
+    const classes = screen
+      .getByRole('button', { name: 'Retry sync' })
+      .className.split(/\s+/);
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'motion-reduce:transition-none',
+        'motion-reduce:active:scale-100',
+      ]),
+    );
+  });
+
   it('keeps the Retry button outside the live region', () => {
     renderStatus('failed');
     const retry = screen.getByRole('button', { name: 'Retry sync' });
