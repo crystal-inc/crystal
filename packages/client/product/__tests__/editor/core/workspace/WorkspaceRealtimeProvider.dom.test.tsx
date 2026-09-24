@@ -351,6 +351,17 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     session.invalidate();
   });
 
+  it('asks for an update when the sync protocol is retired before authority arrives', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.setConnectivity('failed', 'protocol-retired');
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Update required: this version of Crystal can no longer sync with the server. Reload or update the app.',
+    );
+    expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
   it('reports an empty authoritative state with the server failure message', async () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.publishApplied({
