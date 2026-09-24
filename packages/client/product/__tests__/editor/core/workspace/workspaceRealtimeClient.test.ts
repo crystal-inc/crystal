@@ -3246,47 +3246,114 @@ describe('realtime reconnect backoff', () => {
     expect(timer.delays).toEqual([25, 250, 900, 500]);
   });
 
-  it('resets only after a completed handshake, not on socket open', async () => {
-    vi.useFakeTimers();
-    vi.spyOn(Math, 'random').mockReturnValue(1);
-    const timeouts = vi.spyOn(globalThis, 'setTimeout');
-    try {
-      const doc = await openDoc();
-      const socket = new FakeSocket();
-      const client = createWorkspaceRealtimeClient({
-        document: doc,
-        endpoint: 'wss://crystal.test/realtime/workspace',
-        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
-        head: createWorkspaceHeadController(doc.id),
-        webSocketFactory: () => socket,
-      });
-      const started = client.start();
-      socket.open();
-      socket.message(accepted(doc));
-      await started;
-      const reconnectDelays = () =>
-        timeouts.mock.calls
-          .map(([, delay]) => delay)
-          .filter((delay): delay is number => typeof delay === 'number');
-      const fail = () => {
-        socket.serverClose();
-        vi.runOnlyPendingTimers();
-        socket.open(); // opening alone must not reset the backoff
-      };
-      timeouts.mockClear();
-      fail();
-      fail();
-      fail();
-      expect(reconnectDelays().map(Math.round)).toEqual([250, 500, 1000]);
-      socket.message(accepted(doc));
-      timeouts.mockClear();
-      fail();
-      expect(reconnectDelays().map(Math.round)).toEqual([250]);
-      await client.dispose();
-    } finally {
-      vi.useRealTimers();
-      vi.restoreAllMocks();
-    }
+  it('resets the reconnect backoff only after the connection stays settled for 10 s', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const reconnect = recordingTimer();
+    const timer = timerRecorder();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => socket,
+      reconnectBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: reconnect.setTimer,
+      }),
+      setTimer: timer.setTimer,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(accepted(doc));
+    await started;
+    const drop = () => {
+      socket.serverClose();
+      reconnect.callbacks.shift()!();
+      socket.open(); // opening alone must not reset the backoff
+    };
+    drop();
+    drop();
+    drop();
+    expect(reconnect.delays).toEqual([250, 500, 1000]);
+    // Accepted, then lost before the dwell: a flapping server keeps growing it.
+    socket.message(accepted(doc));
+    expect(timer.live(10_000)).toHaveLength(1);
+    drop();
+    expect(reconnect.delays).toEqual([250, 500, 1000, 2000]);
+    expect(timer.live(10_000)).toHaveLength(0);
+    // Accepted and still settled 10 s later: the next loss starts over.
+    socket.message(accepted(doc));
+    timer.live(10_000)[0]!.fire();
+    socket.serverClose();
+    expect(reconnect.delays).toEqual([250, 500, 1000, 2000, 250]);
+    await client.dispose();
+  });
+
+  it('times out a handshake that receives no frame within 20 s', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const reconnect = backoffScheduler();
+    const timer = timerRecorder();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: reconnect.schedule,
+      setTimer: timer.setTimer,
+    });
+    const started = client.start().catch((error: unknown) => error);
+    socket.open();
+    expect(timer.live(20_000)).toHaveLength(1);
+    timer.live(20_000)[0]!.fire();
+    expect(socket.closeCalls).toEqual([[4408, 'workspace handshake timeout']]);
+    expect(head.store.getSnapshot().connectivity).toBe('offline');
+    expect(reconnect.pending()).toBe(1);
+    expect(await started).toBeInstanceOf(WorkspaceRealtimeProtocolError);
+    expect(socket.listenerCount('message')).toBe(0);
+    await client.dispose();
+  });
+
+  it('does not time out a handshake once any valid frame arrived', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const timer = timerRecorder();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+      fetch: (() =>
+        new Promise<Response>(() => undefined)) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    void client.start().catch(() => undefined);
+    socket.open();
+    const handshake = timer.live(20_000)[0]!;
+    socket.message({
+      kind: 'snapshotPointer',
+      documentId,
+      access: 'viewer',
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      snapshotUpdateDigest: digest('b'),
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      digest: digest('b'),
+      byteLength: 10,
+      url: '/rpc/documents/document-1/snapshot',
+    });
+    expect(handshake.cancelled).toBe(true);
+    handshake.fire();
+    expect(socket.closeCalls).toEqual([]);
+    expect(head.store.getSnapshot().connectivity).toBe('connecting');
+    await client.dispose();
   });
 
   function remoteRows(doc: WorkspaceDoc) {

@@ -336,6 +336,11 @@ const RECONNECT_BASE_DELAY_MS = 250;
 const RECONNECT_MAX_DELAY_MS = 30_000;
 // 2 x the 5 s head-reconcile cadence without an applied row.
 const REPLAY_DEGRADED_AFTER_MS = 10_000;
+// A reconnect costs a bootstrap, so only a connection that stayed settled
+// this long counts as accepted and resets the reconnect backoff.
+const SETTLED_DWELL_MS = 10_000;
+// gRPC MIN_CONNECT_TIMEOUT: socket creation to the first valid server frame.
+const HANDSHAKE_TIMEOUT_MS = 20_000;
 
 function defaultSetTimer(callback: () => void, delay: number): () => void {
   const timeout = setTimeout(callback, delay);
@@ -627,6 +632,13 @@ export function createWorkspaceRealtimeClient(
   let holdOutgoingUntilReconciled = false;
   let snapshotDownload: AbortController | null = null;
   let cancelStallTimer: (() => void) | null = null;
+  let cancelSettledDwell: (() => void) | null = null;
+  let cancelHandshakeTimer: (() => void) | null = null;
+
+  const clearHandshakeTimer = (): void => {
+    cancelHandshakeTimer?.();
+    cancelHandshakeTimer = null;
+  };
 
   const clearStallTimer = (): void => {
     cancelStallTimer?.();
@@ -670,6 +682,9 @@ export function createWorkspaceRealtimeClient(
     abortReconciliation();
     snapshotDownload?.abort();
     snapshotDownload = null;
+    cancelSettledDwell?.();
+    cancelSettledDwell = null;
+    clearHandshakeTimer();
     const detach = detachSocketListeners;
     detachSocketListeners = null;
     detach?.();
@@ -689,11 +704,20 @@ export function createWorkspaceRealtimeClient(
       inFlightUpdateId = null;
   };
 
-  // Settled = handshake done and nothing left to reconcile; only then may the
-  // reconnect backoff start over, so a failing replay keeps growing it.
+  // Settled = handshake done and nothing left to reconcile. The replay retry
+  // resets now; the reconnect backoff only once the settle outlives the dwell.
   const markConnectionSettled = (): void => {
-    defaultBackoff?.reset();
     replayRetryBackoff.reset();
+    if (!defaultBackoff || cancelSettledDwell) return;
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const cancel = setTimer(() => {
+      if (cancelSettledDwell !== cancel) return;
+      cancelSettledDwell = null;
+      if (!disposed && epoch === socketEpoch && socket === activeSocket)
+        defaultBackoff.reset();
+    }, SETTLED_DWELL_MS);
+    cancelSettledDwell = cancel;
   };
 
   const resolveHandshake = (): void => {
@@ -1637,6 +1661,18 @@ export function createWorkspaceRealtimeClient(
       }
       const nextSocket = createSocket(options.endpoint, protocols);
       socket = nextSocket;
+      clearHandshakeTimer();
+      const handshakeTimer = setTimer(() => {
+        if (cancelHandshakeTimer !== handshakeTimer) return;
+        cancelHandshakeTimer = null;
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        socket = null;
+        clearSocketListeners();
+        releaseSocketInFlight();
+        nextSocket.close(4408, 'workspace handshake timeout');
+        scheduleReconnectAfterLoss();
+      }, HANDSHAKE_TIMEOUT_MS);
+      cancelHandshakeTimer = handshakeTimer;
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
@@ -1661,6 +1697,8 @@ export function createWorkspaceRealtimeClient(
           const parsed = serverFrameSchema.parse(
             JSON.parse(socketMessageData(event)) as unknown,
           );
+          // Any valid frame proves the server processed `hello`.
+          clearHandshakeTimer();
           const process = () => {
             if (disposed || socket !== nextSocket || epoch !== socketEpoch)
               return;
