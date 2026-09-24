@@ -344,8 +344,25 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     const { session } = await renderJoiningClient(async (options) => {
       options.head.setConnectivity('failed', 'document-integrity');
     });
-    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not load this workspace from the server.',
+    );
     expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('reports an empty authoritative state with the server failure message', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.publishApplied({
+        generation: 1,
+        serverSequence: 1,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+        lastDesignAgentReceipt: null,
+      });
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not load this workspace from the server.',
+    );
     session.invalidate();
   });
 
