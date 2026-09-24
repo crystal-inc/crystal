@@ -67,6 +67,7 @@ export {
   WorkspaceDoc,
   type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
+  type WorkspaceFreshDocumentDecision,
   type WorkspaceDocumentSnapshot,
   type WorkspaceFontResource,
   type WorkspaceImageResource,
