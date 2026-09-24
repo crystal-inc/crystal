@@ -133,6 +133,7 @@ describe('ProductApp editor route composition', () => {
         probe,
         createCoordinator: () => ({
           hasPendingSeed: async () => false,
+          hasPendingUpdate: async () => false,
           enqueueSeed: async () => undefined,
           enqueueUpdate: async () => undefined,
           resume: async () => undefined,

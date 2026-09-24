@@ -119,6 +119,9 @@ function WorkspaceRealtimeDocumentProvider({
           head,
           onAuthenticationRevoked,
           enqueueLargeUpdate: sync?.enqueueLargeUpdate,
+          waitForPendingUpdates: sync
+            ? () => sync.waitForPendingUpdates(documentId)
+            : undefined,
         });
         return Object.freeze({ document, head, client, unpublishHead });
       } catch (error) {

@@ -232,6 +232,8 @@ export interface WorkspaceRealtimeClientOptions {
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
+  /** Receive while application-owned operations settle before diffing cached state. */
+  readonly waitForPendingUpdates?: () => Promise<void>;
   readonly readLatestReceipt?: (
     document: WorkspaceDoc,
   ) => DesignAgentCommitReceiptV1 | null;
@@ -483,6 +485,9 @@ export function createWorkspaceRealtimeClient(
   let rejectConnection: ((error: unknown) => void) | null = null;
   let cachedStateAtAttach: Uint8Array | null = null;
   let cachedPendingUpdateId: string | null = null;
+  let outgoingReady = options.waitForPendingUpdates === undefined;
+  let readinessPending = false;
+  let bootstrapWhileWaiting = false;
 
   const clearSocketListeners = (): void => {
     const detach = detachSocketListeners;
@@ -582,6 +587,10 @@ export function createWorkspaceRealtimeClient(
   const queueCachedStateMissingFromServer = (
     serverStateVector: Uint8Array,
   ): void => {
+    if (!outgoingReady) {
+      bootstrapWhileWaiting = true;
+      return;
+    }
     if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
     const cachedDocument = new Y.Doc();
     try {
@@ -626,6 +635,7 @@ export function createWorkspaceRealtimeClient(
   const pump = (): void => {
     const head = options.head.store.getSnapshot();
     if (
+      !outgoingReady ||
       socket?.readyState !== 1 ||
       head.connectivity !== 'online' ||
       head.generation === null ||
@@ -789,6 +799,9 @@ export function createWorkspaceRealtimeClient(
           );
       })
       .catch((error: unknown) => {
+        stagedUpdates.delete(update.updateId);
+        stagedReceipts.delete(update.updateId);
+        if (inFlightUpdateId === update.updateId) inFlightUpdateId = null;
         if (!disposed) failProtocol(error);
       });
   }
@@ -800,6 +813,7 @@ export function createWorkspaceRealtimeClient(
     >,
   ): void => {
     const existing = options.head.store.getSnapshot();
+    if (!outgoingReady) bootstrapWhileWaiting = true;
     assertDocumentFence(frame, documentId, existing.generation);
     access = frame.kind === 'accepted' ? frame.access : access;
     if (frame.kind === 'accepted') {
@@ -857,8 +871,15 @@ export function createWorkspaceRealtimeClient(
   };
 
   const retryFromServer = (): void => {
+    // Supersede even a still-pending bootstrap: it may describe the head from
+    // before an application-owned update committed. Preserve the start caller.
+    const resolve = resolveConnection;
+    const reject = rejectConnection;
+    connectionPromise = null;
+    resolveConnection = null;
+    rejectConnection = null;
     options.head.setConnectivity('reconnecting');
-    void connect().catch(() => undefined);
+    void connect().then(resolve ?? undefined, reject ?? (() => undefined));
   };
 
   const handleSnapshotPointer = async (
@@ -889,12 +910,7 @@ export function createWorkspaceRealtimeClient(
     if (response.status === 409) {
       // Supersede the stale pointer, carrying the caller's pending start through
       // the fresh handshake. No bytes or authority from the old head are applied.
-      const resolve = resolveConnection;
-      const reject = rejectConnection;
-      connectionPromise = null;
-      resolveConnection = null;
-      rejectConnection = null;
-      void connect().then(resolve ?? undefined, reject ?? undefined);
+      retryFromServer();
       return;
     }
     if (response.status === 401 || response.status === 403) {
@@ -1015,7 +1031,8 @@ export function createWorkspaceRealtimeClient(
   };
 
   const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (origin === REMOTE_WORKSPACE_ORIGIN || disposed) return;
+    if (origin === REMOTE_WORKSPACE_ORIGIN || disposed || !outgoingReady)
+      return;
     try {
       enqueueLocalUpdate(update);
       pump();
@@ -1026,7 +1043,9 @@ export function createWorkspaceRealtimeClient(
 
   const attachDocument = (): void => {
     if (attached) return;
-    cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+    cachedStateAtAttach = outgoingReady
+      ? Y.encodeStateAsUpdate(options.document.ydoc)
+      : null;
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
   };
@@ -1047,6 +1066,23 @@ export function createWorkspaceRealtimeClient(
     cancelReconnect?.();
     cancelReconnect = null;
     attachDocument();
+    if (!outgoingReady && !readinessPending && options.waitForPendingUpdates) {
+      readinessPending = true;
+      void options
+        .waitForPendingUpdates()
+        .then(() => {
+          if (disposed) return;
+          outgoingReady = true;
+          // Include edits made during the wait, then ask for the server's vector
+          // after its original durable operation; never re-upload the old diff.
+          cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+          if (bootstrapWhileWaiting) retryFromServer();
+        })
+        .catch((error: unknown) => {
+          readinessPending = false;
+          if (!disposed) failProtocol(error);
+        });
+    }
     const prior = options.head.store.getSnapshot();
     options.head.setConnectivity(
       prior.serverSequence === null ? 'connecting' : 'reconnecting',
@@ -1077,6 +1113,7 @@ export function createWorkspaceRealtimeClient(
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        if (!outgoingReady) bootstrapWhileWaiting = true;
         const head = options.head.store.getSnapshot();
         nextSocket.send(
           JSON.stringify({

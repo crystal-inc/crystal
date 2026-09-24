@@ -9,9 +9,15 @@ import {
 } from '@/features/auth/authSession';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
-import { DocumentSyncCoordinator } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
+import {
+  DocumentSyncCoordinator,
+  type DocumentSyncReceipt,
+} from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
 import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
-import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import {
+  WorkspaceRealtimeProvider,
+  type WorkspaceRealtimeProviderClientFactory,
+} from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 const sessions: BrowserAuthSession[] = [];
@@ -61,7 +67,9 @@ async function fixture() {
     }),
   );
   const commit = vi.fn(
-    async (record: Awaited<ReturnType<typeof outbox.freezeSeed>>) => ({
+    async (
+      record: Awaited<ReturnType<typeof outbox.freezeSeed>>,
+    ): Promise<DocumentSyncReceipt> => ({
       documentId: record.workspaceId,
       generation: 1,
       snapshotDigest: record.sha256,
@@ -69,11 +77,11 @@ async function fixture() {
   );
   const upload = vi.fn(async () => ({ uploadId: 'ticket' }));
   const start = vi.fn(async () => undefined);
-  const createClient = () => ({
+  const createClient = vi.fn<WorkspaceRealtimeProviderClientFactory>(() => ({
     start,
     dispose: vi.fn(async () => undefined),
     retryConnection: vi.fn(async () => undefined),
-  });
+  }));
   let firstOpen = true;
   const openDocument = async () => {
     if (firstOpen) {
@@ -139,12 +147,72 @@ async function fixture() {
     outbox,
     session,
     createDocumentSync,
+    createClient,
     switchAccount: async () => {
       userId = 'account-b';
       await session.refresh();
     },
   };
 }
+
+it.each(['live', 'restored'] as const)(
+  'keeps one %s update identity across route remount and releases outgoing readiness after its receipt',
+  async (mode) => {
+    const f = await fixture();
+    let finish!: () => void;
+    f.upload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ uploadId: 'ticket' });
+        }),
+    );
+    const bytes = new Uint8Array([1, 2]);
+    const input = {
+      workspaceId: f.doc.id,
+      generation: 1,
+      updateId: 'original-id',
+      bytes,
+    };
+    const receipt = {
+      generation: 1,
+      updateId: 'original-id',
+      serverSeq: 2,
+      stateHash: `sha256:${'a'.repeat(64)}`,
+    };
+    f.commit.mockResolvedValue(receipt);
+    if (mode === 'restored')
+      await f.outbox.freezeUpdate({ ...input, accountId: 'account-a' });
+    const view = render(<f.App />);
+    await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+    const runtime = f.createDocumentSync.mock.results[0]!.value;
+    const completion =
+      mode === 'live' ? runtime.enqueueLargeUpdate(input) : Promise.resolve();
+    await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+    view.rerender(<f.App editor={false} />);
+    await screen.findByText('Dashboard');
+    view.rerender(<f.App />);
+    await screen.findByRole('banner', { name: 'Editor titlebar' });
+    await waitFor(() => expect(f.createClient).toHaveBeenCalledTimes(2));
+    const ready = f.createClient.mock.calls[1]![0].waitForPendingUpdates!();
+    let settled = false;
+    void ready.then(() => {
+      settled = true;
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(settled).toBe(false);
+    expect(
+      (await f.outbox.list('account-a')).map((record) => record.updateId),
+    ).toEqual(['original-id']);
+    await act(async () => finish());
+    await completion;
+    await ready;
+    expect(f.upload).toHaveBeenCalledTimes(1);
+    expect(f.commit).toHaveBeenCalledTimes(1);
+    expect(await f.outbox.list('account-a')).toHaveLength(0);
+  },
+);
 
 it('opens the local editor during an unresolved probe without capturing or starting realtime', async () => {
   const f = await fixture();

@@ -163,6 +163,130 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it('retries rejected staging with the same pending bytes and update ID', async () => {
+    const doc = await openDoc();
+    const enqueueLargeUpdate = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error('Local persistence temporarily unavailable'),
+      );
+    const { client, socket, head } = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+    });
+    const bytes = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    doc.ydoc.getMap('meta').set('small', true);
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    enqueueLargeUpdate.mockResolvedValue({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytes),
+    });
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message(accepted(doc));
+    await reconnect;
+    await vi.waitFor(() => expect(enqueueLargeUpdate).toHaveBeenCalledTimes(2));
+    expect(enqueueLargeUpdate.mock.calls[1]).toEqual(
+      enqueueLargeUpdate.mock.calls[0],
+    );
+    await vi.waitFor(() =>
+      expect(
+        socket.sent.map((value) => JSON.parse(value).updateId).filter(Boolean),
+      ).toEqual(['update-local-2']),
+    );
+    await client.dispose();
+  });
+
+  it.each(['before-bootstrap', 'after-bootstrap'] as const)(
+    'receives remote edits after remount and sends only fresh missing state when the existing upload completes %s',
+    async (timing) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const bytes = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+      );
+      let release!: () => void;
+      const existingUpload = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const enqueueLargeUpdate = vi.fn();
+      const sockets = [new FakeSocket(), new FakeSocket()];
+      let socketIndex = 0;
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://server',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => sockets[socketIndex++]!,
+        enqueueLargeUpdate,
+        waitForPendingUpdates: () => existingUpload,
+      });
+      const started = client.start();
+      sockets[0]!.open();
+      const frame = () =>
+        accepted(doc, {
+          stateVector: toBase64(Y.encodeStateVector(server)),
+          sync: toBase64(
+            Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc.ydoc)),
+          ),
+        });
+      if (timing === 'after-bootstrap') {
+        sockets[0]!.message(frame());
+        await started;
+      }
+      expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      const remote = captureUpdate(server, () =>
+        server.getMap('meta').set('remote', 'visible'),
+      );
+      const remoteHash = nextStateHash(digest('a'), remote);
+      if (timing === 'after-bootstrap')
+        sockets[0]!.message({
+          kind: 'remoteUpdate',
+          documentId: doc.id,
+          generation: 3,
+          updateId: 'remote',
+          serverSeq: 6,
+          stateHash: remoteHash,
+          update: toBase64(remote),
+        });
+      if (timing === 'after-bootstrap')
+        expect(doc.ydoc.getMap('meta').get('remote')).toBe('visible');
+      doc.ydoc.getMap('meta').set('later', 'small');
+      expect(sockets[0]!.sent).toHaveLength(1);
+      Y.applyUpdate(server, bytes);
+      release();
+      await vi.waitFor(() => expect(socketIndex).toBe(2));
+      sockets[0]!.message(frame()); // A delayed superseded bootstrap cannot release writes.
+      sockets[1]!.open();
+      sockets[1]!.message({
+        ...frame(),
+        currentServerSeq: 7,
+        stateHash: nextStateHash(remoteHash, bytes),
+      });
+      await started;
+      await vi.waitFor(() => expect(sockets[1]!.sent).toHaveLength(2));
+      const outgoing = JSON.parse(sockets[1]!.sent[1]!);
+      expect(outgoing.kind).toBe('update');
+      expect(outgoing.update.length).toBeLessThan(1000);
+      Y.applyUpdate(
+        server,
+        new Uint8Array(Buffer.from(outgoing.update, 'base64')),
+      );
+      expect(server.getMap('meta').get('later')).toBe('small');
+      expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      await client.dispose();
+      server.destroy();
+    },
+  );
+
   it.each([
     'op-log',
     'snapshot',

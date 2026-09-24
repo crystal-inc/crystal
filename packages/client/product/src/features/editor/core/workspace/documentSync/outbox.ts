@@ -68,6 +68,25 @@ export class DocumentSyncOutbox {
     });
   }
 
+  /** Scan only index keys: recovery must not load large pending byte blobs. */
+  hasUpdate(accountId: string, workspaceId: string): Promise<boolean> {
+    const prefix =
+      JSON.stringify([accountId, workspaceId, 'update']).slice(0, -1) + ',';
+    return this.transaction('readonly', (store, done) => {
+      const request = store.index('identity').openKeyCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) done(false);
+        else if (
+          typeof cursor.key === 'string' &&
+          cursor.key.startsWith(prefix)
+        )
+          done(true);
+        else cursor.continue();
+      };
+    });
+  }
+
   private async freeze(
     input: SeedInput &
       (
