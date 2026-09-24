@@ -1,3 +1,4 @@
+import { LayoutLiveEditSession } from '../../../src/systems/SceneGeometryProjection';
 import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
 import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -48,7 +49,12 @@ import {
   createTestComponentIndex,
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
-import { getDisplayConfig, type NodeComponents } from '@repo/engine/nodes';
+import {
+  componentFieldTarget,
+  getDisplayConfig,
+  type NodeComponents,
+} from '@repo/engine/nodes';
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
@@ -200,6 +206,99 @@ function makeContext(
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
+
+describe('ChromeProducer — live Auto Layout selection', () => {
+  it.each(['padding', 'gap'] as const)(
+    'updates the selected Hug frame width during and after a %s preview',
+    async (field) => {
+      const graph = createStandaloneSceneGraph();
+      const frame = createTestNode('frame', {
+        transform: { width: 100, height: 20 },
+        children: {
+          clipContent: false,
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'hug', vertical: 'fixed' },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            distribution: { mode: 'packed', gap: 0 },
+          },
+        },
+      });
+      graph.addNode(frame);
+      const childCount = field === 'gap' ? 2 : 1;
+      const childWidth = 100 / childCount;
+      for (let index = 0; index < childCount; index++) {
+        graph.addNode(
+          createTestNode('rect', {
+            transform: { x: index * childWidth, width: childWidth, height: 20 },
+          }),
+          frame.id,
+        );
+      }
+      const context = makeContext(
+        {},
+        { graph, selectedIds: new Set([frame.id]) },
+      );
+      context.state.commit = async (_label, action) => {
+        await action(graph, {
+          getPageIds: () => ['page'],
+          scene: () => graph,
+        });
+      };
+      const producer = new ChromeProducer(context);
+      const session = new LayoutLiveEditSession({
+        state: context.state,
+        localScene: context.localScene,
+      });
+      try {
+        expect(producer.build().selection[0]?.bbox.w).toBe(100);
+        session.begin();
+        const target = nodeSceneTarget(frame.id);
+        const intent =
+          field === 'padding'
+            ? createSetPropertyIntent(
+                target,
+                componentFieldTarget('children', [
+                  'flexLayout',
+                  'padding',
+                  'right',
+                ] as const),
+                20,
+              )
+            : createSetPropertyIntent(
+                target,
+                componentFieldTarget('children', [
+                  'flexLayout',
+                  'distribution',
+                  'gap',
+                ] as const),
+                20,
+              );
+        session.preview([intent]);
+        expect(
+          context.localScene.getEffectiveNode(frame.id)?.components.transform
+            .width,
+        ).toBe(120);
+        expect
+          .soft(
+            producer.build().selection[0]?.bbox.w,
+            'live preview selection width',
+          )
+          .toBe(120);
+        await session.commit(`Edit ${field}`);
+        expect(graph.getNode(frame.id)?.components.transform.width).toBe(120);
+        expect(context.localScene.isEmpty()).toBe(true);
+        expect(
+          producer.build().selection[0]?.bbox.w,
+          'committed selection width',
+        ).toBe(120);
+      } finally {
+        session.cancel();
+        producer.dispose();
+      }
+    },
+  );
+});
 
 describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
   it('previews Fill and min/max boundaries without changing the scene', () => {
