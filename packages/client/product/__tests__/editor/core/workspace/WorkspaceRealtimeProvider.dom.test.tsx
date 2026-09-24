@@ -65,7 +65,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
       <WorkspaceRealtimeProvider
         documentId='local-document'
         endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
         openDocument={openDocument}
         onError={onError}
         createClient={createClient}
@@ -106,7 +106,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
       <WorkspaceRealtimeProvider
         documentId='document-1'
         endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
         openDocument={async () => doc}
         createClient={createClient}
         onError={onError}
@@ -138,7 +138,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
       <WorkspaceRealtimeProvider
         documentId='document-1'
         endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
         openDocument={vi.fn(async () => doc)}
         createClient={createClient}
       >
@@ -183,7 +183,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
       <WorkspaceRealtimeProvider
         documentId='document-1'
         endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
         openDocument={openDocument}
         createClient={createClient}
       >
@@ -196,7 +196,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
       <WorkspaceRealtimeProvider
         documentId='document-2'
         endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
         openDocument={openDocument}
         createClient={createClient}
       >
@@ -284,7 +284,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
         <WorkspaceRealtimeProvider
           documentId='shared-document'
           endpoint='wss://crystal.test/realtime/workspace'
-          webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+          webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
           openDocument={openDocument}
           createClient={createClient}
           fallback={<p role='status'>Opening workspace…</p>}
@@ -378,7 +378,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       <WorkspaceRealtimeProvider
         documentId='local-only'
         endpoint='wss://crystal.test/realtime/workspace'
-        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
         openDocument={openDocument}
         createClient={() => ({
           start: vi.fn(async () => undefined),

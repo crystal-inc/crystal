@@ -22,7 +22,7 @@ function createSession(initial: BrowserAuthSnapshot) {
     getCsrfToken: async () => 'test-csrf-proof',
     requireCsrfToken: () => 'csrf-proof',
     requireRealtimeProtocols: async () => [
-      'crystal-workspace-v1',
+      'crystal-workspace-v2',
       'csrf-proof',
     ],
     invalidate: vi.fn(),

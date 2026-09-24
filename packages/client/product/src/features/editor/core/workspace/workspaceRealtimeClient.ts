@@ -118,6 +118,7 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('missingUpdates'),
       documentId: idSchema,
+      access: accessSchema,
       generation: sequenceSchema,
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
@@ -290,6 +291,13 @@ type PendingUpdate = Readonly<{
 }>;
 
 type ReconcileTarget = Readonly<{
+  serverSeq: number;
+  stateHash: string;
+}>;
+
+/** The head this client claims on reconnect; the server verifies it before relying on it. */
+type ResumeCursor = Readonly<{
+  generation: number;
   serverSeq: number;
   stateHash: string;
 }>;
@@ -1246,7 +1254,7 @@ export function createWorkspaceRealtimeClient(
     const existing = options.head.store.getSnapshot();
     if (!outgoingReady) bootstrapWhileWaiting = true;
     assertDocumentFence(frame, documentId, existing.generation);
-    access = frame.kind === 'accepted' ? frame.access : access;
+    if (frame.kind !== 'needsFullSnapshot') access = frame.access;
     if (frame.kind === 'accepted') {
       const sync = base64ToBytes(frame.sync);
       const stateVector = base64ToBytes(
@@ -1299,6 +1307,13 @@ export function createWorkspaceRealtimeClient(
       ) {
         throw new WorkspaceRealtimeProtocolError('RECONNECT_HEAD_MISMATCH');
       }
+      // The server verified the head held here: the socket is live again, even
+      // before any replay lands (a cursor at the head has nothing to replay).
+      publishApplied(
+        applied.generation!,
+        applied.serverSequence!,
+        applied.stateHash!,
+      );
       if (applied.serverSequence! < frame.currentServerSeq) {
         resolveHandshake();
         // Reconcile first, then retry pending local updates on the new head.
@@ -1584,6 +1599,28 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
+  // Only claimed once nothing is owed from the cached-state diff, which only a
+  // state-vector bootstrap computes (queueCachedStateMissingFromServer).
+  const resumeCursor = (): ResumeCursor | null => {
+    const head = options.head.store.getSnapshot();
+    if (
+      head.generation === null ||
+      head.serverSequence === null ||
+      head.stateHash === null
+    )
+      return null;
+    if (
+      !outgoingReady ||
+      (cachedStateAtAttach !== null && cachedPendingUpdateId === null)
+    )
+      return null;
+    return Object.freeze({
+      generation: head.generation,
+      serverSeq: head.serverSequence,
+      stateHash: head.stateHash,
+    });
+  };
+
   const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === REMOTE_WORKSPACE_ORIGIN || disposed || !outgoingReady)
       return;
@@ -1677,7 +1714,6 @@ export function createWorkspaceRealtimeClient(
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         if (!outgoingReady) bootstrapWhileWaiting = true;
-        const head = options.head.store.getSnapshot();
         nextSocket.send(
           JSON.stringify({
             kind: 'hello',
@@ -1686,7 +1722,7 @@ export function createWorkspaceRealtimeClient(
             stateVector: bytesToBase64(
               Y.encodeStateVector(options.document.ydoc),
             ),
-            lastSeenServerSeq: head.serverSequence ?? 0,
+            cursor: resumeCursor(),
           }),
         );
       };

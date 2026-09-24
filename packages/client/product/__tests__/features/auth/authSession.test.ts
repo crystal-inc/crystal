@@ -80,7 +80,7 @@ describe('browser auth session', () => {
     await proof;
     expect(proofReady).toHaveBeenCalledWith('rotated');
     await expect(protocols).resolves.toEqual([
-      'crystal-workspace-v1',
+      'crystal-workspace-v2',
       'rotated',
     ]);
     await signingOut;
@@ -266,7 +266,7 @@ describe('browser auth session', () => {
     await session.bootstrap();
 
     expect(await session.requireRealtimeProtocols()).toEqual([
-      'crystal-workspace-v1',
+      'crystal-workspace-v2',
       'csrf-secret',
     ]);
     session.invalidate();

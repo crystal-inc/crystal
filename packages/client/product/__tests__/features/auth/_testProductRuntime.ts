@@ -28,7 +28,7 @@ export const testProductRuntimeServices: Pick<
       getCsrfToken: async () => 'test-csrf-proof',
       requireCsrfToken: () => 'test-csrf-proof',
       requireRealtimeProtocols: async () =>
-        ['crystal-workspace-v1', 'test-csrf-proof'] as const,
+        ['crystal-workspace-v2', 'test-csrf-proof'] as const,
       invalidate: () => undefined,
     }),
   }),
