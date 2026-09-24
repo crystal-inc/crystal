@@ -31,6 +31,7 @@ export interface WorkspaceRealtimeProviderProps {
   readonly webSocketProtocols: WorkspaceRealtimeClientOptions['webSocketProtocols'];
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
+  readonly failed?: (error: Error, retry: () => void) => ReactNode;
   readonly openDocument?: WorkspaceRealtimeOpenDocument;
   readonly prepareDocument?: (
     snapshot: WorkspaceDocumentSnapshot,
@@ -88,6 +89,7 @@ function WorkspaceRealtimeDocumentProvider({
   webSocketProtocols,
   children,
   fallback = null,
+  failed,
   openDocument = WorkspaceDoc.open,
   createClient = createWorkspaceRealtimeClient,
   prepareDocument,
@@ -99,7 +101,7 @@ function WorkspaceRealtimeDocumentProvider({
   readonly retryOpening: () => void;
 }) {
   const [resource, setResource] = useState<OpenResource | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
 
   useMountEffect(() => {
     let cancelled = false;
@@ -141,8 +143,8 @@ function WorkspaceRealtimeDocumentProvider({
         if (!cancelled) {
           setFailure(
             error instanceof Error
-              ? error.message
-              : 'Could not open this workspace.',
+              ? error
+              : new Error('Could not open this workspace.'),
           );
           onError?.(error);
         }
@@ -154,15 +156,17 @@ function WorkspaceRealtimeDocumentProvider({
     };
   });
 
-  if (failure)
+  if (failure) {
+    if (failed) return failed(failure, retryOpening);
     return (
       <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-        <p role='alert'>{failure}</p>
+        <p role='alert'>{failure.message}</p>
         <button type='button' onClick={retryOpening}>
           Retry connection
         </button>
       </main>
     );
+  }
   if (!resource) return fallback;
   return (
     <WorkspaceDocProvider value={resource.document}>

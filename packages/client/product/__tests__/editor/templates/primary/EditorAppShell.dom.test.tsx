@@ -392,9 +392,10 @@ describe('primary editor AppShell composition', () => {
     bootstrap.current = { state: 'error', error: 'Unavailable' };
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(
-      screen.getByRole('button', { name: 'Back to workspaces' }),
-    );
+    const back = screen.getByRole('button', { name: 'Go to dashboard' });
+    expect(back.parentElement?.style.marginLeft).toBe('89px');
+
+    await user.click(back);
 
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'dashboard' });
   });
