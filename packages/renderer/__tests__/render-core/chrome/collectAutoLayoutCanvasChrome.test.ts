@@ -1,6 +1,6 @@
 import { targetSelection } from '../../_sceneSelection';
 import { dragPresence } from '../../_gesturePresence';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_FLEX_LAYOUT, type FlexLayout } from '@repo/engine/layout';
 import {
   componentLayerId,
@@ -57,6 +57,20 @@ describe('contextual Auto Layout chrome', () => {
     expect(f.collect().marks.some((m) => m.kind === 'content-dash')).toBe(
       false,
     );
+  });
+  it('uses the exact hover outline accent for the content boundary', () => {
+    const f = fixture();
+    const accent = 0x2878e6ff;
+    const theme = f.ctx.state.getTheme();
+    vi.spyOn(f.ctx.state, 'getTheme').mockReturnValue({
+      ...theme,
+      selectionColor: accent,
+    });
+    f.ctx.state.clearSelection();
+    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
+    expect(f.collect().marks).toMatchObject([
+      { kind: 'content-dash', color: accent, state: 'emphasized' },
+    ]);
   });
   it('does not duplicate the frame outline at zero padding', () => {
     const f = fixture({ padding: { top: 0, right: 0, bottom: 0, left: 0 } });

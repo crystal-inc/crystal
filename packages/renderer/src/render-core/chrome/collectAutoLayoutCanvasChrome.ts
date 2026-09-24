@@ -18,6 +18,8 @@ export interface CollectAutoLayoutCanvasChromeInputs {
   readonly pointer: Point | null;
   /** Host permission, when present. The current product has no global read-only mode. */
   readonly readOnly?: boolean;
+  /** Accent used by the hovered frame outline, including component instances. */
+  readonly hoverOutlineColor?: number;
   readonly activeHit?: AutoLayoutCanvasHit | null;
   readonly hoverHit?: AutoLayoutCanvasHit | null;
   /** Labels already placed by selection and container-name chrome. */
@@ -99,8 +101,10 @@ export function collectAutoLayoutCanvasChrome(
       result.marks.push({
         kind: 'content-dash',
         points: geometry.contentQuad,
-        color: PADDING_COLOR,
-        state: 'quiet',
+        color:
+          inputs.hoverOutlineColor ??
+          inputs.context.state.getTheme().selectionColor,
+        state: 'emphasized',
       });
     appendPreviewLabels(
       result.labels,
