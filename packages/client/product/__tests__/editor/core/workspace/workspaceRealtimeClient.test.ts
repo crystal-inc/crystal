@@ -3661,4 +3661,43 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     expect(doc.ydoc.getMap('meta').get('missed-b')).toBe(2);
     await client.dispose();
   });
+
+  it('treats 4426 as a retired protocol without reconnecting', async () => {
+    const doc = await openDoc();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const onAuthenticationRevoked = vi.fn();
+    const { client, head, socket } = await startConnected({
+      doc,
+      scheduleReconnect,
+      onAuthenticationRevoked,
+    });
+    socket.serverClose(4426, 'workspace protocol retired');
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: 'protocol-retired',
+    });
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+    expect(onAuthenticationRevoked).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('rejects the start of a client whose protocol is retired at handshake', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    socket.serverClose(4426, 'workspace protocol retired');
+    await expect(started).rejects.toMatchObject({
+      message: 'WORKSPACE_PROTOCOL_RETIRED',
+    });
+    await client.dispose();
+  });
 });

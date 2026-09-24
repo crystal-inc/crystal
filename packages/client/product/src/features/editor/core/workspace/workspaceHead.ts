@@ -13,7 +13,7 @@ export type WorkspaceConnectivityV1 =
   | 'failed';
 
 /** Why sync stopped, when the server named a reason worth telling the user. */
-export type WorkspaceSyncFailureV1 = 'document-integrity';
+export type WorkspaceSyncFailureV1 = 'document-integrity' | 'protocol-retired';
 
 export type AuthoritativeWorkspaceHeadV1 = Readonly<{
   serverSequence: number;
