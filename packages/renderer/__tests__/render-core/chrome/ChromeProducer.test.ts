@@ -1,5 +1,12 @@
+import {
+  chooseAutoLayoutInsertion,
+  publishAutoLayoutInsertion,
+} from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
-import type { AutoLayoutPointer } from '../../../src/render-core/chrome/autoLayoutCanvasState';
+import {
+  resolveAutoLayoutCanvasState,
+  type AutoLayoutPointer,
+} from '../../../src/render-core/chrome/autoLayoutCanvasState';
 import { ContainerLabelPreparation } from '../../../src/render-core/chrome/ContainerLabelPreparation';
 import type { ComponentIndexChange } from '@repo/engine/scene';
 /**
@@ -189,6 +196,41 @@ function makeContext(
 }
 
 describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
+  it('emits the published insertion slot with a creation tool and no spacing pointer', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 200, height: 120 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          padding: { top: 10, right: 20, bottom: 30, left: 40 },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const context = makeContext({}, { graph, activeTool: 'shapes' });
+    publishAutoLayoutInsertion(
+      context,
+      chooseAutoLayoutInsertion(context, frame.id, { x: 50, y: 50 }),
+    );
+    const producer = new ChromeProducer(context);
+    expect(producer.build().autoLayoutMarks).toEqual([
+      {
+        kind: 'insertion-slot',
+        points: [
+          { x: 40, y: 10 },
+          { x: 40, y: 90 },
+          { x: 40, y: 10 },
+          { x: 40, y: 90 },
+        ],
+        color: 0x0d99ffff,
+        state: 'emphasized',
+      },
+    ]);
+    publishAutoLayoutInsertion(context, null);
+    expect(producer.build().autoLayoutMarks).toEqual([]);
+  });
+
   it('emits no transient chrome when no gesture is active', () => {
     const chrome = new ChromeProducer(makeContext()).build();
     expect(chrome.marquee).toBeNull();
@@ -2171,6 +2213,21 @@ describe('ChromeProducer — contextual Auto Layout', () => {
         .build()
         .autoLayoutMarks.filter((mark) => mark.kind === 'padding-handle'),
     ).toHaveLength(4);
+    // An explicit null target means spacing lost hover arbitration, so the
+    // quiet controls have no number. Publish the real winning hit next, just
+    // as SelectionHandler does, before expecting the hovered padding label.
+    expect(
+      producer.build().autoLayoutMarks.every((mark) => mark.state === 'quiet'),
+    ).toBe(true);
+    expect(producer.build().labels.some((label) => label.text === '10')).toBe(
+      false,
+    );
+    pointer = {
+      ...pointer,
+      target:
+        resolveAutoLayoutCanvasState(context, pointer.worldPoint)?.hit ?? null,
+    };
+    expect(pointer.target?.handle.id).toBe('padding:top');
     expect(producer.build().labels.some((label) => label.text === '10')).toBe(
       true,
     );

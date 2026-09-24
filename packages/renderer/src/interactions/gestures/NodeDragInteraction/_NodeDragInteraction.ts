@@ -38,6 +38,8 @@
  */
 import {
   getParentWorldOffset,
+  mapAffinePoint,
+  invertAffine,
   getWorldTransform,
   type Bounds,
   type Point,
@@ -59,6 +61,7 @@ import {
 import { hitTestGrab } from '../../helpers/hitTestGrab';
 import {
   componentFieldTarget,
+  canAcceptChildInGraph,
   hasComponent,
   resolveEditDecision,
 } from '@repo/engine/nodes';
@@ -74,7 +77,7 @@ import {
   createRuntimeFlexState,
   isCurrentFlexFlowChild,
   resolveFlexLayout,
-  type FlexLayout,
+  resolveTransformedFlowReservation,
 } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
@@ -91,7 +94,17 @@ import {
 } from './AltDragDuplicator';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
-import { resolveAutoLayoutInsertionIndex } from './autoLayoutInsertion';
+import {
+  autoLayoutWorldAffine,
+  canInsertAutoLayoutChild,
+  chooseAutoLayoutInsertion,
+  findAutoLayoutInsertionTarget,
+  publishAutoLayoutInsertion,
+} from '../../../render-core/chrome/AutoLayoutInsertionPreview';
+import {
+  insertionSegment,
+  type AutoLayoutCanvasInput,
+} from '../../../render-core/chrome/autoLayoutCanvasGeometry';
 import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../../shortcuts/matching';
@@ -146,6 +159,7 @@ interface MoveState {
   lastWorldPoint: Point;
   /** Whether Shift was held on the last move/key event (axis-lock state). */
   shiftHeld: boolean;
+  snapBypass: boolean;
   /** Pointer world position at pointerdown — the axis-lock delta origin. */
   cursorStartWorld: Point;
 }
@@ -177,7 +191,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       this.setPreviewParent(frameId);
       // Reposition under the new preview parent and re-publish presence so the
       // override x/y is local to the frame the node now previews inside.
-      this.publishPresence();
+      this.applyDrag(ms.shiftHeld, ms.snapBypass);
       this.dropHighlight.set(frameId);
     });
   }
@@ -185,11 +199,29 @@ export class NodeDragInteraction implements CanvasInteraction {
   private findDropTarget(
     draggedBounds: Bounds,
     excludeIds: Set<string>,
+    pointer: Point,
   ): string | null {
     const graph = this.context.state.getGraph();
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.moveState?.nodeId;
-    return findDropTargetContainer(
+    const autoLayoutTarget = findAutoLayoutInsertionTarget(
+      this.context,
+      pointer,
+      excludeIds,
+    );
+    const effective = this.effectiveGraph();
+    const dragged = nodeId ? effective.getNode(nodeId) : null;
+    const target = autoLayoutTarget
+      ? effective.getNode(autoLayoutTarget)
+      : null;
+    if (
+      target &&
+      dragged &&
+      canAcceptChildInGraph(effective, target, dragged) &&
+      !isEscapeLocked?.(nodeId!, target.id)
+    )
+      return target.id;
+    const candidate = findDropTargetContainer(
       graph,
       draggedBounds,
       excludeIds,
@@ -197,6 +229,10 @@ export class NodeDragInteraction implements CanvasInteraction {
       isEscapeLocked,
       nodeId,
     );
+    return candidate &&
+      graph.getNode(candidate)?.components.children?.flexLayout
+      ? null
+      : candidate;
   }
 
   onPointerDown(
@@ -346,6 +382,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   private applyDrag(shiftKey: boolean, snapBypass: boolean): void {
     const ms = this.moveState;
     if (!ms) return;
+    publishAutoLayoutInsertion(this.context, null);
+    ms.snapBypass = snapBypass;
 
     const {
       nodeId,
@@ -425,6 +463,7 @@ export class NodeDragInteraction implements CanvasInteraction {
           height: transform.height,
         },
         excludeIds,
+        lockedCursor,
       );
     }
     if (
@@ -437,10 +476,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (parentLayout && isFlowChild && candidateParentId === node.parentId) {
       this.reorderInAutoLayout(
         nodeId,
-        targetWorldX,
-        targetWorldY,
+        lockedCursor.x,
+        lockedCursor.y,
         node.parentId!,
-        parentLayout,
         graph,
       );
       this.publishPresence();
@@ -465,7 +503,11 @@ export class NodeDragInteraction implements CanvasInteraction {
       width: t.width,
       height: t.height,
     };
-    candidateParentId ??= this.findDropTarget(draggedBounds, excludeIds);
+    candidateParentId ??= this.findDropTarget(
+      draggedBounds,
+      excludeIds,
+      lockedCursor,
+    );
 
     // Dwell state machine — three cases, keyed on the relationship between the
     // pointer's candidate frame and the current PREVIEW parent.
@@ -650,6 +692,26 @@ export class NodeDragInteraction implements CanvasInteraction {
           const partial: Partial<{ x: number; y: number }> = {};
           if (ovT?.x !== undefined) partial.x = ovT.x - off.x;
           if (ovT?.y !== undefined) partial.y = ovT.y - off.y;
+          if (
+            node.parentId &&
+            graph.getNode(node.parentId)?.components.children?.flexLayout &&
+            ovT?.x !== undefined &&
+            ovT?.y !== undefined
+          ) {
+            const { width, height } = node.components.transform;
+            const center = mapAffinePoint(
+              invertAffine(
+                autoLayoutWorldAffine(
+                  this.context,
+                  effectiveGraph,
+                  node.parentId,
+                ),
+              ),
+              { x: ovT.x + width / 2, y: ovT.y + height / 2 },
+            );
+            partial.x = center.x - width / 2;
+            partial.y = center.y - height / 2;
+          }
           if (partial.x !== undefined || partial.y !== undefined) {
             state.updateComponent(id, 'transform', partial);
           }
@@ -702,15 +764,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     worldX: number,
     worldY: number,
     parentId: string,
-    layout: FlexLayout,
     graph: SceneGraphLike,
   ): void {
     const parent = graph.getNode(parentId);
-    if (!parent || !hasComponent(parent, 'children')) return;
+    if (
+      !parent ||
+      !hasComponent(parent, 'children') ||
+      !canInsertAutoLayoutChild(this.effectiveGraph(), parentId)
+    )
+      return;
 
     const entries = this.context.localScene.getEffectiveChildEntries(parentId);
     const siblings = entries.map((entry) => entry.id);
-    const parentOffset = getParentWorldOffset(graph, parentId);
 
     // An Alt-drag stages a detached duplicate forest whose secondary roots keep
     // their own prepared fractional positions; only its primary is reordered.
@@ -726,22 +791,16 @@ export class NodeDragInteraction implements CanvasInteraction {
     });
     const flowIdSet = new Set(flowIds);
     const draggedIds = flowIds.filter((id) => selected.has(id));
-    const candidates = siblings
-      .filter((id) => flowIdSet.has(id) && !selected.has(id))
-      .flatMap((id) => {
-        const sibling = this.context.localScene.getEffectiveNode(id);
-        return sibling ? [{ id, ...sibling.components.transform }] : [];
-      });
-    const localX = worldX - parentOffset.x;
-    const localY = worldY - parentOffset.y;
-    const normalizedInsertAt = resolveAutoLayoutInsertionIndex(
-      candidates,
-      localX,
-      localY,
-      layout.direction,
-      layout.wrap === true,
+    const decision = chooseAutoLayoutInsertion(
+      this.context,
+      parentId,
+      { x: worldX, y: worldY },
+      selected,
     );
-    const flowOrder = candidates.map(({ id }) => id);
+    if (!decision) return;
+    const candidates = flowIds.filter((id) => !selected.has(id));
+    const normalizedInsertAt = decision.flowSlot;
+    const flowOrder = [...candidates];
     flowOrder.splice(normalizedInsertAt, 0, ...draggedIds);
     let flowCursor = 0;
     // Excluded siblings are structural anchors. Replace only the slots that
@@ -751,9 +810,18 @@ export class NodeDragInteraction implements CanvasInteraction {
       flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
     );
 
-    // Re-publish only when the structural order is already identical.
+    const publishSlot = (input: AutoLayoutCanvasInput | null) => {
+      const segment = input && insertionSegment(input, decision.flowSlot);
+      if (segment)
+        publishAutoLayoutInsertion(this.context, {
+          ...decision,
+          structuralIndex: newOrder.indexOf(nodeId),
+          segment,
+        });
+    };
+    // Re-publish even when the structural order is already identical.
     if (newOrder.every((id, index) => siblings[index] === id)) {
-      this.publishSiblingReflow(parentId, graph);
+      publishSlot(this.publishSiblingReflow(parentId, graph));
       return;
     }
 
@@ -789,7 +857,7 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     // Recompute the live sibling reflow against the now-updated merged order so
     // the displaced siblings shift to open a gap under the cursor.
-    this.publishSiblingReflow(parentId, graph);
+    publishSlot(this.publishSiblingReflow(parentId, graph));
   }
 
   /**
@@ -807,11 +875,14 @@ export class NodeDragInteraction implements CanvasInteraction {
    * sibling shift, and resizing the frame would require a graph write the
    * read-only-core model forbids.
    */
-  private publishSiblingReflow(parentId: string, graph: SceneGraphLike): void {
+  private publishSiblingReflow(
+    parentId: string,
+    graph: SceneGraphLike,
+  ): AutoLayoutCanvasInput | null {
     const ms = this.moveState;
-    if (!ms) return;
+    if (!ms) return null;
     const frame = graph.getNode(parentId);
-    if (!frame || !hasComponent(frame, 'children')) return;
+    if (!frame || !hasComponent(frame, 'children')) return null;
 
     // Project the merged (reorder-aware) order through the one current solver.
     const mergedEntries =
@@ -821,16 +892,16 @@ export class NodeDragInteraction implements CanvasInteraction {
       mergedEntries.map((entry) => entry.node),
       { surface: 'drag-preview', revision: 'crystal-flex-1' },
     );
-    if (!authored) return;
+    if (!authored) return null;
     const canonical = canonicalizeFlexState(authored);
     if (
       canonical.diagnostics.length > 0 ||
       canonical.truncatedDiagnosticCount > 0
     ) {
-      return;
+      return null;
     }
     const resolution = resolveFlexLayout(canonical.state);
-    if (resolution.diagnostics.length > 0) return;
+    if (resolution.diagnostics.length > 0) return null;
 
     const reflow = new Map<string, { x: number; y: number }>();
     for (const [childId, result] of resolution.items) {
@@ -839,9 +910,27 @@ export class NodeDragInteraction implements CanvasInteraction {
       reflow.set(childId, { x: result.x, y: result.y });
     }
     ms.siblingReflow = reflow;
+    return {
+      node: frame,
+      worldAffine: autoLayoutWorldAffine(
+        this.context,
+        this.effectiveGraph(),
+        parentId,
+      ),
+      items: mergedEntries
+        .filter(({ node }) => isCurrentFlexFlowChild(node))
+        .map(({ id, node }) => ({
+          id,
+          ...resolveTransformedFlowReservation(
+            resolution.items.get(id) ?? node.components.transform,
+          ),
+        })),
+      lineItemCounts: resolution.stats.lines.map((line) => line.itemCount),
+    };
   }
 
   private setPreviewParent(parentId: string | null): void {
+    publishAutoLayoutInsertion(this.context, null);
     const ms = this.moveState;
     if (!ms) return;
     const structureOverlay =
@@ -867,6 +956,7 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   private cleanup(): void {
+    publishAutoLayoutInsertion(this.context, null);
     // Cancel the gesture FIRST — the primitive owns presence, so this nulls the
     // presence frame (and releases any of its own overrides). Idempotent after a
     // commit/cancel already ran on this gesture. The reparent + reorder claims
@@ -933,14 +1023,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
 
     // Displaced-sibling reflow during an auto-layout reorder drag: resolved flow
-    // positions are LOCAL to the reorder parent, so lift them to WORLD (+ parent
-    // offset) to match the override contract. They never overwrite the dragged
-    // node (excluded when built).
+    // positions are LOCAL to the reorder parent. Transport their centers through
+    // its full affine to match the drag override contract. They never overwrite
+    // the dragged node (excluded when built).
     for (const [id, pos] of ms.siblingReflow) {
       const node = graph.getNode(id);
       if (!node) continue;
-      const offset = getParentWorldOffset(graph, node.parentId);
-      setTranslation(id, pos.x + offset.x, pos.y + offset.y);
+      const { width, height } = node.components.transform;
+      const center = mapAffinePoint(
+        autoLayoutWorldAffine(this.context, graph, node.parentId!),
+        { x: pos.x + width / 2, y: pos.y + height / 2 },
+      );
+      setTranslation(id, center.x - width / 2, center.y - height / 2);
     }
     return overrides;
   }
@@ -1010,6 +1104,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       siblingReflow: new Map(),
       lastWorldPoint: worldPoint,
       shiftHeld: false,
+      snapBypass: false,
       cursorStartWorld: { x: worldPoint.x, y: worldPoint.y },
     };
 

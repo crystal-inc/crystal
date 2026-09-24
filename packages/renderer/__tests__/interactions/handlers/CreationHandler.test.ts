@@ -3,7 +3,9 @@ import {
   canonicalLinearSegment,
   mapAffinePoint,
   nodeLocalAffine,
+  transformAffine,
   SpatialIndex,
+  WorldTransformCache,
   type Point,
 } from '@repo/engine/geometry';
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
@@ -25,6 +27,9 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
 } from '@repo/engine/layout';
+import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
+import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
+import { readAutoLayoutInsertion } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -146,6 +151,8 @@ function makeHarness(options: HarnessOptions = {}) {
     presence,
     localScene,
     spatialIndex,
+    worldTransformCache: new WorldTransformCache(),
+    requestRender: vi.fn(),
     textEditing,
     interactionTasks: new InteractionTaskScope(),
   };
@@ -154,6 +161,7 @@ function makeHarness(options: HarnessOptions = {}) {
 
   return {
     handler,
+    context: ctx as unknown as SharedEngineContext,
     graph,
     otherGraph,
     localScene,
@@ -791,6 +799,156 @@ describe('CreationHandler — authored viewport-box creation', () => {
     },
   );
 
+  it.each([
+    {
+      direction: 'horizontal' as const,
+      wrap: false,
+      rotation: 0,
+      skew: 0,
+      point: { x: 70, y: 50 },
+      slot: 1,
+    },
+    {
+      direction: 'vertical' as const,
+      wrap: false,
+      rotation: 0,
+      skew: 0,
+      point: { x: 50, y: 70 },
+      slot: 1,
+    },
+    {
+      direction: 'horizontal' as const,
+      wrap: true,
+      rotation: 0,
+      skew: 0,
+      point: { x: 20, y: 120 },
+      slot: 2,
+    },
+    {
+      direction: 'horizontal' as const,
+      wrap: false,
+      rotation: 90,
+      skew: 20,
+      point: { x: 70, y: 50 },
+      slot: 1,
+    },
+  ])(
+    'click creation commits the shown $direction Wrap=$wrap rotation=$rotation pointer slot',
+    async ({ direction, wrap, rotation, skew, point, slot }) => {
+      const parent = createNode('frame', {
+        transform: {
+          x: 500,
+          y: 100,
+          width: wrap ? 220 : 400,
+          height: 400,
+          rotation,
+          skew,
+        },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            direction,
+            wrap,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            distribution: { mode: 'packed', gap: 10 },
+          },
+        },
+      });
+      h.graph.addNode(parent);
+      for (let i = 0; i < 3; i++)
+        h.graph.addNode(
+          {
+            ...createNode('rect', {
+              transform: {
+                x: direction === 'vertical' ? 0 : wrap && i === 2 ? 0 : i * 110,
+                y:
+                  direction === 'vertical'
+                    ? i * 110
+                    : wrap && i === 2
+                      ? 110
+                      : 0,
+                width: 100,
+                height: 100,
+              },
+            }),
+            id: `child-${i}`,
+          },
+          parent.id,
+        );
+      const world = mapAffinePoint(
+        transformAffine(parent.components.transform),
+        point,
+      );
+      h.handler.onPointerDown(down(world.x, world.y), canvas);
+      const marker = readAutoLayoutInsertion(h.context)!;
+      expect(marker).toMatchObject({
+        parentId: parent.id,
+        flowSlot: slot,
+        structuralIndex: slot,
+      });
+      expect(
+        collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
+          .marks,
+      ).toContainEqual(
+        expect.objectContaining({ kind: 'insertion-slot', color: 0x0d99ffff }),
+      );
+      await h.handler.onPointerUp(up(world.x, world.y), canvas);
+      const created = h.graph
+        .getChildren(parent.id)
+        .find((node) => !node.id.startsWith('child-'))!;
+      expect(created).toBeDefined();
+      expect(h.graph.getChildIds(parent.id)[marker.structuralIndex]).toBe(
+        created.id,
+      );
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    },
+  );
+
+  it('shows the empty content-box slot and clears it on pre-threshold cancellation', async () => {
+    const parent = createNode('frame', {
+      transform: { width: 300, height: 200 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          padding: { top: 10, right: 20, bottom: 30, left: 40 },
+        },
+      },
+    });
+    h.graph.addNode(parent);
+    h.handler.onPointerDown(down(50, 50), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toMatchObject({
+      flowSlot: 0,
+      structuralIndex: 0,
+      segment: [
+        { x: 40, y: 10 },
+        { x: 40, y: 170 },
+      ],
+    });
+    await h.handler.onPointerUp(new PointerEvent('pointercancel'), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    expect(h.graph.getChildIds(parent.id)).toEqual([]);
+  });
+
+  it.each(['lock', 'instance'] as const)(
+    'does not show creation insertion inside a %s',
+    async (restriction) => {
+      const parent = createNode('frame', {
+        transform: { width: 300, height: 200 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+        ...(restriction === 'lock'
+          ? { appearance: { locked: true } }
+          : { instance: { componentSetId: 'set', variantId: 'variant' } }),
+      });
+      h.graph.addNode(parent);
+      h.handler.onPointerDown(down(50, 50), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      h.handler.onPointerMove(move(70, 70), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      await h.handler.onPointerUp(up(70, 70), canvas);
+      expect(h.graph.getChildIds(parent.id)).toEqual([]);
+    },
+  );
+
   it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {
     const autoLayout = {
       ...createNode('frame', {
@@ -816,11 +974,26 @@ describe('CreationHandler — authored viewport-box creation', () => {
       .getChildren(autoLayout.id)
       .find((node) => node.id !== sibling.id)!;
     expect(created.type).toBe('frame');
+    const marker = readAutoLayoutInsertion(h.context);
+    expect(marker).toMatchObject({
+      parentId: autoLayout.id,
+      flowSlot: 0,
+      structuralIndex: 0,
+    });
+    expect(
+      collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
+        .marks,
+    ).toContainEqual(expect.objectContaining({ kind: 'insertion-slot' }));
+    expect(h.graph.getChildIds(autoLayout.id)[marker!.structuralIndex]).toBe(
+      created.id,
+    );
     expect(
       h.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
     ).toHaveLength(1);
 
     await h.handler.onPointerUp(up(100, 100), canvas);
+
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
 
     // Pointer-down was before the first child's midpoint, so the new child is
     // inserted at the spatial slot rather than appended.
@@ -897,11 +1070,20 @@ describe('CreationHandler — authored viewport-box creation', () => {
         id,
       });
       h.graph.addNode(parent);
-      h.graph.addNode(child('absolute-before', 240, { absolute: true }), parent.id);
+      h.graph.addNode(
+        child('absolute-before', 240, { absolute: true }),
+        parent.id,
+      );
       h.graph.addNode(child('flow-a', 20), parent.id);
-      h.graph.addNode(child('hidden-between', 70, { visible: false }), parent.id);
+      h.graph.addNode(
+        child('hidden-between', 70, { visible: false }),
+        parent.id,
+      );
       h.graph.addNode(child('flow-b', 120), parent.id);
-      h.graph.addNode(child('absolute-after', 260, { absolute: true }), parent.id);
+      h.graph.addNode(
+        child('absolute-after', 260, { absolute: true }),
+        parent.id,
+      );
       h.setTool('frame');
 
       h.handler.onPointerDown(down(pointerX, 100), canvas);
@@ -911,7 +1093,12 @@ describe('CreationHandler — authored viewport-box creation', () => {
         .getChildren(parent.id)
         .find((node) => !expected.includes(node.id))!;
       expect(created).toBeDefined();
+      const marker = readAutoLayoutInsertion(h.context)!;
+      expect(marker.structuralIndex).toBe(expected.indexOf('created'));
       await h.handler.onPointerUp(up(pointerX + 20, 120), canvas);
+      expect(h.graph.getChildIds(parent.id)[marker.structuralIndex]).toBe(
+        created.id,
+      );
       expect(h.graph.getChildIds(parent.id)).toEqual(
         expected.map((id) => (id === 'created' ? created.id : id)),
       );
