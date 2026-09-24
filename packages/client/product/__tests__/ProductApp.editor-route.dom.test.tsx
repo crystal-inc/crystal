@@ -7,6 +7,7 @@ import {
   type WorkspaceSummary,
 } from '@repo/workspace';
 import { createBrowserAuthSession } from '@/features/auth/authSession';
+import { createWorkspace } from '@/features/workspace-catalog';
 import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -104,7 +105,7 @@ afterEach(() => {
 });
 
 describe('ProductApp editor route composition', () => {
-  it('renders an authenticated local editor while probe is unresolved and retains the job across navigation', async () => {
+  it('renders a newly created workspace while the probe is unresolved and retains the job across navigation', async () => {
     const user = userEvent.setup();
     const session = createBrowserAuthSession({
       baseUrl: 'https://server',
@@ -123,10 +124,16 @@ describe('ProductApp editor route composition', () => {
         }),
     });
     await session.bootstrap();
-    // A returning profile: the local cache renders before the server answers.
-    const cached = await WorkspaceDoc.open({ workspaceId });
-    await cached.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    const fake = createFakeWorkspaceCatalog();
+    const created = await createWorkspace({
+      catalog: fake.catalog,
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: fakeProjectId,
+      },
+      generateId: () => `created-${crypto.randomUUID()}`,
+    });
     const capture = vi.spyOn(WorkspaceDoc.prototype, 'captureSnapshot');
     const probe = vi.fn(
       () => new Promise<{ status: 'existing' }>(() => undefined),
@@ -146,8 +153,7 @@ describe('ProductApp editor route composition', () => {
       }),
     );
     const local = createLocalProductServices();
-    const fake = createFakeWorkspaceCatalog();
-    window.history.replaceState(null, '', `/editor/${workspaceId}`);
+    window.history.replaceState(null, '', `/editor/${created.id}`);
     const view = render(
       <ProductApp
         composition={{
@@ -174,7 +180,7 @@ describe('ProductApp editor route composition', () => {
     );
     await waitFor(() => expect(window.location.pathname).toBe('/'));
     await act(async () => {
-      window.history.pushState(null, '', `/editor/${workspaceId}`);
+      window.history.pushState(null, '', `/editor/${created.id}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(
