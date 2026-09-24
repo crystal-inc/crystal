@@ -1,5 +1,6 @@
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
+  childFillFixesParent,
   clampLayoutChildSize,
   getNodeAutoLayout,
   type FlexItemLayout,
@@ -94,14 +95,8 @@ export function createLayoutChildSizingEditIntents({
   const intents = [createLayoutChildSizingIntent(target, node, axis, value)];
   if (value !== 'fill' || !parent || !parentLayout) return intents;
 
-  const isMain = parentLayout.direction === axis;
-  const allCrossFill =
-    !isMain &&
-    flowChildren.every((child) =>
-      child.id === node.id ? true : currentItem(child).sizing[axis] === 'fill',
-    );
-  if (!isMain && !allCrossFill) return intents;
-  if (parentLayout.sizing[axis] !== 'hug') return intents;
+  if (!childFillFixesParent(node, parentLayout, flowChildren, axis, value))
+    return intents;
 
   intents.push(
     createSetPropertyIntent(

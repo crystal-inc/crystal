@@ -962,6 +962,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
 > {
   private readonly localScene: LocalScene;
   private readonly readLatest: () => LayoutEditRead;
+  private readonly previewMode: 'merge' | 'replace';
   private readonly geometryOwner = Symbol('scene-geometry-projection');
   private readonly geometry = new SceneGeometryProjection();
   private sourceOwner: OverlayOwner | null = null;
@@ -974,10 +975,11 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   constructor(
     localScene: LocalScene,
     readLatest: () => LayoutEditRead,
-    private readonly previewMode: 'merge' | 'replace',
+    previewMode: 'merge' | 'replace',
   ) {
     this.localScene = localScene;
     this.readLatest = readLatest;
+    this.previewMode = previewMode;
   }
 
   capture(): undefined {
