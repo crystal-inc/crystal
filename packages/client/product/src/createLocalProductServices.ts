@@ -7,7 +7,7 @@ import { createApiConversationRuntime } from './features/conversations/runtime/A
 import { browserAuthSession } from './features/auth/authSession';
 import { createEditorDesignAgentRuntime } from './features/design-agent/composition/createDesignAgentRuntime';
 import { env } from './env';
-import { createLocalDocumentConnection } from './features/editor/core/workspace/connectLocalDocument';
+import { createLocalDocumentSync } from './features/editor/core/workspace/documentSync/createLocalDocumentSync';
 
 export function createLocalProductServices(): ProductServices {
   const localQueryOptions = {
@@ -34,12 +34,13 @@ export function createLocalProductServices(): ProductServices {
     designAgent: env.VITE_AUTH_SIGN_IN_URL
       ? createEditorDesignAgentRuntime({ session: browserAuthSession })
       : undefined,
-    connectLocalDocument:
+    createDocumentSync:
       env.VITE_LOCAL_DOCUMENT_CONNECTION === 'true'
-        ? createLocalDocumentConnection({
-            baseUrl: env.VITE_API_URL,
-            session: browserAuthSession,
-          })
+        ? (session) =>
+            createLocalDocumentSync({
+              baseUrl: env.VITE_API_URL,
+              session,
+            })
         : undefined,
     conversations: {
       application: createConversationApplication(

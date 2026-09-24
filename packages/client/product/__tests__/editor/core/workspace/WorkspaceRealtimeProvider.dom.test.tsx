@@ -36,48 +36,40 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
-  it('connects the hydrated local snapshot before starting realtime, and lets a failed connection retry', async () => {
+  it('keeps the local document editable when realtime fails', async () => {
     const first = await createDoc('local-document');
-    const second = await createDoc('local-document');
-    const prepareDocument = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Server unavailable'))
-      .mockResolvedValue(undefined);
-    const start = vi.fn(async () => undefined);
+    const onError = vi.fn();
+    const destroy = vi.spyOn(first, 'destroy');
+    const start = vi.fn(async () => {
+      throw new Error('Server unavailable');
+    });
     const createClient = vi.fn(() => ({
       start,
       dispose: vi.fn(async () => undefined),
       retryConnection: vi.fn(async () => undefined),
     }));
-    const openDocument = vi
-      .fn()
-      .mockResolvedValueOnce(first)
-      .mockResolvedValueOnce(second);
+    const openDocument = vi.fn(async () => first);
     render(
       <WorkspaceRealtimeProvider
         documentId='local-document'
         endpoint='wss://crystal.test/realtime/workspace'
         webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
         openDocument={openDocument}
-        prepareDocument={prepareDocument}
+        onError={onError}
         createClient={createClient}
       >
         <Probe />
       </WorkspaceRealtimeProvider>,
     );
-    expect((await screen.findByRole('alert')).textContent).toContain(
-      'Server unavailable',
-    );
-    expect(createClient).not.toHaveBeenCalled();
-    expect(prepareDocument).toHaveBeenCalledWith(first.captureSnapshot());
-    await act(async () =>
-      screen.getByRole('button', { name: 'Retry connection' }).click(),
-    );
     expect((await screen.findByTestId('doc')).textContent).toBe(
       'local-document',
     );
-    expect(prepareDocument).toHaveBeenLastCalledWith(second.captureSnapshot());
-    expect(start).toHaveBeenCalledOnce();
+    expect(createClient).toHaveBeenCalledOnce();
+    await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+    expect(destroy).not.toHaveBeenCalled();
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(openDocument).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('renders the IndexedDB-backed cache while authoritative reconciliation is pending', async () => {

@@ -1,7 +1,13 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
+import {
+  WorkspaceDoc,
+  type WorkspaceCatalog,
+  type WorkspaceSummary,
+} from '@repo/workspace';
+import { createBrowserAuthSession } from '@/features/auth/authSession';
+import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
@@ -34,6 +40,11 @@ vi.mock('@/features/editor/templates/primary', async () => {
 
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => null,
+}));
+
+// The route's context/lifecycle contract does not require a WASM/GL renderer.
+vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
+  createWorkspacePreviewRenderer: () => null,
 }));
 
 const workspaceId = 'workspace-1';
@@ -89,9 +100,87 @@ afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('ProductApp editor route composition', () => {
+  it('renders an authenticated local editor while probe is unresolved and retains the job across navigation', async () => {
+    const user = userEvent.setup();
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://server',
+      fetch: async () =>
+        Response.json({
+          principal: {
+            userId: 'account-a',
+            sessionId: 'session-a',
+            email: 'a@example.test',
+            roles: ['user'],
+          },
+          csrfToken: 'proof',
+          expiresAt: Date.now() + 3600_000,
+          refreshAfter: Date.now() + 3500_000,
+          providers: [],
+        }),
+    });
+    await session.bootstrap();
+    const capture = vi.spyOn(WorkspaceDoc.prototype, 'captureSnapshot');
+    const probe = vi.fn(
+      () => new Promise<{ status: 'existing' }>(() => undefined),
+    );
+    const createDocumentSync = vi.fn(() =>
+      createDocumentSyncRuntime({
+        session,
+        probe,
+        createCoordinator: () => ({
+          enqueueSeed: async () => undefined,
+          enqueueUpdate: async () => undefined,
+          resume: async () => undefined,
+          stop: async () => undefined,
+        }),
+      }),
+    );
+    const local = createLocalProductServices();
+    const fake = createFakeWorkspaceCatalog();
+    window.history.replaceState(null, '', `/editor/${workspaceId}`);
+    const view = render(
+      <ProductApp
+        composition={{
+          screens: {},
+          services: {
+            ...local,
+            auth: { session },
+            createDocumentSync,
+            workspaceCatalog: {
+              ...local.workspaceCatalog,
+              createWorkspaceCatalog: async () => fake.catalog,
+            },
+          },
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole('banner', { name: 'Editor titlebar' }),
+    ).toBeTruthy();
+    await waitFor(() => expect(probe).toHaveBeenCalledOnce());
+    expect(capture).not.toHaveBeenCalled();
+    await user.click(
+      await screen.findByRole('button', { name: 'Go to dashboard' }),
+    );
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    await act(async () => {
+      window.history.pushState(null, '', `/editor/${workspaceId}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    expect(
+      await screen.findByRole('banner', { name: 'Editor titlebar' }),
+    ).toBeTruthy();
+    expect(createDocumentSync).toHaveBeenCalledOnce();
+    expect(probe).toHaveBeenCalledOnce();
+    expect(screen.queryByText('Retry connection')).toBeNull();
+    view.unmount();
+    session.invalidate();
+  });
+
   it('mounts the editor with every context its own chrome consumes', async () => {
     renderWithCatalog();
 
