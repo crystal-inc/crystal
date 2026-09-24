@@ -25,6 +25,11 @@ vi.mock('@/shared/stores/theme', () => ({
   useAppThemeStore: { getState: () => ({ theme: 'light' }) },
 }));
 
+vi.mock('@repo/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/shared')>();
+  return { ...actual, sha256: vi.fn(actual.sha256) };
+});
+
 const documentId = 'document-1';
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 
@@ -89,6 +94,7 @@ async function openDoc(id = documentId): Promise<WorkspaceDoc> {
 }
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
 });
 
@@ -2593,12 +2599,19 @@ describe('canonical head reconciliation', () => {
     ['HTTP 400', 400],
     ['HTTP 501', 501],
     ['a RangeError from fetch', 'range'],
+    ['a missing platform digest API', 'no-digest'],
   ] as const)(
     'fails closed on a deterministic replay error instead of retrying: %s',
     async (_label, failure) => {
       const doc = await openDoc();
       const rows = twoEdits(doc);
-      const fetchPage = failingOnce(rows, failure);
+      const fetchPage =
+        failure === 'no-digest' ? replayServer(rows) : failingOnce(rows, failure);
+      if (failure === 'no-digest')
+        vi.stubGlobal('crypto', {
+          randomUUID: () => crypto.randomUUID(),
+          subtle: undefined,
+        });
       const reconnect = backoffScheduler();
       const replay = backoffScheduler();
       const { client, head, socket, factory } = await startConnected({
@@ -2623,6 +2636,45 @@ describe('canonical head reconciliation', () => {
       await client.dispose();
     },
   );
+
+  it('hashes a replayed row once, natively', async () => {
+    const size = 5 * 1024 * 1024;
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('large', new Uint8Array(size).fill(3)),
+    );
+    server.destroy();
+    const rows = replayRows([{ bytes, inline: false }]);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows) as unknown as typeof fetch,
+    });
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    vi.mocked(sha256).mockClear();
+    try {
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 6,
+        stateHash: rows[0]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(6),
+      );
+      const isRow = (value: unknown) =>
+        ArrayBuffer.isView(value) && value.byteLength >= size;
+      expect(digest.mock.calls.filter(([, data]) => isRow(data))).toHaveLength(
+        1,
+      );
+      expect(
+        vi.mocked(sha256).mock.calls.filter(([value]) => isRow(value)),
+      ).toEqual([]);
+    } finally {
+      digest.mockRestore();
+      await client.dispose();
+    }
+  });
 
   it('retryConnection recovers from failed and sends pending local edits', async () => {
     const doc = await openDoc();

@@ -1,15 +1,11 @@
-function hex(bytes: ArrayBuffer): string {
-  return Array.from(new Uint8Array(bytes), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('');
-}
+import { hexDigest } from './hexDigest';
 
 /** Blob handles cross the worker boundary without cloning a full document. */
 export async function hashFrozenBlob(blob: Blob): Promise<string> {
   if (typeof Worker === 'undefined') {
     // Node callers have no UI thread. Never silently fall back in a WebView.
     if (typeof process !== 'undefined' && process.release?.name === 'node') {
-      return hex(
+      return hexDigest(
         await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()),
       );
     }

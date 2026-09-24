@@ -1,3 +1,5 @@
+import { hexDigest } from './hexDigest';
+
 // This worker owns the large WebCrypto input copy and hashing allocation.
 addEventListener('message', (event: MessageEvent<Blob>) => {
   void (async () => {
@@ -6,11 +8,7 @@ addEventListener('message', (event: MessageEvent<Blob>) => {
         'SHA-256',
         await event.data.arrayBuffer(),
       );
-      postMessage(
-        Array.from(new Uint8Array(digest), (byte) =>
-          byte.toString(16).padStart(2, '0'),
-        ).join(''),
-      );
+      postMessage(hexDigest(digest));
     } catch {
       postMessage(null);
     }

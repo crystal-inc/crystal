@@ -9,6 +9,11 @@ import {
   type CanonicalUpdate,
 } from '@/features/editor/core/workspace/documentSync/readCanonicalUpdates';
 
+vi.mock('@repo/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/shared')>();
+  return { ...actual, sha256: vi.fn(actual.sha256) };
+});
+
 const origin = 'https://crystal.test';
 const documentId = 'document-1';
 const base = digest('a');
@@ -352,6 +357,31 @@ describe('readCanonicalUpdates', () => {
       expect(failure).toMatchObject({ status, code: error });
     },
   );
+
+  it('hashes rows with WebCrypto, never with the JS digest', async () => {
+    const binary = new Uint8Array(4096).fill(5);
+    const items = chain([
+      { serverSeq: 6, bytes: binary },
+      { serverSeq: 7, bytes: new Uint8Array([3, 4]) },
+    ]);
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes('/updates/6')
+        ? new Response(binary)
+        : json(page([{ ...items[0]!, update: null }, items[1]!])),
+    );
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    vi.mocked(sha256).mockClear();
+    try {
+      const rows = await collect({ fetch: fetcher as unknown as typeof fetch });
+      expect(rows).toHaveLength(2);
+      expect(digest).toHaveBeenCalledTimes(2);
+      expect(
+        vi.mocked(sha256).mock.calls.filter(([value]) => value instanceof Uint8Array),
+      ).toEqual([]);
+    } finally {
+      digest.mockRestore();
+    }
+  });
 
   it('carries Retry-After on an HTTP error', async () => {
     const busy = (headers: Record<string, string>) =>
