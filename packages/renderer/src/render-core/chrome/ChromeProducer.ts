@@ -587,6 +587,9 @@ export class ChromeProducer {
       activeHit: spacingPointer?.activeHit,
       hoverHit: spacingPointer?.target,
       pointer: spacingPointer?.worldPoint ?? null,
+      hoverOutlineColor: hover?.usesComponentAccent
+        ? COMPONENT_SELECTION_COLOR
+        : selectionColor,
       occupiedLabels: [
         ...(selection?.sizeBadges ?? []),
         ...(this.cachedLabels ?? []),
