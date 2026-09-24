@@ -13,9 +13,11 @@ import type {
 } from './documentSync/documentSyncRuntime';
 import {
   CanonicalUpdateHttpError,
-  CanonicalUpdateIntegrityError,
+  CanonicalUpdateLaggingError,
+  CanonicalUpdateTransportError,
   documentHttpOrigin,
   readCanonicalUpdates,
+  transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
 import type {
@@ -298,6 +300,23 @@ function defaultSocketFactory(
   ]) as unknown as WorkspaceRealtimeSocket;
 }
 
+// Statuses a repeated request may resolve (RFC 9110 §15, RFC 6585, RFC 8470).
+const TRANSIENT_REPLAY_HTTP_STATUSES: ReadonlySet<number> = new Set([
+  408, 425, 429, 500, 502, 503, 504,
+]);
+
+function isTransientReplayFailure(error: unknown): boolean {
+  if (
+    error instanceof CanonicalUpdateTransportError ||
+    error instanceof CanonicalUpdateLaggingError
+  )
+    return true;
+  return (
+    error instanceof CanonicalUpdateHttpError &&
+    TRANSIENT_REPLAY_HTTP_STATUSES.has(error.status)
+  );
+}
+
 const RECONNECT_BASE_DELAY_MS = 250;
 const RECONNECT_MAX_DELAY_MS = 30_000;
 
@@ -564,6 +583,7 @@ export function createWorkspaceRealtimeClient(
   let reconciliation: AbortController | null = null;
   let cancelReplayRetry: (() => void) | null = null;
   let holdOutgoingUntilReconciled = false;
+  let snapshotDownload: AbortController | null = null;
 
   const abortReconciliation = (): void => {
     reconcileTarget = null;
@@ -578,6 +598,8 @@ export function createWorkspaceRealtimeClient(
   // Every path that drops a socket passes here, so no replay outlives it.
   const clearSocketListeners = (): void => {
     abortReconciliation();
+    snapshotDownload?.abort();
+    snapshotDownload = null;
     const detach = detachSocketListeners;
     detachSocketListeners = null;
     detach?.();
@@ -910,12 +932,6 @@ export function createWorkspaceRealtimeClient(
         reconcileTarget = null;
         holdOutgoingUntilReconciled = false;
         if (
-          error instanceof CanonicalUpdateIntegrityError ||
-          error instanceof WorkspaceRealtimeProtocolError ||
-          (error instanceof CanonicalUpdateHttpError && error.status === 422)
-        ) {
-          failProtocol(error);
-        } else if (
           error instanceof CanonicalUpdateHttpError &&
           (error.status === 401 || error.status === 403)
         ) {
@@ -923,8 +939,11 @@ export function createWorkspaceRealtimeClient(
             kind: 'rejected',
             reason: error.status === 401 ? 'unauthenticated' : 'forbidden',
           });
-        } else {
-          // 409/410 or another unexpected status: re-handshake after the
+        } else if (
+          error instanceof CanonicalUpdateHttpError &&
+          (error.status === 409 || error.status === 410)
+        ) {
+          // The head moved or history is gone: re-handshake after the
           // reconnect backoff so the server re-bootstraps the head.
           const lost = socket;
           socket = null;
@@ -932,19 +951,12 @@ export function createWorkspaceRealtimeClient(
           releaseSocketInFlight();
           lost?.close(1000, 'workspace replay retry');
           scheduleReconnectAfterLoss();
+        } else {
+          // Integrity, protocol, any other status or an unclassified error:
+          // retrying cannot help, so stop visibly instead of looping.
+          failProtocol(error);
         }
       });
-  }
-
-  function isTransientReplayFailure(error: unknown): boolean {
-    if (
-      error instanceof CanonicalUpdateIntegrityError ||
-      error instanceof WorkspaceRealtimeProtocolError
-    )
-      return false;
-    if (error instanceof CanonicalUpdateHttpError) return error.status >= 500;
-    // Lagging head, network failure or a failed body read.
-    return true;
   }
 
   function scheduleReconnectAfterLoss(): void {
@@ -1282,31 +1294,66 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_SNAPSHOT_URL_INVALID');
     }
-    const response = await fetchDocument(url.toString(), {
-      credentials: 'include',
-      cache: 'no-store',
-      redirect: 'error',
-    });
-    if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
-    if (response.status === 409) {
-      // Supersede the stale pointer, carrying the caller's pending start through
-      // the fresh handshake. No bytes or authority from the old head are applied.
-      retryFromServer();
-      return;
-    }
-    if (response.status === 401 || response.status === 403) {
-      handleFrame({
-        kind: 'rejected',
-        reason: response.status === 401 ? 'unauthenticated' : 'forbidden',
-      });
-      return;
-    }
-    if (!response.ok)
-      throw new WorkspaceRealtimeProtocolError(
-        'DOCUMENT_SNAPSHOT_DOWNLOAD_FAILED',
+    const isCurrent = (): boolean =>
+      !disposed && epoch === socketEpoch && socket === activeSocket;
+    // A transient download failure costs a fresh handshake, never `failed`.
+    const retryHandshake = (): void => {
+      socket = null;
+      clearSocketListeners();
+      releaseSocketInFlight();
+      activeSocket?.close(1000, 'workspace snapshot retry');
+      scheduleReconnectAfterLoss();
+    };
+    const download = new AbortController();
+    snapshotDownload = download;
+    let buffer: ArrayBuffer;
+    try {
+      const response = await transport(download.signal, 'request', () =>
+        fetchDocument(url.toString(), {
+          credentials: 'include',
+          cache: 'no-store',
+          redirect: 'error',
+          signal: download.signal,
+        }),
       );
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
+      if (!isCurrent()) return;
+      if (!response.ok) {
+        if (response.status === 409) {
+          // Supersede the stale pointer, carrying the caller's pending start
+          // through the fresh handshake. Nothing from the old head is applied.
+          retryFromServer();
+          return;
+        }
+        if (response.status === 401 || response.status === 403) {
+          handleFrame({
+            kind: 'rejected',
+            reason: response.status === 401 ? 'unauthenticated' : 'forbidden',
+          });
+          return;
+        }
+        if (TRANSIENT_REPLAY_HTTP_STATUSES.has(response.status)) {
+          retryHandshake();
+          return;
+        }
+        throw new WorkspaceRealtimeProtocolError(
+          'DOCUMENT_SNAPSHOT_DOWNLOAD_FAILED',
+        );
+      }
+      buffer = await transport(download.signal, 'body', () =>
+        response.arrayBuffer(),
+      );
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error instanceof CanonicalUpdateTransportError) {
+        retryHandshake();
+        return;
+      }
+      throw error;
+    } finally {
+      if (snapshotDownload === download) snapshotDownload = null;
+    }
+    if (!isCurrent()) return;
+    const bytes = new Uint8Array(buffer);
     if (
       bytes.byteLength !== frame.byteLength ||
       hashUpdate(bytes) !== frame.digest ||

@@ -946,6 +946,118 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       }
     },
   );
+  async function snapshotBootstrap(
+    respond: (init?: RequestInit) => Promise<Response>,
+  ) {
+    const doc = await openDoc();
+    const server = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: doc.id },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(server);
+    server.ydoc.getMap('meta').set('downloaded', 'verified');
+    const bytes = Y.encodeStateAsUpdate(server.ydoc);
+    const hash = 'sha256:' + sha256(bytes);
+    const sockets: FakeSocket[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    const schedule = vi.fn(
+      (_reconnect: () => void, _minDelayMs?: number) => () => undefined,
+    );
+    const fetcher = vi.fn((_url: string, init?: RequestInit) => respond(init));
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      fetch: fetcher as unknown as typeof fetch,
+      reconnectBackoff: { schedule, reset: vi.fn() },
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    const started = client.start().catch((error: unknown) => error);
+    sockets[0]!.open();
+    sockets[0]!.message({
+      kind: 'snapshotPointer',
+      documentId,
+      access: 'viewer',
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      snapshotUpdateDigest: hash,
+      stateVector: toBase64(Y.encodeStateVector(server.ydoc)),
+      digest: hash,
+      byteLength: bytes.byteLength,
+      url: '/rpc/documents/document-1/snapshot',
+    });
+    return { client, doc, fetcher, head, schedule, sockets, started };
+  }
+
+  function brokenBody(): Response {
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('network dropped'));
+        },
+      }),
+    );
+  }
+
+  it.each([
+    ['a fetch TypeError', () => Promise.reject(new TypeError('Load failed'))],
+    [
+      'a 503',
+      () =>
+        Promise.resolve(
+          new Response(null, { status: 503, headers: { 'retry-after': '1' } }),
+        ),
+    ],
+    ['a 500', () => Promise.resolve(new Response(null, { status: 500 }))],
+    ['a body TypeError', () => Promise.resolve(brokenBody())],
+  ] as const)(
+    're-handshakes a snapshot download that fails transiently: %s',
+    async (_label, respond) => {
+      const { client, head, schedule, sockets, started } =
+        await snapshotBootstrap(respond);
+      await vi.waitFor(() => expect(schedule).toHaveBeenCalledOnce());
+      expect(head.store.getSnapshot().connectivity).not.toBe('failed');
+      expect(sockets[0]!.closeCalls).toEqual([
+        [1000, 'workspace snapshot retry'],
+      ]);
+      await started;
+      await client.dispose();
+    },
+  );
+
+  it('fails closed on a snapshot download that fails deterministically', async () => {
+    const { client, head, schedule, started } = await snapshotBootstrap(() =>
+      Promise.resolve(new Response(null, { status: 404 })),
+    );
+    expect(await started).toHaveProperty(
+      'message',
+      'DOCUMENT_SNAPSHOT_DOWNLOAD_FAILED',
+    );
+    expect(head.store.getSnapshot().connectivity).toBe('failed');
+    expect(schedule).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('aborts an in-flight snapshot download when the socket drops', async () => {
+    let signal: AbortSignal | undefined;
+    const { client, sockets, started } = await snapshotBootstrap((init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => undefined);
+    });
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    sockets[0]!.serverClose();
+    expect(signal!.aborted).toBe(true);
+    await started;
+    await client.dispose();
+  });
+
   it('keeps the recorded 76px LIVE label unchanged while sending real user edits, then resumes its 75px intrinsic layout', async () => {
     const doc = await openDoc();
     const connected = await startConnected({ doc });
@@ -2371,7 +2483,7 @@ describe('canonical head reconciliation', () => {
 
   function failingOnce(
     rows: readonly ReplayRow[],
-    failure: 'network' | 'lagging' | number,
+    failure: 'network' | 'body' | 'range' | 'lagging' | number,
     where: 'page' | 'row' = 'page',
   ) {
     const healthy = replayServer(rows);
@@ -2381,6 +2493,15 @@ describe('canonical head reconciliation', () => {
       if (!failed && (where === 'row') === isRow) {
         failed = true;
         if (failure === 'network') throw new TypeError('Failed to fetch');
+        if (failure === 'range') throw new RangeError('allocation failed');
+        if (failure === 'body')
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new TypeError('network dropped'));
+              },
+            }),
+          );
         if (failure === 'lagging')
           return new Response(
             JSON.stringify({
@@ -2407,6 +2528,13 @@ describe('canonical head reconciliation', () => {
     ['a 503 page', 503, 'page'],
     ['a busy 503 row', 503, 'row'],
     ['a lagging page', 'lagging', 'page'],
+    ['a 429 page', 429, 'page'],
+    ['a 408 page', 408, 'page'],
+    ['a 425 page', 425, 'page'],
+    ['a 502 page', 502, 'page'],
+    ['a 504 row', 504, 'row'],
+    ['a dropped page body', 'body', 'page'],
+    ['a dropped row body', 'body', 'row'],
   ] as const)(
     'retries %s in place after the replay backoff, without reconnecting',
     async (_label, failure, where) => {
@@ -2456,6 +2584,73 @@ describe('canonical head reconciliation', () => {
       await client.dispose();
     },
   );
+
+  it.each([
+    ['HTTP 404', 404],
+    ['HTTP 400', 400],
+    ['HTTP 501', 501],
+    ['a RangeError from fetch', 'range'],
+  ] as const)(
+    'fails closed on a deterministic replay error instead of retrying: %s',
+    async (_label, failure) => {
+      const doc = await openDoc();
+      const rows = twoEdits(doc);
+      const fetchPage = failingOnce(rows, failure);
+      const reconnect = backoffScheduler();
+      const replay = backoffScheduler();
+      const { client, head, socket, factory } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe('failed'),
+      );
+      expect(replay.schedule).not.toHaveBeenCalled();
+      expect(reconnect.schedule).not.toHaveBeenCalled();
+      expect(factory).toHaveBeenCalledTimes(1);
+      await client.dispose();
+    },
+  );
+
+  it('retryConnection recovers from failed and sends pending local edits', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const { client, head, socket, factory } = await startConnected({
+      doc,
+      fetch: replayServer(rows, { pageStatus: 404 }) as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('kept', 1), doc);
+    const updates = () =>
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update');
+    expect(updates()).toHaveLength(0);
+    const retried = client.retryConnection();
+    socket.open();
+    socket.message(accepted(doc));
+    await retried;
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    expect(updates()).toHaveLength(1);
+    await client.dispose();
+  });
 
   it('coalesces a hint that arrives during replay backoff into the pending retry', async () => {
     const doc = await openDoc();
