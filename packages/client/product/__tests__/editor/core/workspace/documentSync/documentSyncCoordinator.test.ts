@@ -187,6 +187,104 @@ it.each([1, 2])(
   },
 );
 
+it('fails a blocked v1 upgrade promptly and retries after the older tab closes without losing bytes', async () => {
+  const indexedDB = new IDBFactory();
+  const oldRecord = {
+    operationId: 'old-update',
+    accountId: 'a',
+    workspaceId: 'w',
+    kind: 'update',
+    generation: 1,
+    updateId: 'old',
+    bytes: new Uint8Array([1, 2, 3]),
+    byteLength: 3,
+    sha256: '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81',
+    uploadUrl: null,
+    uploadId: null,
+    state: 'frozen',
+    identity: JSON.stringify(['a', 'w', 'update', 1, 'old']),
+  };
+  const oldConnection = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('blocked-upgrade', 1);
+    request.onupgradeneeded = () => {
+      const store = request.result.createObjectStore('operations', {
+        keyPath: 'operationId',
+      });
+      store.createIndex('account', 'accountId');
+      store.createIndex('identity', 'identity', { unique: true });
+      store.add(oldRecord);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  // Actual older code has no versionchange handler and holds this connection open.
+  const outbox = new DocumentSyncOutbox({ indexedDB, name: 'blocked-upgrade' });
+  const committed: string[] = [];
+  const coordinator = new DocumentSyncCoordinator({
+    outbox,
+    getAccountId: () => 'a',
+    createTicket: async () => ({ uploadId: 'ticket', url: '/ticket' }),
+    transport: { upload: async () => ({ uploadId: 'ticket' }) },
+    commit: async (record) => {
+      committed.push(record.updateId ?? 'seed');
+      return {
+        generation: 1,
+        updateId: record.updateId,
+        serverSeq: committed.length,
+        stateHash: `sha256:${'a'.repeat(64)}`,
+      };
+    },
+  });
+  let failure: unknown;
+  void coordinator.resume('a').catch((error: unknown) => {
+    failure = error;
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(failure).toMatchObject({
+        code: 'OUTBOX_UPGRADE_BLOCKED',
+        message: expect.stringMatching(/close or reload.*older.*tabs/i),
+      }),
+    );
+    await coordinator.stop();
+    await expect(coordinator.resume('a')).rejects.toMatchObject({
+      code: 'OUTBOX_UPGRADE_BLOCKED',
+    });
+    expect(committed).toEqual([]);
+    // A second open sits behind the first request and receives no blocked event.
+    // Its caller must still settle within the bounded open deadline.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const queued = new DocumentSyncOutbox({
+        indexedDB,
+        name: 'blocked-upgrade',
+      });
+      const timedOut = expect(queued.listEntries('a')).rejects.toMatchObject({
+        code: 'OUTBOX_OPEN_TIMEOUT',
+      });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await timedOut;
+    } finally {
+      vi.useRealTimers();
+    }
+  } finally {
+    oldConnection.close();
+  }
+  await vi.waitFor(async () =>
+    expect(await outbox.get('old-update')).toMatchObject(oldRecord),
+  );
+  await outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'new',
+    bytes: new Uint8Array([4]),
+  });
+  await coordinator.resume('a');
+  expect(committed).toEqual(['old', 'new']);
+  expect(await outbox.list('a')).toEqual([]);
+});
+
 it.each([
   { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED', phase: 'ticket' },
   { status: 413, code: 'DOCUMENT_TOO_LARGE', phase: 'commit' },

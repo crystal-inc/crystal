@@ -56,14 +56,31 @@ async function materialize(record: StoredRecord): Promise<OutboxRecord> {
 
 /** Route-independent storage: no open WorkspaceDoc or live CRDT is required. */
 export class DocumentSyncOutbox {
-  private readonly database: Promise<IDBDatabase>;
+  private database: Promise<IDBDatabase>;
 
   constructor(input: { indexedDB?: IDBFactory; name?: string } = {}) {
     this.database = new Promise((resolve, reject) => {
+      const unavailable = (code: string) =>
+        Object.assign(
+          new Error(
+            'Could not open pending document uploads. Close or reload older Crystal tabs, then retry. Your local bytes are preserved.',
+          ),
+          { code },
+        );
+      // A request queued behind another blocked open may never get onblocked.
+      // Bound every caller's wait, while retaining the uncancellable IDB request.
+      const timeout = setTimeout(
+        () => reject(unavailable('OUTBOX_OPEN_TIMEOUT')),
+        5_000,
+      );
       const request = (input.indexedDB ?? globalThis.indexedDB).open(
         input.name ?? 'crystal-document-sync-outbox',
         2,
       );
+      request.onblocked = () => {
+        clearTimeout(timeout);
+        reject(unavailable('OUTBOX_UPGRADE_BLOCKED'));
+      };
       request.onupgradeneeded = () => {
         const database = request.result;
         if (!database.objectStoreNames.contains('operations')) {
@@ -99,11 +116,20 @@ export class DocumentSyncOutbox {
         };
       };
       request.onsuccess = () => {
+        clearTimeout(timeout);
         request.result.onversionchange = () => request.result.close();
+        // open() cannot be cancelled after onblocked. Once old tabs release it,
+        // retain the safely upgraded connection so the next explicit retry works.
+        this.database = Promise.resolve(request.result);
         resolve(request.result);
       };
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        clearTimeout(timeout);
+        reject(request.error);
+      };
     });
+    // Opening is eager; callers may attach only after the bounded failure fires.
+    void this.database.catch(() => undefined);
   }
 
   freezeSeed(input: SeedInput): Promise<OutboxRecord> {
