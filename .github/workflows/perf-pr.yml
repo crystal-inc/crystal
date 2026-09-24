@@ -25,12 +25,16 @@ permissions:
 
 jobs:
   bench:
-    # Label-only events exist to activate/deactivate the opt-in timing job;
-    # do not repeat the full counters benchmark for them.
+    # Label-only events normally must not repeat the full counters benchmark.
+    # Removing the explicit opt-out is the exception: it should restore both
+    # checks immediately, without requiring an unrelated commit.
     if: >-
       github.event.pull_request.draft == false &&
-      github.event.action != 'labeled' &&
-      github.event.action != 'unlabeled'
+      !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
+      (
+        (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'disable-perf-ci')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -218,6 +222,7 @@ jobs:
   timing:
     if: >-
       github.event.pull_request.draft == false &&
+      !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       contains(github.event.pull_request.labels.*.name, 'perf-timing')
     runs-on: ubuntu-latest
     # Decision rule (brief step 2): drop this gate once a live run shows
