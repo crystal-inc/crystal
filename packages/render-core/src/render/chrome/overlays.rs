@@ -174,7 +174,20 @@ pub(super) fn draw_auto_layout_marks(
                     paint
                         .set_path_effect(skia_safe::PathEffect::dash(&[4.0 * dpr, 3.0 * dpr], 0.0));
                 }
-                canvas.draw_path(&path.detach(), &paint);
+                let path = path.detach();
+                if mark.kind == Kind::GapBand {
+                    let first_edge = (points[1].0 - points[0].0).hypot(points[1].1 - points[0].1);
+                    let second_edge = (points[2].0 - points[1].0).hypot(points[2].1 - points[1].1);
+                    // A one-pixel signed/zero-gap seam needs a continuous line;
+                    // hatching it would turn the only visible pixel into dots.
+                    if first_edge.min(second_edge) <= 2.0 * dpr {
+                        canvas.draw_path(&path, &paint);
+                    } else {
+                        draw_auto_layout_hatch(canvas, &path, &paint, dpr);
+                    }
+                } else {
+                    canvas.draw_path(&path, &paint);
+                }
                 continue;
             }
             paint.set_style(PaintStyle::Stroke);
@@ -200,11 +213,42 @@ pub(super) fn draw_auto_layout_marks(
             let half = 5.0 * dpr;
             paint.set_stroke_width(3.0 * dpr);
             paint.set_stroke_cap(skia_safe::paint::Cap::Round);
+            let start = (midpoint.0 - ux * half, midpoint.1 - uy * half);
+            let end = (midpoint.0 + ux * half, midpoint.1 + uy * half);
+            let mut backing = paint.clone();
+            backing.set_color(Color::WHITE);
+            backing.set_alpha_f(paint.alpha_f());
+            backing.set_stroke_width(5.0 * dpr);
+            canvas.draw_line(start, end, &backing);
+            canvas.draw_line(start, end, &paint);
+        }
+    }
+}
+
+/// Hatch spacing is screen-stable and clipped to the projected quad. Limit the
+/// stripe walk to the visible clip so a large offscreen band stays cheap.
+fn draw_auto_layout_hatch(canvas: &Canvas, path: &skia_safe::Path, paint: &Paint, dpr: f32) {
+    let mut wash = paint.clone();
+    wash.set_alpha_f(paint.alpha_f() * 0.12);
+    canvas.draw_path(path, &wash);
+
+    canvas.save();
+    canvas.clip_path(path, skia_safe::ClipOp::Intersect, true);
+    if let Some(bounds) = canvas.local_clip_bounds() {
+        let spacing = 6.0 * dpr;
+        let first = ((bounds.left() + bounds.top()) / spacing).floor() as i32;
+        let last = ((bounds.right() + bounds.bottom()) / spacing).ceil() as i32;
+        let mut stripe = paint.clone();
+        stripe.set_style(PaintStyle::Stroke);
+        stripe.set_stroke_width(dpr);
+        for index in first..=last {
+            let intercept = index as f32 * spacing;
             canvas.draw_line(
-                (midpoint.0 - ux * half, midpoint.1 - uy * half),
-                (midpoint.0 + ux * half, midpoint.1 + uy * half),
-                &paint,
+                (intercept - bounds.bottom(), bounds.bottom()),
+                (intercept - bounds.top(), bounds.top()),
+                &stripe,
             );
         }
     }
+    canvas.restore();
 }

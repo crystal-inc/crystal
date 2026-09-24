@@ -56,6 +56,7 @@ import {
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { AutoLayoutSpacingInteraction } from '../../src/interactions/gestures/AutoLayoutSpacingInteraction';
 import { SelectionRotationSession } from '../../src/interactions/SelectionRotationSession';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
@@ -2282,6 +2283,52 @@ describe('SelectionHandler Auto Layout spacing', () => {
       test.canvas,
     );
   }
+  it.each([
+    ['padding:left', 410, 425],
+    ['gap:main:0:1', 500, 425],
+  ] as const)(
+    'rejects a direct spacing press on %s away from its knob',
+    (id, x, y) => {
+      const t = spacing();
+      const interaction = new AutoLayoutSpacingInteraction(t.ctx, () => {});
+      const point = { x, y };
+      const picked = resolveAutoLayoutCanvasState(t.ctx, point)!.hit!;
+      expect(picked.handle.id).toBe(id);
+      expect(
+        interaction.onPointerDown(
+          pointerEvent('pointerdown', { clientX: x, clientY: y }),
+          point,
+          t.canvas.getBoundingClientRect(),
+          picked,
+        ),
+      ).toBe(false);
+      expect(interaction.activeHit).toBeNull();
+      expect(t.undo!.undoStack).toHaveLength(0);
+      t.handler.destroy();
+    },
+  );
+  it.each([
+    ['padding:left', 410, 425],
+    ['gap:main:0:1', 500, 425],
+  ] as const)(
+    'highlights the %s band without making its body a spacing drag target',
+    async (id, x, y) => {
+      const t = spacing();
+      await send(t, 'pointermove', x, y);
+      expect(t.handler.autoLayoutPointer?.target?.handle.id).toBe(id);
+      await send(t, 'pointerdown', x, y);
+      expect(t.handler.autoLayoutPointer?.activeHit).toBeNull();
+      await send(t, 'pointermove', x + 16, y);
+      expect(padding(t)).toEqual({ top: 20, right: 20, bottom: 20, left: 20 });
+      expect(
+        t.ctx.localScene.getEffectiveNode('f')!.components.children!.flexLayout!
+          .distribution.gap,
+      ).toBe(20);
+      await send(t, 'pointerup', x + 16, y);
+      expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+      t.handler.destroy();
+    },
+  );
   it('previews padding in local axes and commits exactly one undo', async () => {
     const t = spacing();
     await send(t, 'pointerdown', 410, 500);
@@ -2663,10 +2710,13 @@ describe('SelectionHandler Auto Layout spacing', () => {
     t.handler.destroy();
   });
 
-  it('uses the same nearest-control decision for hover and press', async () => {
+  it('keeps band hover when a nearer transform control wins the press', async () => {
     const t = spacing();
     await send(t, 'pointermove', 402, 500);
-    expect(t.handler.autoLayoutPointer?.target).toBeNull();
+    expect(t.handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
+    await send(t, 'pointerdown', 402, 500);
+    expect(t.handler.autoLayoutPointer?.activeHit).toBeNull();
+    await send(t, 'pointercancel', 402, 500);
     await send(t, 'pointermove', 410, 500);
     expect(t.handler.autoLayoutPointer?.target?.handle.id).toBe('padding:left');
     t.handler.destroy();

@@ -488,7 +488,7 @@ export class SelectionHandler extends BaseInputHandler {
     const spacingHit = resolveAutoLayoutCanvasState(
       this.context,
       worldPoint,
-    )?.hit;
+    )?.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
     if (spacingHit) {
       spacingWinner = this.resolveSpacingWinner(

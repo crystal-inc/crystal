@@ -41,6 +41,12 @@ export interface AutoLayoutPaddingHandle {
   readonly segment: AutoLayoutCanvasSegment;
 }
 
+export interface AutoLayoutPaddingBand {
+  readonly id: `padding:${AutoLayoutPaddingSide}`;
+  readonly side: AutoLayoutPaddingSide;
+  readonly quad: AutoLayoutCanvasQuad;
+}
+
 interface AutoLayoutGapIdentity {
   readonly id: `gap:${AutoLayoutGapAxis}:${number}:${number}`;
   readonly axis: AutoLayoutGapAxis;
@@ -63,6 +69,7 @@ export interface AutoLayoutGapBand extends AutoLayoutGapIdentity {
 export interface AutoLayoutCanvasGeometry {
   readonly contentQuad: AutoLayoutCanvasQuad;
   readonly paddingHandles: readonly AutoLayoutPaddingHandle[];
+  readonly paddingBands: readonly AutoLayoutPaddingBand[];
   readonly gapBands: readonly AutoLayoutGapBand[];
   readonly gapHandles: readonly AutoLayoutGapHandle[];
   /** Index by flow slot. Shared seams are the very same segments as gap handles.
@@ -129,6 +136,33 @@ export function projectAutoLayoutCanvas(
     ),
     padding('left', segment(stroke.left, centerY, left, centerY)),
   ];
+  // Partition the inner stroke box so corners are painted once. Clamp the
+  // filled areas to that box when authored padding exceeds the frame size.
+  const innerRight = Math.max(stroke.left, width - stroke.right);
+  const innerBottom = Math.max(stroke.top, height - stroke.bottom);
+  const areaLeft = Math.min(innerRight, left);
+  const areaRight = Math.min(innerRight, right);
+  const areaTop = Math.min(innerBottom, top);
+  const areaBottom = Math.min(innerBottom, bottom);
+  const paddingBands: AutoLayoutPaddingBand[] = [];
+  const paddingBand = (
+    side: AutoLayoutPaddingSide,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+  ) => {
+    if (x2 > x1 && y2 > y1)
+      paddingBands.push({
+        id: `padding:${side}`,
+        side,
+        quad: quad(x1, y1, x2, y2),
+      });
+  };
+  paddingBand('top', stroke.left, stroke.top, innerRight, areaTop);
+  paddingBand('right', areaRight, areaTop, innerRight, areaBottom);
+  paddingBand('bottom', stroke.left, areaBottom, innerRight, innerBottom);
+  paddingBand('left', stroke.left, areaTop, areaLeft, areaBottom);
   const horizontal = layout.direction === 'horizontal';
   const lines = classifyAutoLayoutLines(
     items,
@@ -244,6 +278,7 @@ export function projectAutoLayoutCanvas(
   return {
     contentQuad: quad(left, top, right, bottom),
     paddingHandles,
+    paddingBands,
     gapBands,
     gapHandles,
     insertionSegments,
