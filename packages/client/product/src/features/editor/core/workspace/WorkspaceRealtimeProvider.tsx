@@ -118,6 +118,7 @@ function WorkspaceRealtimeDocumentProvider({
           webSocketProtocols,
           head,
           onAuthenticationRevoked,
+          enqueueLargeUpdate: sync?.enqueueLargeUpdate,
         });
         return Object.freeze({ document, head, client, unpublishHead });
       } catch (error) {

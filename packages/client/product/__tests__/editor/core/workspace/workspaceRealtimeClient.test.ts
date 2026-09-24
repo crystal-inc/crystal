@@ -16,6 +16,7 @@ import {
   WorkspaceRealtimeProtocolError,
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeSocket,
+  type WorkspaceRealtimeClientOptions,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 
@@ -135,6 +136,7 @@ async function startConnected(input: {
   socket?: FakeSocket;
   readLatestReceipt?: (doc: WorkspaceDoc) => DesignAgentCommitReceiptV1 | null;
   onAuthenticationRevoked?: () => void;
+  enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -151,6 +153,7 @@ async function startConnected(input: {
     scheduleReconnect: () => () => undefined,
     readLatestReceipt: input.readLatestReceipt,
     onAuthenticationRevoked: input.onAuthenticationRevoked,
+    enqueueLargeUpdate: input.enqueueLargeUpdate,
   });
   const started = client.start();
   socket.open();
@@ -160,6 +163,250 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it.each([
+    'op-log',
+    'snapshot',
+    'snapshot-required',
+    'wrong-receipt',
+  ] as const)(
+    'recovers a lost WS ACK through %s without changing the update ID or rolling back the head',
+    async (mode) => {
+      const doc = await openDoc();
+      const first = new FakeSocket();
+      const second = new FakeSocket();
+      const sockets = [first, second];
+      const head = createWorkspaceHeadController(doc.id);
+      let resolve!: (receipt: {
+        generation: number;
+        updateId: string;
+        serverSeq: number;
+        stateHash: string;
+      }) => void;
+      const enqueueLargeUpdate = vi.fn(
+        () =>
+          new Promise<{
+            generation: number;
+            updateId: string;
+            serverSeq: number;
+            stateHash: string;
+          }>((done) => {
+            resolve = done;
+          }),
+      );
+      let ordinal = 0;
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => sockets.shift()!,
+        createUpdateId: () => `stable-${++ordinal}`,
+        scheduleReconnect: () => () => undefined,
+        enqueueLargeUpdate,
+      });
+      const started = client.start();
+      first.open();
+      first.message(accepted(doc));
+      await started;
+      const update = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('lost-ack', true),
+      );
+      const stateHash = nextStateHash(digest('a'), update);
+      expect(JSON.parse(first.sent[1]!).updateId).toBe('stable-1');
+      expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      if (mode === 'snapshot-required')
+        first.message({
+          kind: 'snapshotRequired',
+          documentId: doc.id,
+          generation: 3,
+        });
+      else first.serverClose();
+      doc.ydoc.getMap('meta').set('later', true);
+      const reconnect = client.retryConnection();
+      second.open();
+      const receipt = {
+        generation: 3,
+        updateId: 'stable-1',
+        serverSeq: 6,
+        stateHash,
+      };
+      if (mode === 'op-log')
+        second.message({
+          kind: 'missingUpdates',
+          documentId: doc.id,
+          generation: 3,
+          currentServerSeq: 6,
+          stateHash,
+          updates: [
+            { documentId: doc.id, ...receipt, update: toBase64(update) },
+          ],
+        });
+      else
+        second.message(
+          accepted(doc, { currentServerSeq: 7, stateHash: digest('b') }),
+        );
+      await reconnect;
+      expect(JSON.parse(second.sent[1]!).updateId).toBe('stable-1');
+      second.message({
+        kind: 'updateAccepted',
+        documentId: doc.id,
+        ...receipt,
+      });
+      if (mode !== 'op-log') {
+        expect(second.sent).toHaveLength(2);
+        expect(enqueueLargeUpdate).toHaveBeenCalledWith({
+          workspaceId: doc.id,
+          generation: 3,
+          updateId: 'stable-1',
+          bytes: update,
+        });
+        resolve({
+          ...receipt,
+          stateHash: mode === 'wrong-receipt' ? digest('c') : stateHash,
+        });
+      }
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe(
+          mode === 'wrong-receipt' ? 'failed' : 'online',
+        ),
+      );
+      if (mode === 'wrong-receipt') expect(second.sent).toHaveLength(2);
+      else {
+        await vi.waitFor(() => expect(second.sent).toHaveLength(3));
+        expect(JSON.parse(second.sent[2]!).updateId).toBe('stable-2');
+        expect(head.store.getSnapshot().serverSequence).toBe(
+          mode === 'op-log' ? 6 : 7,
+        );
+      }
+      if (mode === 'op-log') expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      await client.dispose();
+    },
+  );
+
+  it.each(['closed', 'snapshot-required'] as const)(
+    'finishes an HTTP receipt after %s reconnect without starting another upload',
+    async (mode) => {
+      const doc = await openDoc();
+      let resolve!: (receipt: {
+        generation: number;
+        updateId: string;
+        serverSeq: number;
+        stateHash: string;
+      }) => void;
+      const enqueueLargeUpdate = vi.fn(
+        () =>
+          new Promise<{
+            generation: number;
+            updateId: string;
+            serverSeq: number;
+            stateHash: string;
+          }>((done) => {
+            resolve = done;
+          }),
+      );
+      const { client, socket, head } = await startConnected({
+        doc,
+        enqueueLargeUpdate,
+      });
+      const large = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+      );
+      doc.ydoc.getMap('meta').set('small', true);
+      if (mode === 'closed') socket.serverClose();
+      else
+        socket.message({
+          kind: 'snapshotRequired',
+          documentId: doc.id,
+          generation: 3,
+        });
+      const receipt = {
+        generation: 3,
+        updateId: 'update-local-1',
+        serverSeq: 6,
+        stateHash: nextStateHash(digest('a'), large),
+      };
+      resolve(receipt);
+      await new Promise((done) => setTimeout(done, 0));
+      const reconnect = client.retryConnection();
+      socket.open();
+      socket.message(
+        accepted(doc, { currentServerSeq: 6, stateHash: receipt.stateHash }),
+      );
+      await reconnect;
+      expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+      expect(
+        socket.sent.map((value) => JSON.parse(value).updateId).filter(Boolean),
+      ).toEqual(['update-local-2']);
+      expect(head.store.getSnapshot().serverSequence).toBe(6);
+      await client.dispose();
+    },
+  );
+
+  it('stages an over-frame update and holds later small edits while remote edits apply', async () => {
+    const doc = await openDoc();
+    let resolve!: (receipt: {
+      generation: number;
+      updateId: string;
+      serverSeq: number;
+      stateHash: string;
+    }) => void;
+    const enqueueLargeUpdate = vi.fn(
+      () =>
+        new Promise<{
+          generation: number;
+          updateId: string;
+          serverSeq: number;
+          stateHash: string;
+        }>((done) => {
+          resolve = done;
+        }),
+    );
+    const { client, socket, head } = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+    });
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const large = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    doc.ydoc.getMap('meta').set('small', 'later');
+    expect(socket.sent.map((value) => JSON.parse(value).kind)).toEqual([
+      'hello',
+    ]);
+    expect(enqueueLargeUpdate).toHaveBeenCalledWith({
+      workspaceId: doc.id,
+      generation: 3,
+      updateId: 'update-local-1',
+      bytes: large,
+    });
+    const remote = captureUpdate(server, () =>
+      server.getMap('meta').set('remote', 'now'),
+    );
+    const remoteHash = nextStateHash(digest('a'), remote);
+    socket.message({
+      kind: 'remoteUpdate',
+      documentId: doc.id,
+      generation: 3,
+      updateId: 'remote-1',
+      serverSeq: 6,
+      stateHash: remoteHash,
+      update: toBase64(remote),
+    });
+    expect(doc.ydoc.getMap('meta').get('remote')).toBe('now');
+    resolve({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 7,
+      stateHash: nextStateHash(remoteHash, large),
+    });
+    await vi.waitFor(() => expect(socket.sent).toHaveLength(2));
+    expect(JSON.parse(socket.sent[1]!).updateId).toBe('update-local-2');
+    expect(head.store.getSnapshot().serverSequence).toBe(7);
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    server.destroy();
+    await client.dispose();
+  });
   it('resyncs a large remote edit from a bounded notification through a verified binary read', async () => {
     const doc = await openDoc();
     const server = await WorkspaceTesting.openFromUpdate(

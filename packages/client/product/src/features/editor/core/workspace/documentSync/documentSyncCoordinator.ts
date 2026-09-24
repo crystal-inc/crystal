@@ -17,7 +17,7 @@ const updateReceipt = z.object({
   generation: z.number().int().positive(),
   updateId: z.string(),
   serverSeq: z.number().int().positive(),
-  stateHash: z.string().min(1),
+  stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
 });
 export type DocumentSyncReceipt =
   | z.infer<typeof seedReceipt>

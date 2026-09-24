@@ -34,6 +34,86 @@ function fixture() {
   return { outbox, upload, commit, createTicket, make };
 }
 
+it.each(['generation', 'updateId', 'stateHash'] as const)(
+  'retains update bytes on an invalid receipt %s',
+  async (field) => {
+    const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+    const record = await outbox.freezeUpdate({
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 1,
+      updateId: 'u',
+      bytes: new Uint8Array([1, 2]),
+    });
+    const receipt = {
+      generation: 1,
+      updateId: 'u',
+      serverSeq: 3,
+      stateHash: `sha256:${'a'.repeat(64)}`,
+      [field]: field === 'generation' ? 2 : 'wrong',
+    };
+    const coordinator = new DocumentSyncCoordinator({
+      outbox,
+      getAccountId: () => 'a',
+      createTicket: async () => ({
+        uploadId: 'ticket',
+        url: 'https://server/rpc/uploads/ticket',
+      }),
+      transport: { upload: async () => ({ uploadId: 'ticket' }) },
+      commit: async () => receipt,
+    });
+    await expect(coordinator.resume('a')).rejects.toThrow();
+    expect((await outbox.get(record.operationId))?.bytes).toEqual(record.bytes);
+  },
+);
+
+it('retries a lost large-update commit receipt without uploading frozen bytes again', async () => {
+  const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+  const record = await outbox.freezeUpdate({
+    accountId: 'a',
+    workspaceId: 'w',
+    generation: 1,
+    updateId: 'u',
+    bytes: new Uint8Array([1, 2]),
+  });
+  const receipt = {
+    generation: 1,
+    updateId: 'u',
+    serverSeq: 3,
+    stateHash: `sha256:${'a'.repeat(64)}`,
+  };
+  const upload = vi.fn(async () => ({ uploadId: 'ticket' }));
+  const commit = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Response lost'))
+    .mockResolvedValue(receipt);
+  const onReceipt = vi.fn();
+  const make = () =>
+    new DocumentSyncCoordinator({
+      outbox,
+      getAccountId: () => 'a',
+      createTicket: async () => ({
+        uploadId: 'ticket',
+        url: 'https://server/rpc/uploads/ticket',
+      }),
+      transport: { upload },
+      commit,
+      onReceipt,
+    });
+  await expect(make().resume('a')).rejects.toThrow('Response lost');
+  await make().resume('a');
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(commit.mock.calls.map(([value]) => value.updateId)).toEqual([
+    'u',
+    'u',
+  ]);
+  expect(onReceipt).toHaveBeenCalledWith(
+    expect.objectContaining({ sha256: record.sha256, bytes: record.bytes }),
+    receipt,
+  );
+  expect(await outbox.get(record.operationId)).toBeNull();
+});
+
 it('restarts at commit after a lost response, retaining exact seed identity through later edits', async () => {
   const f = fixture();
   const seed = await f.outbox.freezeSeed({
@@ -321,7 +401,7 @@ it('renews an update without changing its generation or update ID', async () => 
     generation: 7,
     updateId: 'stable-update',
     serverSeq: 12,
-    stateHash: 'hash',
+    stateHash: `sha256:${'a'.repeat(64)}`,
   }));
   commit.mockRejectedValueOnce(
     Object.assign(new Error('Expired ticket'), {
