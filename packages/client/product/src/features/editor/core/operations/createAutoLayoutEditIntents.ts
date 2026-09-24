@@ -1,5 +1,6 @@
 import {
   DEFAULT_FLEX_LAYOUT,
+  containerHugFixesFillChildren,
   isCurrentFlexFlowChild,
   type FlexLayout,
   type PhysicalAlignment,
@@ -244,14 +245,7 @@ export function createAutoLayoutEditIntents(
 
     for (const axis of ['horizontal', 'vertical'] as const) {
       if (edit.sizing?.[axis] !== 'hug') continue;
-      const isMain = next.direction === axis;
-      const allCrossFill =
-        !isMain &&
-        flowChildren.length > 0 &&
-        flowChildren.every(
-          (child) => child.components.layoutChild?.sizing[axis] === 'fill',
-        );
-      if (!isMain && !allCrossFill) continue;
+      if (!containerHugFixesFillChildren(next, flowChildren, axis)) continue;
       for (const child of flowChildren) {
         if (child.components.layoutChild?.sizing[axis] !== 'fill') continue;
         batch.push(

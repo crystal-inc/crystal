@@ -34,3 +34,20 @@ export function childFillFixesParent(
       ))
   );
 }
+
+/** A container switching to Hug only fixes Fill children when their Fill
+ * would make that axis circular: always on the main axis, or when every flow
+ * child fills the cross axis and none can provide a fixed extent. */
+export function containerHugFixesFillChildren(
+  layout: FlexLayout,
+  flowChildren: readonly BaseNode[],
+  axis: 'horizontal' | 'vertical',
+): boolean {
+  return (
+    layout.direction === axis ||
+    (flowChildren.length > 0 &&
+      flowChildren.every(
+        (child) => child.components.layoutChild?.sizing[axis] === 'fill',
+      ))
+  );
+}

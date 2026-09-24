@@ -7,6 +7,7 @@ import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   canFillAutoLayoutAxis,
   childFillFixesParent,
+  containerHugFixesFillChildren,
   getNodeAutoLayout,
   isCurrentFlexFlowChild,
 } from '@repo/engine/layout';
@@ -220,12 +221,20 @@ export class AutoLayoutCanvasPreviewStore implements AutoLayoutSizingPreviewPort
               'packed',
             ),
           );
-        for (const child of childrenOf(resolved))
-          if (
-            isCurrentFlexFlowChild(child.node) &&
-            child.node.components.layoutChild?.sizing[axis] === 'fill'
+        const flowChildren = childrenOf(resolved).filter((child) =>
+          isCurrentFlexFlowChild(child.node),
+        );
+        if (
+          containerHugFixesFillChildren(
+            layout,
+            flowChildren.map((child) => child.node),
+            axis,
           )
-            intents.push(sizeChild(child.target, 'fixed'));
+        ) {
+          for (const child of flowChildren)
+            if (child.node.components.layoutChild?.sizing[axis] === 'fill')
+              intents.push(sizeChild(child.target, 'fixed'));
+        }
       }
     }
     const planned = planEditIntents(read, intents);

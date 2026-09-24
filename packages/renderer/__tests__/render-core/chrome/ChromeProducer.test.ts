@@ -1,4 +1,5 @@
 import { autoLayoutCanvasPreviewStore } from '../../../src/systems/AutoLayoutCanvasPreviewStore';
+import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
   chooseAutoLayoutInsertion,
   publishAutoLayoutInsertion,
@@ -263,6 +264,81 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     );
     store.clearPreview();
     expect(producer.build().autoLayoutMarks).toEqual([]);
+  });
+
+  it('keeps the preview boundary but hides its label when an existing canvas label occupies it', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 100, height: 80 },
+      layoutChild: {
+        ...DEFAULT_FLEX_ITEM_LAYOUT,
+        bounds: { horizontal: { min: 80 }, vertical: {} },
+      },
+    });
+    graph.addNode(frame);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([frame.id]) },
+    );
+    autoLayoutCanvasPreviewStore(context).setPreview({
+      target: { kind: 'node', nodeId: frame.id },
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'min',
+    });
+    const occupied: FlatChromeLabel = {
+      anchorX: 40,
+      anchorY: 0,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: -1,
+      gapPx: 8,
+      fontSize: 11,
+      color: 0x000000ff,
+      align: 'center',
+      text: 'Frame name',
+    };
+    const inputs = { context, pointer: null, occupiedLabels: [occupied] };
+    const chrome = collectAutoLayoutCanvasChrome(inputs);
+    expect(chrome.marks).toContainEqual(
+      expect.objectContaining({ kind: 'content-dash' }),
+    );
+    expect(chrome.labels.map((label) => label.text)).not.toContain('Min 80');
+  });
+
+  it('uses existing selected-frame name labels when suppressing a colliding preview badge', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = {
+      ...createTestNode('frame', {
+        transform: { width: 100, height: 80 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          bounds: { horizontal: { min: 80 }, vertical: {} },
+        },
+      }),
+      name: 'A very long Auto Layout frame name',
+    };
+    graph.addNode(frame);
+    const context = makeContext(
+      {},
+      { graph, selectedIds: new Set([frame.id]) },
+    );
+    autoLayoutCanvasPreviewStore(context).setPreview({
+      target: { kind: 'node', nodeId: frame.id },
+      kind: 'bound',
+      axis: 'horizontal',
+      bound: 'min',
+    });
+    const chrome = new ChromeProducer(context).build();
+    expect(chrome.labels.some((label) => label.text.startsWith('A very'))).toBe(
+      true,
+    );
+    expect(chrome.labels.some((label) => label.text === 'Min 80')).toBe(false);
+    expect(chrome.autoLayoutMarks).toContainEqual(
+      expect.objectContaining({ kind: 'content-dash' }),
+    );
   });
 
   it('clears a sizing preview when selection changes, including multi-selection', () => {
