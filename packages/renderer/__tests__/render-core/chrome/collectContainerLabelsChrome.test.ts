@@ -211,7 +211,7 @@ describe('collectContainerLabelsChrome', () => {
     );
   });
 
-  it('colors a selected label with the selection accent', () => {
+  it('colors a selected ordinary frame label independently of the selection outline', () => {
     const graph = makeGraph({ a: frame('a', 'F') });
     const labels = collectContainerLabelsChrome(
       inputs({
@@ -220,7 +220,7 @@ describe('collectContainerLabelsChrome', () => {
         selectionColor: 0x0d99ffff,
       }),
     );
-    expect(labels[0]!.color).toBe(((0x0d99ff << 8) | 0xff) >>> 0);
+    expect(labels[0]!.color).toBe(((0x0273d7 << 8) | 0xff) >>> 0);
   });
 
   it('uses the component label accent for an instance instead of the ordinary frame color', () => {
@@ -285,9 +285,8 @@ describe('collectContainerLabelsChrome', () => {
     // Color's alpha byte is dimmed to round(CONTAINER_LABEL_HOVER_ALPHA * 255).
     const expectedAlpha = Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255);
     expect(labels[0]!.color & 0xff).toBe(expectedAlpha);
-    // A hovered label takes the selection-accent RGB (matching the live renderer),
-    // dimmed by the hover alpha. The default test selectionColor is 0x0d99ff.
-    expect(labels[0]!.color >>> 8).toBe(0x0d99ff);
+    // The ordinary label accent is distinct from the selection outline.
+    expect(labels[0]!.color >>> 8).toBe(0x0273d7);
   });
 
   it('keeps full alpha for a hovered AND selected label (no dim)', () => {

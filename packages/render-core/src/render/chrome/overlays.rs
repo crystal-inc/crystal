@@ -3,9 +3,10 @@
 //! world-projected while their stroke and markers remain screen-stable.
 
 use super::consts::{
-    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
-    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD,
-    EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX, MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
+    COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX,
+    MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
 };
 use super::project::world_to_device;
 use crate::render::primitives::{draw_dashed_rounded_rect, DashedRoundedRect};
@@ -170,7 +171,7 @@ pub(super) fn draw_auto_layout_marks(
                 path.close();
                 if mark.kind == Kind::ContentDash {
                     paint.set_style(PaintStyle::Stroke);
-                    paint.set_stroke_width(dpr);
+                    paint.set_stroke_width(AUTO_LAYOUT_CONTENT_DASH_STROKE_PX * dpr);
                     paint
                         .set_path_effect(skia_safe::PathEffect::dash(&[4.0 * dpr, 3.0 * dpr], 0.0));
                 }
