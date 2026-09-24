@@ -294,9 +294,43 @@ function defaultSocketFactory(
   ]) as unknown as WorkspaceRealtimeSocket;
 }
 
-function defaultScheduleReconnect(reconnect: () => void): () => void {
-  const timeout = setTimeout(reconnect, 250);
-  return () => clearTimeout(timeout);
+const RECONNECT_BASE_DELAY_MS = 250;
+const RECONNECT_MAX_DELAY_MS = 30_000;
+
+export type ReconnectBackoff = Readonly<{
+  schedule: (reconnect: () => void) => () => void;
+  /** Call after a completed handshake, never merely on socket open. */
+  reset: () => void;
+}>;
+
+/** Exponential reconnect delay with full jitter, so outages do not herd clients. */
+export function createReconnectBackoff(
+  input: Readonly<{
+    random?: () => number;
+    setTimer?: (callback: () => void, delay: number) => () => void;
+  }> = {},
+): ReconnectBackoff {
+  const random = input.random ?? Math.random;
+  const setTimer =
+    input.setTimer ??
+    ((callback, delay) => {
+      const timeout = setTimeout(callback, delay);
+      return () => clearTimeout(timeout);
+    });
+  let attempt = 0;
+  return Object.freeze({
+    schedule(reconnect: () => void) {
+      const ceiling = Math.min(
+        RECONNECT_MAX_DELAY_MS,
+        RECONNECT_BASE_DELAY_MS * 2 ** Math.min(attempt, 16),
+      );
+      attempt += 1;
+      return setTimer(reconnect, Math.floor(random() * ceiling));
+    },
+    reset() {
+      attempt = 0;
+    },
+  });
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -489,8 +523,11 @@ export function createWorkspaceRealtimeClient(
     );
   }
   const createSocket = options.webSocketFactory ?? defaultSocketFactory;
+  const defaultBackoff = options.scheduleReconnect
+    ? null
+    : createReconnectBackoff();
   const scheduleReconnect =
-    options.scheduleReconnect ?? defaultScheduleReconnect;
+    options.scheduleReconnect ?? defaultBackoff!.schedule;
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
   const readLatestReceipt =
     options.readLatestReceipt ?? defaultReadLatestReceipt;
@@ -544,7 +581,15 @@ export function createWorkspaceRealtimeClient(
     connectionPromise = null;
   };
 
+  // A lost socket cannot deliver its ACK, so its exact queued ID is resent;
+  // application-owned staged commits continue independently of the socket.
+  const releaseSocketInFlight = (): void => {
+    if (inFlightUpdateId !== null && !stagedUpdates.has(inFlightUpdateId))
+      inFlightUpdateId = null;
+  };
+
   const resolveHandshake = (): void => {
+    defaultBackoff?.reset();
     resolveConnection?.();
     resolveConnection = null;
     rejectConnection = null;
@@ -853,7 +898,7 @@ export function createWorkspaceRealtimeClient(
           const lost = socket;
           socket = null;
           clearSocketListeners();
-          inFlightUpdateId = null;
+          releaseSocketInFlight();
           lost?.close(1000, 'workspace replay retry');
           scheduleReconnectAfterLoss();
         }
@@ -1382,10 +1427,7 @@ export function createWorkspaceRealtimeClient(
     );
     const previous = socket;
     socket = null;
-    // A replaced socket cannot deliver its ACK. Replay its exact queued ID;
-    // application-owned staged commits continue independently of this socket.
-    if (inFlightUpdateId !== null && !stagedUpdates.has(inFlightUpdateId))
-      inFlightUpdateId = null;
+    releaseSocketInFlight();
     clearSocketListeners();
     previous?.close(1000, 'workspace reconnect');
     const epoch = ++socketEpoch;
@@ -1451,7 +1493,7 @@ export function createWorkspaceRealtimeClient(
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         socket = null;
         clearSocketListeners();
-        inFlightUpdateId = null;
+        releaseSocketInFlight();
         const code = socketCloseCode(event);
         if (code === 4401 || code === 4403) {
           rejectHandshake(

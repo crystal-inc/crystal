@@ -14,6 +14,7 @@ import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import {
   WorkspaceRealtimeProtocolError,
+  createReconnectBackoff,
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeSocket,
   type WorkspaceRealtimeClientOptions,
@@ -2547,5 +2548,97 @@ describe('canonical head reconciliation', () => {
     );
     await vi.waitFor(() => expect(updates()).toHaveLength(1));
     await client.dispose();
+  });
+});
+
+describe('realtime reconnect backoff', () => {
+  function recordingTimer() {
+    const delays: number[] = [];
+    const callbacks: Array<() => void> = [];
+    return {
+      delays,
+      callbacks,
+      setTimer: (callback: () => void, delay: number) => {
+        delays.push(delay);
+        callbacks.push(callback);
+        return () => undefined;
+      },
+    };
+  }
+
+  it('doubles the ceiling per consecutive failure up to 30 s with full jitter', () => {
+    const timer = recordingTimer();
+    const backoff = createReconnectBackoff({
+      random: () => 1,
+      setTimer: timer.setTimer,
+    });
+    for (let attempt = 0; attempt < 12; attempt++)
+      backoff.schedule(() => undefined);
+    expect(timer.delays.map((delay) => Math.round(delay))).toEqual([
+      250, 500, 1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000, 30_000,
+      30_000,
+    ]);
+    const low = recordingTimer();
+    const floor = createReconnectBackoff({
+      random: () => 0,
+      setTimer: low.setTimer,
+    });
+    floor.schedule(() => undefined);
+    expect(low.delays).toEqual([0]);
+  });
+
+  it('keeps jittered delays within [0, ceiling]', () => {
+    const timer = recordingTimer();
+    const draws = [0.1, 0.5, 0.9, 0.25];
+    const backoff = createReconnectBackoff({
+      random: () => draws.shift()!,
+      setTimer: timer.setTimer,
+    });
+    for (let attempt = 0; attempt < 4; attempt++)
+      backoff.schedule(() => undefined);
+    expect(timer.delays).toEqual([25, 250, 900, 500]);
+  });
+
+  it('resets only after a completed handshake, not on socket open', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    const timeouts = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const doc = await openDoc();
+      const socket = new FakeSocket();
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        head: createWorkspaceHeadController(doc.id),
+        webSocketFactory: () => socket,
+      });
+      const started = client.start();
+      socket.open();
+      socket.message(accepted(doc));
+      await started;
+      const reconnectDelays = () =>
+        timeouts.mock.calls
+          .map(([, delay]) => delay)
+          .filter((delay): delay is number => typeof delay === 'number');
+      const fail = () => {
+        socket.serverClose();
+        vi.runOnlyPendingTimers();
+        socket.open(); // opening alone must not reset the backoff
+      };
+      timeouts.mockClear();
+      fail();
+      fail();
+      fail();
+      expect(reconnectDelays().map(Math.round)).toEqual([250, 500, 1000]);
+      socket.message(accepted(doc));
+      timeouts.mockClear();
+      fail();
+      expect(reconnectDelays().map(Math.round)).toEqual([250]);
+      await client.dispose();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });
