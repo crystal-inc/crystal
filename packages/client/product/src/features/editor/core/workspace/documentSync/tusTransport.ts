@@ -19,6 +19,7 @@ export interface TusTransport {
 }
 const capabilitiesSchema = z.object({
   maxBodyBytes: z.number().int().positive().safe(),
+  maxDocumentBytes: z.number().int().positive().safe(),
   creationWithUpload: z.boolean(),
 });
 
@@ -96,10 +97,16 @@ export function createTusTransport(input: {
         }
         const capabilities = await cached.value;
         assertSession();
+        if (record.bytes.byteLength > capabilities.maxDocumentBytes)
+          throw Object.assign(
+            new Error('This document is too large to sync.'),
+            { code: 'DOCUMENT_TOO_LARGE' },
+          );
         await uploadStagedBytes({
           url: url.href,
           bytes: record.bytes,
-          ...capabilities,
+          maxBodyBytes: capabilities.maxBodyBytes,
+          creationWithUpload: capabilities.creationWithUpload,
           getCsrfToken: token,
           signal,
           httpStack: input.httpStack,
