@@ -63,6 +63,92 @@ describe('Auto Layout canvas geometry', () => {
     ).toMatchObject({ value: 40, position: { x: 24, y: 49 } });
   });
 
+  it('partitions padding areas inside the participating stroke without corner overlap', () => {
+    const input = fixture({
+      padding: { top: 10, right: 20, bottom: 30, left: 40 },
+      strokesIncludedInLayout: true,
+    });
+    input.node.components.strokes = {
+      strokes: [
+        {
+          ...createDefaultStroke(),
+          position: 'inside',
+          weight: perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }),
+        },
+      ],
+    };
+    expect(projectAutoLayoutCanvas(input)?.paddingBands).toEqual([
+      {
+        id: 'padding:top',
+        side: 'top',
+        quad: [
+          { x: 4, y: 1 },
+          { x: 198, y: 1 },
+          { x: 198, y: 11 },
+          { x: 4, y: 11 },
+        ],
+      },
+      {
+        id: 'padding:right',
+        side: 'right',
+        quad: [
+          { x: 178, y: 11 },
+          { x: 198, y: 11 },
+          { x: 198, y: 87 },
+          { x: 178, y: 87 },
+        ],
+      },
+      {
+        id: 'padding:bottom',
+        side: 'bottom',
+        quad: [
+          { x: 4, y: 87 },
+          { x: 198, y: 87 },
+          { x: 198, y: 117 },
+          { x: 4, y: 117 },
+        ],
+      },
+      {
+        id: 'padding:left',
+        side: 'left',
+        quad: [
+          { x: 4, y: 11 },
+          { x: 44, y: 11 },
+          { x: 44, y: 87 },
+          { x: 4, y: 87 },
+        ],
+      },
+    ]);
+  });
+
+  it('omits empty padding areas and clips overconstrained padding to the frame', () => {
+    expect(
+      projectAutoLayoutCanvas(
+        fixture({
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        }),
+      )?.paddingBands,
+    ).toEqual([]);
+    expect(
+      projectAutoLayoutCanvas(
+        fixture({
+          padding: { top: 200, right: 20, bottom: 30, left: 10 },
+        }),
+      )?.paddingBands,
+    ).toEqual([
+      {
+        id: 'padding:top',
+        side: 'top',
+        quad: [
+          { x: 0, y: 0 },
+          { x: 200, y: 0 },
+          { x: 200, y: 120 },
+          { x: 0, y: 120 },
+        ],
+      },
+    ]);
+  });
+
   it('uses resolved horizontal spacing instead of recomputing authored gap', () => {
     const geometry = projectAutoLayoutCanvas(
       fixture({ distribution: { mode: 'between', gap: 7 } }),
@@ -220,6 +306,12 @@ describe('Auto Layout canvas geometry', () => {
       { x: 290, y: 270 },
       { x: 270, y: 290 },
       { x: 270, y: 330 },
+    ]);
+    expect(geometry?.paddingBands[0]?.quad).toEqual([
+      { x: 300, y: 400 },
+      { x: 300, y: 0 },
+      { x: 290, y: 10 },
+      { x: 290, y: 410 },
     ]);
     expect(geometry?.paddingHandles[0]?.position).toEqual({ x: 295, y: 215 });
     expect(insertionSegment(input, 1)).toEqual([

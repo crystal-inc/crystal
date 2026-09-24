@@ -2126,8 +2126,142 @@ fn auto_layout_emphasis_and_transformed_quad_are_visible() {
     };
     let strong = render(true);
     let quiet = render(false);
-    assert_eq!(pixel_at(&strong, 50, 50), [255, 85, 170, 255]);
-    assert!(pixel_at(&quiet, 50, 50)[1] > 85);
+    let strong_pixel = pixel_at(&strong, 50, 50);
+    assert!(strong_pixel[1] < strong_pixel[2] && strong_pixel[2] < strong_pixel[0]);
+    assert!(pixel_at(&quiet, 50, 50)[1] > strong_pixel[1]);
     assert!(pixel_at(&quiet, 50, 50)[1] < 255);
     assert_eq!(pixel_at(&strong, 80, 25), [255; 4], "quad is not its AABB");
+}
+
+#[test]
+fn auto_layout_bands_hatch_in_supplied_color_inside_quad_at_stable_css_spacing() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    for color in [0x0d99ffff, 0xff55aaff] {
+        for dpr in [1.0, 2.0] {
+            for scale in [0.5, 1.0, 4.0] {
+                let mut surface = skia_safe::surfaces::raster_n32_premul((160, 160)).unwrap();
+                surface.canvas().clear(Color::WHITE);
+                let chrome = ChromeState {
+                    auto_layout_marks: vec![ChromeAutoLayoutMark {
+                        kind: Kind::GapBand,
+                        points: [(10.0, 10.0), (60.0, 20.0), (70.0, 60.0), (20.0, 50.0)]
+                            .map(|(x, y)| (x / scale, y / scale)),
+                        color,
+                        emphasized: true,
+                    }],
+                    ..ChromeState::default()
+                };
+                paint_chrome(
+                    surface.canvas(),
+                    &chrome,
+                    &vp(scale, dpr),
+                    &FontStore::new(),
+                    false,
+                );
+                let image = surface.image_snapshot();
+                let step = dpr as i32;
+                let row: Vec<_> = (30 * step..42 * step)
+                    .map(|x| pixel_at(&image, x, 35 * step))
+                    .collect();
+                assert!(
+                    row.windows(2).any(|pair| pair[0] != pair[1]),
+                    "band must contain stripes"
+                );
+                for x in 30 * step..36 * step {
+                    let pixel = pixel_at(&image, x, 35 * step);
+                    for repeated in [
+                        pixel_at(&image, x + 6 * step, 35 * step),
+                        pixel_at(&image, x + step, 34 * step),
+                    ] {
+                        // Raster edge coverage can vary slightly between parallel lines.
+                        assert!(pixel.iter().zip(repeated).all(|(a, b)| a.abs_diff(b) <= 12));
+                    }
+                }
+                let ink = row.iter().min_by_key(|pixel| pixel[1]).unwrap();
+                if color == 0x0d99ffff {
+                    assert!(ink[0] < ink[1] && ink[1] < ink[2], "blue stripes");
+                } else {
+                    assert!(ink[1] < ink[2] && ink[2] < ink[0], "pink stripes");
+                }
+                assert_eq!(
+                    pixel_at(&image, 60 * step, 12 * step),
+                    [255; 4],
+                    "clip to quad, not AABB"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_layout_short_handles_have_white_backing_over_dark_content() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    for kind in [Kind::GapHandle, Kind::PaddingHandle] {
+        for dpr in [1.0, 2.0] {
+            for scale in [0.5, 1.0, 4.0] {
+                let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+                surface.canvas().clear(Color::BLACK);
+                let chrome = ChromeState {
+                    auto_layout_marks: vec![ChromeAutoLayoutMark {
+                        kind,
+                        points: [(10.0, 20.0), (30.0, 20.0), (10.0, 20.0), (30.0, 20.0)],
+                        color: 0xff55aaff,
+                        emphasized: true,
+                    }],
+                    ..ChromeState::default()
+                };
+                paint_chrome(
+                    surface.canvas(),
+                    &chrome,
+                    &vp(scale, dpr),
+                    &FontStore::new(),
+                    false,
+                );
+                let image = surface.image_snapshot();
+                let center = (20.0 * scale * dpr) as i32;
+                assert_eq!(pixel_at(&image, center, center), [255, 85, 170, 255]);
+                let rim_offset = (2.0 * dpr) as i32;
+                let rim = if kind == Kind::GapHandle {
+                    pixel_at(&image, center, center + rim_offset)
+                } else {
+                    pixel_at(&image, center + rim_offset, center)
+                };
+                assert!(
+                    rim[0] >= 100 && rim[0] == rim[1] && rim[1] == rim[2],
+                    "white rim: {rim:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_layout_one_pixel_gap_seam_stays_continuous() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    let mut surface = skia_safe::surfaces::raster_n32_premul((100, 100)).unwrap();
+    surface.canvas().clear(Color::WHITE);
+    let chrome = ChromeState {
+        auto_layout_marks: vec![ChromeAutoLayoutMark {
+            kind: Kind::GapBand,
+            points: [(50.0, 20.0), (50.0, 80.0), (51.0, 80.0), (51.0, 20.0)],
+            color: 0xf24eabff,
+            emphasized: false,
+        }],
+        ..ChromeState::default()
+    };
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::new(),
+        false,
+    );
+    let image = surface.image_snapshot();
+    let shades: Vec<_> = (25..75).map(|y| pixel_at(&image, 50, y)[1]).collect();
+    let min = *shades.iter().min().unwrap();
+    let max = *shades.iter().max().unwrap();
+    assert!(
+        max < 255 && max - min <= 8,
+        "seam must remain continuous: {min}..{max}"
+    );
 }

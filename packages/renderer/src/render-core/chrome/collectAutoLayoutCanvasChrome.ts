@@ -114,6 +114,16 @@ export function collectAutoLayoutCanvasChrome(
     );
     return result;
   }
+  // Native paint treats gap-band as a filled spacing quad. Reuse that wire
+  // kind for blue padding areas without adding a protocol variant.
+  for (const band of geometry.paddingBands) {
+    result.marks.push({
+      kind: 'gap-band',
+      points: band.quad,
+      color: PADDING_COLOR,
+      state: hit?.handle.id === band.id ? 'emphasized' : 'quiet',
+    });
+  }
   const gapState: FlatAutoLayoutMark['state'] = hit?.handle.id.startsWith(
     'gap:',
   )

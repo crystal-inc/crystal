@@ -30,6 +30,7 @@ import {
   type AutoLayoutCanvasGeometry,
   type AutoLayoutCanvasQuad,
   type AutoLayoutGapBand,
+  type AutoLayoutPaddingBand,
   type AutoLayoutGapHandle,
   type AutoLayoutPaddingHandle,
 } from './autoLayoutCanvasGeometry';
@@ -57,6 +58,8 @@ export interface AutoLayoutCanvasState {
   readonly geometry: AutoLayoutCanvasGeometry;
   readonly handles: readonly AutoLayoutCanvasHandle[];
   readonly hit: AutoLayoutCanvasHit | null;
+  /** Only the small painted knob and its hit allowance can start an edit. */
+  readonly editHit: AutoLayoutCanvasHit | null;
   readonly scale: number;
   readonly worldAffine: Affine2D;
   readonly direction: 'horizontal' | 'vertical';
@@ -148,19 +151,17 @@ export function hitAutoLayoutHandles(
   handles: readonly AutoLayoutCanvasHandle[],
   point: Point,
   scale: number,
-  bands: readonly AutoLayoutGapBand[] = [],
+  bands: readonly (AutoLayoutGapBand | AutoLayoutPaddingBand)[] = [],
 ): AutoLayoutCanvasHit | null {
   let hit: AutoLayoutCanvasHit | null = null;
   const bandsById = new Map(bands.map((band) => [band.id, band]));
   for (const handle of handles) {
-    const band = handle.id.startsWith('gap:')
-      ? bandsById.get(handle.id as AutoLayoutGapHandle['id'])
-      : undefined;
-    const distancePx =
-      Math.min(
-        knobDistance(point, handle, scale),
-        band ? bandDistance(point, band.quad) : Infinity,
-      ) * scale;
+    const band = bandsById.get(handle.id);
+    const knobDistancePx = knobDistance(point, handle, scale) * scale;
+    const distancePx = Math.min(
+      knobDistancePx,
+      band ? bandDistance(point, band.quad) * scale : Infinity,
+    );
     if (
       distancePx <= HIT_RADIUS_PX &&
       (hit === null || distancePx < hit.distancePx)
@@ -170,7 +171,7 @@ export function hitAutoLayoutHandles(
         target,
         handle,
         distancePx,
-        knobDistancePx: knobDistance(point, handle, scale) * scale,
+        knobDistancePx,
       };
   }
   return hit;
@@ -361,6 +362,7 @@ export function resolveAutoLayoutCanvasState(
       direction: node.components.children.flexLayout.direction,
       geometry,
       handles,
+      editHit: hitAutoLayoutHandles(target, handles, point, scale),
       hit: activeHit
         ? {
             ...activeHit,
@@ -369,13 +371,10 @@ export function resolveAutoLayoutCanvasState(
                 (handle) => handle.id === activeHit.handle.id,
               ) ?? activeHit.handle,
           }
-        : hitAutoLayoutHandles(
-            target,
-            handles,
-            point,
-            scale,
-            geometry.gapBands,
-          ),
+        : hitAutoLayoutHandles(target, handles, point, scale, [
+            ...geometry.gapBands,
+            ...geometry.paddingBands,
+          ]),
       scale,
     };
   };

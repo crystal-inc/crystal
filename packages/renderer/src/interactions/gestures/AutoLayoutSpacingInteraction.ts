@@ -142,7 +142,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
   ): boolean {
     this.cancel();
     const state = resolveAutoLayoutCanvasState(this.context, point);
-    const hit = state?.hit;
+    const hit = state?.editHit;
     if (!state || !hit || hit.handle.value === 'Auto') return false;
     if (
       picked &&
