@@ -1,10 +1,7 @@
 import fc from "fast-check";
 import * as Y from "yjs";
 import { describe, expect, it } from "vitest";
-import {
-  buildTextDocFragment,
-  textFragmentToPmJson,
-} from "@repo/engine/nodes";
+import { buildTextDocFragment, textFragmentToPmJson } from "@repo/engine/nodes";
 import { encodeNativeSceneSnapshot } from "@repo/engine/serialization";
 import { createTestNode as createNode } from "@repo/engine/testing";
 import { WorkspaceTesting } from "../../../src/testing";
@@ -36,18 +33,17 @@ function nestedOutOfRangeInputs(values: {
         component: "children",
         value: {
           clipContent: false,
-          layout: {
-            mode: "horizontal",
-            primaryAxisAlign: "min",
-            crossAxisAlign: "min",
-            paddingTop: 0,
-            paddingRight: 0,
-            paddingBottom: 0,
-            paddingLeft: 0,
-            gap: geometryOverflow,
-            itemReverseZIndex: false,
-            widthSizing: "fixed",
-            heightSizing: "fixed",
+          flexLayout: {
+            mode: "flex",
+            direction: "horizontal",
+            sizing: { horizontal: "fixed", vertical: "fixed" },
+            alignment: { horizontal: "start", vertical: "start" },
+            distribution: { mode: "packed", gap: geometryOverflow },
+            wrap: false,
+            counterAxis: { mode: "auto" },
+            stacking: "last-on-top",
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            strokesIncludedInLayout: true,
           },
         },
       },
@@ -58,10 +54,9 @@ function nestedOutOfRangeInputs(values: {
       patch: {
         component: "layoutChild",
         value: {
-          sizingAlongPrimary: "fill",
-          sizingAlongCross: "fixed",
-          isAbsolute: false,
-          primaryGrow: negative,
+          sizing: { horizontal: "fill", vertical: "fixed" },
+          participation: "flow",
+          bounds: { horizontal: { min: negative }, vertical: {} },
         },
       },
     },

@@ -69,7 +69,7 @@ export const PROPERTY_PANEL_SECTIONS = [
   },
   {
     id: 'layoutChild',
-    properties: [PROPERTY_TARGET.layoutChild.isAbsolute],
+    properties: [PROPERTY_TARGET.layoutChild.participation],
   },
   {
     id: 'fill',
@@ -89,6 +89,7 @@ export const PROPERTY_PANEL_SECTIONS = [
       PROPERTY_TARGET.text.content,
       PROPERTY_TARGET.text.verticalAlign,
       PROPERTY_TARGET.text.autoResize,
+      PROPERTY_TARGET.text.maxLines,
     ],
   },
   {

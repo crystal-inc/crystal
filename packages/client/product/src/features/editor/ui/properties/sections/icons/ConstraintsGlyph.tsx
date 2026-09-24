@@ -1,6 +1,6 @@
 import type { ConstraintEdgeStates } from '../constraintEdgeStates';
 
-const ACTIVE = 'var(--primary)';
+const ACTIVE = 'var(--foreground)';
 // Cool-neutral idle tones, tiered arm < cap < dot. All derive from the
 // theme-aware `--constraint-idle` token (see index.css) via single-level
 // color-mix, so they flip correctly between light and dark.
@@ -11,7 +11,7 @@ const IDLE_DOT = 'color-mix(in srgb, var(--constraint-idle) 58%, transparent)';
 /**
  * The constraints glyph — two crossing arms (centre → each edge), a
  * perpendicular cap at every edge, and a centre dot. Each element paints
- * `--primary` when that edge/centre is active, else the cool idle tone; a
+ * the panel foreground when that edge/centre is active, else the cool idle tone; a
  * pinned cap thickens slightly. Pure visual, driven entirely by the edge-active
  * flags, so every surface that shows constraints — the small Position-header
  * toggle and the big interactive widget — renders ONE geometry and can't drift.

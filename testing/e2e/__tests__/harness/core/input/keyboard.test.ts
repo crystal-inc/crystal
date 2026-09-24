@@ -141,6 +141,18 @@ test('keyboard type preserves Unicode code points and executes one whole program
   });
 });
 
+test('keyboard type can pace controlled-input characters without splitting the program', async () => {
+  const { keyboard, programs } = recordingKeyboard();
+
+  await keyboard.type('250', { intervalMs: 24 });
+
+  assert.equal(programs.length, 1);
+  assert.deepEqual(
+    programs[0]?.ticks.map((tick) => tick.durationMs),
+    [0, 0, 24, 0, 0, 24, 0, 0],
+  );
+});
+
 test('keyboard sequence keeps chords in one program with an exact interval', async () => {
   const { keyboard, programs } = recordingKeyboard();
 

@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  installClientHost,
-  type WebRenderCoreHostV1,
-} from '@/platform';
+import { installClientHost, type WebRenderCoreHostV1 } from '@/platform';
 import {
   loadRenderCore,
   type RenderCoreCallbacks,
@@ -25,7 +22,10 @@ const requiredCapabilities = {
     forward: () => {},
     subscribe: () => () => {},
   },
-  files: { save: async () => 'saved' as const },
+  files: {
+    save: async () => 'saved' as const,
+    pickFiles: async () => ({ status: 'cancelled' as const }),
+  },
   configureViewport: () => () => {},
   sessionCarrier: { kind: 'cookie' as const },
   detachedRenderer: {
@@ -44,10 +44,8 @@ describe('loadRenderCore', () => {
     };
     const loaded = {} as WebRenderCoreHostV1;
     const load = vi.fn(
-      async (
-        _canvas: HTMLCanvasElement,
-        _callbacks?: RenderCoreCallbacks,
-      ) => loaded,
+      async (_canvas: HTMLCanvasElement, _callbacks?: RenderCoreCallbacks) =>
+        loaded,
     );
     cleanup = installClientHost({
       ...requiredCapabilities,

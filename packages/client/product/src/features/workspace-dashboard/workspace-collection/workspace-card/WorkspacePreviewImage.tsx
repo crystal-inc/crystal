@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { WorkspaceId } from '@repo/workspace';
 import { useWorkspacePreviewVisibility } from './useWorkspacePreviewVisibility';
 
@@ -6,6 +7,7 @@ interface WorkspacePreviewImageProps {
   workspaceId: WorkspaceId;
   className?: string;
   imageClassName?: string;
+  style?: CSSProperties;
 }
 
 /**
@@ -24,6 +26,7 @@ export function WorkspacePreviewImage({
   workspaceId,
   className,
   imageClassName,
+  style,
 }: WorkspacePreviewImageProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const { preview, targetRef } = useWorkspacePreviewVisibility(workspaceId);
@@ -31,7 +34,7 @@ export function WorkspacePreviewImage({
   const displayedSrc = src !== null && failedSrc !== src ? src : null;
 
   return (
-    <div ref={targetRef} className={className}>
+    <div ref={targetRef} className={className} style={style}>
       {displayedSrc ? (
         <img
           src={displayedSrc}

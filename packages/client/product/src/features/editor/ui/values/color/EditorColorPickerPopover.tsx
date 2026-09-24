@@ -13,6 +13,7 @@ import { useDocumentColors } from '@/features/editor/ui/properties/color/useDocu
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 
 export const EDITOR_COLOR_PICKER_SURFACE = {
   width: PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -59,7 +60,7 @@ interface EditorColorPickerPopoverProps extends Omit<
   | 'advanced'
   | 'documentColors'
   | 'imagePreviewSrc'
-  | 'onImageUpload'
+  | 'onImagePick'
   | 'sidecarBoundaryElement'
   | 'surface'
 > {
@@ -90,7 +91,20 @@ export function EditorColorPickerPopover({
       paint={paint}
       imagePreviewSrc={imagePaintPreviewSrc(doc, paint)}
       capabilities={capabilities}
-      onImageUpload={(file) => stageImagePaint(doc, file)}
+      onImagePick={async () => {
+        const files = await pickFilesWithFeedback({
+          selection: 'single',
+          filters: [
+            {
+              label: 'Images',
+              extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'],
+              mediaTypes: ['image/*'],
+            },
+          ],
+        });
+        if (!files) return null;
+        return stageImagePaint(doc, await files[0].toFile());
+      }}
       documentColors={capabilities.documentColors ? documentColors : []}
       advanced={
         paint.type === 'solid' && capabilities.advanced ? advanced : undefined

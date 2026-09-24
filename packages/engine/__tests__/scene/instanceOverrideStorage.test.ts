@@ -14,6 +14,7 @@ import {
   serializePropertyOverrideValue,
 } from '../../src/scene';
 import { createTestNode } from '../../src/testing';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 
 const label = componentLayerId('label');
 const icon = componentLayerId('icon');
@@ -29,9 +30,15 @@ const DESCENDANT_PADDING = {
   property: {
     kind: 'component-field',
     component: 'children',
-    path: ['layout', 'paddingTop'],
+    path: ['flexLayout'],
   },
-  value: { kind: 'value', value: 24 },
+  value: {
+    kind: 'value',
+    value: {
+      ...DEFAULT_FLEX_LAYOUT,
+      padding: { ...DEFAULT_FLEX_LAYOUT.padding, top: 24 },
+    },
+  },
 } as const satisfies InstancePropertyOverride;
 
 describe('normalized instance override storage', () => {
@@ -177,6 +184,92 @@ describe('normalized instance override storage', () => {
     expect(unbound.components.valueSources).toBeUndefined();
   });
 
+  it('keeps independent current Flex and bound leaves as distinct override identities', () => {
+    const node = createTestNode('frame', {
+      children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    const overrides = normalizeInstancePropertyOverrides([
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'distribution', 'gap'],
+        },
+        value: {
+          kind: 'value',
+          value: 12,
+          valueSource: { source: '{layout.gap}' },
+        },
+      },
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'padding', 'left'],
+        },
+        value: {
+          kind: 'value',
+          value: 8,
+          valueSource: { source: '{layout.padding}' },
+        },
+      },
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['bounds', 'horizontal', 'min'],
+        },
+        value: {
+          kind: 'value',
+          value: 40,
+          valueSource: { source: '{size.min}' },
+        },
+      },
+      {
+        layerPath: [],
+        property: {
+          kind: 'component-field',
+          component: 'layoutChild',
+          path: ['bounds', 'horizontal', 'max'],
+        },
+        value: {
+          kind: 'value',
+          value: 120,
+          valueSource: { source: '{size.max}' },
+        },
+      },
+    ]);
+    const materialized = materializeInstancePropertyOverrides(
+      node,
+      [],
+      overrides,
+    );
+
+    expect(overrides).toHaveLength(4);
+    expect(materialized.components.children?.flexLayout).toMatchObject({
+      distribution: { gap: 12 },
+      padding: { left: 8 },
+    });
+    expect(materialized.components.layoutChild?.bounds.horizontal).toEqual({
+      min: 40,
+      max: 120,
+    });
+    expect(materialized.components.valueSources?.sources).toMatchObject({
+      'layout:gap': { source: '{layout.gap}' },
+      'layout:paddingLeft': { source: '{layout.padding}' },
+      'transform:minWidth': { source: '{size.min}' },
+      'transform:maxWidth': { source: '{size.max}' },
+    });
+  });
+
   it('upserts by logical path plus canonical property identity and keeps normalized current state', () => {
     const first = setInstancePropertyOverride([], ROOT_NAME);
     const replaced = setInstancePropertyOverride(first, {
@@ -273,6 +366,17 @@ describe('normalized instance override storage', () => {
         },
         true,
         { source: '{clip}' },
+      ),
+    ).toThrow(/not bindable/i);
+    expect(() =>
+      serializePropertyOverrideValue(
+        {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'direction'],
+        },
+        'vertical',
+        { source: '{layout.direction}' },
       ),
     ).toThrow(/not bindable/i);
   });

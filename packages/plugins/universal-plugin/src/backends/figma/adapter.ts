@@ -1,5 +1,12 @@
 /// <reference types="@figma/plugin-typings" />
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type ReadableNodeKind, nodeId } from '../../ir/operation';
+import {
+  type CornerRadius,
+  type NodeId,
+  type NodeKind,
+  type NodeSnapshot,
+  type ReadableNodeKind,
+  nodeId,
+} from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
@@ -9,19 +16,28 @@ import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
 import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
-import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
+import {
+  neutralBlendModeToFigma,
+  neutralConstraintToFigma,
+  neutralLayoutGridsToFigma,
+} from '../../convert/figma';
 import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
 import type { ImageFit, ImageNodePropertiesPatch } from '../../image';
-import { cropToFigmaTransform, neutralAdjustmentsToFigma } from '../../convert/figma/image';
+import {
+  cropToFigmaTransform,
+  neutralAdjustmentsToFigma,
+} from '../../convert/figma/image';
 import type {
   FlexChildLayoutConfig,
   FlexChildSizing,
   FlexLayoutConfig,
-  FlexPrimaryAxisAlign,
 } from '../../flexLayout';
 import { hexToFigmaRGB } from '../../convert/figma/color';
-import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@crystal/plugin-runtime';
+import {
+  validatePrivatePluginDataEntry,
+  validateSharedPluginDataEntry,
+} from '@crystal/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
 
 /**
@@ -80,7 +96,13 @@ interface WritableTextNode extends WritableNode {
 
 interface FigmaFlexContainer extends WritableNode {
   layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
-  primaryAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
+  primaryAxisAlignItems:
+    | 'MIN'
+    | 'CENTER'
+    | 'MAX'
+    | 'SPACE_BETWEEN'
+    | 'SPACE_AROUND'
+    | 'SPACE_EVENLY';
   counterAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
   paddingTop: number;
   paddingRight: number;
@@ -88,6 +110,10 @@ interface FigmaFlexContainer extends WritableNode {
   paddingLeft: number;
   itemSpacing: number;
   itemReverseZIndex: boolean;
+  strokesIncludedInLayout: boolean;
+  layoutWrap: 'NO_WRAP' | 'WRAP';
+  counterAxisSpacing: number | null;
+  counterAxisAlignContent: 'AUTO' | 'SPACE_BETWEEN';
   layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
   layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
 }
@@ -117,7 +143,8 @@ interface Constraints2D {
  * `SceneNode`, so this is a single narrowing `as` (NOT a `as unknown as`
  * type-laundering) — the created node structurally satisfies it at runtime.
  */
-const writable = (node: SceneNode): WritableNode => node as SceneNode & WritableNode;
+const writable = (node: SceneNode): WritableNode =>
+  node as SceneNode & WritableNode;
 
 interface ImmediateCheckpoint {
   width: number;
@@ -130,15 +157,56 @@ interface ImmediateCheckpoint {
 }
 
 const FIGMA_MUTABLE_KEYS = [
-  'x', 'y', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode',
-  'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'dashPattern', 'strokeCap',
-  'strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight',
-  'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius',
-  'effects', 'constraints', 'layoutGrids', 'clipsContent', 'characters',
-  'layoutMode', 'primaryAxisAlignItems', 'counterAxisAlignItems',
-  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'itemSpacing', 'itemReverseZIndex',
-  'layoutSizingHorizontal', 'layoutSizingVertical', 'layoutPositioning', 'layoutGrow', 'layoutAlign',
-  'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
+  'x',
+  'y',
+  'rotation',
+  'name',
+  'opacity',
+  'visible',
+  'locked',
+  'blendMode',
+  'fills',
+  'strokes',
+  'strokeWeight',
+  'strokeAlign',
+  'dashPattern',
+  'strokeCap',
+  'strokeTopWeight',
+  'strokeRightWeight',
+  'strokeBottomWeight',
+  'strokeLeftWeight',
+  'cornerRadius',
+  'topLeftRadius',
+  'topRightRadius',
+  'bottomRightRadius',
+  'bottomLeftRadius',
+  'effects',
+  'constraints',
+  'layoutGrids',
+  'clipsContent',
+  'characters',
+  'layoutMode',
+  'primaryAxisAlignItems',
+  'counterAxisAlignItems',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'itemSpacing',
+  'itemReverseZIndex',
+  'strokesIncludedInLayout',
+  'layoutWrap',
+  'counterAxisSpacing',
+  'counterAxisAlignContent',
+  'layoutSizingHorizontal',
+  'layoutSizingVertical',
+  'layoutPositioning',
+  'layoutGrow',
+  'layoutAlign',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
 ] as const;
 
 const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
@@ -147,21 +215,36 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
   for (const key of FIGMA_MUTABLE_KEYS) {
     if (key in record) {
       const value = record[key];
-      values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
+      values.set(
+        key,
+        Array.isArray(value)
+          ? [...value]
+          : value && typeof value === 'object'
+            ? { ...value }
+            : value,
+      );
     }
   }
   const node = writable(handle);
   const componentValues =
     'setProperties' in handle && 'componentProperties' in handle
       ? Object.fromEntries(
-          Object.entries(handle.componentProperties).map(([key, property]) => [key, property.value]),
+          Object.entries(handle.componentProperties).map(([key, property]) => [
+            key,
+            property.value,
+          ]),
         )
       : undefined;
-  const parent = handle.parent && 'children' in handle.parent ? handle.parent : null;
+  const parent =
+    handle.parent && 'children' in handle.parent ? handle.parent : null;
   const index = parent ? parent.children.indexOf(handle) : -1;
-  const descendants = 'children' in handle
-    ? handle.children.map((child) => ({ handle: child, checkpoint: checkpointFigmaNode(child) }))
-    : [];
+  const descendants =
+    'children' in handle
+      ? handle.children.map((child) => ({
+          handle: child,
+          checkpoint: checkpointFigmaNode(child),
+        }))
+      : [];
   return {
     width: node.width,
     height: node.height,
@@ -173,29 +256,141 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
   };
 };
 
+const FIGMA_AUTO_LAYOUT_CONTAINER_KEYS = new Set<string>([
+  'layoutMode',
+  'primaryAxisAlignItems',
+  'counterAxisAlignItems',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'itemSpacing',
+  'itemReverseZIndex',
+  'strokesIncludedInLayout',
+  'layoutWrap',
+  'counterAxisSpacing',
+  'counterAxisAlignContent',
+  'layoutSizingHorizontal',
+  'layoutSizingVertical',
+]);
+
+const FIGMA_COMMON_AUTO_LAYOUT_KEYS = [
+  'primaryAxisAlignItems',
+  'counterAxisAlignItems',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'itemSpacing',
+  'itemReverseZIndex',
+  'strokesIncludedInLayout',
+  'layoutSizingHorizontal',
+  'layoutSizingVertical',
+] as const;
+
+function restoreFigmaLayoutState(
+  record: SceneNode & Record<string, unknown>,
+  values: ReadonlyMap<string, unknown>,
+): boolean {
+  const targetMode = values.get('layoutMode');
+  if (
+    targetMode !== 'NONE' &&
+    targetMode !== 'HORIZONTAL' &&
+    targetMode !== 'VERTICAL'
+  ) {
+    return false;
+  }
+
+  const restoreCommonAutoLayout = (): void => {
+    for (const key of FIGMA_COMMON_AUTO_LAYOUT_KEYS) {
+      if (values.has(key)) Reflect.set(record, key, values.get(key));
+    }
+  };
+  const restoreWrappedCounterAxis = (): void => {
+    for (const key of ['counterAxisSpacing', 'counterAxisAlignContent']) {
+      if (values.has(key)) Reflect.set(record, key, values.get(key));
+    }
+  };
+
+  if (targetMode === 'NONE') {
+    if (record.layoutMode !== 'NONE') {
+      restoreCommonAutoLayout();
+      if (record.layoutMode === 'HORIZONTAL' && record.layoutWrap === 'WRAP') {
+        restoreWrappedCounterAxis();
+        Reflect.set(record, 'layoutWrap', 'NO_WRAP');
+      }
+      Reflect.set(record, 'layoutMode', 'NONE');
+    }
+    return true;
+  }
+
+  if (record.layoutMode === 'HORIZONTAL' && record.layoutWrap === 'WRAP') {
+    restoreWrappedCounterAxis();
+    if (targetMode !== 'HORIZONTAL') {
+      Reflect.set(record, 'layoutWrap', 'NO_WRAP');
+    }
+  }
+  Reflect.set(record, 'layoutMode', targetMode);
+  restoreCommonAutoLayout();
+  if (targetMode !== 'HORIZONTAL') return true;
+
+  const targetWrap = values.get('layoutWrap');
+  if (targetWrap !== 'NO_WRAP' && targetWrap !== 'WRAP') return true;
+  Reflect.set(record, 'layoutWrap', targetWrap);
+  if (targetWrap !== 'WRAP') return true;
+  restoreWrappedCounterAxis();
+  return true;
+}
+
 const restoreFigmaNode = (handle: SceneNode, raw: unknown): void => {
   const checkpoint = raw as ImmediateCheckpoint;
   const node = writable(handle);
   node.resize(checkpoint.width, checkpoint.height);
   const record = handle as SceneNode & Record<string, unknown>;
-  for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
-  if (checkpoint.componentValues && 'setProperties' in handle) handle.setProperties(checkpoint.componentValues);
+  const restoredContainerLayout = restoreFigmaLayoutState(
+    record,
+    checkpoint.values,
+  );
+  for (const [key, value] of checkpoint.values) {
+    if (
+      !restoredContainerLayout ||
+      !FIGMA_AUTO_LAYOUT_CONTAINER_KEYS.has(key)
+    ) {
+      Reflect.set(record, key, value);
+    }
+  }
+  if (checkpoint.componentValues && 'setProperties' in handle)
+    handle.setProperties(checkpoint.componentValues);
   if (checkpoint.parent) {
-    if (checkpoint.index >= 0) checkpoint.parent.insertChild(checkpoint.index, handle);
+    if (checkpoint.index >= 0)
+      checkpoint.parent.insertChild(checkpoint.index, handle);
     else checkpoint.parent.appendChild(handle);
   }
-  for (const descendant of checkpoint.descendants) restoreFigmaNode(descendant.handle, descendant.checkpoint);
+  for (const descendant of checkpoint.descendants)
+    restoreFigmaNode(descendant.handle, descendant.checkpoint);
 };
 
-const asChildrenParent = (parent: SceneNode | null, figma: PluginAPI): BaseNode & ChildrenMixin => {
+const asChildrenParent = (
+  parent: SceneNode | null,
+  figma: PluginAPI,
+): BaseNode & ChildrenMixin => {
   const target: BaseNode = parent ?? figma.currentPage;
   if (!('appendChild' in target) || !('insertChild' in target)) {
-    throw new Unavailable('node.reparent', 'figma', `node "${target.id}" cannot contain children`);
+    throw new Unavailable(
+      'node.reparent',
+      'figma',
+      `node "${target.id}" cannot contain children`,
+    );
   }
   return target;
 };
 
-const placeFigmaNode = (handle: SceneNode, parent: SceneNode | null, index: number | undefined, figma: PluginAPI): void => {
+const placeFigmaNode = (
+  handle: SceneNode,
+  parent: SceneNode | null,
+  index: number | undefined,
+  figma: PluginAPI,
+): void => {
   const target = asChildrenParent(parent, figma);
   if (index === undefined) target.appendChild(handle);
   else target.insertChild(index, handle);
@@ -203,26 +398,44 @@ const placeFigmaNode = (handle: SceneNode, parent: SceneNode | null, index: numb
 
 const writableText = (handle: SceneNode): WritableTextNode => {
   if (handle.type !== 'TEXT') {
-    throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
+    throw new Unavailable(
+      'text.setCharacters',
+      'figma',
+      `characters require a text node; got "${handle.type}"`,
+    );
   }
   return handle as TextNode & WritableTextNode;
 };
 
 const imageFitToFigma = (fit: ImageFit): ImagePaint['scaleMode'] => {
   switch (fit) {
-    case 'contain': return 'FIT';
-    case 'cover': return 'FILL';
-    case 'crop': return 'CROP';
-    case 'tile': return 'TILE';
+    case 'contain':
+      return 'FIT';
+    case 'cover':
+      return 'FILL';
+    case 'crop':
+      return 'CROP';
+    case 'tile':
+      return 'TILE';
     case 'fill':
-      throw new Unavailable('node.imageFit', 'figma', 'Figma has no stretch image mode equivalent to image-node fit "fill"');
+      throw new Unavailable(
+        'node.imageFit',
+        'figma',
+        'Figma has no stretch image mode equivalent to image-node fit "fill"',
+      );
   }
 };
 
 const figmaImagePaintIndex = (handle: SceneNode): number => {
-  const indices = writable(handle).fills.flatMap((paint, index) => (paint.type === 'IMAGE' ? [index] : []));
+  const indices = writable(handle).fills.flatMap((paint, index) =>
+    paint.type === 'IMAGE' ? [index] : [],
+  );
   if (indices.length === 0) {
-    throw new Unavailable('node.imageAdjust', 'figma', `node "${handle.id}" has no image paint`);
+    throw new Unavailable(
+      'node.imageAdjust',
+      'figma',
+      `node "${handle.id}" has no image paint`,
+    );
   }
   if (indices.length > 1) {
     throw new Unavailable(
@@ -234,98 +447,199 @@ const figmaImagePaintIndex = (handle: SceneNode): number => {
   return indices[0]!;
 };
 
-const setFigmaImageProperties = (handle: SceneNode, value: ImageNodePropertiesPatch): void => {
+const setFigmaImageProperties = (
+  handle: SceneNode,
+  value: ImageNodePropertiesPatch,
+): void => {
   const node = writable(handle);
   const index = figmaImagePaintIndex(handle);
   const current = node.fills[index]!;
-  if (current.type !== 'IMAGE') throw new Unavailable('node.imageAdjust', 'figma', 'image paint disappeared during update');
+  if (current.type !== 'IMAGE')
+    throw new Unavailable(
+      'node.imageAdjust',
+      'figma',
+      'image paint disappeared during update',
+    );
   const next: ImagePaint = {
     ...current,
-    ...(value.fit === undefined ? {} : { scaleMode: imageFitToFigma(value.fit) }),
-    ...(!('adjustments' in value) ? {} : {
-      filters: value.adjustments === null || value.adjustments === undefined
-        ? undefined
-        : neutralAdjustmentsToFigma(value.adjustments),
-    }),
-    ...(!('cropTransform' in value) ? {} : {
-      imageTransform: value.cropTransform === null || value.cropTransform === undefined
-        ? undefined
-        : cropToFigmaTransform(value.cropTransform),
-    }),
-    ...(!('tileScale' in value) ? {} : { scalingFactor: value.tileScale ?? undefined }),
+    ...(value.fit === undefined
+      ? {}
+      : { scaleMode: imageFitToFigma(value.fit) }),
+    ...(!('adjustments' in value)
+      ? {}
+      : {
+          filters:
+            value.adjustments === null || value.adjustments === undefined
+              ? undefined
+              : neutralAdjustmentsToFigma(value.adjustments),
+        }),
+    ...(!('cropTransform' in value)
+      ? {}
+      : {
+          imageTransform:
+            value.cropTransform === null || value.cropTransform === undefined
+              ? undefined
+              : cropToFigmaTransform(value.cropTransform),
+        }),
+    ...(!('tileScale' in value)
+      ? {}
+      : { scalingFactor: value.tileScale ?? undefined }),
   };
-  node.fills = node.fills.map((paint, paintIndex) => (paintIndex === index ? next : paint));
+  node.fills = node.fills.map((paint, paintIndex) =>
+    paintIndex === index ? next : paint,
+  );
 };
 
 const figmaPrimaryAlign = (
-  value: FlexPrimaryAxisAlign,
+  value: FlexLayoutConfig,
 ): FigmaFlexContainer['primaryAxisAlignItems'] => {
-  switch (value) {
-    case 'min': return 'MIN';
-    case 'center': return 'CENTER';
-    case 'max': return 'MAX';
-    case 'space-between': return 'SPACE_BETWEEN';
-    case 'space-around':
-    case 'space-evenly':
-      throw new Unavailable('node.autoLayoutFlex', 'figma', `Figma cannot represent primary-axis alignment "${value}" exactly`);
+  if (value.distribution.mode === 'between') return 'SPACE_BETWEEN';
+  if (value.distribution.mode === 'around') return 'SPACE_AROUND';
+  if (value.distribution.mode === 'evenly') return 'SPACE_EVENLY';
+  const alignment =
+    value.direction === 'horizontal'
+      ? value.alignment.horizontal
+      : value.alignment.vertical;
+  switch (alignment) {
+    case 'start':
+      return 'MIN';
+    case 'center':
+      return 'CENTER';
+    case 'end':
+      return 'MAX';
+    case 'baseline':
+      throw new Unavailable(
+        'node.autoLayoutFlex',
+        'figma',
+        'baseline is only valid on the counter axis',
+      );
+  }
+};
+
+const assertFigmaFlexLayout = (value: FlexLayoutConfig): void => {
+  // Resolve every host-specific enum during preflight so no Figma node is
+  // created before an unsupported value is discovered.
+  figmaPrimaryAlign(value);
+  if (value.counterAxis.gap !== undefined && value.counterAxis.gap < 0) {
+    throw new Unavailable(
+      'node.autoLayoutFlex',
+      'figma',
+      'Figma counter-axis spacing must be non-negative',
+    );
+  }
+  if (value.direction === 'vertical' && value.wrap) {
+    throw new Unavailable(
+      'node.autoLayoutFlex',
+      'figma',
+      'Figma supports wrapping only for horizontal Auto Layout',
+    );
   }
 };
 
 const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
   if (!('layoutMode' in handle) || handle.type === 'INSTANCE') {
-    throw new Unavailable('node.autoLayoutFlex', 'figma', `flex layout requires an editable frame-like node; got "${handle.type}"`);
+    throw new Unavailable(
+      'node.autoLayoutFlex',
+      'figma',
+      `flex layout requires an editable frame-like node; got "${handle.type}"`,
+    );
   }
   return handle as SceneNode & FigmaFlexContainer;
 };
 
-const figmaFlexChild = (handle: SceneNode): FigmaFlexChild => handle as SceneNode & FigmaFlexChild;
+const figmaFlexChild = (handle: SceneNode): FigmaFlexChild =>
+  handle as SceneNode & FigmaFlexChild;
 
 const figmaChildSizing = (value: FlexChildSizing): 'FIXED' | 'HUG' | 'FILL' => {
   switch (value) {
-    case 'fixed': return 'FIXED';
-    case 'hug': return 'HUG';
-    case 'fill': return 'FILL';
+    case 'fixed':
+      return 'FIXED';
+    case 'hug':
+      return 'HUG';
+    case 'fill':
+      return 'FILL';
   }
 };
 
-const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig): void => {
+const setFigmaFlexLayout = (
+  handle: SceneNode,
+  value: FlexLayoutConfig,
+): void => {
+  assertFigmaFlexLayout(value);
   const node = figmaFlexContainer(handle);
-  node.layoutMode = value.mode === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL';
-  node.primaryAxisAlignItems = figmaPrimaryAlign(value.primaryAxisAlign);
-  node.counterAxisAlignItems = value.crossAxisAlign === 'min'
-    ? 'MIN'
-    : value.crossAxisAlign === 'center'
-      ? 'CENTER'
-      : value.crossAxisAlign === 'max'
-        ? 'MAX'
-        : 'BASELINE';
-  node.paddingTop = value.paddingTop;
-  node.paddingRight = value.paddingRight;
-  node.paddingBottom = value.paddingBottom;
-  node.paddingLeft = value.paddingLeft;
-  node.itemSpacing = value.gap;
-  node.itemReverseZIndex = value.itemReverseZIndex;
-  node.layoutSizingHorizontal = value.widthSizing === 'fixed' ? 'FIXED' : 'HUG';
-  node.layoutSizingVertical = value.heightSizing === 'fixed' ? 'FIXED' : 'HUG';
-};
-
-const assertFigmaFlexChild = (value: FlexChildLayoutConfig): void => {
-  if (value.primaryGrow !== undefined && value.primaryGrow !== 1) {
-    throw new Unavailable('node.autoLayoutFlexChild', 'figma', 'Figma supports only equal fill growth (grow = 1)');
+  if (
+    value.direction === 'vertical' &&
+    node.layoutMode === 'HORIZONTAL' &&
+    node.layoutWrap === 'WRAP'
+  ) {
+    // Figma rejects a vertical layout while wrap is active. Disable wrap while
+    // the node is still horizontal, before changing its direction.
+    node.layoutWrap = 'NO_WRAP';
   }
+  node.layoutMode =
+    value.direction === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL';
+  node.primaryAxisAlignItems = figmaPrimaryAlign(value);
+  const cross =
+    value.direction === 'horizontal'
+      ? value.alignment.vertical
+      : value.alignment.horizontal;
+  node.counterAxisAlignItems =
+    cross === 'start'
+      ? 'MIN'
+      : cross === 'center'
+        ? 'CENTER'
+        : cross === 'end'
+          ? 'MAX'
+          : 'BASELINE';
+  node.paddingTop = value.padding.top;
+  node.paddingRight = value.padding.right;
+  node.paddingBottom = value.padding.bottom;
+  node.paddingLeft = value.padding.left;
+  node.itemSpacing = value.distribution.gap;
+  node.itemReverseZIndex = value.stacking === 'first-on-top';
+  node.strokesIncludedInLayout = value.strokesIncludedInLayout;
+  if (value.direction === 'horizontal') {
+    node.layoutWrap = value.wrap ? 'WRAP' : 'NO_WRAP';
+    if (value.wrap) {
+      node.counterAxisSpacing = value.counterAxis.gap ?? null;
+      node.counterAxisAlignContent =
+        value.counterAxis.mode === 'space-between' ? 'SPACE_BETWEEN' : 'AUTO';
+    }
+  }
+  node.layoutSizingHorizontal =
+    value.sizing.horizontal === 'fixed' ? 'FIXED' : 'HUG';
+  node.layoutSizingVertical =
+    value.sizing.vertical === 'fixed' ? 'FIXED' : 'HUG';
 };
 
-const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChildLayoutConfig): void => {
+const assertFigmaFlexChild = (_value: FlexChildLayoutConfig): void => {};
+
+const setFigmaFlexChild = (
+  handle: SceneNode,
+  parent: SceneNode,
+  value: FlexChildLayoutConfig,
+): void => {
   assertFigmaFlexChild(value);
   const container = figmaFlexContainer(parent);
   if (handle.parent !== parent) {
-    throw new Unavailable('node.autoLayoutFlexChild', 'figma', `node "${handle.id}" is not a direct child of "${parent.id}"`);
+    throw new Unavailable(
+      'node.autoLayoutFlexChild',
+      'figma',
+      `node "${handle.id}" is not a direct child of "${parent.id}"`,
+    );
   }
   if (container.layoutMode === 'NONE') {
-    throw new Unavailable('node.autoLayoutFlexChild', 'figma', `parent "${parent.id}" has no flex layout`);
+    throw new Unavailable(
+      'node.autoLayoutFlexChild',
+      'figma',
+      `parent "${parent.id}" has no flex layout`,
+    );
   }
-  const requestsHug = value.sizingAlongPrimary === 'hug' || value.sizingAlongCross === 'hug';
-  const canHug = handle.type === 'TEXT' || ('layoutMode' in handle && handle.layoutMode !== 'NONE');
+  const requestsHug =
+    value.sizing.horizontal === 'hug' || value.sizing.vertical === 'hug';
+  const canHug =
+    handle.type === 'TEXT' ||
+    ('layoutMode' in handle && handle.layoutMode !== 'NONE');
   if (requestsHug && !canHug) {
     throw new Unavailable(
       'node.autoLayoutFlexChild',
@@ -334,24 +648,19 @@ const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChil
     );
   }
   const child = figmaFlexChild(handle);
-  const primary = figmaChildSizing(value.sizingAlongPrimary);
-  const cross = figmaChildSizing(value.sizingAlongCross);
-  if (container.layoutMode === 'HORIZONTAL') {
-    child.layoutSizingHorizontal = primary;
-    child.layoutSizingVertical = cross;
-  } else {
-    child.layoutSizingHorizontal = cross;
-    child.layoutSizingVertical = primary;
-  }
-  child.layoutPositioning = value.isAbsolute ? 'ABSOLUTE' : 'AUTO';
-  child.minWidth = value.minWidth ?? null;
-  child.maxWidth = value.maxWidth ?? null;
-  child.minHeight = value.minHeight ?? null;
-  child.maxHeight = value.maxHeight ?? null;
+  child.layoutSizingHorizontal = figmaChildSizing(value.sizing.horizontal);
+  child.layoutSizingVertical = figmaChildSizing(value.sizing.vertical);
+  child.layoutPositioning =
+    value.participation === 'absolute' ? 'ABSOLUTE' : 'AUTO';
+  child.minWidth = value.bounds.horizontal.min ?? null;
+  child.maxWidth = value.bounds.horizontal.max ?? null;
+  child.minHeight = value.bounds.vertical.min ?? null;
+  child.maxHeight = value.bounds.vertical.max ?? null;
 };
 
 /** Narrow a `BaseNode` to the read-only scalar surface {@link toSnapshot} reads (same single-`as` intersection shim as {@link writable}). */
-const asReadable = (node: BaseNode): ReadableNode => node as BaseNode & ReadableNode;
+const asReadable = (node: BaseNode): ReadableNode =>
+  node as BaseNode & ReadableNode;
 
 // ---------------------------------------------------------------------------
 // Single-source throwing checks.
@@ -379,7 +688,11 @@ const NODE_FACTORIES: Record<NodeKind, (figma: PluginAPI) => SceneNode> = {
 
 const assertKnownNodeKind = (kind: NodeKind): void => {
   if (!(kind in NODE_FACTORIES)) {
-    throw new Unavailable('node.create', 'figma', `unknown node kind: ${JSON.stringify(kind)}`);
+    throw new Unavailable(
+      'node.create',
+      'figma',
+      `unknown node kind: ${JSON.stringify(kind)}`,
+    );
   }
 };
 
@@ -440,7 +753,11 @@ const scalarSetter = (prop: string): ScalarSetter => {
   if (!setter) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
-    throw new Unavailable('node.' + prop, 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
+    throw new Unavailable(
+      'node.' + prop,
+      'figma',
+      `scalar "${prop}" has no faithful figma mapping yet`,
+    );
   }
   return setter;
 };
@@ -457,7 +774,11 @@ const scalarSetter = (prop: string): ScalarSetter => {
  */
 const setClipsContent = (handle: SceneNode, value: boolean): void => {
   if (!('clipsContent' in handle)) {
-    throw new Unavailable('node.clipContent', 'figma', `clipsContent requires a frame; got "${handle.type}"`);
+    throw new Unavailable(
+      'node.clipContent',
+      'figma',
+      `clipsContent requires a frame; got "${handle.type}"`,
+    );
   }
   handle.clipsContent = value;
 };
@@ -510,7 +831,11 @@ const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
 const figmaTypeToKind = (type: string): ReadableNodeKind => {
   const kind = FIGMA_TYPE_TO_KIND[type];
   if (kind === undefined) {
-    throw new Unavailable('node.hydrate', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
+    throw new Unavailable(
+      'node.hydrate',
+      'figma',
+      `figma node type "${type}" is not a mappable neutral kind`,
+    );
   }
   return kind;
 };
@@ -560,7 +885,9 @@ const figmaCapabilities = (): Capabilities => {
  * degrade we lack a converter for surfaces a typed {@link Unavailable} — never a
  * silent no-op.
  */
-export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableCollection, Variable> {
+export function figmaAdapter(
+  figma: PluginAPI,
+): HostAdapter<SceneNode, VariableCollection, Variable> {
   let tmp = 0;
   const pendingText = new Map<SceneNode, string>();
   return {
@@ -568,10 +895,15 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
     capabilities: figmaCapabilities(),
     pluginData: {
       setPrivate: (handle, key, value) => handle.setPluginData(key, value),
-      setShared: (handle, namespace, key, value) => handle.setSharedPluginData(namespace, key, value),
+      setShared: (handle, namespace, key, value) =>
+        handle.setSharedPluginData(namespace, key, value),
       assertPrivate: (key, value) => {
         if (!figma.pluginId)
-          throw new Unavailable('pluginData.set', 'figma', 'private plugin data requires an installed plugin identity');
+          throw new Unavailable(
+            'pluginData.set',
+            'figma',
+            'private plugin data requires an installed plugin identity',
+          );
         assertValidPluginData(
           validatePrivatePluginDataEntry({
             pluginId: figma.pluginId,
@@ -581,7 +913,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
         );
       },
       assertShared: (namespace, key, value) => {
-        assertValidPluginData(validateSharedPluginDataEntry({ namespace, key, value }));
+        assertValidPluginData(
+          validateSharedPluginDataEntry({ namespace, key, value }),
+        );
       },
       checkpoint: (handle, op) =>
         op.kind === 'set-private-plugin-data'
@@ -601,20 +935,27 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
               key: string;
               value: string;
             };
-        if (saved.kind === 'set-private-plugin-data') handle.setPluginData(saved.key, saved.value);
-        else handle.setSharedPluginData(saved.namespace, saved.key, saved.value);
+        if (saved.kind === 'set-private-plugin-data')
+          handle.setPluginData(saved.key, saved.value);
+        else
+          handle.setSharedPluginData(saved.namespace, saved.key, saved.value);
       },
     },
     variables: {
       createSet: (name) => figma.variables.createVariableCollection(name),
       createVariable: (set, name, value) => {
-        const variable = figma.variables.createVariable(name, set, value.type === 'number' ? 'FLOAT' : 'COLOR');
-        const hostValue: VariableValue = value.type === 'number'
-          ? value.value
-          : (() => {
-              const { color, opacity } = hexToFigmaRGB(value.value);
-              return { ...color, a: opacity };
-            })();
+        const variable = figma.variables.createVariable(
+          name,
+          set,
+          value.type === 'number' ? 'FLOAT' : 'COLOR',
+        );
+        const hostValue: VariableValue =
+          value.type === 'number'
+            ? value.value
+            : (() => {
+                const { color, opacity } = hexToFigmaRGB(value.value);
+                return { ...color, a: opacity };
+              })();
         variable.setValueForMode(set.defaultModeId, hostValue);
         return variable;
       },
@@ -631,11 +972,17 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       figma.currentPage.appendChild(node);
       return node;
     },
-    placeNode: (handle, parent, index) => placeFigmaNode(handle, parent, index, figma),
-    groupNodes: (handles, parent, index) => figma.group(handles, asChildrenParent(parent, figma), index),
+    placeNode: (handle, parent, index) =>
+      placeFigmaNode(handle, parent, index, figma),
+    groupNodes: (handles, parent, index) =>
+      figma.group(handles, asChildrenParent(parent, figma), index),
     ungroup: (handle) => {
       if (handle.type !== 'GROUP') {
-        throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
+        throw new Unavailable(
+          'node.ungroup',
+          'figma',
+          `ungroup requires a group; got "${handle.type}"`,
+        );
       }
       figma.ungroup(handle);
     },
@@ -650,7 +997,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
     setFills: (handle, paints) => {
       // figmaConverter.paintToHost throws a typed Unavailable for radial gradients — let it propagate.
       // Figma paint conversion is lossless, so no soft degrades to report.
-      writable(handle).fills = paints.map((p) => figmaConverter.paintToHost(p).value);
+      writable(handle).fills = paints.map(
+        (p) => figmaConverter.paintToHost(p).value,
+      );
       return [];
     },
     setStrokes: (handle, strokes) => {
@@ -686,18 +1035,23 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
     setEffects: (handle, effects) => {
       // figma's `BlendMixin.effects` is the native effect array; the four neutral
       // kinds map 1:1 to figma's four (effectToHost is lossless — no soft degrades).
-      writable(handle).effects = effects.map((e) => figmaConverter.effectToHost(e).value);
+      writable(handle).effects = effects.map(
+        (e) => figmaConverter.effectToHost(e).value,
+      );
       return [];
     },
     setText: (handle, characters) => {
       writableText(handle);
       pendingText.set(handle, characters);
-      return [{
-        field: 'textStructure',
-        from: 'styled text ranges',
-        to: 'plain text replacement',
-        reason: 'Figma resets character-range styles when characters are replaced',
-      }];
+      return [
+        {
+          field: 'textStructure',
+          from: 'styled text ranges',
+          to: 'plain text replacement',
+          reason:
+            'Figma resets character-range styles when characters are replaced',
+        },
+      ];
     },
     setImageProperties: (handle, value) => {
       setFigmaImageProperties(handle, value);
@@ -786,9 +1140,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
     assertImageProperties: (value) => {
       if (value.fit !== undefined) imageFitToFigma(value.fit);
     },
-    assertFlexLayout: (value) => {
-      figmaPrimaryAlign(value.primaryAxisAlign);
-    },
+    assertFlexLayout: assertFigmaFlexLayout,
     assertFlexChild: assertFigmaFlexChild,
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
@@ -810,22 +1162,49 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       // typed Unavailable (see setComponentProperty), never a silent no-op.
     },
     assertTarget: (handle, op) => {
-      if (op.kind === 'set-scalar' && op.prop === 'clipContent' && !('clipsContent' in handle)) {
-        throw new Unavailable('node.clipContent', 'figma', `clipsContent requires a frame; got "${handle.type}"`);
+      if (
+        op.kind === 'set-scalar' &&
+        op.prop === 'clipContent' &&
+        !('clipsContent' in handle)
+      ) {
+        throw new Unavailable(
+          'node.clipContent',
+          'figma',
+          `clipsContent requires a frame; got "${handle.type}"`,
+        );
       }
       if (op.kind === 'set-layout-grids' && !('layoutGrids' in handle)) {
-        throw new Unavailable('node.layoutGrids', 'figma', `layout grids require a frame; got "${handle.type}"`);
+        throw new Unavailable(
+          'node.layoutGrids',
+          'figma',
+          `layout grids require a frame; got "${handle.type}"`,
+        );
       }
-      if (op.kind === 'set-component-property' && !('setProperties' in handle)) {
-        throw new Unavailable('node.componentProperties', 'figma', `setProperties requires an instance node; got "${handle.type}"`);
+      if (
+        op.kind === 'set-component-property' &&
+        !('setProperties' in handle)
+      ) {
+        throw new Unavailable(
+          'node.componentProperties',
+          'figma',
+          `setProperties requires an instance node; got "${handle.type}"`,
+        );
       }
       if (op.kind === 'set-text' && handle.type !== 'TEXT') {
-        throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
+        throw new Unavailable(
+          'text.setCharacters',
+          'figma',
+          `characters require a text node; got "${handle.type}"`,
+        );
       }
       if (op.kind === 'set-image-properties') figmaImagePaintIndex(handle);
       if (op.kind === 'set-flex-layout') figmaFlexContainer(handle);
       if (op.kind === 'ungroup' && handle.type !== 'GROUP') {
-        throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
+        throw new Unavailable(
+          'node.ungroup',
+          'figma',
+          `ungroup requires a group; got "${handle.type}"`,
+        );
       }
     },
     checkpoint: checkpointFigmaNode,
@@ -850,12 +1229,15 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       pendingText.clear();
       for (const [handle, characters] of writes) {
         const text = writableText(handle);
-        const fonts = text.characters.length > 0
-          ? text.getRangeAllFontNames(0, text.characters.length)
-          : text.fontName === figma.mixed
-            ? []
-            : [text.fontName];
-        const unique = new Map(fonts.map((font) => [`${font.family}\u0000${font.style}`, font]));
+        const fonts =
+          text.characters.length > 0
+            ? text.getRangeAllFontNames(0, text.characters.length)
+            : text.fontName === figma.mixed
+              ? []
+              : [text.fontName];
+        const unique = new Map(
+          fonts.map((font) => [`${font.family}\u0000${font.style}`, font]),
+        );
         for (const font of unique.values()) await figma.loadFontAsync(font);
         text.characters = characters;
       }
@@ -879,7 +1261,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
  * passes can never diverge; the per-stroke `figmaConverter.strokeToHost` throws a
  * non-zero-dashPhase Unavailable in both.
  */
-function convertFigmaStrokes(strokes: Stroke[]): { figmaStrokes: FigmaStroke[]; degrades: DegradeDetail[];
+function convertFigmaStrokes(strokes: Stroke[]): {
+  figmaStrokes: FigmaStroke[];
+  degrades: DegradeDetail[];
 } {
   const figmaStrokes: FigmaStroke[] = [];
   const degrades: DegradeDetail[] = [];
@@ -893,15 +1277,26 @@ function convertFigmaStrokes(strokes: Stroke[]): { figmaStrokes: FigmaStroke[]; 
 }
 
 /** Two figma dash patterns are equal when both absent, or same length + same elements. */
-function sameDashPattern(a: number[] | undefined, b: number[] | undefined): boolean {
+function sameDashPattern(
+  a: number[] | undefined,
+  b: number[] | undefined,
+): boolean {
   if (a === undefined || b === undefined) return a === b;
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
 /** Two figma per-side weight sets are equal when both absent, or all four sides match. */
-function samePerSide(a: FigmaStroke['perSideWeight'], b: FigmaStroke['perSideWeight']): boolean {
+function samePerSide(
+  a: FigmaStroke['perSideWeight'],
+  b: FigmaStroke['perSideWeight'],
+): boolean {
   if (a === undefined || b === undefined) return a === b;
-  return a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
+  return (
+    a.top === b.top &&
+    a.right === b.right &&
+    a.bottom === b.bottom &&
+    a.left === b.left
+  );
 }
 
 /**
@@ -911,7 +1306,9 @@ function samePerSide(a: FigmaStroke['perSideWeight'], b: FigmaStroke['perSideWei
  * across all paints too, so members that disagree on it can't map faithfully. A
  * single stroke (or none) can never diverge, so it always passes.
  */
-function assertUniformFigmaStrokeScalars(figmaStrokes: readonly FigmaStroke[]): void {
+function assertUniformFigmaStrokeScalars(
+  figmaStrokes: readonly FigmaStroke[],
+): void {
   const first = figmaStrokes[0];
   if (first === undefined) return;
   for (let i = 1; i < figmaStrokes.length; i++) {

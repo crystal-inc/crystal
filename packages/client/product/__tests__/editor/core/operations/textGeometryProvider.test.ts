@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { solidFill } from '@repo/paint';
 import type { LayoutResult } from '@repo/renderer/shapes/text/layout';
 import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
@@ -76,6 +77,35 @@ describe('createTextGeometryProvider canonical positions', () => {
     expect(positioned![1]!.baseline).toBe(canonical.lines[1]!.baseline);
     expect(positioned![0]!.runs[0]!.text).toBe('AV To fi');
     expect(positioned![1]!.runs[0]!.text).toBe('Привет');
+  });
+
+  it('uses the synchronous current-payload snapshot when the retained native snapshot cache is cold', () => {
+    const { graph, nodeId, canonical } = fixture();
+    const node = graph.getNode(nodeId)!;
+    let requested: unknown = null;
+    setActiveTextLayoutSource({
+      // The first native SVG/plugin export reaches this branch before the
+      // asynchronous NativeReadCache refresh has completed.
+      getLayoutSnapshot: () => null,
+      getLayoutSnapshotForOccurrence: (request) => {
+        requested = request;
+        return { ...request, layout: canonical };
+      },
+    });
+
+    const result = serializeNodeToSvg(graph, nodeId, {
+      text: createTextGeometryProvider(graph),
+    });
+
+    expect(requested).toEqual({ key: nodeId, node });
+    expect(result.ok).toBe(true);
+    expect(result.report.outcomes).not.toContainEqual(
+      expect.objectContaining({
+        kind: 'omitted',
+        reason: expect.objectContaining({ code: 'text-unpositioned' }),
+      }),
+    );
+    expect(result.svg).toContain('<tspan');
   });
 
   it('fuses authored styles by PM ranges across wrapped line fragments and keeps canonical run offsets', () => {

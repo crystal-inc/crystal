@@ -1,4 +1,4 @@
-import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { DEFAULT_FLEX_LAYOUT } from "@repo/engine/layout";
 import { type BaseNode } from "@repo/engine/nodes";
 import { createTestNode as createNode } from "@repo/engine/testing";
 import {
@@ -446,7 +446,7 @@ describe("candidate-place executor", () => {
           parent.id = "parent";
           if (layout.mode !== null) {
             parent.components.children = {
-              layout: { ...DEFAULT_LAYOUT_CONFIG, mode: layout.mode },
+              flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: layout.mode },
             };
           }
           const first = createNode("rect");
@@ -683,7 +683,7 @@ describe("candidate-place executor", () => {
       reason: "layout kind",
       mutate(page: WorkspacePage) {
         page.sceneGraph.updateComponent("parent", "children", {
-          layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "horizontal" },
+          flexLayout: { ...DEFAULT_FLEX_LAYOUT, direction: "horizontal" },
         });
       },
     },

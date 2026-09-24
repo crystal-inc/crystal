@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { resolveConstraints, type ConstraintChildInput } from '../../src/layout/resolveConstraints';
+import {
+  resolveConstraints,
+  type ConstraintChildInput,
+} from '../../src/layout/resolveConstraints';
 import type { ConstraintValue } from '../../src/nodes/types';
 
 /** One child spanning the whole axis math: local (x,y,w,h) with per-axis constraints. */
@@ -13,6 +16,7 @@ function child(
 
 const OLD = { width: 100, height: 100 };
 const WIDER = { width: 200, height: 100 }; // horizontal grew 100 → 200
+const CONSTRAINT_VALUES = ['min', 'center', 'max', 'stretch', 'scale'] as const;
 
 describe('resolveConstraints — per-value horizontal math', () => {
   // Child at x=10, w=20 → left margin 10, right margin 70.
@@ -77,6 +81,30 @@ describe('resolveConstraints — per-value vertical math', () => {
 });
 
 describe('resolveConstraints — combined + edge cases', () => {
+  it('all 25 horizontal/vertical mode pairs compose as independent axes', () => {
+    const transform = { x: 10, y: 15, width: 20, height: 25 };
+    const both = { width: 160, height: 180 };
+
+    for (const horizontal of CONSTRAINT_VALUES) {
+      for (const vertical of CONSTRAINT_VALUES) {
+        const combined =
+          resolveConstraints(OLD, both, [
+            child(horizontal, vertical, transform),
+          ]).get('c') ?? {};
+        const horizontalOnly =
+          resolveConstraints(OLD, { ...OLD, width: both.width }, [
+            child(horizontal, 'min', transform),
+          ]).get('c') ?? {};
+        const verticalOnly =
+          resolveConstraints(OLD, { ...OLD, height: both.height }, [
+            child('min', vertical, transform),
+          ]).get('c') ?? {};
+
+        expect(combined).toEqual({ ...horizontalOnly, ...verticalOnly });
+      }
+    }
+  });
+
   it('a corner child { horizontal: stretch, vertical: scale } resolves both axes', () => {
     const both = { width: 200, height: 200 };
     const t = { x: 10, y: 10, width: 20, height: 20 };
@@ -100,22 +128,18 @@ describe('resolveConstraints — combined + edge cases', () => {
   it('a shrink case: stretch clamps the width to 0, never negative', () => {
     // Frame shrinks 100 → 20; a child at x=10, w=80 (right margin 10).
     // w' = 20 - 10 - 10 = 0 → clamps to 0, not negative.
-    const out = resolveConstraints(
-      OLD,
-      { width: 20, height: 100 },
-      [child('stretch', 'min', { x: 10, y: 0, width: 80, height: 10 })],
-    );
+    const out = resolveConstraints(OLD, { width: 20, height: 100 }, [
+      child('stretch', 'min', { x: 10, y: 0, width: 80, height: 10 }),
+    ]);
     expect(out.get('c')).toEqual({ width: 0 });
   });
 
   it('a harder shrink: stretch would go negative → clamped to 0', () => {
     // Frame shrinks 100 → 5; child x=10 already past the new width.
     // w' = 5 - 10 - 10 = -15 → clamp to 0.
-    const out = resolveConstraints(
-      OLD,
-      { width: 5, height: 100 },
-      [child('stretch', 'min', { x: 10, y: 0, width: 80, height: 10 })],
-    );
+    const out = resolveConstraints(OLD, { width: 5, height: 100 }, [
+      child('stretch', 'min', { x: 10, y: 0, width: 80, height: 10 }),
+    ]);
     expect(out.get('c')).toEqual({ width: 0 });
   });
 

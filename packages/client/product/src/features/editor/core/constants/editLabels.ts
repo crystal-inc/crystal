@@ -63,6 +63,7 @@ export const EDIT_LABEL = {
   textAlign: field('Text align'),
   verticalAlign: field('Vertical align'),
   autoResize: field('Auto resize'),
+  maxLines: field('Max lines'),
   letterSpacing: field('Letter spacing'),
   paragraphSpacing: field('Paragraph spacing'),
   textDecoration: field('Text decoration'),
@@ -89,7 +90,6 @@ export const EDIT_LABEL = {
   autoLayout: field('Auto-layout'),
   padding: field('Padding'),
   layoutChildSizing: field('Layout child sizing'),
-  layoutChildGrow: field('Layout child grow'),
   layoutChildSizeLimit: field('Layout child size limit'),
   absolutePosition: field('Absolute position'),
 } as const;
@@ -108,5 +108,9 @@ export const EDIT_LABEL = {
  * fan-out, scene-store text writes) where the field is chosen at runtime.
  */
 export function editLabelFor(field: string): `Edit selection: ${string}` {
-  return (EDIT_LABEL as Record<string, `Edit selection: ${string}` | undefined>)[field] ?? `${PREFIX}: ${field}`;
+  return (
+    (EDIT_LABEL as Record<string, `Edit selection: ${string}` | undefined>)[
+      field
+    ] ?? `${PREFIX}: ${field}`
+  );
 }

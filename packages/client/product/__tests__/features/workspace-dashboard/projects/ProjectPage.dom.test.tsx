@@ -25,6 +25,7 @@ import {
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
@@ -140,10 +141,15 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
   );
 }
 
-async function uploadFig(container: HTMLElement, name = 'Launch.fig') {
-  const input = container.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error('Project page did not render its .fig input');
-  await userEvent.upload(input, new File([], name));
+async function uploadFig(name = 'Launch.fig') {
+  const file = new File([], name);
+  hostPickFiles.mockResolvedValueOnce({
+    status: 'selected',
+    files: [
+      { name, size: file.size, mediaType: file.type, toFile: async () => file },
+    ],
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Import .fig' }));
 }
 
 beforeEach(() => {
@@ -327,10 +333,14 @@ describe('Project page', () => {
       warnings: ['A fixed element was flattened.'],
       dispose: webDispose,
     });
-    const view = renderProject(fake.catalog);
+    renderProject(fake.catalog);
 
     await screen.findByRole('button', { name: 'Import .fig' });
-    await uploadFig(view.container);
+    await uploadFig();
+    expect(hostPickFiles).toHaveBeenCalledWith({
+      selection: 'single',
+      filters: [{ label: 'Figma', extensions: ['fig'] }],
+    });
     await waitFor(() =>
       expect(mocks.importFigFile).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Launch.fig' }),

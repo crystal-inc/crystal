@@ -141,6 +141,8 @@ function fixture() {
     oldVariant,
     newSet,
     newVariant,
+    addSet,
+    addVariant,
     addLayer,
   };
 }
@@ -220,6 +222,14 @@ describe('semantic component switch planning', () => {
 
   it('stores nested source identity while inheriting its natural size', () => {
     const value = fixture();
+    const nestedSet = value.addSet('nested-old-set', 'nested-old-variant');
+    const nestedVariant = value.addVariant(
+      nestedSet.id,
+      'nested-old-variant',
+      { width: 100, height: 60 },
+    );
+    value.addLayer(nestedSet.id, nestedVariant.id, [OLD_LABEL]);
+    value.addLayer(nestedSet.id, nestedVariant.id, [SHARED_LABEL]);
     value.addLayer(
       value.oldSet.id,
       value.oldVariant.id,
@@ -227,8 +237,8 @@ describe('semantic component switch planning', () => {
       createTestNode('frame', {
         componentLayer: { id: NESTED_INSTANCE },
         instance: {
-          componentSetId: value.oldSet.id,
-          variantId: value.oldVariant.id,
+          componentSetId: nestedSet.id,
+          variantId: nestedVariant.id,
         },
         transform: {
           x: 8,

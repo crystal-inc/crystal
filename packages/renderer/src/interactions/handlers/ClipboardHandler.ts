@@ -3,6 +3,7 @@ import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { ImagePaint } from '@repo/paint';
 import { insertAtWorldPoint } from '@repo/engine/operations';
+import { hasAutoLayout } from '@repo/engine/layout';
 import { nodeSceneTarget, nodeSceneTargets } from '@repo/engine/scene';
 import { parseSvg } from '@repo/engine/svg-import';
 import {
@@ -18,18 +19,21 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
 import {
-  pasteNodeIds,
-  setInternalClipboard,
+  captureInternalClipboard,
+  handleDelete,
+  pasteInternalClipboard,
   getInternalClipboard,
+  type InternalClipboardItem,
 } from '../../shortcuts/actions';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { selectedNodeIdsEligibility } from '../../selection/projectSceneSelection';
+import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
 
 const DEFAULT_IMAGE_SIZE_PX = 400;
 
 /** Normalised drop / paste payload — produced by detection, consumed by placement. */
 type Payload =
-  | { kind: 'internal'; nodeIds: readonly string[] }
+  | { kind: 'internal'; items: readonly InternalClipboardItem[] }
   | { kind: 'svg-text'; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'svg-file'; file: File }
@@ -141,6 +145,7 @@ export class ClipboardHandler extends BaseInputHandler {
   private readonly options: ClipboardHandlerOptions;
 
   private onCopy!: (e: ClipboardEvent) => void;
+  private onCut!: (e: ClipboardEvent) => void;
   private onPaste!: (e: ClipboardEvent) => Promise<void>;
   private onDrop!: (e: DragEvent) => Promise<void>;
   private onDragOver!: (e: DragEvent) => void;
@@ -171,7 +176,7 @@ export class ClipboardHandler extends BaseInputHandler {
       );
       if (!selection.eligible || selection.values.length === 0) return;
 
-      // Save IDs to the in-memory clipboard, then wipe the OS clipboard:
+      // Freeze an independent authored snapshot, then wipe the OS clipboard:
       // overwriting it with an empty text/plain entry ensures the *next*
       // paste sees "nothing external" and falls back to internalClipboard.
       // Without this, an earlier external copy would still be visible in
@@ -182,9 +187,27 @@ export class ClipboardHandler extends BaseInputHandler {
       // common text-node copy behaviour. Wider "Copy as SVG" / "Copy as
       // PNG" stay as explicit menu actions, not as automatic behaviour on
       // every Cmd+C.
-      setInternalClipboard(selection.values);
+      captureInternalClipboard(context.state.getGraph(), selection.values);
       e.preventDefault();
       e.clipboardData?.setData('text/plain', '');
+    };
+
+    this.onCut = (e: ClipboardEvent): void => {
+      if (!context.interactionTasks.canStart()) return;
+      if (isEditableClipboardTarget(e.target)) return;
+      const selection = selectedNodeIdsEligibility(
+        context.state.getSelection(),
+      );
+      if (!selection.eligible || selection.values.length === 0) return;
+
+      captureInternalClipboard(context.state.getGraph(), selection.values);
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', '');
+      void context.interactionTasks
+        .track(handleDelete(context))
+        .catch((error: unknown) => {
+          console.error('[clipboard] cut failed:', error);
+        });
     };
 
     this.onPaste = (e: ClipboardEvent): Promise<void> => {
@@ -245,14 +268,15 @@ export class ClipboardHandler extends BaseInputHandler {
     };
 
     window.addEventListener('copy', this.onCopy);
+    window.addEventListener('cut', this.onCut);
     window.addEventListener('paste', this.onPaste);
     context.canvas.addEventListener('drop', this.onDrop);
     context.canvas.addEventListener('dragover', this.onDragOver);
   }
 
   private internalPayload(): Payload | null {
-    const ids = getInternalClipboard();
-    return ids.length > 0 ? { kind: 'internal', nodeIds: ids } : null;
+    const items = getInternalClipboard();
+    return items.length > 0 ? { kind: 'internal', items } : null;
   }
 
   /**
@@ -312,7 +336,7 @@ export class ClipboardHandler extends BaseInputHandler {
     const state = this.context.state;
     if (payload.kind === 'internal') {
       await state.commit(COMMIT_LABEL.internal, () => {
-        const newIds = pasteNodeIds(this.context, payload.nodeIds);
+        const newIds = pasteInternalClipboard(this.context, payload.items);
         if (newIds.length > 0) state.select(nodeSceneTargets(newIds));
       });
       return;
@@ -364,12 +388,18 @@ export class ClipboardHandler extends BaseInputHandler {
   ): Promise<void> {
     const state = this.context.state;
     await state.commit(COMMIT_LABEL[payload.kind], () => {
-      insertAtWorldPoint(state.getGraph(), node, world.x, world.y);
+      const graph = state.getGraph();
+      insertAtWorldPoint(graph, node, world.x, world.y);
+      const parent = graph.getParent(node.id);
+      if (parent && hasAutoLayout(parent)) {
+        materializeSceneGeometry(graph, [node.id]);
+      }
       state.select([nodeSceneTarget(node.id)]);
     });
   }
 
   destroy(): void {
+    window.removeEventListener('cut', this.onCut);
     window.removeEventListener('copy', this.onCopy);
     window.removeEventListener('paste', this.onPaste);
     this.context.canvas.removeEventListener('drop', this.onDrop);

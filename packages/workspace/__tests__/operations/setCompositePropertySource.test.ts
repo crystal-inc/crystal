@@ -200,14 +200,26 @@ describe('setPropertySource composite lifecycle', () => {
         },
       });
       await doc.atomic('Add card', () => graph.addNode(rect));
+      const materializedTargets: string[] = [];
       await runner.run('Bind border', (mutation) =>
         setPropertySource(doc, mutation, {
           pageId: page.id,
           sceneTarget: { kind: 'node', nodeId: rect.id },
           bindingTarget: { kind: 'composite', property: 'border.all' },
           authoredSource: '{border.deleted}',
+        }, {
+          onConsumersResolved: (_pageId, _graph, consumers) => {
+            materializedTargets.push(
+              ...consumers.map(({ bindingTarget }) =>
+                bindingTarget.kind === 'stroke'
+                  ? bindingTarget.field
+                  : bindingTarget.kind,
+              ),
+            );
+          },
         }),
       );
+      expect(materializedTargets).toEqual(['paint', 'width', 'style']);
 
       const result = await runner.run('Delete border Token', (mutation) => {
         mutation.tokens().removeToken(tokenId);

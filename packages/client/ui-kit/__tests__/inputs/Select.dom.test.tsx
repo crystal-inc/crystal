@@ -24,11 +24,13 @@ function Harness({
   options,
   initial,
   menuZIndex,
+  menuMinWidth,
   menuSurface,
 }: {
   options: SelectNode[];
   initial: string;
   menuZIndex?: number;
+  menuMinWidth?: number;
   menuSurface?: SelectProps['menuSurface'];
 }) {
   const [value, setValue] = useState(initial);
@@ -39,6 +41,7 @@ function Harness({
       onChange={setValue}
       options={options}
       menuZIndex={menuZIndex}
+      menuMinWidth={menuMinWidth}
       menuSurface={menuSurface}
     />
   );
@@ -110,6 +113,15 @@ describe('Select (custom dropdown)', () => {
     await user.click(trigger());
 
     expect(screen.getByRole('listbox').style.zIndex).toBe('1002');
+  });
+
+  it('can keep a compact trigger while giving its option menu a usable width', async () => {
+    const user = userEvent.setup();
+    render(<Harness options={FLAT} initial='normal' menuMinWidth={128} />);
+
+    await user.click(trigger());
+
+    expect(screen.getByRole('listbox').style.minWidth).toBe('128px');
   });
 
   it.each(['panel', 'floating'] as const)(

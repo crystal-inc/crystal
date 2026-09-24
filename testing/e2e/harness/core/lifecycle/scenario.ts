@@ -8,6 +8,7 @@ export type E2EScenarioId =
   | 'text-properties'
   | 'component-instance-property-overrides'
   | 'selection-transforms'
+  | 'auto-layout-conformance'
   | 'tokens'
   | 'tokens-library';
 export type E2ESessionStorageMode = 'clear' | 'preserve';

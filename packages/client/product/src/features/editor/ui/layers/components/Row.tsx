@@ -1,9 +1,12 @@
+import { createSetPropertyIntent } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
 import { useRef } from 'react';
 import {
   ChevronDown,
   Component,
   Diamond,
+  Eye,
+  EyeOff,
   Square,
   type IconComponent,
   type IconProps,
@@ -19,7 +22,9 @@ import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
-import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
+import { commitEditIntents } from '@/features/editor/core/workspace/semanticEdits';
+import { PROPERTY_TARGET } from '../../properties/propertyTargets';
+import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 
 interface NodeIcon {
   icon: IconComponent;
@@ -41,6 +46,15 @@ export interface LayersRowProps {
   depth: number;
   hasChildren: boolean;
   isDropTarget?: boolean;
+  /**
+   * Where this row sits in the whole tree, and how big the tree is.
+   *
+   * The tree is virtualized, so the DOM holds a window rather than the list.
+   * Without these a screen reader counts what it can see and announces "3 of
+   * 40" in a document with ten thousand layers.
+   */
+  posInSet?: number;
+  setSize?: number;
 }
 
 /** Single layer row with selection, hover, collapse toggle, and depth indent. */
@@ -50,21 +64,28 @@ export function LayersRow({
   depth,
   hasChildren,
   isDropTarget,
+  posInSet,
+  setSize,
 }: LayersRowProps) {
-  const selection = useSceneSelection();
-  const select = useSelectionStore((s) => s.select);
-  const toggleSelect = useSelectionStore((s) => s.toggleSelect);
-  const setHovered = useSelectionStore((s) => s.setHovered);
+  const key = sceneTargetKey(target);
+  // Subscribe to this row's own selected state, not to the selection itself.
+  // The selection object is rebuilt on every write, so reading it whole would
+  // re-render every mounted row on every marquee pointermove — the enclosing
+  // `memo` cannot help, because the subscription lives inside it. A boolean
+  // compares equal, so a row only re-renders when ITS state actually flips.
+  const isSelected = useSelectionStore((s) => s.selection.targets.has(key));
+  // The actions are fixed for the store's lifetime, so subscribing to them
+  // would buy nothing and cost a subscriber per row per write — read them at
+  // the moment they are used instead.
+  const { select, toggleSelect, setHovered } = useSelectionStore.getState();
   const {
     state: { collapsedKeys, renamingNodeId },
     actions: { toggleCollapse, setRenamingNodeId, setLastInteractedRowId },
   } = useLayersContext();
 
-  const key = sceneTargetKey(target);
   const nodeName = node.name;
   const isVisible = node.components.appearance.visible;
   const isCollapsed = collapsedKeys.has(key);
-  const isSelected = selection.targets.has(key);
   const nodeId = target.kind === 'node' ? target.nodeId : null;
   const isRenaming = nodeId !== null && renamingNodeId === nodeId;
 
@@ -126,6 +147,8 @@ export function LayersRow({
       data-layer-key={key}
       aria-selected={isSelected}
       aria-level={depth + 1}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
       onPointerDown={handlePointerDown}
       onClick={handleClick}
       onDoubleClick={handleDoubleClick}
@@ -189,23 +212,44 @@ export function LayersRow({
         )}
       </span>
 
-      {/* Disclosure sits on the far edge only when there are children. A leaf
-       * carries no inert trailing control or the space one would reserve. */}
-      {hasChildren ? (
+      <span className='flex shrink-0 items-center gap-0.5'>
         <span
-          className='flex h-4 w-4 shrink-0 items-center justify-center'
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
-          onClick={(e: React.MouseEvent) => {
-            e.stopPropagation();
-            toggleCollapse(key);
-          }}
+          onClick={(e: React.MouseEvent) => e.stopPropagation()}
         >
-          <ChevronDown
+          <IconButton
+            icon={isVisible ? Eye : EyeOff}
+            variant='compact'
             size={12}
-            className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
+            ariaLabel={`${isVisible ? 'Hide' : 'Show'} layer ${nodeName}`}
+            onClick={() => {
+              void commitEditIntents(`${isVisible ? 'Hide' : 'Show'} layer`, [
+                createSetPropertyIntent(
+                  target,
+                  PROPERTY_TARGET.appearance.visible,
+                  !isVisible,
+                ),
+              ]);
+            }}
           />
         </span>
-      ) : null}
+        {/* Disclosure sits on the far edge only when there are children. */}
+        {hasChildren ? (
+          <span
+            className='flex h-4 w-4 shrink-0 items-center justify-center'
+            onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+            onClick={(e: React.MouseEvent) => {
+              e.stopPropagation();
+              toggleCollapse(key);
+            }}
+          >
+            <ChevronDown
+              size={12}
+              className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
+            />
+          </span>
+        ) : null}
+      </span>
     </div>
   );
 }

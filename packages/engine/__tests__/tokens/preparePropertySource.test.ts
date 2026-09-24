@@ -23,6 +23,10 @@ const NUMERIC_TARGETS = [
   ['layout.minHeight', { kind: 'transform', field: 'minHeight' }],
   ['layout.maxHeight', { kind: 'transform', field: 'maxHeight' }],
   ['layout.gap', { kind: 'layout', field: 'gap' }],
+  [
+    'layout.counterAxisSpacing',
+    { kind: 'layout', field: 'counterAxisSpacing' },
+  ],
   ['layout.paddingTop', { kind: 'layout', field: 'paddingTop' }],
   ['layout.paddingRight', { kind: 'layout', field: 'paddingRight' }],
   ['layout.paddingBottom', { kind: 'layout', field: 'paddingBottom' }],
@@ -70,6 +74,30 @@ const NUMERIC_TYPES = [
   'letterSpacing',
   'fontWeight',
 ] as const satisfies readonly TokenType[];
+
+describe('Auto Layout variable contracts', () => {
+  it('binds counter-axis spacing and boolean effective visibility', () => {
+    expect(
+      propertyContractForBindingTarget({
+        kind: 'layout',
+        field: 'counterAxisSpacing',
+      }),
+    ).toMatchObject({
+      property: 'layout.counterAxisSpacing',
+      resolvedKind: 'number',
+    });
+    expect(
+      canBindToken(
+        {
+          name: 'Visible',
+          type: 'boolean',
+          value: { type: 'boolean', source: 'true' },
+        },
+        { kind: 'appearance-visibility' },
+      ),
+    ).toBe(true);
+  });
+});
 
 describe('numeric Property source contracts', () => {
   it('maps every executable numeric binding target to one registry Property contract', () => {
@@ -631,6 +659,17 @@ describe('preparePropertySource', () => {
         tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
       }),
     ).toMatchObject({ ok: false, error: { code: 'out-of-range' } });
+  });
+
+  it('accepts a signed authored Auto Layout gap', () => {
+    expect(
+      preparePropertySource({
+        ...WIDTH_INPUT,
+        bindingTarget: { kind: 'layout', field: 'gap' },
+        authoredSource: '-25px',
+        tokenSnapshot: { values: new Map(), enabledPaths: new Set() },
+      }),
+    ).toMatchObject({ ok: true, value: { resolvedValue: -25 } });
   });
 
   it('uses the document base font size inside referenced arithmetic', () => {

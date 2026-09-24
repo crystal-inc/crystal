@@ -135,7 +135,10 @@ function installNativeVisibleHost(): void {
       forward: () => undefined,
       subscribe: () => () => undefined,
     },
-    files: { save: async () => 'saved' },
+    files: {
+      save: async () => 'saved',
+      pickFiles: async () => ({ status: 'cancelled' }),
+    },
     renderer: {
       kind: 'native',
       createHost: () => {

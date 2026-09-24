@@ -35,6 +35,7 @@ import {
   renameTokensWithConsumersBatch,
 } from '@repo/workspace';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { TOKEN_GEOMETRY_PROPAGATION } from './tokenGeometryPropagation';
 
 function freezePublicResult<T extends object>(result: T): T {
   return deepFreeze(result);
@@ -83,13 +84,24 @@ export function useTokenActions() {
     const selectTokenTheme = (groupId: string, themeId: string) =>
       transact('Switch theme', (_store, mutation) =>
         assertTokenThemeMutationSucceeded(
-          selectWorkspaceTokenTheme(doc, mutation, groupId, themeId),
+          selectWorkspaceTokenTheme(
+            doc,
+            mutation,
+            groupId,
+            themeId,
+            TOKEN_GEOMETRY_PROPAGATION,
+          ),
         ),
       );
     const unselectTokenTheme = (groupId: string) =>
       transact('Clear theme', (_store, mutation) =>
         assertTokenThemeMutationSucceeded(
-          unselectWorkspaceTokenTheme(doc, mutation, groupId),
+          unselectWorkspaceTokenTheme(
+            doc,
+            mutation,
+            groupId,
+            TOKEN_GEOMETRY_PROPAGATION,
+          ),
         ),
       );
 
@@ -109,7 +121,7 @@ export function useTokenActions() {
 
       removeTokenSet: (id: string) =>
         transact('Delete token set', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(deleteTokenSet(doc, mutation, id)),
+          assertTokenThemeMutationSucceeded(deleteTokenSet(doc, mutation, id, TOKEN_GEOMETRY_PROPAGATION)),
         ),
 
       /** The ONE duplicate-Set command, shared by both surfaces.
@@ -118,20 +130,20 @@ export function useTokenActions() {
         transact(
           'Duplicate Token Set',
           (_store, mutation) =>
-            assertTokenThemeMutationSucceeded(duplicateTokenSet(doc, mutation, id))
+            assertTokenThemeMutationSucceeded(duplicateTokenSet(doc, mutation, id, TOKEN_GEOMETRY_PROPAGATION))
               .setId,
         ),
 
       reorderTokenSets: (newOrder: string[]) =>
         transact('Reorder token sets', (store, mutation) => {
           assertMutationSucceeded(store.reorderSets(newOrder));
-          propagateAllValueSources(doc, mutation);
+          propagateAllValueSources(doc, mutation, TOKEN_GEOMETRY_PROPAGATION);
         }),
 
       setTokenSetStatus: (id: string, status: SetStatus) =>
         transact('Change set status', (_store, mutation) =>
           assertTokenThemeMutationSucceeded(
-            setManualTokenSetStatus(doc, mutation, id, status),
+            setManualTokenSetStatus(doc, mutation, id, status, TOKEN_GEOMETRY_PROPAGATION),
           ),
         ),
 
@@ -145,7 +157,7 @@ export function useTokenActions() {
             token: token,
           });
           if (created.ok) {
-            propagateValueSources(doc, mutation, new Set([path]));
+            propagateValueSources(doc, mutation, new Set([path]), TOKEN_GEOMETRY_PROPAGATION);
           }
           return created;
         }),
@@ -155,7 +167,7 @@ export function useTokenActions() {
           const tokenId = findTokenId(store, setId, path);
           if (!tokenId) return;
           assertTokenRemovalSucceeded(store.removeToken(tokenId));
-          propagateValueSources(doc, mutation, new Set([path]));
+          propagateValueSources(doc, mutation, new Set([path]), TOKEN_GEOMETRY_PROPAGATION);
         }),
 
       renameToken: (
@@ -175,7 +187,7 @@ export function useTokenActions() {
             opts,
           );
           if (!report.conflict) {
-            propagateValueSources(doc, mutation, new Set([oldPath, newPath]));
+            propagateValueSources(doc, mutation, new Set([oldPath, newPath]), TOKEN_GEOMETRY_PROPAGATION);
           }
           return report;
         }),
@@ -239,6 +251,7 @@ export function useTokenActions() {
             doc,
             mutation,
             new Set([input.expectedPath, input.newPath]),
+            TOKEN_GEOMETRY_PROPAGATION,
           );
           return freezePublicResult({ conflict: false });
         }),
@@ -280,7 +293,7 @@ export function useTokenActions() {
           const touched = new Set(
             pairs.flatMap(({ oldPath, newPath }) => [oldPath, newPath]),
           );
-          propagateValueSources(doc, mutation, touched);
+          propagateValueSources(doc, mutation, touched, TOKEN_GEOMETRY_PROPAGATION);
           return freezePublicResult({
             ok: true as const,
             tokensUpdated: renamed.tokensUpdated,
@@ -325,7 +338,7 @@ export function useTokenActions() {
             touched.add(oldPath);
             touched.add(newPath);
           }
-          propagateValueSources(doc, mutation, touched);
+          propagateValueSources(doc, mutation, touched, TOKEN_GEOMETRY_PROPAGATION);
           return freezePublicResult(out);
         }),
 
@@ -370,7 +383,7 @@ export function useTokenActions() {
             destination: { setId: toSetId, path },
           });
           if (!moved.ok) throw new TokenMoveError(moved);
-          propagateValueSources(doc, mutation, new Set([path]));
+          propagateValueSources(doc, mutation, new Set([path]), TOKEN_GEOMETRY_PROPAGATION);
           return freezePublicResult({ ok: true as const });
         });
       },
@@ -421,6 +434,7 @@ export function useTokenActions() {
             doc,
             mutation,
             new Set(matching.map(({ path }) => path)),
+            TOKEN_GEOMETRY_PROPAGATION,
           );
         }),
 
@@ -438,15 +452,15 @@ export function useTokenActions() {
         ),
       editTokenTheme: (themeId: string, partial: Partial<Pick<TokenTheme, 'name' | 'sets'>>) =>
         transact('Edit theme', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(editWorkspaceTokenTheme(doc, mutation, themeId, partial)),
+          assertTokenThemeMutationSucceeded(editWorkspaceTokenTheme(doc, mutation, themeId, partial, TOKEN_GEOMETRY_PROPAGATION)),
         ),
       deleteTokenTheme: (themeId: string) =>
         transact('Delete theme', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenTheme(doc, mutation, themeId)),
+          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenTheme(doc, mutation, themeId, TOKEN_GEOMETRY_PROPAGATION)),
         ),
       deleteTokenThemeGroup: (groupId: string) =>
         transact('Delete theme group', (_store, mutation) =>
-          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenThemeGroup(doc, mutation, groupId)),
+          assertTokenThemeMutationSucceeded(deleteWorkspaceTokenThemeGroup(doc, mutation, groupId, TOKEN_GEOMETRY_PROPAGATION)),
         ),
 
       selectTokenTheme,
@@ -455,7 +469,7 @@ export function useTokenActions() {
       setBaseFontSize: (value: number) =>
         transact('Change base font size', (store, mutation) => {
           store.setBaseFontSize(value);
-          propagateAllValueSources(doc, mutation);
+          propagateAllValueSources(doc, mutation, TOKEN_GEOMETRY_PROPAGATION);
         }),
     };
   }, [doc]);

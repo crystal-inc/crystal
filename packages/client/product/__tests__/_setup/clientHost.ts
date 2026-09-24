@@ -1,13 +1,13 @@
 import { vi } from 'vitest';
 import {
   installClientHost,
+  type ClientHost,
   type LocalFileDragEvent,
-  type LocalFileReference,
 } from '@/platform';
 
-export const pickLocalFiles = vi.fn<
-  () => Promise<readonly LocalFileReference[]>
->(async () => []);
+export const pickFiles = vi.fn<ClientHost['files']['pickFiles']>(async () => ({
+  status: 'cancelled',
+}));
 
 let localFileDragListener: ((event: LocalFileDragEvent) => void) | undefined;
 
@@ -43,7 +43,8 @@ const cleanupHost = installClientHost({
   },
   files: {
     save: async () => 'saved',
-    pickLocalFiles,
+    pickFiles,
+    exposesLocalFileReferences: true,
     subscribeLocalFileDrag,
   },
   renderer: {

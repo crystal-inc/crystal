@@ -41,7 +41,8 @@ export type AtomicTokenType =
   | 'fontFamily'
   | 'fontWeight'
   | 'textCase'
-  | 'textDecoration';
+  | 'textDecoration'
+  | 'boolean';
 
 export type CompositeTokenType = 'typography' | 'shadow' | 'stroke';
 
@@ -194,6 +195,7 @@ export type TokenValue =
   | PrimitiveTokenValue<'fontWeight'>
   | PrimitiveTokenValue<'textCase'>
   | PrimitiveTokenValue<'textDecoration'>
+  | PrimitiveTokenValue<'boolean'>
   | PrimitiveTokenValue<'opacity'>
   | PrimitiveTokenValue<'number'>
   | CompositeTokenValue<'typography'>

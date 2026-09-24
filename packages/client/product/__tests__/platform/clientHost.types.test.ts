@@ -35,7 +35,10 @@ const requiredCapabilities = {
     forward: () => {},
     subscribe: () => () => {},
   },
-  files: { save: async () => 'saved' as const },
+  files: {
+    save: async () => 'saved' as const,
+    pickFiles: async () => ({ status: 'cancelled' as const }),
+  },
   configureViewport: () => () => {},
   sessionCarrier: { kind: 'cookie' as const },
 };
@@ -60,23 +63,19 @@ describe('ClientHost render capability contracts', () => {
 
     expectTypeOf<LocalFileDragEvent>().toEqualTypeOf<ExpectedLocalFileDragEvent>();
     expectTypeOf<ClientHost['files']['subscribeLocalFileDrag']>().toEqualTypeOf<
-      | ((
-          listener: (event: LocalFileDragEvent) => void,
-        ) => Promise<() => void>)
+      | ((listener: (event: LocalFileDragEvent) => void) => Promise<() => void>)
       | undefined
     >();
   });
 
   it('requires detached rendering and a concrete web loader', async () => {
-    expectTypeOf<ClientHost['detachedRenderer']>().toEqualTypeOf<
-      SceneRasterizerHostFactoryV1
-    >();
-    expectTypeOf<WebRenderCoreLoadCallbacksV1>().toEqualTypeOf<
-      ExpectedWebRenderCoreLoadCallbacksV1
-    >();
-    expectTypeOf<WasmRendererHost['load']>().toEqualTypeOf<
-      ExpectedWebRenderCoreLoad
-    >();
+    expectTypeOf<
+      ClientHost['detachedRenderer']
+    >().toEqualTypeOf<SceneRasterizerHostFactoryV1>();
+    expectTypeOf<WebRenderCoreLoadCallbacksV1>().toEqualTypeOf<ExpectedWebRenderCoreLoadCallbacksV1>();
+    expectTypeOf<
+      WasmRendererHost['load']
+    >().toEqualTypeOf<ExpectedWebRenderCoreLoad>();
 
     const completeHost = {
       ...requiredCapabilities,
@@ -90,19 +89,24 @@ describe('ClientHost render capability contracts', () => {
       name: 'mockup.png',
       previewUrl: 'asset://localhost/mockup.png',
     };
-    const hostWithPicker = {
+    const hostWithLocalReferences = {
       ...requiredCapabilities,
       files: {
         ...requiredCapabilities.files,
-        pickLocalFiles: async () => [localReference],
+        exposesLocalFileReferences: true,
       },
       renderer: { kind: 'wasm' as const, load: async () => webCore },
       detachedRenderer,
     } satisfies ClientHost;
 
-    expectTypeOf(await hostWithPicker.files.pickLocalFiles()).toEqualTypeOf<
-      typeof localReference[]
-    >();
+    expectTypeOf(
+      hostWithLocalReferences.files.exposesLocalFileReferences,
+    ).toEqualTypeOf<true>();
+    expectTypeOf(localReference).toMatchTypeOf<{
+      readonly path: string;
+      readonly name: string;
+      readonly previewUrl?: string;
+    }>();
 
     // @ts-expect-error detachedRenderer is a required host capability
     const missingDetachedRenderer: ClientHost = {
@@ -161,7 +165,10 @@ describe('ClientHost render capability contracts', () => {
       ) => Awaited<ReturnType<RenderCoreHost['samplePixel']>>
     >();
     expectTypeOf<
-      Extract<ReturnType<WebRenderCoreHostV1['samplePixel']>, PromiseLike<unknown>>
+      Extract<
+        ReturnType<WebRenderCoreHostV1['samplePixel']>,
+        PromiseLike<unknown>
+      >
     >().toEqualTypeOf<never>();
   });
 });

@@ -36,6 +36,12 @@ import {
   type UseFloatingReturn,
 } from '../floating';
 import { overlayMiddleware } from '../overlayMiddleware';
+import { FloatingContainer } from '../../containers/FloatingContainer';
+import { menuItemClassName } from '../menuItemClassName';
+import {
+  MENU_SURFACE_PADDING_CLASS_NAME,
+  MENU_SURFACE_RADIUS,
+} from '../menuSurfaceMetrics';
 import { cn } from '../../utils/cn';
 
 const SUBMENU_MIN_WIDTH = 200;
@@ -57,6 +63,9 @@ const MENU_SURFACE_STYLE: CSSProperties = {
   border: '0.5px solid var(--glass-border)',
   boxShadow: 'var(--glass-shadow)',
 };
+
+type MenuAppearance = 'glass' | 'toolbar';
+const MenuAppearanceCtx = createContext<MenuAppearance>('glass');
 
 type GetProps = (userProps?: Record<string, unknown>) => Record<string, unknown>;
 
@@ -325,11 +334,19 @@ function useTreeCoordination(
 // Root — wraps the whole subtree in a FloatingTree and the root MenuLevel.
 // ---------------------------------------------------------------------------
 
-function Root({ children }: { children: ReactNode }): JSX.Element {
+function Root({
+  children,
+  appearance = 'glass',
+}: {
+  children: ReactNode;
+  appearance?: MenuAppearance;
+}): JSX.Element {
   return (
-    <FloatingTree>
-      <MenuLevel>{children}</MenuLevel>
-    </FloatingTree>
+    <MenuAppearanceCtx value={appearance}>
+      <FloatingTree>
+        <MenuLevel>{children}</MenuLevel>
+      </FloatingTree>
+    </MenuAppearanceCtx>
   );
 }
 
@@ -506,6 +523,7 @@ function Content({
 }): JSX.Element | null {
   const level = useMenuLevel();
   const tree = useFloatingTree();
+  const appearance = use(MenuAppearanceCtx);
   // An explicit `initialFocus` wins. Otherwise a keyboard-opened ButtonTrigger
   // says which end to focus, and anything else (right-click, mouse click on the
   // button) focuses nothing and leaves the caret where the user left it.
@@ -515,6 +533,18 @@ function Content({
 
   if (!level.open) return null;
 
+  const floatingProps = level.getFloatingProps({
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      tree?.events.emit('click', null);
+    },
+  });
+  const items = (
+    <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+      {children}
+    </FloatingList>
+  );
+
   return (
     <FloatingPortal>
       <FloatingFocusManager
@@ -522,23 +552,30 @@ function Content({
         modal={false}
         initialFocus={focusEnd ? itemRef : -1}
       >
-        <div
-          ref={setFloating}
-          data-context-menu-content
-          data-context-menu-portal=""
-          className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
-          style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
-          {...level.getFloatingProps({
-            onContextMenu: (e: React.MouseEvent) => {
-              e.preventDefault();
-              tree?.events.emit('click', null);
-            },
-          })}
-        >
-          <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
-            {children}
-          </FloatingList>
-        </div>
+        {appearance === 'toolbar' ? (
+          <FloatingContainer
+            elementRef={setFloating}
+            radius={MENU_SURFACE_RADIUS}
+            data-context-menu-content
+            data-context-menu-portal=""
+            className={cn('z-50 flex min-w-40 flex-col gap-0.5 outline-none', MENU_SURFACE_PADDING_CLASS_NAME)}
+            style={level.floatingStyles}
+            {...floatingProps}
+          >
+            {items}
+          </FloatingContainer>
+        ) : (
+          <div
+            ref={setFloating}
+            data-context-menu-content
+            data-context-menu-portal=""
+            className="z-50 min-w-[160px] py-1 rounded-lg outline-none"
+            style={{ ...level.floatingStyles, ...MENU_SURFACE_STYLE }}
+            {...floatingProps}
+          >
+            {items}
+          </div>
+        )}
       </FloatingFocusManager>
     </FloatingPortal>
   );
@@ -566,7 +603,18 @@ function menuRowClass(options: {
   disabled?: boolean;
   destructive?: boolean;
   highlighted: boolean;
+  appearance: MenuAppearance;
 }): string {
+  if (options.appearance === 'toolbar') {
+    return cn(
+      menuItemClassName(options.disabled ? 'disabled' : 'interactive', undefined, {
+        density: 'comfortable',
+        selectionSurface: 'toolbar',
+      }),
+      options.destructive && !options.disabled && 'text-red-400',
+      !options.disabled && options.highlighted && 'bg-app-control-hover text-foreground',
+    );
+  }
   return cn(
     MENU_ROW_BASE,
     options.disabled
@@ -636,6 +684,7 @@ function Item({
 }: ItemProps): JSX.Element {
   const level = useMenuLevel();
   const tree = useFloatingTree();
+  const appearance = use(MenuAppearanceCtx);
   // An Item belongs to the level it renders in.
   const { ref, isActive } = useMenuRow(level, children, disabled);
 
@@ -645,7 +694,7 @@ function Item({
       ref={ref}
       role="menuitem"
       {...disabledRowProps(disabled)}
-      className={menuRowClass({ disabled, destructive, highlighted: isActive })}
+      className={menuRowClass({ disabled, destructive, highlighted: isActive, appearance })}
       tabIndex={isActive ? 0 : -1}
       {...level.getItemProps({
         onClick: () => {
@@ -659,7 +708,10 @@ function Item({
     >
       {children}
       {shortcut !== undefined && (
-        <span className="ml-auto pl-6 text-foreground-muted" aria-hidden>
+        <span
+          className={appearance === 'toolbar' ? 'ml-auto' : 'ml-auto pl-6 text-foreground-muted'}
+          aria-hidden
+        >
           {shortcut}
         </span>
       )}
@@ -696,6 +748,7 @@ function SubTrigger({
   disabled?: boolean;
 }): JSX.Element {
   const level = useMenuLevel(); // this Sub's own level (the submenu it opens)
+  const appearance = use(MenuAppearanceCtx);
   const parentLevel = useParentLevel(); // the menu this trigger is an item of
   // A SubTrigger renders inside the level it OPENS but belongs to the one
   // around it, so the parent is what decides whether navigation is on this row.
@@ -731,7 +784,7 @@ function SubTrigger({
       // A trigger also stays lit while the submenu it owns is open, and reserves
       // the trailing edge for its chevron.
       className={cn(
-        menuRowClass({ disabled, highlighted: isActive || level.open }),
+        menuRowClass({ disabled, highlighted: isActive || level.open, appearance }),
         'justify-between',
       )}
       {...mergedProps}
@@ -744,6 +797,7 @@ function SubTrigger({
 
 function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
   const level = useMenuLevel();
+  const appearance = use(MenuAppearanceCtx);
   const { itemRef, setFloating } = useAvailableItemFocus(level, 'first');
 
   if (!level.open) return null;
@@ -755,22 +809,38 @@ function SubContent({ children }: { children: ReactNode }): JSX.Element | null {
         modal={false}
         initialFocus={itemRef}
       >
-        <div
-          ref={setFloating}
-          role="menu"
-          data-context-menu-portal=""
-          className="z-50 py-1 rounded-lg outline-none"
-          style={{
-            ...level.floatingStyles,
-            minWidth: SUBMENU_MIN_WIDTH,
-            ...MENU_SURFACE_STYLE,
-          }}
-          {...level.getFloatingProps()}
-        >
-          <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
-            {children}
-          </FloatingList>
-        </div>
+        {appearance === 'toolbar' ? (
+          <FloatingContainer
+            elementRef={setFloating}
+            radius={MENU_SURFACE_RADIUS}
+            role="menu"
+            data-context-menu-portal=""
+            className={cn('z-50 flex min-w-[200px] flex-col gap-0.5 outline-none', MENU_SURFACE_PADDING_CLASS_NAME)}
+            style={level.floatingStyles}
+            {...level.getFloatingProps()}
+          >
+            <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+              {children}
+            </FloatingList>
+          </FloatingContainer>
+        ) : (
+          <div
+            ref={setFloating}
+            role="menu"
+            data-context-menu-portal=""
+            className="z-50 py-1 rounded-lg outline-none"
+            style={{
+              ...level.floatingStyles,
+              minWidth: SUBMENU_MIN_WIDTH,
+              ...MENU_SURFACE_STYLE,
+            }}
+            {...level.getFloatingProps()}
+          >
+            <FloatingList elementsRef={level.elementsRef} labelsRef={level.labelsRef}>
+              {children}
+            </FloatingList>
+          </div>
+        )}
       </FloatingFocusManager>
     </FloatingPortal>
   );

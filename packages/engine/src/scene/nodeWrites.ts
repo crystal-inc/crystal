@@ -31,7 +31,7 @@ import type {
   ValueSourcesComponent,
   TokenThemeOverridesComponent,
 } from '../nodes/types';
-import type { AddNodeOptions } from './SceneGraphLike';
+import type { AddNodeOptions, UpdateComponentOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
 import { normalizeTransformForWrite } from '../nodes/normalizeTransformForWrite';
 import {
@@ -64,7 +64,7 @@ import {
   ARROWHEADS_END,
   ARROWHEADS_START,
   CHILDREN_CLIP,
-  CHILDREN_LAYOUT,
+  CHILDREN_FLEX_LAYOUT,
   COMPONENT_LAYER_ID,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS_PRESENT,
@@ -165,8 +165,11 @@ export function buildNodeYMap(
   }
   if (node.components.children) {
     yNode.set(CHILDREN_CLIP, node.components.children.clipContent ?? false);
-    if (node.components.children.layout) {
-      yNode.set(CHILDREN_LAYOUT, deepClone(node.components.children.layout));
+    if (node.components.children.flexLayout) {
+      yNode.set(
+        CHILDREN_FLEX_LAYOUT,
+        deepClone(node.components.children.flexLayout),
+      );
     }
   }
   if (node.components.layoutChild) {
@@ -308,12 +311,14 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
   yNode: Y.Map<unknown>,
   key: K,
   partial: Partial<NonNullable<NodeComponents[K]>>,
+  options?: UpdateComponentOptions,
 ): void {
   switch (key) {
     case 'transform':
       writeTransformPartial(
         yNode,
         partial as Partial<NodeComponents['transform']>,
+        options,
       );
       return;
     case 'appearance':
@@ -339,9 +344,9 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     case 'children': {
       const p = partial as Partial<ChildrenComponent>;
       if (p.clipContent !== undefined) yNode.set(CHILDREN_CLIP, p.clipContent);
-      if (p.layout !== undefined) {
-        if (p.layout === null) yNode.delete(CHILDREN_LAYOUT);
-        else yNode.set(CHILDREN_LAYOUT, deepClone(p.layout));
+      if (p.flexLayout !== undefined) {
+        if (p.flexLayout === null) yNode.delete(CHILDREN_FLEX_LAYOUT);
+        else yNode.set(CHILDREN_FLEX_LAYOUT, deepClone(p.flexLayout));
       }
       return;
     }
@@ -538,9 +543,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
 function writeTransformPartial(
   yNode: Y.Map<unknown>,
   p: Partial<NodeComponents['transform']>,
+  options?: UpdateComponentOptions,
 ): void {
   const type = yNode.get(SYS_TYPE) as NodeType;
-  const r = transformForWrite(p, type);
+  const r = transformForWrite(p, type, options);
   const changesBasis = r.rotation !== undefined || 'skew' in p;
   const nextBasis = changesBasis
     ? decodeCanonicalTransformBasis({
@@ -561,10 +567,23 @@ function writeTransformPartial(
 function transformForWrite<T extends Partial<NodeComponents['transform']>>(
   transform: T,
   type: NodeType,
-  options?: AddNodeOptions,
+  options?: AddNodeOptions | UpdateComponentOptions,
 ): T {
   const normalized = normalizeTransformForWrite(type, transform);
-  if (options?.preserveFractionalPosition) {
+  if (
+    options &&
+    'preserveFractionalTransform' in options &&
+    options.preserveFractionalTransform
+  ) {
+    normalized.x = transform.x;
+    normalized.y = transform.y;
+    normalized.width = transform.width;
+    normalized.height = transform.height;
+  } else if (
+    options &&
+    'preserveFractionalPosition' in options &&
+    options.preserveFractionalPosition
+  ) {
     normalized.x = transform.x;
     normalized.y = transform.y;
   }
@@ -598,7 +617,7 @@ export function clearComponent(
       return;
     case 'children':
       yNode.delete(CHILDREN_CLIP);
-      yNode.delete(CHILDREN_LAYOUT);
+      yNode.delete(CHILDREN_FLEX_LAYOUT);
       return;
     case 'layoutChild':
       yNode.delete(LAYOUT_CHILD);

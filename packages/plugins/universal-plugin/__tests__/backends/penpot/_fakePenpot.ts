@@ -1,4 +1,10 @@
-import type { Blur, Fill, Penpot, Shadow, Stroke as PenpotStroke } from '@penpot/plugin-types';
+import type {
+  Blur,
+  Fill,
+  Penpot,
+  Shadow,
+  Stroke as PenpotStroke,
+} from '@penpot/plugin-types';
 
 /**
  * An in-memory subset of Penpot's `Penpot` global — enough surface for the penpot
@@ -67,9 +73,16 @@ export interface FakeShape {
 
 export interface FakeFlexLayout {
   dir: 'row' | 'column';
-  wrap: 'nowrap';
+  wrap: 'nowrap' | 'wrap';
   alignItems: 'start' | 'center' | 'end';
-  justifyContent: 'start' | 'center' | 'end' | 'space-between' | 'space-around' | 'space-evenly';
+  alignContent?: 'start' | 'space-between';
+  justifyContent:
+    | 'start'
+    | 'center'
+    | 'end'
+    | 'space-between'
+    | 'space-around'
+    | 'space-evenly';
   rowGap: number;
   columnGap: number;
   topPadding: number;
@@ -118,7 +131,11 @@ export interface FakeTokenSet {
   id: string;
   name: string;
   tokens: FakeToken[];
-  addToken(input: { type: 'number' | 'color'; name: string; value: string }): FakeToken;
+  addToken(input: {
+    type: 'number' | 'color';
+    name: string;
+    value: string;
+  }): FakeToken;
   remove(): void;
 }
 
@@ -147,7 +164,11 @@ export function createFakePenpot(): FakePenpot {
   const place = (parent: FakeShape, shape: FakeShape, index?: number): void => {
     detach(shape);
     const target = parent.children ?? [];
-    target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, shape);
+    target.splice(
+      index === undefined ? target.length : Math.min(index, target.length),
+      0,
+      shape,
+    );
     shape.parent = parent;
     if (parent.flex && !shape.layoutChild) {
       shape.layoutChild = {
@@ -162,7 +183,12 @@ export function createFakePenpot(): FakePenpot {
     }
   };
 
-  const make = (type: string, name: string, width: number, height: number): FakeShape => {
+  const make = (
+    type: string,
+    name: string,
+    width: number,
+    height: number,
+  ): FakeShape => {
     const privatePluginData = new Map<string, string>();
     const sharedPluginData = new Map<string, string>();
     const shape: FakeShape = {
@@ -188,29 +214,45 @@ export function createFakePenpot(): FakePenpot {
       borderRadiusBottomLeft: 0,
       // Only a board carries `clipContent` — a rect/ellipse/text must NOT have the
       // key, so the adapter's board guard rejects a clipContent write on it.
-      ...(type === 'board' ? {
-        clipContent: false,
-        addFlexLayout: () => {
-          const flex: FakeFlexLayout = {
-            dir: 'row', wrap: 'nowrap', alignItems: 'start', justifyContent: 'start',
-            rowGap: 0, columnGap: 0,
-            topPadding: 0, rightPadding: 0, bottomPadding: 0, leftPadding: 0,
-            horizontalSizing: 'fix', verticalSizing: 'fix',
-            remove: () => {
-              shape.flex = undefined;
-              for (const child of shape.children ?? []) child.layoutChild = undefined;
+      ...(type === 'board'
+        ? {
+            clipContent: false,
+            addFlexLayout: () => {
+              const flex: FakeFlexLayout = {
+                dir: 'row',
+                wrap: 'nowrap',
+                alignItems: 'start',
+                justifyContent: 'start',
+                rowGap: 0,
+                columnGap: 0,
+                topPadding: 0,
+                rightPadding: 0,
+                bottomPadding: 0,
+                leftPadding: 0,
+                horizontalSizing: 'fix',
+                verticalSizing: 'fix',
+                remove: () => {
+                  shape.flex = undefined;
+                  for (const child of shape.children ?? [])
+                    child.layoutChild = undefined;
+                },
+              };
+              shape.flex = flex;
+              for (const child of shape.children ?? []) {
+                child.layoutChild ??= {
+                  absolute: false,
+                  horizontalSizing: 'fix',
+                  verticalSizing: 'fix',
+                  minWidth: null,
+                  maxWidth: null,
+                  minHeight: null,
+                  maxHeight: null,
+                };
+              }
+              return flex;
             },
-          };
-          shape.flex = flex;
-          for (const child of shape.children ?? []) {
-            child.layoutChild ??= {
-              absolute: false, horizontalSizing: 'fix', verticalSizing: 'fix',
-              minWidth: null, maxWidth: null, minHeight: null, maxHeight: null,
-            };
           }
-          return flex;
-        },
-      } : {}),
+        : {}),
       ...(type === 'board' || type === 'group' ? { children: [] } : {}),
       ...(type === 'text' ? { characters: '' } : {}),
       removed: false,
@@ -221,7 +263,8 @@ export function createFakePenpot(): FakePenpot {
       ...(type === 'board' || type === 'group'
         ? {
             appendChild: (child: FakeShape) => place(shape, child),
-            insertChild: (index: number, child: FakeShape) => place(shape, child, index),
+            insertChild: (index: number, child: FakeShape) =>
+              place(shape, child, index),
           }
         : {}),
       resize: (w, h) => {
@@ -238,7 +281,8 @@ export function createFakePenpot(): FakePenpot {
         if (value === '') privatePluginData.delete(key);
         else privatePluginData.set(key, value);
       },
-      getSharedPluginData: (namespace, key) => sharedPluginData.get(`${namespace}\0${key}`) ?? '',
+      getSharedPluginData: (namespace, key) =>
+        sharedPluginData.get(`${namespace}\0${key}`) ?? '',
       setSharedPluginData: (namespace, key, value) => {
         const composite = `${namespace}\0${key}`;
         if (value === '') sharedPluginData.delete(composite);
@@ -251,7 +295,12 @@ export function createFakePenpot(): FakePenpot {
 
   // Penpot auto-places a freshly created shape on the current page, so the create
   // factories APPEND; the seed helper (`makeShape`) registers but does NOT parent.
-  const create = (type: string, name: string, width: number, height: number): FakeShape => {
+  const create = (
+    type: string,
+    name: string,
+    width: number,
+    height: number,
+  ): FakeShape => {
     const shape = make(type, name, width, height);
     place(root, shape);
     return shape;

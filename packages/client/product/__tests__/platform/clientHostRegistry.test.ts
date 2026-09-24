@@ -15,7 +15,10 @@ function fakeHost(): ClientHost {
       forward: () => {},
       subscribe: () => () => {},
     },
-    files: { save: async () => 'saved' },
+    files: {
+      save: async () => 'saved',
+      pickFiles: async () => ({ status: 'cancelled' }),
+    },
     renderer: {
       kind: 'wasm',
       load: async () => {
@@ -24,7 +27,9 @@ function fakeHost(): ClientHost {
     },
     detachedRenderer: {
       createSession(): never {
-        throw new Error('Detached renderer is unavailable in the registry test host');
+        throw new Error(
+          'Detached renderer is unavailable in the registry test host',
+        );
       },
     },
     configureViewport: () => () => {},

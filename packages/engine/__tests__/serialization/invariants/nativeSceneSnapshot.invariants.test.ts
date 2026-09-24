@@ -18,6 +18,121 @@ import {
 
 const idArb = fc.stringMatching(/^[a-z][a-z0-9]{0,7}$/);
 const finiteArb = fc.integer({ min: -10_000, max: 10_000 });
+const currentFlexArb = fc
+  .record({
+    direction: fc.constantFrom('horizontal' as const, 'vertical' as const),
+    horizontalSizing: fc.constantFrom('fixed' as const, 'hug' as const),
+    verticalSizing: fc.constantFrom('fixed' as const, 'hug' as const),
+    horizontalAlignment: fc.constantFrom(
+      'start' as const,
+      'center' as const,
+      'end' as const,
+    ),
+    verticalAlignment: fc.constantFrom(
+      'start' as const,
+      'center' as const,
+      'end' as const,
+      'baseline' as const,
+    ),
+    distribution: fc.constantFrom(
+      'packed' as const,
+      'between' as const,
+      'around' as const,
+      'evenly' as const,
+    ),
+    gap: fc.integer({ min: -100, max: 100 }),
+    wrap: fc.boolean(),
+    counterMode: fc.constantFrom('auto' as const, 'space-between' as const),
+    counterGap: fc.option(fc.integer({ min: -100, max: 100 }), {
+      nil: undefined,
+    }),
+    stacking: fc.constantFrom('last-on-top' as const, 'first-on-top' as const),
+    padding: fc.record({
+      top: fc.integer({ min: -100, max: 100 }),
+      right: fc.integer({ min: -100, max: 100 }),
+      bottom: fc.integer({ min: -100, max: 100 }),
+      left: fc.integer({ min: -100, max: 100 }),
+    }),
+    strokesIncludedInLayout: fc.boolean(),
+    transform: fc.record({
+      x: finiteArb,
+      y: finiteArb,
+      width: fc.integer({ min: 1, max: 2_000 }),
+      height: fc.integer({ min: 1, max: 2_000 }),
+      rotation: fc.integer({ min: -180, max: 180 }),
+      skew: fc.integer({ min: -45, max: 45 }),
+      flipHorizontal: fc.boolean(),
+    }),
+    includeChild: fc.boolean(),
+    item: fc.record({
+      horizontalSizing: fc.constantFrom(
+        'fixed' as const,
+        'hug' as const,
+        'fill' as const,
+      ),
+      verticalSizing: fc.constantFrom(
+        'fixed' as const,
+        'hug' as const,
+        'fill' as const,
+      ),
+      participation: fc.constantFrom('flow' as const, 'absolute' as const),
+      minWidth: fc.option(fc.integer({ min: 0, max: 500 }), { nil: undefined }),
+      maxWidth: fc.option(fc.integer({ min: 0, max: 500 }), { nil: undefined }),
+      minHeight: fc.option(fc.integer({ min: 0, max: 500 }), {
+        nil: undefined,
+      }),
+      maxHeight: fc.option(fc.integer({ min: 0, max: 500 }), {
+        nil: undefined,
+      }),
+    }),
+  })
+  .map((value) => {
+    const mainAxis = value.direction;
+    const crossAxis = mainAxis === 'horizontal' ? 'vertical' : 'horizontal';
+    const sizing = {
+      horizontal: value.horizontalSizing,
+      vertical: value.verticalSizing,
+    };
+    const itemSizing = {
+      horizontal: value.item.horizontalSizing,
+      vertical: value.item.verticalSizing,
+    };
+    const hasFlowChild =
+      value.includeChild && value.item.participation === 'flow';
+    const wrap = value.direction === 'horizontal' && value.wrap;
+    if (value.includeChild && wrap && itemSizing[crossAxis] === 'fill') {
+      itemSizing[crossAxis] = 'fixed';
+    }
+    if (
+      hasFlowChild &&
+      (itemSizing[mainAxis] === 'fill' || value.distribution !== 'packed')
+    ) {
+      sizing[mainAxis] = 'fixed';
+    }
+    if (hasFlowChild && itemSizing[crossAxis] === 'fill') {
+      sizing[crossAxis] = 'fixed';
+    }
+    const normalizeMax = (min: number | undefined, max: number | undefined) =>
+      min === undefined || max === undefined ? max : Math.max(min, max);
+    return {
+      ...value,
+      horizontalSizing: sizing.horizontal,
+      verticalSizing: sizing.vertical,
+      verticalAlignment:
+        value.direction === 'horizontal' ||
+        value.verticalAlignment !== 'baseline'
+          ? value.verticalAlignment
+          : ('center' as const),
+      wrap,
+      item: {
+        ...value.item,
+        horizontalSizing: itemSizing.horizontal,
+        verticalSizing: itemSizing.vertical,
+        maxWidth: normalizeMax(value.item.minWidth, value.item.maxWidth),
+        maxHeight: normalizeMax(value.item.minHeight, value.item.maxHeight),
+      },
+    };
+  });
 const forestArb = fc
   .uniqueArray(idArb, { minLength: 0, maxLength: 20 })
   .chain((ids) =>
@@ -113,6 +228,95 @@ function referenceSurfaceSnapshot() {
 }
 
 describe('Native scene serialization properties', () => {
+  it('[AL-PROPERTY-017] current Flex authored fields and geometry are byte-stable through save/reload', () => {
+    fc.assert(
+      fc.property(currentFlexArb, (value) => {
+        const graph = createStandaloneSceneGraph();
+        const frame = createNode('frame', {
+          transform: value.transform,
+          children: {
+            clipContent: false,
+            flexLayout: {
+              mode: 'flex',
+              direction: value.direction,
+              sizing: {
+                horizontal: value.horizontalSizing,
+                vertical: value.verticalSizing,
+              },
+              alignment: {
+                horizontal: value.horizontalAlignment,
+                vertical: value.verticalAlignment,
+              },
+              distribution: {
+                mode: value.distribution,
+                gap: value.gap,
+              },
+              wrap: value.direction === 'horizontal' && value.wrap,
+              counterAxis: {
+                mode: value.counterMode,
+                ...(value.counterGap === undefined
+                  ? {}
+                  : { gap: value.counterGap }),
+              },
+              stacking: value.stacking,
+              padding: value.padding,
+              strokesIncludedInLayout: value.strokesIncludedInLayout,
+            },
+          },
+        });
+        frame.id = 'frame';
+        graph.addNode(frame);
+        if (value.includeChild) {
+          const item = {
+            sizing: {
+              horizontal: value.item.horizontalSizing,
+              vertical: value.item.verticalSizing,
+            },
+            participation: value.item.participation,
+            bounds: {
+              horizontal: {
+                ...(value.item.minWidth === undefined
+                  ? {}
+                  : { min: value.item.minWidth }),
+                ...(value.item.maxWidth === undefined
+                  ? {}
+                  : { max: value.item.maxWidth }),
+              },
+              vertical: {
+                ...(value.item.minHeight === undefined
+                  ? {}
+                  : { min: value.item.minHeight }),
+                ...(value.item.maxHeight === undefined
+                  ? {}
+                  : { max: value.item.maxHeight }),
+              },
+            },
+          };
+          const child = createNode('rect', {
+            transform: {
+              x: value.transform.x + 1,
+              y: value.transform.y + 2,
+              width: Math.max(1, Math.round(value.transform.width / 2)),
+              height: Math.max(1, Math.round(value.transform.height / 2)),
+              rotation: value.transform.rotation,
+              skew: value.transform.skew,
+              flipHorizontal: value.transform.flipHorizontal,
+            },
+            layoutChild: item,
+          });
+          child.id = 'child';
+          graph.addNode(child, frame.id);
+        }
+
+        const saved = encodeNativeSceneSnapshot(graph, ['frame']);
+        const reloaded = decodeNativeSceneSnapshot(saved);
+
+        expect(encodeNativeSceneSnapshot(reloaded, ['frame'])).toEqual(saved);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
   it('canonicalize(encode(decode(snapshot))) is stable', () => {
     fc.assert(
       fc.property(forestArb, ({ ids, xs, parents }) => {
@@ -311,7 +515,10 @@ describe('Native scene serialization properties', () => {
                         [ids[0]!]: {
                           name: ids[0]!,
                           type: 'fontFamily' as const,
-                          value: { type: 'fontFamily' as const, source: ids[0]! },
+                          value: {
+                            type: 'fontFamily' as const,
+                            source: ids[0]!,
+                          },
                         },
                       },
                     },
@@ -663,8 +870,16 @@ describe('Native scene serialization properties', () => {
             paint: {
               type: 'linear-gradient',
               stops: [
-                { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                {
+                  id: 'stop-0',
+                  position: 0,
+                  color: { r: 1, g: 0, b: 0, a: 1 },
+                },
+                {
+                  id: 'stop-1',
+                  position: 1,
+                  color: { r: 0, g: 0, b: 1, a: 1 },
+                },
               ],
               angle: 0,
             },

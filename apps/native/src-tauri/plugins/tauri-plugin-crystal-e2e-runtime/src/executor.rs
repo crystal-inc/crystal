@@ -4,8 +4,8 @@ use tauri::async_runtime::Mutex;
 
 use crate::protocol::{
     ClearedPointerState, CoordinateSpace, InputCommand, InputError, InputErrorCode, Modifier,
-    PerformSuccess, PointerAction, PointerButton, PointerPosition, PointerProgramRequest,
-    PointerState, PointerTick, ReleaseSuccess, PROTOCOL_VERSION,
+    PerformSuccess, PhysicalKey, PointerAction, PointerButton, PointerPosition,
+    PointerProgramRequest, PointerState, PointerTick, ReleaseSuccess, PROTOCOL_VERSION,
 };
 
 const SAMPLE_CADENCE: Duration = Duration::from_millis(8);
@@ -22,11 +22,43 @@ pub(crate) trait EventSink: Send + Sync {
         event: NativePointerEvent,
     ) -> impl Future<Output = Result<(), InputError>> + Send;
 
+    fn emit_key(
+        &self,
+        event: NativeKeyEvent,
+    ) -> impl Future<Output = Result<(), InputError>> + Send;
+
     fn reset_diagnostics(&self) {}
 
     fn take_diagnostics(&self) -> Vec<String> {
         Vec::new()
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NativeKeyPhase {
+    Down,
+    Up,
+}
+
+impl NativeKeyPhase {
+    fn diagnostic_name(self) -> &'static str {
+        match self {
+            Self::Down => "key-down",
+            Self::Up => "key-up",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NativeKeyEvent {
+    pub program_id: Option<String>,
+    pub tick_index: Option<usize>,
+    pub action_index: Option<usize>,
+    pub dispatch_phase: NativeDispatchPhase,
+    pub phase: NativeKeyPhase,
+    pub key: PhysicalKey,
+    pub pressed_buttons: Vec<PointerButton>,
+    pub pressed_modifiers: Vec<Modifier>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +113,7 @@ struct ExecutorState {
     position: Option<PointerPosition>,
     pressed_buttons: Vec<PointerButton>,
     pressed_modifiers: Vec<Modifier>,
+    pressed_keys: Vec<PhysicalKey>,
     active: Option<ExecutionCursor>,
 }
 
@@ -90,6 +123,7 @@ impl ExecutorState {
             position: self.position.clone(),
             pressed_buttons: self.pressed_buttons.clone(),
             pressed_modifiers: self.pressed_modifiers.clone(),
+            pressed_keys: self.pressed_keys.clone(),
         }
     }
 
@@ -119,6 +153,23 @@ impl ExecutorState {
             pressed_modifiers: self.pressed_modifiers.clone(),
         }
     }
+
+    fn program_key_event(&self, phase: NativeKeyPhase, key: PhysicalKey) -> NativeKeyEvent {
+        let cursor = self
+            .active
+            .as_ref()
+            .expect("program key event requires an active execution cursor");
+        NativeKeyEvent {
+            program_id: Some(cursor.program_id.clone()),
+            tick_index: Some(cursor.tick_index),
+            action_index: cursor.action_index,
+            dispatch_phase: NativeDispatchPhase::Program,
+            phase,
+            key,
+            pressed_buttons: self.pressed_buttons.clone(),
+            pressed_modifiers: self.pressed_modifiers.clone(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -126,7 +177,7 @@ struct DispatchFailure {
     error: InputError,
     tick_index: usize,
     action_index: usize,
-    phase: NativePointerPhase,
+    phase: &'static str,
 }
 
 pub(crate) struct SequenceExecutor<C, S> {
@@ -300,7 +351,7 @@ where
                     error: local_dispatch_error("pointer position is not initialized"),
                     tick_index,
                     action_index: 0,
-                    phase: NativePointerPhase::Down,
+                    phase: NativePointerPhase::Down.diagnostic_name(),
                 })?;
                 state.pressed_buttons.push(*button);
                 let event = state.program_event(
@@ -323,7 +374,7 @@ where
                     error: local_dispatch_error("pointer position is not initialized"),
                     tick_index,
                     action_index: 0,
-                    phase: NativePointerPhase::Up,
+                    phase: NativePointerPhase::Up.diagnostic_name(),
                 })?;
                 let mut released_state = state.pressed_buttons.clone();
                 let held_index = released_state
@@ -358,6 +409,30 @@ where
                     .position(|held| held == modifier)
                     .expect("validated modifier up has a matching modifier down");
                 state.pressed_modifiers.remove(held_index);
+                self.wait_if_needed(deadline).await;
+            }
+            PointerAction::KeyDown { key } => {
+                state.pressed_keys.push(*key);
+                let event = state.program_key_event(NativeKeyPhase::Down, *key);
+                self.emit_key(
+                    event,
+                    tick_index,
+                    NativeKeyPhase::Down,
+                    executed_event_count,
+                )
+                .await?;
+                self.wait_if_needed(deadline).await;
+            }
+            PointerAction::KeyUp { key } => {
+                let event = state.program_key_event(NativeKeyPhase::Up, *key);
+                self.emit_key(event, tick_index, NativeKeyPhase::Up, executed_event_count)
+                    .await?;
+                let held_index = state
+                    .pressed_keys
+                    .iter()
+                    .position(|held| held == key)
+                    .expect("validated key up has a matching key down");
+                state.pressed_keys.remove(held_index);
                 self.wait_if_needed(deadline).await;
             }
         }
@@ -452,7 +527,27 @@ where
                 error,
                 tick_index,
                 action_index: 0,
-                phase,
+                phase: phase.diagnostic_name(),
+            })?;
+        *executed_event_count = executed_event_count.saturating_add(1);
+        Ok(())
+    }
+
+    async fn emit_key(
+        &self,
+        event: NativeKeyEvent,
+        tick_index: usize,
+        phase: NativeKeyPhase,
+        executed_event_count: &mut u64,
+    ) -> Result<(), DispatchFailure> {
+        self.sink
+            .emit_key(event)
+            .await
+            .map_err(|error| DispatchFailure {
+                error,
+                tick_index,
+                action_index: 0,
+                phase: phase.diagnostic_name(),
             })?;
         *executed_event_count = executed_event_count.saturating_add(1);
         Ok(())
@@ -471,6 +566,37 @@ where
         executed_event_count: &mut u64,
     ) -> Option<String> {
         let mut first_failure = None;
+        let key_release_order = state.pressed_keys.clone();
+        for key in key_release_order.into_iter().rev() {
+            let result = self
+                .sink
+                .emit_key(NativeKeyEvent {
+                    program_id: program_id.map(str::to_owned),
+                    tick_index: None,
+                    action_index: None,
+                    dispatch_phase: NativeDispatchPhase::Cleanup,
+                    phase: NativeKeyPhase::Up,
+                    key,
+                    pressed_buttons: state.pressed_buttons.clone(),
+                    pressed_modifiers: state.pressed_modifiers.clone(),
+                })
+                .await;
+            match result {
+                Ok(()) => {
+                    if let Some(held_index) =
+                        state.pressed_keys.iter().position(|held| *held == key)
+                    {
+                        state.pressed_keys.remove(held_index);
+                    }
+                    *executed_event_count = executed_event_count.saturating_add(1);
+                }
+                Err(error) => {
+                    if first_failure.is_none() {
+                        first_failure = Some(error_reason(&error));
+                    }
+                }
+            }
+        }
         let release_order = state.pressed_buttons.clone();
         for button in release_order.into_iter().rev() {
             let mut released_state = state.pressed_buttons.clone();
@@ -625,7 +751,7 @@ fn perform_error(
         action_index: Some(failure.action_index),
         platform_reason: Some(format!(
             "nativePhase={}; dispatchReason={dispatch_reason:?}; cleanupFailure={cleanup_evidence}",
-            failure.phase.diagnostic_name()
+            failure.phase
         )),
         executed_event_count,
         elapsed_duration_ms,
@@ -702,10 +828,17 @@ mod tests {
         event: NativePointerEvent,
     }
 
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct ObservedKeyEvent {
+        at: Duration,
+        event: NativeKeyEvent,
+    }
+
     #[derive(Debug)]
     struct RecordingSink {
         clock: Arc<FakeClock>,
         attempts: SyncMutex<Vec<ObservedEvent>>,
+        key_attempts: SyncMutex<Vec<ObservedKeyEvent>>,
         failures: SyncMutex<HashMap<usize, &'static str>>,
         emit_cost: Duration,
         attempt_count: AtomicU64,
@@ -716,6 +849,7 @@ mod tests {
             Self {
                 clock,
                 attempts: SyncMutex::new(Vec::new()),
+                key_attempts: SyncMutex::new(Vec::new()),
                 failures: SyncMutex::new(HashMap::new()),
                 emit_cost: Duration::ZERO,
                 attempt_count: AtomicU64::new(0),
@@ -736,6 +870,10 @@ mod tests {
         fn attempts(&self) -> Vec<ObservedEvent> {
             self.attempts.lock().unwrap().clone()
         }
+
+        fn key_attempts(&self) -> Vec<ObservedKeyEvent> {
+            self.key_attempts.lock().unwrap().clone()
+        }
     }
 
     impl EventSink for RecordingSink {
@@ -743,6 +881,20 @@ mod tests {
             let attempt =
                 usize::try_from(self.attempt_count.fetch_add(1, Ordering::SeqCst)).unwrap();
             self.attempts.lock().unwrap().push(ObservedEvent {
+                at: self.clock.now(),
+                event,
+            });
+            self.clock.advance(self.emit_cost);
+            match self.failures.lock().unwrap().remove(&attempt) {
+                Some(reason) => Err(sink_error(reason)),
+                None => Ok(()),
+            }
+        }
+
+        async fn emit_key(&self, event: NativeKeyEvent) -> Result<(), InputError> {
+            let attempt =
+                usize::try_from(self.attempt_count.fetch_add(1, Ordering::SeqCst)).unwrap();
+            self.key_attempts.lock().unwrap().push(ObservedKeyEvent {
                 at: self.clock.now(),
                 event,
             });
@@ -811,6 +963,14 @@ mod tests {
         PointerAction::ModifierUp { modifier }
     }
 
+    fn key_down(key: PhysicalKey) -> PointerAction {
+        PointerAction::KeyDown { key }
+    }
+
+    fn key_up(key: PhysicalKey) -> PointerAction {
+        PointerAction::KeyUp { key }
+    }
+
     fn test_executor(
         clock: Arc<FakeClock>,
         sink: Arc<RecordingSink>,
@@ -874,6 +1034,81 @@ mod tests {
     }
 
     #[test]
+    fn escape_is_dispatched_while_the_pointer_button_remains_held() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+
+            let result = executor
+                .perform(request(
+                    "drag-and-cancel",
+                    vec![
+                        tick(0, Some(move_to(10, 20))),
+                        tick(0, Some(down(PointerButton::Primary))),
+                        tick(0, Some(move_to(80, 90))),
+                        tick(0, Some(key_down(PhysicalKey::Escape))),
+                        tick(0, Some(key_up(PhysicalKey::Escape))),
+                        tick(0, Some(up(PointerButton::Primary))),
+                    ],
+                ))
+                .await
+                .unwrap();
+
+            let key_attempts = sink.key_attempts();
+            assert_eq!(key_attempts.len(), 2);
+            assert_eq!(key_attempts[0].event.phase, NativeKeyPhase::Down);
+            assert_eq!(key_attempts[0].event.tick_index, Some(3));
+            assert_eq!(key_attempts[1].event.phase, NativeKeyPhase::Up);
+            assert_eq!(key_attempts[1].event.tick_index, Some(4));
+            assert!(key_attempts.iter().all(|attempt| {
+                attempt.event.key == PhysicalKey::Escape
+                    && attempt.event.pressed_buttons == vec![PointerButton::Primary]
+            }));
+            let pointer_attempts = sink.attempts();
+            assert_eq!(
+                pointer_attempts.last().unwrap().event.phase,
+                NativePointerPhase::Up
+            );
+            assert_eq!(pointer_attempts.last().unwrap().event.tick_index, Some(5));
+            assert_eq!(result.executed_event_count, 6);
+        });
+    }
+
+    #[test]
+    fn keyboard_only_cut_chord_preserves_command_modifier_state() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+
+            let result = executor
+                .perform(request(
+                    "clipboard-cut",
+                    vec![
+                        tick(0, Some(modifier_down(Modifier::Meta))),
+                        tick(0, Some(key_down(PhysicalKey::X))),
+                        tick(0, Some(key_up(PhysicalKey::X))),
+                        tick(0, Some(modifier_up(Modifier::Meta))),
+                    ],
+                ))
+                .await
+                .unwrap();
+
+            let key_attempts = sink.key_attempts();
+            assert_eq!(key_attempts.len(), 2);
+            assert!(key_attempts.iter().all(|attempt| {
+                attempt.event.key == PhysicalKey::X
+                    && attempt.event.pressed_modifiers == vec![Modifier::Meta]
+                    && attempt.event.pressed_buttons.is_empty()
+            }));
+            assert_eq!(result.executed_event_count, 2);
+            assert!(result.final_pointer_state.position.is_none());
+            assert!(result.final_pointer_state.pressed_modifiers.is_empty());
+        });
+    }
+
+    #[test]
     fn release_all_clears_modifier_state_even_when_no_pointer_button_is_held() {
         tauri::async_runtime::block_on(async {
             let clock = Arc::new(FakeClock::default());
@@ -890,6 +1125,40 @@ mod tests {
             assert_eq!(result.executed_event_count, 0);
             assert_eq!(result.final_pointer_state, ClearedPointerState::default());
             assert!(sink.attempts().is_empty());
+        });
+    }
+
+    #[test]
+    fn failed_key_cleanup_reports_the_held_key_and_retries_it() {
+        tauri::async_runtime::block_on(async {
+            let clock = Arc::new(FakeClock::default());
+            let sink = Arc::new(RecordingSink::new(Arc::clone(&clock)));
+            sink.fail_attempt(0, "escape release failed");
+            let executor = test_executor(Arc::clone(&clock), Arc::clone(&sink));
+            {
+                let mut state = executor.state.lock().await;
+                state.pressed_keys = vec![PhysicalKey::Escape];
+            }
+
+            let error = executor.release_all().await.unwrap_err();
+            assert_eq!(
+                error.final_pointer_state.pressed_keys,
+                vec![PhysicalKey::Escape]
+            );
+
+            let retry = executor.release_all().await.unwrap();
+            assert_eq!(retry.executed_event_count, 1);
+            assert_eq!(retry.final_pointer_state, ClearedPointerState::default());
+            assert_eq!(
+                sink.key_attempts()
+                    .iter()
+                    .map(|attempt| (attempt.event.phase, attempt.event.key))
+                    .collect::<Vec<_>>(),
+                vec![
+                    (NativeKeyPhase::Up, PhysicalKey::Escape),
+                    (NativeKeyPhase::Up, PhysicalKey::Escape),
+                ]
+            );
         });
     }
 
@@ -1200,6 +1469,7 @@ mod tests {
                     position: Some(position(10, 20)),
                     pressed_buttons: vec![PointerButton::Secondary],
                     pressed_modifiers: vec![],
+                    pressed_keys: vec![],
                 }
             );
             assert_eq!(error.executed_event_count, 4);
@@ -1308,6 +1578,7 @@ mod tests {
                     position: Some(position(7, 9)),
                     pressed_buttons: vec![PointerButton::Primary, PointerButton::Auxiliary],
                     pressed_modifiers: vec![],
+                    pressed_keys: vec![],
                 }
             );
             assert_eq!(second.executed_event_count, 2);
@@ -1355,6 +1626,7 @@ mod tests {
                     position: Some(position(0, 0)),
                     pressed_buttons: vec![PointerButton::Primary],
                     pressed_modifiers: vec![],
+                    pressed_keys: vec![],
                 }
             );
             let release = executor.release_all().await.unwrap();
@@ -1409,6 +1681,19 @@ mod tests {
 
     impl EventSink for GatedSink {
         async fn emit(&self, event: NativePointerEvent) -> Result<(), InputError> {
+            self.program_order.lock().unwrap().push(
+                event
+                    .program_id
+                    .clone()
+                    .unwrap_or_else(|| "<cleanup>".to_owned()),
+            );
+            if !self.blocked_once.swap(true, Ordering::SeqCst) {
+                self.gate.wait().await;
+            }
+            Ok(())
+        }
+
+        async fn emit_key(&self, event: NativeKeyEvent) -> Result<(), InputError> {
             self.program_order.lock().unwrap().push(
                 event
                     .program_id

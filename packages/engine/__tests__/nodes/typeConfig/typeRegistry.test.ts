@@ -119,6 +119,13 @@ describe('NODE_TYPE_DEFINITIONS', () => {
     expect(NODE_TYPE_DEFINITIONS.frame.parenting.rootOnly).toBe(false);
   });
 
+  it('owns Auto Layout host conversion policy in the type registry', () => {
+    expect(NODE_TYPE_DEFINITIONS.group.autoLayout.hostConversionTarget).toBe(
+      'frame',
+    );
+    expect(NODE_TYPE_DEFINITIONS.frame.autoLayout.hostConversionTarget).toBeNull();
+  });
+
   it('slice has full outline-only + root-only + no auto-layout participation', () => {
     expect(NODE_TYPE_DEFINITIONS.slice.hitTest.outlineOnly).toBe(true);
     expect(NODE_TYPE_DEFINITIONS.slice.parenting.rootOnly).toBe(true);

@@ -1,7 +1,11 @@
 import { generateId } from '@repo/shared';
 import type { TokenType } from './types';
 import type { BaseNode } from '../nodes/types';
-import type { BindingTarget } from './binding/targets';
+import {
+  FLEX_ITEM_BOUND_BINDING_TARGETS,
+  FLEX_LAYOUT_LENGTH_BINDING_TARGETS,
+  type BindingTarget,
+} from './binding/targets';
 import { TYPOGRAPHY_FIELDS } from './binding/textFields';
 import { hasComponent } from '../nodes/guards';
 import { canBindToken } from './binding/scoping';
@@ -66,6 +70,7 @@ const DEFAULT_APPLY: Readonly<Record<TokenType, DefaultApplyPolicy>> = {
   fontWeight: { properties: ['text.fontWeight'], spread: 'one' },
   textCase: { properties: ['text.textCase'], spread: 'one' },
   textDecoration: { properties: ['text.textDecoration'], spread: 'one' },
+  boolean: { properties: ['appearance.visible'], spread: 'one' },
   typography: { properties: ['text.typography'], spread: 'one' },
   shadow: { properties: ['effect.boxShadow'], spread: 'one' },
   stroke: { properties: ['border.all'], spread: 'one' },
@@ -167,14 +172,8 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   );
 
   // Spacing — auto-layout padding + gap when the frame has layout.
-  if (hasComponent(node, 'children') && node.components.children.layout) {
-    targets.push(
-      { kind: 'layout', field: 'gap' },
-      { kind: 'layout', field: 'paddingTop' },
-      { kind: 'layout', field: 'paddingRight' },
-      { kind: 'layout', field: 'paddingBottom' },
-      { kind: 'layout', field: 'paddingLeft' },
-    );
+  if (hasComponent(node, 'children') && node.components.children.flexLayout) {
+    targets.push(...FLEX_LAYOUT_LENGTH_BINDING_TARGETS);
   }
 
   // Sizing.
@@ -184,12 +183,7 @@ function collectAvailableTargets(node: BaseNode): BindingTarget[] {
   );
 
   if (node.components.layoutChild) {
-    targets.push(
-      { kind: 'transform', field: 'minWidth' },
-      { kind: 'transform', field: 'maxWidth' },
-      { kind: 'transform', field: 'minHeight' },
-      { kind: 'transform', field: 'maxHeight' },
-    );
+    targets.push(...FLEX_ITEM_BOUND_BINDING_TARGETS);
   }
 
   // Border radius — all + 4 corners when the node supports cornerRadius.
@@ -247,9 +241,6 @@ export function compatibleTargetsForToken(
   tokenType: TokenType,
 ): BindingTarget[] {
   return collectAvailableTargets(node).filter((target) =>
-    canBindToken(
-      { name: '', type: tokenType, value: {} as never },
-      target,
-    ),
+    canBindToken({ name: '', type: tokenType, value: {} as never }, target),
   );
 }

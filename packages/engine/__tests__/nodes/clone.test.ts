@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import {
+  prosemirrorJSONToYXmlFragment,
+  yXmlFragmentToProsemirrorJSON,
+} from 'y-prosemirror';
 import { cloneNode } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
@@ -14,7 +17,9 @@ beforeEach(() => {
 
 /** Build a text node whose Y.XmlFragment contains the given text string. */
 function makeTextNodeWithContent(text: string) {
-  const node = createNode('text', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+  const node = createNode('text', {
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+  });
   // The factory seeds an empty paragraph; overwrite the fragment with real content.
   const ydoc = new Y.Doc();
   const fragment = ydoc.get('text-doc', Y.XmlFragment);
@@ -101,7 +106,9 @@ describe('cloneNode — text component', () => {
     const cloned = cloneNode(node, 'variant');
 
     const origJson = yXmlFragmentToProsemirrorJSON(node.components.text!.doc);
-    const cloneJson = yXmlFragmentToProsemirrorJSON(cloned.components.text!.doc);
+    const cloneJson = yXmlFragmentToProsemirrorJSON(
+      cloned.components.text!.doc,
+    );
     expect(cloneJson).toEqual(origJson);
   });
 
@@ -133,7 +140,10 @@ describe('cloneNode — text component', () => {
 
     // Insert a new paragraph into the clone's fragment.
     const cloneDoc = cloned.components.text!.doc;
-    const extraPara = textSchema.nodes.paragraph!.create(null, textSchema.text('World'));
+    const extraPara = textSchema.nodes.paragraph!.create(
+      null,
+      textSchema.text('World'),
+    );
     prosemirrorJSONToYXmlFragment(
       textSchema,
       { type: 'doc', content: [extraPara.toJSON()] },
@@ -161,7 +171,9 @@ describe('cloneNode — text component', () => {
 
 describe('cloneNode — non-text components unaffected', () => {
   it('clones a rect node correctly', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     const cloned = cloneNode(rect, 'variant');
     expect(cloned.type).toBe('rect');
     expect(cloned.components.text).toBeUndefined();
@@ -172,7 +184,9 @@ describe('cloneNode — non-text components unaffected', () => {
 
 describe('cloneNode — valueSources component', () => {
   it('deep-clones a value-source entry incl. its color modifier', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.valueSources = {
       sources: {
         'fill:ref-1:paint': {
@@ -187,32 +201,52 @@ describe('cloneNode — valueSources component', () => {
 
     // Values preserved...
     expect(src.source).toBe('{brand.primary}');
-    expect(src.modifier).toEqual({ type: 'darken', value: '0.1', space: 'lch' });
+    expect(src.modifier).toEqual({
+      type: 'darken',
+      value: '0.1',
+      space: 'lch',
+    });
     // ...but the modifier is a NEW object, and the sources map / entry are new.
     expect(src.modifier).not.toBe(
       node.components.valueSources!.sources['fill:ref-1:paint']!.modifier,
     );
-    expect(cloned.components.valueSources).not.toBe(node.components.valueSources);
-    expect(src).not.toBe(node.components.valueSources!.sources['fill:ref-1:paint']);
+    expect(cloned.components.valueSources).not.toBe(
+      node.components.valueSources,
+    );
+    expect(src).not.toBe(
+      node.components.valueSources!.sources['fill:ref-1:paint'],
+    );
   });
 
   it('mutating the clone modifier does NOT leak into the original', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.valueSources = {
       sources: {
-        'fill:r:paint': { source: '{a}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } },
+        'fill:r:paint': {
+          source: '{a}',
+          modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
+        },
       },
     };
     const cloned = cloneNode(node, 'variant');
 
-    (cloned.components.valueSources!.sources['fill:r:paint']!.modifier as { value: string }).value =
-      '0.9';
+    (
+      cloned.components.valueSources!.sources['fill:r:paint']!.modifier as {
+        value: string;
+      }
+    ).value = '0.9';
 
-    expect(node.components.valueSources!.sources['fill:r:paint']!.modifier!.value).toBe('0.5');
+    expect(
+      node.components.valueSources!.sources['fill:r:paint']!.modifier!.value,
+    ).toBe('0.5');
   });
 
   it('clones an image-paint fill as an independent value', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.fills = {
       fills: [
         {
@@ -226,28 +260,45 @@ describe('cloneNode — valueSources component', () => {
     const cloned = cloneNode(node, 'variant');
     const paint = cloned.components.fills!.fills[0]!.paint;
 
-    expect(paint).toEqual({ type: 'image', imageHash: 'abc', scaleMode: 'fill' });
+    expect(paint).toEqual({
+      type: 'image',
+      imageHash: 'abc',
+      scaleMode: 'fill',
+    });
     expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
   });
 
   it('deep-clones image-paint crop and adjustments', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.fills = {
-      fills: [{
-        paint: {
-          type: 'image',
-          imageHash: 'abc',
-          scaleMode: 'crop',
-          cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
-          adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      fills: [
+        {
+          paint: {
+            type: 'image',
+            imageHash: 'abc',
+            scaleMode: 'crop',
+            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+            adjustments: {
+              exposure: 0.2,
+              contrast: 0,
+              saturation: 0,
+              temperature: 0,
+              tint: 0,
+              highlights: 0,
+              shadows: 0,
+            },
+          },
+          opacity: 1,
+          visible: true,
         },
-        opacity: 1,
-        visible: true,
-      }],
+      ],
     };
     const source = node.components.fills.fills[0]!.paint;
     const cloned = cloneNode(node, 'variant').components.fills!.fills[0]!.paint;
-    if (source.type !== 'image' || cloned.type !== 'image') throw new Error('expected image paint');
+    if (source.type !== 'image' || cloned.type !== 'image')
+      throw new Error('expected image paint');
     expect(cloned).toEqual(source);
     expect(cloned.cropTransform).not.toBe(source.cropTransform);
     expect(cloned.adjustments).not.toBe(source.adjustments);
@@ -256,7 +307,9 @@ describe('cloneNode — valueSources component', () => {
 
 describe('cloneNode — exportSettings component', () => {
   it('deep-clones the settings array as a distinct array of distinct entries', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.exportSettings = {
       settings: [
         { format: 'png', scale: 2, suffix: '@2x' },
@@ -273,7 +326,9 @@ describe('cloneNode — exportSettings component', () => {
       ],
     });
     // distinct array + distinct entry objects
-    expect(cloned.components.exportSettings).not.toBe(node.components.exportSettings);
+    expect(cloned.components.exportSettings).not.toBe(
+      node.components.exportSettings,
+    );
     expect(cloned.components.exportSettings!.settings).not.toBe(
       node.components.exportSettings.settings,
     );
@@ -287,44 +342,52 @@ describe('cloneNode — exportSettings component', () => {
   });
 
   it('omits exportSettings when the source has none', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
-    expect(cloneNode(node, 'variant').components.exportSettings).toBeUndefined();
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    expect(
+      cloneNode(node, 'variant').components.exportSettings,
+    ).toBeUndefined();
   });
 });
 
 describe('cloneNode — layoutChild component', () => {
-  it('clones the per-child auto-layout config (incl. primaryGrow) as a distinct object', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+  it('deep-clones the current physical per-child layout state', () => {
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.layoutChild = {
-      sizingAlongPrimary: 'fill',
-      sizingAlongCross: 'fixed',
-      isAbsolute: false,
-      primaryGrow: 3,
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+      participation: 'flow',
+      bounds: { horizontal: { min: 3 }, vertical: {} },
     };
 
     const cloned = cloneNode(node, 'variant');
 
     expect(cloned.components.layoutChild).toEqual({
-      sizingAlongPrimary: 'fill',
-      sizingAlongCross: 'fixed',
-      isAbsolute: false,
-      primaryGrow: 3,
+      sizing: { horizontal: 'fill', vertical: 'fixed' },
+      participation: 'flow',
+      bounds: { horizontal: { min: 3 }, vertical: {} },
     });
     // distinct object — mutating the clone must not touch the original
     expect(cloned.components.layoutChild).not.toBe(node.components.layoutChild);
-    cloned.components.layoutChild!.primaryGrow = 99;
-    expect(node.components.layoutChild!.primaryGrow).toBe(3);
+    cloned.components.layoutChild!.bounds.horizontal.min = 99;
+    expect(node.components.layoutChild!.bounds.horizontal.min).toBe(3);
   });
 
   it('omits layoutChild when the source has none', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(cloneNode(node, 'variant').components.layoutChild).toBeUndefined();
   });
 });
 
 describe('cloneNode — gradient transform', () => {
   it('deep-clones a gradient transform tuple (independent array, mutation does not leak)', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.fills = {
       fills: [
         {
@@ -346,7 +409,10 @@ describe('cloneNode — gradient transform', () => {
     const cloned = cloneNode(node, 'variant');
     const original = node.components.fills!.fills[0]!.paint;
     const clonePaint = cloned.components.fills!.fills[0]!.paint;
-    if (original.type !== 'linear-gradient' || clonePaint.type !== 'linear-gradient') {
+    if (
+      original.type !== 'linear-gradient' ||
+      clonePaint.type !== 'linear-gradient'
+    ) {
       throw new Error('expected linear gradients');
     }
 
@@ -360,14 +426,18 @@ describe('cloneNode — gradient transform', () => {
   });
 
   it('an absent transform stays absent through a clone (axis-aligned = identity)', () => {
-    const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.fills = {
       fills: [
         {
           paint: {
             type: 'linear-gradient',
             angle: 45,
-            stops: [{ id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
+            stops: [
+              { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+            ],
           },
           opacity: 1,
           visible: true,
@@ -377,14 +447,17 @@ describe('cloneNode — gradient transform', () => {
 
     const cloned = cloneNode(node, 'variant');
     const clonePaint = cloned.components.fills!.fills[0]!.paint;
-    if (clonePaint.type !== 'linear-gradient') throw new Error('expected linear gradient');
+    if (clonePaint.type !== 'linear-gradient')
+      throw new Error('expected linear gradient');
     expect(clonePaint.transform).toBeUndefined();
   });
 });
 
 describe('cloneNode — image adjustments / crop / tile', () => {
   it('deep-clones the image node adjustments + crop tuple (independent objects)', () => {
-    const node = createNode('image', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('image', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.image = {
       src: 'data:x',
       fit: 'crop',
@@ -416,7 +489,9 @@ describe('cloneNode — image adjustments / crop / tile', () => {
   });
 
   it('a plain image (no adjustments/crop/tile) clones with the fields still absent', () => {
-    const node = createNode('image', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const node = createNode('image', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     node.components.image = { src: 'data:x', fit: 'cover' };
     const cloned = cloneNode(node, 'variant');
     expect(cloned.components.image).toEqual({ src: 'data:x', fit: 'cover' });

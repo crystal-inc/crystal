@@ -1,10 +1,14 @@
 export type {
   ClientHost,
+  FilePickerFilter,
   FileHost,
   LocalFileDragEvent,
   LocalFileReference,
   NativeRenderCoreHost,
   NavigationHost,
+  PickedFile,
+  PickFilesRequest,
+  PickFilesResult,
   ProfileRecordingHost,
   ProfileRecordingSession,
   ProfileRecordingStart,
@@ -25,3 +29,4 @@ export {
   ProfileRecordingTerminalError,
 } from './ClientHost';
 export { getClientHost, installClientHost } from './clientHostRegistry';
+export { pickFiles } from './pickFiles';

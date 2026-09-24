@@ -1,4 +1,10 @@
-import type { ClientHost, NavigationHost } from '@repo/product/platform';
+import type {
+  ClientHost,
+  NavigationHost,
+  PickedFile,
+  PickFilesRequest,
+  PickFilesResult,
+} from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createDetachedRenderCoreHost } from './detached-renderer/createDetachedRenderCoreHost.web';
 import { downloadBlob } from './downloadBlob';
@@ -28,10 +34,66 @@ interface CreateWebHostOptions {
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
 }
 
+function browserFile(file: File): PickedFile {
+  return {
+    name: file.name,
+    size: file.size,
+    mediaType: file.type || undefined,
+    toFile: async () => file,
+  };
+}
+
+function acceptValue(request: PickFilesRequest): string {
+  return (request.filters ?? [])
+    .flatMap((filter) => [
+      ...filter.extensions.map((extension) => `.${extension}`),
+      ...(filter.mediaTypes ?? []),
+    ])
+    .join(',');
+}
+
+function pickBrowserFiles(request: PickFilesRequest): Promise<PickFilesResult> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.hidden = true;
+    input.multiple = request.selection === 'multiple';
+    input.accept = acceptValue(request);
+
+    let settled = false;
+    const finish = (result: PickFilesResult) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(result);
+    };
+
+    input.addEventListener('change', () => {
+      const selected = Array.from(input.files ?? []).map(browserFile);
+      const [first, ...rest] = selected;
+      if (!first) {
+        finish({ status: 'cancelled' });
+        return;
+      }
+      finish({ status: 'selected', files: [first, ...rest] });
+    });
+    input.addEventListener('cancel', () => finish({ status: 'cancelled' }));
+    document.body.append(input);
+
+    try {
+      input.click();
+    } catch (error) {
+      console.error('Browser file selection failed', error);
+      finish({ status: 'failed', code: 'system', retryable: true });
+    }
+  });
+}
+
 export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
   return {
     navigation: createBrowserNavigation(),
     files: {
+      pickFiles: pickBrowserFiles,
       async save(data, filename, mimeType) {
         try {
           downloadBlob(data, filename, mimeType);
@@ -43,7 +105,8 @@ export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
       },
     },
     renderer: { kind: 'wasm', load: loadRenderCore },
-    detachedRenderer: options.detachedRenderer ?? createDetachedRenderCoreHost(),
+    detachedRenderer:
+      options.detachedRenderer ?? createDetachedRenderCoreHost(),
     configureViewport: () => () => {},
     // A browser page gets the HttpOnly cookie pair and nothing its script could read.
     sessionCarrier: { kind: 'cookie' },

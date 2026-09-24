@@ -1,4 +1,10 @@
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
+import {
+  type CornerRadius,
+  type NodeId,
+  type NodeKind,
+  type NodeSnapshot,
+  nodeId,
+} from '../../ir/operation';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid } from '../../layoutGrid';
 import { hexToCrystalRGBA } from '../../convert/crystal/color';
@@ -21,7 +27,10 @@ import type {
 } from './surface';
 import { DEFAULTS } from '../../ir/createDefaults';
 import { assertValidVariableValue } from '../../variable';
-import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@crystal/plugin-runtime';
+import {
+  validatePrivatePluginDataEntry,
+  validateSharedPluginDataEntry,
+} from '@crystal/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
 import type { HostAdapter } from '../HostAdapter';
 import { createCrystalCapabilities } from './capabilities';
@@ -71,7 +80,10 @@ type ScalarComponent = 'transform' | 'appearance' | 'children';
  * so no converter). `scalarRoute` resolves a component route or throws so the
  * validate pass and the apply pass share the exact same allowlist and error.
  */
-const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }> = {
+const SCALAR_ROUTING: Record<
+  string,
+  { component: ScalarComponent; key: string }
+> = {
   x: { component: 'transform', key: 'x' },
   y: { component: 'transform', key: 'y' },
   width: { component: 'transform', key: 'width' },
@@ -89,13 +101,23 @@ const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }
  * for a genuinely-unmapped scalar (`characters`). `name` never reaches here — it's
  * intercepted as a node-level field first.
  */
-const scalarRoute = (prop: string): { component: ScalarComponent; key: string } => {
+const scalarRoute = (
+  prop: string,
+): { component: ScalarComponent; key: string } => {
   const route = SCALAR_ROUTING[prop];
   if (route) return route;
-  throw new Unavailable('node.' + prop, 'crystal', `scalar "${prop}" has no faithful crystal mapping yet`);
+  throw new Unavailable(
+    'node.' + prop,
+    'crystal',
+    `scalar "${prop}" has no faithful crystal mapping yet`,
+  );
 };
 
-const applyScalar = (handle: CrystalHandle, prop: string, value: ScalarValue): void => {
+const applyScalar = (
+  handle: CrystalHandle,
+  prop: string,
+  value: ScalarValue,
+): void => {
   // `name` is a node-LEVEL field (crystal's `InsertNodeInput.node` carries a
   // top-level `name`), NOT a component — buffer it onto the handle so flush can
   // carry it through `insertNode`. A real, faithful mapping; never dropped.
@@ -109,7 +131,11 @@ const applyScalar = (handle: CrystalHandle, prop: string, value: ScalarValue): v
   // throw a typed Unavailable instead (never silent). Container-ness is a
   // live-handle fact, so this fires at apply — `assertScalar` passes pre-flight.
   if (prop === 'clipContent' && handle.nodeKind !== 'frame') {
-    throw new Unavailable('node.clipContent', 'crystal', `clipContent requires a frame; got "${handle.nodeKind}"`);
+    throw new Unavailable(
+      'node.clipContent',
+      'crystal',
+      `clipContent requires a frame; got "${handle.nodeKind}"`,
+    );
   }
   // `blendMode` is an identity string (neutral 16 ⊆ crystal's set), but an out-of-16
   // value has no faithful target — validate before buffering (never a silent write).
@@ -132,7 +158,9 @@ const toCrystalFill = (paint: Paint): CrystalFill => ({
  * alignment / count / size / gutter / margin are crystal's names 1:1. Throws
  * `InvalidPaintError` on a malformed hex (never a silent drop).
  */
-const toCrystalLayoutGrids = (grids: readonly LayoutGrid[]): Record<string, unknown> => ({
+const toCrystalLayoutGrids = (
+  grids: readonly LayoutGrid[],
+): Record<string, unknown> => ({
   grids: grids.map((g) => ({ ...g, color: hexToCrystalRGBA(g.color) })),
 });
 
@@ -140,28 +168,52 @@ const applyCorner = (handle: CrystalHandle, value: CornerRadius): void => {
   handle.components.cornerRadius =
     typeof value === 'number'
       ? { radius: value }
-      : { topLeft: value[0], topRight: value[1], bottomRight: value[2], bottomLeft: value[3] };
+      : {
+          topLeft: value[0],
+          topRight: value[1],
+          bottomRight: value[2],
+          bottomLeft: value[3],
+        };
 };
 
-const applyImageProperties = (handle: CrystalHandle, value: ImageNodePropertiesPatch): void => {
+const applyImageProperties = (
+  handle: CrystalHandle,
+  value: ImageNodePropertiesPatch,
+): void => {
   const patch = (handle.components.image ??= {});
   if (value.fit !== undefined) patch.fit = value.fit;
   if (value.adjustments !== undefined) {
-    patch.adjustments = value.adjustments === null ? undefined : { ...value.adjustments };
+    patch.adjustments =
+      value.adjustments === null ? undefined : { ...value.adjustments };
   }
   if (value.cropTransform !== undefined) {
-    patch.cropTransform = value.cropTransform === null ? undefined : [...value.cropTransform];
+    patch.cropTransform =
+      value.cropTransform === null ? undefined : [...value.cropTransform];
   }
-  if (value.tileScale !== undefined) patch.tileScale = value.tileScale === null ? undefined : value.tileScale;
+  if (value.tileScale !== undefined)
+    patch.tileScale = value.tileScale === null ? undefined : value.tileScale;
 };
 
-const applyFlexLayout = (handle: CrystalHandle, value: FlexLayoutConfig): void => {
+const applyFlexLayout = (
+  handle: CrystalHandle,
+  value: FlexLayoutConfig,
+): void => {
   const children = (handle.components.children ??= {});
-  children.layout = { ...value };
+  children.flexLayout = { mode: 'flex', ...structuredClone(value) };
 };
 
-const applyFlexChild = (handle: CrystalHandle, value: FlexChildLayoutConfig): void => {
-  handle.components.layoutChild = { ...value };
+const applyFlexChild = (
+  handle: CrystalHandle,
+  value: FlexChildLayoutConfig,
+): void => {
+  handle.components.layoutChild = {
+    sizing: { ...value.sizing },
+    participation: value.participation,
+    bounds: {
+      horizontal: { ...value.bounds.horizontal },
+      vertical: { ...value.bounds.vertical },
+    },
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -169,7 +221,10 @@ const applyFlexChild = (handle: CrystalHandle, value: FlexChildLayoutConfig): vo
 // ---------------------------------------------------------------------------
 
 /** A raw crystal snapshot (from {@link CrystalSurface.getNodeSnapshot}) → the neutral {@link NodeSnapshot}. */
-const toSnapshot = (id: NodeId, s: NonNullable<ReturnType<CrystalSurface['getNodeSnapshot']>>): NodeSnapshot => ({
+const toSnapshot = (
+  id: NodeId,
+  s: NonNullable<ReturnType<CrystalSurface['getNodeSnapshot']>>,
+): NodeSnapshot => ({
   id,
   kind: s.type,
   x: s.x,
@@ -207,7 +262,9 @@ const toNeutralFill = (f: CrystalFill): Paint => {
  * host paint / gradient stroke / effect throws a typed {@link Unavailable} at the
  * READ boundary — never a silent drop.
  */
-export const crystalRichNodeToNeutral = (g: CrystalRichNode): RichNodeSnapshot => ({
+export const crystalRichNodeToNeutral = (
+  g: CrystalRichNode,
+): RichNodeSnapshot => ({
   id: nodeId(g.id),
   kind: g.type,
   x: g.x,
@@ -227,12 +284,18 @@ export const crystalRichNodeToNeutral = (g: CrystalRichNode): RichNodeSnapshot =
   parentId: g.parentId === null ? null : nodeId(g.parentId),
   childrenIds: g.childrenIds.map((id) => nodeId(id)),
   ...(g.characters !== undefined ? { characters: g.characters } : {}),
-  ...(g.renderedBounds !== undefined ? { renderedBounds: g.renderedBounds } : {}),
+  ...(g.renderedBounds !== undefined
+    ? { renderedBounds: g.renderedBounds }
+    : {}),
   // Component/variant properties pass straight through — `CrystalRichNode` already
   // carries the neutral `{ type, value }` shape (the host resolved def types +
   // active-variant axes before crossing), so no per-property conversion here.
-  ...(g.variantProperties !== undefined ? { variantProperties: g.variantProperties } : {}),
-  ...(g.componentProperties !== undefined ? { componentProperties: g.componentProperties } : {}),
+  ...(g.variantProperties !== undefined
+    ? { variantProperties: g.variantProperties }
+    : {}),
+  ...(g.componentProperties !== undefined
+    ? { componentProperties: g.componentProperties }
+    : {}),
 });
 
 /**
@@ -252,11 +315,19 @@ export function crystalAdapter(
    * by the new- and existing-node flush paths so an instance created + configured
    * in one stream, or an existing instance re-configured, both land the same way.
    */
-  const drainComponentProperties = async (id: string, handle: CrystalHandle): Promise<void> => {
+  const drainComponentProperties = async (
+    id: string,
+    handle: CrystalHandle,
+  ): Promise<void> => {
     if (!handle.componentProperties) return;
     for (const [defId, value] of Object.entries(handle.componentProperties)) {
       const r = await surface.setInstanceProperty({ nodeId: id, defId, value });
-      if (!r.ok) throw new Unavailable('flush', 'crystal', r.error?.message ?? 'setInstanceProperty failed');
+      if (!r.ok)
+        throw new Unavailable(
+          'flush',
+          'crystal',
+          r.error?.message ?? 'setInstanceProperty failed',
+        );
     }
   };
 
@@ -276,7 +347,11 @@ export function crystalAdapter(
       },
       assertPrivate: (key, value) => {
         if (!surface.pluginId)
-          throw new Unavailable('pluginData.set', 'crystal', 'private plugin data requires an installed plugin identity');
+          throw new Unavailable(
+            'pluginData.set',
+            'crystal',
+            'private plugin data requires an installed plugin identity',
+          );
         assertValidPluginData(
           validatePrivatePluginDataEntry({
             pluginId: surface.pluginId,
@@ -286,7 +361,9 @@ export function crystalAdapter(
         );
       },
       assertShared: (namespace, key, value) => {
-        assertValidPluginData(validateSharedPluginDataEntry({ namespace, key, value }));
+        assertValidPluginData(
+          validateSharedPluginDataEntry({ namespace, key, value }),
+        );
       },
     },
     variables: {
@@ -325,7 +402,11 @@ export function crystalAdapter(
     }),
     ungroup: (handle) => {
       if (handle.nodeKind !== 'group') {
-        throw new Unavailable('node.ungroup', 'crystal', `ungroup requires a group; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'node.ungroup',
+          'crystal',
+          `ungroup requires a group; got "${handle.nodeKind}"`,
+        );
       }
       handle.ungrouped = true;
     },
@@ -341,14 +422,18 @@ export function crystalAdapter(
     },
     setStrokes: (handle, strokes) => {
       // crystal is the one host with a real stroke conversion — never throws, never degrades.
-      handle.strokes = strokes.map((s) => crystalConverter.strokeToHost(s).value);
+      handle.strokes = strokes.map(
+        (s) => crystalConverter.strokeToHost(s).value,
+      );
       return [];
     },
     setEffects: (handle, effects) => {
       // crystal mirrors @repo/paint's Effect 1:1 (effectToHost is total) — never
       // throws, never degrades; buffered to `handle.effects` and flushed on the
       // insertNode component bag or through exact collection replacement.
-      handle.effects = effects.map((e) => crystalConverter.effectToHost(e).value);
+      handle.effects = effects.map(
+        (e) => crystalConverter.effectToHost(e).value,
+      );
       return [];
     },
     setText: (handle, characters) => {
@@ -365,7 +450,8 @@ export function crystalAdapter(
           field: 'textStructure',
           from: 'structured text',
           to: 'plain text replacement',
-          reason: 'setTextContent intentionally replaces the structured document with one plain-text paragraph',
+          reason:
+            'setTextContent intentionally replaces the structured document with one plain-text paragraph',
         },
       ];
     },
@@ -382,7 +468,11 @@ export function crystalAdapter(
     },
     setFlexLayout: (handle, value) => {
       if (handle.nodeKind !== 'frame') {
-        throw new Unavailable('node.autoLayoutFlex', 'crystal', `flex layout requires a frame; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'node.autoLayoutFlex',
+          'crystal',
+          `flex layout requires a frame; got "${handle.nodeKind}"`,
+        );
       }
       applyFlexLayout(handle, value);
       return [];
@@ -399,7 +489,10 @@ export function crystalAdapter(
       // Route through the generic component path: buffer the `constraints`
       // component bag; flush lands it via `insertNode` (new) / `updateComponent`
       // (existing). crystal has the native per-axis component — no degrade.
-      handle.components.constraints = { horizontal: value.horizontal, vertical: value.vertical };
+      handle.components.constraints = {
+        horizontal: value.horizontal,
+        vertical: value.vertical,
+      };
       return [];
     },
     setLayoutGrids: (handle, value) => {
@@ -468,8 +561,16 @@ export function crystalAdapter(
       // always mappable, nothing to reject in pre-flight.
     },
     assertTarget: (handle, op) => {
-      if (op.kind === 'set-scalar' && op.prop === 'clipContent' && handle.nodeKind !== 'frame') {
-        throw new Unavailable('node.clipContent', 'crystal', `clipContent requires a frame; got "${handle.nodeKind}"`);
+      if (
+        op.kind === 'set-scalar' &&
+        op.prop === 'clipContent' &&
+        handle.nodeKind !== 'frame'
+      ) {
+        throw new Unavailable(
+          'node.clipContent',
+          'crystal',
+          `clipContent requires a frame; got "${handle.nodeKind}"`,
+        );
       }
       if (op.kind === 'set-text' && handle.nodeKind !== 'text') {
         throw new Unavailable(
@@ -486,10 +587,18 @@ export function crystalAdapter(
         );
       }
       if (op.kind === 'set-flex-layout' && handle.nodeKind !== 'frame') {
-        throw new Unavailable('node.autoLayoutFlex', 'crystal', `flex layout requires a frame; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'node.autoLayoutFlex',
+          'crystal',
+          `flex layout requires a frame; got "${handle.nodeKind}"`,
+        );
       }
       if (op.kind === 'ungroup' && handle.nodeKind !== 'group') {
-        throw new Unavailable('node.ungroup', 'crystal', `ungroup requires a group; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'node.ungroup',
+          'crystal',
+          `ungroup requires a group; got "${handle.nodeKind}"`,
+        );
       }
     },
 
@@ -498,7 +607,12 @@ export function crystalAdapter(
       const s = surface.getNodeSnapshot(String(id));
       if (s === null) return null;
       // A pre-hydrated external ref: real id known from the start, components buffer empty.
-      return { refKind: 'existing', realId: String(id), nodeKind: s.type, components: {} };
+      return {
+        refKind: 'existing',
+        realId: String(id),
+        nodeKind: s.type,
+        components: {},
+      };
     },
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
@@ -521,7 +635,8 @@ export function crystalAdapter(
       const rich = all.map(crystalRichNodeToNeutral);
       return filter ? rich.filter(filter) : rich;
     },
-    getSelectionRich: async () => (await surface.getSelectionRich()).map(crystalRichNodeToNeutral),
+    getSelectionRich: async () =>
+      (await surface.getSelectionRich()).map(crystalRichNodeToNeutral),
     getPageRoot: async () => {
       const g = await surface.getPageRoot();
       return g === null ? null : crystalRichNodeToNeutral(g);
@@ -532,8 +647,12 @@ export function crystalAdapter(
       const fail = (message: string): never => {
         throw new Unavailable('flush', 'crystal', message);
       };
-      const requireId = (value: string | undefined, message: string): string => {
-        if (value === undefined) throw new Unavailable('flush', 'crystal', message);
+      const requireId = (
+        value: string | undefined,
+        message: string,
+      ): string => {
+        if (value === undefined)
+          throw new Unavailable('flush', 'crystal', message);
         return value;
       };
       const materializing = new Set<CrystalHandle>();
@@ -542,16 +661,25 @@ export function crystalAdapter(
         if (materializing.has(handle)) fail('cyclic node placement');
         materializing.add(handle);
         try {
-          const parentId = handle.placement?.parent ? await materialize(handle.placement.parent) : null;
+          const parentId = handle.placement?.parent
+            ? await materialize(handle.placement.parent)
+            : null;
           if (handle.groupMembers) {
-            const nodeIds = await Promise.all(handle.groupMembers.map(materialize));
+            const nodeIds = await Promise.all(
+              handle.groupMembers.map(materialize),
+            );
             const result = await surface.groupNodes({
               nodeIds,
               parentId,
-              ...(handle.placement?.index === undefined ? {} : { index: handle.placement.index }),
+              ...(handle.placement?.index === undefined
+                ? {}
+                : { index: handle.placement.index }),
             });
             if (!result.ok) fail(result.error?.message ?? 'groupNodes failed');
-            const nodeId = requireId(result.data?.nodeId, 'groupNodes returned no node id');
+            const nodeId = requireId(
+              result.data?.nodeId,
+              'groupNodes returned no node id',
+            );
             handle.realId = nodeId;
             return nodeId;
           }
@@ -561,11 +689,20 @@ export function crystalAdapter(
           if (handle.effects) components.effects = handle.effects;
           const result = await surface.insertNode({
             parentId,
-            node: { type: handle.nodeKind, ...(handle.name === undefined ? {} : { name: handle.name }), components },
-            ...(handle.placement?.index === undefined ? {} : { index: handle.placement.index }),
+            node: {
+              type: handle.nodeKind,
+              ...(handle.name === undefined ? {} : { name: handle.name }),
+              components,
+            },
+            ...(handle.placement?.index === undefined
+              ? {}
+              : { index: handle.placement.index }),
           });
           if (!result.ok) fail(result.error?.message ?? 'insertNode failed');
-          const nodeId = requireId(result.data?.nodeId, 'insertNode returned no node id');
+          const nodeId = requireId(
+            result.data?.nodeId,
+            'insertNode returned no node id',
+          );
           handle.realId = nodeId;
           return nodeId;
         } finally {
@@ -580,44 +717,78 @@ export function crystalAdapter(
       for (const handle of ctx.nodes.values()) {
         if (handle.removed) {
           if (handle.realId !== undefined) {
-            const result = await surface.removeNode({ nodeIds: [handle.realId] });
+            const result = await surface.removeNode({
+              nodeIds: [handle.realId],
+            });
             if (!result.ok) fail(result.error?.message ?? 'removeNode failed');
           }
           continue;
         }
         const id = await materialize(handle);
         if (handle.refKind === 'existing' && handle.placement) {
-          const parentId = handle.placement.parent ? await materialize(handle.placement.parent) : null;
+          const parentId = handle.placement.parent
+            ? await materialize(handle.placement.parent)
+            : null;
           const result = await surface.moveNode({
             nodeId: id,
             newParentId: parentId,
-            ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
+            ...(handle.placement.index === undefined
+              ? {}
+              : { index: handle.placement.index }),
           });
           if (!result.ok) fail(result.error?.message ?? 'moveNode failed');
         }
-        const needsPostCreateWrites = handle.refKind === 'existing' || handle.groupMembers !== undefined;
+        const needsPostCreateWrites =
+          handle.refKind === 'existing' || handle.groupMembers !== undefined;
         if (needsPostCreateWrites && handle.name !== undefined) {
-          const result = await surface.updateNode({ nodeId: id, patch: { name: handle.name } });
+          const result = await surface.updateNode({
+            nodeId: id,
+            patch: { name: handle.name },
+          });
           if (!result.ok) fail(result.error?.message ?? 'updateNode failed');
         }
         if (needsPostCreateWrites) {
           for (const [component, patch] of Object.entries(handle.components)) {
-            const result = await surface.updateComponent({ nodeId: id, key: component, patch });
-            if (!result.ok) fail(result.error?.message ?? 'updateComponent failed');
+            const result = await surface.updateComponent({
+              nodeId: id,
+              key: component,
+              patch,
+            });
+            if (!result.ok)
+              fail(result.error?.message ?? 'updateComponent failed');
           }
           const replacements = [
-            handle.fills ? { collection: 'fills' as const, items: handle.fills } : null,
-            handle.strokes ? { collection: 'strokes' as const, items: handle.strokes } : null,
-            handle.effects ? { collection: 'effects' as const, items: handle.effects } : null,
-          ].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+            handle.fills
+              ? { collection: 'fills' as const, items: handle.fills }
+              : null,
+            handle.strokes
+              ? { collection: 'strokes' as const, items: handle.strokes }
+              : null,
+            handle.effects
+              ? { collection: 'effects' as const, items: handle.effects }
+              : null,
+          ].filter(
+            (entry): entry is NonNullable<typeof entry> => entry !== null,
+          );
           for (const replacement of replacements) {
-            const result = await surface.replaceCollectionItems({ nodeId: id, ...replacement });
-            if (!result.ok) fail(result.error?.message ?? `replace ${replacement.collection} failed`);
+            const result = await surface.replaceCollectionItems({
+              nodeId: id,
+              ...replacement,
+            });
+            if (!result.ok)
+              fail(
+                result.error?.message ??
+                  `replace ${replacement.collection} failed`,
+              );
           }
         }
         if (handle.characters !== undefined) {
-          const result = await surface.setTextContent({ nodeId: id, text: handle.characters });
-          if (!result.ok) fail(result.error?.message ?? 'setTextContent failed');
+          const result = await surface.setTextContent({
+            nodeId: id,
+            text: handle.characters,
+          });
+          if (!result.ok)
+            fail(result.error?.message ?? 'setTextContent failed');
         }
         await drainComponentProperties(id, handle);
         for (const [key, value] of handle.privatePluginData ?? []) {
@@ -626,16 +797,22 @@ export function crystalAdapter(
             key,
             value,
           });
-          if (!result.ok) fail(result.error?.message ?? 'setPrivatePluginData failed');
+          if (!result.ok)
+            fail(result.error?.message ?? 'setPrivatePluginData failed');
         }
-        for (const { namespace, key, value } of handle.sharedPluginData?.values() ?? []) {
+        for (const {
+          namespace,
+          key,
+          value,
+        } of handle.sharedPluginData?.values() ?? []) {
           const result = await surface.setSharedPluginData({
             targetId: id,
             namespace,
             key,
             value,
           });
-          if (!result.ok) fail(result.error?.message ?? 'setSharedPluginData failed');
+          if (!result.ok)
+            fail(result.error?.message ?? 'setSharedPluginData failed');
         }
         if (handle.ungrouped) {
           const result = await surface.ungroupNodes({ nodeIds: [id] });
@@ -646,15 +823,29 @@ export function crystalAdapter(
       for (const set of ctx.variableSets.values()) {
         if (set.removed || set.realId !== undefined) continue;
         const result = await surface.createVariableSet({ name: set.name });
-        if (!result.ok) fail(result.error?.message ?? 'createVariableSet failed');
-        set.realId = requireId(result.data?.setId, 'createVariableSet returned no set id');
+        if (!result.ok)
+          fail(result.error?.message ?? 'createVariableSet failed');
+        set.realId = requireId(
+          result.data?.setId,
+          'createVariableSet returned no set id',
+        );
       }
       for (const variable of ctx.variables.values()) {
         if (variable.realId !== undefined || variable.set.removed) continue;
-        const setId = requireId(variable.set.realId, 'variable set was not materialized');
-        const result = await surface.createVariable({ setId, name: variable.name, value: variable.value });
+        const setId = requireId(
+          variable.set.realId,
+          'variable set was not materialized',
+        );
+        const result = await surface.createVariable({
+          setId,
+          name: variable.name,
+          value: variable.value,
+        });
         if (!result.ok) fail(result.error?.message ?? 'createVariable failed');
-        variable.realId = requireId(result.data?.variableId, 'createVariable returned no variable id');
+        variable.realId = requireId(
+          result.data?.variableId,
+          'createVariable returned no variable id',
+        );
       }
     },
     rollback: async (ctx) => {
@@ -667,12 +858,20 @@ export function crystalAdapter(
       }
       const inserted = [...ctx.nodes.values()]
         .filter(
-          (handle) => handle.refKind === 'new' && handle.groupMembers === undefined && handle.realId !== undefined,
+          (handle) =>
+            handle.refKind === 'new' &&
+            handle.groupMembers === undefined &&
+            handle.realId !== undefined,
         )
         .map((handle) => handle.realId!);
       if (inserted.length === 0) return;
       const r = await surface.removeNode({ nodeIds: inserted });
-      if (!r.ok) throw new Unavailable('rollback', 'crystal', r.error?.message ?? 'removeNode rollback failed');
+      if (!r.ok)
+        throw new Unavailable(
+          'rollback',
+          'crystal',
+          r.error?.message ?? 'removeNode rollback failed',
+        );
     },
   };
 }

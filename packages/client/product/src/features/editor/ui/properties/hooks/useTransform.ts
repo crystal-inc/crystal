@@ -11,6 +11,13 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
 import { getNodePanelPosition } from '@/features/editor/ui/properties/utils/nodePanelPosition';
 import { flipSelection } from '@/features/editor/core/operations/flipSelection';
 import { PROPERTY_TARGET } from '../propertyTargets';
+import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { getNodeAutoLayout, hasAutoLayout } from '@repo/engine/layout';
+import { useMemo } from 'react';
+import { useSceneNodes } from '@/features/editor/core/stores/scene';
+import type { NumberEditBinding } from '../inputs/NumberEditBinding';
+import { createAutoLayoutResizeEditIntents } from '@/features/editor/core/operations/createLayoutChildEditIntents';
+import { useOwnedLayoutEditSession } from '@/features/editor/core/workspace/useLayoutEditSession';
 
 /**
  * The transform fields a panel field writes ONE NUMBER onto.
@@ -90,13 +97,35 @@ const QUARTER_TURN_DEGREES = 90;
  */
 export function useTransform(targets: readonly ResolvedSceneTarget[]) {
   const { write } = useLiveEditSession();
+  const ownedLayoutEdit = useOwnedLayoutEditSession();
   const nodes = targets.map(({ node }) => node);
   const read = useNodeReader(nodes);
+  const parentIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          nodes.map((node) => node.parentId).filter((id): id is string => !!id),
+        ),
+      ),
+    [nodes],
+  );
+  const parentById = new Map(
+    useSceneNodes(parentIds).map((parent) => [parent.id, parent]),
+  );
 
   const isLineOrArrow =
     nodes.length > 0 &&
     nodes.every((n) => n.type === 'line' || n.type === 'arrow');
   const exists = nodes.length > 0;
+  const positionReadOnly = nodes.some((node) => {
+    if (
+      !node.parentId ||
+      node.components.layoutChild?.participation === 'absolute'
+    )
+      return false;
+    const parent = parentById.get(node.parentId);
+    return parent ? hasAutoLayout(parent) : false;
+  });
   const rotation = read((n) => n.components.transform.rotation);
 
   /**
@@ -127,16 +156,87 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
    * X/Y are its endpoint bounds, so the write has to move the stored origin by
    * the difference. W/H/R ignore the argument.
    */
+  const fieldIntents = (
+    field: PerElementField,
+    valueFor: (node: BaseNode) => number,
+  ): EditIntent[] =>
+    targets.flatMap(({ target, node }) => {
+      const value = valueFor(node);
+      if (field !== 'width' && field !== 'height') {
+        return [transformIntent(target, field, value)];
+      }
+      const localScene = getCurrentLocalScene();
+      const parent = node.parentId
+        ? (localScene?.getEffectiveNode(node.parentId) ??
+          parentById.get(node.parentId) ??
+          null)
+        : null;
+      return createAutoLayoutResizeEditIntents(
+        target,
+        node,
+        parent ? (getNodeAutoLayout(parent) ?? null) : null,
+        field,
+        value,
+      );
+    });
+
   const setOnEach = (
     label: string,
     field: PerElementField,
     valueFor: (node: BaseNode) => number,
-  ) =>
-    emit(label, () =>
-      targets.map(({ target, node }) =>
-        transformIntent(target, field, valueFor(node)),
-      ),
-    );
+  ) => emit(label, () => fieldIntents(field, valueFor));
+
+  const hasSizingAwareAxis = (field: 'width' | 'height'): boolean =>
+    targets.some(({ node }) => {
+      const ownLayout = getNodeAutoLayout(node);
+      const axis = field === 'width' ? 'horizontal' : 'vertical';
+      if (ownLayout?.sizing[axis] === 'hug') return true;
+      const child = node.components.layoutChild;
+      if (!child) return false;
+      const { min, max } = child.bounds[axis];
+      if (min !== undefined || max !== undefined) return true;
+      if (!node.parentId) return false;
+      const parent = parentById.get(node.parentId);
+      const parentLayout = parent ? getNodeAutoLayout(parent) : null;
+      if (!parentLayout) return false;
+      return child.sizing[axis] === 'fill';
+    });
+
+  const sizeEditBinding = (
+    field: 'width' | 'height',
+    label: string,
+  ): NumberEditBinding | undefined =>
+    hasSizingAwareAxis(field)
+      ? {
+          begin: ownedLayoutEdit.begin,
+          write: (value) => {
+            const intents = targets.flatMap(({ target, node }) => {
+              const parent = node.parentId
+                ? (getCurrentLocalScene()?.getEffectiveNode(node.parentId) ??
+                  parentById.get(node.parentId) ??
+                  null)
+                : null;
+              return createAutoLayoutResizeEditIntents(
+                target,
+                node,
+                parent ? (getNodeAutoLayout(parent) ?? null) : null,
+                field,
+                value,
+              );
+            });
+            for (const { target } of targets) {
+              intents.push({
+                kind: 'clear-binding',
+                target,
+                binding: { kind: 'transform', field },
+              });
+            }
+            ownedLayoutEdit.preview(intents);
+          },
+          end: () => void ownedLayoutEdit.commit(label),
+          cancel: ownedLayoutEdit.cancel,
+        }
+      : undefined;
 
   /** The stored origin that puts this node's DISPLAYED coordinate on `v`. */
   const panelOrigin = (node: BaseNode, axis: 'x' | 'y', v: number) =>
@@ -198,11 +298,14 @@ export function useTransform(targets: readonly ResolvedSceneTarget[]) {
     rotation,
     flipHorizontal: read((n) => n.components.transform.flipHorizontal ?? false),
     isLineOrArrow,
+    positionReadOnly,
     exists,
     setX,
     setY,
     setWidth,
     setHeight,
+    widthEdit: sizeEditBinding('width', EDIT_LABEL.width),
+    heightEdit: sizeEditBinding('height', EDIT_LABEL.height),
     setRotation,
     rotate90,
     toggleFlipHorizontal: () =>

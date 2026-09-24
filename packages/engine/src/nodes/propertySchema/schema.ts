@@ -1,7 +1,7 @@
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import { uniformValue } from '@repo/shared';
-import type { LayoutConfig, LayoutChildConfig } from '../../layout/types';
-import { DEFAULT_LAYOUT_CHILD_CONFIG } from '../../layout/defaults';
+import type { FlexItemLayout } from '../../layout/types';
+import { DEFAULT_FLEX_ITEM_LAYOUT } from '../../layout/defaults';
 import { createDefaultConstraints } from '../../layout/constraints';
 import type {
   AppearanceComponent,
@@ -180,33 +180,16 @@ export const NODE_PROPERTY_SCHEMA = {
   }),
   children: fields<ChildrenComponent>()({
     clipContent: property(['clip-content']),
-    layout: nested<LayoutConfig>()({
-      mode: property(['layout-container']),
-      primaryAxisAlign: property(['layout-container']),
-      crossAxisAlign: property(['layout-container']),
-      paddingTop: property(['layout-container'], true),
-      paddingRight: property(['layout-container'], true),
-      paddingBottom: property(['layout-container'], true),
-      paddingLeft: property(['layout-container'], true),
-      gap: property(['layout-container'], true),
-      itemReverseZIndex: property(['layout-container']),
-      widthSizing: property(['layout-container']),
-      heightSizing: property(['layout-container']),
-      wrap: property(['layout-container']),
-    }),
+    // The aggregate is authored atomically; editable/bindable virtual leaves
+    // are modeled explicitly below so identity never collapses to the object.
+    flexLayout: property(['layout-container']),
   }),
-  layoutChild: fields<LayoutChildConfig>({
-    create: () => ({ ...DEFAULT_LAYOUT_CHILD_CONFIG }),
+  layoutChild: fields<FlexItemLayout>({
+    create: () => structuredClone(DEFAULT_FLEX_ITEM_LAYOUT),
   })({
-    sizingAlongPrimary: property(['layout-child']),
-    sizingAlongCross: property(['layout-child']),
-    isAbsolute: property(['layout-child']),
-    primaryGrow: property(['layout-child']),
-    alignSelf: property(['layout-child']),
-    minWidth: property(['layout-child'], true),
-    maxWidth: property(['layout-child'], true),
-    minHeight: property(['layout-child'], true),
-    maxHeight: property(['layout-child'], true),
+    sizing: property(['layout-child']),
+    participation: property(['layout-child']),
+    bounds: property(['layout-child']),
   }),
   constraints: fields<ConstraintsComponent>({
     create: createDefaultConstraints,
@@ -391,6 +374,24 @@ type SemanticInstanceIdentityTarget = Extract<
   }
 >;
 
+type CurrentFlexLeafTarget = Extract<
+  ComponentFieldTarget,
+  {
+    readonly component: 'children';
+    readonly path: readonly ['flexLayout', ...unknown[]];
+  }
+>;
+
+type CurrentFlexItemLeafTarget = Extract<
+  ComponentFieldTarget,
+  {
+    readonly component: 'layoutChild';
+    readonly path:
+      | readonly ['sizing', ...unknown[]]
+      | readonly ['bounds', ...unknown[]];
+  }
+>;
+
 type SettableCollectionFields<
   Component extends CollectionItemFieldTarget['component'],
   Fields,
@@ -434,6 +435,8 @@ type SettableCollectionTargets = {
 export type SettablePropertyTarget =
   | NodeFieldTarget
   | Exclude<SettableComponentTargets, SemanticInstanceIdentityTarget>
+  | CurrentFlexLeafTarget
+  | CurrentFlexItemLeafTarget
   | SettableCollectionTargets
   | TextFieldTarget;
 
@@ -481,6 +484,29 @@ type BindableCollectionTargets = {
 /** Canonical property addresses explicitly marked bindable by the schema. */
 export type BindablePropertyTarget =
   | BindableComponentTargets
+  | Extract<
+      CurrentFlexLeafTarget,
+      {
+        readonly path:
+          | readonly ['flexLayout', 'distribution', 'gap']
+          | readonly ['flexLayout', 'counterAxis', 'gap']
+          | readonly [
+              'flexLayout',
+              'padding',
+              'top' | 'right' | 'bottom' | 'left',
+            ];
+      }
+    >
+  | Extract<
+      CurrentFlexItemLeafTarget,
+      {
+        readonly path: readonly [
+          'bounds',
+          'horizontal' | 'vertical',
+          'min' | 'max',
+        ];
+      }
+    >
   | BindableCollectionTargets
   | Extract<
       CollectionItemFieldTarget,

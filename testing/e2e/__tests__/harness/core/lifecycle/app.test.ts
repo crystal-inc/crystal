@@ -349,6 +349,7 @@ function installScenarioBrowser(
             position: null,
             pressedButtons: [],
             pressedModifiers: [],
+            pressedKeys: [],
           },
         } as const;
       },
@@ -376,6 +377,7 @@ function installScenarioBrowser(
             position: move === undefined ? null : { x: move.x, y: move.y },
             pressedButtons: [],
             pressedModifiers: [],
+            pressedKeys: [],
           },
           nativeDispatchLog: [],
         };

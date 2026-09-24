@@ -1,7 +1,10 @@
 import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepareTokenStoreImport, type PreparedTokenStoreImport, type TokenStoreDiagnostic, type TokenStoreImportMode, type PropertySourceResult } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
-import { propagateAllValueSources } from '../values/propagateValueSources';
+import {
+  propagateAllValueSources,
+  type ValueSourcePropagationOptions,
+} from '../values/propagateValueSources';
 
 export interface TokenStoreWorkspaceImportInput {
   readonly format: 'native' | 'standard';
@@ -73,6 +76,7 @@ function danglingNodeTokenThemeOverrides(
 export async function importTokenStore(
   doc: WorkspaceDoc,
   input: TokenStoreWorkspaceImportInput,
+  propagationOptions: ValueSourcePropagationOptions = {},
 ): Promise<TokenStoreWorkspaceImportResult> {
   const prepared =
     input.format === 'native'
@@ -96,7 +100,11 @@ export async function importTokenStore(
     if (!applied.ok) return applied;
     return {
       ok: true as const,
-      propertySourceResults: propagateAllValueSources(doc, mutation),
+      propertySourceResults: propagateAllValueSources(
+        doc,
+        mutation,
+        propagationOptions,
+      ),
     };
   });
   if (!committed.ok) {

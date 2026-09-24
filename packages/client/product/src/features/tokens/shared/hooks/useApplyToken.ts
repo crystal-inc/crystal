@@ -15,12 +15,20 @@ import {
   type ResolvedSceneTarget,
   type SceneTarget,
 } from '@repo/engine/scene';
-import { setPropertySource, type WorkspaceDoc } from '@repo/workspace';
+import {
+  setPropertySource,
+  type ConsumerAddress,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import { applyToken, removeToken, isTokenApplied } from '@/features/editor/core/operations/values';
 import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import {
+  materializeTokenDrivenGeometry,
+  TOKEN_GEOMETRY_PROPAGATION,
+} from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 export interface ApplyResult {
   applied: number;
@@ -195,6 +203,7 @@ export function useApplyToken() {
       try {
         outcome = await runWorkspaceAction(doc, label, (mutation) => {
           const succeeded = new Set<string>();
+          const resolvedConsumers: ConsumerAddress[] = [];
           const errors: string[] = [];
           for (const {
             resolved,
@@ -218,12 +227,17 @@ export function useApplyToken() {
                 continue;
               }
               for (const target of propertyTargets) {
-                const result = setPropertySource(doc, mutation, {
-                  pageId,
-                  sceneTarget,
-                  bindingTarget: target,
-                  authoredSource: allBound ? null : `{${token.name}}`,
-                });
+                const result = setPropertySource(
+                  doc,
+                  mutation,
+                  {
+                    pageId,
+                    sceneTarget,
+                    bindingTarget: target,
+                    authoredSource: allBound ? null : `{${token.name}}`,
+                  },
+                  TOKEN_GEOMETRY_PROPAGATION,
+                );
                 if (result.ok) {
                   succeeded.add(sceneTargetKey(sceneTarget));
                 } else {
@@ -245,7 +259,24 @@ export function useApplyToken() {
                   { tokenStore: doc.tokenStore },
                   { target: targetOverride },
                 );
-            if (changed) succeeded.add(nodeId);
+            if (changed) {
+              succeeded.add(nodeId);
+              if (!allBound && pageId) {
+                resolvedConsumers.push(
+                  ...targets.map((bindingTarget) => ({
+                    pageId,
+                    sceneTarget,
+                    bindingTarget,
+                  })),
+                );
+              }
+            }
+          }
+          if (pageId) {
+            materializeTokenDrivenGeometry(
+              mutation.scene(pageId),
+              resolvedConsumers,
+            );
           }
           return { succeeded, errors };
         });

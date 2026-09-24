@@ -1,70 +1,70 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
+import { supportsAutomationCapability } from '../harness/core/runtime/adapters.ts';
 import {
   automationProfileTargets,
   type AutomationProfile,
   type AutomationProfileId,
-} from "../harness/core/runtime/automationProfile.ts";
+} from '../harness/core/runtime/automationProfile.ts';
 import {
   supportsCapability,
   type E2ETarget,
   type HarnessCapability,
-} from "../harness/core/runtime/target.ts";
-import { E2E_SPECS_DIR, discoverSpecs } from "./specCatalog.ts";
+} from '../harness/core/runtime/target.ts';
+import { E2E_SPECS_DIR, discoverSpecs } from './specCatalog.ts';
 import {
   buildPrimarySuitePatterns,
   type WdioSuiteSpecs,
-} from "./suitePatterns.ts";
+} from './suitePatterns.ts';
 
-const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
-const COMPONENT_SPECS_DIR = "specs/editor/components";
-const CREATION_SPECS_DIR = "specs/editor/creation";
-const TOKEN_SPECS_DIR = "specs/editor/tokens";
-const DESIGN_AGENT_SPECS_DIR = "specs/design-agent";
-const RENDERER_SPECS_DIR = "specs/renderer";
-const AUTH_SPECS_DIR = "specs/auth";
-const EDITOR_DESIGN_AGENT_SPECS_DIR = "specs/editor/design-agent";
-const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
+const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
+const COMPONENT_SPECS_DIR = 'specs/editor/components';
+const CREATION_SPECS_DIR = 'specs/editor/creation';
+const TOKEN_SPECS_DIR = 'specs/editor/tokens';
+const DESIGN_AGENT_SPECS_DIR = 'specs/design-agent';
+const RENDERER_SPECS_DIR = 'specs/renderer';
+const AUTH_SPECS_DIR = 'specs/auth';
+const EDITOR_DESIGN_AGENT_SPECS_DIR = 'specs/editor/design-agent';
+const FRAME_CREATION_SPEC = 'specs/editor/creation/create-frame.e2e.ts';
 const HELD_FRAME_CAPTURE_SPEC =
-  "specs/editor/creation/frame-held-capture.e2e.ts";
-const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
+  'specs/editor/creation/frame-held-capture.e2e.ts';
+const SPEC_GLOB_SUFFIX = '**/*.e2e.ts';
 const EMBEDDED_SHAPE_CREATION_SPECS = [
-  "specs/editor/creation/create-ellipse.e2e.ts",
-  "specs/editor/creation/create-frame.e2e.ts",
-  "specs/editor/creation/create-polygon.e2e.ts",
-  "specs/editor/creation/create-rectangle.e2e.ts",
-  "specs/editor/creation/create-section.e2e.ts",
-  "specs/editor/creation/create-slice.e2e.ts",
-  "specs/editor/creation/create-star.e2e.ts",
+  'specs/editor/creation/create-ellipse.e2e.ts',
+  'specs/editor/creation/create-frame.e2e.ts',
+  'specs/editor/creation/create-polygon.e2e.ts',
+  'specs/editor/creation/create-rectangle.e2e.ts',
+  'specs/editor/creation/create-section.e2e.ts',
+  'specs/editor/creation/create-slice.e2e.ts',
+  'specs/editor/creation/create-star.e2e.ts',
 ] as const;
 const WEB_OR_EMBEDDED_PROFILES = [
-  "web-chromium",
-  "macos-embedded",
+  'web-chromium',
+  'macos-embedded',
 ] as const satisfies readonly AutomationProfileId[];
 
 export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName = "editor" | "design-agent" | "renderer" | "auth";
+export type PrimarySuiteName = 'editor' | 'design-agent' | 'renderer' | 'auth';
 export type ComposedSuiteName =
-  | "full"
-  | "components"
-  | "creation"
-  | "smoke"
-  | "tokens";
+  | 'full'
+  | 'components'
+  | 'creation'
+  | 'smoke'
+  | 'tokens';
 export type SuiteName = PrimarySuiteName | ComposedSuiteName;
-export type SuiteCost = "cheap" | "expensive";
+export type SuiteCost = 'cheap' | 'expensive';
 
 interface PrimarySuiteDef {
   readonly dir: string;
-  readonly platforms?: readonly E2ETarget["os"][];
+  readonly platforms?: readonly E2ETarget['os'][];
   readonly requires?: readonly HarnessCapability[];
   readonly cost: SuiteCost;
   readonly expectedRed: boolean;
-  readonly execution: "resettable" | "isolated";
+  readonly execution: 'resettable' | 'isolated';
 }
 
 /**
@@ -73,75 +73,75 @@ interface PrimarySuiteDef {
  */
 export const PRIMARY_SUITES = {
   editor: {
-    dir: "specs/editor",
-    cost: "cheap",
+    dir: 'specs/editor',
+    cost: 'cheap',
     expectedRed: false,
-    execution: "resettable",
+    execution: 'resettable',
   },
-  "design-agent": {
+  'design-agent': {
     dir: DESIGN_AGENT_SPECS_DIR,
-    platforms: ["web"],
-    requires: ["webPageExecution"],
-    cost: "expensive",
+    platforms: ['web'],
+    requires: ['webPageExecution'],
+    cost: 'expensive',
     expectedRed: false,
-    execution: "isolated",
+    execution: 'isolated',
   },
   renderer: {
     dir: RENDERER_SPECS_DIR,
-    platforms: ["web"],
-    requires: ["visualComparison", "webPageExecution"],
-    cost: "expensive",
+    platforms: ['web'],
+    requires: ['visualComparison', 'webPageExecution'],
+    cost: 'expensive',
     expectedRed: false,
-    execution: "isolated",
+    execution: 'isolated',
   },
   // The web page carries a cookie session and the packaged macOS app a bearer session kept in
   // the Keychain; the specs that hold for both ask the product, not the transport.
   auth: {
     dir: AUTH_SPECS_DIR,
-    platforms: ["web", "macos"],
-    cost: "cheap",
+    platforms: ['web', 'macos'],
+    cost: 'cheap',
     expectedRed: false,
-    execution: "resettable",
+    execution: 'resettable',
   },
 } as const satisfies Record<PrimarySuiteName, PrimarySuiteDef>;
 
 export const PRIMARY_SUITE_NAMES = [
-  "editor",
-  "design-agent",
-  "renderer",
-  "auth",
+  'editor',
+  'design-agent',
+  'renderer',
+  'auth',
 ] as const satisfies readonly PrimarySuiteName[];
 
 export const COMPOSED_SUITE_NAMES = [
-  "full",
-  "components",
-  "creation",
-  "smoke",
-  "tokens",
+  'full',
+  'components',
+  'creation',
+  'smoke',
+  'tokens',
 ] as const satisfies readonly ComposedSuiteName[];
 
 /** Stable CLI order follows the public `full -> editor -> components, creation -> smoke, tokens` tree. */
 export const SUITE_NAMES = [
-  "full",
-  "editor",
-  "components",
-  "creation",
-  "smoke",
-  "tokens",
-  "design-agent",
-  "renderer",
-  "auth",
+  'full',
+  'editor',
+  'components',
+  'creation',
+  'smoke',
+  'tokens',
+  'design-agent',
+  'renderer',
+  'auth',
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
-  "editor",
-  "design-agent",
-  "renderer",
-  "auth",
+  'editor',
+  'design-agent',
+  'renderer',
+  'auth',
 ] as const satisfies readonly PrimarySuiteName[];
 
 export interface SpecEligibility {
-  readonly platforms?: readonly E2ETarget["os"][];
+  readonly platforms?: readonly E2ETarget['os'][];
   readonly requires?: readonly HarnessCapability[];
   readonly automationProfiles?: readonly AutomationProfileId[];
   readonly explicitOnly?: boolean;
@@ -160,16 +160,16 @@ interface SpecProfileDomain {
 export const SPEC_PROFILE_DOMAINS = [
   {
     dir: COMPONENT_SPECS_DIR,
-    automationProfiles: ["web-chromium", "macos-mac2"],
+    automationProfiles: ['web-chromium', 'macos-mac2'],
   },
   {
-    dir: "specs/editor/creation/text",
-    automationProfiles: ["web-chromium", "macos-mac2"],
+    dir: 'specs/editor/creation/text',
+    automationProfiles: ['web-chromium', 'macos-mac2'],
   },
   // Transform handles need the document's precise bounds. Embedded supplies
   // those bounds while driving real native pointer and modifier events.
   {
-    dir: "specs/editor/transforms",
+    dir: 'specs/editor/transforms',
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
   // Token application clicks a chip a few tens of pixels wide and then a menu
@@ -184,7 +184,7 @@ export const SPEC_PROFILE_DOMAINS = [
   // the same page runtime as embedded. Auto ownership still hands it to embedded first.
   {
     dir: AUTH_SPECS_DIR,
-    automationProfiles: ["web-chromium", "macos-embedded", "macos-mac2"],
+    automationProfiles: ['web-chromium', 'macos-embedded', 'macos-mac2'],
   },
 ] as const satisfies readonly SpecProfileDomain[];
 
@@ -199,7 +199,7 @@ export const SPEC_PROFILE_DOMAINS = [
  *   cookies are scoped to the host and not the port, so a `localhost` cookie from our server
  *   would ride along to theirs; and a run of nothing but these specs must not need Docker.
  */
-export type PageSession = "e2e-account" | "own";
+export type PageSession = 'e2e-account' | 'own';
 
 const OWN_SESSION_SPEC_DIRS = [
   DESIGN_AGENT_SPECS_DIR,
@@ -211,24 +211,26 @@ const OWN_SESSION_SPEC_DIRS = [
  * answered the same way as a file in it, while anything wider defaults to the account.
  */
 export function pageSessionForSpec(spec: string): PageSession {
-  const normalized = spec.split("\\").join("/");
+  const normalized = spec.split('\\').join('/');
   return OWN_SESSION_SPEC_DIRS.some(
     (dir) => normalized === dir || normalized.startsWith(`${dir}/`),
   )
-    ? "own"
-    : "e2e-account";
+    ? 'own'
+    : 'e2e-account';
 }
 
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
-  "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts": {
-    automationProfiles: ["web-chromium", "macos-embedded"],
-  },
+  'specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts':
+    {
+      automationProfiles: ['web-chromium', 'macos-embedded'],
+    },
   // Presses land at a point INSIDE the instance's own box, and the macOS
   // accessibility bridge does not always report a web control's own geometry —
   // so this belongs on the profile that observes the document.
-  "specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts": {
-    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
-  },
+  'specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts':
+    {
+      automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+    },
   ...Object.fromEntries(
     EMBEDDED_SHAPE_CREATION_SPECS.map((spec) => [
       spec,
@@ -238,31 +240,37 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   [HELD_FRAME_CAPTURE_SPEC]: {
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
-  "specs/editor/creation/native-pointer.delivery.gate.e2e.ts": {
-    automationProfiles: ["macos-embedded"],
+  'specs/editor/creation/native-pointer.delivery.gate.e2e.ts': {
+    automationProfiles: ['macos-embedded'],
     explicitOnly: true,
   },
-  "specs/editor/creation/native-pointer.gate.e2e.ts": {
-    automationProfiles: ["macos-embedded"],
+  'specs/editor/creation/native-pointer.gate.e2e.ts': {
+    automationProfiles: ['macos-embedded'],
     explicitOnly: true,
   },
-  "specs/editor/design-agent/live-prompt-to-commit.e2e.ts": {
-    platforms: ["macos"],
-    automationProfiles: ["macos-embedded"],
+  'specs/editor/design-agent/live-prompt-to-commit.e2e.ts': {
+    platforms: ['macos'],
+    automationProfiles: ['macos-embedded'],
     explicitOnly: true,
   },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
-    platforms: ["web"],
+    platforms: ['web'],
   },
   // Opens the server's mailed link in the page and signs back in with a cookie; the packaged
   // app has no address a mail client can open.
-  "specs/auth/sign-up-journey.e2e.ts": {
-    platforms: ["web"],
+  'specs/auth/sign-up-journey.e2e.ts': {
+    platforms: ['web'],
+  },
+  'specs/editor/transforms/selection-transforms.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
+  'specs/editor/auto-layout/auto-layout.conformance.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
 };
 
 export const ISOLATED_SPECS: readonly string[] = [
-  "specs/editor/design-agent/live-prompt-to-commit.e2e.ts",
+  'specs/editor/design-agent/live-prompt-to-commit.e2e.ts',
   'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
 ];
 export const QUARANTINE: readonly string[] = [];
@@ -273,10 +281,10 @@ export const EXPLICIT_ONLY_SPECS = Object.entries(SPEC_ELIGIBILITY)
 
 export type SpecSelection =
   | Readonly<{
-      kind: "suites";
+      kind: 'suites';
       names: readonly [SuiteName, ...SuiteName[]];
     }>
-  | Readonly<{ kind: "spec"; path: string }>;
+  | Readonly<{ kind: 'spec'; path: string }>;
 
 export class UnknownSuiteError extends Error {
   readonly suiteName: string;
@@ -284,9 +292,9 @@ export class UnknownSuiteError extends Error {
 
   constructor(suiteName: string) {
     super(
-      `Unknown E2E suite ${JSON.stringify(suiteName)}. Known suites: ${SUITE_NAMES.map((name) => JSON.stringify(name)).join(", ")}`,
+      `Unknown E2E suite ${JSON.stringify(suiteName)}. Known suites: ${SUITE_NAMES.map((name) => JSON.stringify(name)).join(', ')}`,
     );
-    this.name = "UnknownSuiteError";
+    this.name = 'UnknownSuiteError';
     this.suiteName = suiteName;
     this.knownSuiteNames = SUITE_NAMES;
   }
@@ -294,13 +302,13 @@ export class UnknownSuiteError extends Error {
 
 export class UnavailableSuiteError extends Error {
   readonly suiteName: SuiteName;
-  readonly targetId: E2ETarget["id"];
+  readonly targetId: E2ETarget['id'];
 
-  constructor(suiteName: SuiteName, targetId: E2ETarget["id"]) {
+  constructor(suiteName: SuiteName, targetId: E2ETarget['id']) {
     super(
       `E2E suite ${JSON.stringify(suiteName)} has no available specs on target ${JSON.stringify(targetId)}`,
     );
-    this.name = "UnavailableSuiteError";
+    this.name = 'UnavailableSuiteError';
     this.suiteName = suiteName;
     this.targetId = targetId;
   }
@@ -308,13 +316,13 @@ export class UnavailableSuiteError extends Error {
 
 export class UnavailableSpecError extends Error {
   readonly specPath: string;
-  readonly targetId: E2ETarget["id"];
+  readonly targetId: E2ETarget['id'];
 
-  constructor(specPath: string, targetId: E2ETarget["id"]) {
+  constructor(specPath: string, targetId: E2ETarget['id']) {
     super(
       `E2E spec ${JSON.stringify(specPath)} is unavailable on target ${JSON.stringify(targetId)}`,
     );
-    this.name = "UnavailableSpecError";
+    this.name = 'UnavailableSpecError';
     this.specPath = specPath;
     this.targetId = targetId;
   }
@@ -329,7 +337,7 @@ function isPrimarySuiteName(name: SuiteName): name is PrimarySuiteName {
 }
 
 export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
-  const normalized = spec.split("\\").join("/");
+  const normalized = spec.split('\\').join('/');
   return PRIMARY_SUITE_NAMES.filter((name) => {
     const dir = PRIMARY_SUITES[name].dir;
     return normalized === dir || normalized.startsWith(`${dir}/`);
@@ -345,20 +353,20 @@ export function resolveSuiteCandidates(name: string): readonly string[] {
       primarySuitesForSpec(spec).includes(name),
     );
   }
-  if (name === "smoke") {
+  if (name === 'smoke') {
     return discovered.filter((spec) => spec === FRAME_CREATION_SPEC);
   }
-  if (name === "creation") {
+  if (name === 'creation') {
     return discovered.filter((spec) =>
       spec.startsWith(`${CREATION_SPECS_DIR}/`),
     );
   }
-  if (name === "components") {
+  if (name === 'components') {
     return discovered.filter((spec) =>
       spec.startsWith(`${COMPONENT_SPECS_DIR}/`),
     );
   }
-  if (name === "tokens") {
+  if (name === 'tokens') {
     return discovered.filter((spec) => spec.startsWith(`${TOKEN_SPECS_DIR}/`));
   }
   return discovered.filter((spec) => {
@@ -371,21 +379,21 @@ export function resolveSuiteCandidates(name: string): readonly string[] {
 }
 
 function normalizeExplicitSpecPath(path: string): string {
-  const e2ePackageRoot = resolve(E2E_SPECS_DIR, "..");
+  const e2ePackageRoot = resolve(E2E_SPECS_DIR, '..');
   const absolutePath = isAbsolute(path)
     ? resolve(path)
     : resolve(e2ePackageRoot, path);
   const relativePath = relative(E2E_SPECS_DIR, absolutePath);
   if (
     isAbsolute(relativePath) ||
-    relativePath === ".." ||
+    relativePath === '..' ||
     relativePath.startsWith(`..${sep}`)
   ) {
     throw new Error(
       `Spec path ${JSON.stringify(path)} is outside the E2E specs directory`,
     );
   }
-  return `specs/${relativePath.split(sep).join("/")}`;
+  return `specs/${relativePath.split(sep).join('/')}`;
 }
 
 function targetAllowsEligibility(
@@ -404,7 +412,7 @@ function targetAllowsEligibility(
 export function requirementsForSpec(
   spec: string,
 ): readonly HarnessCapability[] {
-  const normalized = spec.split("\\").join("/");
+  const normalized = spec.split('\\').join('/');
   const primary = primarySuitesForSpec(normalized)[0];
   if (primary === undefined) return [];
   return [
@@ -416,7 +424,7 @@ export function requirementsForSpec(
 export function automationProfilesForSpec(
   spec: string,
 ): readonly AutomationProfileId[] | undefined {
-  const normalized = spec.split("\\").join("/");
+  const normalized = spec.split('\\').join('/');
   const exact = SPEC_ELIGIBILITY[normalized]?.automationProfiles;
   if (exact !== undefined) return exact;
   return SPEC_PROFILE_DOMAINS.find(
@@ -428,7 +436,7 @@ export function isSpecTargetEligible(
   target: Readonly<E2ETarget>,
   spec: string,
 ): boolean {
-  const normalized = spec.split("\\").join("/");
+  const normalized = spec.split('\\').join('/');
   const primary = primarySuitesForSpec(normalized)[0];
   return (
     primary !== undefined &&
@@ -446,7 +454,7 @@ export function isSpecProfileEligible(
   automationProfile: Readonly<AutomationProfile>,
   spec: string,
 ): boolean {
-  const normalized = spec.split("\\").join("/");
+  const normalized = spec.split('\\').join('/');
   if (
     !isSpecTargetEligible(target, normalized) ||
     !automationProfileTargets(automationProfile, target)
@@ -467,7 +475,7 @@ export function resolveSpecSelection(
   selection: SpecSelection,
   target: Readonly<E2ETarget>,
 ): readonly string[] {
-  if (selection.kind === "spec") {
+  if (selection.kind === 'spec') {
     const spec = normalizeExplicitSpecPath(selection.path);
     if (!discoverSpecs().includes(spec)) {
       throw new Error(
@@ -481,7 +489,7 @@ export function resolveSpecSelection(
   }
 
   if (selection.names.length === 0) {
-    throw new Error("E2E selection requires at least one suite");
+    throw new Error('E2E selection requires at least one suite');
   }
 
   const explicitOnly = new Set(EXPLICIT_ONLY_SPECS);
@@ -498,15 +506,15 @@ export function resolveSpecSelection(
   return discoverSpecs().filter((spec) => selected.has(spec));
 }
 
-export function executionForSpec(spec: string): PrimarySuiteDef["execution"] {
-  const normalized = spec.split("\\").join("/");
+export function executionForSpec(spec: string): PrimarySuiteDef['execution'] {
+  const normalized = spec.split('\\').join('/');
   const primary = primarySuitesForSpec(normalized)[0];
   if (primary === undefined) {
     throw new Error(
       `E2E spec ${JSON.stringify(spec)} does not belong to a primary suite`,
     );
   }
-  if (ISOLATED_SPECS.includes(normalized)) return "isolated";
+  if (ISOLATED_SPECS.includes(normalized)) return 'isolated';
   return PRIMARY_SUITES[primary].execution;
 }
 
@@ -578,7 +586,7 @@ function domainSuitePatterns(
   );
   return buildPrimarySuitePatterns({
     suiteGlob: e2eSpec(`${dir}/${SPEC_GLOB_SUFFIX}`),
-    execution: "resettable",
+    execution: 'resettable',
     excludedSpecs,
     isolatedSpecs,
     resolveSpec: e2eSpec,
@@ -590,12 +598,12 @@ export function wdioSuitesForTarget(
   automationProfile: Readonly<AutomationProfile>,
 ): Record<string, WdioSuiteSpecs> {
   const editor =
-    primarySuitePatterns("editor", target, automationProfile) ?? [];
+    primarySuitePatterns('editor', target, automationProfile) ?? [];
   const designAgent =
-    primarySuitePatterns("design-agent", target, automationProfile) ?? [];
+    primarySuitePatterns('design-agent', target, automationProfile) ?? [];
   const renderer =
-    primarySuitePatterns("renderer", target, automationProfile) ?? [];
-  const auth = primarySuitePatterns("auth", target, automationProfile) ?? [];
+    primarySuitePatterns('renderer', target, automationProfile) ?? [];
+  const auth = primarySuitePatterns('auth', target, automationProfile) ?? [];
   return {
     full: [...editor, ...designAgent, ...renderer, ...auth],
     editor,
@@ -611,10 +619,10 @@ export function wdioSuitesForTarget(
     ),
     smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
     tokens: domainSuitePatterns(TOKEN_SPECS_DIR, target, automationProfile),
-    "design-agent": designAgent,
+    'design-agent': designAgent,
     renderer,
     auth,
   };
 }
 
-export type { WdioSpecEntry, WdioSuiteSpecs } from "./suitePatterns.ts";
+export type { WdioSpecEntry, WdioSuiteSpecs } from './suitePatterns.ts';

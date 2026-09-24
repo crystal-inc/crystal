@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  resolveSceneTarget,
+  resolveSceneTargets,
   sceneTargetKey,
   type SceneTarget,
 } from '@repo/engine/scene';
@@ -36,15 +36,13 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
   const targetKey = targets.map(sceneTargetKey).join('\n');
   const canonicalTargets = useMemo(() => {
     if (!graph) return [];
-    return targets.flatMap((target) => {
-      if (target.kind === 'instance-layer' && !resolvedPageId) return [];
-      const resolved = resolveSceneTarget({
-        pageId: resolvedPageId ?? '',
-        graph,
-        components: doc.componentIndex,
-        target,
-      });
-      return resolved ? [resolved] : [];
+    return resolveSceneTargets({
+      pageId: resolvedPageId ?? '',
+      graph,
+      components: doc.componentIndex,
+      targets: targets.filter(
+        (target) => target.kind !== 'instance-layer' || resolvedPageId,
+      ),
     });
     // `version` refreshes effective source/override nodes while target identity
     // stays stable; `targetKey` avoids depending on transient Map identity.

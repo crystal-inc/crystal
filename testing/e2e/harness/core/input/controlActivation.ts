@@ -471,6 +471,14 @@ async function scrollMac2ControlIntoView(
     y: initialBounds.y + initialBounds.height / 2,
   });
 
+  // A named Mac2 activation is addressed by element id, not by geometry.
+  // XCTest can retain the pre-scroll AX rect for that id even after the page
+  // runtime has centered the DOM row; rejecting that stale rect prevents the
+  // real accessibility click from being attempted. Aimed controls are
+  // different: their post-scroll point is the click target, so they still
+  // require freshly verified visible bounds below.
+  if (!aimed) return initialBounds;
+
   const bounds = await driver.getElementRect(element.elementId);
   if (isVisible(bounds)) return bounds;
   throw new Error(

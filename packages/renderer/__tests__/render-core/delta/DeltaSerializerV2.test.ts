@@ -1,7 +1,8 @@
 import { uniformValue, perCornerValue } from '@repo/shared';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
   createStandaloneSceneGraph,
+  createTestComponentIndex,
   createTestNode,
 } from '@repo/engine/testing';
 import {
@@ -17,6 +18,10 @@ import {
   createNode,
   setPlainTextOnYFragment,
 } from '@repo/engine/nodes';
+import {
+  decodeNativeSceneSnapshot,
+  encodeNativeSceneSnapshot,
+} from '@repo/engine/serialization';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { DeltaWireRegistry } from '../../../src/render-core/delta/deltaWireRegistry';
@@ -49,6 +54,9 @@ import {
   INSTANCE_OVERRIDE_RECORD_OFFSETS,
   INSTANCE_OVERRIDE_RECORD_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
+import { setActiveTextLayoutMetricsProvider } from '../../../src/text-metrics';
+
+afterEach(() => setActiveTextLayoutMetricsProvider(null));
 
 /** Byte offset of the first record's body inside a buffer. */
 const FIRST_BODY_OFF = HEADER_SIZE + RECORD_TAG_V2_SIZE;
@@ -127,6 +135,42 @@ describe('DeltaSerializerV2', () => {
     expect(serializer.expectedTextLayoutRevision(text.id)).toBe(3);
 
     serializer.serializeBulk();
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+  });
+
+  it('restarts a descendant text revision after its retired subtree returns', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame');
+    frame.id = 'revision-frame';
+    const text = createNode('text', {
+      text: {
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          { runs: [{ text: 'restored child', marks: [] }] },
+        ]),
+      },
+    });
+    text.id = 'revision-text';
+    g.addNode(frame);
+    g.addNode(text, frame.id);
+    const localScene = new LocalScene(g);
+    const overlay = localScene.forOwner('revision-test');
+    const serializer = new DeltaSerializerV2(g, localScene);
+
+    serializer.serializeBulk();
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+
+    overlay.setHidden(frame.id, true);
+    serializer.serializeIncremental();
+    overlay.setHidden(frame.id, false);
+    serializer.serializeIncremental();
+
     expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
   });
 
@@ -350,6 +394,88 @@ describe('DeltaSerializerV2', () => {
     ]);
   });
 
+  it('keeps structural child order independent from auto-layout paint order', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 0 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          stacking: 'first-on-top',
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    const first = createTestNode('rect');
+    const last = createTestNode('rect');
+    g.addNode(frame);
+    g.addNode(first, frame.id);
+    g.addNode(last, frame.id);
+    const serializer = new DeltaSerializerV2(g, new LocalScene(g));
+    const pool = new DecodedPoolV2();
+
+    applyDeltaV2ToPool(pool, serializer.serializeBulk());
+
+    expect(g.getChildIds(frame.id)).toEqual([first.id, last.id]);
+    expect(pool.childrenOf(serializer.internedId(frame.id)!)).toEqual([
+      serializer.internedId(last.id),
+      serializer.internedId(first.id),
+    ]);
+
+    g.updateComponent(frame.id, 'children', {
+      flexLayout: {
+        ...g.getNode(frame.id)!.components.children!.flexLayout!,
+        stacking: 'last-on-top',
+      },
+    });
+    applyDeltaV2ToPool(pool, serializer.serializeIncremental());
+    expect(pool.childrenOf(serializer.internedId(frame.id)!)).toEqual([
+      serializer.internedId(first.id),
+      serializer.internedId(last.id),
+    ]);
+  });
+
+  it('expands one dirty auto-layout island once for a batch of sibling changes', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 0 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    graph.addNode(frame);
+    const children = Array.from({ length: 24 }, () => createTestNode('rect'));
+    for (const child of children) graph.addNode(child, frame.id);
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+    serializer.serializeBulk();
+    const childReads = vi.spyOn(graph, 'getChildIds');
+
+    serializer.serializeIncremental(new Set(children.map((child) => child.id)));
+
+    const frameReads = childReads.mock.calls.filter(
+      ([nodeId]) => nodeId === frame.id,
+    );
+    expect(frameReads).toHaveLength(3);
+  });
+
   it('insert-at-index emits a REORDER carrying the true mid-list order', () => {
     const g = createStandaloneSceneGraph();
     const frame = createTestNode('frame');
@@ -472,9 +598,7 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [
-                  { type: 'color', attrs: { value: '#0000ff' } },
-                ],
+                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
               },
             ],
           },
@@ -507,9 +631,7 @@ describe('DeltaSerializerV2', () => {
             runs: [
               {
                 text: 'Text',
-                marks: [
-                  { type: 'color', attrs: { value: '#0000ff' } },
-                ],
+                marks: [{ type: 'color', attrs: { value: '#0000ff' } }],
               },
             ],
           },
@@ -1811,6 +1933,558 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint16(fillsSection, true)).toBe(1);
     const effectsSection = fillsSection + 2 + 13;
     expect(view.getUint16(effectsSection, true)).toBe(0);
+  });
+
+  it('serializes transient current-layout occurrence geometry without persisting child overrides', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const sourceFlex = {
+      mode: 'flex' as const,
+      direction: 'horizontal' as const,
+      sizing: { horizontal: 'hug' as const, vertical: 'hug' as const },
+      alignment: { horizontal: 'start' as const, vertical: 'start' as const },
+      distribution: { mode: 'packed' as const, gap: 10 },
+      wrap: false,
+      counterAxis: { mode: 'auto' as const },
+      stacking: 'last-on-top' as const,
+      padding: { top: 5, right: 5, bottom: 5, left: 5 },
+      strokesIncludedInLayout: true,
+    };
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: sourceFlex,
+      },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const firstLayer = componentLayerId('first');
+    const secondLayer = componentLayerId('second');
+    const first = createTestNode('rect', {
+      componentLayer: { id: firstLayer },
+      transform: { x: 5, y: 5, width: 20, height: 10 },
+    });
+    first.id = 'first';
+    graph.addNode(first, variant.id);
+    const second = createTestNode('rect', {
+      componentLayer: { id: secondLayer },
+      transform: { x: 35, y: 5, width: 30, height: 10 },
+    });
+    second.id = 'second';
+    graph.addNode(second, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 100, y: 50, width: 70, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    instance.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout'],
+          },
+          value: {
+            kind: 'value',
+            value: {
+              ...sourceFlex,
+              distribution: { mode: 'packed', gap: 20 },
+              padding: { top: 10, right: 10, bottom: 10, left: 10 },
+            },
+          },
+        },
+      ],
+    };
+    graph.addNode(instance);
+    const components: ComponentIndexReader = {
+      resolveComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id
+          ? { address: { pageId, nodeId }, node: set, scene: graph }
+          : undefined,
+      getComponentSet: ({ pageId, nodeId }) =>
+        pageId === 'page' && nodeId === set.id
+          ? graph.getNode(set.id)
+          : undefined,
+      getVariant: ({ pageId, componentSetId, variantId }) =>
+        pageId === 'page' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? graph.getNode(variant.id)
+          : undefined,
+      getVariantLayer: ({ pageId, componentSetId, variantId, layerPath }) =>
+        pageId === 'page' &&
+        componentSetId === set.id &&
+        variantId === variant.id
+          ? graph.getNode(layerPath[0] === firstLayer ? first.id : second.id)
+          : undefined,
+      getInstances: () => [],
+    };
+    const registry = new DeltaWireRegistry();
+
+    const wire = collectInstanceOverrideWire(instance, graph, registry, {
+      pageId: 'page',
+      components,
+    })!;
+    const firstRecord = wire.records.find(
+      ({ sourceId }) => sourceId === registry.intern(first.id),
+    )!;
+    const secondRecord = wire.records.find(
+      ({ sourceId }) => sourceId === registry.intern(second.id),
+    )!;
+
+    expect(firstRecord.coreMask & INSTANCE_OVERRIDE_CORE_FLAGS.X).toBeTruthy();
+    expect(firstRecord).toMatchObject({ x: 10, y: 10 });
+    expect(secondRecord).toMatchObject({ x: 50, y: 10 });
+    expect(wire.rootTransform).toMatchObject({ width: 90, height: 30 });
+    expect(instance.components.instanceOverrides?.properties).toHaveLength(1);
+
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+      pageId: 'page',
+      components,
+    });
+    const view = new DataView(serializer.serializeBulk());
+    const instanceRecord = readRecords(view).find(
+      ({ bodyOff }) =>
+        view.getUint32(bodyOff + CORE_OFFSETS.id, true) ===
+        serializer.internedId(instance.id),
+    )!;
+    expect(view.getFloat32(instanceRecord.bodyOff + CORE_OFFSETS.w, true)).toBe(
+      90,
+    );
+    expect(view.getFloat32(instanceRecord.bodyOff + CORE_OFFSETS.h, true)).toBe(
+      30,
+    );
+  });
+
+  it('measures effective instance text before resolving enclosing Hug geometry', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 0 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 5, right: 5, bottom: 5, left: 5 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const labelLayer = componentLayerId('label');
+    const label = createTestNode('text', {
+      componentLayer: { id: labelLayer },
+      transform: { x: 5, y: 5, width: 20, height: 10 },
+    });
+    label.id = 'label';
+    label.components.text!.autoResize = 'auto-both';
+    setPlainTextOnYFragment(label.components.text!.doc, 'Base');
+    graph.addNode(label, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 30, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    // One encoded override fits the 4 KiB wire-batch admission ledger; measuring
+    // it independently for outer Flex and occurrence records would not.
+    const overrideText = 'x'.repeat(2_100);
+    instance.components.instanceOverrides = {
+      properties: [
+        {
+          layerPath: [labelLayer],
+          property: { kind: 'text-field', field: 'content' },
+          value: { kind: 'value', value: overrideText },
+        },
+      ],
+    };
+    graph.addNode(instance);
+    setActiveTextLayoutMetricsProvider({
+      internFont: () => 1,
+      measureText: ({ revision, document }) => {
+        const content = new TextDecoder().decode(document);
+        const width = content.includes(overrideText) ? 120 : 20;
+        return {
+          revision,
+          logicalSize: { width, height: 20 },
+          firstLine: { blockSize: 20, baselineFromTop: 15 },
+        };
+      },
+    });
+
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+      pageId: 'page',
+      components: createTestComponentIndex(graph),
+    });
+    const view = new DataView(serializer.serializeBulk());
+    const record = readRecords(view).find(
+      ({ bodyOff }) =>
+        view.getUint32(bodyOff + CORE_OFFSETS.id, true) ===
+        serializer.internedId(instance.id),
+    )!;
+
+    expect(view.getFloat32(record.bodyOff + CORE_OFFSETS.w, true)).toBe(130);
+    expect(view.getFloat32(record.bodyOff + CORE_OFFSETS.h, true)).toBe(30);
+  });
+
+  it('transports component-property visibility reflow and root Hug without explicit overrides', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'show-first',
+            name: 'Show first',
+            type: 'boolean',
+            defaultValue: true,
+          },
+        ],
+      },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 10 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 5, right: 5, bottom: 5, left: 5 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const first = createTestNode('rect', {
+      componentLayer: { id: componentLayerId('first') },
+      componentPropertyRefs: { visible: 'show-first' },
+      transform: { x: 5, y: 5, width: 20, height: 10 },
+    });
+    first.id = 'first';
+    graph.addNode(first, variant.id);
+    const second = createTestNode('rect', {
+      componentLayer: { id: componentLayerId('second') },
+      transform: { x: 35, y: 5, width: 30, height: 10 },
+    });
+    second.id = 'second';
+    graph.addNode(second, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 100, y: 50, width: 100, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    instance.components.componentProperties = {
+      values: { 'show-first': false },
+    };
+    const outer = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 130, height: 30 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 10 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 5, right: 5, bottom: 5, left: 5 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    outer.id = 'outer';
+    graph.addNode(outer);
+    graph.addNode(instance, outer.id);
+    const sibling = createTestNode('rect', {
+      transform: { x: 115, y: 5, width: 20, height: 10 },
+    });
+    sibling.id = 'sibling';
+    graph.addNode(sibling, outer.id);
+    let publish: ((change: ComponentIndexChange) => void) | undefined;
+    const reader = createTestComponentIndex(graph);
+    const components: ComponentIndexReader & ComponentIndexChangeSource = {
+      ...reader,
+      subscribeComponentIndex: (listener) => {
+        publish = listener;
+        return () => {
+          publish = undefined;
+        };
+      },
+    };
+    const registry = new DeltaWireRegistry();
+
+    const occurrence = collectInstanceOverrideWire(instance, graph, registry, {
+      pageId: 'page',
+      components,
+    })!;
+
+    expect(instance.components.instanceOverrides?.properties).toEqual([]);
+    expect(occurrence.rootTransform).toMatchObject({ width: 40, height: 20 });
+    expect(
+      occurrence.records.find(
+        ({ sourceId }) => sourceId === registry.intern(second.id),
+      ),
+    ).toMatchObject({ x: 5, y: 5 });
+
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph), {
+      pageId: 'page',
+      components,
+    });
+    const view = new DataView(serializer.serializeBulk());
+    const core = (wire: DataView, id: string): DecodedRecord =>
+      readRecords(wire).find(
+        ({ op, bodyOff }) =>
+          op === OPS.UPSERT &&
+          wire.getUint32(bodyOff + CORE_OFFSETS.id, true) ===
+            serializer.internedId(id),
+      )!;
+    const instanceRecord = core(view, instance.id);
+    const outerRecord = core(view, outer.id);
+    const siblingRecord = core(view, sibling.id);
+    expect(view.getFloat32(instanceRecord.bodyOff + CORE_OFFSETS.w, true)).toBe(
+      40,
+    );
+    expect(view.getFloat32(instanceRecord.bodyOff + CORE_OFFSETS.h, true)).toBe(
+      20,
+    );
+    expect(view.getFloat32(outerRecord.bodyOff + CORE_OFFSETS.w, true)).toBe(
+      80,
+    );
+    expect(view.getFloat32(siblingRecord.bodyOff + CORE_OFFSETS.x, true)).toBe(
+      55,
+    );
+
+    graph.updateComponent(instance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'padding', 'left'],
+          },
+          value: { kind: 'value', value: 9 },
+        },
+      ],
+    });
+    const overrideIncremental = new DataView(
+      serializer.serializeIncremental(new Set([instance.id])),
+    );
+    expect(
+      overrideIncremental.getFloat32(
+        core(overrideIncremental, instance.id).bodyOff + CORE_OFFSETS.w,
+        true,
+      ),
+    ).toBe(44);
+    expect(
+      overrideIncremental.getFloat32(
+        core(overrideIncremental, outer.id).bodyOff + CORE_OFFSETS.w,
+        true,
+      ),
+    ).toBe(84);
+    expect(
+      overrideIncremental.getFloat32(
+        core(overrideIncremental, sibling.id).bodyOff + CORE_OFFSETS.x,
+        true,
+      ),
+    ).toBe(59);
+
+    graph.updateComponent(second.id, 'transform', { width: 40 });
+    publish?.({
+      pageId: 'page',
+      nodeIds: new Set([second.id]),
+      componentSetIds: new Set([set.id]),
+    });
+    const incremental = new DataView(
+      serializer.serializeIncremental(new Set()),
+    );
+    const nextInstance = core(incremental, instance.id);
+    const nextOuter = core(incremental, outer.id);
+    const nextSibling = core(incremental, sibling.id);
+    expect(
+      incremental.getFloat32(nextInstance.bodyOff + CORE_OFFSETS.w, true),
+    ).toBe(54);
+    expect(
+      incremental.getFloat32(nextOuter.bodyOff + CORE_OFFSETS.w, true),
+    ).toBe(94);
+    expect(
+      incremental.getFloat32(nextSibling.bodyOff + CORE_OFFSETS.x, true),
+    ).toBe(69);
+
+    const hydrated = decodeNativeSceneSnapshot(
+      encodeNativeSceneSnapshot(graph, graph.getRootIds()),
+    );
+    const hydratedSerializer = new DeltaSerializerV2(
+      hydrated,
+      new LocalScene(hydrated),
+      {
+        pageId: 'page',
+        components: createTestComponentIndex(hydrated),
+      },
+    );
+    const hydratedBulk = new DataView(hydratedSerializer.serializeBulk());
+    const hydratedCore = (id: string): DecodedRecord =>
+      readRecords(hydratedBulk).find(
+        ({ op, bodyOff }) =>
+          op === OPS.UPSERT &&
+          hydratedBulk.getUint32(bodyOff + CORE_OFFSETS.id, true) ===
+            hydratedSerializer.internedId(id),
+      )!;
+    expect(
+      hydratedBulk.getFloat32(
+        hydratedCore(instance.id).bodyOff + CORE_OFFSETS.w,
+        true,
+      ),
+    ).toBe(54);
+    expect(
+      hydratedBulk.getFloat32(
+        hydratedCore(outer.id).bodyOff + CORE_OFFSETS.w,
+        true,
+      ),
+    ).toBe(94);
+    expect(
+      hydratedBulk.getFloat32(
+        hydratedCore(sibling.id).bodyOff + CORE_OFFSETS.x,
+        true,
+      ),
+    ).toBe(69);
+    expect(
+      new DataView(
+        hydratedSerializer.serializeIncremental(new Set()),
+      ).getUint32(6, true),
+    ).toBe(0);
+
+    const flex = variant.components.children!.flexLayout!;
+    graph.updateComponent(variant.id, 'children', {
+      flexLayout: {
+        ...flex,
+        distribution: { ...flex.distribution, gap: Number.NaN },
+      },
+    });
+    publish?.({
+      pageId: 'page',
+      nodeIds: new Set([variant.id]),
+      componentSetIds: new Set([set.id]),
+    });
+    const arrival = createTestNode('rect');
+    arrival.id = 'arrival-before-failed-projection';
+    graph.addNode(arrival);
+    expect(() =>
+      serializer.serializeIncremental(new Set([arrival.id])),
+    ).toThrow(
+      /layout projection failed|refusing stale native geometry|contains a non-finite number/,
+    );
+
+    graph.updateComponent(variant.id, 'children', {
+      flexLayout: {
+        ...flex,
+        distribution: { ...flex.distribution, gap: 10 },
+      },
+    });
+    publish?.({
+      pageId: 'page',
+      nodeIds: new Set([variant.id]),
+      componentSetIds: new Set([set.id]),
+    });
+    const recovery = new DataView(serializer.serializeIncremental(new Set()));
+    expect(recovery.getUint16(10, true) & HEADER_FLAGS.BULK).toBe(
+      HEADER_FLAGS.BULK,
+    );
+    expect(
+      recovery.getFloat32(
+        core(recovery, instance.id).bodyOff + CORE_OFFSETS.w,
+        true,
+      ),
+    ).toBe(54);
+    expect(core(recovery, arrival.id)).toBeDefined();
+    expect(
+      new DataView(serializer.serializeIncremental(new Set())).getUint32(
+        6,
+        true,
+      ),
+    ).toBe(0);
+  });
+
+  it('materializes thousands of direct occurrence overrides in one keyed walk', () => {
+    const graph = createStandaloneSceneGraph();
+    const variantId = 'scale-variant';
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: variantId, variantAxes: [] },
+    });
+    set.id = 'scale-set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = variantId;
+    graph.addNode(variant, set.id);
+    const overrides = [];
+    for (let index = 0; index < 2_000; index += 1) {
+      const logicalId = componentLayerId(`scale-${index}`);
+      const child = createTestNode('rect', {
+        componentLayer: { id: logicalId },
+      });
+      child.id = `scale-child-${index}`;
+      graph.addNode(child, variant.id);
+      overrides.push({
+        layerPath: [logicalId],
+        property: {
+          kind: 'component-field' as const,
+          component: 'appearance' as const,
+          path: ['opacity'] as const,
+        },
+        value: { kind: 'value' as const, value: 0.5 },
+      });
+    }
+    const instance = createInstanceNode({
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId,
+    });
+    instance.id = 'scale-instance';
+    instance.components.instanceOverrides = { properties: overrides };
+    graph.addNode(instance);
+
+    const wire = collectInstanceOverrideWire(
+      instance,
+      graph,
+      new DeltaWireRegistry(),
+      { pageId: 'page', components: createTestComponentIndex(graph) },
+    );
+
+    expect(wire?.records).toHaveLength(2_000);
   });
 
   it('projects normalized descendant overrides to the active source and carries one canonical hash', () => {

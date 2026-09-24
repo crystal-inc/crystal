@@ -68,7 +68,21 @@ type PMBlock = {
  * the returned array themselves.
  */
 export function scanDocFonts(scene: SceneLike): UsedFont[] {
-  return scanFontUsage(scene).map(({ family, weight, italic }) => ({
+  return usedFonts(scanFontUsage(scene));
+}
+
+/** Font tuples used by one text node, without constructing a scene adapter. */
+export function scanTextNodeFonts(node: BaseNode): UsedFont[] {
+  return usedFonts(scanFontUsageNodes([node]));
+}
+
+/** Font tuples plus codepoints used by one text node. */
+export function scanTextNodeFontUsages(node: BaseNode): UsedFontUsage[] {
+  return fontUsages(scanFontUsageNodes([node]));
+}
+
+function usedFonts(usages: readonly MutableFontUsage[]): UsedFont[] {
+  return usages.map(({ family, weight, italic }) => ({
     family,
     weight,
     italic,
@@ -77,7 +91,11 @@ export function scanDocFonts(scene: SceneLike): UsedFont[] {
 
 /** Font tuples plus the unique codepoints each tuple must render. */
 export function scanDocFontUsages(scene: SceneLike): UsedFontUsage[] {
-  return scanFontUsage(scene).map(({ family, weight, italic, codepoints }) => ({
+  return fontUsages(scanFontUsage(scene));
+}
+
+function fontUsages(usages: readonly MutableFontUsage[]): UsedFontUsage[] {
+  return usages.map(({ family, weight, italic, codepoints }) => ({
     family,
     weight,
     italic,
@@ -86,8 +104,12 @@ export function scanDocFontUsages(scene: SceneLike): UsedFontUsage[] {
 }
 
 function scanFontUsage(scene: SceneLike): MutableFontUsage[] {
+  return scanFontUsageNodes(scene.getAllNodes().values());
+}
+
+function scanFontUsageNodes(nodes: Iterable<BaseNode>): MutableFontUsage[] {
   const used = new Map<string, MutableFontUsage>();
-  for (const node of scene.getAllNodes().values()) {
+  for (const node of nodes) {
     if (!hasComponent(node, 'text')) continue;
     const fragment = node.components.text.doc;
     if (!(fragment instanceof Y.XmlFragment)) continue;

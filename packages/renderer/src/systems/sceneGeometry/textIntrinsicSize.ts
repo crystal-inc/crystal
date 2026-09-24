@@ -65,6 +65,20 @@ interface CacheEntry {
   readonly metrics: TextLayoutMetrics;
 }
 
+/** One synchronous pass may ask first for sizing and then for the same baseline. */
+interface PassCacheEntry {
+  readonly provider: TextLayoutMetricsProvider;
+  readonly doc: TextComponent['doc'];
+  readonly autoResize: TextComponent['autoResize'];
+  readonly verticalAlign: TextComponent['verticalAlign'];
+  readonly textTruncation: TextComponent['textTruncation'];
+  readonly maxLines: TextComponent['maxLines'];
+  readonly constraintWidth: number;
+  readonly constraintHeight: number;
+  readonly emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined;
+  readonly metrics: TextLayoutMetrics;
+}
+
 /**
  * Per-provider measurement memory, keyed WEAKLY so a torn-down engine's cache
  * goes with it.
@@ -76,6 +90,18 @@ interface CacheEntry {
 const cachesByProvider = new WeakMap<
   TextLayoutMetricsProvider,
   Map<string, CacheEntry>
+>();
+
+/**
+ * Same-pass memoization keyed by the admission ledger itself. The ledger is
+ * created once per fixpoint pass, so this cannot leak an answer across graph
+ * mutations or frames. It avoids doing and charging the identical
+ * flatten/encode twice when intrinsic sizing is immediately followed by a
+ * baseline query for the same effective constraints.
+ */
+const passCachesByAdmission = new WeakMap<
+  TextMeasurementAdmission,
+  Map<string, PassCacheEntry>
 >();
 
 /**
@@ -103,6 +129,42 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
     if (left[index] !== right[index]) return false;
   }
   return true;
+}
+
+function sameEmptyParagraphStyle(
+  left: FlatTextEmptyParagraphStyle | undefined,
+  right: FlatTextEmptyParagraphStyle | undefined,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.fontFamily === right.fontFamily &&
+    left.fontWeight === right.fontWeight &&
+    left.italic === right.italic &&
+    left.fontSize === right.fontSize &&
+    JSON.stringify(left.lineHeight) === JSON.stringify(right.lineHeight)
+  );
+}
+
+function samePassInput(
+  entry: PassCacheEntry,
+  provider: TextLayoutMetricsProvider,
+  text: TextComponent,
+  constraintWidth: number,
+  constraintHeight: number,
+  emptyParagraphStyle: FlatTextEmptyParagraphStyle | undefined,
+): boolean {
+  return (
+    entry.provider === provider &&
+    entry.doc === text.doc &&
+    entry.autoResize === text.autoResize &&
+    entry.verticalAlign === text.verticalAlign &&
+    entry.textTruncation === text.textTruncation &&
+    entry.maxLines === text.maxLines &&
+    entry.constraintWidth === constraintWidth &&
+    entry.constraintHeight === constraintHeight &&
+    sameEmptyParagraphStyle(entry.emptyParagraphStyle, emptyParagraphStyle)
+  );
 }
 
 /**
@@ -253,6 +315,43 @@ export function measureTextIntrinsic(
     transform.height,
   );
 
+  const passCache = admission
+    ? (passCachesByAdmission.get(admission) ?? new Map<string, PassCacheEntry>())
+    : undefined;
+  if (admission && !passCachesByAdmission.has(admission)) {
+    passCachesByAdmission.set(admission, passCache!);
+  }
+  const samePass = passCache?.get(nodeId);
+  if (
+    samePass &&
+    samePassInput(
+      samePass,
+      provider,
+      text,
+      constraintWidth,
+      constraintHeight,
+      emptyParagraphStyle,
+    )
+  ) {
+    return samePass.metrics;
+  }
+
+  const rememberForPass = (metrics: TextLayoutMetrics): TextLayoutMetrics => {
+    passCache?.set(nodeId, {
+      provider,
+      doc: text.doc,
+      autoResize: text.autoResize,
+      verticalAlign: text.verticalAlign,
+      textTruncation: text.textTruncation,
+      maxLines: text.maxLines,
+      constraintWidth,
+      constraintHeight,
+      emptyParagraphStyle,
+      metrics,
+    });
+    return metrics;
+  };
+
   // Flatten and encode FIRST, then compare: the document is what actually
   // decides whether the answer can have changed, and it is only knowable once
   // encoded. The encode is linear in the document; the layout it guards is not.
@@ -277,7 +376,7 @@ export function measureTextIntrinsic(
     previous.constraintHeight === constraintHeight &&
     sameBytes(previous.document, probe.document)
   ) {
-    return previous.metrics;
+    return rememberForPass(previous.metrics);
   }
 
   const revision = previous ? (previous.revision + 1) >>> 0 : 0;
@@ -297,5 +396,5 @@ export function measureTextIntrinsic(
     revision,
     metrics,
   });
-  return metrics;
+  return rememberForPass(metrics);
 }

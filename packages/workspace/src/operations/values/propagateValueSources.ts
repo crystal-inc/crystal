@@ -20,7 +20,7 @@
 
 import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
 import type { ValueSource } from '@repo/engine/nodes';
-import { compositePropertySourceTargetForBinding, compositePropertySourceTargetForToken, isPropertySourceTarget, preparePropertySource, type PropertySourceResult, resolveAndWriteSource, asPureReference, type TokenPreviewOwner, type TokenStore } from '@repo/engine/tokens';
+import { compositePropertySourceTargetForBinding, compositePropertySourceTargetForToken, findReferences, isPropertySourceTarget, preparePropertySource, type PropertySourceResult, resolveAndWriteSource, asPureReference, type TokenPreviewOwner, type TokenResolutionSnapshot, type TokenStore, type TokenValue } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import {
   consumerAddressKey,
@@ -35,7 +35,15 @@ import {
 
 export interface ValueSourcePropagationOptions {
   readonly excludePreviewOwner?: TokenPreviewOwner;
+  /** Product-layer capability for settling the existing geometry projection in the same action. */
+  readonly onConsumersResolved?: (
+    pageId: string,
+    graph: SceneGraphLike,
+    consumers: readonly ConsumerAddress[],
+  ) => void;
 }
+
+export type ValueSourceResolutionSnapshot = ReadonlyMap<string, string>;
 
 /**
  * Re-resolve every node whose value sources reference one of `changedPaths`.
@@ -78,10 +86,10 @@ export function propagateValueSources(
     if (!doc.getPage(pageId)) continue;
     const graph = mutation.scene(pageId);
     const preparedComposites = new Set<string>();
+    const resolvedConsumers: ConsumerAddress[] = [];
     graph.batchUpdate(() => {
       for (const address of consumers.values()) {
-        propertySourceResults.push(
-          ...resolveAndWriteConsumer(
+        const results = resolveAndWriteConsumer(
             doc,
             mutation,
             tokenStore,
@@ -89,10 +97,14 @@ export function propagateValueSources(
             address,
             preparedComposites,
             options,
-          ),
-        );
+          );
+        propertySourceResults.push(...results);
+        if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
       }
     });
+    if (resolvedConsumers.length > 0) {
+      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
+    }
   }
   return propertySourceResults;
 }
@@ -119,10 +131,10 @@ export function propagateAllValueSources(
     if (!doc.getPage(pageId)) continue;
     const graph = mutation.scene(pageId);
     const preparedComposites = new Set<string>();
+    const resolvedConsumers: ConsumerAddress[] = [];
     graph.batchUpdate(() => {
       for (const address of consumers) {
-        propertySourceResults.push(
-          ...resolveAndWriteConsumer(
+        const results = resolveAndWriteConsumer(
             doc,
             mutation,
             tokenStore,
@@ -130,12 +142,146 @@ export function propagateAllValueSources(
             address,
             preparedComposites,
             options,
-          ),
-        );
+          );
+        propertySourceResults.push(...results);
+        if (results.some(({ ok }) => ok)) resolvedConsumers.push(address);
       }
     });
+    if (resolvedConsumers.length > 0) {
+      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
+    }
   }
   return propertySourceResults;
+}
+
+/** Capture only the Token dependency state visible at each indexed consumer. */
+export function captureValueSourceResolutions(
+  doc: WorkspaceDoc,
+  options: ValueSourcePropagationOptions = {},
+): ValueSourceResolutionSnapshot {
+  const captured = new Map<string, string>();
+  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+    const source = doc.valueSourceIndex.getSource(address);
+    if (!source) continue;
+    const snapshot = getNodeAwareResolutionSnapshot(
+      doc,
+      address.pageId,
+      address.sceneTarget,
+      options,
+    );
+    captured.set(
+      consumerAddressKey(address),
+      consumerResolutionFingerprint(source, snapshot),
+    );
+  }
+  return captured;
+}
+
+/** Re-resolve precisely the consumers whose effective Theme dependency state changed. */
+export function propagateChangedValueSources(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  before: ValueSourceResolutionSnapshot,
+  options: ValueSourcePropagationOptions = {},
+): readonly PropertySourceResult[] {
+  const changedByPage = new Map<string, ConsumerAddress[]>();
+  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+    const source = doc.valueSourceIndex.getSource(address);
+    if (!source) continue;
+    const snapshot = getNodeAwareResolutionSnapshot(
+      doc,
+      address.pageId,
+      address.sceneTarget,
+      options,
+    );
+    if (
+      before.get(consumerAddressKey(address)) ===
+      consumerResolutionFingerprint(source, snapshot)
+    ) {
+      continue;
+    }
+    const page = changedByPage.get(address.pageId);
+    if (page) page.push(address);
+    else changedByPage.set(address.pageId, [address]);
+  }
+
+  const results: PropertySourceResult[] = [];
+  for (const [pageId, consumers] of changedByPage) {
+    if (!doc.getPage(pageId)) continue;
+    const graph = mutation.scene(pageId);
+    const preparedComposites = new Set<string>();
+    const resolvedConsumers: ConsumerAddress[] = [];
+    graph.batchUpdate(() => {
+      for (const address of consumers) {
+        const consumerResults = resolveAndWriteConsumer(
+          doc,
+          mutation,
+          doc.tokenStore,
+          graph,
+          address,
+          preparedComposites,
+          options,
+        );
+        results.push(...consumerResults);
+        if (consumerResults.some(({ ok }) => ok)) {
+          resolvedConsumers.push(address);
+        }
+      }
+    });
+    if (resolvedConsumers.length > 0) {
+      options.onConsumersResolved?.(pageId, graph, resolvedConsumers);
+    }
+  }
+  return results;
+}
+
+function consumerResolutionFingerprint(
+  source: ValueSource,
+  snapshot: TokenResolutionSnapshot,
+): string {
+  const dependencies: unknown[] = [];
+  const visited = new Set<string>();
+  const visit = (path: string): void => {
+    if (visited.has(path)) return;
+    visited.add(path);
+    const token = snapshot.flatContext.get(path);
+    dependencies.push([
+      path,
+      snapshot.enabledPaths.has(path),
+      token?.type ?? null,
+      token?.value ?? null,
+    ]);
+    if (!token) return;
+    for (const reference of referencesInTokenValue(token.value)) visit(reference);
+  };
+  for (const reference of findReferences(source.source)) visit(reference);
+  if (source.modifier) {
+    for (const value of Object.values(source.modifier)) {
+      if (typeof value === 'string') {
+        for (const reference of findReferences(value)) visit(reference);
+      }
+    }
+  }
+  return JSON.stringify(dependencies);
+}
+
+function referencesInTokenValue(value: TokenValue): readonly string[] {
+  const references: string[] = [];
+  const visit = (candidate: unknown): void => {
+    if (typeof candidate === 'string') {
+      references.push(...findReferences(candidate));
+      return;
+    }
+    if (Array.isArray(candidate)) {
+      for (const item of candidate) visit(item);
+      return;
+    }
+    if (candidate && typeof candidate === 'object') {
+      for (const item of Object.values(candidate)) visit(item);
+    }
+  };
+  visit(value);
+  return references;
 }
 
 /**

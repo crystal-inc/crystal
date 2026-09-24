@@ -1,9 +1,7 @@
 import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import type { Stroke } from '@repo/paint';
-import {
-  strokeScalarWidth,
-} from '@repo/paint';
+import { strokeScalarWidth } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { cloneNode } from '../../src/nodes/clone';
@@ -16,7 +14,9 @@ import type { NodeType } from '../../src/nodes/types';
 const BLACK = { r: 0, g: 0, b: 0, a: 1 };
 
 function rectWithStroke(stroke: Stroke) {
-  const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 } });
+  const node = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+  });
   node.components.strokes = { strokes: [stroke] };
   return node;
 }
@@ -32,7 +32,9 @@ describe('StrokeWeight CRDT round-trip through SceneGraph', () => {
       visible: true,
     });
     graph.addNode(node);
-    expect(graph.getNode(node.id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(3));
+    expect(
+      graph.getNode(node.id)?.components.strokes?.strokes[0]?.weight,
+    ).toEqual(uniformValue(3));
   });
 
   it('round-trips a PER-SIDE stroke weight (edge order preserved)', () => {
@@ -46,19 +48,26 @@ describe('StrokeWeight CRDT round-trip through SceneGraph', () => {
       visible: true,
     });
     graph.addNode(node);
-    expect(graph.getNode(node.id)?.components.strokes?.strokes[0]?.weight).toEqual(weight);
+    expect(
+      graph.getNode(node.id)?.components.strokes?.strokes[0]?.weight,
+    ).toEqual(weight);
   });
 });
 
 describe('decodeStrokeWeight (fail-closed persisted decode)', () => {
   it('accepts a valid uniform weight', () => {
-    expect(decodeStrokeWeight({ kind: 'uniform', value: 2 })).toEqual(uniformValue(2));
+    expect(decodeStrokeWeight({ kind: 'uniform', value: 2 })).toEqual(
+      uniformValue(2),
+    );
   });
 
   it('accepts a valid per-side weight', () => {
-    expect(decodeStrokeWeight({ kind: 'per-side', values: { top: 1, right: 2, bottom: 3, left: 4 } })).toEqual(
-      perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }),
-    );
+    expect(
+      decodeStrokeWeight({
+        kind: 'per-side',
+        values: { top: 1, right: 2, bottom: 3, left: 4 },
+      }),
+    ).toEqual(perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }));
   });
 
   it('throws a typed SceneSchemaError on a corrupt weight (bare number, never NaN, never clamp)', () => {
@@ -66,11 +75,18 @@ describe('decodeStrokeWeight (fail-closed persisted decode)', () => {
   });
 
   it('throws on a NaN / negative / missing-edge weight', () => {
-    expect(() => decodeStrokeWeight({ kind: 'uniform', value: NaN })).toThrow(SceneSchemaError);
-    expect(() => decodeStrokeWeight({ kind: 'uniform', value: -1 })).toThrow(SceneSchemaError);
-    expect(() => decodeStrokeWeight({ kind: 'per-side', values: { top: 1, right: 2, bottom: 3 } })).toThrow(
+    expect(() => decodeStrokeWeight({ kind: 'uniform', value: NaN })).toThrow(
       SceneSchemaError,
     );
+    expect(() => decodeStrokeWeight({ kind: 'uniform', value: -1 })).toThrow(
+      SceneSchemaError,
+    );
+    expect(() =>
+      decodeStrokeWeight({
+        kind: 'per-side',
+        values: { top: 1, right: 2, bottom: 3 },
+      }),
+    ).toThrow(SceneSchemaError);
   });
 
   it('the thrown error is tagged to the strokes component', () => {
@@ -79,7 +95,9 @@ describe('decodeStrokeWeight (fail-closed persisted decode)', () => {
       throw new Error('expected throw');
     } catch (err) {
       expect(err).toBeInstanceOf(SceneSchemaError);
-      expect((err as SceneSchemaError).issue).toMatchObject({ component: 'strokes' });
+      expect((err as SceneSchemaError).issue).toMatchObject({
+        component: 'strokes',
+      });
     }
   });
 });
@@ -116,21 +134,45 @@ describe('stroke outset reads through the scalar reducer', () => {
     });
     graph.addNode(node);
     // outside → outset === scalar width === max side (8)
-    expect(getNodeStrokeOutset(graph.getNode(node.id)!)).toBe(strokeScalarWidth(perSideValue({ top: 1, right: 8, bottom: 1, left: 1 })));
+    expect(getNodeStrokeOutset(graph.getNode(node.id)!)).toBe(
+      strokeScalarWidth(perSideValue({ top: 1, right: 8, bottom: 1, left: 1 })),
+    );
     expect(getNodeStrokeOutset(graph.getNode(node.id)!)).toBe(8);
   });
 });
 
-describe('supportsPerSideStroke — rectangular-only eligibility', () => {
-  it('is true ONLY for rect', () => {
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+describe('supportsPerSideStroke — rectangular box eligibility', () => {
+  it('is true for rectangles and frames (including component/instance frames)', () => {
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     expect(supportsPerSideStroke(rect)).toBe(true);
+    expect(supportsPerSideStroke(frame)).toBe(true);
   });
 
   it('is false for every other stroke-bearing node type', () => {
-    const nonRect: NodeType[] = ['ellipse', 'frame', 'text', 'line', 'arrow', 'image', 'path', 'section', 'polygon', 'star'];
+    const nonRect: NodeType[] = [
+      'ellipse',
+      'text',
+      'line',
+      'arrow',
+      'image',
+      'path',
+      'section',
+      'polygon',
+      'star',
+    ];
     for (const type of nonRect) {
-      expect(supportsPerSideStroke(createNode(type, { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }))).toBe(false);
+      expect(
+        supportsPerSideStroke(
+          createNode(type, {
+            transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+          }),
+        ),
+      ).toBe(false);
     }
   });
 });
