@@ -21,6 +21,7 @@ export interface DocumentSyncRuntime {
   /** Detach the editor without cancelling the application-owned job. */
   ensureConnected(document: WorkspaceDoc, onConnected: () => void): () => void;
   enqueueLargeUpdate(input: LargeUpdateInput): Promise<LargeUpdateReceipt>;
+  waitForPendingUpdates(workspaceId: string): Promise<void>;
 }
 
 type Listener = { document: WorkspaceDoc; connected(): void };
@@ -42,7 +43,12 @@ export function createDocumentSyncRuntime(input: {
     onReceipt: (record: OutboxRecord, receipt: DocumentSyncReceipt) => void,
   ): Pick<
     DocumentSyncCoordinator,
-    'enqueueSeed' | 'enqueueUpdate' | 'hasPendingSeed' | 'resume' | 'stop'
+    | 'enqueueSeed'
+    | 'enqueueUpdate'
+    | 'hasPendingSeed'
+    | 'hasPendingUpdate'
+    | 'resume'
+    | 'stop'
   >;
   openDocument?: typeof WorkspaceDoc.open;
 }): DocumentSyncRuntime {
@@ -52,7 +58,15 @@ export function createDocumentSyncRuntime(input: {
   const jobs = new Map<string, Job>();
   const waiting = new Map<
     string,
-    { resolve(receipt: LargeUpdateReceipt): void; reject(error: unknown): void }
+    {
+      workspaceId: string;
+      resolve(receipt: LargeUpdateReceipt): void;
+      reject(error: unknown): void;
+    }
+  >();
+  const outgoingWaiters = new Map<
+    string,
+    Set<{ resolve(): void; reject(error: unknown): void }>
   >();
   let started = false;
   let controller = new AbortController();
@@ -98,8 +112,25 @@ export function createDocumentSyncRuntime(input: {
       });
       waiting.get(key)?.resolve(receipt);
       waiting.delete(key);
+      void releaseOutgoing(record.workspaceId).catch(retry);
     }
   });
+
+  async function releaseOutgoing(workspaceId: string) {
+    const listeners = outgoingWaiters.get(workspaceId);
+    if (!listeners || !authorized() || accountId === null) return;
+    if (await coordinator.hasPendingUpdate(accountId, workspaceId)) return;
+    // An enqueue is registered before its first await; include bytes that are
+    // still being frozen and not yet visible in the durable identity index.
+    if (
+      !authorized() ||
+      outgoingWaiters.get(workspaceId) !== listeners ||
+      [...waiting.values()].some((item) => item.workspaceId === workspaceId)
+    )
+      return;
+    outgoingWaiters.delete(workspaceId);
+    for (const listener of listeners) listener.resolve();
+  }
 
   function retry(error: unknown) {
     if (!available()) return;
@@ -214,6 +245,8 @@ export function createDocumentSyncRuntime(input: {
       if (job.status === 'ready') notify(job);
       else void prepare(id, job);
     }
+    for (const id of outgoingWaiters.keys())
+      void releaseOutgoing(id).catch(retry);
   }
   function pause() {
     clearTimeout(timer);
@@ -244,6 +277,10 @@ export function createDocumentSyncRuntime(input: {
         for (const pending of waiting.values())
           pending.reject(new Error('The document sync session ended.'));
         waiting.clear();
+        for (const listeners of outgoingWaiters.values())
+          for (const listener of listeners)
+            listener.reject(new Error('The document sync session ended.'));
+        outgoingWaiters.clear();
       };
     },
     ensureConnected(document, connected) {
@@ -263,13 +300,23 @@ export function createDocumentSyncRuntime(input: {
         job.listeners.delete(listener);
       };
     },
+    waitForPendingUpdates(workspaceId) {
+      if (!authorized())
+        return Promise.reject(new Error('The upload account changed.'));
+      return new Promise<void>((resolve, reject) => {
+        const listeners = outgoingWaiters.get(workspaceId) ?? new Set();
+        listeners.add({ resolve, reject });
+        outgoingWaiters.set(workspaceId, listeners);
+        void releaseOutgoing(workspaceId).catch(reject);
+      });
+    },
     async enqueueLargeUpdate(update) {
       if (!authorized() || accountId === null)
         throw new Error('The upload account changed.');
       const key = updateKey(update);
       if (waiting.has(key)) throw new Error('This update is already queued.');
       const receipt = new Promise<LargeUpdateReceipt>((resolve, reject) => {
-        waiting.set(key, { resolve, reject });
+        waiting.set(key, { workspaceId: update.workspaceId, resolve, reject });
       });
       // Attach a rejection observer before asynchronous local persistence.
       void receipt.catch(() => undefined);
@@ -279,6 +326,7 @@ export function createDocumentSyncRuntime(input: {
         return await receipt;
       } catch (error) {
         waiting.delete(key);
+        void releaseOutgoing(update.workspaceId).catch(retry);
         throw error;
       }
     },

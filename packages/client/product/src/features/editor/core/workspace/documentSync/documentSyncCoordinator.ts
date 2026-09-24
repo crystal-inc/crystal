@@ -55,6 +55,10 @@ export class DocumentSyncCoordinator {
     return this.dependencies.outbox.hasSeed(accountId, workspaceId);
   }
 
+  hasPendingUpdate(accountId: string, workspaceId: string): Promise<boolean> {
+    return this.dependencies.outbox.hasUpdate(accountId, workspaceId);
+  }
+
   async enqueueUpdate(input: UpdateInput): Promise<void> {
     await this.dependencies.outbox.freezeUpdate(input);
   }
@@ -180,8 +184,8 @@ export class DocumentSyncCoordinator {
             'The update receipt does not match the pending update.',
           );
       }
-      this.dependencies.onReceipt?.(record, receipt);
       await outbox.remove(record.operationId);
+      this.dependencies.onReceipt?.(record, receipt);
     }
   }
 }
