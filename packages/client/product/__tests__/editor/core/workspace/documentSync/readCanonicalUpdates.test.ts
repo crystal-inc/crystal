@@ -276,4 +276,26 @@ describe('readCanonicalUpdates', () => {
       collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 6 }),
     ).rejects.toMatchObject({ status: 403 });
   });
+
+  it('reports a server-side row integrity failure as integrity, but other 5xx as HTTP errors', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
+    const fetcher = (rowBody: unknown, status: number) =>
+      vi.fn(async (url: string, _init?: RequestInit) =>
+        url.includes('/updates/6')
+          ? json(rowBody, status)
+          : json(page([{ ...item!, update: null }])),
+      );
+    await expect(
+      collect({
+        fetch: fetcher({ error: 'DOCUMENT_UPDATE_INTEGRITY' }, 500) as unknown as typeof fetch,
+        targetSeq: 6,
+      }),
+    ).rejects.toBeInstanceOf(CanonicalUpdateIntegrityError);
+    const busy = await collect({
+      fetch: fetcher({ error: 'DOCUMENT_REPLAY_BUSY' }, 503) as unknown as typeof fetch,
+      targetSeq: 6,
+    }).catch((cause: unknown) => cause);
+    expect(busy).toBeInstanceOf(CanonicalUpdateHttpError);
+    expect(busy).toMatchObject({ status: 503, code: 'DOCUMENT_REPLAY_BUSY' });
+  });
 });

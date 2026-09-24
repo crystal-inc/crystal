@@ -128,6 +128,9 @@ async function request(
   } catch {
     code = null;
   }
+  // The server found its own stored row corrupt; retrying cannot help.
+  if (code === 'DOCUMENT_UPDATE_INTEGRITY')
+    throw new CanonicalUpdateIntegrityError(code);
   throw new CanonicalUpdateHttpError(response.status, code);
 }
 
