@@ -20,6 +20,7 @@ import type {
   GeometryQuantityRef,
 } from '../systems/sceneGeometry/dependencyGraph';
 import type { TextLayoutMetricsProvider } from '../text-metrics/types';
+import { createCacheScope } from '@repo/shared';
 
 const MAX_PUBLIC_DIAGNOSTIC_IDS = 1_024;
 const MAX_PUBLIC_DIAGNOSTIC_STAGES = 64;
@@ -98,7 +99,11 @@ export type SceneGeometryAbi = typeof SCENE_GEOMETRY_ABI;
 
 /** Caller-owned semantic cache. Entries are owned readonly snapshots, never truth. */
 export class GeometryProjectionCache {
-  private readonly entries = new Map<string, ProjectSceneGeometryResult>();
+  private readonly cacheScope = createCacheScope();
+  private readonly entries =
+    this.cacheScope.map<string, ProjectSceneGeometryResult>();
+  // Weak keys release themselves with their source snapshots and therefore do
+  // not need an owner teardown hook.
   private readonly objectIdentities = new WeakMap<object, number>();
   private readonly maximumEntries: number;
   private nextObjectIdentity = 0;
@@ -131,7 +136,11 @@ export class GeometryProjectionCache {
   }
 
   clear(): void {
-    this.entries.clear();
+    this.cacheScope.clear();
+  }
+
+  dispose(): void {
+    this.cacheScope.dispose();
   }
 
   /** Process-local namespace used only when no stable snapshot identity exists. */

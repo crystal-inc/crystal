@@ -1,4 +1,8 @@
-import { getWorldTransform, type Point } from '@repo/engine/geometry';
+import {
+  getWorldTransform,
+  type Bounds,
+  type Point,
+} from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../../types';
 import { selectedNodeIds } from '../../../selection/projectSceneSelection';
@@ -11,27 +15,64 @@ import { selectedNodeIds } from '../../../selection/projectSceneSelection';
  */
 export class MultiSelectDrag {
   private startPositions = new Map<string, { x: number; y: number }>();
-  private primaryId: string = '';
   private cursorStartX = 0;
   private cursorStartY = 0;
+  private startBounds: Bounds | null = null;
+  private draggedIds: readonly string[] = [];
+  private draggedIdSet = new Set<string>();
+  private excludedIdSet = new Set<string>();
 
   init(
     primaryId: string,
     cursorStart: Point,
     state: CanvasStateProvider,
     graph: SceneGraphLike = state.getGraph(),
+    primaryStartWorld = getWorldTransform(graph, primaryId),
   ): void {
-    this.primaryId = primaryId;
     this.cursorStartX = cursorStart.x;
     this.cursorStartY = cursorStart.y;
     this.startPositions.clear();
+    const draggedIds = [primaryId];
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const includeBounds = (
+      id: string,
+      worldPosition: { x: number; y: number },
+    ): void => {
+      const node = graph.getNode(id);
+      if (!node) return;
+      const transform = node.components.transform;
+      minX = Math.min(minX, worldPosition.x);
+      minY = Math.min(minY, worldPosition.y);
+      maxX = Math.max(maxX, worldPosition.x + transform.width);
+      maxY = Math.max(maxY, worldPosition.y + transform.height);
+    };
+    includeBounds(primaryId, primaryStartWorld);
 
     const selectedIds = selectedNodeIds(state.getSelection());
     for (const id of selectedIds) {
       if (id === primaryId) continue;
       const wp = getWorldTransform(graph, id);
       this.startPositions.set(id, { x: wp.x, y: wp.y });
+      draggedIds.push(id);
+      includeBounds(id, wp);
     }
+    this.draggedIds = draggedIds;
+    this.draggedIdSet = new Set(draggedIds);
+    this.excludedIdSet.clear();
+    for (const id of draggedIds) {
+      this.excludedIdSet.add(id);
+      for (const descendant of graph.getDescendants(id)) {
+        this.excludedIdSet.add(descendant.id);
+      }
+    }
+    this.startBounds =
+      minX === Infinity
+        ? null
+        : { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
   }
 
   /**
@@ -43,48 +84,46 @@ export class MultiSelectDrag {
   }
 
   /** Compute combined world-space bounds of all dragged nodes at target positions. */
-  computeCombinedBounds(
-    primaryStartWorld: { x: number; y: number },
-    cursor: Point,
-    graph: SceneGraphLike,
-  ): { x: number; y: number; width: number; height: number } {
+  computeCombinedBounds(cursor: Point): {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } {
+    if (!this.startBounds) {
+      throw new Error(
+        'MultiSelectDrag must be initialized before reading bounds',
+      );
+    }
     const dx = cursor.x - this.cursorStartX;
     const dy = cursor.y - this.cursorStartY;
-
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
-    // Primary node
-    const primaryNode = graph.getNode(this.primaryId);
-    if (primaryNode) {
-      const tx = primaryStartWorld.x + dx;
-      const ty = primaryStartWorld.y + dy;
-      minX = Math.min(minX, tx);
-      minY = Math.min(minY, ty);
-      maxX = Math.max(maxX, tx + primaryNode.components.transform.width);
-      maxY = Math.max(maxY, ty + primaryNode.components.transform.height);
-    }
-
-    // Other selected nodes
-    for (const [id, startWorld] of this.startPositions) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      const tx = startWorld.x + dx;
-      const ty = startWorld.y + dy;
-      minX = Math.min(minX, tx);
-      minY = Math.min(minY, ty);
-      maxX = Math.max(maxX, tx + node.components.transform.width);
-      maxY = Math.max(maxY, ty + node.components.transform.height);
-    }
-
-    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+    return {
+      x: this.startBounds.x + dx,
+      y: this.startBounds.y + dy,
+      width: this.startBounds.width,
+      height: this.startBounds.height,
+    };
   }
 
   /** All dragged node IDs (primary + others). */
-  getAllDraggedIds(): string[] {
-    return [this.primaryId, ...this.startPositions.keys()];
+  getAllDraggedIds(): readonly string[] {
+    return this.draggedIds;
+  }
+
+  hasDraggedId(id: string): boolean {
+    return this.draggedIdSet.has(id);
+  }
+
+  /** Every dragged root and descendant; none may become a drop target. */
+  getExcludedIds(): ReadonlySet<string> {
+    return this.excludedIdSet;
   }
 
   clear(): void {
     this.startPositions.clear();
+    this.startBounds = null;
+    this.draggedIds = [];
+    this.draggedIdSet.clear();
+    this.excludedIdSet.clear();
   }
 }

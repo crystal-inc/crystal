@@ -6,6 +6,8 @@ export type {
   LocalFileReference,
   NativeRenderCoreHost,
   NavigationHost,
+  NativeInvokeTimingSample,
+  PerformanceDiagnosticsHost,
   PickedFile,
   PickFilesRequest,
   PickFilesResult,

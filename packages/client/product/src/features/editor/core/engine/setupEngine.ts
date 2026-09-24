@@ -15,7 +15,6 @@ import {
   SpatialIndexSystem,
   LodSystem,
   SceneGeometrySystem,
-  setAssetByteResolver,
 } from '@repo/renderer';
 import { stageImagePaint } from '@/features/editor/core/images/stageImagePaint';
 import { getCurrentDoc } from './currentDoc';
@@ -39,8 +38,9 @@ export function createRenderCoreEngine(
   core: RenderCoreHost,
   canvas: HTMLCanvasElement,
 ): RenderCoreCanvasEngine {
-  setAssetByteResolver((key) => getCurrentDoc()?.getImage(key) ?? null);
-  const engine = new RenderCoreCanvasEngine(core, canvas);
+  const engine = new RenderCoreCanvasEngine(core, canvas, {
+    resolveAssetBytes: (key) => getCurrentDoc()?.getImage(key) ?? null,
+  });
 
   // Systems. LodSystem first so ctx.lodFlags is current before the delta
   // serializes; SpatialIndexSystem next (hit-test candidate pre-filtering);

@@ -851,6 +851,20 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 });
 
 describe('NodeDragInteraction — single commit + cancel semantics', () => {
+  it('batches every selected-node write into one graph transaction', async () => {
+    const { drag, graph, canvasRect } = setup({
+      second: true,
+      select: ['r1', 'r2'],
+    });
+    const batchUpdate = vi.spyOn(graph, 'batchUpdate');
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(batchUpdate).toHaveBeenCalledOnce();
+  });
+
   it('pointerup commits exactly one labeled atomic and clears overlays', async () => {
     const { drag, graph, presence, localScene, rec, canvasRect } = setup({
       select: ['r1'],
@@ -886,6 +900,36 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     // Graph snapped back (never touched).
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
     expect(graph.getNode('r1')!.components.transform.y).toBe(10);
+    expect(presence.current).toBeNull();
+    expect(localScene.isEmpty()).toBe(true);
+  });
+
+  it('clears gesture state when the final document write fails', async () => {
+    const { drag, state, presence, localScene, canvasRect } = setup({
+      select: ['r1'],
+    });
+    state.commit = vi.fn(async () => {
+      throw new Error('commit failed');
+    });
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+
+    await expect(drag.onPointerUp(pup())).rejects.toThrow('commit failed');
+
+    expect(presence.current).toBeNull();
+    expect(localScene.isEmpty()).toBe(true);
+  });
+
+  it('clears an active gesture when the interaction is destroyed', () => {
+    const { drag, presence, localScene, canvasRect } = setup({
+      select: ['r1'],
+    });
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(presence.current).not.toBeNull();
+
+    drag.destroy();
+
     expect(presence.current).toBeNull();
     expect(localScene.isEmpty()).toBe(true);
   });

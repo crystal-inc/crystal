@@ -3,6 +3,7 @@ import {
   parseFrameMetrics,
   type FrameMetricsSnapshot,
 } from '@repo/renderer';
+import { createCacheScope } from '@repo/shared';
 import { decodeNativeBytes } from './nativeFrameCodec';
 import {
   NATIVE_GPU_METRICS_BYTES,
@@ -44,23 +45,27 @@ const ZERO_FRAME_METRICS: NativeFrameMetricsSnapshot = {
 };
 
 export class NativeReadCache {
-  private readonly invoke: ReadInvoke;
+  private readonly cacheScope = createCacheScope();
+  private readonly orderedInvoke: ReadInvoke;
+  private readonly metricsInvoke: ReadInvoke;
   private readonly isHostAlive: () => boolean;
   private readonly canReadText: () => boolean;
   private readonly onLayoutSnapshotAvailable: () => void;
-  private readonly snapshots = new Map<number, Uint8Array | null>();
-  private readonly inflight = new Set<string>();
-  private metrics: NativeFrameMetricsSnapshot | null = null;
+  private readonly snapshots = this.cacheScope.map<number, Uint8Array | null>();
+  private readonly inflight = this.cacheScope.set<string>();
+  private readonly metrics =
+    this.cacheScope.slot<NativeFrameMetricsSnapshot | null>(null);
   private textEpoch = 0;
-  private lifecycleGeneration = 0;
 
   constructor(
-    invoke: ReadInvoke,
+    orderedInvoke: ReadInvoke,
+    metricsInvoke: ReadInvoke,
     isHostAlive: () => boolean,
     canReadText: () => boolean,
     onLayoutSnapshotAvailable: () => void,
   ) {
-    this.invoke = invoke;
+    this.orderedInvoke = orderedInvoke;
+    this.metricsInvoke = metricsInvoke;
     this.isHostAlive = isHostAlive;
     this.canReadText = canReadText;
     this.onLayoutSnapshotAvailable = onLayoutSnapshotAvailable;
@@ -80,7 +85,7 @@ export class NativeReadCache {
       `snapshot:${nodeId}`,
       () => this.textEpoch === epoch,
       async (isCurrent) => {
-        const result = await this.invoke('text_layout_snapshot', {
+        const result = await this.orderedInvoke('text_layout_snapshot', {
           id: nodeId,
         });
         if (!isCurrent()) return;
@@ -97,16 +102,20 @@ export class NativeReadCache {
   }
 
   readFrameMetrics(): NativeFrameMetricsSnapshot {
-    const generation = this.lifecycleGeneration;
+    const generation = this.cacheScope.capture();
     this.refresh(
       'frame_metrics',
-      () => this.lifecycleGeneration === generation,
+      () => this.cacheScope.isCurrent(generation),
       async (isCurrent) => {
-        const result = await this.invoke('read_frame_metrics');
+        // Frame metrics are observational and describe an earlier completed
+        // native frame. They do not establish ordering for scene mutations, so
+        // sending them through the mutation FIFO would turn every profiler poll
+        // into a barrier and prevent stale state frames from coalescing.
+        const result = await this.metricsInvoke('read_frame_metrics');
         const bytes = decodeNativeBytes(result);
         if (bytes && isCurrent()) {
           const buffer = bytes.slice().buffer;
-          this.metrics = {
+          this.metrics.current = {
             ...parseFrameMetrics(buffer),
             // The native block is APPENDED after the shared layout, so the shared
             // decoder above reads the same buffer and simply ignores it.
@@ -122,15 +131,12 @@ export class NativeReadCache {
         }
       },
     );
-    return this.metrics ?? ZERO_FRAME_METRICS;
+    return this.metrics.current ?? ZERO_FRAME_METRICS;
   }
 
   dispose(): void {
-    this.lifecycleGeneration += 1;
     this.textEpoch += 1;
-    this.snapshots.clear();
-    this.metrics = null;
-    this.inflight.clear();
+    this.cacheScope.dispose();
   }
 
   private refresh(

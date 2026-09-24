@@ -10,6 +10,7 @@
  */
 
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 import type { BaseNode } from '../nodes/types';
 import { SYS_INDEX } from './keys';
 import { compareIndices } from '../crdt/FractionalIndex';
@@ -20,10 +21,20 @@ export class NodeIndex {
   private readonly shadow: ReadonlyMap<string, BaseNode>;
 
   private readonly byParent = new Map<string | null, Set<string>>();
-  private allNodesCache: ReadonlyMap<string, BaseNode> | null = null;
-  private readonly sortedChildrenCache = new Map<string | null, readonly string[]>();
+  private readonly cacheScope = createCacheScope();
+  private readonly allNodesCache = this.cacheScope.slot<ReadonlyMap<
+    string,
+    BaseNode
+  > | null>(null);
+  private readonly sortedChildrenCache = this.cacheScope.map<
+    string | null,
+    readonly string[]
+  >();
 
-  constructor(yNodes: Y.Map<Y.Map<unknown>>, shadow: ReadonlyMap<string, BaseNode>) {
+  constructor(
+    yNodes: Y.Map<Y.Map<unknown>>,
+    shadow: ReadonlyMap<string, BaseNode>,
+  ) {
     this.yNodes = yNodes;
     this.shadow = shadow;
     this.byParent.set(null, new Set());
@@ -58,10 +69,10 @@ export class NodeIndex {
   // --- Reads ---
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
-    if (!this.allNodesCache) {
-      this.allNodesCache = new Map(this.shadow);
+    if (!this.allNodesCache.current) {
+      this.allNodesCache.current = new Map(this.shadow);
     }
-    return this.allNodesCache;
+    return this.allNodesCache.current;
   }
 
   sortedChildIdsOf(parentId: string | null): readonly string[] {
@@ -77,7 +88,10 @@ export class NodeIndex {
     // re-read from Y.Map on every pair — O(N) reads instead of O(N log N).
     const entries: Array<readonly [string, string | undefined]> = [];
     for (const id of set) {
-      entries.push([id, this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined]);
+      entries.push([
+        id,
+        this.yNodes.get(id)?.get(SYS_INDEX) as string | undefined,
+      ]);
     }
     entries.sort((a, b) => {
       const cmp = compareIndices(a[1], b[1]);
@@ -106,16 +120,15 @@ export class NodeIndex {
   // --- Cache invalidation (observer phase 1b) ---
 
   invalidateAllNodes(): void {
-    this.allNodesCache = null;
+    this.allNodesCache.current = null;
   }
 
   invalidateSortedChildren(parentId: string | null): void {
     this.sortedChildrenCache.delete(parentId);
   }
 
-  clear(): void {
+  dispose(): void {
     this.byParent.clear();
-    this.sortedChildrenCache.clear();
-    this.allNodesCache = null;
+    this.cacheScope.dispose();
   }
 }

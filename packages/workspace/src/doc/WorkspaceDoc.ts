@@ -35,7 +35,7 @@ import {
   PluginDataStore,
   assertPluginDataRoot,
 } from '../plugin-data/PluginDataStore';
-import { createRefCountedPool, sha256 } from '@repo/shared';
+import { createCacheScope, createRefCountedPool, sha256 } from '@repo/shared';
 import {
   indexAfter,
   indexBetween,
@@ -296,8 +296,13 @@ export class WorkspaceDoc {
    */
   private readonly _pages: WorkspacePages;
   private readonly _pageGroups: WorkspacePageGroups;
-  private stripEntriesCache: readonly PageStripEntry[] | null = null;
-  private orderedPagesCache: readonly WorkspacePage[] | null = null;
+  private readonly cacheScope = createCacheScope();
+  private readonly stripEntriesCache = this.cacheScope.slot<
+    readonly PageStripEntry[] | null
+  >(null);
+  private readonly orderedPagesCache = this.cacheScope.slot<
+    readonly WorkspacePage[] | null
+  >(null);
   private stripCacheCleanup: Array<() => void> = [];
   private undoDiagnosticsCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
@@ -373,6 +378,13 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
+  private readonly revisionListeners = new Set<(revision: string) => void>();
+  private revisionObserverAttached = false;
+  private readonly afterRevisionTransaction = (transaction: Y.Transaction) => {
+    if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
+    const revision = this.getRevision();
+    for (const listener of [...this.revisionListeners]) listener(revision);
+  };
   private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
     null;
 
@@ -726,25 +738,32 @@ export class WorkspaceDoc {
    * a cost proportional to the document.
    */
   subscribeRevision(listener: (revision: string) => void): () => void {
-    const afterTransaction = (transaction: Y.Transaction) => {
-      // The first-node transaction already invalidates render consumers. The
-      // adjacent marker reconciliation is page-local UX metadata, so emitting
-      // it as a second public document revision only causes duplicate work.
-      if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
-      listener(this.getRevision());
+    const subscription = (revision: string) => listener(revision);
+    this.revisionListeners.add(subscription);
+    if (!this.revisionObserverAttached) {
+      this.ydoc.on('afterTransaction', this.afterRevisionTransaction);
+      this.revisionObserverAttached = true;
+    }
+    let subscribed = true;
+    return () => {
+      if (!subscribed) return;
+      subscribed = false;
+      this.revisionListeners.delete(subscription);
+      if (this.revisionListeners.size === 0 && this.revisionObserverAttached) {
+        this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
+        this.revisionObserverAttached = false;
+      }
     };
-    this.ydoc.on('afterTransaction', afterTransaction);
-    return () => this.ydoc.off('afterTransaction', afterTransaction);
   }
 
   // --- Pages (thin delegators over the WorkspacePages manager) ---
 
   getPages(): readonly WorkspacePage[] {
-    if (this.orderedPagesCache) return this.orderedPagesCache;
-    this.orderedPagesCache = flattenPageStrip(
+    if (this.orderedPagesCache.current) return this.orderedPagesCache.current;
+    this.orderedPagesCache.current = flattenPageStrip(
       this.getPageStripEntries(),
     ) as WorkspacePage[];
-    return this.orderedPagesCache;
+    return this.orderedPagesCache.current;
   }
 
   /** Registry order is only an input to strip composition, never visible order. */
@@ -848,12 +867,12 @@ export class WorkspaceDoc {
   }
 
   getPageStripEntries(): readonly PageStripEntry[] {
-    if (this.stripEntriesCache) return this.stripEntriesCache;
-    this.stripEntriesCache = buildPageStripEntries(
+    if (this.stripEntriesCache.current) return this.stripEntriesCache.current;
+    this.stripEntriesCache.current = buildPageStripEntries(
       this.registryPages(),
       this.getPageGroups(),
     );
-    return this.stripEntriesCache;
+    return this.stripEntriesCache.current;
   }
 
   addPageGroup(
@@ -1261,6 +1280,11 @@ export class WorkspaceDoc {
   private async teardown(primaryError?: unknown): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (this.revisionObserverAttached) {
+      this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
+      this.revisionObserverAttached = false;
+    }
+    this.revisionListeners.clear();
     const cleanupErrors: unknown[] = [];
     const attempt = async (
       cleanup: () => void | Promise<void>,
@@ -1295,6 +1319,7 @@ export class WorkspaceDoc {
     // destroys each page, collecting failures through the same `attempt`.
     for (const cleanup of this.stripCacheCleanup) await attempt(cleanup);
     this.stripCacheCleanup = [];
+    this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
     if (this.editingSessionsObserver) {
@@ -1412,12 +1437,12 @@ export class WorkspaceDoc {
     this._pageGroups.bootstrapInitial();
     this.stripCacheCleanup = [
       this._pages.subscribePageList(() => {
-        this.stripEntriesCache = null;
-        this.orderedPagesCache = null;
+        this.stripEntriesCache.current = null;
+        this.orderedPagesCache.current = null;
       }),
       this._pageGroups.subscribeGroupList(() => {
-        this.stripEntriesCache = null;
-        this.orderedPagesCache = null;
+        this.stripEntriesCache.current = null;
+        this.orderedPagesCache.current = null;
       }),
     ];
 

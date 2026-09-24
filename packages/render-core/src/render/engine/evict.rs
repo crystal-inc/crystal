@@ -1,10 +1,10 @@
-use skia_safe::{gpu};
+use super::tile_space::{tile_on_screen, viewport_center_tile, visible_interest_rects};
+use super::tiles::drop_tile;
+use super::RenderState;
 use crate::render::eviction::{EvictPool, EvictionReport, WarmSet};
 use crate::render::snapshot_cache::SnapshotKey;
 use crate::tiles::grid::Tile;
-use super::RenderState;
-use super::tile_space::{tile_on_screen, viewport_center_tile, visible_interest_rects};
-use super::tiles::drop_tile;
+use skia_safe::gpu;
 
 /// CROSS-POOL PRIORITY EVICTION ENTRY (phase 8b.2). Read total VRAM; if it is at
 /// or below the soft target nothing happens (the cheap common path — one
@@ -27,7 +27,6 @@ enum OverTargetAction {
     PurgeThenEvict,
 }
 
-
 /// Select a pressure action using Skia's budgeted total and purgeable bytes.
 /// Their difference estimates locked usage: cached surfaces cannot be purged,
 /// while dropped tiles and bake scratch often can. It is not exact pinned VRAM,
@@ -35,7 +34,11 @@ enum OverTargetAction {
 /// The caller must re-read actual usage after reclamation before skipping the
 /// pressure drain. This avoids evicting useful tiles merely because scratch
 /// inflated the total, without trusting the estimate as a memory limit.
-fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usize) -> OverTargetAction {
+fn over_target_action(
+    soft_target: usize,
+    resource_bytes: usize,
+    purgeable: usize,
+) -> OverTargetAction {
     let pinned = resource_bytes.saturating_sub(purgeable);
     if pinned > soft_target {
         OverTargetAction::PurgeThenEvict
@@ -46,10 +49,11 @@ fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usiz
     }
 }
 
-
 pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileEviction);
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TileEviction,
+    );
 
     // Optional raster scratch is cheaper to discard than document content when
     // the pinned working set crosses the hard ceiling. In-flight snapshots stay
@@ -131,7 +135,6 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     }
 }
 
-
 /// Build the frame's WARM set from the current viewport's visible tile range —
 /// the SAME range the paint schedule used, so the cold/warm signal can never
 /// disagree with what's on screen.
@@ -147,13 +150,17 @@ fn build_warm_set(state: &RenderState) -> WarmSet {
     // visible, so on-screen tiles stay protected.
     let (_visible, interest) = visible_interest_rects(&bake_vp);
     WarmSet {
-        warm_assets: state.resource_needs.images.iter().map(|image| image.asset)
-            .chain(state.resource_needs.current_image_assets()).collect(),
+        warm_assets: state
+            .resource_needs
+            .images
+            .iter()
+            .map(|image| image.asset)
+            .chain(state.resource_needs.current_image_assets())
+            .collect(),
         warm_variants: state.resource_needs.variants.clone(),
         visible: interest,
     }
 }
-
 
 /// Run the cross-pool eviction in PRIORITY ORDER (`EvictPool::ORDER`), freeing
 /// entries until the estimated freed bytes reach `need` (back under the soft
@@ -224,7 +231,6 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
     report
 }
 
-
 /// (0) Evict RETAINED PREVIOUS-GENERATION tile snapshots (FIX #18) — the
 /// zoom-settle anti-blank under-layer. Runs FIRST (see `EvictPool::RetainedPrev`
 /// for the priority rationale): the layer is transient by construction (the
@@ -239,15 +245,11 @@ fn run_priority_eviction(state: &mut RenderState, warm: &WarmSet, need: usize) -
 /// (dropping it frees ~nothing until the re-bake lands), so this can
 /// over-estimate — same estimate-then-correct contract as the rest of the pass
 /// (the next frame's ground-truth read corrects any drift).
-fn evict_retained_prev(
-    state: &mut RenderState,
-    need: usize,
-    report: &mut EvictionReport,
-) -> usize {
+fn evict_retained_prev(state: &mut RenderState, need: usize, report: &mut EvictionReport) -> usize {
     if state.retained_prev.is_empty() {
         return 0;
     }
-    let live = state.viewport;
+    let live = state.content_viewport();
     let mut entries: Vec<(Tile, usize, bool)> = state
         .retained_prev
         .iter()
@@ -272,7 +274,6 @@ fn evict_retained_prev(
     }
     freed
 }
-
 
 /// (1) Evict COLD off-screen cached TILES — those whose baked world footprint
 /// maps to a tile fully outside the visible range — farthest-from-view first
@@ -312,7 +313,6 @@ fn evict_cold_tiles(
     freed
 }
 
-
 /// (2) Evict COLD off-screen INSTANCE snapshots (8d.3) — `SnapshotKey::Variant`
 /// entries whose variant is NOT referenced by any visible instance — LRU (oldest
 /// `last_used`) first, until `need` bytes freed. The variant snapshots live in the
@@ -344,7 +344,6 @@ fn evict_cold_instances(
     freed
 }
 
-
 /// (5) LAST-RESORT instance eviction (8d.3): ANY variant snapshot (cold OR
 /// near-viewport static), LRU-oldest first. Reached only when cold tiles/instances/
 /// images didn't free enough — the near-viewport statics this sheds are the
@@ -369,7 +368,6 @@ fn evict_any_instances_lru(
     }
     freed
 }
-
 
 /// (3) Evict COLD IMAGE textures — assets NOT referenced by any visible image
 /// node — LRU (oldest `last_used`) first. KEEPS THE CPU SOURCE: only the
@@ -426,7 +424,6 @@ fn evict_cold_images(
     }
     freed
 }
-
 
 #[cfg(test)]
 mod eviction_policy_tests {

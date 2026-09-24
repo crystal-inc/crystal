@@ -90,7 +90,7 @@ import {
   type AltDragTerminalPlacement,
 } from './AltDragDuplicator';
 import { MultiSelectDrag } from './MultiSelectDrag';
-import { DragSnapHelper } from './DragSnapHelper';
+import { DragSnapHelper, type DragSnapSession } from './DragSnapHelper';
 import { resolveAutoLayoutInsertionIndex } from './autoLayoutInsertion';
 import { DragTracker } from '../../helpers/DragTracker';
 import { hasMod } from '@repo/shared';
@@ -112,6 +112,7 @@ const MOVE_PROPERTY = componentFieldTarget('transform', ['x']);
 interface MoveState {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
+  snap: DragSnapSession;
   overlay: OwnedLocalScene;
   nodeId: string;
   nodeStartWorldX: number;
@@ -383,16 +384,9 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     // Snap using combined bounds of all dragged nodes.
     if (!snapBypass) {
-      const combinedBounds = this.multiSelect.computeCombinedBounds(
-        { x: nodeStartWorldX, y: nodeStartWorldY },
-        lockedCursor,
-        effectiveGraph,
-      );
-      const snapDelta = this.snap.computeSnap(
-        combinedBounds,
-        this.multiSelect.getAllDraggedIds(),
-        graph,
-      );
+      const combinedBounds =
+        this.multiSelect.computeCombinedBounds(lockedCursor);
+      const snapDelta = ms.snap.computeSnap(combinedBounds, graph);
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
     } else {
@@ -626,57 +620,68 @@ export class NodeDragInteraction implements CanvasInteraction {
       // atomic. await ensures the commit lands before maybeAbsorbAfterPlace reads
       // the updated graph — prevents post-gesture flicker.
       await gesture.commit('Move', (graph) => {
-        // 1. Materialize staged Alt-drag copies in their FINAL state. Newly
-        // added Yjs nodes are not visible through SceneGraph's shadow until the
-        // outer atomic closes, so their parent/transform/index must be authored
-        // on the detached snapshots rather than patched after addNode.
-        this.altDuplicate.materialize(graph, terminalPlacement);
-        // 2. Reparent the primary node if the preview moved it to a new parent.
-        if (stagedRootIds.length === 0 && finalParentId !== originalParentId) {
-          state.moveNode(nodeId, finalParentId);
-        }
-        // 3. Write final transforms. Override x/y are WORLD; convert to LOCAL
-        //    relative to each node's now-committed parent. The primary was
-        //    reparented in step 1, so every node's current `parentId` IS its final
-        //    parent — subtract that parent's world offset.
-        for (const [id, override] of overrides) {
-          if (stagedRootSet.has(id)) continue;
-          const node = graph.getNode(id);
-          if (!node) continue;
-          const off = getParentWorldOffset(graph, node.parentId);
-          // Override x/y (on the full transform) are WORLD; convert to LOCAL
-          // relative to the now-committed parent before writing.
-          const ovT = override.transform;
-          const partial: Partial<{ x: number; y: number }> = {};
-          if (ovT?.x !== undefined) partial.x = ovT.x - off.x;
-          if (ovT?.y !== undefined) partial.y = ovT.y - off.y;
-          if (partial.x !== undefined || partial.y !== undefined) {
-            state.updateComponent(id, 'transform', partial);
-          }
-        }
-        // 4. Apply the recorded auto-layout reorder (if the parent still holds
-        // exactly the recorded sibling set — guards against a stale order).
-        if (reorderIntent) {
-          const live = new Set(graph.getChildIdsLive(reorderIntent.parentId));
+        graph.batchUpdate(() => {
+          // 1. Materialize staged Alt-drag copies in their FINAL state. Newly
+          // added Yjs nodes are not visible through SceneGraph's shadow until the
+          // outer atomic closes, so their parent/transform/index must be authored
+          // on the detached snapshots rather than patched after addNode.
+          this.altDuplicate.materialize(graph, terminalPlacement);
+          // 2. Reparent the primary node if the preview moved it to a new parent.
           if (
-            live.size === reorderIntent.order.length &&
-            reorderIntent.order.every((id) => live.has(id))
+            stagedRootIds.length === 0 &&
+            finalParentId !== originalParentId
           ) {
-            graph.reorderChildren(reorderIntent.parentId, reorderIntent.order);
+            state.moveNode(nodeId, finalParentId);
           }
-        }
-        // 5. The primary node left `originalParentId` — prune it if it can't
-        //    exist empty (a group), cascading up. Same commit → one undo step.
-        if (stagedRootIds.length === 0 && finalParentId !== originalParentId) {
-          pruneEmptyAncestors(graph, originalParentId);
-        }
-        // 6. Placement absorption belongs to the same undoable gesture. Staged
-        //    roots use plans captured from the final merged preview because the
-        //    materialized nodes are not readable through the transaction shadow.
-        for (const prepared of preparedAbsorptions) {
-          applyPreparedSiblingReparent(graph, prepared);
-        }
-        if (stagedRootIds.length === 0) maybeAbsorbAfterPlace(graph, nodeId);
+          // 3. Write final transforms. Override x/y are WORLD; convert to LOCAL
+          //    relative to each node's now-committed parent. The primary was
+          //    reparented in step 1, so every node's current `parentId` IS its final
+          //    parent — subtract that parent's world offset.
+          for (const [id, override] of overrides) {
+            if (stagedRootSet.has(id)) continue;
+            const node = graph.getNode(id);
+            if (!node) continue;
+            const off = getParentWorldOffset(graph, node.parentId);
+            // Override x/y (on the full transform) are WORLD; convert to LOCAL
+            // relative to the now-committed parent before writing.
+            const ovT = override.transform;
+            const partial: Partial<{ x: number; y: number }> = {};
+            if (ovT?.x !== undefined) partial.x = ovT.x - off.x;
+            if (ovT?.y !== undefined) partial.y = ovT.y - off.y;
+            if (partial.x !== undefined || partial.y !== undefined) {
+              state.updateComponent(id, 'transform', partial);
+            }
+          }
+          // 4. Apply the recorded auto-layout reorder (if the parent still holds
+          // exactly the recorded sibling set — guards against a stale order).
+          if (reorderIntent) {
+            const live = new Set(graph.getChildIdsLive(reorderIntent.parentId));
+            if (
+              live.size === reorderIntent.order.length &&
+              reorderIntent.order.every((id) => live.has(id))
+            ) {
+              graph.reorderChildren(
+                reorderIntent.parentId,
+                reorderIntent.order,
+              );
+            }
+          }
+          // 5. The primary node left `originalParentId` — prune it if it can't
+          //    exist empty (a group), cascading up. Same commit → one undo step.
+          if (
+            stagedRootIds.length === 0 &&
+            finalParentId !== originalParentId
+          ) {
+            pruneEmptyAncestors(graph, originalParentId);
+          }
+          // 6. Placement absorption belongs to the same undoable gesture. Staged
+          //    roots use plans captured from the final merged preview because the
+          //    materialized nodes are not readable through the transaction shadow.
+          for (const prepared of preparedAbsorptions) {
+            applyPreparedSiblingReparent(graph, prepared);
+          }
+          if (stagedRootIds.length === 0) maybeAbsorbAfterPlace(graph, nodeId);
+        });
       });
       if (stagedRootIds.length > 0) this.altDuplicate.markCommitted();
     } finally {
@@ -835,7 +840,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const reflow = new Map<string, { x: number; y: number }>();
     for (const [childId, result] of resolution.items) {
       // The dragged node floats under the cursor — never pin it to its flow slot.
-      if (this.multiSelect.getAllDraggedIds().includes(childId)) continue;
+      if (this.multiSelect.hasDraggedId(childId)) continue;
       reflow.set(childId, { x: result.x, y: result.y });
     }
     ms.siblingReflow = reflow;
@@ -945,19 +950,14 @@ export class NodeDragInteraction implements CanvasInteraction {
     return overrides;
   }
 
-  /**
-   * Preview the current overrides on the gesture. Each `preview` merges into the
-   * primitive's accumulator and re-publishes the whole presence frame (kind
-   * `'drag'`) — the drag's node set is stable within one gesture, so the
-   * accumulator lands on exactly the dragged + displaced ids.
-   */
+  /** Preview all current overrides as one coherent presence frame. */
   private publishPresence(): void {
     const ms = this.moveState;
     if (!ms) return;
     const overrides = this.collectOverrides();
-    for (const [id, override] of overrides) {
-      ms.gesture.preview({ kind: 'node', id, patch: override });
-    }
+    ms.gesture.previewBatch(
+      [...overrides].map(([id, patch]) => ({ kind: 'node', id, patch })),
+    );
   }
 
   /** Set up moveState + helpers for dragging a given node from a pointer position. */
@@ -969,16 +969,16 @@ export class NodeDragInteraction implements CanvasInteraction {
     const worldPos = graph.getNode(nodeId)
       ? this.context.worldTransformCache.get(graph, nodeId)
       : getWorldTransform(effectiveGraph, nodeId);
-    const descendantIds = graph.getNode(nodeId)
-      ? graph.getDescendants(nodeId).map((descendant) => descendant.id)
-      : this.altDuplicate.getDescendantIds(nodeId);
-
     this.multiSelect.init(
       nodeId,
       worldPoint,
       this.context.state,
       effectiveGraph,
+      worldPos,
     );
+    const draggedIds = this.multiSelect.getAllDraggedIds();
+    const excludeIds = new Set(this.multiSelect.getExcludedIds());
+    const snap = this.snap.prepare(draggedIds, graph);
 
     // Arm the live-edit session. `overlay: 'presence'` forces the presence
     // backend (drag overrides carry WORLD coords the presence render path
@@ -992,16 +992,17 @@ export class NodeDragInteraction implements CanvasInteraction {
       overlay: 'presence',
       kind: 'drag',
     });
-    gesture.begin(this.multiSelect.getAllDraggedIds());
+    gesture.begin(draggedIds);
 
     const parentId = node?.parentId ?? null;
     this.moveState = {
       gesture,
+      snap,
       overlay,
       nodeId,
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
-      excludeIds: new Set([nodeId, ...descendantIds]),
+      excludeIds,
       lastTargetX: worldPos.x,
       lastTargetY: worldPos.y,
       previewParentId: parentId,

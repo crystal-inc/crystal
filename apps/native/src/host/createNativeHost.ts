@@ -6,6 +6,7 @@ import type {
   ClientHost,
   LocalFileDragEvent,
   LocalFileReference,
+  NativeInvokeTimingSample,
   NavigationHost,
   PickedFile,
   PickFilesRequest,
@@ -162,6 +163,9 @@ interface CreateNativeHostOptions {
 export function createNativeHost(
   options: CreateNativeHostOptions = {},
 ): ClientHost {
+  const nativeInvokeTimingListeners = new Set<
+    (sample: NativeInvokeTimingSample) => void
+  >();
   const trace = import.meta.env.DEV
     ? {
         recorder: new CanvasTraceRecorder({
@@ -217,6 +221,11 @@ export function createNativeHost(
             : {
                 traceRecorder: trace.recorder,
                 causalContexts: trace.causalContexts,
+                onNativeInvokeTiming: (sample) => {
+                  for (const listener of nativeInvokeTimingListeners) {
+                    listener(sample);
+                  }
+                },
               }),
         }),
     },
@@ -224,6 +233,18 @@ export function createNativeHost(
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
+    ...(trace === null
+      ? {}
+      : {
+          performanceDiagnostics: {
+            subscribeNativeInvokeTiming(
+              listener: (sample: NativeInvokeTimingSample) => void,
+            ) {
+              nativeInvokeTimingListeners.add(listener);
+              return () => nativeInvokeTimingListeners.delete(listener);
+            },
+          },
+        }),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
       const removePlatformClass = applyNativePlatformClass(document);
