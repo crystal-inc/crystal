@@ -129,16 +129,35 @@ describe('Auto Layout Properties multi-selection', () => {
     expect(topLeft.getAttribute('aria-pressed')).toBe('false');
     expect((topLeft as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Wrap' })).toBeNull();
-    await user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
+    ).toBeNull();
     expect(
-      screen.getByRole('combobox', { name: 'Canvas stacking' }).textContent,
-    ).toContain('Mixed');
+      screen.queryByRole('combobox', { name: 'Canvas stacking' }),
+    ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
+    expect(screen.queryByLabelText('Padding left and right')).toBeNull();
+    expect(screen.queryByLabelText('Padding top and bottom')).toBeNull();
+    const sideInputs = Array.from(
+      screen.getByText('Padding').parentElement!.querySelectorAll('input'),
+    ).filter((input) =>
+      input.getAttribute('aria-label')?.startsWith('Padding '),
+    );
+    expect(sideInputs.map((input) => input.getAttribute('aria-label'))).toEqual(
+      ['Padding left', 'Padding right', 'Padding top', 'Padding bottom'],
+    );
+    expect(sideInputs[0]!.parentElement!.parentElement).toBe(
+      sideInputs[1]!.parentElement!.parentElement,
+    );
+    expect(sideInputs[2]!.parentElement!.parentElement).toBe(
+      sideInputs[3]!.parentElement!.parentElement,
+    );
+    expect(sideInputs[0]!.parentElement!.parentElement).not.toBe(
+      sideInputs[2]!.parentElement!.parentElement,
+    );
     expect(
       (screen.getByLabelText('Padding top') as HTMLInputElement).placeholder,
     ).toBe('Mixed');
@@ -191,7 +210,12 @@ describe('Auto Layout Properties multi-selection', () => {
 
     doc.undo.stopCapturing();
     const beforePair = doc.undo.undoStackLength;
+    await user.click(screen.getByRole('button', { name: 'Combined padding' }));
     const horizontalPair = screen.getByLabelText('Padding left and right');
+    expect(screen.queryByLabelText('Padding left')).toBeNull();
+    expect(screen.queryByLabelText('Padding right')).toBeNull();
+    expect(screen.queryByLabelText('Padding top')).toBeNull();
+    expect(screen.queryByLabelText('Padding bottom')).toBeNull();
     await user.type(horizontalPair, '22{Enter}');
     await waitFor(() => {
       expect(

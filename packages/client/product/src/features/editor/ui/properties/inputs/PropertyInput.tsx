@@ -36,6 +36,8 @@ interface PropertyInputProps {
   /** Optional popover contents (e.g. per-node value list) shown when the input
    * is focused while `mixed` is true. Focus-transparent — never steals focus. */
   mixedDetails?: ReactNode;
+  /** Idle text for composite values; edits still start from the numeric `value`. */
+  displayValueOverride?: string;
   /** Accessible name for the input element — falls back to a string `label`
    * if present. Forwarded to `<Input.Value aria-label=…>` so DOM tests can
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
@@ -63,6 +65,7 @@ export function PropertyInput({
   showUnboundTokenPicker = true,
   mixed,
   mixedDetails,
+  displayValueOverride,
   ariaLabel,
   editBinding,
 }: PropertyInputProps) {
@@ -184,6 +187,7 @@ export function PropertyInput({
         readOnly={readOnly}
         mixed={mixed}
         mixedDetails={mixedDetails}
+        displayValueOverride={displayValueOverride}
       >
         <Input.Root variant={variant} className={className}>
           {label && (

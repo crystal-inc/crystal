@@ -15,6 +15,10 @@ function makeLayout(direction: 'horizontal' | 'vertical'): FlexLayout {
     ...DEFAULT_FLEX_LAYOUT,
     direction,
     sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    alignment: {
+      horizontal: 'start',
+      vertical: direction === 'horizontal' ? 'baseline' : 'start',
+    },
     distribution: { mode: 'packed', gap: 8 },
     padding: { top: 8, right: 8, bottom: 8, left: 8 },
   };
@@ -49,8 +53,8 @@ afterEach(() => {
   cleanup();
 });
 
-describe('AutoLayout baseline cross-align cell', () => {
-  it('reveals horizontal text baseline alignment only through advanced settings', async () => {
+describe('AutoLayout advanced alignment', () => {
+  it('preserves an existing horizontal text baseline while hiding advanced settings', async () => {
     const { user, readCross } = await renderDetails('horizontal');
 
     expect(
@@ -64,34 +68,24 @@ describe('AutoLayout baseline cross-align cell', () => {
       screen.queryByRole('combobox', { name: 'Canvas stacking' }),
     ).toBeNull();
 
-    await user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
-
-    const baseline = screen.getByRole('checkbox', {
-      name: 'Text baseline alignment',
-    });
+    ).toBeNull();
     expect(
-      screen.getByRole('combobox', { name: 'Inside stroke' }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('combobox', { name: 'Canvas stacking' }),
-    ).toBeTruthy();
+      screen.queryByRole('combobox', { name: 'Row distribution' }),
+    ).toBeNull();
 
-    await user.click(baseline);
+    expect(readCross()).toBe('baseline');
+    const gap = screen.getByLabelText('Gap');
+    await user.clear(gap);
+    await user.type(gap, '12{Enter}');
     await waitFor(() => expect(readCross()).toBe('baseline'));
   });
 
   it('keeps text baseline alignment unavailable for a vertical layout', async () => {
-    const { user } = await renderDetails('vertical');
-
-    await user.click(
-      screen.getByRole('button', {
-        name: 'Show advanced auto layout options',
-      }),
-    );
+    await renderDetails('vertical');
 
     expect(
       screen.queryByRole('checkbox', { name: 'Text baseline alignment' }),

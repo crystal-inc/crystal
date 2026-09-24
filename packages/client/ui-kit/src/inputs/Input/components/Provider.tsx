@@ -23,6 +23,8 @@ interface ProviderProps {
    */
   mixed?: boolean;
   mixedDetails?: ReactNode;
+  /** Optional text shown while idle; editing and scrubbing still use `value`. */
+  displayValueOverride?: string;
   /** Fires once when a scrub (drag-label) gesture begins — lets a composing
    *  parent react to scrub start without reading the context from inside. */
   onScrubStart?: () => void;
@@ -45,6 +47,7 @@ export function Provider({
   readOnly = false,
   mixed = false,
   mixedDetails,
+  displayValueOverride,
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
@@ -75,10 +78,13 @@ export function Provider({
     onScrubEnd,
     onScrubCancel,
   });
-  const displayValue =
+  const editValue =
     precision > 0
       ? scrubDisplayValue.toFixed(precision)
       : String(Math.round(scrubDisplayValue));
+  const displayValue = scrubbing
+    ? editValue
+    : (displayValueOverride ?? editValue);
 
   const startScrub = useCallback(
     (event: PointerEvent) => {
@@ -100,7 +106,16 @@ export function Provider({
   const cancelEdit = useCallback(() => setEditing(false), []);
 
   const ctx: InputContextValue = {
-    state: { value, displayValue, editing, scrubbing, readOnly, mixed },
+    state: {
+      value,
+      displayValue,
+      editValue,
+      hasDisplayOverride: displayValueOverride !== undefined,
+      editing,
+      scrubbing,
+      readOnly,
+      mixed,
+    },
     actions: { onChange, setEditing, startScrub, commitEdit, cancelEdit },
     meta: { mixedDetails: mixedDetails ?? null },
   };

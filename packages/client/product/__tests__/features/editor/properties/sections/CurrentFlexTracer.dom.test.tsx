@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe('current Flex basic authoring', () => {
-  it('authors Included stroke through the public panel and materializes its hard minimum', async () => {
+  it('preserves imported advanced layout values when editing basic padding', async () => {
     const { doc, user } = await renderWithDoc(
       <PropertyPanelSelectionHarness
         ids={['frame']}
@@ -74,9 +74,9 @@ describe('current Flex basic authoring', () => {
                 distribution: { mode: 'packed', gap: 0 },
                 wrap: false,
                 counterAxis: { mode: 'auto' },
-                stacking: 'last-on-top',
+                stacking: 'first-on-top',
                 padding: { top: 10, right: 40, bottom: 10, left: 40 },
-                strokesIncludedInLayout: false,
+                strokesIncludedInLayout: true,
               },
             },
             strokes: {
@@ -95,45 +95,17 @@ describe('current Flex basic authoring', () => {
       },
     );
     const graph = doc.getPages()[0]!.sceneGraph;
-    await user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
-    const included = screen.getByRole('combobox', {
-      name: 'Inside stroke',
-    });
-
-    expect(included.textContent).toContain('Excluded');
-    await user.click(included);
-    await user.click(screen.getByRole('option', { name: 'Included' }));
-
-    await waitFor(() => {
-      expect(
-        graph.getNode('frame')?.components.children?.flexLayout
-          ?.strokesIncludedInLayout,
-      ).toBe(true);
-      expect(graph.getNode('frame')?.components.transform.width).toBe(100);
-    });
-
-    const stacking = screen.getByRole('combobox', {
-      name: 'Canvas stacking',
-    });
-    expect(stacking.textContent).toContain('Last on top');
-    await user.click(stacking);
-    await user.click(screen.getByRole('option', { name: 'First on top' }));
-    await waitFor(() => {
-      expect(
-        graph.getNode('frame')?.components.children?.flexLayout?.stacking,
-      ).toBe('first-on-top');
-    });
-    const stackingReload = decodeNativeSceneSnapshot(
-      encodeNativeSceneSnapshot(graph, ['frame']),
-    );
+    ).toBeNull();
     expect(
-      stackingReload.getNode('frame')?.components.children?.flexLayout
-        ?.stacking,
-    ).toBe('first-on-top');
+      screen.queryByRole('combobox', { name: 'Inside stroke' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Canvas stacking' }),
+    ).toBeNull();
 
     const padding = screen.getByLabelText('Padding left and right');
     await user.click(padding);
@@ -146,6 +118,15 @@ describe('current Flex basic authoring', () => {
         graph.getNode('frame')?.components.children?.flexLayout?.padding,
       ).toEqual({ top: 10, right: 0, bottom: 10, left: 0 });
     });
+    const layout = graph.getNode('frame')?.components.children?.flexLayout;
+    expect(layout?.strokesIncludedInLayout).toBe(true);
+    expect(layout?.stacking).toBe('first-on-top');
+    const reloaded = decodeNativeSceneSnapshot(
+      encodeNativeSceneSnapshot(graph, ['frame']),
+    );
+    expect(reloaded.getNode('frame')?.components.children?.flexLayout).toEqual(
+      layout,
+    );
   });
 
   it('creates, changes physical sizing/direction with undo, and keeps canvas geometry after reload', async () => {
@@ -238,25 +219,14 @@ describe('current Flex basic authoring', () => {
       linkedReload.getNode('frame')?.components.children?.flexLayout
         ?.counterAxis?.gap,
     ).toBeUndefined();
-    await user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
-    await user.click(
-      screen.getByRole('combobox', { name: 'Row distribution' }),
-    );
-    await user.click(
-      screen.getByRole('option', { name: 'Space between rows' }),
-    );
-    await waitFor(() => {
-      expect(
-        graph.getNode('frame')?.components.children?.flexLayout,
-      ).toMatchObject({
-        wrap: true,
-        counterAxis: { mode: 'space-between' },
-      });
-    });
+    ).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Row distribution' }),
+    ).toBeNull();
     doc.undo.stopCapturing();
     const beforeDirection = doc.undo.undoStackLength;
     await user.click(screen.getByRole('button', { name: 'Vertical layout' }));
