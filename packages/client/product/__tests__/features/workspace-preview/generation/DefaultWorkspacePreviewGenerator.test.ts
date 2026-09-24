@@ -9,6 +9,7 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from '@/features/workspace-preview/generation/types';
+import type { Theme } from '@/shared/types/theme';
 
 const checkpoint = (
   revision = 'revision-1',
@@ -24,7 +25,7 @@ function manifest(
   return {
     workspaceId: 'workspace-1' as never,
     preset: 'workspace-card-v1',
-    rendererVersion: '1',
+    rendererVersion: '3:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision-1',
@@ -42,6 +43,7 @@ function manifest(
 function fixture(
   overrides: Partial<WorkspacePreviewRepository> = {},
   now = () => 100,
+  getTheme?: () => Theme,
 ) {
   const repository = {
     // The real `markStale` settles the manifest on the requested target and
@@ -84,6 +86,7 @@ function fixture(
       renderer,
       source,
       now,
+      getTheme,
     }),
   };
 }
@@ -107,6 +110,43 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       }),
     );
     expect(f.repository.getManifest).not.toHaveBeenCalled();
+  });
+
+  it('bakes the dark default canvas into workspace previews', async () => {
+    const f = fixture();
+
+    await f.generator.generateSnapshot(checkpoint());
+
+    expect(f.repository.markStale).toHaveBeenCalledWith(
+      expect.objectContaining({ rendererVersion: '3:dark' }),
+    );
+    expect(f.renderer.render).toHaveBeenCalledWith(
+      expect.objectContaining({ background: '#242424' }),
+    );
+  });
+
+  it('bakes the current canvas colour and version after each theme change', async () => {
+    let theme: Theme = 'dark';
+    const f = fixture(
+      {},
+      () => 100,
+      () => theme,
+    );
+
+    await f.generator.generateSnapshot(checkpoint());
+    theme = 'light';
+    await f.generator.generateSnapshot(checkpoint());
+
+    expect(
+      vi
+        .mocked(f.repository.markStale)
+        .mock.calls.map(([input]) => input.rendererVersion),
+    ).toEqual(['3:dark', '3:light']);
+    expect(
+      vi
+        .mocked(f.renderer.render)
+        .mock.calls.map(([input]) => input.background),
+    ).toEqual(['#242424', '#fafafa']);
   });
 
   it('owns lease and settlement timestamps through one injected clock', async () => {
@@ -139,6 +179,23 @@ describe('DefaultWorkspacePreviewGenerator', () => {
       retryAt: 60_050,
     });
     expect(f.repository.beginGeneration).not.toHaveBeenCalled();
+  });
+
+  it('rebakes a stale preview of the same revision immediately after an appearance change', async () => {
+    const f = fixture({
+      markStale: vi.fn(async () =>
+        manifest({
+          status: 'stale',
+          renderedRevision: 'revision-1',
+          generatedAt: 50,
+        }),
+      ),
+    });
+
+    await expect(f.generator.generateSnapshot(checkpoint())).resolves.toEqual({
+      status: 'committed',
+    });
+    expect(f.renderer.render).toHaveBeenCalledOnce();
   });
 
   it('bypasses only the minimum interval for a final lifecycle flush', async () => {

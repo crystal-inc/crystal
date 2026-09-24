@@ -7,6 +7,8 @@ import {
   useCanvasPreferences,
   type CanvasBackgroundPattern,
 } from '@/features/editor/core/hooks/useCanvasPreferences';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 import { useOwnedCanvasBackgroundLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import {
   CANVAS_COLOR_PICKER,
@@ -20,6 +22,7 @@ import { Properties } from '../index';
  *  one panel, not two. */
 export function PageSection() {
   const { background: canvasBg, setBackground } = useCanvasPreferences();
+  const { theme } = useTheme();
   const [anchorElement, setAnchorElement] = useState<HTMLElement | null>(null);
   // A color-picker DRAG fires onChange every frame; route it through the
   // batch-on-release gesture so the whole drag previews live on the canvas
@@ -28,7 +31,10 @@ export function PageSection() {
     useOwnedCanvasBackgroundLiveEditSession();
   const draggingRef = useRef(false);
 
-  const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
+  const paint: Paint = {
+    type: 'solid',
+    color: hexToRgba(resolveWorkSurfaceColor(canvasBg.color, theme)),
+  };
   const hex = rgbaToHex(paint.color).toUpperCase();
 
   const handleColorChange = (next: Paint) => {

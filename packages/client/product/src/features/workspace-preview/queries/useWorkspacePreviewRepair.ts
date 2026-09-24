@@ -28,7 +28,7 @@ export function useWorkspacePreviewRepair() {
     onSettled: async (_data, _error, workspaceId) => {
       debugWorkspacePreview('repair.invalidate', { workspaceId });
       await queryClient.invalidateQueries({
-        queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+        queryKey: workspacePreviewQueryKeys.workspace(workspaceId),
       });
     },
     ...mutationOptions,

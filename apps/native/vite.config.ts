@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
@@ -17,10 +18,20 @@ export const nativeDevServer = {
   strictPort: true,
 } as const;
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
+const workspaceRoot = resolve(__dirname, '../..');
 
 export default defineConfig({
   server: {
     ...nativeDevServer,
+    fs: {
+      // Worktrees link node_modules and render-core/dist to the main checkout.
+      // Vite checks real paths, including the WASM URL emitted by Emscripten.
+      allow: [
+        workspaceRoot,
+        realpathSync(resolve(workspaceRoot, 'node_modules/.pnpm')),
+        realpathSync(resolve(workspaceRoot, 'packages/render-core/dist')),
+      ],
+    },
     // Keep auth on the app origin, including the callback's relative redirect.
     proxy: {
       '/auth': {

@@ -8,6 +8,8 @@ import {
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { getClientHost } from '@/platform';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
@@ -33,6 +35,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
   const { background } = useCanvasPreferences();
+  const { theme } = useTheme();
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
@@ -69,7 +72,12 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         className='absolute inset-0'
         style={
           paintsDomBackground
-            ? { backgroundColor: background.color }
+            ? {
+                backgroundColor: resolveWorkSurfaceColor(
+                  background.color,
+                  theme,
+                ),
+              }
             : undefined
         }
         onDragEnter={handlers.onDragEnter}

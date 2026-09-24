@@ -23,18 +23,20 @@ export function useWorkspacePreviewUrlLifecycle(): (
     (registry) =>
       queryClient.getQueryCache().subscribe((event) => {
         if (event.type !== 'removed') return;
-        const workspaceId = previewDetailWorkspaceId(event.query.queryKey);
-        if (workspaceId) registry.release(workspaceId);
+        const consumer = previewDetailConsumer(event.query.queryKey);
+        if (consumer) registry.release(consumer);
       }),
     [queryClient],
   );
 }
 
-function previewDetailWorkspaceId(key: readonly unknown[]): WorkspaceId | null {
-  const [namespace, scope, workspaceId] = key;
-  const [detailNamespace, detailScope] = workspacePreviewQueryKeys.detail(
+function previewDetailConsumer(key: readonly unknown[]): string | null {
+  const [namespace, scope, workspaceId, theme] = key;
+  const [detailNamespace, detailScope] = workspacePreviewQueryKeys.workspace(
     '' as WorkspaceId,
   );
   if (namespace !== detailNamespace || scope !== detailScope) return null;
-  return typeof workspaceId === 'string' ? (workspaceId as WorkspaceId) : null;
+  if (typeof workspaceId !== 'string') return null;
+  if (theme !== 'light' && theme !== 'dark') return null;
+  return workspacePreviewQueryKeys.consumer(workspaceId as WorkspaceId, theme);
 }
