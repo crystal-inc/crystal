@@ -492,12 +492,9 @@ export function TransformInputs({
         >
           <Properties.Field>
             <div className='inline-flex items-center gap-1.5'>
-              <label
-                htmlFor={clipContentInputId}
-                className='cursor-pointer text-section-label text-foreground-muted'
-              >
+              <Properties.Label htmlFor={clipContentInputId} className='cursor-pointer'>
                 Clip content
-              </label>
+              </Properties.Label>
               <Toggle
                 id={clipContentInputId}
                 checked={valueOrFallback(clipContent, false)}
