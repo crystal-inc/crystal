@@ -18,7 +18,10 @@ import {
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
-import { hydrateFromAuthority } from './hydrateFromAuthority';
+import {
+  hydrateFromAuthority,
+  WorkspaceProtocolRetiredError,
+} from './hydrateFromAuthority';
 
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
@@ -103,7 +106,10 @@ function WorkspaceRealtimeDocumentProvider({
   readonly retryOpening: () => void;
 }) {
   const [resource, setResource] = useState<OpenResource | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Readonly<{
+    message: string;
+    retryable: boolean;
+  }> | null>(null);
   const sync = useDocumentSync();
 
   useMountEffect(() => {
@@ -112,11 +118,13 @@ function WorkspaceRealtimeDocumentProvider({
     let detachAuthority: (() => void) | undefined;
     const fail = (error: unknown) => {
       if (cancelled) return;
-      setFailure(
-        error instanceof Error
-          ? error.message
-          : 'Could not open this workspace.',
-      );
+      setFailure({
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Could not open this workspace.',
+        retryable: !(error instanceof WorkspaceProtocolRetiredError),
+      });
       onError?.(error);
     };
     const opening = lifecycle.open(async () => {
@@ -205,10 +213,12 @@ function WorkspaceRealtimeDocumentProvider({
   if (failure)
     return (
       <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-        <p role='alert'>{failure}</p>
-        <button type='button' onClick={retryOpening}>
-          Retry connection
-        </button>
+        <p role='alert'>{failure.message}</p>
+        {failure.retryable ? (
+          <button type='button' onClick={retryOpening}>
+            Retry connection
+          </button>
+        ) : null}
       </main>
     );
   if (!resource) return fallback;
