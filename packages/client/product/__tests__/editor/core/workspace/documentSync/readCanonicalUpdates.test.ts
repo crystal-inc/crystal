@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CanonicalUpdateHttpError,
   CanonicalUpdateIntegrityError,
+  CanonicalUpdateLaggingError,
   readCanonicalUpdates,
   type CanonicalUpdate,
 } from '@/features/editor/core/workspace/documentSync/readCanonicalUpdates';
@@ -172,14 +173,66 @@ describe('readCanonicalUpdates', () => {
     ).rejects.toThrow('DOCUMENT_REPLAY_UPDATE_HASH_MISMATCH');
   });
 
-  it('rejects a page that makes no progress toward the target', async () => {
+  it('reports an empty page behind the target as a retryable lagging read', async () => {
     const fetcher = vi.fn(async () =>
       json(page([], { headSeq: 5, nextSeq: 5 })),
     );
     await expect(
       collect({ fetch: fetcher as unknown as typeof fetch }),
-    ).rejects.toThrow('DOCUMENT_REPLAY_NO_PROGRESS');
+    ).rejects.toBeInstanceOf(CanonicalUpdateLaggingError);
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an empty page whose head is ahead of the cursor', async () => {
+    const fetcher = vi.fn(async () =>
+      json(page([], { headSeq: 7, nextSeq: 5 })),
+    );
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch }),
+    ).rejects.toThrow('DOCUMENT_REPLAY_NO_PROGRESS');
+  });
+
+  it('rejects a page whose head row disagrees with the head state hash before yielding', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
+    const fetcher = vi.fn(async () =>
+      json(page([item!], { headStateHash: digest('e') })),
+    );
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 6 }),
+    ).rejects.toThrow('DOCUMENT_REPLAY_HEAD_HASH_MISMATCH');
+  });
+
+  it('fails closed on a pointer row whose body length differs from byteLength', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1, 2]) }]);
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes('/updates/6')
+        ? new Response(new Uint8Array([1, 2, 3]))
+        : json(page([{ ...item!, update: null }])),
+    );
+    await expect(
+      collect({ fetch: fetcher as unknown as typeof fetch, targetSeq: 6 }),
+    ).rejects.toThrow('DOCUMENT_REPLAY_LENGTH_MISMATCH');
+  });
+
+  it('treats an invalid 2xx page body as integrity but a failed body read as transient', async () => {
+    const invalid = vi.fn(async () => new Response('{not json'));
+    await expect(
+      collect({ fetch: invalid as unknown as typeof fetch }),
+    ).rejects.toBeInstanceOf(CanonicalUpdateIntegrityError);
+    const dropped = vi.fn(
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError('network dropped'));
+            },
+          }),
+        ),
+    );
+    const failure = await collect({
+      fetch: dropped as unknown as typeof fetch,
+    }).catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(TypeError);
   });
 
   it('rejects oversized pages before decoding their rows', async () => {
