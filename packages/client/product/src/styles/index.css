@@ -261,7 +261,7 @@
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
-  --selection: #2f5bff;
+  --selection: #0d99ff;
 
   /* Static */
   --white: #ffffff;
@@ -473,7 +473,6 @@
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
-  --selection: #2f5bff;
 
   /* Shadows */
   --shadow-glow: rgba(99, 165, 255, 0.08);
