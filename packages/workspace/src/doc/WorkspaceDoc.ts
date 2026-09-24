@@ -97,7 +97,15 @@ export interface WorkspaceDocOptions {
    * bytes) should ever set it.
    */
   readonly clientId?: number;
+  /**
+   * Consulted only when hydration finds an empty document. `'await-authority'`
+   * defers the first-page seed until {@link WorkspaceDoc.completeFreshHydration}
+   * says whether a server holds this document. Absent means seed.
+   */
+  readonly onFreshDocument?: () => Promise<WorkspaceFreshDocumentDecision>;
 }
+
+export type WorkspaceFreshDocumentDecision = 'seed' | 'await-authority';
 
 /** An immutable, self-contained Yjs state capture suitable for rendering. */
 export interface WorkspaceDocumentSnapshot {
@@ -373,6 +381,10 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
+  private readonly onFreshDocument: WorkspaceDocOptions['onFreshDocument'];
+  private awaitingAuthority = false;
+  private freshCompletion: Promise<void> | null = null;
+  private readonly hydration = createDeferred();
   private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
     null;
 
@@ -592,6 +604,9 @@ export class WorkspaceDoc {
     }
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
+    this.onFreshDocument = opts.onFreshDocument;
+    // Observed so a document destroyed while awaiting never reports unhandled.
+    this.hydration.promise.catch(() => undefined);
 
     this.propertySourceDiagnostics = new PropertySourceDiagnostics();
     this.valueSourceIndex = new ValueSourceIndex(
@@ -1246,6 +1261,37 @@ export class WorkspaceDoc {
     return inserted;
   }
 
+  /** `true` while an empty document waits for authority before seeding. */
+  isAwaitingAuthority(): boolean {
+    return this.awaitingAuthority;
+  }
+
+  /** Resolves once the schema and runtime are initialized. */
+  whenHydrated(): Promise<void> {
+    return this.hydration.promise;
+  }
+
+  /**
+   * Finish a hydration deferred by `onFreshDocument`: `'seed'` runs the fresh
+   * seed, `'authoritative'` initializes from state already applied to `ydoc`.
+   * Serialized and idempotent; a failed completion may be retried.
+   */
+  completeFreshHydration(source: 'seed' | 'authoritative'): Promise<void> {
+    if (!this.awaitingAuthority) return Promise.resolve();
+    this.freshCompletion ??= (async () => {
+      try {
+        const kind = inspectHydratedRootTypes(this.ydoc);
+        if (source === 'authoritative' && kind === 'fresh')
+          throw new WorkspaceSchemaVersionError('AUTHORITATIVE_STATE_EMPTY');
+        await this.initializeHydrated(source === 'seed' ? 'fresh' : kind);
+        this.awaitingAuthority = false;
+      } finally {
+        this.freshCompletion = null;
+      }
+    })();
+    return this.freshCompletion;
+  }
+
   // --- Teardown ---
 
   destroy(): Promise<void> {
@@ -1261,6 +1307,7 @@ export class WorkspaceDoc {
   private async teardown(primaryError?: unknown): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.hydration.reject(new Error('WorkspaceDoc was destroyed'));
     const cleanupErrors: unknown[] = [];
     const attempt = async (
       cleanup: () => void | Promise<void>,
@@ -1368,6 +1415,20 @@ export class WorkspaceDoc {
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
     const hydrationKind = inspectHydratedRootTypes(this.ydoc);
+    if (
+      hydrationKind === 'fresh' &&
+      (await this.onFreshDocument?.()) === 'await-authority'
+    ) {
+      if (!this.destroyed) this.awaitingAuthority = true;
+      return;
+    }
+    await this.initializeHydrated(hydrationKind);
+  }
+
+  private async initializeHydrated(
+    hydrationKind: 'fresh' | 'persisted',
+  ): Promise<void> {
+    if (this.destroyed) return;
     if (hydrationKind === 'persisted') {
       const rawMeta = this.ydoc.share.get(META);
       if (!rawMeta)
@@ -1396,6 +1457,7 @@ export class WorkspaceDoc {
     assertPluginDataRoot(this.yPluginData);
     if (this.destroyed) return;
     this.initializeRuntime();
+    this.hydration.resolve();
   }
 
   private initializeRuntime(): void {
@@ -1492,4 +1554,18 @@ function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
     if (a[index] !== b[index]) return false;
   }
   return true;
+}
+
+function createDeferred(): {
+  promise: Promise<void>;
+  resolve(): void;
+  reject(error: unknown): void;
+} {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
 }
