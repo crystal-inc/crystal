@@ -1,6 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { expect, it, vi } from 'vitest';
-import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
+import {
+  DocumentSyncOutbox,
+  type OutboxRecord,
+} from '@/features/editor/core/workspace/documentSync/outbox';
 import {
   DocumentSyncCoordinator,
   createDocumentSyncHttp,
@@ -33,6 +36,156 @@ function fixture() {
     });
   return { outbox, upload, commit, createTicket, make };
 }
+
+it.each([false, true])(
+  'recovers durable update FIFO after restart (first fails: %s)',
+  async (fails) => {
+    const indexedDB = new IDBFactory();
+    const original = new DocumentSyncOutbox({ indexedDB });
+    const ids = vi.spyOn(crypto, 'randomUUID');
+    const input = {
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 1,
+      bytes: new Uint8Array([1]),
+    };
+    try {
+      ids.mockReturnValueOnce('ffffffff-ffff-4fff-8fff-ffffffffffff');
+      await original.freezeUpdate({ ...input, updateId: 'first' });
+      ids.mockReturnValueOnce('00000000-0000-4000-8000-000000000000');
+      await original.freezeUpdate({ ...input, updateId: 'second' });
+    } finally {
+      ids.mockRestore();
+    }
+    // Seed priority must survive even when it was persisted after the updates.
+    await original.freezeSeed({
+      accountId: 'a',
+      workspaceId: 'w',
+      bytes: input.bytes,
+    });
+    await original.freezeUpdate({
+      ...input,
+      workspaceId: 'other',
+      updateId: 'other',
+    });
+    const outbox = new DocumentSyncOutbox({ indexedDB });
+    const committed: string[] = [];
+    const failure = Object.assign(new Error('Invalid first update'), {
+      status: 422,
+    });
+    const coordinator = new DocumentSyncCoordinator({
+      outbox,
+      getAccountId: () => 'a',
+      createTicket: async () => ({ uploadId: 'ticket', url: '/ticket' }),
+      transport: { upload: async () => ({ uploadId: 'ticket' }) },
+      commit: async (record) => {
+        committed.push(record.updateId ?? 'seed');
+        if (record.kind === 'seed')
+          return {
+            documentId: record.workspaceId,
+            generation: 1,
+            snapshotDigest: record.sha256,
+          };
+        if (fails && record.updateId === 'first') throw failure;
+        return {
+          generation: 1,
+          updateId: record.updateId,
+          serverSeq: committed.length,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+        };
+      },
+    });
+    if (fails) await expect(coordinator.resume('a')).rejects.toBe(failure);
+    else await coordinator.resume('a');
+    expect(committed).toEqual(
+      fails ? ['seed', 'first', 'other'] : ['seed', 'first', 'second', 'other'],
+    );
+    expect((await outbox.list('a')).map((record) => record.updateId)).toEqual(
+      fails ? ['first', 'second'] : [],
+    );
+  },
+);
+
+it.each([1, 2])(
+  'preserves legacy bytes on upgrade and gates only ambiguous document order (%s old updates)',
+  async (count) => {
+    const source = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+    const input = {
+      accountId: 'a',
+      workspaceId: 'w',
+      generation: 1,
+      bytes: new Uint8Array([1, 2, 3]),
+    };
+    const legacy: OutboxRecord[] = [];
+    for (let i = 0; i < count; i++)
+      legacy.push(
+        await source.freezeUpdate({ ...input, updateId: `old-${i}` }),
+      );
+    const indexedDB = new IDBFactory();
+    // Fixture from the actual previous schema: UUID keys contain no chronology.
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('legacy', 1);
+      request.onupgradeneeded = () => {
+        const store = request.result.createObjectStore('operations', {
+          keyPath: 'operationId',
+        });
+        store.createIndex('account', 'accountId');
+        store.createIndex('identity', 'identity', { unique: true });
+        for (const record of legacy)
+          store.add({
+            ...record,
+            identity: JSON.stringify([
+              record.accountId,
+              record.workspaceId,
+              record.kind,
+              record.generation,
+              record.updateId,
+            ]),
+          });
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    const outbox = new DocumentSyncOutbox({ indexedDB, name: 'legacy' });
+    await outbox.freezeUpdate({ ...input, updateId: 'new' });
+    await outbox.freezeUpdate({
+      ...input,
+      workspaceId: 'other',
+      updateId: 'other',
+    });
+    const committed: string[] = [];
+    const coordinator = new DocumentSyncCoordinator({
+      outbox,
+      getAccountId: () => 'a',
+      createTicket: async () => ({ uploadId: 'ticket', url: '/ticket' }),
+      transport: { upload: async () => ({ uploadId: 'ticket' }) },
+      commit: async (record) => {
+        committed.push(record.updateId ?? 'seed');
+        return {
+          generation: 1,
+          updateId: record.updateId,
+          serverSeq: committed.length,
+          stateHash: `sha256:${'a'.repeat(64)}`,
+        };
+      },
+    });
+    if (count > 1) {
+      await expect(coordinator.resume('a')).rejects.toMatchObject({
+        code: 'OUTBOX_ORDER_UNKNOWN',
+        workspaceId: 'w',
+      });
+      expect(committed).toEqual(['other']);
+      for (const record of legacy)
+        expect(await outbox.get(record.operationId)).toMatchObject(record);
+      expect(await outbox.list('a')).toHaveLength(3);
+    } else {
+      await coordinator.resume('a');
+      expect(committed).toEqual(['old-0', 'new', 'other']);
+      expect(await outbox.list('a')).toEqual([]);
+    }
+  },
+);
 
 it.each([
   { status: 403, code: 'LOCAL_DOCUMENT_ACCESS_DENIED', phase: 'ticket' },

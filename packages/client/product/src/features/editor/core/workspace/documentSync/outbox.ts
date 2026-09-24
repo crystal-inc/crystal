@@ -25,15 +25,33 @@ export type UpdateInput = SeedInput & { generation: number; updateId: string };
 // written by earlier builds; callers still receive independent byte arrays.
 type StoredRecord<T extends OutboxRecord = OutboxRecord> =
   T extends OutboxRecord
-    ? Omit<T, 'bytes'> & { bytes: Blob | Uint8Array }
+    ? Omit<T, 'bytes' | 'sha256'> & {
+        bytes: Blob | Uint8Array;
+        sha256: string | null;
+      }
     : never;
 
+export type OutboxEntry = Pick<
+  OutboxRecord,
+  'operationId' | 'accountId' | 'workspaceId' | 'kind'
+> & {
+  sequence: number;
+  legacy: boolean;
+};
+
 async function materialize(record: StoredRecord): Promise<OutboxRecord> {
+  const sha256 =
+    record.sha256 ??
+    (await hashFrozenBlob(
+      record.bytes instanceof Blob
+        ? record.bytes
+        : new Blob([record.bytes.slice()]),
+    ));
   const bytes =
     record.bytes instanceof Blob
       ? new Uint8Array(await record.bytes.arrayBuffer())
       : record.bytes;
-  return { ...record, bytes };
+  return { ...record, bytes, sha256 };
 }
 
 /** Route-independent storage: no open WorkspaceDoc or live CRDT is required. */
@@ -44,16 +62,46 @@ export class DocumentSyncOutbox {
     this.database = new Promise((resolve, reject) => {
       const request = (input.indexedDB ?? globalThis.indexedDB).open(
         input.name ?? 'crystal-document-sync-outbox',
-        1,
+        2,
       );
       request.onupgradeneeded = () => {
-        const store = request.result.createObjectStore('operations', {
-          keyPath: 'operationId',
+        const database = request.result;
+        if (!database.objectStoreNames.contains('operations')) {
+          const store = database.createObjectStore('operations', {
+            keyPath: 'operationId',
+          });
+          store.createIndex('account', 'accountId');
+          store.createIndex('identity', 'identity', { unique: true });
+        }
+        const schedule = database.createObjectStore('schedule', {
+          keyPath: 'sequence',
+          autoIncrement: true,
         });
-        store.createIndex('account', 'accountId');
-        store.createIndex('identity', 'identity', { unique: true });
+        schedule.createIndex('account', 'accountId');
+        schedule.createIndex('operation', 'operationId', { unique: true });
+        // Old UUID order cannot establish update chronology. Preserve every byte
+        // and mark legacy entries explicitly for document-local recovery gating.
+        const cursorRequest = request
+          .transaction!.objectStore('operations')
+          .openCursor();
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) return;
+          const record: StoredRecord = cursor.value;
+          schedule.add({
+            operationId: record.operationId,
+            accountId: record.accountId,
+            workspaceId: record.workspaceId,
+            kind: record.kind,
+            legacy: true,
+          });
+          cursor.continue();
+        };
       };
-      request.onsuccess = () => resolve(request.result);
+      request.onsuccess = () => {
+        request.result.onversionchange = () => request.result.close();
+        resolve(request.result);
+      };
       request.onerror = () => reject(request.error);
     });
   }
@@ -126,8 +174,6 @@ export class DocumentSyncOutbox {
           )
         : input.bytes.slice();
     const frozenBlob = new Blob([source]);
-    const sha256 = await hashFrozenBlob(frozenBlob);
-    const bytes = new Uint8Array(await frozenBlob.arrayBuffer());
     const identity = JSON.stringify([
       input.accountId,
       input.workspaceId,
@@ -135,49 +181,90 @@ export class DocumentSyncOutbox {
       input.generation,
       input.updateId,
     ]);
-    const record: OutboxRecord = {
+    const record: StoredRecord = {
       ...input,
-      bytes,
-      sha256,
-      byteLength: bytes.length,
+      bytes: frozenBlob,
+      sha256: null,
+      byteLength: frozenBlob.size,
       operationId: crypto.randomUUID(),
       uploadUrl: null,
       uploadId: null,
       state: 'frozen',
     };
-    const storedRecord: StoredRecord = { ...record, bytes: frozenBlob };
-    return this.transaction<StoredRecord>('readwrite', (store, done, fail) => {
-      const request = store.index('identity').get(identity);
-      request.onsuccess = () => {
-        const existing: StoredRecord | undefined = request.result;
-        if (existing) {
-          if (input.kind === 'update' && existing.sha256 !== sha256) {
-            fail(
-              new Error('An update ID cannot be reused for different bytes.'),
-            );
-            return;
+    // Reserve sequence and exact bytes atomically before any asynchronous digest.
+    // A crash here leaves a complete recoverable operation, never an empty slot.
+    const stored = await this.transaction<StoredRecord>(
+      'readwrite',
+      (store, done) => {
+        const request = store.index('identity').get(identity);
+        request.onsuccess = () => {
+          const existing: StoredRecord | undefined = request.result;
+          if (existing) {
+            done(existing);
+          } else {
+            store.add({ ...record, identity });
+            store.transaction.objectStore('schedule').add({
+              operationId: record.operationId,
+              accountId: record.accountId,
+              workspaceId: record.workspaceId,
+              kind: record.kind,
+              legacy: false,
+            });
+            done(record);
           }
-          done(existing);
-        } else {
-          store.add({ ...storedRecord, identity });
-          done(record);
-        }
-      };
-    }).then(materialize);
+        };
+      },
+    );
+    const complete = await this.complete(stored);
+    if (
+      input.kind === 'update' &&
+      stored.operationId !== record.operationId &&
+      complete.sha256 !== (await hashFrozenBlob(frozenBlob))
+    )
+      throw new Error('An update ID cannot be reused for different bytes.');
+    return complete;
+  }
+
+  private async complete(stored: StoredRecord): Promise<OutboxRecord> {
+    const record = await materialize(stored);
+    if (stored.sha256 === null) {
+      await this.transaction<void>('readwrite', (store, done) => {
+        const request = store.get(record.operationId);
+        request.onsuccess = () => {
+          // Do not resurrect a committed operation or overwrite a concurrent ticket.
+          if (request.result)
+            store.put({ ...request.result, sha256: record.sha256 });
+          done(undefined);
+        };
+      });
+    }
+    return record;
   }
 
   get(operationId: string): Promise<OutboxRecord | null> {
     return this.transaction<StoredRecord | null>('readonly', (store, done) => {
       const request = store.get(operationId);
       request.onsuccess = () => done(request.result ?? null);
-    }).then((record) => (record === null ? null : materialize(record)));
+    }).then((record) => (record === null ? null : this.complete(record)));
   }
 
-  list(accountId: string): Promise<OutboxRecord[]> {
-    return this.transaction<StoredRecord[]>('readonly', (store, done) => {
-      const request = store.index('account').getAll(accountId);
+  /** Scheduling never reads or materializes the potentially 128 MiB payloads. */
+  listEntries(accountId: string): Promise<OutboxEntry[]> {
+    return this.transaction<OutboxEntry[]>('readonly', (store, done) => {
+      const request = store.transaction
+        .objectStore('schedule')
+        .index('account')
+        .getAll(accountId);
       request.onsuccess = () => done(request.result);
-    }).then((records) => Promise.all(records.map(materialize)));
+    });
+  }
+
+  async list(accountId: string): Promise<OutboxRecord[]> {
+    const entries = await this.listEntries(accountId);
+    const records = await Promise.all(
+      entries.map((entry) => this.get(entry.operationId)),
+    );
+    return records.filter((record) => record !== null);
   }
 
   setTransfer(
@@ -195,13 +282,18 @@ export class DocumentSyncOutbox {
         store.put(record);
         done(record);
       };
-    }).then(materialize);
+    }).then((record) => this.complete(record));
   }
 
   remove(operationId: string): Promise<void> {
     return this.transaction('readwrite', (store, done) => {
       store.delete(operationId);
-      done(undefined);
+      const schedule = store.transaction.objectStore('schedule');
+      const request = schedule.index('operation').getKey(operationId);
+      request.onsuccess = () => {
+        if (request.result !== undefined) schedule.delete(request.result);
+        done(undefined);
+      };
     });
   }
 
@@ -215,7 +307,10 @@ export class DocumentSyncOutbox {
   ): Promise<T> {
     const database = await this.database;
     return new Promise((resolve, reject) => {
-      const transaction = database.transaction('operations', mode);
+      const transaction = database.transaction(
+        ['operations', 'schedule'],
+        mode,
+      );
       let result: T;
       transaction.oncomplete = () => resolve(result);
       transaction.onerror = () => reject(transaction.error);

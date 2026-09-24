@@ -106,19 +106,38 @@ export class DocumentSyncCoordinator {
     };
     for (;;) {
       assertAccount();
-      const records = await outbox.list(accountId);
+      const records = await outbox.listEntries(accountId);
+      const legacyUpdates = new Set<string>();
+      for (const entry of records) {
+        if (entry.kind !== 'update' || !entry.legacy) continue;
+        if (legacyUpdates.has(entry.workspaceId))
+          blockedDocuments.set(
+            entry.workspaceId,
+            Object.assign(
+              new Error(
+                'Pending updates from an older app have unknown order. This document needs recovery; its local bytes are preserved.',
+              ),
+              { code: 'OUTBOX_ORDER_UNKNOWN', workspaceId: entry.workspaceId },
+            ),
+          );
+        legacyUpdates.add(entry.workspaceId);
+      }
       // Establish document identity before committing any of its updates.
       records.sort(
-        (a, b) => Number(a.kind !== 'seed') - Number(b.kind !== 'seed'),
+        (a, b) =>
+          Number(a.kind !== 'seed') - Number(b.kind !== 'seed') ||
+          a.sequence - b.sequence,
       );
-      let record = records.find(
+      const entry = records.find(
         (candidate) => !blockedDocuments.has(candidate.workspaceId),
       );
-      if (!record) {
+      if (!entry) {
         // Report the retained failure only after unrelated documents have drained.
         if (blockedDocuments.size) throw blockedDocuments.values().next().value;
         return;
       }
+      let record = await outbox.get(entry.operationId);
+      if (!record) continue;
       try {
         assertAccount();
         if (!record.uploadUrl) {
