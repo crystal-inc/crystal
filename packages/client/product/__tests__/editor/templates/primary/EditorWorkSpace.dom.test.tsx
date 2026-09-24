@@ -151,6 +151,11 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
+// Shell tests use a minimal document fixture and do not exercise suggestions.
+vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
+  CanvasAutocomplete: () => null,
+}));
+
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({
     data: {

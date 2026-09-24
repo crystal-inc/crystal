@@ -117,6 +117,7 @@ function makeHarness(options: HarnessOptions = {}) {
 
   const state = {
     getActiveTool: () => active,
+    getTheme: () => ({ theme: 'light', selectionColor: 0x0d99ffff }),
     getViewport: () => viewport,
     getGraph: () => activeGraph,
     getSelection: () => nodeSelection(selectedIds),
