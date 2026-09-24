@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { WorkspaceId } from '@repo/workspace';
 import type { WorkspacePreviewView } from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
+import { useAppThemeStore } from '@/shared/stores/theme';
 
 /**
  * Read an already-resolved preview view without subscribing to it.
@@ -15,11 +16,12 @@ export function useWorkspacePreviewSnapshot(
   workspaceId: WorkspaceId,
 ): () => WorkspacePreviewView | undefined {
   const queryClient = useQueryClient();
+  const theme = useAppThemeStore((state) => state.theme);
   return useCallback(
     () =>
       queryClient.getQueryData<WorkspacePreviewView>(
-        workspacePreviewQueryKeys.detail(workspaceId),
+        workspacePreviewQueryKeys.detail(workspaceId, theme),
       ),
-    [queryClient, workspaceId],
+    [queryClient, workspaceId, theme],
   );
 }

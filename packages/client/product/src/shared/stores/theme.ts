@@ -9,13 +9,14 @@ interface AppThemeState {
 }
 
 const applyThemeClass = (theme: Theme) => {
+  if (typeof document === 'undefined') return;
   document.documentElement.classList.toggle('dark', theme === 'dark');
 };
 
 export const useAppThemeStore = create<AppThemeState>()(
   persist(
     (set) => ({
-      theme: 'light',
+      theme: 'dark',
       setTheme: (theme) => {
         applyThemeClass(theme);
         set({ theme });
