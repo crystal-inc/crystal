@@ -554,6 +554,38 @@ fn chrome_roundtrip() {
 }
 
 #[test]
+fn chrome_auto_layout_marks_roundtrip() {
+    use render_core::scene::chrome_state::{ChromeAutoLayoutMarkKind as Kind, decode_chrome};
+    let chrome = decode_chrome(include_bytes!("fixtures/chrome.bin")).unwrap();
+    assert_eq!(chrome.auto_layout_marks.len(), 5);
+    for (index, mark) in chrome.auto_layout_marks.iter().enumerate() {
+        assert_eq!(
+            mark.kind,
+            [
+                Kind::ContentDash,
+                Kind::GapBand,
+                Kind::GapHandle,
+                Kind::PaddingHandle,
+                Kind::InsertionSlot
+            ][index]
+        );
+        assert_eq!(
+            mark.points,
+            [(-10.5, 20.0), (5.0, -7.25), (9.0, 11.0), (-3.0, 8.0)]
+        );
+        assert_eq!(
+            mark.color,
+            if index % 2 == 0 {
+                0x0d99ffff
+            } else {
+                0xff55aa88
+            }
+        );
+        assert_eq!(mark.emphasized, index % 2 == 0);
+    }
+}
+
+#[test]
 fn v2_instance_snapshot() {
     // An instance node (kind=instance) carries its variant's interned id in the
     // CORE `_reserved` slot — this pins the Rust reader's `_reserved` →

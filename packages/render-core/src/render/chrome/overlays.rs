@@ -138,3 +138,73 @@ pub(super) fn draw_measure_lines(
         }
     }
 }
+
+/// Transient Auto Layout marks sit above selection. Fill every band before any
+/// line/handle so wire ordering cannot cover a handle with a translucent band.
+/// Geometry is projected once; stroke widths, dashes and handles scale by DPR.
+pub(super) fn draw_auto_layout_marks(
+    canvas: &Canvas,
+    marks: &[crate::scene::chrome_state::ChromeAutoLayoutMark],
+    vp: &Viewport,
+    dpr: f32,
+) {
+    use crate::scene::chrome_state::ChromeAutoLayoutMarkKind as Kind;
+    for bands in [true, false] {
+        for mark in marks {
+            if (mark.kind == Kind::GapBand) != bands {
+                continue;
+            }
+            let points = mark.points.map(|(x, y)| world_to_device(x, y, vp));
+            let mut paint = Paint::default();
+            paint.set_anti_alias(true);
+            paint.set_color(rgba_color(mark.color));
+            if !mark.emphasized {
+                paint.set_alpha_f(paint.alpha_f() * 0.45);
+            }
+            let mut path = skia_safe::PathBuilder::new();
+            if matches!(mark.kind, Kind::GapBand | Kind::ContentDash) {
+                path.move_to(points[0]);
+                for point in &points[1..] {
+                    path.line_to(*point);
+                }
+                path.close();
+                if mark.kind == Kind::ContentDash {
+                    paint.set_style(PaintStyle::Stroke);
+                    paint.set_stroke_width(dpr);
+                    paint
+                        .set_path_effect(skia_safe::PathEffect::dash(&[4.0 * dpr, 3.0 * dpr], 0.0));
+                }
+                canvas.draw_path(&path.detach(), &paint);
+                continue;
+            }
+            paint.set_style(PaintStyle::Stroke);
+            if mark.kind == Kind::InsertionSlot {
+                paint.set_stroke_width(2.0 * dpr);
+                canvas.draw_line(points[0], points[1], &paint);
+                continue;
+            }
+            let midpoint = (
+                (points[0].0 + points[1].0) * 0.5,
+                (points[0].1 + points[1].1) * 0.5,
+            );
+            let (dx, dy) = (points[1].0 - points[0].0, points[1].1 - points[0].1);
+            let length = dx.hypot(dy);
+            let (mut ux, mut uy) = if length > f32::EPSILON {
+                (dx / length, dy / length)
+            } else {
+                (1.0, 0.0)
+            };
+            if mark.kind == Kind::PaddingHandle {
+                (ux, uy) = (-uy, ux);
+            }
+            let half = 5.0 * dpr;
+            paint.set_stroke_width(3.0 * dpr);
+            paint.set_stroke_cap(skia_safe::paint::Cap::Round);
+            canvas.draw_line(
+                (midpoint.0 - ux * half, midpoint.1 - uy * half),
+                (midpoint.0 + ux * half, midpoint.1 + uy * half),
+                &paint,
+            );
+        }
+    }
+}

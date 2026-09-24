@@ -1,3 +1,7 @@
+import {
+  readAutoLayoutMarks,
+  readChromeLabels,
+} from './invariants/_chromeWireReader';
 import { describe, it, expect } from 'vitest';
 import {
   encodeChrome,
@@ -197,6 +201,7 @@ function fullState(): FlatChromeState {
       { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
       { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
     ],
+    autoLayoutMarks: [],
     componentSetOutlines: [{ x: 11, y: 12, w: 130, h: 90 }],
     selectionColor: 0x0d99ffff,
     componentSelectionColor: COMPONENT_SELECTION_COLOR,
@@ -594,6 +599,7 @@ describe('encodeChrome', () => {
       remoteSelections: [],
       penGuides: [],
       layoutGrids: [],
+      autoLayoutMarks: [],
       componentSetOutlines: [],
       selectionColor: 0,
       componentSelectionColor: 0,
@@ -629,4 +635,37 @@ it('writes selected member contours with the hover vertex encoding before the ne
     before.subarray(hoverAt, hoverAt + extra),
   );
   expect(after.subarray(at + extra)).toEqual(before.subarray(at));
+});
+
+describe('auto layout mark transport', () => {
+  it('preserves all five kinds, world corners, signed coordinates, RGBA, emphasis and order before the text blob', () => {
+    const kinds = [
+      'content-dash',
+      'gap-band',
+      'gap-handle',
+      'padding-handle',
+      'insertion-slot',
+    ] as const;
+    const marks = kinds.map((kind, i) => ({
+      kind,
+      points: [
+        { x: -10.5, y: 20 },
+        { x: 5, y: -7.25 },
+        { x: 9, y: 11 },
+        { x: -3, y: 8 },
+      ] as const,
+      color: i % 2 ? 0xff55aa88 : 0x0d99ffff,
+      state: i % 2 ? ('quiet' as const) : ('emphasized' as const),
+    }));
+    const state = { ...fullState(), autoLayoutMarks: marks };
+    const bytes = serializeChrome(state);
+    expect(readAutoLayoutMarks(bytes)).toEqual(marks);
+    expect(readChromeLabels(bytes).labels).toEqual(state.labels);
+    expect(readChromeLabels(bytes).endOffset).toBe(bytes.byteLength);
+  });
+
+  it('encodes an empty mark group without disturbing existing chrome', () => {
+    const state = { ...fullState(), autoLayoutMarks: [] };
+    expect(readAutoLayoutMarks(serializeChrome(state))).toEqual([]);
+  });
 });
