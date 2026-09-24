@@ -300,6 +300,92 @@ describe('ChromeProducer — live Auto Layout selection', () => {
   );
 });
 
+describe('ChromeProducer — live Auto Layout hover', () => {
+  it('tracks a hovered child through gap preview revisions and commit', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 100, y: 40, width: 100, height: 20 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
+        },
+      },
+    });
+    const first = createTestNode('rect', {
+      transform: { width: 50, height: 20 },
+    });
+    const hovered = createTestNode('rect', {
+      transform: { x: 50, width: 50, height: 20 },
+    });
+    graph.addNode(frame);
+    graph.addNode(first, frame.id);
+    graph.addNode(hovered, frame.id);
+    const context = makeContext({}, { graph, hoveredId: hovered.id });
+    context.state.commit = async (_label, action) => {
+      await action(graph, { getPageIds: () => ['page'], scene: () => graph });
+    };
+    const producer = new ChromeProducer(context);
+    const session = new LayoutLiveEditSession({
+      state: context.state,
+      localScene: context.localScene,
+    });
+    try {
+      // Warm both caches with the committed position before the preview moves it.
+      expect(hoverAnchors(producer.build())).toEqual([
+        { x: 150, y: 40 },
+        { x: 200, y: 40 },
+        { x: 200, y: 60 },
+        { x: 150, y: 60 },
+      ]);
+      const revision = graph.getVersion();
+      session.begin();
+      for (const gap of [30, 10]) {
+        session.preview([
+          createSetPropertyIntent(
+            nodeSceneTarget(frame.id),
+            componentFieldTarget('children', [
+              'flexLayout',
+              'distribution',
+              'gap',
+            ] as const),
+            gap,
+          ),
+        ]);
+        expect(context.presence.getLocalPresence()).toBeNull();
+        expect(graph.getVersion()).toBe(revision);
+        expect(
+          context.localScene.getEffectiveNode(hovered.id)?.components.transform
+            .x,
+        ).toBe(50 + gap);
+        expect
+          .soft(hoverAnchors(producer.build()), `gap ${gap} preview`)
+          .toEqual([
+            { x: 150 + gap, y: 40 },
+            { x: 200 + gap, y: 40 },
+            { x: 200 + gap, y: 60 },
+            { x: 150 + gap, y: 60 },
+          ]);
+      }
+      await session.commit('Edit gap');
+      expect(context.localScene.isEmpty()).toBe(true);
+      expect(graph.getNode(hovered.id)?.components.transform.x).toBe(60);
+      expect(hoverAnchors(producer.build())).toEqual([
+        { x: 160, y: 40 },
+        { x: 210, y: 40 },
+        { x: 210, y: 60 },
+        { x: 160, y: 60 },
+      ]);
+    } finally {
+      session.cancel();
+      producer.dispose();
+    }
+  });
+});
+
 describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
   it('previews Fill and min/max boundaries without changing the scene', () => {
     const graph = createStandaloneSceneGraph();

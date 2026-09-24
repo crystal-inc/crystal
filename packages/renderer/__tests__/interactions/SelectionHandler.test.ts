@@ -2329,6 +2329,37 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
+  it.each([
+    ['right', 690, 500, 1, 0],
+    ['bottom', 550, 590, 0, 1],
+    ['left', 410, 500, 1, 0],
+    ['top', 550, 410, 0, 1],
+  ] as const)(
+    'increases %s padding in the positive local direction and decreases it in reverse',
+    async (side, x, y, dx, dy) => {
+      const t = spacing();
+      await send(t, 'pointerdown', x, y);
+      expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
+        `padding:${side}`,
+      );
+      await send(t, 'pointermove', x + dx * 14, y + dy * 14);
+      expect(padding(t)[side]).toBe(34);
+      expect(
+        t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+      ).toBe(20);
+      await send(t, 'pointermove', x - dx * 8, y - dy * 8);
+      expect(padding(t)[side]).toBe(12);
+      await send(t, 'pointermove', x + dx * 14, y + dy * 14);
+      await send(t, 'pointerup', x + dx * 14, y + dy * 14);
+      expect(
+        t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
+      ).toBe(34);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.undo!.undo();
+      expect(padding(t)[side]).toBe(20);
+      t.handler.destroy();
+    },
+  );
   it('previews padding in local axes and commits exactly one undo', async () => {
     const t = spacing();
     await send(t, 'pointerdown', 410, 500);

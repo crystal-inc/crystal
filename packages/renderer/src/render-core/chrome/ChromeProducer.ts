@@ -328,7 +328,11 @@ export class ChromeProducer {
 
     // Semantic layout previews live in LocalScene without Presence. Presence
     // gestures still need the committed graph as their transform-decoding base.
-    const useLocalSelection = local === null && !ctx.localScene.isEmpty();
+    const useLocalGeometry = local === null && !ctx.localScene.isEmpty();
+    // Overlay views share the document version, not its cached transforms.
+    const chromeTransformCache = useLocalGeometry
+      ? new WorldTransformCache()
+      : wtc;
 
     const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
@@ -336,12 +340,9 @@ export class ChromeProducer {
             contourCache: this.contourCache,
             selectedIds,
             dropTargetFrameId,
-            graph: useLocalSelection ? resolvedGraph : graph,
+            graph: useLocalGeometry ? resolvedGraph : graph,
             presence,
-            // Overlay views share the document version, not its cached transforms.
-            worldTransformCache: useLocalSelection
-              ? new WorldTransformCache()
-              : wtc,
+            worldTransformCache: chromeTransformCache,
             selectionColor,
             editingNodeId: ctx.state.getEditingState().nodeId,
             hoveredId,
@@ -427,9 +428,9 @@ export class ChromeProducer {
             contourCache: this.contourCache,
             hoveredId,
             tool: activeTool,
-            graph,
+            graph: useLocalGeometry ? resolvedGraph : graph,
             presence,
-            worldTransformCache: wtc,
+            worldTransformCache: chromeTransformCache,
           });
 
     const resolvedCornerTarget =
