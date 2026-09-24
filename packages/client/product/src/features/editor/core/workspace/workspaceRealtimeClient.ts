@@ -248,6 +248,8 @@ export interface WorkspaceRealtimeClientOptions {
   readonly scheduleReconnect?: (reconnect: () => void) => () => void;
   /** Delay policy when `scheduleReconnect` is not supplied. */
   readonly reconnectBackoff?: ReconnectBackoff;
+  /** Delay policy for retrying a transiently failed replay on the same socket. */
+  readonly replayRetryBackoff?: ReconnectBackoff;
   /** Clears the in-memory browser authority after an exact unauthenticated signal. */
   readonly onAuthenticationRevoked?: () => void;
   readonly enqueueLargeUpdate?: (
@@ -530,6 +532,8 @@ export function createWorkspaceRealtimeClient(
     : (options.reconnectBackoff ?? createReconnectBackoff());
   const scheduleReconnect =
     options.scheduleReconnect ?? defaultBackoff!.schedule;
+  const replayRetryBackoff =
+    options.replayRetryBackoff ?? createReconnectBackoff();
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
   const readLatestReceipt =
     options.readLatestReceipt ?? defaultReadLatestReceipt;
@@ -558,11 +562,14 @@ export function createWorkspaceRealtimeClient(
   let bootstrapWhileWaiting = false;
   let reconcileTarget: ReconcileTarget | null = null;
   let reconciliation: AbortController | null = null;
+  let cancelReplayRetry: (() => void) | null = null;
   let holdOutgoingUntilReconciled = false;
 
   const abortReconciliation = (): void => {
     reconcileTarget = null;
     holdOutgoingUntilReconciled = false;
+    cancelReplayRetry?.();
+    cancelReplayRetry = null;
     const active = reconciliation;
     reconciliation = null;
     active?.abort();
@@ -594,6 +601,7 @@ export function createWorkspaceRealtimeClient(
   // reconnect backoff start over, so a failing replay keeps growing it.
   const markConnectionSettled = (): void => {
     defaultBackoff?.reset();
+    replayRetryBackoff.reset();
   };
 
   const resolveHandshake = (): void => {
@@ -886,6 +894,19 @@ export function createWorkspaceRealtimeClient(
       .catch((error: unknown) => {
         if (reconciliation === controller) reconciliation = null;
         if (!isCurrent()) return;
+        if (isTransientReplayFailure(error)) {
+          // Same socket, same target: retry in place so a transient failure never
+          // costs a re-handshake (which may resend the whole document).
+          reconciliation = controller;
+          cancelReplayRetry = replayRetryBackoff.schedule(() => {
+            cancelReplayRetry = null;
+            if (reconciliation !== controller || !isCurrent()) return;
+            reconciliation = null;
+            const next = reconcileTarget;
+            if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
+          });
+          return;
+        }
         reconcileTarget = null;
         holdOutgoingUntilReconciled = false;
         if (
@@ -903,8 +924,8 @@ export function createWorkspaceRealtimeClient(
             reason: error.status === 401 ? 'unauthenticated' : 'forbidden',
           });
         } else {
-          // 409/410, 5xx, a lagging read or a dropped connection: re-handshake
-          // after the reconnect backoff so the server re-bootstraps the head.
+          // 409/410 or another unexpected status: re-handshake after the
+          // reconnect backoff so the server re-bootstraps the head.
           const lost = socket;
           socket = null;
           clearSocketListeners();
@@ -913,6 +934,17 @@ export function createWorkspaceRealtimeClient(
           scheduleReconnectAfterLoss();
         }
       });
+  }
+
+  function isTransientReplayFailure(error: unknown): boolean {
+    if (
+      error instanceof CanonicalUpdateIntegrityError ||
+      error instanceof WorkspaceRealtimeProtocolError
+    )
+      return false;
+    if (error instanceof CanonicalUpdateHttpError) return error.status >= 500;
+    // Lagging head, network failure or a failed body read.
+    return true;
   }
 
   function scheduleReconnectAfterLoss(): void {
