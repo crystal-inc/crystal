@@ -1,3 +1,5 @@
+import { collectAutoLayoutCanvasChrome } from './collectAutoLayoutCanvasChrome';
+import type { AutoLayoutPointer } from './autoLayoutCanvasState';
 import { ContainerLabelPreparation } from './ContainerLabelPreparation';
 import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
@@ -64,6 +66,7 @@ import {
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
+  readonly autoLayoutPointer?: AutoLayoutPointer | null;
   readonly marquee: MarqueeState | null;
 }
 
@@ -574,7 +577,16 @@ export class ChromeProducer {
       this.lastScale = viewport.scale;
     }
 
+    const autoLayout = collectAutoLayoutCanvasChrome({
+      context: ctx,
+      pointer:
+        ctx.getPlugin<MarqueeSource>('selection')?.autoLayoutPointer
+          ?.worldPoint ?? null,
+    });
+
     return buildChromeState({
+      autoLayoutMarks: autoLayout.marks,
+      autoLayoutLabels: autoLayout.labels,
       selection,
       hover,
       cornerHandles: cornerHandle ? [cornerHandle] : [],

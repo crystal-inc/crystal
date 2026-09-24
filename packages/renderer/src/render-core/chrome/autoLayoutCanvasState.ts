@@ -1,0 +1,357 @@
+import {
+  invertAffine,
+  mapAffinePoint,
+  type Point,
+} from '@repo/engine/geometry';
+import {
+  canonicalizeFlexState,
+  createRuntimeFlexState,
+  isCurrentFlexFlowChild,
+  resolveFlexLayout,
+  resolveTransformedFlowReservation,
+} from '@repo/engine/layout';
+import { resolveEditDecision, type BaseNode } from '@repo/engine/nodes';
+import {
+  resolveInstanceTree,
+  sceneTargetKey,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
+import type { SharedEngineContext } from '../../core/EnginePlugin';
+import {
+  createEffectiveTransformFrame,
+  projectAuthoredEditNode,
+  resolveEffectiveWorldAffine,
+} from '../../core/effectiveTransform';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import {
+  projectAutoLayoutCanvas,
+  type AutoLayoutCanvasGeometry,
+  type AutoLayoutCanvasQuad,
+  type AutoLayoutGapBand,
+  type AutoLayoutGapHandle,
+  type AutoLayoutPaddingHandle,
+} from './autoLayoutCanvasGeometry';
+
+export type AutoLayoutCanvasHandle =
+  | AutoLayoutGapHandle
+  | AutoLayoutPaddingHandle;
+export interface AutoLayoutCanvasHit {
+  readonly frameId: string;
+  readonly target: SceneTarget;
+  readonly handle: AutoLayoutCanvasHandle;
+  /** CSS pixels to the painted band or short knob, for cross-kind arbitration. */
+  readonly distancePx: number;
+}
+export interface AutoLayoutPointer {
+  readonly worldPoint: Point;
+  readonly target: AutoLayoutCanvasHit | null;
+}
+export interface AutoLayoutCanvasState {
+  readonly frameId: string;
+  readonly target: SceneTarget;
+  readonly selected: boolean;
+  readonly geometry: AutoLayoutCanvasGeometry;
+  readonly handles: readonly AutoLayoutCanvasHandle[];
+  readonly hit: AutoLayoutCanvasHit | null;
+  readonly scale: number;
+}
+
+const HANDLE_CLEARANCE_PX = 12;
+const HIT_RADIUS_PX = 8;
+
+/** Paint and click share the same surviving controls. Hide both members of a
+ * collision so ordering cannot leave one arbitrary control on a tiny frame. */
+export function visibleAutoLayoutHandles(
+  geometry: AutoLayoutCanvasGeometry,
+  scale: number,
+): readonly AutoLayoutCanvasHandle[] {
+  const handles = [...geometry.paddingHandles, ...geometry.gapHandles];
+  return handles.filter(
+    (handle, index) =>
+      !handles.some(
+        (other, otherIndex) =>
+          index !== otherIndex &&
+          Math.hypot(
+            handle.position.x - other.position.x,
+            handle.position.y - other.position.y,
+          ) *
+            scale <
+            HANDLE_CLEARANCE_PX,
+      ),
+  );
+}
+
+function segmentDistance(point: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t =
+    lengthSquared === 0
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared,
+          ),
+        );
+  return Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy);
+}
+
+function bandDistance(point: Point, quad: AutoLayoutCanvasQuad): number {
+  let positive = false;
+  let negative = false;
+  let distance = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const a = quad[i]!;
+    const b = quad[(i + 1) % 4]!;
+    const cross = (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
+    positive ||= cross > 0;
+    negative ||= cross < 0;
+    distance = Math.min(distance, segmentDistance(point, a, b));
+  }
+  return positive !== negative ? 0 : distance;
+}
+
+/** Match Rust's constant 10 CSS-pixel knob at the projected segment midpoint.
+ * Padding knobs are perpendicular to their measurement segment. */
+function knobDistance(
+  point: Point,
+  handle: AutoLayoutCanvasHandle,
+  scale: number,
+): number {
+  const [a, b] = handle.segment;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  let ux = length > 0 ? dx / length : 1;
+  let uy = length > 0 ? dy / length : 0;
+  if (handle.id.startsWith('padding:')) [ux, uy] = [-uy, ux];
+  const half = 5 / scale;
+  return segmentDistance(
+    point,
+    { x: handle.position.x - ux * half, y: handle.position.y - uy * half },
+    { x: handle.position.x + ux * half, y: handle.position.y + uy * half },
+  );
+}
+
+/** Distance wins; equal distances retain the stable projection order (padding
+ * top/right/bottom/left, then structural main gaps, then counter gaps). */
+export function hitAutoLayoutHandles(
+  target: SceneTarget,
+  handles: readonly AutoLayoutCanvasHandle[],
+  point: Point,
+  scale: number,
+  bands: readonly AutoLayoutGapBand[] = [],
+): AutoLayoutCanvasHit | null {
+  let hit: AutoLayoutCanvasHit | null = null;
+  const bandsById = new Map(bands.map((band) => [band.id, band]));
+  for (const handle of handles) {
+    const band = handle.id.startsWith('gap:')
+      ? bandsById.get(handle.id as AutoLayoutGapHandle['id'])
+      : undefined;
+    const distancePx =
+      Math.min(
+        knobDistance(point, handle, scale),
+        band ? bandDistance(point, band.quad) : Infinity,
+      ) * scale;
+    if (
+      distancePx <= HIT_RADIUS_PX &&
+      (hit === null || distancePx < hit.distancePx)
+    )
+      hit = {
+        frameId: target.kind === 'node' ? target.nodeId : target.instanceId,
+        target,
+        handle,
+        distancePx,
+      };
+  }
+  return hit;
+}
+
+/** Bounded by one selected/hovered frame, its children and ancestor chain. */
+export function resolveAutoLayoutCanvasState(
+  context: SharedEngineContext,
+  point: Point | null,
+  readOnly = false,
+): AutoLayoutCanvasState | null {
+  const { state, worldTransformCache } = context;
+  const selection = state.getSelection();
+  const presence = context.presence.getLocalPresence();
+  if (
+    !point ||
+    readOnly ||
+    selection.targets.size > 1 ||
+    state.getActiveTool().activeTool !== 'move' ||
+    presence?.kind === 'drag' ||
+    presence?.kind === 'resize' ||
+    presence?.kind === 'rotate' ||
+    presence?.kind === 'scale' ||
+    state.getEditingPathId() !== null ||
+    state.getEditingState().nodeId !== null
+  )
+    return null;
+  const selectedTarget = selection.targets.values().next().value;
+  const trees = new Map<string, ReturnType<typeof resolveInstanceTree>>();
+  const resolveTarget = (
+    target: SceneTarget,
+    selected: boolean,
+  ): AutoLayoutCanvasState | null => {
+    const graph = effectiveSceneGraph(state.getGraph(), context.localScene);
+    const frame = createEffectiveTransformFrame(presence);
+    const frameId = target.kind === 'node' ? target.nodeId : target.instanceId;
+    const source = graph.getNode(frameId);
+    if (!source) return null;
+    let node = projectAuthoredEditNode(
+      graph,
+      worldTransformCache,
+      source,
+      presence,
+      frame,
+    );
+    let worldAffine = resolveEffectiveWorldAffine(
+      graph,
+      worldTransformCache,
+      source.id,
+      frame,
+    );
+    let children: BaseNode[];
+    if (source.components.instance) {
+      // The existing occurrence API resolves one instance tree. Reuse that one
+      // result for both the active target and its direct effective children.
+      if (!trees.has(source.id))
+        trees.set(
+          source.id,
+          resolveInstanceTree({
+            pageId: state.getActivePageId(),
+            graph: presenceSceneGraph(graph, worldTransformCache, presence),
+            components: state.getComponentIndex(),
+            instanceId: source.id,
+          }),
+        );
+      const tree = trees.get(source.id);
+      const resolved =
+        target.kind === 'node'
+          ? tree?.root
+          : tree?.layers.find(
+              (layer) =>
+                sceneTargetKey(layer.target) === sceneTargetKey(target),
+            );
+      if (!resolved) return null;
+      node = resolved.node;
+      worldAffine = resolved.worldAffine;
+      children = tree!.layers
+        .filter(
+          (layer) =>
+            layer.parentTarget !== null &&
+            sceneTargetKey(layer.parentTarget) === sceneTargetKey(target),
+        )
+        .map((layer) => layer.node);
+    } else {
+      if (target.kind !== 'node') return null;
+      children = graph.getChildIds(node.id).flatMap((id) => {
+        const child = graph.getNode(id);
+        return child
+          ? [
+              projectAuthoredEditNode(
+                graph,
+                worldTransformCache,
+                child,
+                presence,
+                frame,
+              ),
+            ]
+          : [];
+      });
+    }
+    if (
+      !node.components.children?.flexLayout ||
+      !node.components.appearance.visible ||
+      !resolveEditDecision({
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'padding', 'top'],
+        },
+        targets: [{ target, node, readOnly }],
+      }).enabled
+    )
+      return null;
+    // A locked/hidden ancestor makes the occurrence unavailable too.
+    for (const ancestor of [source, ...graph.getAncestors(source.id)]) {
+      if (
+        ancestor.components.appearance.locked ||
+        !ancestor.components.appearance.visible
+      )
+        return null;
+    }
+    if (selected) {
+      let local: Point;
+      try {
+        local = mapAffinePoint(invertAffine(worldAffine), point);
+      } catch {
+        return null;
+      }
+      const { width, height } = node.components.transform;
+      if (local.x < 0 || local.y < 0 || local.x > width || local.y > height)
+        return null;
+    }
+    const authored = createRuntimeFlexState(node, children, {
+      surface: 'canvas-chrome',
+      revision: 'crystal-flex-1',
+    });
+    if (!authored) return null;
+    const canonical = canonicalizeFlexState(authored);
+    if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)
+      return null;
+    const resolved = resolveFlexLayout(canonical.state);
+    if (resolved.diagnostics.length) return null;
+    const items = children.filter(isCurrentFlexFlowChild).map((child) => ({
+      id: child.id,
+      ...resolveTransformedFlowReservation(child.components.transform),
+    }));
+    // The solver supplies membership only. Rendering has already settled the
+    // effective positions (including text baselines and live previews); a second
+    // solve without those intrinsic inputs must never move the visible bands.
+    const lineItemCounts = resolved.stats.lines.map((line) => line.itemCount);
+    const membershipMatches =
+      lineItemCounts.reduce((sum, count) => sum + count, 0) === items.length;
+    const geometry = projectAutoLayoutCanvas({
+      node,
+      worldAffine,
+      items: membershipMatches ? items : [],
+      lineItemCounts: membershipMatches ? lineItemCounts : [],
+    });
+    if (!geometry) return null;
+    const scale = state.getViewport().scale;
+    const handles = selected ? visibleAutoLayoutHandles(geometry, scale) : [];
+    return {
+      frameId,
+      target,
+      selected,
+      geometry,
+      handles,
+      hit: hitAutoLayoutHandles(
+        target,
+        handles,
+        point,
+        scale,
+        geometry.gapBands,
+      ),
+      scale,
+    };
+  };
+  const selectedState = selectedTarget
+    ? resolveTarget(selectedTarget, true)
+    : null;
+  if (selectedState) return selectedState;
+  const hoveredTarget = selection.hoveredTarget;
+  if (
+    !hoveredTarget ||
+    (selectedTarget &&
+      sceneTargetKey(hoveredTarget) === sceneTargetKey(selectedTarget))
+  )
+    return null;
+  return resolveTarget(hoveredTarget, false);
+}
