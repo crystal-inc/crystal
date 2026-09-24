@@ -4,6 +4,7 @@ import { ContainerLabelPreparation } from './ContainerLabelPreparation';
 import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import type { SnapLine } from '@repo/engine/snapping';
+import { WorldTransformCache } from '@repo/engine/geometry';
 import type { NodeComponents } from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
@@ -325,15 +326,22 @@ export class ChromeProducer {
         ? resolvedTargetContexts(resolvedTargets)
         : undefined;
 
+    // Semantic layout previews live in LocalScene without Presence. Presence
+    // gestures still need the committed graph as their transform-decoding base.
+    const useLocalSelection = local === null && !ctx.localScene.isEmpty();
+
     const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
         ? collectSelectionChrome({
             contourCache: this.contourCache,
             selectedIds,
             dropTargetFrameId,
-            graph,
+            graph: useLocalSelection ? resolvedGraph : graph,
             presence,
-            worldTransformCache: wtc,
+            // Overlay views share the document version, not its cached transforms.
+            worldTransformCache: useLocalSelection
+              ? new WorldTransformCache()
+              : wtc,
             selectionColor,
             editingNodeId: ctx.state.getEditingState().nodeId,
             hoveredId,
