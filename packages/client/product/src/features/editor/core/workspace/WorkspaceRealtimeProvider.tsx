@@ -120,7 +120,7 @@ function WorkspaceRealtimeDocumentProvider({
           onAuthenticationRevoked,
           enqueueLargeUpdate: sync?.enqueueLargeUpdate,
           waitForPendingUpdates: sync
-            ? () => sync.waitForPendingUpdates(documentId)
+            ? (signal) => sync.waitForPendingUpdates(documentId, signal)
             : undefined,
         });
         return Object.freeze({ document, head, client, unpublishHead });
