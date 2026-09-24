@@ -26,10 +26,15 @@
  */
 import axios from 'axios';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
+import { createCacheScope } from '@repo/shared';
 import { registerFont } from '../harfbuzzjs/fontRegistry';
 import { parseCssUnicodeRange, rangesCover } from '../harfbuzzjs/unicodeRange';
 import type { FontManifest, FontManifestEntry } from './manifest';
-import { loadCachedFontBinary, persistFont, touchFont } from './fontPersistence';
+import {
+  loadCachedFontBinary,
+  persistFont,
+  touchFont,
+} from './fontPersistence';
 
 export type FontLoadState = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -43,7 +48,11 @@ export interface FontLoader {
    * If `family` isn't in the manifest, resolves immediately as a no-op —
    * callers should fall back to the bundled font in that case.
    */
-  ensureFontLoaded(family: string, weight: number, italic: boolean): Promise<void>;
+  ensureFontLoaded(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): Promise<void>;
   /**
    * Lazy-load the subset whose `unicode-range` covers `codepoint`. Called
    * by the renderer's run segmenter when a non-Latin character appears in
@@ -65,8 +74,10 @@ export interface FontLoader {
    * Subscribe to "a new (family, weight, italic) just finished loading" so
    * registration and scene-dirty consumers can react to the available binary.
    */
-  onFontLoaded(listener: (family: string, weight: number, italic: boolean) => void): () => void;
-  /** Detach all listeners; in-flight fetches keep running but are orphaned. */
+  onFontLoaded(
+    listener: (family: string, weight: number, italic: boolean) => void,
+  ): () => void;
+  /** Detach listeners and release every owner-scoped cache immediately. */
   destroy(): void;
 }
 
@@ -101,7 +112,9 @@ const fontsHttp = axios.create({
 });
 
 const DEFAULT_FETCHER: (url: string) => Promise<ArrayBuffer> = async (url) => {
-  const res = await fontsHttp.get<ArrayBuffer>(url, { responseType: 'arraybuffer' });
+  const res = await fontsHttp.get<ArrayBuffer>(url, {
+    responseType: 'arraybuffer',
+  });
   return res.data;
 };
 
@@ -196,7 +209,8 @@ export function buildSubsetsFromFontsourceMeta(
 
 // Match `/* label */\n@font-face { ... }` pairs — Google Fonts puts the
 // subset name in a comment right before each block. Multi-line capture.
-const CSS_LABEL_BLOCK_PATTERN = /\/\*\s*([^*]+?)\s*\*\/\s*@font-face\s*\{([\s\S]*?)\}/g;
+const CSS_LABEL_BLOCK_PATTERN =
+  /\/\*\s*([^*]+?)\s*\*\/\s*@font-face\s*\{([\s\S]*?)\}/g;
 // Same shape without a preceding comment (some CDNs strip labels).
 const CSS_BARE_BLOCK_PATTERN = /@font-face\s*\{([\s\S]*?)\}/g;
 
@@ -231,7 +245,8 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
     // compute its start by finding `@font-face` inside m[0] and offsetting
     // from m.index. Falls back to m.index if not found (defensive).
     const blockKeywordOffset = m[0].indexOf('@font-face');
-    const blockStart = m.index + (blockKeywordOffset >= 0 ? blockKeywordOffset : 0);
+    const blockStart =
+      m.index + (blockKeywordOffset >= 0 ? blockKeywordOffset : 0);
     const blockEnd = m.index + m[0].length;
     labeledBlockRanges.push([blockStart, blockEnd]);
     const url = urlFromMatch(body.match(CSS_URL_PATTERN));
@@ -279,7 +294,8 @@ export function extractAllSubsets(css: string): ParsedSubset[] {
  */
 function labelFromUrl(url: string): string {
   let hash = 5381;
-  for (let i = 0; i < url.length; i++) hash = ((hash << 5) + hash + url.charCodeAt(i)) | 0;
+  for (let i = 0; i < url.length; i++)
+    hash = ((hash << 5) + hash + url.charCodeAt(i)) | 0;
   return `subset-${(hash >>> 0).toString(36).slice(0, 6)}`;
 }
 
@@ -318,19 +334,26 @@ const DEFAULT_WEIGHT = 400;
  * For static entries the URL substitution maps `{weight}` and `{style}` to
  * the requested values, and one fetch + register per slot is the norm.
  */
-function urlFor(entry: FontManifestEntry, weight: number, italic: boolean): string {
-  return entry.urlTemplate
-    .replace('{weight}', String(weight))
-    .replace('{style}', italic ? 'italic' : 'normal')
-    // `{ital}` → 0|1 binary digit, matching the Google Fonts CSS2 API's
-    // `ital,wght@{0|1},{weight}` syntax. Kept as a separate token from
-    // `{style}` (which is the human word `italic`/`normal`) so static
-    // manifest URLs that read like file paths still substitute the way
-    // they always did.
-    .replace('{ital}', italic ? '1' : '0');
+function urlFor(
+  entry: FontManifestEntry,
+  weight: number,
+  italic: boolean,
+): string {
+  return (
+    entry.urlTemplate
+      .replace('{weight}', String(weight))
+      .replace('{style}', italic ? 'italic' : 'normal')
+      // `{ital}` → 0|1 binary digit, matching the Google Fonts CSS2 API's
+      // `ital,wght@{0|1},{weight}` syntax. Kept as a separate token from
+      // `{style}` (which is the human word `italic`/`normal`) so static
+      // manifest URLs that read like file paths still substitute the way
+      // they always did.
+      .replace('{ital}', italic ? '1' : '0')
+  );
 }
 
 export function createFontLoader(opts: FontLoaderOptions): FontLoader {
+  const cacheScope = createCacheScope();
   const manifestByFamily = new Map<string, FontManifestEntry>();
   for (const entry of opts.manifest.entries) {
     manifestByFamily.set(entry.family, entry);
@@ -341,11 +364,11 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   // Slot states. Variable fonts share the canonical (400, normal) slot for
   // the actual fetch, but we mirror the resolved state into every caller-
   // requested slot so `getLoadState(family, anyWeight, italic)` is accurate.
-  const states = new Map<string, FontLoadState>();
+  const states = cacheScope.map<string, FontLoadState>();
   // In-flight promises keyed by the slot the FETCH is actually targeting
   // (canonical for variable, per-(weight, italic) for static). Coalesces
   // concurrent callers for the same fetch.
-  const inFlight = new Map<string, Promise<void>>();
+  const inFlight = cacheScope.map<string, Promise<void>>();
 
   /**
    * Per-(family, weight, italic) cache of subset descriptors parsed from
@@ -365,16 +388,27 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     loadedLabels: Set<string>;
     inFlightLabels: Map<string, Promise<void>>;
   }
-  const deferredSubsets = new Map<string, DeferredSubsetCache>();
+  const deferredSubsets = cacheScope.map<string, DeferredSubsetCache>();
 
-  const listeners = new Set<(family: string, weight: number, italic: boolean) => void>();
+  const listeners =
+    cacheScope.set<(family: string, weight: number, italic: boolean) => void>();
   let destroyed = false;
 
-  function setState(family: string, weight: number, italic: boolean, state: FontLoadState): void {
+  function setState(
+    family: string,
+    weight: number,
+    italic: boolean,
+    state: FontLoadState,
+  ): void {
+    if (destroyed) return;
     states.set(keyOf(family, weight, italic), state);
   }
 
-  function getState(family: string, weight: number, italic: boolean): FontLoadState {
+  function getState(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): FontLoadState {
     return states.get(keyOf(family, weight, italic)) ?? 'idle';
   }
 
@@ -456,7 +490,8 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         // vast majority of users only ever type Latin, CJK routes through
         // the system fallback chain regardless.
         const isMultiSubset =
-          entry.urlType === 'fontsource-api' || entry.urlType === 'css-then-binary';
+          entry.urlType === 'fontsource-api' ||
+          entry.urlType === 'css-then-binary';
         const canonicalSubsetTag = isMultiSubset ? 'latin' : undefined;
         const cached = await loadCachedFontBinary(
           entry.family,
@@ -465,6 +500,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           'google',
           canonicalSubsetTag,
         );
+        if (destroyed) return;
         if (cached) {
           // Static single-weight binaries don't carry axes. Falling back to
           // `{ wght: canonicalWeight }` is harmless: when the binary lacks a
@@ -475,8 +511,15 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             italic: canonicalItalic,
             axes: { wght: canonicalWeight },
           });
+          if (destroyed) return;
           // Fire-and-forget — bump LRU position without blocking the caller.
-          touchFont(entry.family, canonicalWeight, canonicalItalic, 'google', canonicalSubsetTag);
+          touchFont(
+            entry.family,
+            canonicalWeight,
+            canonicalItalic,
+            'google',
+            canonicalSubsetTag,
+          );
           setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
           return;
         }
@@ -497,6 +540,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           );
         } else {
           const buffer = await fetcher(url);
+          if (destroyed) return;
           // Kick off persistence and registration in parallel. Persist
           // is fire-and-forget — never block first-paint on IDB; register
           // is awaited because the registry handle is what the renderer
@@ -519,6 +563,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
             italic: canonicalItalic,
             axes,
           });
+          if (destroyed) return;
         }
         setState(entry.family, canonicalWeight, canonicalItalic, 'loaded');
       } catch (err) {
@@ -555,7 +600,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     if (subsets.length === 0) {
       throw new Error(`CSS at ${cssUrl} contained no @font-face blocks`);
     }
-    await registerEagerSubsets(entry, canonicalWeight, canonicalItalic, subsets);
+    await registerEagerSubsets(
+      entry,
+      canonicalWeight,
+      canonicalItalic,
+      subsets,
+    );
   }
 
   /**
@@ -610,7 +660,12 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
         `[fontLoader] fontsource metadata for "${entry.family}" produced no usable subset entries`,
       );
     }
-    await registerEagerSubsets(entry, canonicalWeight, canonicalItalic, subsets);
+    await registerEagerSubsets(
+      entry,
+      canonicalWeight,
+      canonicalItalic,
+      subsets,
+    );
   }
 
   /**
@@ -628,6 +683,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     canonicalItalic: boolean,
     subsets: ParsedSubset[],
   ): Promise<void> {
+    if (destroyed) return;
     // Cache the full parsed subset list for this slot so
     // `ensureSubsetForCodepoint` can lazy-fetch non-eager subsets later
     // (Cyrillic, Greek, Vietnamese, Thai, CJK chunks, …) without
@@ -635,8 +691,8 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     const slotKey = keyOf(entry.family, canonicalWeight, canonicalItalic);
     const cache: DeferredSubsetCache = deferredSubsets.get(slotKey) ?? {
       subsets,
-      loadedLabels: new Set<string>(),
-      inFlightLabels: new Map<string, Promise<void>>(),
+      loadedLabels: cacheScope.set<string>(),
+      inFlightLabels: cacheScope.map<string, Promise<void>>(),
     };
     cache.subsets = subsets; // refresh on re-fetch (rare)
     deferredSubsets.set(slotKey, cache);
@@ -647,11 +703,13 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     await Promise.all(
       toRegister.map(async (subset) => {
         const buffer = await fetcher(subset.url);
+        if (destroyed) return;
         // `latin` (and any unsubsetted fallback) registers as CANONICAL —
         // the rest of the engine's `getRegistered` / `getNearestRegistered`
         // path uses the canonical entry. Other subsets register WITH their
         // tag + unicode-range so per-codepoint routing works.
-        const isCanonical = subset.subsetLabel === 'latin' || eager.length === 0;
+        const isCanonical =
+          subset.subsetLabel === 'latin' || eager.length === 0;
         // Persist every fetched subset under its own subsetTag so warm-cache
         // restarts skip the network for every script the user already has.
         // The in-memory `registerFont` call below keeps no tag on canonical
@@ -684,6 +742,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           unicodeRange: subset.unicodeRange,
           axes,
         });
+        if (destroyed) return;
         cache.loadedLabels.add(subset.subsetLabel);
       }),
     );
@@ -712,7 +771,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
   // Per-slot dedup for the metadata-prime-on-demand path so a burst of
   // uncovered codepoints (typing "żółć" — 4 latin-ext chars) collapses
   // to ONE metadata fetch.
-  const primeInFlight = new Map<string, Promise<void>>();
+  const primeInFlight = cacheScope.map<string, Promise<void>>();
 
   /**
    * Fetch the manifest entry's subset metadata (CSS or fontsource API)
@@ -732,13 +791,18 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
     weight: number,
     italic: boolean,
   ): Promise<void> {
+    if (destroyed) return;
     const slotKey = keyOf(family, weight, italic);
     if (deferredSubsets.has(slotKey)) return;
     const pending = primeInFlight.get(slotKey);
     if (pending) return pending;
     const entry = manifestByFamily.get(family);
     if (!entry) return;
-    if (entry.urlType !== 'fontsource-api' && entry.urlType !== 'css-then-binary') return;
+    if (
+      entry.urlType !== 'fontsource-api' &&
+      entry.urlType !== 'css-then-binary'
+    )
+      return;
 
     const work = (async () => {
       try {
@@ -749,25 +813,31 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           const json = await textFetcher(url);
           const meta = JSON.parse(json) as FontsourceMeta;
           if (!Array.isArray(meta.subsets) || meta.subsets.length === 0) return;
-          subsets = buildSubsetsFromFontsourceMeta(meta, entry.subsetUrlTemplate, weight, italic);
+          subsets = buildSubsetsFromFontsourceMeta(
+            meta,
+            entry.subsetUrlTemplate,
+            weight,
+            italic,
+          );
         } else {
           const css = await textFetcher(url);
           subsets = extractAllSubsets(css);
         }
         if (subsets.length === 0) return;
+        if (destroyed) return;
         // Mark `latin` as already-loaded if the canonical TTF for this
         // slot is already in the registry (which it is, by definition,
         // when we reach this code path — the cache-hit fast path
         // registered it). Otherwise `ensureSubsetForCodepoint` would
         // happily re-fetch it for a basic-ASCII char.
-        const loadedLabels = new Set<string>();
+        const loadedLabels = cacheScope.set<string>();
         for (const s of subsets) {
           if (s.subsetLabel === 'latin') loadedLabels.add('latin');
         }
         deferredSubsets.set(slotKey, {
           subsets,
           loadedLabels,
-          inFlightLabels: new Map<string, Promise<void>>(),
+          inFlightLabels: cacheScope.map<string, Promise<void>>(),
         });
       } catch (err) {
         // Surface but don't throw — failure here is non-fatal; tofu
@@ -844,6 +914,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
           unicodeRange: subset.unicodeRange,
           axes: { wght: weight },
         });
+        if (destroyed) return;
         cache.loadedLabels.add(subset.subsetLabel);
         notify(family, weight, italic);
       } finally {
@@ -883,7 +954,8 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       if (requestState === 'loaded') return;
       // Mark the request slot as loading so getLoadState reports progress
       // immediately, even before the underlying fetch promise resolves.
-      if (requestState !== 'loading') setState(family, weight, italic, 'loading');
+      if (requestState !== 'loading')
+        setState(family, weight, italic, 'loading');
       try {
         await startFetch(entry, canonicalWeight, canonicalItalic);
         if (destroyed) return;
@@ -940,10 +1012,7 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
 
   function destroy(): void {
     destroyed = true;
-    listeners.clear();
-    // Note: in-flight fetches keep running — they own no listener
-    // references and will resolve / reject on their own. New ensure
-    // calls short-circuit via the `destroyed` guard.
+    cacheScope.dispose();
   }
 
   return {

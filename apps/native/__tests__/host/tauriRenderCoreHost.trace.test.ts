@@ -738,7 +738,6 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const { recorder } = traceHarness();
     const host = createTauriRenderCoreHost({
       textMeasurement: inertTextMeasurement(),
-      textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,
     });

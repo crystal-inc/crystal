@@ -1746,6 +1746,306 @@
         "id": 243,
         "name": "function.tile_eviction.max_us",
         "unit": "us"
+      },
+      {
+        "id": 244,
+        "name": "function.frame_commit.calls",
+        "unit": "count"
+      },
+      {
+        "id": 245,
+        "name": "function.frame_commit.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 246,
+        "name": "function.frame_commit.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 247,
+        "name": "function.frame_commit.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 248,
+        "name": "function.frame_records.calls",
+        "unit": "count"
+      },
+      {
+        "id": 249,
+        "name": "function.frame_records.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 250,
+        "name": "function.frame_records.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 251,
+        "name": "function.frame_records.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 252,
+        "name": "function.delta_apply.calls",
+        "unit": "count"
+      },
+      {
+        "id": 253,
+        "name": "function.delta_apply.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 254,
+        "name": "function.delta_apply.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 255,
+        "name": "function.delta_apply.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 256,
+        "name": "function.delta_model.calls",
+        "unit": "count"
+      },
+      {
+        "id": 257,
+        "name": "function.delta_model.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 258,
+        "name": "function.delta_model.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 259,
+        "name": "function.delta_model.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 260,
+        "name": "function.delta_text_invalidate.calls",
+        "unit": "count"
+      },
+      {
+        "id": 261,
+        "name": "function.delta_text_invalidate.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 262,
+        "name": "function.delta_text_invalidate.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 263,
+        "name": "function.delta_text_invalidate.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 264,
+        "name": "function.delta_grid_remove.calls",
+        "unit": "count"
+      },
+      {
+        "id": 265,
+        "name": "function.delta_grid_remove.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 266,
+        "name": "function.delta_grid_remove.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 267,
+        "name": "function.delta_grid_remove.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 268,
+        "name": "function.delta_grid_update.calls",
+        "unit": "count"
+      },
+      {
+        "id": 269,
+        "name": "function.delta_grid_update.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 270,
+        "name": "function.delta_grid_update.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 271,
+        "name": "function.delta_grid_update.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 272,
+        "name": "function.delta_texture_invalidate.calls",
+        "unit": "count"
+      },
+      {
+        "id": 273,
+        "name": "function.delta_texture_invalidate.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 274,
+        "name": "function.delta_texture_invalidate.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 275,
+        "name": "function.delta_texture_invalidate.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 276,
+        "name": "function.delta_variant_invalidate.calls",
+        "unit": "count"
+      },
+      {
+        "id": 277,
+        "name": "function.delta_variant_invalidate.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 278,
+        "name": "function.delta_variant_invalidate.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 279,
+        "name": "function.delta_variant_invalidate.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 280,
+        "name": "function.modifier_set.calls",
+        "unit": "count"
+      },
+      {
+        "id": 281,
+        "name": "function.modifier_set.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 282,
+        "name": "function.modifier_set.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 283,
+        "name": "function.modifier_set.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 284,
+        "name": "function.modifier_box.calls",
+        "unit": "count"
+      },
+      {
+        "id": 285,
+        "name": "function.modifier_box.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 286,
+        "name": "function.modifier_box.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 287,
+        "name": "function.modifier_box.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 288,
+        "name": "function.modifier_corner.calls",
+        "unit": "count"
+      },
+      {
+        "id": 289,
+        "name": "function.modifier_corner.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 290,
+        "name": "function.modifier_corner.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 291,
+        "name": "function.modifier_corner.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 292,
+        "name": "function.modifier_flush.calls",
+        "unit": "count"
+      },
+      {
+        "id": 293,
+        "name": "function.modifier_flush.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 294,
+        "name": "function.modifier_flush.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 295,
+        "name": "function.modifier_flush.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 296,
+        "name": "function.modifier_clean.calls",
+        "unit": "count"
+      },
+      {
+        "id": 297,
+        "name": "function.modifier_clean.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 298,
+        "name": "function.modifier_clean.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 299,
+        "name": "function.modifier_clean.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 300,
+        "name": "function.subtree_index.calls",
+        "unit": "count"
+      },
+      {
+        "id": 301,
+        "name": "function.subtree_index.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 302,
+        "name": "function.subtree_index.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 303,
+        "name": "function.subtree_index.max_us",
+        "unit": "us"
       }
     ]
   }

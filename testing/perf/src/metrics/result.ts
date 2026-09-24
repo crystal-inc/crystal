@@ -14,6 +14,7 @@ export const PERF_METRICS = [
   'hostBulkCount',
   'hostRenderCalls',
   'hostModifierPushes',
+  'hostModifierIds',
   // What the engine's per-frame systems did. These four are always reported UNAVAILABLE
   // (never a measured `0`) — see `collect.ts`'s `UNAVAILABLE_METRICS` for why.
   'geometryPatches',
@@ -44,6 +45,7 @@ export const METRIC_UNITS: Record<PerfMetric, PerfUnit> = {
   hostBulkCount: 'count',
   hostRenderCalls: 'count',
   hostModifierPushes: 'count',
+  hostModifierIds: 'count',
   geometryPatches: 'count',
   geometryPasses: 'count',
   dirtyNodes: 'count',

@@ -5,7 +5,7 @@ gestures — the same interaction code paths a user's pointer and keyboard
 trigger — against `@repo/product`, and reports **work counts**, not elapsed
 time.
 
-> The editor boots, its frames are steppable and counted, ten committed
+> The editor boots, its frames are steppable and counted, eleven committed
 > scenario scripts drive real input through it, and `runScenario` loads a
 > scene, runs a script, and turns the result into `PerfResult[]` — one record
 > per (phase, metric). Two classes of CI check ride on that: **scaling gates**
@@ -289,7 +289,7 @@ collateral diff this rule (see `SCRIPT_LABELS`'s doc comment) exists to avoid.
 ## Counter collection: `runScenario`
 
 `src/metrics/result.ts` defines the closed v1 metric set — `PERF_METRICS`, a
-fixed array of 16 identifiers, each tagged with its unit (`'count'` or
+fixed array of 17 identifiers, each tagged with its unit (`'count'` or
 `'bytes'`; nothing in this set is a duration — see "Why counters, not
 timings" above) — and the `PerfResult` record shape: one
 `{ target, scene, script, phase, metric, label, value, unit, lowerIsBetter }`
@@ -451,26 +451,41 @@ delta of exactly `1506` records; adding one node afterward reports exactly
 
 A gesture in flight does not write the scene graph; it writes PRESENCE, and
 `PresenceModifierBridge` translates each frame's snapshot into render-core's
-modifier overlay — one `setModifier` / `setModifierBox` / `setModifierCorner`
-per node whose resolved override CHANGED that frame, plus a global
-`cleanModifiers()`. This is the dominant traffic across the host seam while a
-drag is held: the delta channel stays almost silent, because nothing has been
-committed yet. `hostModifierPushes` is that traffic, and `deltaBytes` /
-`hostApplyCalls` are not a proxy for it — dragging 29 elements through
-`drag-many.json` sends `637` modifier pushes per phase against exactly `1`
-`applyDeltas` call.
+modifier overlay. Resize/rotate/corner previews use the per-node
+`setModifierBox` / `setModifierCorner` calls. A homogeneous translation uses
+`setModifierGroup` once for membership and `updateModifierGroup` afterward for
+only `{tx, ty}`. A sink without those optional group methods retains the exact
+per-node `setModifier` fallback.
 
-The three setters share ONE metric because a gesture's kind fixes which one it
-uses, so no script can move two of them at once. Measured across all ten
-committed scripts, per phase:
+This is the dominant traffic across the host seam while a drag is held: the
+delta channel stays almost silent, because nothing has been committed yet.
+`hostModifierPushes` counts commands and `hostModifierIds` counts the node ids
+carried by them; `deltaBytes` / `hostApplyCalls` are not proxies for either.
+The recording host implements the group methods deliberately, so the harness
+measures the same capability production web and native hosts expose instead of
+silently forcing the compatibility fallback. Measured per phase:
 
-| Script | `setModifier` | `setModifierBox` | `setModifierCorner` | `cleanModifiers` |
-| --- | --- | --- | --- | --- |
-| `drag-many` @ mixed-4506 | 637 | 0 | 0 | 1 |
-| `drag-one` @ mixed-1506 | 20 | 0 | 0 | 1 |
-| `resize` @ mixed-1506 | 0 | 18 / 17 | 0 | 1 |
-| `rotate` @ mixed-1506 | 0 | 20 | 0 | 1 |
-| every other script | 0 | 0 | 0 | 0 |
+| Script | modifier commands | modifier ids | `cleanModifiers` |
+| --- | ---: | ---: | ---: |
+| `drag-all` @ mixed-15006 | 20 | 10,005 | 1 |
+| `drag-many` @ mixed-4506 | 13 | 49 | 1 |
+| `drag-one` @ mixed-1506 | 20 | 20 | 1 |
+| `resize` @ mixed-1506 | 18 / 17 | 18 / 17 | 1 |
+| `rotate` @ mixed-1506 | 20 | 20 | 1 |
+| every other script | 0 | 0 | 0 |
+
+The `drag-many` compatibility path used to send `637` commands and `637` ids
+per phase for the same 49-element selection. The group path sends membership
+once and scalar updates thereafter: `13` commands and `49` ids. Keeping both
+counters is what distinguishes fewer calls from merely packing the same O(N)
+membership into every call.
+
+`drag-all` is the whole-scene control: the camera fits the mixed-10k fixture
+into the viewport, a real reverse marquee selects its 10,005 top-level roots,
+and the pointer moves that selection for 20 updates. Its group path sends 20
+commands and 10,005 ids once; the per-node compatibility path would send
+200,100 commands and ids. The final drop remains visible separately as 10,005
+delta records, so CI does not confuse fast preview transport with commit cost.
 
 `setModifierCorner` is zero everywhere because no committed script drags a
 corner-radius handle — a scenario gap of the same kind as `hostBulkCount`'s,
@@ -484,14 +499,15 @@ takes its clean+reapply branch only on an unknown baseline, a shrinking id set,
 or a back-to-back gesture switch. A number pinned to the gesture count measures
 how many gestures a script performs, which the script already says. Its failure
 mode is covered anyway: forcing the clean+reapply branch every frame moves
-`drag-many`'s cleans `1 → 22` AND its pushes `637 → 980`, because a clean
+the legacy per-node `drag-many` path's cleans `1 → 22` AND its pushes
+`637 → 980`, because a clean
 obliges the bridge to re-dispatch every current override. The push count sees
 that regression on its own. It stays on `HostCounts` as `modifierCleans`,
 unpublished, beside `viewportPushes`.
 
 **Not a lower bound.** Unlike `resolveSceneTarget`, this counter is exact for
 everything the renderer sends: `PresenceModifierBridge` is the only production
-caller of the four modifier members in `@repo/renderer`, and its `ModifierSink`
+caller of the modifier members in `@repo/renderer`, and its `ModifierSink`
 IS the injected `RenderCoreHost`, so no modifier traffic reaches render-core
 without passing through the methods counted here. What it does NOT cover is
 preview work that never uses the modifier overlay at all — a `LocalScene` ghost
@@ -790,16 +806,21 @@ A metric that never moves is worse than no metric: it sits in a results table
 counted among "unchanged" and tells nobody anything true.
 `__tests__/negativeControl.test.ts` is the committed, fast half of a full
 manual sweep that planted a real, plausible regression directly in
-`@repo/renderer` production code for every one of the twelve MEASURED metrics
+`@repo/renderer` production code for every one of the original twelve MEASURED metrics
 — one at a time, run, measured, reverted, confirmed clean via `git diff` —
 and recorded whether the metric moved. All twelve did, under at least one
-mutation. `hostModifierPushes`'s was the bridge's documented per-frame diff:
-dispatching every resolved call regardless of `sameCall` moved `drag-many` at
-`mixed-4506` from `637` to `980` per phase, a gesture that pushes every
-selected element's unchanged override again on every frame. Three further
+mutation. The thirteenth measured metric, `hostModifierIds`, is pinned by the
+recording-host group test and the real `drag-many` scenario described above.
+`hostModifierPushes`'s original negative control was the bridge's
+documented per-frame diff on the legacy per-node sink: dispatching every
+resolved call regardless of `sameCall` moved `drag-many` at `mixed-4506` from
+`637` to `980` per phase. The recording host now exercises the production group
+capability; its direct host test pins both group-command and membership-id
+counting, while the real scenario pins the resulting `13` commands / `49` ids.
+Three further
 findings from that sweep are worth keeping here:
 
-- **`hostBulkCount` is always `0` across every phase of every one of the ten
+- **`hostBulkCount` is always `0` across every phase of every one of the eleven
   committed scripts, and that is a scenario-coverage gap, not a dead
   counter.** `runScenario` settles and resets counters immediately after the
   scene's own bulk load (`collect.ts`'s `SETTLE_FRAMES_AFTER_LOAD` +
@@ -919,17 +940,11 @@ given, but `diffResults` never reads it: a wall-clock number stays a human
 signal even inside a diff, for the same reason it is never gated (see "Why
 counters, not timings" above).
 
-**What a default run costs — measured, not estimated:**
-
-```
-$ time pnpm exec tsx cli/main.ts   # no flags — all 10 scripts, each at its own declared scene
-...
-86.41s user 1.69s system 105% cpu 1:23.52 total
-```
-
-All 10 committed scripts ran (3 of them against `mixed-15006`: `draw-rect`,
-`idle`, `marquee`), producing 560 `PerfResult` records, in **~84 seconds**.
-That is the cost the per-script scene defaults were chosen to bound (see
+**What a default run costs — measured, not estimated:** the latest verified
+local run executed all 11 scripts, including `drag-all` against
+`mixed-15006`, and produced 731 `PerfResult` records in roughly two minutes.
+Four scripts now use `mixed-15006`: `drag-all`, `draw-rect`, `idle`, and
+`marquee`. That is the cost the per-script scene defaults were chosen to bound (see
 "Scaling gates" above for why `mixed-15006` itself is excluded from the
 committed gates) — no special-casing was needed in the CLI to keep the
 default run sane. `--scene` is the deliberately opt-in expensive path: it

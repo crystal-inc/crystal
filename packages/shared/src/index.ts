@@ -94,6 +94,11 @@ export {
 } from './canonicalJson';
 export { hasMod } from './utils/modifiers';
 export {
+  createCacheScope,
+  type CacheScope,
+  type CacheSlot,
+} from './utils/cacheScope';
+export {
   SVG_MIME,
   isSvgFile,
   isImageFile,
