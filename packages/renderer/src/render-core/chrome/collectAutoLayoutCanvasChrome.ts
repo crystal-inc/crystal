@@ -117,11 +117,12 @@ export function collectAutoLayoutCanvasChrome(
   // Native paint treats gap-band as a filled spacing quad. Reuse that wire
   // kind for blue padding areas without adding a protocol variant.
   for (const band of geometry.paddingBands) {
+    if (hit?.handle.id !== band.id) continue;
     result.marks.push({
       kind: 'gap-band',
       points: band.quad,
       color: PADDING_COLOR,
-      state: hit?.handle.id === band.id ? 'emphasized' : 'quiet',
+      state: 'emphasized',
     });
   }
   const gapState: FlatAutoLayoutMark['state'] = hit?.handle.id.startsWith(
@@ -129,14 +130,16 @@ export function collectAutoLayoutCanvasChrome(
   )
     ? 'emphasized'
     : 'quiet';
-  result.marks.push(
-    ...geometry.gapBands.map((band) => ({
-      kind: 'gap-band' as const,
-      points: band.quad,
-      color: GAP_COLOR,
-      state: gapState,
-    })),
-  );
+  if (gapState === 'emphasized') {
+    result.marks.push(
+      ...geometry.gapBands.map((band) => ({
+        kind: 'gap-band' as const,
+        points: band.quad,
+        color: GAP_COLOR,
+        state: gapState,
+      })),
+    );
+  }
   for (const handle of handles) {
     const padding = handle.id.startsWith('padding:');
     const [a, b] = handle.segment;
@@ -151,10 +154,11 @@ export function collectAutoLayoutCanvasChrome(
         : gapState,
     });
   }
-  // A zero/negative gap has no area band. When its knob no longer fits,
-  // keep a one-pixel translucent seam at the same projected logical boundary.
+  // A zero/negative gap has no area band. While gaps are revealed, represent
+  // a hidden knob with a one-pixel seam at its projected logical boundary.
   for (const handle of geometry.gapHandles) {
     if (
+      gapState !== 'emphasized' ||
       handles.includes(handle) ||
       geometry.gapBands.some((band) => band.id === handle.id)
     )
@@ -173,7 +177,7 @@ export function collectAutoLayoutCanvasChrome(
         { x: a.x - dx, y: a.y - dy },
       ],
       color: GAP_COLOR,
-      state: 'quiet',
+      state: gapState,
     });
   }
   if (hit && labelFits(hit.handle, handles, scale)) {
