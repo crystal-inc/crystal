@@ -45,7 +45,7 @@ export function NodeNameInput({
     <div className='flex shrink-0 items-center gap-3 px-3 py-2.5'>
       <ShapePreview type={nodeType} />
 
-      <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
+      <div className='flex min-w-0 flex-1 flex-col gap-0'>
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.name)}
         >
