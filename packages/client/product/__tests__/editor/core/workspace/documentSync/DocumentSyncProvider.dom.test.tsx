@@ -1,0 +1,302 @@
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { IDBFactory } from 'fake-indexeddb';
+import { WorkspaceDoc } from '@repo/workspace';
+import * as Y from 'yjs';
+import {
+  createBrowserAuthSession,
+  type BrowserAuthSession,
+} from '@/features/auth/authSession';
+import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import { createDocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
+import { DocumentSyncCoordinator } from '@/features/editor/core/workspace/documentSync/documentSyncCoordinator';
+import { DocumentSyncOutbox } from '@/features/editor/core/workspace/documentSync/outbox';
+import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+
+const sessions: BrowserAuthSession[] = [];
+afterEach(() => {
+  cleanup();
+  for (const session of sessions.splice(0)) session.invalidate();
+  vi.restoreAllMocks();
+});
+
+function Editor() {
+  const doc = useWorkspaceDoc();
+  return <header aria-label='Editor titlebar'>{doc.id}</header>;
+}
+
+async function fixture() {
+  let userId = 'account-a';
+  const session = createBrowserAuthSession({
+    baseUrl: 'https://server',
+    fetch: vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            principal: {
+              userId,
+              sessionId: `session-${userId}`,
+              email: 'a@example.test',
+              roles: ['user'],
+            },
+            csrfToken: 'proof',
+            expiresAt: Date.now() + 3600_000,
+            refreshAfter: Date.now() + 3500_000,
+            providers: [],
+          }),
+        ),
+    ),
+  });
+  await session.bootstrap();
+  sessions.push(session);
+  const doc = await WorkspaceDoc.open({
+    workspaceId: `local-draft-${crypto.randomUUID()}`,
+  });
+  const capture = vi.spyOn(doc, 'captureSnapshot');
+  const outbox = new DocumentSyncOutbox({ indexedDB: new IDBFactory() });
+  const probe = vi.fn(
+    async (): Promise<{ status: 'existing' | 'missing' }> => ({
+      status: 'existing',
+    }),
+  );
+  const commit = vi.fn(
+    async (record: Awaited<ReturnType<typeof outbox.freezeSeed>>) => ({
+      documentId: record.workspaceId,
+      generation: 1,
+      snapshotDigest: record.sha256,
+    }),
+  );
+  const upload = vi.fn(async () => ({ uploadId: 'ticket' }));
+  const start = vi.fn(async () => undefined);
+  const createClient = () => ({
+    start,
+    dispose: vi.fn(async () => undefined),
+    retryConnection: vi.fn(async () => undefined),
+  });
+  let firstOpen = true;
+  const openDocument = async () => {
+    if (firstOpen) {
+      firstOpen = false;
+      return doc;
+    }
+    const reopened = await WorkspaceDoc.open({ workspaceId: doc.id });
+    return reopened;
+  };
+  const createDocumentSync = vi.fn(() =>
+    createDocumentSyncRuntime({
+      session,
+      probe,
+      createCoordinator: (onReceipt) =>
+        new DocumentSyncCoordinator({
+          outbox,
+          transport: { upload },
+          commit,
+          onReceipt,
+          getAccountId: () => {
+            const snapshot = session.getSnapshot();
+            return snapshot.status === 'authenticated'
+              ? snapshot.principal.userId
+              : null;
+          },
+          createTicket: async () => ({
+            uploadId: 'ticket',
+            url: 'https://server/rpc/uploads/ticket',
+          }),
+        }),
+    }),
+  );
+  function App({ editor = true }: { editor?: boolean }) {
+    return (
+      <DocumentSyncProvider
+        session={session}
+        createDocumentSync={createDocumentSync}
+      >
+        {editor ? (
+          <WorkspaceRealtimeProvider
+            documentId={doc.id}
+            endpoint='wss://server'
+            webSocketProtocols={['crystal-workspace-v1', 'proof']}
+            openDocument={openDocument}
+            createClient={createClient}
+          >
+            <Editor />
+          </WorkspaceRealtimeProvider>
+        ) : (
+          <main>Dashboard</main>
+        )}
+      </DocumentSyncProvider>
+    );
+  }
+  return {
+    App,
+    doc,
+    capture,
+    probe,
+    commit,
+    upload,
+    start,
+    outbox,
+    session,
+    createDocumentSync,
+    switchAccount: async () => {
+      userId = 'account-b';
+      await session.refresh();
+    },
+  };
+}
+
+it('opens the local editor during an unresolved probe without capturing or starting realtime', async () => {
+  const f = await fixture();
+  f.probe.mockImplementation(() => new Promise(() => undefined));
+  render(<f.App />);
+  expect(
+    await screen.findByRole('banner', { name: 'Editor titlebar' }),
+  ).toBeTruthy();
+  await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
+  expect(f.capture).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('connects an existing server document without capturing its snapshot', async () => {
+  const f = await fixture();
+  render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.capture).not.toHaveBeenCalled();
+  expect(f.upload).not.toHaveBeenCalled();
+});
+
+it('keeps a frozen seed uploading across dashboard navigation and starts realtime only after commit', async () => {
+  const f = await fixture();
+  f.probe.mockResolvedValue({ status: 'missing' });
+  let finish!: () => void;
+  f.upload.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ uploadId: 'ticket' });
+      }),
+  );
+  const view = render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  const [seed] = await f.outbox.list('account-a');
+  expect(seed?.bytes.length).toBeGreaterThan(0);
+  f.doc.ydoc.getMap('later-edit').set('text', 'Edited after freezing');
+  expect((await f.outbox.list('account-a'))[0]?.bytes).toEqual(seed?.bytes);
+  view.rerender(<f.App editor={false} />);
+  expect(await screen.findByText('Dashboard')).toBeTruthy();
+  await act(async () => finish());
+  await waitFor(() => expect(f.commit).toHaveBeenCalledOnce());
+  expect(f.start).not.toHaveBeenCalled();
+  view.rerender(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.createDocumentSync).toHaveBeenCalledOnce();
+  expect(f.probe).toHaveBeenCalledOnce();
+  expect(f.capture).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('renders offline and connects on recovery without losing local edits', async () => {
+  const f = await fixture();
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  f.doc.ydoc.getMap('offline-edit').set('text', 'Local change');
+  expect(f.probe).not.toHaveBeenCalled();
+  online.mockReturnValue(true);
+  await act(async () => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.doc.ydoc.getMap('offline-edit').get('text')).toBe('Local change');
+});
+
+it('pauses revoked authentication with frozen bytes intact and no sync alert', async () => {
+  const f = await fixture();
+  f.probe.mockResolvedValue({ status: 'missing' });
+  f.upload.mockRejectedValue(
+    Object.assign(new Error('Revoked'), { status: 401 }),
+  );
+  render(<f.App />);
+  await waitFor(() =>
+    expect(f.session.getSnapshot().status).toBe('unauthenticated'),
+  );
+  expect(await f.outbox.list('account-a')).toHaveLength(1);
+  expect(f.commit).not.toHaveBeenCalled();
+  expect(f.start).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
+  f.upload.mockResolvedValue({ uploadId: 'ticket' });
+  await act(async () => f.session.bootstrap());
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  await waitFor(async () =>
+    expect(await f.outbox.list('account-a')).toHaveLength(0),
+  );
+});
+
+it('does not commit an old account upload after switching accounts', async () => {
+  const f = await fixture();
+  f.probe.mockResolvedValue({ status: 'missing' });
+  let finish!: () => void;
+  f.upload.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ uploadId: 'ticket' });
+      }),
+  );
+  const view = render(<f.App />);
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  view.rerender(<f.App editor={false} />);
+  await act(async () => f.switchAccount());
+  await act(async () => finish());
+  expect(await f.outbox.list('account-a')).toHaveLength(1);
+  expect(await f.outbox.list('account-b')).toHaveLength(0);
+  expect(f.commit).not.toHaveBeenCalled();
+});
+
+it('reads persisted local edits when navigation closes the editor before a missing probe returns', async () => {
+  const f = await fixture();
+  let finishProbe!: () => void;
+  f.probe.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishProbe = () => resolve({ status: 'missing' });
+      }),
+  );
+  f.upload.mockImplementation(() => new Promise(() => undefined));
+  const view = render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.probe).toHaveBeenCalledOnce());
+  f.doc.ydoc.getMap('local-edit').set('text', 'Written before navigation');
+  const destroy = vi.spyOn(f.doc, 'destroy');
+  view.rerender(<f.App editor={false} />);
+  await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
+  await act(async () => finishProbe());
+  await waitFor(() => expect(f.upload).toHaveBeenCalledOnce());
+  const [seed] = await f.outbox.list('account-a');
+  const saved = new Y.Doc();
+  Y.applyUpdate(saved, seed!.bytes);
+  expect(saved.getMap('local-edit').get('text')).toBe(
+    'Written before navigation',
+  );
+  saved.destroy();
+  // WorkspaceDoc.open may reacquire the same pooled document instance.
+  expect(f.capture).toHaveBeenCalledOnce();
+  expect(f.start).not.toHaveBeenCalled();
+});
+
+it('retries a failed transfer using the same frozen bytes without interrupting the editor', async () => {
+  const f = await fixture();
+  f.probe.mockResolvedValue({ status: 'missing' });
+  f.upload.mockRejectedValueOnce(new TypeError('Network unavailable'));
+  render(<f.App />);
+  await screen.findByRole('banner', { name: 'Editor titlebar' });
+  await waitFor(() => expect(f.upload).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(f.start).toHaveBeenCalledOnce());
+  expect(f.capture).toHaveBeenCalledOnce();
+  expect(f.probe).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
+});

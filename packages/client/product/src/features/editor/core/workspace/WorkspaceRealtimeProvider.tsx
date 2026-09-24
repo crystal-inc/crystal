@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { WorkspaceDoc, type WorkspaceDocumentSnapshot } from '@repo/workspace';
+import { WorkspaceDoc } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
   WorkspaceDocProvider,
@@ -15,6 +15,7 @@ import {
   type WorkspaceHeadController,
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { useDocumentSync } from './documentSync/DocumentSyncProvider';
 
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
@@ -32,9 +33,6 @@ export interface WorkspaceRealtimeProviderProps {
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
   readonly openDocument?: WorkspaceRealtimeOpenDocument;
-  readonly prepareDocument?: (
-    snapshot: WorkspaceDocumentSnapshot,
-  ) => Promise<void>;
   readonly createClient?: WorkspaceRealtimeProviderClientFactory;
   readonly onError?: (error: unknown) => void;
   readonly onAuthenticationRevoked?: () => void;
@@ -90,7 +88,6 @@ function WorkspaceRealtimeDocumentProvider({
   fallback = null,
   openDocument = WorkspaceDoc.open,
   createClient = createWorkspaceRealtimeClient,
-  prepareDocument,
   retryOpening,
   onError,
   onAuthenticationRevoked,
@@ -100,14 +97,15 @@ function WorkspaceRealtimeDocumentProvider({
 }) {
   const [resource, setResource] = useState<OpenResource | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const sync = useDocumentSync();
 
   useMountEffect(() => {
     let cancelled = false;
+    let detachSync: (() => void) | undefined;
     const opening = lifecycle.open(async () => {
       const document = await openDocument({ workspaceId: documentId });
       let unpublishHead: (() => void) | undefined;
       try {
-        await prepareDocument?.(document.captureSnapshot());
         const head = createWorkspaceHeadController(documentId);
         // Publish before the socket starts: anything composed at application
         // lifetime reads the head through the registry, and must observe the
@@ -133,9 +131,17 @@ function WorkspaceRealtimeDocumentProvider({
       .then((opened) => {
         if (cancelled) return;
         setResource(opened);
-        void opened.client.start().catch((error: unknown) => {
-          if (!cancelled) onError?.(error);
-        });
+        let connecting = false;
+        const connect = () => {
+          if (cancelled || connecting) return;
+          connecting = true;
+          void opened.client.start().catch((error: unknown) => {
+            connecting = false;
+            if (!cancelled) onError?.(error);
+          });
+        };
+        if (sync) detachSync = sync.ensureConnected(opened.document, connect);
+        else connect();
       })
       .catch((error: unknown) => {
         if (!cancelled) {
@@ -150,6 +156,7 @@ function WorkspaceRealtimeDocumentProvider({
 
     return () => {
       cancelled = true;
+      detachSync?.();
       void lifecycle.drain(opening);
     };
   });

@@ -75,11 +75,11 @@ import { DesignRunApplicationProvider } from '@/features/design-agent/compositio
 import { AuthBoundary } from '@/features/auth';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type {
   ProductAuthService,
   ProductComposition,
   ProductScreens,
-  ProductServices,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
@@ -104,11 +104,9 @@ function workspaceRealtimeEndpoint(apiUrl: string): string {
 function AppRoutes({
   screens,
   auth,
-  connectLocalDocument,
 }: {
   screens: ProductScreens;
   auth?: ProductAuthService;
-  connectLocalDocument?: ProductServices['connectLocalDocument'];
 }) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
@@ -141,7 +139,6 @@ function AppRoutes({
           endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
           webSocketProtocols={auth.session.requireRealtimeProtocols}
           onAuthenticationRevoked={auth.session.invalidate}
-          prepareDocument={connectLocalDocument}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>
               <p className='text-title text-foreground-muted' role='status'>
@@ -264,11 +261,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   const routes = (
     <>
       <ReactProfilerBoundary id='route'>
-        <AppRoutes
-          screens={composition.screens}
-          auth={auth}
-          connectLocalDocument={composition.services.connectLocalDocument}
-        />
+        <AppRoutes screens={composition.screens} auth={auth} />
       </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
@@ -306,7 +299,12 @@ function ProductRuntime({ composition }: ProductAppProps) {
     <RouterProvider>
       {auth ? (
         <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
-          {product}
+          <DocumentSyncProvider
+            session={auth.session}
+            createDocumentSync={composition.services.createDocumentSync}
+          >
+            {product}
+          </DocumentSyncProvider>
         </AuthBoundary>
       ) : (
         product

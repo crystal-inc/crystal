@@ -1,102 +1,86 @@
-import { describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
-import { createLocalDocumentConnection } from '@/features/editor/core/workspace/connectLocalDocument';
+import { expect, it, vi } from 'vitest';
+import { createDocumentProbe } from '@/features/editor/core/workspace/connectLocalDocument';
 
-const snapshot = {
-  workspaceId: 'local-document',
-  revision: '1',
-  update: new Uint8Array([1, 2, 3]),
-};
-const session = () => ({
-  getCsrfToken: async () => 'test-csrf',
-  invalidate: vi.fn(),
-});
-describe('authenticated local document connection', () => {
-  it('retries after credential rotation without revoking the replacement session', async () => {
-    let proof = 'old';
-    const invalidate = vi.fn();
-    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-      if (new Headers(init?.headers).get('x-crystal-csrf') === 'old') {
-        proof = 'new';
-        return new Response(null, { status: 401 });
-      }
-      return Response.json({ connected: true });
-    });
-    await createLocalDocumentConnection({
-      baseUrl: 'http://localhost:5172',
-      session: { getCsrfToken: async () => proof, invalidate },
+function fixture() {
+  const session = {
+    getCsrfToken: vi.fn(async () => 'proof'),
+    invalidate: vi.fn(),
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+    Response.json({ status: 'existing', generation: 1 }),
+  );
+  const getAccountId = vi.fn(() => 'account-a');
+  return {
+    session,
+    fetch,
+    getAccountId,
+    probe: createDocumentProbe({
+      baseUrl: 'https://server',
+      session,
       fetch,
-    })(snapshot);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(invalidate).not.toHaveBeenCalled();
-  });
+      getAccountId,
+    }),
+  };
+}
 
-  it('preserves arbitrary snapshot bytes and sends credentials plus CSRF', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.uint8Array({ maxLength: 100_000 }),
-        async (update) => {
-          const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-            expect(init?.credentials).toBe('include');
-            expect(init?.headers).toEqual({
-              'content-type': 'application/json',
-              'x-crystal-csrf': 'test-csrf',
-            });
-            const body = JSON.parse(String(init?.body));
-            expect(
-              new Uint8Array(Buffer.from(body.snapshot, 'base64')),
-            ).toEqual(update);
-            expect(body.documentId).toBe(snapshot.workspaceId);
-            return Response.json({ connected: true });
-          });
-          await createLocalDocumentConnection({
-            baseUrl: 'http://localhost:5172',
-            session: session(),
-            fetch,
-          })({ ...snapshot, update });
-        },
-      ),
-      { numRuns: 30 },
-    );
+it('probes identity with credentials and no snapshot body', async () => {
+  const f = fixture();
+  const signal = new AbortController().signal;
+  await expect(f.probe('document/id', signal)).resolves.toEqual({
+    status: 'existing',
+    generation: 1,
   });
-  it.each([401, 403])(
-    'invalidates authentication for session/CSRF failures (%s)',
-    async (status) => {
-      const auth = session();
-      const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-        Response.json(
-          { error: status === 403 ? 'AUTH_REQUEST_FORBIDDEN' : 'UNAUTHORIZED' },
-          { status },
-        ),
-      );
-      await expect(
-        createLocalDocumentConnection({
-          baseUrl: 'http://localhost:5172',
-          session: auth,
-          fetch,
-        })(snapshot),
-      ).rejects.toThrow('Sign in');
-      expect(auth.invalidate).toHaveBeenCalledOnce();
+  expect(f.fetch).toHaveBeenCalledWith(
+    new URL('https://server/rpc/documents/document%2Fid/probe'),
+    {
+      credentials: 'include',
+      signal,
+      headers: { 'x-crystal-csrf': 'proof' },
     },
   );
-  it('distinguishes document permission from authentication and network failures', async () => {
-    const auth = session();
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(
-        Response.json(
-          { error: 'LOCAL_DOCUMENT_ACCESS_DENIED' },
-          { status: 403 },
-        ),
-      )
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const connect = createLocalDocumentConnection({
-      baseUrl: 'http://localhost:5172',
-      session: auth,
-      fetch,
-    });
-    await expect(connect(snapshot)).rejects.toThrow('edit access');
-    await expect(connect(snapshot)).rejects.toThrow('local server is running');
-    expect(auth.invalidate).not.toHaveBeenCalled();
+});
+
+it('retries a rotated credential without revoking the replacement session', async () => {
+  const f = fixture();
+  f.fetch.mockImplementationOnce(async () => {
+    f.session.getCsrfToken.mockResolvedValue('new-proof');
+    return new Response(null, { status: 401 });
   });
+  await f.probe('document', new AbortController().signal);
+  expect(f.fetch).toHaveBeenCalledTimes(2);
+  expect(f.session.invalidate).not.toHaveBeenCalled();
+});
+
+it.each([401, 403])('invalidates revoked credentials (%s)', async (status) => {
+  const f = fixture();
+  f.fetch.mockResolvedValue(
+    Response.json({ error: 'AUTH_REQUEST_FORBIDDEN' }, { status }),
+  );
+  await expect(
+    f.probe('document', new AbortController().signal),
+  ).rejects.toMatchObject({ status });
+  expect(f.session.invalidate).toHaveBeenCalledOnce();
+});
+
+it('does not revoke the session for document access denial', async () => {
+  const f = fixture();
+  f.fetch.mockResolvedValue(
+    Response.json({ error: 'LOCAL_DOCUMENT_ACCESS_DENIED' }, { status: 403 }),
+  );
+  await expect(
+    f.probe('document', new AbortController().signal),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(f.session.invalidate).not.toHaveBeenCalled();
+});
+
+it('fences an account switch while waiting for credentials', async () => {
+  const f = fixture();
+  f.session.getCsrfToken.mockImplementation(async () => {
+    f.getAccountId.mockReturnValue('account-b');
+    return 'proof-b';
+  });
+  await expect(
+    f.probe('document', new AbortController().signal),
+  ).rejects.toThrow('account changed');
+  expect(f.fetch).not.toHaveBeenCalled();
 });
