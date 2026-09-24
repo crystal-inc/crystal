@@ -7,7 +7,6 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import {
-  findFrameAtPoint,
   nodeHitDistance,
   nodeSceneTarget,
   type SceneGraphLike,
@@ -63,7 +62,7 @@ import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
   autoLayoutWorldAffine,
   chooseAutoLayoutInsertion,
-  findAutoLayoutInsertionTarget,
+  findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
   type AutoLayoutInsertionPreview,
 } from '../../render-core/chrome/AutoLayoutInsertionPreview';
@@ -254,7 +253,7 @@ export class CreationHandler extends BaseInputHandler {
     const parenting = getParentingConfigByType(config.type);
     const candidateId = parenting.rootOnly
       ? null
-      : findAutoLayoutInsertionTarget(this.context, worldPoint);
+      : findCanvasInsertionTarget(this.context, worldPoint);
     const candidate = candidateId
       ? this.context.state.getGraph().getNode(candidateId)
       : null;
@@ -726,16 +725,10 @@ export class CreationHandler extends BaseInputHandler {
    */
   private resolveParent(node: BaseNode): string | null {
     const graph = this.context.state.getGraph();
-    const legacyParentId = findFrameAtPoint(graph, this.startX, this.startY);
-    const candidateParentId =
-      findAutoLayoutInsertionTarget(this.context, {
-        x: this.startX,
-        y: this.startY,
-      }) ??
-      (legacyParentId &&
-      !graph.getNode(legacyParentId)?.components.children?.flexLayout
-        ? legacyParentId
-        : null);
+    const candidateParentId = findCanvasInsertionTarget(this.context, {
+      x: this.startX,
+      y: this.startY,
+    });
     const candidateParent = candidateParentId
       ? graph.getNode(candidateParentId)
       : null;

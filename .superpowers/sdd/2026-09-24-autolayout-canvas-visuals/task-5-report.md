@@ -55,3 +55,27 @@ Coverage includes horizontal, vertical, Wrap, exact signed-overlap row membershi
 ## Concerns / limits
 
 No known failing focused tests or blocking implementation concerns remain. No browser/native visual smoke pass was performed; the projected geometry, encoded chrome producer output and gesture/commit behavior are covered by tests. The known-failing full renderer suite was not run, as instructed. Existing test-environment canvas/localStorage warnings and intentional rejected-creation error logs remain unchanged.
+
+## Independent review — fix round 1
+
+Review findings confirmed against `37830d9acc31f086daacc09b082dca21d3d71acb`:
+
+1. Auto Layout-only target discovery ran before ordinary-frame targeting, overriding the correct depth/stacking winner. Replaced this with `findCanvasInsertionTarget`, a single reverse-order depth traversal for both frame kinds. Auto Layout candidates retain effective affine containment; ordinary candidates retain the previous point-containment (creation) or bounds-overlap threshold (drag) rule. Child eligibility and escape-lock checks remain in the drag traversal. Both creation's press preview and its real insertion resolve through this same target traversal.
+2. A pending dwell flushed on pointerup only reparented/published translation and skipped slot selection/reflow. Both timer expiry and pointerup flush now call `enterPreviewParent`, which runs the full existing drag placement path. The regression also exposed two incoming-child details: an apparently identical merged order still needs an explicit commit intent because `moveNode` defaults to append; and LocalScene reparent claims read their insertion index from `reparent(id, parentId, index)`, not `reorder(id, index)`. Incoming children now splice into the chosen structural insertion index, publish that fractional index through the reparent claim, and retain the intended order for commit. Existing same-parent reorder still preserves excluded siblings in fixed structural slots.
+
+Added eight regressions: nested/foreground ordinary targets for drag; nested/foreground ordinary targets for click and threshold creation; immediate release before the first flow child; immediate release in a middle slot with absolute/hidden anchors. Quick-release tests inspect the live merged order and projected marker geometry at the commit boundary, verify the committed structural index/order, and verify terminal marker cleanup without advancing fake timers.
+
+Exact commands/results (same approved isolated worktree):
+
+- `pnpm --filter=@repo/renderer exec vitest run __tests__/interactions/NodeDragInteraction.test.ts __tests__/interactions/handlers/CreationHandler.test.ts -t 'ordinary frame|quick release'`
+  - RED: 8 failed, 131 skipped. Ordinary frames lost targeting; quick release published no slot and appended.
+  - First fix: 6 passed, 2 failed, 131 skipped; unified target selection passed, incoming placement exposed the no-op intent/index-channel issues above.
+  - After recording the incoming structural intent: 7 passed, 1 failed, 131 skipped; middle-slot commit still disagreed because the reparent projection ignored reorder-only indices.
+  - GREEN after publishing the reparent index: 8 passed, 131 skipped.
+- `pnpm exec prettier --write packages/renderer/src/render-core/chrome/AutoLayoutInsertionPreview.ts packages/renderer/src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction.ts packages/renderer/src/interactions/handlers/CreationHandler.ts packages/renderer/__tests__/interactions/NodeDragInteraction.test.ts packages/renderer/__tests__/interactions/handlers/CreationHandler.test.ts` — exit 0.
+- `pnpm --filter=@repo/renderer exec vitest run __tests__/interactions/NodeDragInteraction.test.ts __tests__/interactions/NodeDragInteraction.axisLock.test.ts __tests__/interactions/autoLayoutInsertion.test.ts __tests__/interactions/handlers/CreationHandler.test.ts __tests__/interactions/handlers/CreationHandler.click.test.ts __tests__/render-core/chrome/ChromeProducer.test.ts __tests__/render-core/chrome/collectAutoLayoutCanvasChrome.test.ts __tests__/render-core/chrome/autoLayoutCanvasGeometry.test.ts` — **8 files, 257 tests passed**, exit 0. This final run includes the strengthened quick-release marker geometry/live-order assertions.
+- `pnpm --filter=@repo/renderer check-types` — exit 0.
+- `pnpm --filter=@repo/renderer lint` — exit 0.
+- `git diff --check` — exit 0.
+
+Both Important findings are addressed. Minor warning-noise feedback remains deferred as directed. No full renderer suite or manual browser/native smoke test was run.

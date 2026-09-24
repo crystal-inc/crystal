@@ -1,6 +1,8 @@
 import {
   invertAffine,
   mapAffinePoint,
+  overlapsFrame,
+  type Bounds,
   type Point,
 } from '@repo/engine/geometry';
 import {
@@ -10,6 +12,11 @@ import {
   resolveFlexLayout,
   resolveTransformedFlowReservation,
 } from '@repo/engine/layout';
+import {
+  getParentingConfig,
+  isInertContainer,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import {
@@ -88,37 +95,71 @@ export function autoLayoutWorldAffine(
   );
 }
 
-/** Auto Layout target hit in its own axes, including transformed ancestors. */
-export function findAutoLayoutInsertionTarget(
+interface CanvasInsertionTargetOptions {
+  readonly excluded?: ReadonlySet<string>;
+  readonly draggedBounds?: Bounds;
+  readonly overlapThreshold?: number;
+  readonly accepts?: (node: BaseNode, graph: SceneGraphLike) => boolean;
+  readonly blocked?: (id: string) => boolean;
+}
+
+/** One depth/stacking traversal for every container. Auto Layout uses its
+ * effective affine; ordinary frames retain the existing point/overlap policy. */
+export function findCanvasInsertionTarget(
   context: SharedEngineContext,
   point: Point,
-  excluded: ReadonlySet<string> = new Set(),
+  options: CanvasInsertionTargetOptions = {},
 ): string | null {
   const graph = effectiveSceneGraph(
     context.state.getGraph(),
     context.localScene,
   );
-  const visit = (id: string): string | null => {
+  const visit = (
+    id: string,
+    parentX: number,
+    parentY: number,
+  ): string | null => {
     const node = graph.getNode(id);
     if (
       !node ||
-      excluded.has(id) ||
+      options.excluded?.has(id) ||
+      options.blocked?.(id) ||
       !node.components.appearance.visible ||
       node.components.appearance.locked ||
       node.components.instance
     )
       return null;
+    const { x, y, width, height } = node.components.transform;
+    const worldX = parentX + x;
+    const worldY = parentY + y;
     for (const child of [...graph.getChildIds(id)].reverse()) {
-      const found = visit(child);
+      const found = visit(child, worldX, worldY);
       if (found) return found;
     }
-    if (!node.components.children?.flexLayout) return null;
+    if (
+      !getParentingConfig(node).acceptsChildren ||
+      options.accepts?.(node, graph) === false
+    )
+      return null;
+    if (!options.draggedBounds && isInertContainer(node)) return null;
+    if (!node.components.children?.flexLayout) {
+      const hit = options.draggedBounds
+        ? overlapsFrame(
+            options.draggedBounds,
+            { x: worldX, y: worldY, width, height },
+            options.overlapThreshold ?? 0,
+          )
+        : point.x >= worldX &&
+          point.y >= worldY &&
+          point.x <= worldX + width &&
+          point.y <= worldY + height;
+      return hit ? id : null;
+    }
     try {
       const local = mapAffinePoint(
         invertAffine(autoLayoutWorldAffine(context, graph, id)),
         point,
       );
-      const { width, height } = node.components.transform;
       return local.x >= 0 &&
         local.y >= 0 &&
         local.x <= width &&
@@ -130,7 +171,7 @@ export function findAutoLayoutInsertionTarget(
     }
   };
   for (const root of [...graph.getRootIds()].reverse()) {
-    const found = visit(root);
+    const found = visit(root, 0, 0);
     if (found) return found;
   }
   return null;
