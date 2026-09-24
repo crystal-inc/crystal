@@ -96,7 +96,7 @@ interface InstanceBodyHit {
   readonly target: SceneTarget;
 }
 
-const AUTO_LAYOUT_VISUAL_DWELL_MS = 30;
+const AUTO_LAYOUT_VISUAL_DWELL_MS = 40;
 
 /**
  * SelectionHandler — selection input dispatch.
