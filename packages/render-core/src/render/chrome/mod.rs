@@ -37,7 +37,9 @@ use consts::{
 };
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
-use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
+use overlays::{
+    draw_auto_layout_marks, draw_component_set_outlines, draw_layout_grids, draw_measure_lines,
+};
 use project::{
     append_contour_device_path, contour_device_path, device_corners, stroke_corner_quad,
     world_to_device,
@@ -58,7 +60,7 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// Paint the full chrome over the already-composited content. Interaction sizes
 /// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
 /// in back-to-front order: layout grids → snap lines → marquee → hover → selection
-/// (+ handles) → remote selections → labels → cursors. Layout-grid bands and
+/// (+ handles) → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands and
 /// persistent Component Set wrappers are world-scaled; interaction affordances
 /// are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
@@ -265,6 +267,8 @@ pub(crate) fn paint_chrome_with_strokes(
     if !chrome.measure_lines.is_empty() {
         draw_measure_lines(canvas, &chrome.measure_lines, viewport, dpr);
     }
+
+    draw_auto_layout_marks(canvas, &chrome.auto_layout_marks, viewport, dpr);
 
     // ── LABELS (names + size badges, on the edge each was placed against) ──
     // LOD GATE (8c.1): below LOD_MIN_LABEL the held `show_labels` flag is off, so

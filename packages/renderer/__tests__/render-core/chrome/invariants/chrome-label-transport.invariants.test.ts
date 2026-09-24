@@ -50,6 +50,7 @@ import {
 import { collectSelectionChrome } from '../../../../src/render-core/chrome/collectSelectionChrome';
 import {
   readChromeLabels,
+  readAutoLayoutMarks,
   type DecodedChromeLabel,
 } from './_chromeWireReader';
 import {
@@ -154,6 +155,7 @@ function oneLabelState(label: FlatChromeLabel): FlatChromeState {
     remoteSelections: [],
     penGuides: [],
     layoutGrids: [],
+    autoLayoutMarks: [],
     componentSetOutlines: [],
     selectionColor: 0x3b82f6ff,
     componentSelectionColor: 0x8b5cf6ff,
@@ -219,6 +221,14 @@ function rotatedWorldAabb(box: SceneBox): { width: number; height: number } {
 }
 
 describe('chrome label transport invariants', () => {
+  it.prop([chromeStateWithLabels])(
+    'preserves Auto Layout marks among arbitrary record groups and labels',
+    (state) => {
+      expect(readAutoLayoutMarks(serializeChrome(state))).toEqual(
+        state.autoLayoutMarks,
+      );
+    },
+  );
   it.prop([chromeStateWithLabels])(
     'carries every placement and presentation field through the wire, and the text exactly',
     (state) => {
