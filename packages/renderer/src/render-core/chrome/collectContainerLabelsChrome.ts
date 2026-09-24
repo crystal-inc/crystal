@@ -21,7 +21,7 @@
  * outward normal and the gap — so render-core projects and paints that, rather
  * than finding a corner of the box for itself. That is what keeps the painted
  * name, the collision bounds and the click target one answer on a turned frame.
- * The COLOR is resolved TS-side (gray idle → selection accent when
+ * The COLOR is resolved TS-side (gray idle → label accent when
  * selected/hovered → component-family label accent for components/instances)
  * and baked straight into the record.
  *
@@ -34,6 +34,7 @@ import type { PresenceProvider } from '../../core/PresenceProvider';
 import type { LodFlags } from '../../core/lod';
 import type { ViewportState } from '@repo/engine/geometry';
 import {
+  CONTAINER_LABEL_ACTIVE_COLOR,
   CONTAINER_LABEL_COLOR_DARK,
   CONTAINER_LABEL_COLOR_LIGHT,
   CONTAINER_LABEL_HOVER_ALPHA,
@@ -59,9 +60,8 @@ export interface CollectContainerLabelsChromeInputs {
   hoveredId: string | null;
   theme: 'light' | 'dark';
   /**
-   * The theme selection accent, 0xRRGGBBAA straight (the chrome-wire format).
-   * Labels apply their OWN alpha policy (opaque, or dimmed on hover), so only
-   * this accent's RGB is used — the alpha byte is dropped where `colors` is built.
+   * The theme selection accent, 0xRRGGBBAA straight (chrome-wire format).
+   * The name label has its own color, independent of the outline accent.
    */
   selectionColor: number;
   /** Drives the LOD gate — labels vanish when `showContainerLabels` is false. */
@@ -118,8 +118,7 @@ export function laidOutContainerLabels(
         inputs.theme === 'dark'
           ? CONTAINER_LABEL_COLOR_DARK
           : CONTAINER_LABEL_COLOR_LIGHT,
-      // The accent arrives packed 0xRRGGBBAA; the label color model is 24-bit RGB.
-      active: inputs.selectionColor >>> 8,
+      active: CONTAINER_LABEL_ACTIVE_COLOR,
     },
     component: {
       idle: COMPONENT_LABEL_COLOR >>> 8,

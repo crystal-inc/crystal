@@ -1,7 +1,7 @@
 use super::consts::{
-    COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD, COMPONENT_SET_OUTLINE_DASH_WORLD,
-    COMPONENT_SET_OUTLINE_GAP_WORLD, COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX,
-    HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
+    AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
+    COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::*;
@@ -2050,6 +2050,52 @@ fn auto_layout_paints_blue_padding_pink_gap_and_dashed_inner_boundary_only_when_
     assert!(edge.iter().any(|p| *p == [255; 4]), "dash gaps");
     assert!(edge.iter().any(|p| p[0] < 255), "dash ink");
     assert_eq!(pixel_at(&image, 30, 0), [255; 4], "no outer boundary");
+}
+
+#[test]
+fn auto_layout_content_dash_stroke_is_subpixel_and_scales_with_dpr_only() {
+    use crate::scene::chrome_state::{ChromeAutoLayoutMark, ChromeAutoLayoutMarkKind as Kind};
+    assert_eq!(AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, 0.7);
+    for dpr in [1.0, 2.0] {
+        let mut measured = Vec::new();
+        for scale in [1.0, 2.0] {
+            let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+            surface.canvas().clear(Color::WHITE);
+            let chrome = ChromeState {
+                auto_layout_marks: vec![ChromeAutoLayoutMark {
+                    kind: Kind::ContentDash,
+                    points: [(10.0, 20.0), (60.0, 20.0), (60.0, 60.0), (10.0, 60.0)],
+                    color: 0x0d99ffff,
+                    emphasized: true,
+                }],
+                ..ChromeState::default()
+            };
+            paint_chrome(
+                surface.canvas(),
+                &chrome,
+                &vp(scale, dpr),
+                &FontStore::new(),
+                false,
+            );
+            let image = surface.image_snapshot();
+            let edge_y = (20.0 * scale * dpr) as i32;
+            let dash_x = (10.0 * scale * dpr + 2.0 * dpr) as i32;
+            // Summed ink coverage across the horizontal edge approximates the
+            // physical stroke width, including the two antialiased edge pixels.
+            let coverage: f32 = (edge_y - 3..=edge_y + 3)
+                .map(|y| (255.0 - pixel_at(&image, dash_x, y)[0] as f32) / (255.0 - 13.0))
+                .sum();
+            assert!(
+                (coverage - AUTO_LAYOUT_CONTENT_DASH_STROKE_PX * dpr).abs() < 0.15,
+                "dash width at dpr={dpr}, scale={scale}: {coverage}"
+            );
+            measured.push(coverage);
+        }
+        assert!(
+            (measured[0] - measured[1]).abs() < 0.08,
+            "zoom must not thicken the dash"
+        );
+    }
 }
 
 #[test]
