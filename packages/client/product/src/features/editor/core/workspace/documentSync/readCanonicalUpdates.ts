@@ -82,6 +82,14 @@ export class CanonicalUpdateIntegrityError extends Error {
   }
 }
 
+/** The page's head is still behind the advertised target; retry later. */
+export class CanonicalUpdateLaggingError extends Error {
+  constructor() {
+    super('DOCUMENT_REPLAY_HEAD_LAGGING');
+    this.name = 'CanonicalUpdateLaggingError';
+  }
+}
+
 /** The same-origin HTTP base for a realtime endpoint. */
 export function documentHttpOrigin(endpoint: string): URL {
   const url = new URL(endpoint);
@@ -145,7 +153,14 @@ async function fetchValidatedPage(
   url.searchParams.set('generation', String(input.generation));
   url.searchParams.set('afterSeq', String(cursor));
   const response = await request(input, url);
-  const parsed = replayPageSchema.safeParse(await response.json());
+  // A failed body read is transient; a 2xx body that is not a valid page is not.
+  const body = await response.text();
+  let parsed: ReturnType<typeof replayPageSchema.safeParse>;
+  try {
+    parsed = replayPageSchema.safeParse(JSON.parse(body));
+  } catch {
+    throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_PAGE_INVALID');
+  }
   if (!parsed.success)
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_PAGE_INVALID');
   const page = parsed.data;
@@ -161,6 +176,24 @@ async function fetchValidatedPage(
   );
   if (inlineBytes > MAX_PAGE_INLINE_BYTES)
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_PAGE_TOO_LARGE');
+  if (page.items.length === 0) {
+    if (page.headSeq > cursor)
+      throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_NO_PROGRESS');
+    throw new CanonicalUpdateLaggingError();
+  }
+  page.items.forEach((item, index) => {
+    if (item.serverSeq !== cursor + 1 + index || item.serverSeq > page.headSeq)
+      throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_SEQUENCE_GAP');
+    if (
+      item.serverSeq === page.headSeq &&
+      item.stateHash !== page.headStateHash
+    )
+      throw new CanonicalUpdateIntegrityError(
+        'DOCUMENT_REPLAY_HEAD_HASH_MISMATCH',
+      );
+  });
+  if (page.nextSeq !== page.items.at(-1)!.serverSeq)
+    throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_CURSOR_INVALID');
   return page;
 }
 
@@ -200,11 +233,7 @@ export async function* readCanonicalUpdates(
   while (cursor < input.targetSeq) {
     input.signal.throwIfAborted();
     const page = await fetchValidatedPage(input, cursor);
-    if (page.items.length === 0 || page.nextSeq <= cursor)
-      throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_NO_PROGRESS');
     for (const item of page.items) {
-      if (item.serverSeq !== cursor + 1)
-        throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_SEQUENCE_GAP');
       const update =
         item.update === null
           ? await fetchVerifiedBinaryUpdate(input, item)
@@ -220,7 +249,5 @@ export async function* readCanonicalUpdates(
       });
       cursor = item.serverSeq;
     }
-    if (page.nextSeq !== cursor)
-      throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_CURSOR_INVALID');
   }
 }

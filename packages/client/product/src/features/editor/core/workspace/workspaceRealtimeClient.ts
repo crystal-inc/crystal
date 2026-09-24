@@ -13,6 +13,7 @@ import type {
 } from './documentSync/documentSyncRuntime';
 import {
   CanonicalUpdateHttpError,
+  CanonicalUpdateIntegrityError,
   documentHttpOrigin,
   readCanonicalUpdates,
   type CanonicalUpdate,
@@ -518,9 +519,11 @@ export function createWorkspaceRealtimeClient(
   let bootstrapWhileWaiting = false;
   let reconcileTarget: ReconcileTarget | null = null;
   let reconciliation: AbortController | null = null;
+  let holdOutgoingUntilReconciled = false;
 
   const abortReconciliation = (): void => {
     reconcileTarget = null;
+    holdOutgoingUntilReconciled = false;
     const active = reconciliation;
     reconciliation = null;
     active?.abort();
@@ -780,7 +783,16 @@ export function createWorkspaceRealtimeClient(
         signal,
       })) {
         if (!isCurrent()) return;
-        applyReplayedUpdate(row);
+        try {
+          applyReplayedUpdate(row);
+        } catch (error) {
+          // Verified bytes that cannot be applied are an integrity failure.
+          throw error instanceof WorkspaceRealtimeProtocolError
+            ? error
+            : new WorkspaceRealtimeProtocolError(
+                error instanceof Error ? error.message : 'REPLAY_APPLY_FAILED',
+              );
+        }
       }
       if (!isCurrent()) return;
     }
@@ -813,33 +825,60 @@ export function createWorkspaceRealtimeClient(
         // A hint merged after the loop's last check must still be served.
         const next = reconcileTarget;
         if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
+        else holdOutgoingUntilReconciled = false;
         pump();
       })
       .catch((error: unknown) => {
         if (reconciliation === controller) reconciliation = null;
         if (!isCurrent()) return;
         reconcileTarget = null;
-        if (!(error instanceof CanonicalUpdateHttpError)) {
+        holdOutgoingUntilReconciled = false;
+        if (
+          error instanceof CanonicalUpdateIntegrityError ||
+          error instanceof WorkspaceRealtimeProtocolError ||
+          (error instanceof CanonicalUpdateHttpError && error.status === 422)
+        ) {
           failProtocol(error);
-        } else if (error.status === 401 || error.status === 403) {
+        } else if (
+          error instanceof CanonicalUpdateHttpError &&
+          (error.status === 401 || error.status === 403)
+        ) {
           void handleFrame({
             kind: 'rejected',
             reason: error.status === 401 ? 'unauthenticated' : 'forbidden',
           });
-        } else if (error.status === 422) {
-          failProtocol(error);
         } else {
-          // 409 moved head, 410 compacted history, or a transient failure:
-          // re-handshake so the server re-bootstraps this document's head.
-          retryFromServer();
+          // 409/410, 5xx, a lagging read or a dropped connection: re-handshake
+          // after the reconnect backoff so the server re-bootstraps the head.
+          const lost = socket;
+          socket = null;
+          clearSocketListeners();
+          inFlightUpdateId = null;
+          lost?.close(1000, 'workspace replay retry');
+          scheduleReconnectAfterLoss();
         }
       });
+  }
+
+  function scheduleReconnectAfterLoss(): void {
+    options.head.setConnectivity(
+      options.head.store.getSnapshot().serverSequence === null
+        ? 'offline'
+        : 'reconnecting',
+    );
+    rejectHandshake(new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'));
+    cancelReconnect?.();
+    cancelReconnect = scheduleReconnect(() => {
+      cancelReconnect = null;
+      void connect().catch(() => undefined);
+    });
   }
 
   const pump = (): void => {
     const head = options.head.store.getSnapshot();
     if (
       !outgoingReady ||
+      holdOutgoingUntilReconciled ||
       socket?.readyState !== 1 ||
       head.connectivity !== 'online' ||
       head.generation === null ||
@@ -1064,8 +1103,9 @@ export function createWorkspaceRealtimeClient(
       }
       if (applied.serverSequence! < frame.currentServerSeq) {
         resolveHandshake();
+        // Reconcile first, then retry pending local updates on the new head.
+        holdOutgoingUntilReconciled = true;
         reconcileToHead(frame.currentServerSeq, frame.stateHash);
-        pump();
         return;
       }
     }
@@ -1448,18 +1488,7 @@ export function createWorkspaceRealtimeClient(
           }
           return;
         }
-        options.head.setConnectivity(
-          options.head.store.getSnapshot().serverSequence === null
-            ? 'offline'
-            : 'reconnecting',
-        );
-        rejectHandshake(
-          new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'),
-        );
-        cancelReconnect = scheduleReconnect(() => {
-          cancelReconnect = null;
-          void connect().catch(() => undefined);
-        });
+        scheduleReconnectAfterLoss();
       };
       nextSocket.addEventListener('open', onOpen);
       nextSocket.addEventListener('message', onMessage);
