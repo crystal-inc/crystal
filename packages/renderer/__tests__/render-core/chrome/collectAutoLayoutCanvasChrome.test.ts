@@ -78,24 +78,28 @@ describe('contextual Auto Layout chrome', () => {
     f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
     expect(f.collect().marks).toEqual([]);
   });
-  it('keeps padding and quiet gaps over a selected frame even when a child is hovered', () => {
+  it('keeps quiet handles without bands over a selected frame even when a child is hovered', () => {
     const f = fixture();
     f.ctx.state.setHovered({ kind: 'node', nodeId: f.children[0]!.id });
     const result = f.collect();
     expect(
       result.marks.filter((m) => m.kind === 'padding-handle'),
     ).toHaveLength(4);
+    expect(result.marks.filter((mark) => mark.kind === 'gap-band')).toEqual([]);
     expect(
-      result.marks.filter(
-        (m) => m.kind === 'gap-band' && m.color === 0xf24eabff,
-      ),
+      result.marks.filter((mark) => mark.kind === 'gap-handle'),
     ).toHaveLength(2);
     expect(
       result.marks
         .filter((m) => m.color === 0xf24eabff)
         .every((m) => m.state === 'quiet'),
     ).toBe(true);
+    expect(result.marks.every((mark) => mark.state === 'quiet')).toBe(true);
     expect(result.labels).toEqual([]);
+    f.ctx.state.setHovered({ kind: 'node', nodeId: f.frame.id });
+    expect(
+      f.collect().marks.filter((mark) => mark.kind === 'gap-band'),
+    ).toEqual([]);
     expect(f.collect(300, 80).marks).toEqual([]);
     expect(
       collectAutoLayoutCanvasChrome({ context: f.ctx, pointer: null }).marks,
@@ -104,6 +108,14 @@ describe('contextual Auto Layout chrome', () => {
   it('emphasizes every gap but labels only the hovered gap', () => {
     const f = fixture();
     const result = f.collect(58, 27);
+    expect(
+      result.marks.filter((mark) => mark.kind === 'gap-band'),
+    ).toHaveLength(2);
+    expect(
+      result.marks
+        .filter((mark) => mark.kind === 'gap-band')
+        .every((mark) => mark.color === 0xf24eabff),
+    ).toBe(true);
     expect(
       result.marks
         .filter((m) => m.color === 0xf24eabff)
@@ -114,24 +126,27 @@ describe('contextual Auto Layout chrome', () => {
       resolveAutoLayoutCanvasState(f.ctx, { x: 58, y: 27 })?.hit?.handle.id,
     ).toBe('gap:main:0:1');
   });
-  it('paints quiet blue padding areas and emphasizes only the hovered side', () => {
+  it.each([
+    { side: 'top', x: 30, y: 6 },
+    { side: 'right', x: 234, y: 90 },
+    { side: 'bottom', x: 30, y: 114 },
+    { side: 'left', x: 6, y: 90 },
+  ])('reveals only the hovered $side padding area', ({ side, x, y }) => {
     const f = fixture();
-    const quiet = f
-      .collect()
-      .marks.filter(
-        (mark) => mark.kind === 'gap-band' && mark.color === 0x0d99ffff,
-      );
-    expect(quiet).toHaveLength(4);
-    expect(quiet.every((mark) => mark.state === 'quiet')).toBe(true);
-    const hovered = f.collect(30, 6);
-    const padding = hovered.marks.filter(
-      (mark) => mark.kind === 'gap-band' && mark.color === 0x0d99ffff,
-    );
-    expect(padding.map((mark) => mark.state)).toEqual([
-      'emphasized',
-      'quiet',
-      'quiet',
-      'quiet',
+    expect(
+      f.collect().marks.filter((mark) => mark.kind === 'gap-band'),
+    ).toEqual([]);
+    const hovered = f.collect(x, y);
+    const bands = hovered.marks.filter((mark) => mark.kind === 'gap-band');
+    const state = resolveAutoLayoutCanvasState(f.ctx, { x, y });
+    expect(bands).toEqual([
+      {
+        kind: 'gap-band',
+        points: state?.geometry.paddingBands.find((band) => band.side === side)
+          ?.quad,
+        color: 0x0d99ffff,
+        state: 'emphasized',
+      },
     ]);
     expect(
       hovered.marks
@@ -139,6 +154,9 @@ describe('contextual Auto Layout chrome', () => {
         .every((mark) => mark.state === 'quiet'),
     ).toBe(true);
     expect(hovered.labels.map((label) => label.text)).toEqual(['12']);
+    expect(
+      f.collect().marks.filter((mark) => mark.kind === 'gap-band'),
+    ).toEqual([]);
   });
 
   it.each([
@@ -176,7 +194,6 @@ describe('contextual Auto Layout chrome', () => {
   it.each([0, 1])('keeps padding with %i children and omits gaps', (count) => {
     const f = fixture({}, count);
     expect(f.collect().marks.map((m) => m.kind)).toEqual([
-      ...Array(4).fill('gap-band'),
       ...Array(4).fill('padding-handle'),
     ]);
   });
@@ -194,7 +211,7 @@ describe('contextual Auto Layout chrome', () => {
     f.setActiveTool('pen');
     expect(f.collect().marks).toEqual([]);
   });
-  it('reduces labels before handles, and preserves subtle spacing when handles collide', () => {
+  it('reduces labels before handles and keeps areas hidden when no handle can be hovered', () => {
     const f = fixture({}, 2);
     f.ctx.state.getViewport = () => ({ x: 0, y: 0, scale: 0.25 });
     expect(f.collect(58, 27).labels).toEqual([]);
@@ -207,7 +224,7 @@ describe('contextual Auto Layout chrome', () => {
       result.marks.filter(
         (m) => m.kind === 'gap-band' && m.color === 0xf24eabff,
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
   });
   it('uses transformed child reservations in the resolved layout', () => {
     const f = fixture({}, 2);
@@ -220,7 +237,7 @@ describe('contextual Auto Layout chrome', () => {
     // First child's reserved width is 30 (its original height), starting at 12.
     expect(
       f
-        .collect()
+        .collect(48, 30)
         .marks.find((m) => m.kind === 'gap-band' && m.color === 0xf24eabff)
         ?.points,
     ).toEqual([
@@ -290,7 +307,7 @@ describe('Auto Layout effective context', () => {
       ]),
     });
     const result = f.collect(400, 150);
-    expect(result.marks).toHaveLength(8);
+    expect(result.marks).toHaveLength(5);
     expect(
       result.marks.find((mark) => mark.kind === 'padding-handle')?.points[0].x,
     ).toBeCloseTo(500);
@@ -299,24 +316,27 @@ describe('Auto Layout effective context', () => {
     ).toBeCloseTo(170);
     expect(f.collect(100, 80).marks).toEqual([]);
   });
-  it.each([0, -8])('retains a subtle seam at tiny zoom for gap %i', (gap) => {
-    const f = fixture({ distribution: { mode: 'packed', gap } });
-    f.children.forEach((child, index) =>
-      f.graph.updateComponent(child.id, 'transform', {
-        x: 12 + index * (40 + gap),
-      }),
-    );
-    f.ctx.state.getViewport = () => ({ x: 0, y: 0, scale: 0.02 });
-    const result = f.collect();
-    expect(result.marks.some((mark) => mark.kind.endsWith('handle'))).toBe(
-      false,
-    );
-    expect(
-      result.marks.filter(
-        (mark) => mark.kind === 'gap-band' && mark.color === 0xf24eabff,
-      ),
-    ).toHaveLength(2);
-  });
+  it.each([0, -8])(
+    'omits unhovered area seams at tiny zoom for gap %i',
+    (gap) => {
+      const f = fixture({ distribution: { mode: 'packed', gap } });
+      f.children.forEach((child, index) =>
+        f.graph.updateComponent(child.id, 'transform', {
+          x: 12 + index * (40 + gap),
+        }),
+      );
+      f.ctx.state.getViewport = () => ({ x: 0, y: 0, scale: 0.02 });
+      const result = f.collect();
+      expect(result.marks.some((mark) => mark.kind.endsWith('handle'))).toBe(
+        false,
+      );
+      expect(
+        result.marks.filter(
+          (mark) => mark.kind === 'gap-band' && mark.color === 0xf24eabff,
+        ),
+      ).toHaveLength(0);
+    },
+  );
   it.each(['root', 'layer'] as const)(
     'reads effective spacing overrides for an instance %s',
     (kind) => {
@@ -433,7 +453,7 @@ it('keeps effective child baseline positions and excludes non-flow children', ()
   f.graph.addNode(absolute, f.frame.id);
   expect(
     f
-      .collect()
+      .collect(58, 30)
       .marks.filter(
         (mark) => mark.kind === 'gap-band' && mark.color === 0xf24eabff,
       )
@@ -546,7 +566,7 @@ it.each(['source lock', 'effective lock override'] as const)(
         },
       ]);
     const pointer = { x: 120, y: 6 };
-    expect(f.collect(pointer.x, pointer.y).marks).toHaveLength(8);
+    expect(f.collect(pointer.x, pointer.y).marks).toHaveLength(5);
     expect(resolveAutoLayoutCanvasState(f.ctx, pointer)?.hit?.handle.id).toBe(
       'padding:top',
     );
