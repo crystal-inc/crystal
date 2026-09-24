@@ -45,7 +45,6 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import {
-  findDropTargetContainer,
   findClickTarget,
   indexBetween,
   nodeSceneTarget,
@@ -98,7 +97,7 @@ import {
   autoLayoutWorldAffine,
   canInsertAutoLayoutChild,
   chooseAutoLayoutInsertion,
-  findAutoLayoutInsertionTarget,
+  findCanvasInsertionTarget,
   publishAutoLayoutInsertion,
 } from '../../../render-core/chrome/AutoLayoutInsertionPreview';
 import {
@@ -182,18 +181,18 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.multiSelect = new MultiSelectDrag();
     this.snap = new DragSnapHelper(context);
     this.altDuplicate = new AltDragDuplicator(context);
-    this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) => {
-      // Dwell fired — preview the primary node inside `frameId` via LocalScene.
-      // No graph mutation: the renderer's merged view places the node under the
-      // claimed parent, the real reparent waits for pointerup commit.
-      const ms = this.moveState;
-      if (!ms) return;
-      this.setPreviewParent(frameId);
-      // Reposition under the new preview parent and re-publish presence so the
-      // override x/y is local to the frame the node now previews inside.
-      this.applyDrag(ms.shiftHeld, ms.snapBypass);
-      this.dropHighlight.set(frameId);
-    });
+    this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) =>
+      this.enterPreviewParent(frameId),
+    );
+  }
+
+  /** Timer expiry and release-before-expiry use the same placement path. */
+  private enterPreviewParent(frameId: string): void {
+    const ms = this.moveState;
+    if (!ms) return;
+    this.setPreviewParent(frameId);
+    this.applyDrag(ms.shiftHeld, ms.snapBypass);
+    this.dropHighlight.set(ms.previewParentId);
   }
 
   private findDropTarget(
@@ -201,38 +200,19 @@ export class NodeDragInteraction implements CanvasInteraction {
     excludeIds: Set<string>,
     pointer: Point,
   ): string | null {
-    const graph = this.context.state.getGraph();
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.moveState?.nodeId;
-    const autoLayoutTarget = findAutoLayoutInsertionTarget(
-      this.context,
-      pointer,
-      excludeIds,
-    );
     const effective = this.effectiveGraph();
     const dragged = nodeId ? effective.getNode(nodeId) : null;
-    const target = autoLayoutTarget
-      ? effective.getNode(autoLayoutTarget)
-      : null;
-    if (
-      target &&
-      dragged &&
-      canAcceptChildInGraph(effective, target, dragged) &&
-      !isEscapeLocked?.(nodeId!, target.id)
-    )
-      return target.id;
-    const candidate = findDropTargetContainer(
-      graph,
+    if (draggedBounds.width * draggedBounds.height <= 0) return null;
+    return findCanvasInsertionTarget(this.context, pointer, {
+      excluded: excludeIds,
       draggedBounds,
-      excludeIds,
-      DROP_OVERLAP_THRESHOLD,
-      isEscapeLocked,
-      nodeId,
-    );
-    return candidate &&
-      graph.getNode(candidate)?.components.children?.flexLayout
-      ? null
-      : candidate;
+      overlapThreshold: DROP_OVERLAP_THRESHOLD,
+      blocked: (id) => !!nodeId && isEscapeLocked(nodeId, id),
+      accepts: (target, graph) =>
+        !dragged || canAcceptChildInGraph(graph, target, dragged),
+    });
   }
 
   onPointerDown(
@@ -554,10 +534,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     // If a dwell is still counting when the pointer lifts, fire it so releasing
     // the mouse inside a frame still absorbs into it.
     const flushedFrame = this.dwell.flush();
-    if (flushedFrame !== null) {
-      this.setPreviewParent(flushedFrame);
-      this.publishPresence();
-    }
+    if (flushedFrame !== null) this.enterPreviewParent(flushedFrame);
 
     // Snapshot the final intended state from the overlays, then apply it ONCE
     // inside a single labeled atomic commit. UndoManager captures one A→B delta
@@ -806,9 +783,20 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Excluded siblings are structural anchors. Replace only the slots that
     // were occupied by flow children, retaining every absolute/hidden sibling
     // at its existing structural position.
-    const newOrder = siblings.map((id) =>
-      flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
-    );
+    const enteringParent = this.moveState!.originalParentId !== parentId;
+    const newOrder = enteringParent
+      ? siblings.filter((id) => !draggedIds.includes(id))
+      : siblings.map((id) =>
+          flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
+        );
+    if (enteringParent) {
+      // A new child inserts into the existing structural order. Its inherited
+      // fractional index in the reparent overlay is not a placement decision.
+      newOrder.splice(decision.structuralIndex, 0, ...draggedIds);
+      // Even an identical overlay order must be replayed after real moveNode,
+      // whose default insertion appends at commit time.
+      this.moveState!.reorderIntent = { parentId, order: newOrder };
+    }
 
     const publishSlot = (input: AutoLayoutCanvasInput | null) => {
       const segment = input && insertionSegment(input, decision.flowSlot);
@@ -848,7 +836,13 @@ export class NodeDragInteraction implements CanvasInteraction {
       for (let index = start; index < end; index++) {
         const draggedId = newOrder[index]!;
         const fractional = indexBetween(prevIndex, nextIndex);
-        structureOverlay.reorder(draggedId, fractional);
+        // Reparent claims own their insertion index separately from reorder
+        // claims. Publish to the channel the merged child view actually reads.
+        if (enteringParent && draggedIds.includes(draggedId)) {
+          structureOverlay.reparent(draggedId, parentId, fractional);
+        } else {
+          structureOverlay.reorder(draggedId, fractional);
+        }
         prevIndex = fractional;
       }
       start = end;

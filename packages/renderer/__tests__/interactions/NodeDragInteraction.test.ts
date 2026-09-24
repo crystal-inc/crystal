@@ -695,6 +695,142 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     }
   });
 
+  it.each(['nested', 'foreground'] as const)(
+    'drops into a %s ordinary frame before the Auto Layout behind it',
+    async (placement) => {
+      vi.useFakeTimers();
+      try {
+        const { drag, graph, context, localScene, selectedIds, canvasRect } =
+          setup({ autoLayout: true, select: [] });
+        graph.addNode(
+          {
+            ...createNode('frame', {
+              transform: { x: 30, y: 30, width: 200, height: 140 },
+            }),
+            id: 'ordinary',
+          },
+          placement === 'nested' ? 'al' : undefined,
+        );
+        graph.addNode({
+          ...createNode('rect', {
+            transform: { x: 500, y: 30, width: 40, height: 40 },
+          }),
+          id: 'external',
+        });
+        selectedIds.add('external');
+        drag.beginDragFor(pdown(520, 50), 'external', { x: 520, y: 50 });
+        drag.onPointerMove(pmove(80, 80), { x: 80, y: 80 }, canvasRect);
+        vi.advanceTimersByTime(50);
+        expect(localScene.getEffectiveParentId('external')).toBe('ordinary');
+        expect(readAutoLayoutInsertion(context)).toBeNull();
+        await drag.onPointerUp(pup());
+        expect(graph.getNode('external')!.parentId).toBe('ordinary');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: 'before first child',
+      point: { x: 20, y: 50 },
+      anchors: false,
+      flowSlot: 0,
+      structuralIndex: 0,
+      markerX: 0,
+    },
+    {
+      name: 'middle with excluded anchors',
+      point: { x: 100, y: 50 },
+      anchors: true,
+      flowSlot: 1,
+      structuralIndex: 3,
+      markerX: 105,
+    },
+  ])(
+    'quick release commits the chosen slot $name without advancing dwell',
+    async ({ point, anchors, flowSlot, structuralIndex, markerX }) => {
+      vi.useFakeTimers();
+      try {
+        const { drag, graph, context, state, selectedIds, canvasRect } = setup({
+          autoLayout: true,
+          select: [],
+        });
+        if (anchors) {
+          graph.addNode(
+            {
+              ...createNode('rect', {
+                layoutChild: {
+                  ...DEFAULT_FLEX_ITEM_LAYOUT,
+                  participation: 'absolute',
+                },
+              }),
+              id: 'absolute',
+            },
+            'al',
+            0,
+          );
+          graph.addNode(
+            {
+              ...createNode('rect', { appearance: { visible: false } }),
+              id: 'hidden',
+            },
+            'al',
+            2,
+          );
+        }
+        graph.addNode({
+          ...createNode('rect', {
+            transform: { x: 500, y: 30, width: 40, height: 40 },
+          }),
+          id: 'external',
+        });
+        selectedIds.add('external');
+        const commit = state.commit;
+        const observed = vi.fn(() => {
+          expect(
+            context.localScene.getEffectiveChildEntries('al')[structuralIndex]
+              ?.id,
+          ).toBe('external');
+          return readAutoLayoutInsertion(context);
+        });
+        state.commit = (...args) => {
+          observed();
+          return commit(...args);
+        };
+        drag.beginDragFor(pdown(520, 50), 'external', { x: 520, y: 50 });
+        drag.onPointerMove(pmove(point.x, point.y), point, canvasRect);
+        expect(readAutoLayoutInsertion(context)).toBeNull();
+        await drag.onPointerUp(pup());
+        expect(observed).toHaveReturnedWith(
+          expect.objectContaining({
+            parentId: 'al',
+            flowSlot,
+            structuralIndex,
+            segment: [
+              { x: markerX, y: 0 },
+              { x: markerX, y: 100 },
+            ],
+          }),
+        );
+        expect(graph.getChildIds('al')[structuralIndex]).toBe('external');
+        if (anchors)
+          expect(graph.getChildIds('al')).toEqual([
+            'absolute',
+            'c1',
+            'hidden',
+            'external',
+            'c2',
+            'c3',
+          ]);
+        expect(readAutoLayoutInsertion(context)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('moves selected siblings as one contiguous ordered run', async () => {
     const { drag, graph, canvasRect } = setup({
       autoLayout: true,

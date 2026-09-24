@@ -949,6 +949,37 @@ describe('CreationHandler — authored viewport-box creation', () => {
     },
   );
 
+  it.each([
+    { placement: 'nested', drag: false },
+    { placement: 'nested', drag: true },
+    { placement: 'foreground', drag: false },
+    { placement: 'foreground', drag: true },
+  ])(
+    'creates in the $placement ordinary frame over Auto Layout (drag=$drag)',
+    async ({ placement, drag }) => {
+      const parent = createNode('frame', {
+        transform: { width: 400, height: 300 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          },
+        },
+      });
+      const ordinary = createNode('frame', {
+        transform: { x: 30, y: 30, width: 200, height: 200 },
+      });
+      h.graph.addNode(parent);
+      h.graph.addNode(ordinary, placement === 'nested' ? parent.id : undefined);
+      h.handler.onPointerDown(down(80, 80), canvas);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+      if (drag) h.handler.onPointerMove(move(110, 110), canvas);
+      await h.handler.onPointerUp(up(drag ? 110 : 80, drag ? 110 : 80), canvas);
+      expect(h.graph.getChildren(ordinary.id)).toHaveLength(1);
+      expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    },
+  );
+
   it('uses normal auto-layout insertion without fill suppression or sibling capture', async () => {
     const autoLayout = {
       ...createNode('frame', {
