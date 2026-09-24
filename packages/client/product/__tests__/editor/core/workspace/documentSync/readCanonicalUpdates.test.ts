@@ -4,6 +4,7 @@ import {
   CanonicalUpdateHttpError,
   CanonicalUpdateIntegrityError,
   CanonicalUpdateLaggingError,
+  CanonicalUpdateTransportError,
   readCanonicalUpdates,
   type CanonicalUpdate,
 } from '@/features/editor/core/workspace/documentSync/readCanonicalUpdates';
@@ -232,7 +233,94 @@ describe('readCanonicalUpdates', () => {
     const failure = await collect({
       fetch: dropped as unknown as typeof fetch,
     }).catch((cause: unknown) => cause);
+    expect(failure).toBeInstanceOf(CanonicalUpdateTransportError);
+  });
+
+  it('tags a fetch TypeError as a transport error', async () => {
+    const cause = new TypeError('Failed to fetch');
+    const fetcher = vi.fn(async () => {
+      throw cause;
+    });
+    const failure = await collect({
+      fetch: fetcher as unknown as typeof fetch,
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(CanonicalUpdateTransportError);
+    expect(failure).toMatchObject({ phase: 'request', cause });
+  });
+
+  it.each(['page', 'row'] as const)(
+    'tags a %s body stream failure as a transport error',
+    async (where) => {
+      const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
+      const broken = () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(new TypeError('network dropped'));
+            },
+          }),
+        );
+      const fetcher = vi.fn(async (url: string) =>
+        where === 'page'
+          ? broken()
+          : url.includes('/updates/6')
+            ? broken()
+            : json(page([{ ...item!, update: null }])),
+      );
+      const failure = await collect({
+        fetch: fetcher as unknown as typeof fetch,
+        targetSeq: 6,
+      }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(CanonicalUpdateTransportError);
+      expect(failure).toMatchObject({ phase: 'body' });
+    },
+  );
+
+  it('leaves a RangeError from arrayBuffer untagged', async () => {
+    const [item] = chain([{ serverSeq: 6, bytes: new Uint8Array([1]) }]);
+    const allocation = new RangeError('Array buffer allocation failed');
+    const fetcher = vi.fn(async (url: string) =>
+      url.includes('/updates/6')
+        ? ({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            arrayBuffer: async () => {
+              throw allocation;
+            },
+          } as unknown as Response)
+        : json(page([{ ...item!, update: null }])),
+    );
+    const failure = await collect({
+      fetch: fetcher as unknown as typeof fetch,
+      targetSeq: 6,
+    }).catch((error: unknown) => error);
+    expect(failure).toBe(allocation);
+  });
+
+  it('does not tag errors after the signal is aborted', async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn(async () => {
+      controller.abort();
+      throw new TypeError('Failed to fetch');
+    });
+    const failure = await collect({
+      fetch: fetcher as unknown as typeof fetch,
+      signal: controller.signal,
+    }).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(TypeError);
+    expect(failure).not.toBeInstanceOf(CanonicalUpdateTransportError);
+  });
+
+  it('leaves a TypeError outside the I/O calls untagged', async () => {
+    const fetcher = vi.fn(async () => json(page([])));
+    const failure = await collect({
+      endpoint: 'not a url',
+      fetch: fetcher as unknown as typeof fetch,
+    }).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(TypeError);
+    expect(failure).not.toBeInstanceOf(CanonicalUpdateTransportError);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('rejects oversized pages before decoding their rows', async () => {

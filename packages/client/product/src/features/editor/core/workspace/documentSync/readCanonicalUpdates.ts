@@ -74,6 +74,36 @@ export class CanonicalUpdateHttpError extends Error {
   }
 }
 
+/** A Fetch network or body-stream failure; the only transport error class. */
+export class CanonicalUpdateTransportError extends Error {
+  readonly phase: 'request' | 'body';
+
+  constructor(phase: 'request' | 'body', cause: unknown) {
+    super(`DOCUMENT_REPLAY_TRANSPORT_${phase.toUpperCase()}`, { cause });
+    this.name = 'CanonicalUpdateTransportError';
+    this.phase = phase;
+  }
+}
+
+/**
+ * Runs one Fetch I/O call. Only its `TypeError` is a network failure; a
+ * cancellation or any other error (a `RangeError` included) passes through.
+ */
+export async function transport<T>(
+  signal: AbortSignal,
+  phase: 'request' | 'body',
+  run: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (signal.aborted) throw error;
+    if (error instanceof TypeError)
+      throw new CanonicalUpdateTransportError(phase, error);
+    throw error;
+  }
+}
+
 /** Bytes or metadata that disagree with the canonical log; never retried. */
 export class CanonicalUpdateIntegrityError extends Error {
   constructor(message: string) {
@@ -113,12 +143,14 @@ async function request(
   input: ReadCanonicalUpdatesInput,
   url: URL,
 ): Promise<Response> {
-  const response = await input.fetch(url.toString(), {
-    credentials: 'include',
-    cache: 'no-store',
-    redirect: 'error',
-    signal: input.signal,
-  });
+  const response = await transport(input.signal, 'request', () =>
+    input.fetch(url.toString(), {
+      credentials: 'include',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: input.signal,
+    }),
+  );
   if (response.ok) return response;
   let code: string | null = null;
   try {
@@ -157,7 +189,7 @@ async function fetchValidatedPage(
   url.searchParams.set('afterSeq', String(cursor));
   const response = await request(input, url);
   // A failed body read is transient; a 2xx body that is not a valid page is not.
-  const body = await response.text();
+  const body = await transport(input.signal, 'body', () => response.text());
   let parsed: ReturnType<typeof replayPageSchema.safeParse>;
   try {
     parsed = replayPageSchema.safeParse(JSON.parse(body));
@@ -210,7 +242,10 @@ async function fetchVerifiedBinaryUpdate(
   const declared = response.headers.get('content-length');
   if (declared !== null && Number(declared) !== item.byteLength)
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_LENGTH_MISMATCH');
-  return verifyBytes(item, new Uint8Array(await response.arrayBuffer()));
+  const buffer = await transport(input.signal, 'body', () =>
+    response.arrayBuffer(),
+  );
+  return verifyBytes(item, new Uint8Array(buffer));
 }
 
 function decodeAndVerifyInlineUpdate(item: ReplayItem & { update: string }) {
