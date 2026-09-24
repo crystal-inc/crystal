@@ -272,9 +272,9 @@ export function AutoLayoutDetails({
         gutter={
           hasConstraintsGutter ? (
             <Properties.Stack gap='1'>
-              <span aria-hidden='true' className='invisible text-label'>
+              <Properties.Label aria-hidden='true' className='invisible'>
                 Gap
-              </span>
+              </Properties.Label>
               {advancedButton}
             </Properties.Stack>
           ) : undefined
@@ -282,7 +282,7 @@ export function AutoLayoutDetails({
       >
         <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
           <Properties.Stack gap='1' className='min-w-0 pr-2'>
-            <span className='text-label text-foreground-muted'>Alignment</span>
+            <Properties.Label>Alignment</Properties.Label>
             <PropertyDecisionBoundary
               availability={selection.property(
                 PROPERTY_TARGET.children.flexLayoutLeaf.alignment.horizontal,
@@ -297,7 +297,7 @@ export function AutoLayoutDetails({
             </PropertyDecisionBoundary>
           </Properties.Stack>
           <Properties.Stack gap='1' className='min-w-0 pl-2'>
-            <span className='text-label text-foreground-muted'>Gap</span>
+            <Properties.Label>Gap</Properties.Label>
             {hasConstraintsGutter ? (
               gapInput
             ) : (
@@ -313,9 +313,7 @@ export function AutoLayoutDetails({
       </Properties.Field>
 
       <Properties.Stack gap='1.5'>
-        <span className='text-section-label font-medium text-foreground-secondary'>
-          Padding
-        </span>
+        <Properties.Label>Padding</Properties.Label>
         <PropertyDecisionBoundary
           availability={selection.property(
             PROPERTY_TARGET.children.flexLayoutLeaf.padding.top,

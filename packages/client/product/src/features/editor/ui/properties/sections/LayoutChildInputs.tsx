@@ -285,9 +285,7 @@ function SizeLimitInput({
       onBlur={onClearPreview}
     >
       <InputRow className='group'>
-        <span className='shrink-0 text-label text-foreground-muted'>
-          {label}
-        </span>
+        <Properties.Label className='shrink-0'>{label}</Properties.Label>
         <input
           {...bindings}
           aria-label={ariaLabel}
