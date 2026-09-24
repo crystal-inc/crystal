@@ -273,6 +273,7 @@ export class SelectionHandler extends BaseInputHandler {
       this.context.state.getGraph(),
       this.context.worldTransformCache,
       this.context.presence.getLocalPresence(),
+      this.context.localScene,
     );
   }
 
@@ -850,6 +851,14 @@ export class SelectionHandler extends BaseInputHandler {
         this.marqueeInteraction.onPointerMove(event, worldPoint, canvasRect);
         return;
       }
+      return;
+    }
+
+    // Spacing reflows children in LocalScene during this very sample. Resolve
+    // hover afterwards so it describes the geometry this event will render.
+    if (this.activeInteraction === this.spacingInteraction) {
+      this.spacingInteraction.onPointerMove(event, worldPoint);
+      this.updateHover(canvasX, canvasY, worldPoint);
       return;
     }
 

@@ -1,3 +1,4 @@
+import { LayoutLiveEditSession } from '../../src/systems/SceneGeometryProjection';
 import * as flexLayout from '@repo/engine/layout';
 import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { LocalScene } from '@repo/engine/scene';
@@ -653,6 +654,129 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
     );
 
     expect(h.selection.selectedIds.has(frame.id)).toBe(true);
+  });
+});
+
+describe('SelectionHandler hover during a live Auto Layout edit', () => {
+  function layoutFixture() {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 200, height: 80 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 20 },
+        },
+      },
+    });
+    graph.addNode(frame);
+    graph.addNode(
+      createTestNode('rect', {
+        transform: { x: 0, y: 0, width: 40, height: 40 },
+      }),
+      frame.id,
+    );
+    const child = createTestNode('rect', {
+      transform: { x: 60, y: 0, width: 40, height: 40 },
+    });
+    graph.addNode(child, frame.id);
+    const h = makeHarness(graph);
+    h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    return { graph, frame, child, h, handler, canvas };
+  }
+
+  it('moves the child hover target with a gap preview and vacates its old footprint', () => {
+    const { graph, frame, child, h, handler, canvas } = layoutFixture();
+    const session = new LayoutLiveEditSession({
+      state: h.ctx.state,
+      localScene: h.ctx.localScene,
+    });
+    try {
+      handler.onPointerMove(move(80, 20), canvas);
+      expect(h.selection.hoveredId).toBe(child.id);
+      session.begin();
+      session.preview([
+        {
+          kind: 'set-property',
+          target: { kind: 'node', nodeId: frame.id },
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'distribution', 'gap'],
+          },
+          value: 80,
+        },
+      ]);
+      expect(
+        h.ctx.localScene.getEffectiveNode(child.id)?.components.transform.x,
+      ).toBe(120);
+      expect(graph.getNode(child.id)?.components.transform.x).toBe(60);
+      handler.onPointerMove(move(80, 20), canvas);
+      expect.soft(h.selection.hoveredId, 'vacated child footprint').toBeNull();
+      handler.onPointerMove(move(140, 20), canvas);
+      expect
+        .soft(h.selection.hoveredId, 'drawn child footprint')
+        .toBe(child.id);
+      h.ctx.state.clearSelection();
+      handler.onPointerDown(down(140, 20), canvas);
+      expect(h.selection.selectedIds).toEqual(new Set([child.id]));
+    } finally {
+      handler.destroy();
+      session.cancel();
+    }
+  });
+  it('refreshes hover after the current spacing drag sample moves the child', () => {
+    const { child, h, handler, canvas } = layoutFixture();
+    try {
+      handler.onPointerDown(down(50, 20), canvas);
+      handler.onPointerMove(move(90, 20), canvas);
+      expect(
+        h.ctx.localScene.getEffectiveNode(child.id)?.components.transform.x,
+      ).toBe(100);
+      expect(h.selection.hoveredId).toBeNull();
+    } finally {
+      handler.destroy();
+    }
+  });
+
+  it('finds descendants carried by a local ancestor override without scanning the scene or selecting ghosts', () => {
+    const { graph, frame, child, h, handler, canvas } = layoutFixture();
+    const preview = h.ctx.localScene.forOwner('ancestor-preview');
+    preview.overrideNode(frame.id, { transform: { x: 300 } });
+    preview.addGhost(
+      {
+        ...createTestNode('rect', {
+          transform: { x: 550, y: 0, width: 40, height: 40 },
+        }),
+        id: 'preview-ghost',
+      },
+      null,
+    );
+    const sceneScan = vi.spyOn(graph, 'getAllNodes');
+    const overlayScan = vi.spyOn(h.ctx.localScene, 'getEffectiveNodes');
+    try {
+      handler.onPointerMove(move(80, 20), canvas);
+      expect(h.selection.hoveredId).toBeNull();
+      handler.onPointerMove(move(380, 20), canvas);
+      expect(h.selection.hoveredId).toBe(child.id);
+      handler.onPointerMove(move(570, 20), canvas);
+      expect(h.selection.hoveredId).toBeNull();
+      handler.onPointerDown(altDown(570, 20), canvas);
+      expect(h.selection.selectedIds.has('preview-ghost')).toBe(false);
+      expect(sceneScan).not.toHaveBeenCalled();
+      expect(overlayScan).not.toHaveBeenCalled();
+    } finally {
+      handler.destroy();
+      preview.clear();
+      sceneScan.mockRestore();
+      overlayScan.mockRestore();
+    }
   });
 });
 

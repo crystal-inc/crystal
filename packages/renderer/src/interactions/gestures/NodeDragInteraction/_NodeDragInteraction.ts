@@ -228,6 +228,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       state.getGraph(),
       this.context.worldTransformCache,
       this.context.presence.getLocalPresence(),
+      this.context.localScene,
     );
 
     const viewport = this.context.state.getViewport();

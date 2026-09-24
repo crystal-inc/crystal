@@ -221,15 +221,10 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     const gesture = this.gesture;
     if (!gesture) return;
     const local = mapAffinePoint(gesture.inverse, point);
-    let delta = gesture.horizontal
+    const delta = gesture.horizontal
       ? local.x - gesture.start.x
       : local.y - gesture.start.y;
     const handle = gesture.hit.handle;
-    if (
-      'side' in handle &&
-      (handle.side === 'right' || handle.side === 'bottom')
-    )
-      delta *= -1;
     const step = !('side' in handle) && event.shiftKey ? 10 : 1;
     this.preview(Number(handle.value) + Math.round(delta / step) * step, event);
   }
