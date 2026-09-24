@@ -141,6 +141,7 @@ async function startConnected(input: {
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
   reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
+  replayRetryBackoff?: WorkspaceRealtimeClientOptions['replayRetryBackoff'];
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -158,6 +159,7 @@ async function startConnected(input: {
       input.scheduleReconnect ??
       (input.reconnectBackoff ? undefined : () => () => undefined),
     reconnectBackoff: input.reconnectBackoff,
+    replayRetryBackoff: input.replayRetryBackoff,
     readLatestReceipt: input.readLatestReceipt,
     onAuthenticationRevoked: input.onAuthenticationRevoked,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
@@ -2367,58 +2369,62 @@ describe('canonical head reconciliation', () => {
     await client.dispose();
   });
 
-  it('reconnects through the backoff after a dropped replay fetch, then reaches the head', async () => {
-    const doc = await openDoc();
-    const rows = twoEdits(doc);
-    const server = replayServer(rows);
-    const fetchPage = vi
-      .fn()
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockImplementation(server);
-    const backoff = backoffScheduler();
-    const { client, head, socket, factory } = await startConnected({
-      doc,
-      fetch: fetchPage as unknown as typeof fetch,
-      scheduleReconnect: backoff.schedule,
+  function failingOnce(
+    rows: readonly ReplayRow[],
+    failure: 'network' | 'lagging' | number,
+    where: 'page' | 'row' = 'page',
+  ) {
+    const healthy = replayServer(rows);
+    let failed = false;
+    return vi.fn(async (input: string, init?: RequestInit) => {
+      const isRow = /\/updates\/\d+/.test(new URL(input).pathname);
+      if (!failed && (where === 'row') === isRow) {
+        failed = true;
+        if (failure === 'network') throw new TypeError('Failed to fetch');
+        if (failure === 'lagging')
+          return new Response(
+            JSON.stringify({
+              documentId,
+              generation: 3,
+              headSeq: 5,
+              headStateHash: digest('a'),
+              items: [],
+              nextSeq: 5,
+              hasMore: false,
+            }),
+          );
+        return new Response(JSON.stringify({ error: 'UNAVAILABLE' }), {
+          status: failure,
+        });
+      }
+      return healthy(input, init);
     });
-    const advertise = () =>
-      socket.message({
-        kind: 'headAdvanced',
-        documentId,
-        generation: 3,
-        serverSeq: 7,
-        stateHash: rows[1]!.stateHash,
-      });
-    advertise();
-    await vi.waitFor(() =>
-      expect(head.store.getSnapshot().connectivity).toBe('reconnecting'),
-    );
-    expect(factory).toHaveBeenCalledTimes(1);
-    expect(backoff.pending()).toBe(1);
-    backoff.fire();
-    socket.open();
-    socket.message(accepted(doc));
-    advertise();
-    await vi.waitFor(() =>
-      expect(head.store.getSnapshot()).toMatchObject({
-        serverSequence: 7,
-        connectivity: 'online',
-      }),
-    );
-    await client.dispose();
-  });
+  }
 
-  it.each([500, 503])(
-    'waits for the reconnect backoff after a %i replay page',
-    async (status) => {
+  it.each([
+    ['a dropped page fetch', 'network', 'page'],
+    ['a 500 page', 500, 'page'],
+    ['a 503 page', 503, 'page'],
+    ['a busy 503 row', 503, 'row'],
+    ['a lagging page', 'lagging', 'page'],
+  ] as const)(
+    'retries %s in place after the replay backoff, without reconnecting',
+    async (_label, failure, where) => {
       const doc = await openDoc();
-      const rows = twoEdits(doc);
-      const fetchPage = replayServer(rows, { pageStatus: status });
-      const backoff = backoffScheduler();
+      const rows = replayRows(
+        twoEdits(doc).map((row, index) => ({
+          bytes: row.bytes,
+          inline: !(where === 'row' && index === 0),
+        })),
+      );
+      const fetchPage = failingOnce(rows, failure, where);
+      const reconnect = backoffScheduler();
+      const replay = backoffScheduler();
       const { client, head, socket, factory } = await startConnected({
         doc,
         fetch: fetchPage as unknown as typeof fetch,
-        scheduleReconnect: backoff.schedule,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
       });
       socket.message({
         kind: 'headAdvanced',
@@ -2427,15 +2433,131 @@ describe('canonical head reconciliation', () => {
         serverSeq: 7,
         stateHash: rows[1]!.stateHash,
       });
-      await vi.waitFor(() => expect(backoff.pending()).toBe(1));
-      expect(head.store.getSnapshot().connectivity).toBe('reconnecting');
+      await vi.waitFor(() => expect(replay.pending()).toBe(1));
+      const callsBeforeRetry = fetchPage.mock.calls.length;
       await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(fetchPage).toHaveBeenCalledTimes(callsBeforeRetry);
+      expect(head.store.getSnapshot().connectivity).toBe('online');
+      replay.fire();
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 7,
+          connectivity: 'online',
+        }),
+      );
+      expect(reconnect.schedule).not.toHaveBeenCalled();
+      expect(socket.closeCalls).toEqual([]);
       expect(factory).toHaveBeenCalledTimes(1);
-      backoff.fire();
-      expect(factory).toHaveBeenCalledTimes(2);
+      expect(
+        fetchPage.mock.calls.every(([url]) =>
+          new URL(url).pathname.includes('/updates'),
+        ),
+      ).toBe(true);
       await client.dispose();
     },
   );
+
+  it('coalesces a hint that arrives during replay backoff into the pending retry', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const fetchPage = failingOnce(rows, 503);
+    const replay = backoffScheduler();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+    });
+    const advertise = (index: number) =>
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: rows[index]!.serverSeq,
+        stateHash: rows[index]!.stateHash,
+      });
+    advertise(0);
+    await vi.waitFor(() => expect(replay.pending()).toBe(1));
+    advertise(1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(replay.pending()).toBe(1);
+    replay.fire();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    expect(pageCalls(fetchPage)).toHaveLength(2);
+    await client.dispose();
+  });
+
+  it.each(['close', 'dispose'] as const)(
+    'cancels a pending replay retry on socket %s and never fetches again',
+    async (ending) => {
+      const doc = await openDoc();
+      const rows = twoEdits(doc);
+      const fetchPage = failingOnce(rows, 503);
+      const replay = backoffScheduler();
+      const reconnect = backoffScheduler();
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() => expect(replay.pending()).toBe(1));
+      if (ending === 'close') socket.serverClose();
+      else await client.dispose();
+      expect(replay.pending()).toBe(0);
+      replay.fire();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(fetchPage).toHaveBeenCalledTimes(1);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      if (ending === 'close') await client.dispose();
+    },
+  );
+
+  it('fails closed on a server-reported row integrity failure without retrying', async () => {
+    const doc = await openDoc();
+    const rows = replayRows(
+      twoEdits(doc).map((row) => ({ bytes: row.bytes, inline: false })),
+    );
+    const healthy = replayServer(rows);
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
+      /\/updates\/\d+/.test(new URL(input).pathname)
+        ? new Response(JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }), {
+            status: 500,
+          })
+        : healthy(input, init),
+    );
+    const replay = backoffScheduler();
+    const reconnect = backoffScheduler();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      scheduleReconnect: reconnect.schedule,
+      replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    expect(replay.pending()).toBe(0);
+    expect(reconnect.pending()).toBe(0);
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    await client.dispose();
+  });
 
   it.each([
     [401, true],
@@ -2657,7 +2779,7 @@ describe('realtime reconnect backoff', () => {
     return replayRows([{ bytes: first }, { bytes: second }]);
   }
 
-  it('keeps growing through a healthy handshake whose reconcile keeps failing, and resets once it settles', async () => {
+  it('grows the replay retry delay while replay keeps failing, and resets it once reconciliation settles', async () => {
     const doc = await openDoc();
     const rows = remoteRows(doc);
     let replayStatus: number | undefined = 503;
@@ -2670,85 +2792,74 @@ describe('realtime reconnect backoff', () => {
         : healthy(input, init),
     );
     const timer = recordingTimer();
-    const { client, head, socket } = await startConnected({
+    const reconnect = recordingTimer();
+    const { client, head, socket, factory } = await startConnected({
       doc,
       fetch: fetchPage as unknown as typeof fetch,
       reconnectBackoff: createReconnectBackoff({
         random: () => 1,
+        setTimer: reconnect.setTimer,
+      }),
+      replayRetryBackoff: createReconnectBackoff({
+        random: () => 1,
         setTimer: timer.setTimer,
       }),
     });
-    const shortHandshake = () => {
-      timer.callbacks.shift()!();
-      socket.open();
+    const advertise = () =>
       socket.message({
-        kind: 'missingUpdates',
+        kind: 'headAdvanced',
         documentId,
         generation: 3,
-        currentServerSeq: 7,
+        serverSeq: 7,
         stateHash: rows[1]!.stateHash,
-        updates: [],
       });
-    };
-    socket.message({
-      kind: 'headAdvanced',
-      documentId,
-      generation: 3,
-      serverSeq: 7,
-      stateHash: rows[1]!.stateHash,
-    });
+    advertise();
     await vi.waitFor(() => expect(timer.delays).toEqual([250]));
-    shortHandshake();
+    timer.callbacks.shift()!();
     await vi.waitFor(() => expect(timer.delays).toEqual([250, 500]));
-    shortHandshake();
+    timer.callbacks.shift()!();
     await vi.waitFor(() => expect(timer.delays).toEqual([250, 500, 1000]));
     replayStatus = undefined;
-    shortHandshake();
+    timer.callbacks.shift()!();
     await vi.waitFor(() =>
       expect(head.store.getSnapshot()).toMatchObject({
         serverSequence: 7,
         connectivity: 'online',
       }),
     );
-    socket.serverClose();
-    expect(timer.delays).toEqual([250, 500, 1000, 250]);
+    expect(reconnect.delays).toEqual([]);
+    expect(factory).toHaveBeenCalledTimes(1);
+    replayStatus = 503;
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 8,
+      stateHash: digest('e'),
+    });
+    await vi.waitFor(() =>
+      expect(timer.delays).toEqual([250, 500, 1000, 250]),
+    );
     await client.dispose();
   });
 
-  it('does not interrupt a staged upload in flight when a replay failure reconnects', async () => {
+  it('keeps a staged upload in flight while replay retries in place', async () => {
     const doc = await openDoc();
     const rows = remoteRows(doc);
-    let resolve!: (receipt: {
-      generation: number;
-      updateId: string;
-      serverSeq: number;
-      stateHash: string;
-    }) => void;
-    const enqueueLargeUpdate = vi.fn(
-      () =>
-        new Promise<{
-          generation: number;
-          updateId: string;
-          serverSeq: number;
-          stateHash: string;
-        }>((done) => {
-          resolve = done;
-        }),
-    );
-    const timer = recordingTimer();
-    const { client, head, socket } = await startConnected({
+    const enqueueLargeUpdate = vi.fn(() => new Promise<never>(() => undefined));
+    const replay = recordingTimer();
+    const { client, socket, factory } = await startConnected({
       doc,
       enqueueLargeUpdate,
       fetch: replayServer(rows, { pageStatus: 503 }) as unknown as typeof fetch,
-      reconnectBackoff: createReconnectBackoff({
+      replayRetryBackoff: createReconnectBackoff({
         random: () => 1,
-        setTimer: timer.setTimer,
+        setTimer: replay.setTimer,
       }),
     });
-    const large = captureUpdate(doc.ydoc, () =>
+    captureUpdate(doc.ydoc, () =>
       doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
     );
-    doc.ydoc.getMap('meta').set('small', true);
     expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
     socket.message({
       kind: 'headAdvanced',
@@ -2757,32 +2868,12 @@ describe('realtime reconnect backoff', () => {
       serverSeq: 7,
       stateHash: rows[1]!.stateHash,
     });
-    await vi.waitFor(() => expect(timer.delays).toEqual([250]));
-    timer.callbacks.shift()!();
-    socket.open();
-    socket.message(accepted(doc));
-    const stateHash = nextStateHash(digest('a'), large);
-    resolve({
-      generation: 3,
-      updateId: 'update-local-1',
-      serverSeq: 6,
-      stateHash,
-    });
-    await vi.waitFor(() =>
-      expect(head.store.getSnapshot()).toMatchObject({
-        serverSequence: 6,
-        stateHash,
-      }),
-    );
+    await vi.waitFor(() => expect(replay.delays).toEqual([250]));
+    replay.callbacks.shift()!();
+    await vi.waitFor(() => expect(replay.delays).toEqual([250, 500]));
+    expect(socket.closeCalls).toEqual([]);
+    expect(factory).toHaveBeenCalledTimes(1);
     expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() =>
-      expect(
-        socket.sent
-          .map((frame) => JSON.parse(frame))
-          .filter((frame) => frame.kind === 'update')
-          .map((frame) => frame.updateId),
-      ).toEqual(['update-local-2']),
-    );
     await client.dispose();
   });
 });
