@@ -1,5 +1,6 @@
 import { sha256 } from '@repo/shared';
 import { z } from 'zod';
+import { parseRetryAfter } from './retryAfter';
 
 const MAX_PAGE_ITEMS = 64;
 const MAX_PAGE_INLINE_BYTES = 4 * 1024 * 1024;
@@ -59,18 +60,27 @@ export type ReadCanonicalUpdatesInput = Readonly<{
   targetSeq: number;
   fetch: typeof globalThis.fetch;
   signal: AbortSignal;
+  /** Clock for HTTP-date `Retry-After` values; defaults to `Date.now`. */
+  now?: () => number;
 }>;
 
 /** An authenticated read the server refused; the caller maps it to recovery. */
 export class CanonicalUpdateHttpError extends Error {
   readonly status: number;
   readonly code: string | null;
+  /** The server's clamped `Retry-After`, or `null` when absent or unreadable. */
+  readonly retryAfterMs: number | null;
 
-  constructor(status: number, code: string | null) {
+  constructor(
+    status: number,
+    code: string | null,
+    retryAfterMs: number | null = null,
+  ) {
     super(`DOCUMENT_REPLAY_HTTP_${status}`);
     this.name = 'CanonicalUpdateHttpError';
     this.status = status;
     this.code = code;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -152,6 +162,10 @@ async function request(
     }),
   );
   if (response.ok) return response;
+  const retryAfterMs = parseRetryAfter(
+    response.headers.get('retry-after'),
+    (input.now ?? Date.now)(),
+  );
   let code: string | null = null;
   try {
     const body = (await response.json()) as unknown;
@@ -163,7 +177,7 @@ async function request(
   // The server found its own stored row corrupt; retrying cannot help.
   if (code === 'DOCUMENT_UPDATE_INTEGRITY')
     throw new CanonicalUpdateIntegrityError(code);
-  throw new CanonicalUpdateHttpError(response.status, code);
+  throw new CanonicalUpdateHttpError(response.status, code, retryAfterMs);
 }
 
 function hashBytes(bytes: Uint8Array): string {

@@ -1022,6 +1022,9 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const { client, head, schedule, sockets, started } =
         await snapshotBootstrap(respond);
       await vi.waitFor(() => expect(schedule).toHaveBeenCalledOnce());
+      expect(schedule.mock.calls[0]![1] ?? 0).toBe(
+        _label === 'a 503' ? 1000 : 0,
+      );
       expect(head.store.getSnapshot().connectivity).not.toBe('failed');
       expect(sockets[0]!.closeCalls).toEqual([
         [1000, 'workspace snapshot retry'],
@@ -2906,6 +2909,59 @@ describe('realtime reconnect backoff', () => {
     });
     floor.schedule(() => undefined);
     expect(low.delays).toEqual([0]);
+  });
+
+  it('adds a minimum delay such as Retry-After to the jitter, never replacing it', () => {
+    const timer = recordingTimer();
+    const draws = [0, 1, 1];
+    const backoff = createReconnectBackoff({
+      random: () => draws.shift()!,
+      setTimer: timer.setTimer,
+    });
+    backoff.schedule(() => undefined, 2000);
+    backoff.schedule(() => undefined, 2000);
+    backoff.schedule(() => undefined, 600_000);
+    expect(timer.delays).toEqual([2000, 2500, 61_000]);
+  });
+
+  it('waits at least Retry-After before retrying a replay in place', async () => {
+    const doc = await openDoc();
+    const rows = remoteRows(doc);
+    const healthy = replayServer(rows);
+    let failed = false;
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
+      if (failed) return healthy(input, init);
+      failed = true;
+      return new Response(JSON.stringify({ error: 'DOCUMENT_REPLAY_BUSY' }), {
+        status: 503,
+        headers: { 'retry-after': '2' },
+      });
+    });
+    for (const [draw, expected] of [
+      [0, 2000],
+      [1, 2250],
+    ] as const) {
+      failed = false;
+      const timer = recordingTimer();
+      const { client, socket } = await startConnected({
+        doc,
+        socket: new FakeSocket(),
+        fetch: fetchPage as unknown as typeof fetch,
+        replayRetryBackoff: createReconnectBackoff({
+          random: () => draw,
+          setTimer: timer.setTimer,
+        }),
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() => expect(timer.delays).toEqual([expected]));
+      await client.dispose();
+    }
   });
 
   it('keeps jittered delays within [0, ceiling]', () => {
