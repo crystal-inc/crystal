@@ -31,17 +31,17 @@ function renderStatus(
 }
 
 describe('TopBarSyncStatus', () => {
-  it('renders nothing without a document head', () => {
+  it('renders an empty live region without a document head', () => {
     render(<TopBarSyncStatus />);
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
     expect(screen.queryByRole('button')).toBeNull();
   });
 
   it.each(['connecting', 'online'] as const)(
-    'renders nothing while %s',
+    'keeps the live region empty while %s',
     (connectivity) => {
       renderStatus(connectivity);
-      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.getByRole('status').textContent).toBe('');
       expect(screen.queryByRole('button')).toBeNull();
     },
   );
@@ -87,11 +87,13 @@ describe('TopBarSyncStatus', () => {
     },
   );
 
-  it('follows the live head', () => {
+  it('announces head changes through one persistent live region', () => {
     const { head } = renderStatus('online');
-    expect(screen.queryByRole('status')).toBeNull();
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('');
     act(() => head.setConnectivity('degraded'));
-    expect(screen.getByRole('status').textContent).toContain('Sync delayed');
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toContain('Sync delayed');
     act(() =>
       head.publishApplied({
         generation: 1,
@@ -100,6 +102,13 @@ describe('TopBarSyncStatus', () => {
         lastDesignAgentReceipt: null,
       }),
     );
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('');
+  });
+
+  it('keeps the Retry button outside the live region', () => {
+    renderStatus('failed');
+    const retry = screen.getByRole('button', { name: 'Retry sync' });
+    expect(screen.getByRole('status').contains(retry)).toBe(false);
   });
 });

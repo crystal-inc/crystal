@@ -2,6 +2,7 @@ import {
   useWorkspaceSyncStatus,
   type WorkspaceSyncStatus,
 } from '@/features/editor/core/hooks';
+import { TOP_BAR_TEXT_BUTTON_CLASS_NAME } from './topBarStyles';
 
 const KEPT_LOCALLY = 'Your edits are kept on this device until sync resumes.';
 const INTEGRITY_STOP =
@@ -25,34 +26,40 @@ function labelOf(status: WorkspaceSyncStatus): string {
 }
 
 /**
- * Top-bar sync health, shown only while the document is not syncing normally.
+ * Top-bar sync health. The live region is always mounted and filled only
+ * while the document is not syncing normally, so each change is announced.
  * Offline and stopped states offer a retry; every other state recovers itself.
  */
 export function TopBarSyncStatus() {
   const status = useWorkspaceSyncStatus();
-  if (status === null) return null;
   const detail =
-    status.kind === 'failed' && status.reason === 'document-integrity'
+    status?.kind === 'failed' && status.reason === 'document-integrity'
       ? INTEGRITY_STOP
       : KEPT_LOCALLY;
   const retry =
-    status.kind === 'offline' || status.kind === 'failed' ? status.retry : null;
+    status?.kind === 'offline' || status?.kind === 'failed'
+      ? status.retry
+      : null;
   return (
     <div className='pointer-events-auto flex h-full shrink-0 items-center gap-1'>
       <p
         role='status'
-        title={detail}
+        title={status ? detail : undefined}
         className='whitespace-nowrap text-label font-medium text-foreground-muted'
       >
-        {labelOf(status)}
-        <span className='sr-only'>. {detail}</span>
+        {status ? (
+          <>
+            {labelOf(status)}
+            <span className='sr-only'>. {detail}</span>
+          </>
+        ) : null}
       </p>
       {retry ? (
         <button
           type='button'
           aria-label='Retry sync'
           onClick={retry}
-          className='flex h-[30px] shrink-0 items-center rounded-[9px] px-2 text-label font-medium text-foreground-secondary transition-[color,background-color,transform] hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100'
+          className={TOP_BAR_TEXT_BUTTON_CLASS_NAME}
         >
           Retry
         </button>

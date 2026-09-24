@@ -25,4 +25,7 @@ it('requires the same iOS version everywhere the deployment target is declared',
   ].map((match) => match[1]);
   expect(targets.length).toBeGreaterThan(0);
   expect(new Set(targets)).toEqual(new Set([IOS_MINIMUM]));
+
+  const podfile = read('gen/apple/Podfile');
+  expect(/platform :ios, '([^']+)'/.exec(podfile)?.[1]).toBe(IOS_MINIMUM);
 });
