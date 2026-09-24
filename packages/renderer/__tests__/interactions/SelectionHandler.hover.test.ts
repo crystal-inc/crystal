@@ -743,6 +743,23 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     return { graph, frame, child, h, handler, canvas };
   }
 
+  it('delays the gap reveal while preserving the immediate spacing hit', () => {
+    vi.useFakeTimers();
+    const { handler, canvas } = layoutFixture();
+    try {
+      handler.onPointerMove(move(50, 20), canvas);
+      expect(handler.autoLayoutPointer?.target?.handle.id).toMatch(/^gap:/);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(300);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
+        /^gap:/,
+      );
+    } finally {
+      handler.destroy();
+      vi.useRealTimers();
+    }
+  });
+
   it('moves the child hover target with a gap preview and vacates its old footprint', () => {
     const { graph, frame, child, h, handler, canvas } = layoutFixture();
     const session = new LayoutLiveEditSession({
@@ -869,6 +886,123 @@ describe('SelectionHandler Auto Layout pointer', () => {
     handler.clearAutoLayoutPointer();
     expect(handler.autoLayoutPointer).toBeNull();
     expect(repaint).toHaveBeenCalled();
+  });
+
+  it('reveals padding only after 300 ms of stillness and resets on motion', () => {
+    vi.useFakeTimers();
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const h = makeHarness(graph);
+    h.ctx.localScene = new LocalScene(graph);
+    h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    try {
+      handler.onPointerMove(move(120, 5), canvas);
+      expect(handler.autoLayoutPointer?.target?.handle.id).toBe('padding:top');
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(299);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+
+      h.setActiveTool('frame');
+      handler.onPointerMove(move(120, 5), canvas);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      h.setActiveTool('move');
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(299);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+
+      h.ctx.state.getViewport = () => ({ x: 1, y: 0, scale: 1 });
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(300);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+
+      handler.onPointerMove(move(121, 5), canvas);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(150);
+      handler.onPointerMove(move(122, 5), canvas);
+      vi.advanceTimersByTime(150);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(150);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+    } finally {
+      handler.destroy();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels the spacing reveal on pointer leave and selection changes', () => {
+    vi.useFakeTimers();
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        },
+      },
+    });
+    graph.addNode(frame);
+    const h = makeHarness(graph);
+    h.ctx.localScene = new LocalScene(graph);
+    h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+    const handler = new SelectionHandler();
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    try {
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(150);
+      handler.clearAutoLayoutPointer();
+      vi.advanceTimersByTime(300);
+      expect(handler.autoLayoutPointer).toBeNull();
+
+      handler.onPointerMove(move(120, 5), canvas);
+      vi.advanceTimersByTime(300);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+      h.ctx.state.clearSelection();
+      handler.onPointerMove(move(120, 5), canvas);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      h.ctx.state.select([{ kind: 'node', nodeId: frame.id }]);
+      handler.onPointerMove(move(120, 5), canvas);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(299);
+      expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toBe(
+        'padding:top',
+      );
+    } finally {
+      handler.destroy();
+      vi.useRealTimers();
+    }
   });
 });
 
