@@ -45,7 +45,9 @@ export function NodeNameInput({
     <div className='flex shrink-0 items-center gap-3 px-3 py-2.5'>
       <ShapePreview type={nodeType} />
 
-      <div className='flex min-w-0 flex-1 flex-col gap-0'>
+      <div
+        className={`flex min-w-0 flex-1 flex-col gap-0 ${exists ? 'translate-y-0.5' : ''}`}
+      >
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.name)}
         >
@@ -72,7 +74,7 @@ export function NodeNameInput({
           )}
         </PropertyDecisionBoundary>
         {exists && (
-          <div className='-ml-1 flex min-w-0 items-center gap-1'>
+          <div className='-ml-1 -mt-0.5 flex min-w-0 items-center gap-1'>
             <PropertyDecisionBoundary
               availability={selection.property(PROPERTY_TARGET.transform.x)}
             >
