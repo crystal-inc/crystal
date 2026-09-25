@@ -36,7 +36,12 @@ type Frame =
   | { kind: 'themes' }
   | { kind: 'themeGroup'; group: { id: string; name: string; activeThemeId: string | null; themes: CrystalTheme[] } }
   | { kind: 'page'; pageId: string }
-  | { kind: 'node'; pageId: string; nodeId: string };
+  /** A node whose own id was rejected (missing/duplicate in strict mode) or whose anchor
+   * was itself rejected. It still occupies a stack frame — so its own closing tag matches
+   * and its subtree is still walked for diagnostics — but carries no pageId/nodeId: nothing
+   * under it may reach `doc.nodes` or `childOrder`, ever, under any placeholder id. */
+  | { kind: 'node'; tag: string; rejected: true }
+  | { kind: 'node'; tag: string; rejected: false; pageId: string; nodeId: string };
 
 const STATUSES: readonly TokenSetStatus[] = ['enabled', 'reference-only', 'disabled'];
 
@@ -50,6 +55,10 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const stack: Frame[] = [];
   const seenIds = new Set<string>();
   let produced = 0;
+  const inFragment = options.fragment !== undefined;
+  // A fragment's anchor occupies stack[0] but was never opened by any text in `text` — no
+  // closing tag may pop it, and nothing above it may be treated as "still open" at EOF.
+  const floor = inFragment ? 1 : 0;
 
   const report = (code: ParseDiagnostic['code'], message: string, pos: number, extra: { nodeId?: string; attr?: string } = {}): void => {
     diagnostics.push({ code, message, ...extra, ...lineColumn(text, pos) });
@@ -57,23 +66,32 @@ export function parse(text: string, options: ParseOptions): ParseResult {
   const str = (tag: TagToken, attr: string): string | undefined => (typeof tag.attrs[attr] === 'string' ? (tag.attrs[attr] as string) : undefined);
 
   if (options.fragment) {
-    stack.push(options.fragment.parentId === null ? { kind: 'page', pageId: options.fragment.pageId } : { kind: 'node', pageId: options.fragment.pageId, nodeId: options.fragment.parentId });
+    stack.push(
+      options.fragment.parentId === null
+        ? { kind: 'page', pageId: options.fragment.pageId }
+        : { kind: 'node', tag: '#fragment', rejected: false, pageId: options.fragment.pageId, nodeId: options.fragment.parentId },
+    );
   }
 
-  /** Where a new node goes, from the innermost page/node frame. */
-  const anchor = (): { pageId: string; parentId: string | null } | null => {
+  /** Where a new node goes, from the innermost page/node frame, and whether that lookup
+   * bottomed out on a rejected node (as opposed to no page context at all). A rejected
+   * node's subtree has no anchor — the rejection does not stop at the node itself, it
+   * blocks the whole subtree from reaching the document. */
+  const lookupAnchor = (): { at: { pageId: string; parentId: string | null } | null; insideRejected: boolean } => {
     for (let i = stack.length - 1; i >= 0; i -= 1) {
       const frame = stack[i]!;
-      if (frame.kind === 'node') return { pageId: frame.pageId, parentId: frame.nodeId };
-      if (frame.kind === 'page') return { pageId: frame.pageId, parentId: null };
+      if (frame.kind === 'node') {
+        return frame.rejected ? { at: null, insideRejected: true } : { at: { pageId: frame.pageId, parentId: frame.nodeId }, insideRejected: false };
+      }
+      if (frame.kind === 'page') return { at: { pageId: frame.pageId, parentId: null }, insideRejected: false };
     }
-    return null;
+    return { at: null, insideRejected: false };
   };
 
   const addNode = (tag: TagToken, type: NodeType, textDoc: CrystalTextDoc | null): string | null => {
-    const at = anchor();
+    const { at, insideRejected } = lookupAnchor();
     if (!at) {
-      report('structure', `<${tag.name}> outside of a <Page>`, tag.start);
+      report('structure', insideRejected ? `<${tag.name}> is inside a rejected node` : `<${tag.name}> outside of a <Page>`, tag.start);
       return null;
     }
     let id = str(tag, 'id');
@@ -112,9 +130,33 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     return id;
   };
 
+  const frameLabel = (frame: Frame): string => {
+    switch (frame.kind) {
+      case 'crystal':
+        return 'Crystal';
+      case 'themes':
+        return 'Themes';
+      case 'themeGroup':
+        return 'ThemeGroup';
+      case 'page':
+        return 'Page';
+      case 'node':
+        return frame.tag;
+    }
+  };
+
+  const reportUnclosed = (frame: Frame, pos: number): void => {
+    report('structure', `unclosed <${frameLabel(frame)}>`, pos, frame.kind === 'node' && !frame.rejected ? { nodeId: frame.nodeId } : {});
+  };
+
+  /** Pops down to (and including) the nearest frame matching `predicate`, at or above
+   * `floor`. Every frame popped ABOVE the match was never properly closed and gets an
+   * `unclosed` diagnostic; the matched frame itself is the one this closing tag legitimately
+   * closes, so it gets none. No match at or above `floor` (including an attempt to close
+   * past a fragment's synthetic anchor) reports `unexpected </Tag>` and pops nothing. */
   const closeTo = (predicate: (frame: Frame) => boolean, tag: TagToken): void => {
     let depth = -1;
-    for (let i = stack.length - 1; i >= 0; i -= 1) {
+    for (let i = stack.length - 1; i >= floor; i -= 1) {
       if (predicate(stack[i]!)) {
         depth = i;
         break;
@@ -124,7 +166,8 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       report('structure', `unexpected </${tag.name}>`, tag.start);
       return;
     }
-    while (stack.length > depth) stack.pop();
+    while (stack.length - 1 > depth) reportUnclosed(stack.pop()!, tag.start);
+    stack.pop();
   };
 
   let pos = 0;
@@ -174,7 +217,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         default: {
           const type = nodeTypeForTag(tag.name);
           if (type === undefined) report('unknown-tag', `unknown closing tag </${tag.name}>`, tag.start);
-          else closeTo((f) => f.kind === 'node', tag);
+          else closeTo((f) => f.kind === 'node' && f.tag === tag.name, tag);
         }
       }
       continue;
@@ -184,10 +227,13 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       case 'Crystal': {
         const base = tag.attrs.baseFontSize;
         if (typeof base === 'number' && base > 0) doc = { ...doc, baseFontSize: base };
+        if (inFragment) report('structure', '<Crystal> inside a fragment', tag.start);
         if (tag.kind === 'open') stack.push({ kind: 'crystal' });
         break;
       }
       case 'Tokens': {
+        if (inFragment) report('structure', '<Tokens> inside a fragment', tag.start);
+        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Tokens> must not be inside a <Page> or node', tag.start);
         const id = str(tag, 'id') ?? generateId();
         const status = str(tag, 'status') ?? 'enabled';
         if (!(STATUSES as readonly string[]).includes(status)) report('invalid-attr', `Tokens status "${status}"`, tag.start, { attr: 'status' });
@@ -214,9 +260,12 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         break;
       }
       case 'Themes':
+        if (inFragment) report('structure', '<Themes> inside a fragment', tag.start);
+        else if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<Themes> must not be inside a <Page> or node', tag.start);
         if (tag.kind === 'open') stack.push({ kind: 'themes' });
         break;
       case 'ThemeGroup': {
+        if (stack.some((f) => f.kind === 'page' || f.kind === 'node')) report('structure', '<ThemeGroup> must not be inside a <Page> or node', tag.start);
         const group = { id: str(tag, 'id') ?? generateId(), name: str(tag, 'name') ?? '', activeThemeId: str(tag, 'active') ?? null, themes: [] as CrystalTheme[] };
         themeGroups.push(group);
         if (tag.kind === 'open') stack.push({ kind: 'themeGroup', group });
@@ -240,6 +289,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         break;
       }
       case 'Page': {
+        if (inFragment) report('structure', '<Page> inside a fragment', tag.start);
+        else {
+          const top = stack[stack.length - 1];
+          if (!top || top.kind !== 'crystal') report('structure', '<Page> must be directly under <Crystal>', tag.start);
+        }
         const id = str(tag, 'id') ?? generateId();
         pages.push({ id, name: str(tag, 'name') ?? 'Page' });
         produced += 1;
@@ -271,22 +325,29 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         }
         const id = addNode(tag, type, textDoc);
         if (tag.kind === 'open' && !consumedClose) {
-          const at = anchor();
-          // `at` is null only when this tag has no page/fragment context at all (already
-          // reported by `addNode` as 'structure'); there is no pageId to track depth under,
-          // so its children are parsed against that same missing anchor instead of crashing.
-          if (at) stack.push({ kind: 'node', pageId: at.pageId, nodeId: id ?? `__rejected-${generateId()}` });
+          if (id !== null) {
+            const node = doc.nodes.get(id)!;
+            stack.push({ kind: 'node', tag: tag.name, rejected: false, pageId: node.pageId, nodeId: id });
+          } else {
+            stack.push({ kind: 'node', tag: tag.name, rejected: true });
+          }
         }
       }
     }
   }
 
-  if (stack.length > (options.fragment ? 1 : 0)) {
-    const open = stack[stack.length - 1]!;
-    if (!lenient || open.kind !== 'crystal') report('structure', `unclosed <${open.kind}>`, text.length);
+  for (let i = stack.length - 1; i >= floor; i -= 1) {
+    const frame = stack[i]!;
+    if (lenient && frame.kind === 'crystal') continue;
+    reportUnclosed(frame, text.length);
   }
 
-  doc = { ...doc, tokenSets, themeGroups, pages: options.fragment ? [] : pages };
+  doc = {
+    ...doc,
+    tokenSets: options.fragment ? [] : tokenSets,
+    themeGroups: options.fragment ? [] : themeGroups,
+    pages: options.fragment ? [] : pages,
+  };
   const ok = diagnostics.length === 0 || (lenient && produced > 0);
   return { doc, diagnostics, ok };
 }
