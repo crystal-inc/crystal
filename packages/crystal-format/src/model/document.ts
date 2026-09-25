@@ -52,14 +52,24 @@ export function withoutNode(doc: CrystalDocument, id: string): CrystalDocument {
     nodes.delete(current);
   }
   const key = nodeParentKey(node);
-  childOrder.set(key, childrenOf(doc, key).filter((sibling) => sibling !== id));
+  const remainingSiblings = childrenOf(doc, key).filter((sibling) => sibling !== id);
+  if (remainingSiblings.length === 0) childOrder.delete(key);
+  else childOrder.set(key, remainingSiblings);
   return { ...doc, nodes, childOrder };
 }
 
-/** Canonical string of the whole document — Map order is irrelevant, sibling order is not. */
+/**
+ * Canonical string of the whole document — Map order is irrelevant, sibling order is not.
+ * An empty `childOrder` entry is ignored: it carries no information `childrenOf` doesn't
+ * already give as `[]` for an absent key, and a mutator that leaves one behind (or one that
+ * deletes the key instead) must fingerprint identically either way.
+ */
 export function documentFingerprint(doc: CrystalDocument): string {
   const nodes = [...doc.nodes.keys()].sort().map((id) => doc.nodes.get(id)!);
-  const childOrder = [...doc.childOrder.keys()].sort().map((key) => [key, doc.childOrder.get(key)!]);
+  const childOrder = [...doc.childOrder.entries()]
+    .filter(([, ids]) => ids.length > 0)
+    .sort(([keyA], [keyB]) => (keyA < keyB ? -1 : keyA > keyB ? 1 : 0))
+    .map(([key, ids]) => [key, ids]);
   return canonicalJsonStringify({
     version: doc.version,
     baseFontSize: doc.baseFontSize,

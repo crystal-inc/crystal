@@ -97,3 +97,154 @@ describe('applyPatchToModel', () => {
     expect(documentEquals(applyPatchToModel(a, diff(a, b)), b)).toBe(true);
   });
 });
+
+// Ruling A's new documented op order: removes of re-added tops (step 4), then unified
+// add/move placement in pre-order of `b` (step 5), then removes of gone tops (step 6).
+describe('op order: unwrapping and nested removes', () => {
+  function chain(): CrystalDocument {
+    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    for (const n of [node('g', null), node('q', 'g'), node('p', 'q')]) doc = withNode(doc, n);
+    return doc;
+  }
+
+  it('finding 1: a fully-vanished three-level chain emits exactly one top-level remove', () => {
+    const a = chain();
+    const b: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    expect(diff(a, b)).toEqual([{ op: 'remove', id: 'g' }]);
+  });
+
+  it('unwrapping a container moves the escaping child before removing the wrapper (no add)', () => {
+    const a = chain();
+    const removed = withoutNode(a, 'g'); // cascades: g, q and p are all gone from `removed`
+    const qAtRoot: CrystalNode = { ...a.nodes.get('q')!, parentId: null };
+    const pUnderQ: CrystalNode = { ...a.nodes.get('p')! };
+    const b = withNode(withNode(removed, qAtRoot), pUnderQ);
+    expect(diff(a, b)).toEqual([
+      { op: 'move', id: 'q', pageId: 'p1', parentId: null, index: 0 },
+      { op: 'remove', id: 'g' },
+    ]);
+    expect(documentEquals(applyPatchToModel(a, diff(a, b)), b)).toBe(true);
+  });
+
+  it('unwrapping a container while its child is also deleted removes both tops independently', () => {
+    const a = chain();
+    const removed = withoutNode(a, 'g'); // cascades: g, q and p are all gone from `removed`
+    const qAtRoot: CrystalNode = { ...a.nodes.get('q')!, parentId: null };
+    const b = withNode(removed, qAtRoot); // q comes back at root; p is not re-added at all
+    expect(diff(a, b)).toEqual([
+      { op: 'move', id: 'q', pageId: 'p1', parentId: null, index: 0 },
+      { op: 'remove', id: 'g' },
+      { op: 'remove', id: 'p' },
+    ]);
+    expect(documentEquals(applyPatchToModel(a, diff(a, b)), b)).toBe(true);
+  });
+});
+
+describe('finding 4: token set reordering', () => {
+  it('emits one reorder op when two sets swap, and applying it reproduces the target', () => {
+    const setA = { id: 'a', name: 'A', status: 'enabled' as const, tokens: [] };
+    const setB = { id: 'b', name: 'B', status: 'enabled' as const, tokens: [] };
+    const before: CrystalDocument = { ...emptyDocument(), tokenSets: [setA, setB] };
+    const after: CrystalDocument = { ...before, tokenSets: [setB, setA] };
+    const patch = diff(before, after);
+    expect(patch).toEqual([{ op: 'tokenSet', action: 'reorder', order: ['b', 'a'] }]);
+    expect(documentEquals(applyPatchToModel(before, patch), after)).toBe(true);
+  });
+
+  it('does not reorder when an add/remove changes the set alongside unrelated survivors', () => {
+    const setA = { id: 'a', name: 'A', status: 'enabled' as const, tokens: [] };
+    const setB = { id: 'b', name: 'B', status: 'enabled' as const, tokens: [] };
+    const setC = { id: 'c', name: 'C', status: 'enabled' as const, tokens: [] };
+    const before: CrystalDocument = { ...emptyDocument(), tokenSets: [setA, setB] };
+    const after: CrystalDocument = { ...before, tokenSets: [setA, setC, setB] };
+    const patch = diff(before, after);
+    expect(patch.some((op) => op.op === 'tokenSet' && op.action === 'reorder')).toBe(false);
+    expect(documentEquals(applyPatchToModel(before, patch), after)).toBe(true);
+  });
+});
+
+// Finding 6: pin the two counterexamples the property test shrunk to as deterministic
+// regressions, so a future change to `diff` cannot silently reopen either bug.
+describe('finding 6: pinned regressions from the two-document property invariant', () => {
+  it('a node escaping a re-typed ancestor keeps its identity', () => {
+    const a: CrystalDocument = {
+      ...emptyDocument(),
+      baseFontSize: 14,
+      pages: [{ id: 'p0', name: '' }],
+      nodes: new Map<string, CrystalNode>([
+        ['a', { id: 'a', type: 'frame', pageId: 'p0', parentId: null, attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 }, text: null }],
+        [
+          'e',
+          {
+            id: 'e', type: 'line', pageId: 'p0', parentId: 'a',
+            attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0, points: [[0, 0], [0, 0]] },
+            text: null,
+          },
+        ],
+      ]),
+      childOrder: new Map([
+        ['page:p0', ['a']],
+        ['node:a', ['e']],
+      ]),
+    };
+    const b: CrystalDocument = {
+      ...emptyDocument(),
+      baseFontSize: 14,
+      pages: [{ id: 'p0', name: '' }],
+      nodes: new Map<string, CrystalNode>([
+        ['a', { id: 'a', type: 'star', pageId: 'p0', parentId: null, attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 }, text: null }],
+        [
+          'e',
+          {
+            id: 'e', type: 'line', pageId: 'p0', parentId: null,
+            attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0, points: [[0, 0], [0, 0]] },
+            text: null,
+          },
+        ],
+      ]),
+      childOrder: new Map([['page:p0', ['a', 'e']]]),
+    };
+    expect(documentEquals(applyPatchToModel(a, diff(a, b)), b)).toBe(true);
+  });
+
+  it('a repurposed id whose only removal path was its own page vanishing still frees its slot', () => {
+    const a: CrystalDocument = {
+      ...emptyDocument(),
+      baseFontSize: 14,
+      pages: [
+        { id: 'p0', name: '' },
+        { id: 'p1', name: '' },
+      ],
+      nodes: new Map<string, CrystalNode>([
+        ['v', { id: 'v', type: 'frame', pageId: 'p1', parentId: null, attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 }, text: null }],
+        ['y', { id: 'y', type: 'frame', pageId: 'p1', parentId: 'v', attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 }, text: null }],
+        ['vf', { id: 'vf', type: 'frame', pageId: 'p1', parentId: 'v', attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 }, text: null }],
+      ]),
+      childOrder: new Map([
+        ['page:p1', ['v']],
+        ['node:v', ['y', 'vf']],
+      ]),
+    };
+    const b: CrystalDocument = {
+      ...emptyDocument(),
+      baseFontSize: 14,
+      pages: [{ id: 'p0', name: '' }],
+      nodes: new Map<string, CrystalNode>([
+        ['a', { id: 'a', type: 'frame', pageId: 'p0', parentId: null, attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 }, text: null }],
+        [
+          'v',
+          {
+            id: 'v', type: 'text', pageId: 'p0', parentId: 'a',
+            attrs: { name: '', x: 0, y: 0, w: 0, h: 0, opacity: 0 },
+            text: { type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 } }] },
+          },
+        ],
+      ]),
+      childOrder: new Map([
+        ['page:p0', ['a']],
+        ['node:a', ['v']],
+      ]),
+    };
+    expect(documentEquals(applyPatchToModel(a, diff(a, b)), b)).toBe(true);
+  });
+});
