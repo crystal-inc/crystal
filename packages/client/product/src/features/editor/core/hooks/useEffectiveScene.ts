@@ -1,6 +1,6 @@
 /**
- * Reads of the EFFECTIVE scene — the committed `SceneGraph` merged with the
- * live `LocalScene` overlay — for surfaces that must describe what a gesture is
+ * Reads of the nodes that exist ONLY on the live `LocalScene` overlay — an
+ * Option-drag's copy — for surfaces that must describe what a gesture is
  * currently carrying rather than what the document last committed.
  *
  * The committed-only companions live in `core/stores/scene` (`useSceneNode` /
@@ -19,22 +19,21 @@ import {
   getCurrentEffectiveNode,
   subscribeEffectiveSceneNode,
 } from '@/features/editor/core/engine/currentLocalScene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 const NOOP_UNSUB = () => {};
 const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
 
 /**
- * The nodes as the canvas currently draws them, in the order asked for. Ids the
- * effective scene has nothing for are dropped, so
- * the result is the subset that is currently drawn — the caller compares it
- * against the committed graph when it needs to know WHICH half an id came from.
+ * The ghosts among `ids`, in the order asked for: ids the committed graph
+ * already has are skipped, and so are ids nothing draws.
  *
- * The snapshot is reference-stable while the nodes are unchanged, as
- * `useSyncExternalStore` requires: an overlay read returns the committed node
- * itself when no owner has touched that id, and a ghost is replaced wholesale
- * on every overlay write, so element-wise `Object.is` is exact.
+ * Committed ids are skipped rather than read through the overlay because an
+ * overridden real node is merged into a FRESH object on every read, which no
+ * `useSyncExternalStore` snapshot can be stable over. A ghost is replaced
+ * wholesale on every overlay write, so element-wise `Object.is` is exact.
  */
-export function useEffectiveSceneNodes(
+export function useOverlayOnlySceneNodes(
   ids: readonly string[],
 ): readonly BaseNode[] {
   const cacheRef = useRef<readonly BaseNode[]>(EMPTY_NODES);
@@ -54,8 +53,10 @@ export function useEffectiveSceneNodes(
       [idsKey],
     ),
     useCallback(() => {
+      const committed = useSceneStore.getState().graph;
       const next: BaseNode[] = [];
       for (const id of ids) {
+        if (committed?.getNode(id)) continue;
         const node = getCurrentEffectiveNode(id);
         if (node) next.push(node);
       }
