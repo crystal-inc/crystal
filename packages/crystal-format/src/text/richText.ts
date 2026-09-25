@@ -171,12 +171,12 @@ const INLINE_TAGS = new Set(['b', 'i', 'u', 's', 'span']);
 
 interface Frame { tag: string; attrs: Record<string, CrystalAttrValue>; runs: Run[]; blocks: Block[]; items: ListItem[]; marks: Mark[] }
 
-/** Whitespace runs containing a newline are indentation: dropped at the edges, one space inside. */
+/** Whitespace runs containing a newline are indentation: dropped at the edges, one space inside. Plain spaces are content. */
 function collapse(text: string, atStart: boolean, atEnd: boolean): string {
-  let out = text.replace(/[ \t]*\n[ \t\n]*/g, ' ');
-  if (atStart) out = out.replace(/^\s+/, '');
-  if (atEnd) out = out.replace(/\s+$/, '');
-  return out;
+  let out = text;
+  if (atStart) out = out.replace(/^[ \t]*\n[ \t\n]*/, '');
+  if (atEnd) out = out.replace(/[ \t]*\n[ \t\n]*$/, '');
+  return out.replace(/[ \t]*\n[ \t\n]*/g, ' ');
 }
 
 function marksFromSpan(attrs: Record<string, CrystalAttrValue>, errors: string[]): Mark[] {

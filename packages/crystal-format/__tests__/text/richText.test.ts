@@ -54,6 +54,25 @@ describe('rich text markup', () => {
     expect(parsed.doc).toEqual(doc);
   });
 
+  it('preserves plain leading and trailing spaces in a single run on round trip', () => {
+    const doc = canonicalizeTextDoc({ type: 'doc', content: [para([run(' Hello ')])] });
+    const printed = printRichText(doc);
+    const parsed = parseRichText(printed, false);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.doc).toEqual(doc);
+  });
+
+  it('preserves plain leading and trailing spaces in an inline-marked run on round trip', () => {
+    const doc = canonicalizeTextDoc({
+      type: 'doc',
+      content: [para([run('a'), run(' pad ', [mark('fontWeight', 700)]), run('b')])],
+    });
+    const printed = printRichText(doc);
+    const parsed = parseRichText(printed, false);
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.doc).toEqual(doc);
+  });
+
   it('treats content without block tags as one paragraph and collapses indentation whitespace', () => {
     const parsed = parseRichText('\n    Write <b>together</b>\n  ', true);
     expect(parsed.doc).toEqual(canonicalizeTextDoc({ type: 'doc', content: [para([run('Write '), run('together', [mark('fontWeight', 700)])])] }));
