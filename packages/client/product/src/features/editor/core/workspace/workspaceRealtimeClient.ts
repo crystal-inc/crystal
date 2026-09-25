@@ -1512,11 +1512,12 @@ export function createWorkspaceRealtimeClient(
       );
       if (!isCurrent()) return;
       if (!response.ok) {
-        if (
-          response.status === 500 &&
-          (await readDocumentErrorCode(response)) === DOCUMENT_UPDATE_INTEGRITY
-        ) {
-          if (isCurrent()) stopForDocumentIntegrity();
+        const code =
+          response.status === 500 ? await readDocumentErrorCode(response) : null;
+        // A stop or dispose during the body read aborted it; nothing may retry.
+        if (!isCurrent()) return;
+        if (code === DOCUMENT_UPDATE_INTEGRITY) {
+          stopForDocumentIntegrity();
           return;
         }
         if (response.status === 409) {
