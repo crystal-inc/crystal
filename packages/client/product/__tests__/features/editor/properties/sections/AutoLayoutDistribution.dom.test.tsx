@@ -87,32 +87,33 @@ describe('AutoLayout distribution control', () => {
   it('offers space-around and space-evenly and writes the picked mode', async () => {
     const { user, readAlign } = await renderDetails();
 
-    // Defaults to "Packed" while the primary axis is a positional mode.
-    const trigger = screen.getByRole('combobox', { name: 'Distribution' });
-    expect(trigger.textContent).toContain('Packed');
+    // A numeric gap keeps auto spacing inactive; Between is its default choice.
+    const trigger = screen.getByRole('combobox', { name: 'Spacing' });
+    expect(trigger.textContent).toContain('Between');
 
     await user.click(trigger);
-    // Both new modes are user-selectable.
-    expect(screen.getByRole('option', { name: 'Space around' })).toBeTruthy();
-    await user.click(screen.getByRole('option', { name: 'Space evenly' }));
+    expect(screen.queryByRole('option', { name: 'Packed' })).toBeNull();
+    expect(
+      screen.getAllByRole('option').map((option) => option.textContent?.trim()),
+    ).toEqual(['Between', 'Around', 'Evenly']);
+    await user.click(screen.getByRole('option', { name: 'Evenly' }));
 
     await waitFor(() => expect(readAlign()).toBe('evenly'));
   });
 
-  it('reflects an active distribution mode on the trigger and can return to packed', async () => {
+  it('reflects an active auto-spacing mode and can switch to Between', async () => {
     const { user, readAlign } = await renderDetails();
 
-    await user.click(screen.getByRole('combobox', { name: 'Distribution' }));
-    await user.click(screen.getByRole('option', { name: 'Space around' }));
+    await user.click(screen.getByRole('combobox', { name: 'Spacing' }));
+    await user.click(screen.getByRole('option', { name: 'Around' }));
     await waitFor(() => expect(readAlign()).toBe('around'));
 
-    const trigger = screen.getByRole('combobox', { name: 'Distribution' });
-    expect(trigger.textContent).toContain('Space around');
+    const trigger = screen.getByRole('combobox', { name: 'Spacing' });
+    expect(trigger.textContent).toContain('Around');
 
     await user.click(trigger);
-    await user.click(screen.getByRole('option', { name: 'Packed' }));
-    // Packed maps back to the default positional mode.
-    await waitFor(() => expect(readAlign()).toBe('packed'));
+    await user.click(screen.getByRole('option', { name: 'Between' }));
+    await waitFor(() => expect(readAlign()).toBe('between'));
   });
 
   it('retains numeric gap through Auto, then commits signed numeric mode atomically through undo, redo, and reload', async () => {
@@ -120,8 +121,8 @@ describe('AutoLayout distribution control', () => {
     doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
 
-    await user.click(screen.getByRole('combobox', { name: 'Distribution' }));
-    await user.click(screen.getByRole('option', { name: 'Space around' }));
+    await user.click(screen.getByRole('combobox', { name: 'Spacing' }));
+    await user.click(screen.getByRole('option', { name: 'Around' }));
     await waitFor(() =>
       expect(readFlex()?.distribution).toEqual({ mode: 'around', gap: 8 }),
     );
@@ -174,8 +175,8 @@ describe('AutoLayout distribution control', () => {
     doc.undo.stopCapturing();
     const beforeAuto = doc.undo.undoStackLength;
 
-    await user.click(screen.getByRole('combobox', { name: 'Distribution' }));
-    await user.click(screen.getByRole('option', { name: 'Space around' }));
+    await user.click(screen.getByRole('combobox', { name: 'Spacing' }));
+    await user.click(screen.getByRole('option', { name: 'Around' }));
     await waitFor(() => {
       expect(readLayout()?.sizing.horizontal).toBe('fixed');
       expect(readFlex()).toMatchObject({
@@ -244,8 +245,8 @@ describe('AutoLayout distribution control', () => {
       sizingControls: true,
     });
 
-    await user.click(screen.getByRole('combobox', { name: 'Distribution' }));
-    await user.click(screen.getByRole('option', { name: 'Space evenly' }));
+    await user.click(screen.getByRole('combobox', { name: 'Spacing' }));
+    await user.click(screen.getByRole('option', { name: 'Evenly' }));
 
     await waitFor(() => {
       expect(readLayout()?.sizing.horizontal).toBe('hug');
