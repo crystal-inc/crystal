@@ -1,0 +1,168 @@
+import { parentKey } from '../model/document';
+import type { CrystalDocument, CrystalNode, CrystalPage, CrystalTokenSet, ParentKey } from '../model/types';
+import type { CrystalPatch } from './patch';
+
+/** Mutable working copy; frozen back into a CrystalDocument once at the end. */
+class Draft {
+  readonly nodes: Map<string, CrystalNode>;
+  readonly childOrder: Map<ParentKey, string[]>;
+  pages: CrystalPage[];
+  tokenSets: CrystalTokenSet[];
+  themeGroups: CrystalDocument['themeGroups'];
+  baseFontSize: number;
+
+  constructor(doc: CrystalDocument) {
+    this.nodes = new Map(doc.nodes);
+    this.childOrder = new Map([...doc.childOrder].map(([key, ids]) => [key, [...ids]]));
+    this.pages = [...doc.pages];
+    this.tokenSets = doc.tokenSets.map((set) => ({ ...set, tokens: [...set.tokens] }));
+    this.themeGroups = doc.themeGroups;
+    this.baseFontSize = doc.baseFontSize;
+  }
+
+  siblings(key: ParentKey): string[] {
+    let list = this.childOrder.get(key);
+    if (!list) {
+      list = [];
+      this.childOrder.set(key, list);
+    }
+    return list;
+  }
+
+  insertAt(key: ParentKey, id: string, index: number): void {
+    const list = this.siblings(key);
+    const at = Math.max(0, Math.min(index, list.length));
+    list.splice(at, 0, id);
+  }
+
+  detach(node: CrystalNode): void {
+    const key = parentKey(node.pageId, node.parentId);
+    const list = this.childOrder.get(key);
+    if (list) {
+      const at = list.indexOf(node.id);
+      if (at !== -1) list.splice(at, 1);
+    }
+  }
+
+  removeSubtree(id: string): void {
+    const node = this.nodes.get(id);
+    if (!node) return;
+    this.detach(node);
+    const stack = [id];
+    while (stack.length) {
+      const current = stack.pop()!;
+      for (const child of this.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+      this.childOrder.delete(`node:${current}`);
+      this.nodes.delete(current);
+    }
+  }
+
+  /** Re-stamps `pageId` on a subtree after a cross-page move. */
+  restampPage(id: string, pageId: string): void {
+    const stack = [id];
+    while (stack.length) {
+      const current = stack.pop()!;
+      const node = this.nodes.get(current);
+      if (node && node.pageId !== pageId) this.nodes.set(current, { ...node, pageId });
+      for (const child of this.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+    }
+  }
+
+  freeze(): CrystalDocument {
+    for (const [key, list] of this.childOrder) if (list.length === 0) this.childOrder.delete(key);
+    return { version: 1, baseFontSize: this.baseFontSize, tokenSets: this.tokenSets, themeGroups: this.themeGroups, pages: this.pages, nodes: this.nodes, childOrder: this.childOrder };
+  }
+}
+
+export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): CrystalDocument {
+  const draft = new Draft(doc);
+  for (const op of patch) {
+    switch (op.op) {
+      case 'baseFontSize':
+        draft.baseFontSize = op.value;
+        break;
+      case 'page':
+        if (op.action === 'add') {
+          if (!draft.pages.some((p) => p.id === op.id)) draft.pages.splice(Math.max(0, Math.min(op.index, draft.pages.length)), 0, { id: op.id, name: op.name });
+        } else if (op.action === 'remove') {
+          draft.pages = draft.pages.filter((p) => p.id !== op.id);
+          for (const root of [...(draft.childOrder.get(`page:${op.id}`) ?? [])]) draft.removeSubtree(root);
+        } else {
+          draft.pages = draft.pages.map((p) => (p.id === op.id ? { ...p, name: op.name } : p));
+        }
+        break;
+      case 'add': {
+        if (draft.nodes.has(op.node.id)) break;
+        const parentExists = op.node.parentId === null ? draft.pages.some((p) => p.id === op.node.pageId) : draft.nodes.has(op.node.parentId);
+        if (!parentExists) break;
+        draft.nodes.set(op.node.id, op.node);
+        draft.insertAt(parentKey(op.node.pageId, op.node.parentId), op.node.id, op.index);
+        break;
+      }
+      case 'remove':
+        draft.removeSubtree(op.id);
+        break;
+      case 'set': {
+        const node = draft.nodes.get(op.id);
+        if (!node) break;
+        const attrs: Record<string, unknown> = { ...node.attrs, ...op.attrs };
+        for (const key of op.unset) delete attrs[key];
+        draft.nodes.set(op.id, { ...node, attrs: attrs as CrystalNode['attrs'] });
+        break;
+      }
+      case 'text': {
+        const node = draft.nodes.get(op.id);
+        if (node && node.type === 'text') draft.nodes.set(op.id, { ...node, text: op.doc });
+        break;
+      }
+      case 'move': {
+        const node = draft.nodes.get(op.id);
+        if (!node) break;
+        // refuse a move into the node's own subtree
+        let cursor = op.parentId;
+        let cyclic = false;
+        while (cursor !== null) {
+          if (cursor === op.id) { cyclic = true; break; }
+          cursor = draft.nodes.get(cursor)?.parentId ?? null;
+        }
+        if (cyclic) break;
+        const parentExists = op.parentId === null ? draft.pages.some((p) => p.id === op.pageId) : draft.nodes.has(op.parentId);
+        if (!parentExists) break;
+        draft.detach(node);
+        draft.nodes.set(op.id, { ...node, pageId: op.pageId, parentId: op.parentId });
+        draft.insertAt(parentKey(op.pageId, op.parentId), op.id, op.index);
+        if (node.pageId !== op.pageId) draft.restampPage(op.id, op.pageId);
+        break;
+      }
+      case 'reorder': {
+        const key = parentKey(op.pageId, op.parentId);
+        const current = draft.siblings(key);
+        const kept = op.order.filter((id) => current.includes(id));
+        const missing = current.filter((id) => !kept.includes(id));
+        draft.childOrder.set(key, [...kept, ...missing]);
+        break;
+      }
+      case 'tokenSet':
+        if (op.action === 'add') {
+          if (!draft.tokenSets.some((s) => s.id === op.set.id)) draft.tokenSets.splice(Math.max(0, Math.min(op.index, draft.tokenSets.length)), 0, { ...op.set, tokens: [...op.set.tokens] });
+        } else if (op.action === 'remove') {
+          draft.tokenSets = draft.tokenSets.filter((s) => s.id !== op.id);
+        } else {
+          draft.tokenSets = draft.tokenSets.map((s) => (s.id === op.id ? { ...s, name: op.name ?? s.name, status: op.status ?? s.status } : s));
+        }
+        break;
+      case 'token': {
+        const set = draft.tokenSets.find((s) => s.id === op.setId);
+        if (!set) break;
+        const rest = set.tokens.filter((t) => t.path !== (op.action === 'set' ? op.token.path : op.path));
+        const tokens = op.action === 'set' ? [...rest, op.token].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) : rest;
+        draft.tokenSets = draft.tokenSets.map((s) => (s.id === op.setId ? { ...s, tokens } : s));
+        break;
+      }
+      case 'themes':
+        draft.themeGroups = op.groups;
+        break;
+    }
+  }
+  return draft.freeze();
+}
