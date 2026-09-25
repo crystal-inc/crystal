@@ -16,6 +16,7 @@
  */
 
 import type { PluginUI, PluginUIShowOptions } from '@crystal/universal-plugin/session';
+import { bytesToHex } from '@repo/shared';
 import type { PluginBridge } from './bridge';
 import { usePluginHostStore } from './pluginHostStore';
 
@@ -102,5 +103,5 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
 function createSessionNonce(): string {
   const bytes = new Uint8Array(24);
   crypto.getRandomValues(bytes);
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return bytesToHex(bytes);
 }

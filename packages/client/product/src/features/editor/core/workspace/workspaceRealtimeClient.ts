@@ -4,7 +4,7 @@ import {
   type DesignAgentCommitReceiptV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import { sha256 } from '@repo/shared';
+import { sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
@@ -23,7 +23,6 @@ import {
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
-import { digestSha256 } from './documentSync/digestSha256';
 import {
   MAX_RETRY_AFTER_MS,
   parseRetryAfter,
@@ -1559,7 +1558,7 @@ export function createWorkspaceRealtimeClient(
     const matches =
       bytes.byteLength === frame.byteLength &&
       frame.digest === frame.snapshotUpdateDigest &&
-      (await digestSha256(bytes)) === frame.digest;
+      `sha256:${await sha256Async(bytes)}` === frame.digest;
     if (!isCurrent()) return;
     if (!matches) {
       throw new WorkspaceRealtimeProtocolError(

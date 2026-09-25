@@ -1,5 +1,5 @@
+import { sha256Async } from '@repo/shared';
 import { z } from 'zod';
-import { digestSha256 } from './digestSha256';
 import { parseRetryAfter } from './retryAfter';
 
 const MAX_PAGE_ITEMS = 64;
@@ -204,7 +204,7 @@ async function verifyBytes(
 ): Promise<Uint8Array> {
   if (bytes.byteLength !== item.byteLength)
     throw new CanonicalUpdateIntegrityError('DOCUMENT_REPLAY_LENGTH_MISMATCH');
-  if ((await digestSha256(bytes)) !== item.updateHash)
+  if (`sha256:${await sha256Async(bytes)}` !== item.updateHash)
     throw new CanonicalUpdateIntegrityError(
       'DOCUMENT_REPLAY_UPDATE_HASH_MISMATCH',
     );
