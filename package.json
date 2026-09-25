@@ -8,7 +8,7 @@
     "test": "turbo run test",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
-    "web:dev": "pnpm --parallel --filter=web --filter=server dev",
+    "web:dev": "node scripts/web-dev.mjs",
     "web:dev:only": "pnpm --filter=web dev",
     "verify:landing-deploy": "node scripts/verify-landing-deploy-workflow.mjs && pnpm --filter=landing verify:cloudflare",
     "web:landing": "pnpm --filter=landing exec vinext dev --port 3002",

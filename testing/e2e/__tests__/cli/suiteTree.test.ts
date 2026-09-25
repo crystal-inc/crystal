@@ -66,6 +66,19 @@ test("design-agent is an independently selectable full-product branch", () => {
   });
 });
 
+test("auth is an independently selectable full-product branch", () => {
+  const auth = flattenSuiteTree(SUITE_TREE).find(
+    (entry) => entry.kind === "suite" && entry.name === "auth",
+  );
+
+  assert.deepEqual(auth, {
+    kind: "suite",
+    name: "auth",
+    depth: 2,
+    ancestors: ["full"],
+  });
+});
+
 test("smoke is the leaf below the complete creation suite", () => {
   const smoke = flattenSuiteTree(SUITE_TREE).find(
     (entry) => entry.kind === "suite" && entry.name === "smoke",
