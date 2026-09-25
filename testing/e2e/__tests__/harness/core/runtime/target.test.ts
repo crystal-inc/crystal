@@ -579,19 +579,28 @@ test('native base WDIO config initializes the shared font fixture without the we
 test("web WDIO config binds the built app to a fixed Chromium window", async () => {
   const { config } = await import("../../../../config/targets/web.ts");
 
-  assert.equal(config.baseUrl, "http://127.0.0.1:4173");
-  assert.deepEqual(config.services?.at(2), [
-    "static-server",
-    {
-      folders: [
-        {
-          mount: "/",
-          path: webAppBuildOutputPath(),
-        },
-      ],
-      port: 4173,
-    },
-  ]);
+  // localhost, not 127.0.0.1: the server's origin policy admits `http:` only for hostname
+  // `localhost` (see webServer.ts), so the E2E web origin follows suit.
+  assert.equal(config.baseUrl, "http://localhost:4173");
+  const [serviceName, serviceOptions] = config.services?.at(2) as [
+    string,
+    { middleware?: readonly { mount: string; middleware: unknown }[] },
+  ];
+  const { middleware, ...staticOptions } = serviceOptions;
+  assert.equal(serviceName, "static-server");
+  assert.deepEqual(staticOptions, {
+    folders: [
+      {
+        mount: "/",
+        path: webAppBuildOutputPath(),
+      },
+    ],
+    port: 4173,
+  });
+  // Mailed links land on app addresses, so the server answers those with the app.
+  assert.equal(middleware?.length, 1);
+  assert.equal(middleware?.[0]?.mount, "/");
+  assert.equal(typeof middleware?.[0]?.middleware, "function");
   assert.deepEqual(config.capabilities, [
     {
       browserName: "chrome",

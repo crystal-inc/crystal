@@ -1,7 +1,9 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import type {
   ClientHost,
   LocalFileDragEvent,
@@ -11,6 +13,7 @@ import type {
   PickedFile,
   PickFilesRequest,
   PickFilesResult,
+  SessionCarrier,
   ToolbarGlassHost,
   ToolbarGlassMode,
 } from '@repo/product/platform';
@@ -21,6 +24,7 @@ import {
   decodeTraceProducerId,
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
+import { createProviderSignIn } from './providerSignIn';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -30,6 +34,7 @@ import { createDetachedRenderCoreHostNative } from './detached-renderer/createDe
 function createWebviewNavigation(): NavigationHost {
   return {
     currentPath: () => window.location.pathname,
+    currentQuery: () => window.location.search,
     push(path) {
       window.history.pushState(null, '', path);
     },
@@ -156,8 +161,44 @@ async function subscribeLocalFileDrag(
   });
 }
 
+const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
+
+/**
+ * Which carrier this shell's session rides on, decided by where the document was loaded from.
+ *
+ * The packaged app serves its document from `tauri://localhost`. The server hands that origin
+ * no cookie — it is not an origin a browser could ever present — and answers it with a token
+ * pair instead, so the session is a bearer token and its refresh token lives in the Keychain.
+ *
+ * A bare Vite preview over `http://` is an ordinary browser origin and uses cookies. The
+ * bundled `native:dev` app uses `tauri://localhost` and the bearer carrier, so provider pages
+ * open in the system browser and return through its worktree-specific deep link.
+ */
+function createSessionCarrier(
+  documentLocation: Pick<Location, 'protocol'>,
+): SessionCarrier {
+  if (documentLocation.protocol !== 'tauri:') return { kind: 'cookie' };
+  return {
+    kind: 'bearer',
+    loadRefreshToken: () =>
+      invoke<string | null>(`${CREDENTIALS_PLUGIN}|load_refresh_token`),
+    saveRefreshToken: (token) =>
+      invoke<void>(`${CREDENTIALS_PLUGIN}|save_refresh_token`, { token }),
+    clearRefreshToken: () =>
+      invoke<void>(`${CREDENTIALS_PLUGIN}|clear_refresh_token`),
+    // The provider's pages run in the system browser, not in this webview, and come back through
+    // the `crystal-auth://` scheme registered with the bundle.
+    openProviderSignIn: createProviderSignIn({
+      openUrl: (url) => openUrl(url),
+      onOpenUrl,
+    }),
+  };
+}
+
 interface CreateNativeHostOptions {
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
+  /** Where the document was served from; the webview's own location unless a test says otherwise. */
+  readonly documentLocation?: Pick<Location, 'protocol'>;
 }
 
 export function createNativeHost(
@@ -231,6 +272,9 @@ export function createNativeHost(
     },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
+    sessionCarrier: createSessionCarrier(
+      options.documentLocation ?? window.location,
+    ),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
     ...(trace === null

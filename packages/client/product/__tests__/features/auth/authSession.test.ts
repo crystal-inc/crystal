@@ -4,6 +4,9 @@ import {
   AuthSessionUnavailableError,
   createBrowserAuthSession,
 } from '@/features/auth/authSession';
+import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { BASE_URL, createFakeAuthServer } from './_fakeAuthServer';
+import { createMemorySessionCarrier } from './_memorySessionCarrier';
 
 const principal = {
   userId: 'user-1',
@@ -69,7 +72,9 @@ describe('browser auth session', () => {
     const refreshing = session.refresh();
     await vi.advanceTimersByTimeAsync(0);
     const proofReady = vi.fn();
-    const proof = session.getCsrfToken().then(proofReady);
+    const proof = session
+      .getRequestAuthorization()
+      .then((authorization) => proofReady(authorization.credential));
     const protocols = session.requireRealtimeProtocols();
     const signingOut = session.signOut();
     await vi.advanceTimersByTimeAsync(0);
@@ -111,7 +116,7 @@ describe('browser auth session', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(fetch).toHaveBeenCalledTimes(3);
-    expect(session.requireCsrfToken()).toBe('rotated');
+    expect(session.requireRequestAuthorization().credential).toBe('rotated');
     expect(statuses).toEqual(['authenticated']);
     expect(vi.getTimerCount()).toBe(1);
     session.invalidate();
@@ -156,7 +161,7 @@ describe('browser auth session', () => {
     await session.bootstrap();
     await vi.advanceTimersByTimeAsync(1_350_000);
     expect(session.getSnapshot().status).toBe('unauthenticated');
-    expect(() => session.requireCsrfToken()).toThrow(
+    expect(() => session.requireRequestAuthorization().credential).toThrow(
       AuthSessionUnavailableError,
     );
     expect(vi.getTimerCount()).toBe(0);
@@ -181,7 +186,7 @@ describe('browser auth session', () => {
       principal,
     });
     expect(JSON.stringify(session.getSnapshot())).not.toContain('csrf-secret');
-    expect(session.requireCsrfToken()).toBe('csrf-secret');
+    expect(session.requireRequestAuthorization().credential).toBe('csrf-secret');
   });
 
   it('publishes the server-owned expiry, refresh schedule and provider list', async () => {
@@ -227,7 +232,7 @@ describe('browser auth session', () => {
     await session.bootstrap();
 
     expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
-    expect(() => session.requireCsrfToken()).toThrow(
+    expect(() => session.requireRequestAuthorization().credential).toThrow(
       AuthSessionUnavailableError,
     );
   });
@@ -255,7 +260,7 @@ describe('browser auth session', () => {
       credentials: 'include',
       headers: { 'x-crystal-csrf': 'csrf-before-refresh' },
     });
-    expect(session.requireCsrfToken()).toBe('csrf-after-refresh');
+    expect(session.requireRequestAuthorization().credential).toBe('csrf-after-refresh');
   });
 
   it('revokes in-memory request and realtime authority immediately', async () => {
@@ -272,7 +277,7 @@ describe('browser auth session', () => {
     session.invalidate();
 
     expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
-    expect(() => session.requireCsrfToken()).toThrow(
+    expect(() => session.requireRequestAuthorization().credential).toThrow(
       AuthSessionUnavailableError,
     );
     await expect(session.requireRealtimeProtocols()).rejects.toThrow(
@@ -309,11 +314,143 @@ describe('browser auth session', () => {
           await session.bootstrap();
 
           expect(session.getSnapshot().status).toBe('failed');
-          expect(() => session.requireCsrfToken()).toThrow(
+          expect(() => session.requireRequestAuthorization().credential).toThrow(
             AuthSessionUnavailableError,
           );
         },
       ),
     );
+  });
+});
+
+describe('bearer auth session', () => {
+  const PASSWORD = 'correct horse battery';
+
+  /** A native-origin server, one confirmed account, and a Keychain that starts as given. */
+  function nativeHost(initial: string | null = null) {
+    const server = createFakeAuthServer({ origin: 'native' });
+    server.addAccount('ada@example.com', PASSWORD);
+    const keychain = createMemorySessionCarrier(initial);
+    const api = createPasswordAuthApi({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier: () => keychain.carrier,
+    });
+    // A fresh session over the SAME carrier is what an app restart is.
+    const launch = () =>
+      createBrowserAuthSession({
+        baseUrl: BASE_URL,
+        fetch: server.fetch,
+        sessionCarrier: () => keychain.carrier,
+      });
+    return { server, keychain, api, launch };
+  }
+
+  async function signedIn() {
+    const host = nativeHost();
+    const session = host.launch();
+    await session.bootstrap();
+    const result = await host.api.signIn({
+      email: 'ada@example.com',
+      password: PASSWORD,
+    });
+    if (!result.ok) throw new Error(result.code);
+    await session.establish(result.issued);
+    return { ...host, session };
+  }
+
+  it('signs in with the tokens from the body: access in memory, refresh in the host keychain', async () => {
+    const { session, keychain } = await signedIn();
+
+    expect(session.getSnapshot()).toMatchObject({
+      status: 'authenticated',
+      principal: { email: 'ada@example.com' },
+      // The server's numbers, read back through `GET /auth/session` — never computed here.
+      expiresAt: 3_600_000,
+      refreshAfter: 3_000_000,
+    });
+    const authorization = session.requireRequestAuthorization();
+    expect(authorization).toEqual({
+      credential: expect.stringMatching(/^access-/),
+      credentials: 'omit',
+      headers: { authorization: `Bearer ${authorization.credential}` },
+    });
+    expect(keychain.stored()).toMatch(/^refresh-/);
+    expect(JSON.stringify(session.getSnapshot())).not.toMatch(
+      /access-|refresh-/,
+    );
+  });
+
+  it('resumes after a restart from the kept refresh token and keeps the rotated one', async () => {
+    const { keychain, launch } = await signedIn();
+    const beforeRestart = keychain.stored();
+
+    const restarted = launch();
+    await restarted.bootstrap();
+
+    expect(restarted.getSnapshot().status).toBe('authenticated');
+    expect(keychain.stored()).not.toBe(beforeRestart);
+
+    // A second restart presents the token the first one was handed. Had that rotation not been
+    // kept, this would replay a spent token, the server would revoke the family, and the user
+    // would find themselves signed out after relaunching the app.
+    const again = launch();
+    await again.bootstrap();
+    expect(again.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('is signed out without a kept token, and asks the server nothing', async () => {
+    const { server, launch } = nativeHost();
+
+    const session = launch();
+    await session.bootstrap();
+
+    expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+    expect(server.received).toEqual([]);
+  });
+
+  it('forgets a kept token the server refuses', async () => {
+    const { keychain, launch } = nativeHost('refresh-unknown');
+
+    const session = launch();
+    await session.bootstrap();
+
+    expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+    expect(keychain.stored()).toBeNull();
+  });
+
+  it('rotates at the server deadline and keeps the new refresh token', async () => {
+    const { session, keychain, launch } = await signedIn();
+    const before = session.requireRequestAuthorization().credential;
+    const keptBefore = keychain.stored();
+
+    await vi.advanceTimersByTimeAsync(3_000_000);
+
+    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(session.requireRequestAuthorization().credential).not.toBe(before);
+    expect(keychain.stored()).not.toBe(keptBefore);
+    const restarted = launch();
+    await restarted.bootstrap();
+    expect(restarted.getSnapshot().status).toBe('authenticated');
+  });
+
+  it('opens realtime with the bearer subprotocol pair', async () => {
+    const { session } = await signedIn();
+
+    await expect(session.requireRealtimeProtocols()).resolves.toEqual([
+      'crystal-workspace-bearer-v1',
+      session.requireRequestAuthorization().credential,
+    ]);
+  });
+
+  it('signs out at the server and clears the kept token', async () => {
+    const { session, keychain, server } = await signedIn();
+
+    await session.signOut();
+
+    expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+    expect(keychain.stored()).toBeNull();
+    expect(server.liveSessionCount()).toBe(0);
+    expect(server.received.at(-1)).toBe('POST /auth/native/sign-out');
   });
 });
