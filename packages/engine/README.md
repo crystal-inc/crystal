@@ -900,7 +900,7 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   turn trims to position and angle afterwards, because re-emitting a size that
   changed by 1e-14 rescales a polyline's points.
 
-- **`snapResizeCorrection(placements, freeEdges, targets, threshold)`** — given
+- **`snapResizeCorrection(placements, freeEdges, targets, threshold, coupling?)`** — given
   where the gesture's matrices land the selection, the correction that puts that
   box on nearby targets, in WORLD space, plus the guides to draw. The caller
   composes it on the LEFT of each scope's matrix, so **snapping corrects the
@@ -911,7 +911,9 @@ translate(-pivot)`, a rigid-body turn. `pivot` is required: the gesture owner
   so it returns the identity unless every box it would land on is
   world-axis-aligned — a turned or sheared member would be SHEARED by it. That
   precondition replaces two `rotation !== 0` bail-outs which stated the same rule
-  as guards keeping wrong arithmetic out of sight.
+  as guards keeping wrong arithmetic out of sight. Under `coupling: 'uniform'`
+  (Shift) only the nearer axis's snap is honoured, as one factor on both axes
+  about the resize's own anchor, so a proportional resize still snaps.
 
   This is the one place the module reads `@repo/engine/snapping`, and the
   direction is one-way: snapping owns target computation and knows nothing about
@@ -974,7 +976,7 @@ changing an expectation needs a fresh measurement, not a patched digit.
 Folding scale into this pipeline changed two behaviours, and no probe in the
 audit covers either. They are recorded here rather than presented as decisions:
 
-- **Which axis a diagonal Cmd-drag takes its factor from.** The scale gesture
+- **Which axis a diagonal scale drag takes its factor from.** The scale gesture
   used to blend both — `(w + h + dx + dy) / (w + h)` — and now takes the axis
   pushed hardest in ratio terms, which is what `coupling: 'uniform'` has always
   meant for Shift on a resize. Identical on an edge handle; a different feel on a
