@@ -130,6 +130,11 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     expect(decoded.unpainted).toEqual({ status: 0, outcome: 'unpainted' });
     expect(decoded.unsupported).toEqual({ status: 0, outcome: 'unsupported' });
     expect(decoded['presented-unsafe-frame-id']).toBeNull();
+    expect(decoded.pending).toEqual({
+      status: 0,
+      outcome: 'pending',
+      ticket: 42,
+    });
   });
 
   it('decodes the exact post-present visual identity independently of timestamps', () => {

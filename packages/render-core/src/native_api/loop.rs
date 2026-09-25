@@ -133,6 +133,7 @@ impl PendingPresentations {
                 viewport_revision: pending.viewport_revision,
                 presented_at_ms,
             }),
+            ticket: None,
         });
     }
 
@@ -1103,7 +1104,8 @@ fn handle(
         Msg::FrameCommitPresented {
             buf,
             context,
-            reply,
+            ack,
+            presented: reply,
         } => {
             let applied = frame_commit::apply_validated_frame(state, &buf);
             let status = applied.status;
@@ -1113,14 +1115,17 @@ fn handle(
                     trace.observe_commit(context.clone());
                 }
             }
+            // Settle `presented` BEFORE acknowledging: a result `accept` can give
+            // immediately is then already buffered when the host reads the ack.
             if status < 0 {
                 let _ = reply.send(FrameCommitReply::terminal(
                     status,
                     FrameCommitOutcome::StatusOnly,
                 ));
-                return applied.visual_changed;
+            } else {
+                presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
             }
-            presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
+            let _ = ack.send(status);
             applied.visual_changed
         }
         #[cfg(all(debug_assertions, feature = "test-seams"))]
