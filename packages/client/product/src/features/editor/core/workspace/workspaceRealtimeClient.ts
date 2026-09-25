@@ -569,18 +569,18 @@ function assertDocumentFence(
   }
 }
 
-function freezeAppliedAuthority(
+function appliedAuthority(
   generation: number,
   serverSequence: number,
   stateHash: string,
   receipt: DesignAgentCommitReceiptV1 | null,
 ): AppliedWorkspaceAuthorityV1 {
-  return Object.freeze({
+  return {
     generation,
     serverSequence,
     stateHash,
     lastDesignAgentReceipt: receipt,
-  });
+  };
 }
 
 export function createWorkspaceRealtimeClient(
@@ -783,7 +783,7 @@ export function createWorkspaceRealtimeClient(
   ): void => {
     const receipt = readLatestReceipt(options.document);
     options.head.publishApplied(
-      freezeAppliedAuthority(generation, serverSequence, stateHash, receipt),
+      appliedAuthority(generation, serverSequence, stateHash, receipt),
     );
   };
 
@@ -827,7 +827,7 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
     }
-    const item = Object.freeze({ updateId, update: update.slice() });
+    const item = { updateId, update: update.slice() };
     if (placement === 'front') pending.unshift(item);
     else pending.push(item);
     return updateId;
@@ -872,11 +872,11 @@ export function createWorkspaceRealtimeClient(
     Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
     seenUpdates.set(
       frame.updateId,
-      Object.freeze({
+      {
         serverSequence: frame.serverSeq,
         updateHash: hashUpdate(update),
         stateHash: frame.stateHash,
-      }),
+      },
     );
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     return 'applied';
@@ -1179,13 +1179,13 @@ export function createWorkspaceRealtimeClient(
       stageUpdate(next, head.generation);
       return;
     }
-    const frame: WorkspaceRealtimeClientUpdateFrameV1 = Object.freeze({
+    const frame: WorkspaceRealtimeClientUpdateFrameV1 = {
       kind: 'update',
       documentId,
       generation: head.generation,
       updateId: next.updateId,
       update: bytesToBase64(next.update),
-    });
+    };
     inFlightUpdateId = next.updateId;
     socket.send(JSON.stringify(frame));
   };
@@ -1241,11 +1241,11 @@ export function createWorkspaceRealtimeClient(
     }
     seenUpdates.set(
       frame.updateId,
-      Object.freeze({
+      {
         serverSequence: frame.serverSeq,
         updateHash: hashOfPending(update),
         stateHash: frame.stateHash,
-      }),
+      },
     );
     settleLocalUpdate(frame.updateId);
     inFlightUpdateId = null;
@@ -1945,7 +1945,7 @@ export function createWorkspaceRealtimeClient(
     return pending;
   }
 
-  return Object.freeze({
+  return {
     start: connect,
     retryConnection: connect,
     async dispose() {
@@ -1965,5 +1965,5 @@ export function createWorkspaceRealtimeClient(
       );
       options.head.setConnectivity('offline');
     },
-  });
+  };
 }
