@@ -194,7 +194,10 @@ export function AutoLayoutDetails({
             }
             ariaLabel='Gap'
             value={valueOrFallback<number>(layout!.gap, 0)}
-            mixed={isMixed(layout!.gap)}
+            mixed={
+              isMixed(layout!.distribution) ||
+              (!autoGap && isMixed(layout!.gap))
+            }
             displayValueOverride={autoGap ? 'Auto' : undefined}
             onChange={setGap}
             onSpecialTextCommit={(text) => {

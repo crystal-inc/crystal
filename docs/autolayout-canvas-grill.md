@@ -12,13 +12,14 @@ Poniższe ustalenia z dalszych iteracji zastępują sprzeczne z nimi punkty pier
 - Ramka Auto Layout może otrzymać hover także wtedy, gdy ma dzieci: nad dzieckiem hover należy do dziecka, a w wolnym obszarze ramki do ramki.
 - Wspólny kolor obrysów zaznaczenia, paddingu i przerywanych linii to `#0D99FF`; etykieta ramki ma `#0273D7`. Gap jest różowy.
 - Panel pokazuje padding jako dwie pary: lewy/prawy oraz górny/dolny, a po przejściu na edycję poszczególnych boków jako cztery pola. Etykiety sekcji mają wspólny styl 9 px. Zaawansowane ustawienia gapu pozostają ukryte w panelu, przy zachowaniu danych z importu.
+- Gap w panelu przyjmuje liczbę lub `Auto` (także wpisane ręcznie). Strzałka przy polu przełącza Fixed/Auto, a osobne pole Spacing wybiera Between, Around lub Evenly; po powrocie do Fixed zachowujemy ostatnią zapisaną liczbę.
 
-## Kontekst istniejący
+## Kontekst sprzed implementacji
 
 - [Research Figma i audyt Crystal](./figma-auto-layout-canvas-research.md) rozdziela potwierdzone zachowania Figmy od propozycji dla Crystal.
 - [CRY-85](https://linear.app/crystal-design/issue/CRY-85/spec-current-figma-design-auto-layout-solver-ui-import-i-regresje) (Todo, Kamil Moskała) wymaga jednego kontraktu układu dla panelu, canvasu i historii. Decyzja użytkownika wyklucza Grid z produktu.
 - [CRY-248](https://linear.app/crystal-design/issue/CRY-248/auto-layout-06-horizontal-wrap-i-counter-axis-tracks) i [CRY-250](https://linear.app/crystal-design/issue/CRY-250/auto-layout-08-transform-reservation-oraz-layoutpainthit-bounds) (Done, Unassigned) dostarczają semantykę Wrap i transformowane bounds. [CRY-122](https://linear.app/crystal-design/issue/CRY-122/hovering-a-selected-element-still-shows-the-hover-outline) oraz [CRY-115](https://linear.app/crystal-design/issue/CRY-115/hit-test-and-hover-on-the-real-shape-not-its-box) (Done, Unassigned) ustalają obecne reguły hover i hit test.
-- Canvas Crystal oblicza slot wstawienia i live reflow, ale pokazuje tylko obrys docelowej ramki. Nie ma uchwytów paddingu/gapu ani osobnej kreski slotu.
+- Przed tą pracą canvas Crystal obliczał slot wstawienia i live reflow, ale pokazywał tylko obrys docelowej ramki. Nie miał uchwytów paddingu/gapu ani osobnej kreski slotu.
 - Zwykłe trafienie w obiekt Crystal wybiera najbliższy dostępny kształt w ekranowym marginesie trafienia; przy remisie wygrywa obiekt na wierzchu. Dotychczasowe uchwyty transformacji są jednak sprawdzane we własnej kolejności, więc nowa zasada odległości między nimi i uchwytami Auto Layout wymaga jawnego rozwiązania w kodzie. [Resolver wskazywania](../packages/renderer/src/interactions/helpers/hitTestGrab.ts), [uchwyty transformacji](../packages/renderer/src/interactions/helpers/chromeHitTest.ts).
 
 ## Decyzje potwierdzone przez użytkownika
