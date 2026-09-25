@@ -52,11 +52,6 @@ const DISTRIBUTION_OPTIONS: SelectOption[] = [
   { value: 'around', label: 'Around' },
   { value: 'evenly', label: 'Evenly' },
 ];
-const GAP_MODE_OPTIONS: SelectOption[] = [
-  { value: 'fixed', label: 'Fixed' },
-  { value: 'auto', label: 'Auto' },
-];
-
 export function AutoLayoutModeSelector({
   selection,
 }: {
@@ -172,6 +167,15 @@ export function AutoLayoutDetails({
       : layout!.distribution;
   const autoGap =
     !isMixed(layout!.distribution) && layout!.distribution !== 'packed';
+  const gapModeOptions: SelectOption[] = [
+    {
+      value: 'fixed',
+      label: isMixed(layout!.gap)
+        ? 'Mixed'
+        : String(Number(layout!.gap.toFixed(2))),
+    },
+    { value: 'auto', label: 'Auto' },
+  ];
   const gapInput = (
     <InputRow
       className={
@@ -228,7 +232,7 @@ export function AutoLayoutDetails({
             isMixed(layout!.distribution) ? '' : autoGap ? 'auto' : 'fixed'
           }
           placeholder='Mixed'
-          options={GAP_MODE_OPTIONS}
+          options={gapModeOptions}
           onChange={(value) =>
             setDistribution(value === 'auto' ? 'between' : 'packed')
           }
