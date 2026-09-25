@@ -21,10 +21,9 @@ import {
 /**
  * The gestures input→paint is measured for.
  *
- * These are kept apart rather than averaged because they exercise different
- * paths through the frame: a drag writes presence, a camera move writes the
- * viewport, selection changes chrome, and creation authors then previews a new
- * node. One being slow says nothing about the others.
+ * Kept apart rather than averaged: drag writes presence, camera the viewport,
+ * selection chrome, and creation authors then previews a node — different
+ * paths through the frame, so one being slow says nothing about the others.
  *
  * A handler that performs none of these is simply not measured (see
  * `InputHandler.latencyGesture`): an unclassified sample would land in whichever

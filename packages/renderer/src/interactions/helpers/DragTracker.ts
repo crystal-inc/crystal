@@ -9,9 +9,8 @@ import type { Point } from '@repo/engine/geometry';
 import { MIN_DRAG_SCREEN_PX, MIN_DRAG_THRESHOLD } from '../../config';
 
 /**
- * Has a press travelled far enough to be a drag? World deltas in, viewport
- * scale for the screen distance. Both floors must be passed: the screen one so
- * the answer does not depend on zoom, the world one as the minimum geometry.
+ * Has a press travelled far enough to be a drag? World deltas in; the screen
+ * floor makes the answer zoom-independent, the per-axis world floor stays.
  */
 export function exceedsDragThreshold(
   dx: number,

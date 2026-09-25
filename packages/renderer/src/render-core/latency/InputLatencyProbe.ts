@@ -46,9 +46,8 @@ interface PendingMark {
   probeMs: number;
   readonly baselinePrecededInput: boolean;
   /**
-   * Claimed by a native commit whose presentation has not been reported yet.
-   * Such a mark belongs to that commit: a later claim neither re-claims nor
-   * supersedes it, because only the render thread knows whether it was shown.
+   * Claimed by a native commit still awaiting its presentation reply; only that
+   * reply (or the timeout) settles it, never a later claim.
    */
   inFlight?: boolean;
 }
@@ -305,10 +304,8 @@ export class InputLatencyProbe {
 
   /**
    * Bind one frame to the newest input and resolve every older state it replaces.
-   *
-   * `inFlight` is for a commit whose presentation is reported later (the native
-   * host): the claimed mark then stays owned by that commit while later frames
-   * are committed.
+   * `inFlight`: the commit's presentation is reported later (native host), so
+   * the claimed mark stays owned by it while later frames are committed.
    */
   claimLatestPendingIdentity(
     options: { readonly inFlight?: boolean } = {},

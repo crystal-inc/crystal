@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -215,14 +216,12 @@ pub struct RenderHost {
 }
 
 /// Unclaimed presentation results of applied frame commits, oldest first.
-///
-/// Bounded because a caller that stops claiming must not grow it: an evicted
-/// ticket answers `Superseded`, which is also what the render thread reports
-/// for a commit replaced before it was shown.
+/// Bounded so a caller that stops claiming cannot grow it; an evicted ticket
+/// answers `Superseded`, as a commit replaced before it was shown does.
 #[derive(Default)]
 struct PresentationTickets {
     next: u64,
-    waiting: std::collections::VecDeque<(u64, Receiver<crate::trace::FrameCommitReply>)>,
+    waiting: VecDeque<(u64, Receiver<crate::trace::FrameCommitReply>)>,
 }
 
 const MAX_PRESENTATION_TICKETS: usize = 16;

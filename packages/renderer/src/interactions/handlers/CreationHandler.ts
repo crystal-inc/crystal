@@ -309,7 +309,9 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // First time past threshold → authored direct creation.
+    // First time past threshold → authored direct creation. The input settles
+    // on the insertion, because its first visible effect is the committed node.
+    let settlement: Promise<void> | undefined;
     if (this.authoredCreation === null) {
       devTrace('creation.threshold-crossed', () => ({
         interactionId: this.interactionId,
@@ -317,18 +319,15 @@ export class CreationHandler extends BaseInputHandler {
         pointerMoveCount: this.pointerMoveCount,
         world: worldPoint,
       }));
-      const insertion = this.beginAuthoredCreation(worldPoint);
-      if (insertion) {
-        this.previewAuthoredGeometry(worldPoint);
-        // The first visible effect of this input is the committed node, so the
-        // input's settlement is the insertion's, not this synchronous return.
-        return insertion.then(() => undefined);
-      }
+      settlement = this.beginAuthoredCreation(worldPoint)?.then(
+        () => undefined,
+      );
     }
 
     if (this.authoredCreation !== null) {
       this.previewAuthoredGeometry(worldPoint);
     }
+    return settlement;
   }
 
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): Promise<void> {
