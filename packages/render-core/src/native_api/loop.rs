@@ -133,6 +133,7 @@ impl PendingPresentations {
                 viewport_revision: pending.viewport_revision,
                 presented_at_ms,
             }),
+            ticket: None,
         });
     }
 
@@ -389,9 +390,9 @@ impl RenderTraceState {
         let records = METRIC_COUNT
             .div_ceil(crate::trace::generated_schema_v2::TRACE_V2_MAX_SUBJECT_SAMPLES)
             + 4;
-        let _ = self.runtime.drain_point(
-            TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES * records,
-        );
+        let _ = self
+            .runtime
+            .drain_point(TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES * records);
     }
 
     fn presented(&mut self, native_frame_id: u64, duration_us: u32, frame_type: FrameType) {
@@ -697,12 +698,7 @@ fn drive_frame_cycle(
     #[cfg(debug_assertions)]
     let diagnostics_active = diagnostics_generation != 0;
     #[cfg(debug_assertions)]
-    {
-        crate::diagnostics::set_enabled(diagnostics_active);
-        if diagnostics_active {
-            crate::diagnostics::reset();
-        }
-    }
+    crate::diagnostics::sync_recording_generation(diagnostics_generation);
     let started_ms = clock.now_ms();
     recorder.cycle_started(started_ms);
     gpu.set_supported(cycle.supports_gpu_timing());
@@ -746,11 +742,12 @@ fn drive_frame_cycle(
         if diagnostics_active
             && trace.runtime.control().recording_generation() == diagnostics_generation
         {
+            let diagnostics = crate::diagnostics::take_snapshot();
             trace.record_frame_diagnostics(
                 _frame_id.expect("runtime trace requires the shared presentation sequence"),
                 duration_us,
                 &crate::metrics::frame_metrics(),
-                &crate::diagnostics::snapshot(),
+                &diagnostics,
                 &recorder.snapshot(),
             );
         }
@@ -758,6 +755,9 @@ fn drive_frame_cycle(
             _frame_id.expect("runtime trace requires the shared presentation sequence"),
             duration_us,
             frame_type,
+        );
+        crate::diagnostics::sync_recording_generation(
+            trace.runtime.control().recording_generation(),
         );
     }
     PresentAttempt::Presented(frame_type)
@@ -816,6 +816,12 @@ pub(crate) fn run_thread(
     let mut trace = trace.map(RenderTraceState::new);
 
     loop {
+        #[cfg(debug_assertions)]
+        crate::diagnostics::sync_recording_generation(
+            trace
+                .as_ref()
+                .map_or(0, |trace| trace.runtime.control().recording_generation()),
+        );
         let next = match receive_strategy(
             dirty && render_drive == RenderDrivePolicy::Autonomous,
             export_replies.has_pending(),
@@ -935,7 +941,8 @@ pub(crate) fn run_thread(
                     &mut presentations,
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
-                ) || prepared {
+                ) || prepared
+                {
                     presentation.advance();
                     dirty = true;
                 }
@@ -1097,7 +1104,8 @@ fn handle(
         Msg::FrameCommitPresented {
             buf,
             context,
-            reply,
+            ack,
+            presented: reply,
         } => {
             let applied = frame_commit::apply_validated_frame(state, &buf);
             let status = applied.status;
@@ -1107,14 +1115,17 @@ fn handle(
                     trace.observe_commit(context.clone());
                 }
             }
+            // Settle `presented` BEFORE acknowledging: a result `accept` can give
+            // immediately is then already buffered when the host reads the ack.
             if status < 0 {
                 let _ = reply.send(FrameCommitReply::terminal(
                     status,
                     FrameCommitOutcome::StatusOnly,
                 ));
-                return applied.visual_changed;
+            } else {
+                presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
             }
-            presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
+            let _ = ack.send(status);
             applied.visual_changed
         }
         #[cfg(all(debug_assertions, feature = "test-seams"))]
@@ -1601,10 +1612,8 @@ mod trace_tests {
                 .flat_map(|r| &r.samples[..r.sample_count as usize])
                 .collect();
             assert_eq!(samples.len(), super::super::frame_diagnostics::METRIC_COUNT);
-            let schema: serde_json::Value = serde_json::from_str(include_str!(
-                "../../schema/profiler-trace-v2.json"
-            ))
-            .unwrap();
+            let schema: serde_json::Value =
+                serde_json::from_str(include_str!("../../schema/profiler-trace-v2.json")).unwrap();
             let catalog = schema["diagnosticMetrics"]["rust.render.diagnostics"]
                 .as_array()
                 .unwrap();

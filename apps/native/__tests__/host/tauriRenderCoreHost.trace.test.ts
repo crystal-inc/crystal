@@ -79,6 +79,17 @@ function terminalReply(outcome: 2 | 3 | 4): Uint8Array {
   return reply;
 }
 
+function pendingReply(ticket: number): Uint8Array {
+  const reply = new Uint8Array(52);
+  const view = new DataView(reply.buffer);
+  view.setUint32(0, FRAME_REPLY_MAGIC, true);
+  view.setUint16(4, 1, true);
+  view.setUint8(6, 5);
+  view.setInt32(8, 0, true);
+  view.setBigUint64(12, BigInt(ticket), true);
+  return reply;
+}
+
 function ownedCanvas(): HTMLCanvasElement {
   return {} as HTMLCanvasElement;
 }
@@ -337,6 +348,79 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
       sceneRevision: 13,
       viewportRevision: 4,
     });
+    host.teardown();
+  });
+
+  it('ships the next frame before an applied frame is presented, then resolves its present', async () => {
+    let now = 100;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    let nextTicket = 9;
+    const presentations = new Map<number, (reply: Uint8Array) => void>();
+    const invoke = vi.fn<TauriInvoke>(async (command, args) => {
+      if (command === 'frame_commit') return pendingReply(nextTicket++);
+      if (command === 'frame_presentation') {
+        const { ticket } = args as { ticket: number };
+        return new Promise<Uint8Array>((resolve) => {
+          presentations.set(ticket, resolve);
+        });
+      }
+      return undefined;
+    });
+    const { recorder, contexts } = traceHarness();
+    const probe = new InputLatencyProbe();
+    const host = createTauriRenderCoreHost({
+      textMeasurement: inertTextMeasurement(),
+      invoke,
+      traceRecorder: recorder,
+      causalContexts: contexts,
+      inputLatencyProbe: probe,
+    });
+    probe.setEnabled(true);
+    probe.markInput(
+      { inputSeq: 7, sceneRevision: 12, viewportRevision: 3 },
+      100,
+      0,
+      0,
+      {} as HTMLCanvasElement,
+    );
+    host.setViewport(1, 2, 3, 400, 300, 2);
+    host.render(0, 16);
+    await flush();
+
+    probe.markInput(
+      { inputSeq: 8, sceneRevision: 12, viewportRevision: 4 },
+      110,
+      0,
+      0,
+      {} as HTMLCanvasElement,
+    );
+    host.setViewport(2, 2, 3, 400, 300, 2);
+    host.render(0, 16);
+    await flush();
+
+    const commits = invoke.mock.calls.filter(([command]) => command === 'frame_commit');
+    expect(commits).toHaveLength(2);
+    expect([...presentations.keys()]).toEqual([9, 10]);
+    expect(probe.takeResolvedSamples()).toEqual([]);
+
+    now = 130;
+    presentations.get(9)!(presentedReply(7, 12, 3));
+    presentations.get(10)!(presentedReply(8, 12, 4, 45));
+    await flush();
+    expect(probe.takeResolvedSamples()).toEqual([
+      expect.objectContaining({
+        kind: 'confirmed',
+        inputSeq: 7,
+        frameId: 44,
+        receiptUpperBoundMs: 30,
+      }),
+      expect.objectContaining({
+        kind: 'confirmed',
+        inputSeq: 8,
+        frameId: 45,
+        receiptUpperBoundMs: 20,
+      }),
+    ]);
     host.teardown();
   });
 
@@ -737,7 +821,6 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const { recorder } = traceHarness();
     const host = createTauriRenderCoreHost({
-      textMeasurement: inertTextMeasurement(),
       textMeasurement: inertTextMeasurement(),
       invoke,
       traceRecorder: recorder,

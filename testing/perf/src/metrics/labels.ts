@@ -27,5 +27,7 @@ export const METRIC_LABELS: Record<PerfMetric, string> = {
   hostBulkCount: 'full-scene resends',
   hostRenderCalls: 'render requests',
   hostModifierPushes:
-    'element previews pushed while dragging, resizing, rotating or rounding — one per changed element per frame',
+    'live-preview commands sent to the renderer — group definition/update or per-element fallback',
+  hostModifierIds:
+    'element identifiers sent in live previews — group membership once, or per-element fallback every update',
 };

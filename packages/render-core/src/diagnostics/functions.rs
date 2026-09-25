@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-pub const COUNT: usize = 32;
+pub const COUNT: usize = 47;
 const MAX_DEPTH: usize = 32;
 
 #[repr(usize)]
@@ -41,6 +41,21 @@ pub enum Function {
     TileRetile,
     TileBleed,
     TileEviction,
+    FrameCommit,
+    FrameRecords,
+    DeltaApply,
+    DeltaModel,
+    DeltaTextInvalidate,
+    DeltaGridRemove,
+    DeltaGridUpdate,
+    DeltaTextureInvalidate,
+    DeltaVariantInvalidate,
+    ModifierSet,
+    ModifierBox,
+    ModifierCorner,
+    ModifierFlush,
+    ModifierClean,
+    SubtreeIndex,
 }
 
 pub const NAMES: [&str; COUNT] = [
@@ -76,6 +91,21 @@ pub const NAMES: [&str; COUNT] = [
     "tile_retile",
     "tile_bleed",
     "tile_eviction",
+    "frame_commit",
+    "frame_records",
+    "delta_apply",
+    "delta_model",
+    "delta_text_invalidate",
+    "delta_grid_remove",
+    "delta_grid_update",
+    "delta_texture_invalidate",
+    "delta_variant_invalidate",
+    "modifier_set",
+    "modifier_box",
+    "modifier_corner",
+    "modifier_flush",
+    "modifier_clean",
+    "subtree_index",
 ];
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -86,10 +116,19 @@ pub struct Measurement {
     pub max_ns: u64,
 }
 
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Snapshot {
     pub functions: [Measurement; COUNT],
     pub dropped_scopes: u64,
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            functions: [Measurement::default(); COUNT],
+            dropped_scopes: 0,
+        }
+    }
 }
 
 #[derive(Default)]

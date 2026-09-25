@@ -22,6 +22,65 @@ const recordingToken = Symbol();
 const ref = (producerSeq: number) => ({ producerId: 1, producerSeq });
 
 describe('NativeInvokeQueue causal coalescing', () => {
+  it('does not coalesce state across a differently keyed ordering barrier', async () => {
+    const gate = deferred<unknown>();
+    const calls: Array<[string, unknown]> = [];
+    const queue = new NativeInvokeQueue(
+      (command, args) => {
+        calls.push([command, args]);
+        return command === 'barrier' ? gate.promise : Promise.resolve(0);
+      },
+      (command) =>
+        command === 'state' || command === 'resize' ? command : null,
+    );
+
+    void queue.invoke('barrier');
+    const beforeResize = queue.invoke('state', 1);
+    void queue.invoke('resize', 2);
+    const afterResize = queue.invoke('state', 3);
+
+    expect(afterResize).not.toBe(beforeResize);
+    gate.resolve(0);
+    await Promise.all([beforeResize, afterResize]);
+
+    expect(calls).toEqual([
+      ['barrier', undefined],
+      ['state', 1],
+      ['resize', 2],
+      ['state', 3],
+    ]);
+  });
+
+  it('composes queued arguments when the command has state semantics', async () => {
+    const gate = deferred<unknown>();
+    const calls: Array<[string, unknown]> = [];
+    const queue = new NativeInvokeQueue(
+      (command, args) => {
+        calls.push([command, args]);
+        return command === 'barrier' ? gate.promise : Promise.resolve(0);
+      },
+      (command) => (command === 'state' ? command : null),
+      undefined,
+      undefined,
+      (_key, queued, incoming) => [
+        ...(queued as number[]),
+        ...(incoming as number[]),
+      ],
+    );
+
+    void queue.invoke('barrier');
+    const first = queue.invoke('state', [1]);
+    const survivor = queue.invoke('state', [2]);
+    expect(first).toBe(survivor);
+    gate.resolve(0);
+    await survivor;
+
+    expect(calls).toEqual([
+      ['barrier', undefined],
+      ['state', [1, 2]],
+    ]);
+  });
+
   it('keeps causal aggregates and their sample arrays optional', () => {
     const source = readFileSync(
       resolve(process.cwd(), 'src/host/render-core/NativeInvokeQueue.ts'),
@@ -238,6 +297,34 @@ describe('NativeInvokeQueue causal coalescing', () => {
 });
 
 describe('NativeInvokeQueue development timing', () => {
+  it('keeps live terminal timing when an active invocation crosses a recording boundary', async () => {
+    let token = Symbol('first-recording');
+    let now = 0;
+    const gate = deferred<unknown>();
+    const events: NativeInvokeTimingEvent[] = [];
+    const queue = new NativeInvokeQueue(
+      () => gate.promise,
+      () => null,
+      undefined,
+      {
+        recordingToken: () => token,
+        now: () => now,
+        onTiming: (event) => events.push(event),
+      },
+    );
+
+    const active = queue.invoke('frame_commit');
+    token = Symbol('second-recording');
+    now = 20;
+    gate.resolve('ok');
+    await active;
+
+    expect(events.map(({ phase, recordable }) => [phase, recordable])).toEqual([
+      ['dispatch', true],
+      ['fulfilled', false],
+    ]);
+  });
+
   it('takes no clocks when replacing work retained from a stopped recording', async () => {
     let token: symbol | null = recordingToken;
     const now = vi.fn(() => 10);

@@ -39,10 +39,13 @@ export interface HostCounts {
    *  `collect.ts`'s `PERF_METRICS` — no committed script needs it distinct from
    *  `framesSignalled`. Kept on `HostCounts` for a future viewport-focused metric to read. */
   viewportPushes: number;
-  /** `setModifier` + `setModifierBox` + `setModifierCorner` invocations — one per node whose
-   *  live-gesture override changed this frame. Summed across the three because a gesture's kind
-   *  fixes which one it uses, so no script can move two of them at once. */
+  /** Modifier commands crossing the host seam. A shared group definition and a scalar group
+   *  update each count once; the legacy per-node calls each count once. */
   modifierPushes: number;
+  /** Node ids crossing the host seam in modifier commands. Per-node calls contribute one,
+   *  a group definition contributes its membership length, and scalar group updates contribute
+   *  zero. This separates one-time O(N) membership from O(1) steady-state updates. */
+  modifierIds: number;
   /** `cleanModifiers` invocations. Counted for seam completeness but NOT one of `PERF_METRICS`:
    *  it reads exactly 1 per gesture whatever the scene or selection size, and an extra clean
    *  forces a reapply-everything pass that `modifierPushes` already registers. */
@@ -60,6 +63,7 @@ function zeroCounts(): HostCounts {
     renderCalls: 0,
     viewportPushes: 0,
     modifierPushes: 0,
+    modifierIds: 0,
     modifierCleans: 0,
   };
 }
@@ -112,6 +116,14 @@ export function createRecordingHost(): {
     setBackground(_bgColor: number, _dotColor: number, _pattern: number): void {},
     setModifier(_internedId: number, _tx: number, _ty: number): void {
       counts.modifierPushes += 1;
+      counts.modifierIds += 1;
+    },
+    setModifierGroup(internedIds: Uint32Array, _tx: number, _ty: number): void {
+      counts.modifierPushes += 1;
+      counts.modifierIds += internedIds.length;
+    },
+    updateModifierGroup(_tx: number, _ty: number): void {
+      counts.modifierPushes += 1;
     },
     setModifierBox(
       _internedId: number,
@@ -124,6 +136,7 @@ export function createRecordingHost(): {
       _flipHorizontal: boolean,
     ): void {
       counts.modifierPushes += 1;
+      counts.modifierIds += 1;
     },
     setModifierCorner(
       _internedId: number,
@@ -133,6 +146,7 @@ export function createRecordingHost(): {
       _r3: number,
     ): void {
       counts.modifierPushes += 1;
+      counts.modifierIds += 1;
     },
     cleanModifiers(): void {
       counts.modifierCleans += 1;

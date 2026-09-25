@@ -1,4 +1,5 @@
-import { ensureAssetLoaded, hasAsset } from '../channels/assetRegistry';
+import type { AssetRegistry } from '../channels/assetRegistry';
+import { createCacheScope } from '@repo/shared';
 
 /**
  * The wire id space + structure mirror the {@link DeltaSerializerV2} writes
@@ -16,9 +17,20 @@ import { ensureAssetLoaded, hasAsset } from '../channels/assetRegistry';
  */
 export class DeltaWireRegistry {
   private readonly onRetire: ((nodeId: string) => void) | undefined;
+  private readonly cacheScope = createCacheScope();
+  private readonly assets: AssetRegistry | null;
 
-  constructor(onRetire?: (nodeId: string) => void) {
+  constructor(onRetire?: (nodeId: string) => void, assets?: AssetRegistry) {
     this.onRetire = onRetire;
+    this.assets = assets ?? null;
+    this.cacheScope.own(() => {
+      this.writingAssetSources = null;
+      this.nextInternId = 1;
+      this.nextAssetId = 1;
+      this.nextFontId = 1;
+      this.nextFontFaceId = 0x8000_0000;
+      this.nextComponentPropDefId = 1;
+    });
   }
 
   /**
@@ -26,7 +38,7 @@ export class DeltaWireRegistry {
    * protocol speaks. Monotonic counter starting at 1 — 0 is reserved for the
    * root / null parent. REMOVE retires an id (the number is NOT reused).
    */
-  private readonly interned = new Map<string, number>();
+  private readonly interned = this.cacheScope.map<string, number>();
   private nextInternId = 1;
 
   /**
@@ -34,9 +46,12 @@ export class DeltaWireRegistry {
    * actual bytes transfer is task C.5 — only the id crosses the wire here.
    * NOT reset by a bulk: asset identity outlives the node id space.
    */
-  private readonly assetIds = new Map<string, number>();
+  private readonly assetIds = this.cacheScope.map<string, number>();
   private nextAssetId = 1;
-  private readonly nodeAssetSources = new Map<string, Set<string>>();
+  private readonly nodeAssetSources = this.cacheScope.map<
+    string,
+    Set<string>
+  >();
   private writingAssetSources: Set<string> | null = null;
 
   /** Track the exact image references emitted by each live node's wire record. */
@@ -54,11 +69,13 @@ export class DeltaWireRegistry {
   }
 
   async awaitReferencedAssets(): Promise<boolean> {
+    const assets = this.assets;
+    if (assets === null) return true;
     const sources = new Set(
       [...this.nodeAssetSources.values()].flatMap((values) => [...values]),
     );
-    await Promise.all([...sources].map((src) => ensureAssetLoaded(src)));
-    return [...sources].every((src) => hasAsset(src));
+    await Promise.all([...sources].map((src) => assets.ensureLoaded(src)));
+    return [...sources].every((src) => assets.has(src));
   }
 
   /**
@@ -67,7 +84,7 @@ export class DeltaWireRegistry {
    * — like `assetIds` — font identity outlives the node id space and is NOT
    * reset by a bulk.
    */
-  private readonly fontIds = new Map<string, number>();
+  private readonly fontIds = this.cacheScope.map<string, number>();
   private nextFontId = 1;
 
   /**
@@ -76,7 +93,7 @@ export class DeltaWireRegistry {
    * half of u32 is reserved for them so a subset id can never accidentally
    * equal its logical family id (canonical faces deliberately use that equality).
    */
-  private readonly fontFaceIds = new Map<string, number>();
+  private readonly fontFaceIds = this.cacheScope.map<string, number>();
   private nextFontFaceId = 0x8000_0000;
 
   /**
@@ -88,7 +105,7 @@ export class DeltaWireRegistry {
    * font / asset intern maps, monotonic from 1 and NOT reset by a bulk (property
    * identity outlives the node id space).
    */
-  private readonly componentPropDefIds = new Map<string, number>();
+  private readonly componentPropDefIds = this.cacheScope.map<string, number>();
   private nextComponentPropDefId = 1;
 
   /**
@@ -98,14 +115,14 @@ export class DeltaWireRegistry {
    * `removeNode` surfaces only the container's id, so descendants are walked
    * through this map — fixing v1's accepted intern leak). Cleared on a bulk.
    */
-  readonly childOrder = new Map<string | null, string[]>();
+  readonly childOrder = this.cacheScope.map<string | null, string[]>();
 
   /** Parent each emitted node was last serialized under (`null` = root).
    *  Cleared on a bulk. */
-  readonly parentOf = new Map<string, string | null>();
+  readonly parentOf = this.cacheScope.map<string, string | null>();
 
   /** Ids a REMOVE retired, so a later intern can tell a RETURN from a debut. */
-  private readonly retired = new Set<string>();
+  private readonly retired = this.cacheScope.set<string>();
 
   /** Intern a node id, assigning a fresh monotonic u32 on first sight. */
   intern(nodeId: string): number {
@@ -159,7 +176,7 @@ export class DeltaWireRegistry {
     if (existing !== undefined) return existing;
     const id = this.nextAssetId++;
     this.assetIds.set(src, id);
-    void ensureAssetLoaded(src);
+    void this.assets?.ensureLoaded(src);
     return id;
   }
 
@@ -227,6 +244,10 @@ export class DeltaWireRegistry {
     // number that changed inside it — and every retired id is forgotten with the
     // id space it belonged to.
     this.retired.clear();
+  }
+
+  dispose(): void {
+    this.cacheScope.dispose();
   }
 
   /** Recursively retire a removed subtree's intern entries + order mirror. */

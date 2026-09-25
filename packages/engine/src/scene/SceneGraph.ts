@@ -141,7 +141,8 @@ export class SceneGraph {
     this.yNodes.unobserveDeep(this.observerCallback);
     this.subscriptions.clear();
     this.shadow.clear();
-    this.nodeIndex.clear();
+    this.nodeIndex.dispose();
+    this.batchSiblings.dispose();
     this.removedShadows.clear();
     this.hooks = undefined;
   }
@@ -164,7 +165,9 @@ export class SceneGraph {
 
   getNodeLive(id: string): BaseNode | undefined {
     const yNode = this.yNodes.get(id);
-    return yNode === undefined ? undefined : (rebuildShadow(yNode) ?? undefined);
+    return yNode === undefined
+      ? undefined
+      : (rebuildShadow(yNode) ?? undefined);
   }
 
   getAllNodes(): ReadonlyMap<string, BaseNode> {
@@ -354,8 +357,7 @@ export class SceneGraph {
       requestedParentId: parentId ?? null,
       nodeParentId: node.parentId,
       index: index ?? null,
-      preserveFractionalPosition:
-        options?.preserveFractionalPosition ?? false,
+      preserveFractionalPosition: options?.preserveFractionalPosition ?? false,
       transform: node.components.transform,
       alreadyExists: this.yNodes.has(node.id),
       yNodeCountBefore: this.yNodes.size,
@@ -388,12 +390,7 @@ export class SceneGraph {
           parentId ?? null,
           index,
         );
-        const yNode = buildNodeYMap(
-          node,
-          parentId ?? null,
-          sysIndex,
-          options,
-        );
+        const yNode = buildNodeYMap(node, parentId ?? null, sysIndex, options);
         this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
         populateNestedYTypes(yNode, node);
         this.batchSiblings.record(parentId ?? null, node.id, sysIndex);
@@ -698,6 +695,7 @@ export class SceneGraph {
     // Yjs can still deliver queued nested events for the same batch. Bail out
     // so we don't operate on cleared shadow/listener state.
     if (this.destroyed) return;
+    this.batchSiblings.clear();
     const batch = scanEvents(events, this.yNodes, this.shadow);
     if (batch.empty) return;
     devTrace('scene-graph.observer-batch.begin', () => ({

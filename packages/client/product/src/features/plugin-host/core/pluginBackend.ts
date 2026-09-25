@@ -12,6 +12,7 @@ import type {
 import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createTokenId } from '@repo/engine/tokens';
 import {
+  createCacheScope,
   generateId,
   isUniformValue,
   perCornerValue,
@@ -340,18 +341,30 @@ function createCrystalSurface(
   getActions: () => WorkspaceActions,
   pluginId?: string,
   doc?: WorkspaceDoc,
+  signal?: AbortSignal,
 ): {
   crystalSurface: CrystalSurface;
   readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']>;
 } {
-  const snapCache = new Map<string, NonNullable<CrystalScalar>>();
-  let lastSelection: string[] = [];
+  // One plugin-session cache: each rich read replaces its complete scene
+  // snapshot, and the session abort invalidates pending reads and releases it.
+  // Cardinality is bounded by the nodes in that one snapshot.
+  const cacheScope = createCacheScope();
+  const snapCache = cacheScope.map<string, NonNullable<CrystalScalar>>();
+  const lastSelection = cacheScope.slot<readonly string[]>(Object.freeze([]));
+
+  if (signal?.aborted) cacheScope.dispose();
+  else
+    signal?.addEventListener('abort', () => cacheScope.dispose(), {
+      once: true,
+    });
 
   /** Materialize one workspace snapshot and replace (not merge) the scalar cache. */
   function treeFromSnapshot(
     snap: Awaited<ReturnType<typeof surface.reads.snapshot>>,
+    cacheCurrentSnapshot: boolean,
   ): Map<string, CrystalRichNode> {
-    snapCache.clear();
+    if (cacheCurrentSnapshot) snapCache.clear();
     const childrenOf = new Map<string, string[]>();
     for (const [id, node] of snap.nodes) {
       const parent =
@@ -366,14 +379,17 @@ function createCrystalSurface(
         String(id),
         baseNodeToCrystalRich(node, childrenOf.get(String(id)) ?? []),
       );
-      snapCache.set(String(id), baseNodeToScalar(node));
+      if (cacheCurrentSnapshot)
+        snapCache.set(String(id), baseNodeToScalar(node));
     }
     return out;
   }
 
   /** One snapshot read → the whole page as CrystalRichNodes. */
   async function loadTree(): Promise<Map<string, CrystalRichNode>> {
-    return treeFromSnapshot(await surface.reads.snapshot());
+    const generation = cacheScope.capture();
+    const snapshot = await surface.reads.snapshot();
+    return treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
   }
 
   const crystalSurface: CrystalSurface = {
@@ -539,16 +555,22 @@ function createCrystalSurface(
     // SYNC reads — used only by the commit's external-ref pre-hydration; the rich
     // reads below warm the cache (they run in `loadActionReads` before commit).
     getNodeSnapshot: (id) => snapCache.get(id) ?? null,
-    getSelection: () => [...lastSelection],
+    getSelection: () => [...lastSelection.current],
 
     // ASYNC rich reads → surface.reads.
     getNodeRich: async (id) => (await loadTree()).get(id) ?? null,
     findAll: async () => [...(await loadTree()).values()],
     getSelectionRich: async () => {
-      const tree = await loadTree();
-      const ids = await surface.reads.getSelection();
-      lastSelection = ids.map(String);
-      return lastSelection.flatMap((id) =>
+      const generation = cacheScope.capture();
+      const [snapshot, ids] = await Promise.all([
+        surface.reads.snapshot(),
+        surface.reads.getSelection(),
+      ]);
+      const current = cacheScope.isCurrent(generation);
+      const tree = treeFromSnapshot(snapshot, current);
+      const selection = ids.map(String);
+      if (current) lastSelection.current = selection;
+      return selection.flatMap((id) =>
         tree.has(id) ? [tree.get(id)!] : [],
       );
     },
@@ -560,11 +582,12 @@ function createCrystalSurface(
   const readActionSnapshot: NonNullable<
     SessionBackend['readActionSnapshot']
   > = async () => {
+    const generation = cacheScope.capture();
     const [snapshot, selected] = await Promise.all([
       surface.reads.snapshot(),
       surface.reads.getSelection(),
     ]);
-    const tree = treeFromSnapshot(snapshot);
+    const tree = treeFromSnapshot(snapshot, cacheScope.isCurrent(generation));
     const all = [...tree.values()].map(crystalRichNodeToNeutral);
     const byId = new Map(all.map((node) => [String(node.id), node]));
     const selectionIds = selected.map((id) => nodeId(String(id)));
@@ -625,6 +648,7 @@ export function createPluginBackend(
     requireActions,
     pluginId,
     doc,
+    signal,
   );
   const crystalBackend = createCrystalBackend(crystalSurface);
   const stubs = unimplementedRuntimePorts('crystal');
