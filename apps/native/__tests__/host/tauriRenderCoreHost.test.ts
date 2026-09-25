@@ -51,6 +51,8 @@ const FRAME_RECORD = {
   SET_MODIFIER_BOX: 6,
   SET_MODIFIER_CORNER: 7,
   CLEAN_MODIFIERS: 8,
+  SET_MODIFIER_GROUP: 9,
+  UPDATE_MODIFIER_GROUP: 10,
 } as const;
 
 interface DecodedRecord {
@@ -85,13 +87,23 @@ function theFrame(invoke: ReturnType<typeof vi.fn>): DecodedRecord[] {
 
 /** Read a record body as f32s. */
 function f32s(record: DecodedRecord): number[] {
-  const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
-  return Array.from({ length: record.body.byteLength / 4 }, (_, i) => dv.getFloat32(i * 4, true));
+  const dv = new DataView(
+    record.body.buffer,
+    record.body.byteOffset,
+    record.body.byteLength,
+  );
+  return Array.from({ length: record.body.byteLength / 4 }, (_, i) =>
+    dv.getFloat32(i * 4, true),
+  );
 }
 
 /** Read a record body as `[id, ...f32s]` (the modifier record shape). */
 function idAndF32s(record: DecodedRecord): number[] {
-  const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
+  const dv = new DataView(
+    record.body.buffer,
+    record.body.byteOffset,
+    record.body.byteLength,
+  );
   const rest = Array.from(
     { length: (record.body.byteLength - 4) / 4 },
     (_, i) => dv.getFloat32(4 + i * 4, true),
@@ -109,7 +121,11 @@ function modifierBox(record: DecodedRecord): {
   flip: number;
   floats: number[];
 } {
-  const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
+  const dv = new DataView(
+    record.body.buffer,
+    record.body.byteOffset,
+    record.body.byteLength,
+  );
   return {
     id: dv.getUint32(0, true),
     flip: dv.getUint32(4, true),
@@ -121,8 +137,14 @@ function modifierBox(record: DecodedRecord): {
 
 /** Read a record body as u32s. */
 function u32s(record: DecodedRecord): number[] {
-  const dv = new DataView(record.body.buffer, record.body.byteOffset, record.body.byteLength);
-  return Array.from({ length: record.body.byteLength / 4 }, (_, i) => dv.getUint32(i * 4, true));
+  const dv = new DataView(
+    record.body.buffer,
+    record.body.byteOffset,
+    record.body.byteLength,
+  );
+  return Array.from({ length: record.body.byteLength / 4 }, (_, i) =>
+    dv.getUint32(i * 4, true),
+  );
 }
 
 describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () => {
@@ -143,7 +165,9 @@ describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () =
 
   it('delays later RenderHost commands until a slow first command settles', async () => {
     let releaseFirst!: (value: unknown) => void;
-    const first = new Promise((resolve) => { releaseFirst = resolve; });
+    const first = new Promise((resolve) => {
+      releaseFirst = resolve;
+    });
     const reached: string[] = [];
     const invoke = vi.fn<TauriInvoke>((cmd) => {
       reached.push(cmd);
@@ -165,14 +189,18 @@ describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () =
 
   it('latches dead ONCE on the first frame rejection, then no-ops all subsequent calls', async () => {
     const onHostDead = vi.fn();
-    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockRejectedValue(new Error('ipc down'));
     const host = make(invoke, onHostDead);
 
     host.setBackground(0x111111, 0x222222, 1);
     host.render(0, 16);
     await flush();
     expect(onHostDead).toHaveBeenCalledTimes(1);
-    expect(onHostDead).toHaveBeenCalledWith(expect.stringContaining('frame_commit'));
+    expect(onHostDead).toHaveBeenCalledWith(
+      expect.stringContaining('frame_commit'),
+    );
 
     invoke.mockClear();
     host.setViewport(1, 2, 3, 4, 5, 6);
@@ -187,7 +215,9 @@ describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () =
 
   it('settles a buffered delta promise when the host dies before the frame ships', async () => {
     const onHostDead = vi.fn();
-    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockRejectedValue(new Error('ipc down'));
     const host = make(invoke, onHostDead);
 
     // Kill the host with a frame in flight, then buffer a delta that will never
@@ -204,6 +234,36 @@ describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () =
 });
 
 describe('createTauriRenderCoreHost — binary payloads', () => {
+  it('sends group membership once and scalar updates as fixed-size records', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
+    const host = make(invoke);
+
+    host.setModifierGroup?.(Uint32Array.of(7, 11), 5, -3);
+    host.render(0, 16);
+    const first = decodeFrame(invoke.mock.calls[0]?.[1]);
+    expect(first).toHaveLength(1);
+    expect(first[0]?.tag).toBe(FRAME_RECORD.SET_MODIFIER_GROUP);
+    const firstView = new DataView(
+      first[0]!.body.buffer,
+      first[0]!.body.byteOffset,
+      first[0]!.body.byteLength,
+    );
+    expect(first[0]?.body.byteLength).toBe(20);
+    expect(firstView.getUint32(0, true)).toBe(2);
+    expect(firstView.getFloat32(4, true)).toBe(5);
+    expect(firstView.getFloat32(8, true)).toBe(-3);
+    expect(firstView.getUint32(12, true)).toBe(7);
+    expect(firstView.getUint32(16, true)).toBe(11);
+
+    await flush();
+    host.updateModifierGroup?.(8, 9);
+    host.render(0, 16);
+    const second = decodeFrame(invoke.mock.calls[1]?.[1]);
+    expect(second).toHaveLength(1);
+    expect(second[0]?.tag).toBe(FRAME_RECORD.UPDATE_MODIFIER_GROUP);
+    expect(f32s(second[0]!)).toEqual([8, 9]);
+  });
+
   it('carries the delta buffer through the frame verbatim', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const host = make(invoke);
@@ -280,7 +340,9 @@ describe('createTauriRenderCoreHost — binary payloads', () => {
     const frames = invoke.mock.calls.filter((c) => c[0] === 'frame_commit');
     expect(frames).toHaveLength(2);
     // A record must never leak from one frame into the next.
-    expect(decodeFrame(frames[1]?.[1]).map((r) => r.tag)).toEqual([FRAME_RECORD.SET_CHROME]);
+    expect(decodeFrame(frames[1]?.[1]).map((r) => r.tag)).toEqual([
+      FRAME_RECORD.SET_CHROME,
+    ]);
   });
 
   it('registerFont prefixes a 20-byte LE header [familyId, faceId, weight, style, flags]', () => {
@@ -415,9 +477,12 @@ describe('createTauriRenderCoreHost — applyDeltas i32 mapping', () => {
 describe('createTauriRenderCoreHost — acknowledged readiness', () => {
   it('stays unready until the first non-negative applyDeltas acknowledgement', async () => {
     let resolveApply!: (value: unknown) => void;
-    const invoke = vi.fn<TauriInvoke>(() => new Promise((resolve) => {
-      resolveApply = resolve;
-    }));
+    const invoke = vi.fn<TauriInvoke>(
+      () =>
+        new Promise((resolve) => {
+          resolveApply = resolve;
+        }),
+    );
     const onReady = vi.fn();
     const host = makeWithReadiness(invoke, onReady);
 
@@ -470,9 +535,12 @@ describe('createTauriRenderCoreHost — acknowledged readiness', () => {
 
   it('drops a successful acknowledgement that resolves after teardown', async () => {
     let resolveApply!: (value: unknown) => void;
-    const invoke = vi.fn<TauriInvoke>(() => new Promise((resolve) => {
-      resolveApply = resolve;
-    }));
+    const invoke = vi.fn<TauriInvoke>(
+      () =>
+        new Promise((resolve) => {
+          resolveApply = resolve;
+        }),
+    );
     const onReady = vi.fn();
     const host = makeWithReadiness(invoke, onReady);
 
@@ -506,13 +574,18 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
     const host = make(invoke);
     host.resizeSurface!(800, 600);
-    expect(invoke).toHaveBeenCalledWith('resize_surface', { width: 800, height: 600 });
+    expect(invoke).toHaveBeenCalledWith('resize_surface', {
+      width: 800,
+      height: 600,
+    });
   });
 });
 
 describe('createTauriRenderCoreHost — read-back cache + background refresh', () => {
   it('layoutSnapshot caches an ArrayBuffer result as a Uint8Array', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
     const host = make(invoke);
     expect(host.layoutSnapshot(2)).toBeNull();
     await flush();
@@ -688,13 +761,56 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
   it('readFrameMetrics dedups concurrent in-flight refreshes', () => {
     let resolveIt: (v: unknown) => void = () => {};
     const invoke = vi.fn<TauriInvoke>((cmd) =>
-      cmd === 'read_frame_metrics' ? new Promise((res) => (resolveIt = res)) : Promise.resolve(undefined),
+      cmd === 'read_frame_metrics'
+        ? new Promise((res) => (resolveIt = res))
+        : Promise.resolve(undefined),
     );
     const host = make(invoke);
     host.readFrameMetrics!();
     host.readFrameMetrics!(); // in-flight → deduped, no second invoke
     expect(invoke).toHaveBeenCalledTimes(1);
     resolveIt(new ArrayBuffer(FRAME_METRICS_BYTES));
+  });
+
+  it('keeps observational metrics reads out of the mutation queue', async () => {
+    let resolveFirstFrame!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'frame_commit' && resolveFirstFrame === undefined) {
+        return new Promise((resolve) => {
+          resolveFirstFrame = resolve;
+        });
+      }
+      if (command === 'read_frame_metrics') {
+        return Promise.resolve(new ArrayBuffer(FRAME_METRICS_BYTES));
+      }
+      return Promise.resolve(0);
+    });
+    const host = make(invoke);
+
+    host.setModifier(7, 1, 1);
+    host.render(0, 16);
+    host.readFrameMetrics!();
+    host.setModifier(7, 2, 2);
+    host.render(0, 16);
+    host.setModifier(7, 3, 3);
+    host.render(0, 16);
+
+    // The metrics observation starts even while the first mutation is awaiting
+    // its acknowledgement. It therefore cannot sit between the two pending
+    // state frames and prevent the older one from being replaced.
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      'frame_commit',
+      'read_frame_metrics',
+    ]);
+
+    resolveFirstFrame(0);
+    await flush();
+
+    const frames = invoke.mock.calls.filter(
+      ([command]) => command === 'frame_commit',
+    );
+    expect(frames).toHaveLength(2);
+    expect(idAndF32s(decodeFrame(frames[1]?.[1])[0]!)).toEqual([7, 3, 3]);
   });
 
   it('publishes a current-host metrics refresh across a scene delta', async () => {
@@ -728,11 +844,22 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
    * own cycle and the numbers ride in on the same read-back.
    */
   it('readFrameMetrics carries the render thread’s own frame timing', async () => {
-    const buf = new ArrayBuffer(FRAME_METRICS_BYTES + NATIVE_PRESENT_METRICS_BYTES);
+    const buf = new ArrayBuffer(
+      FRAME_METRICS_BYTES + NATIVE_PRESENT_METRICS_BYTES,
+    );
     const view = new DataView(buf);
     view.setUint32(4, 9, true); // tilesPainted, in the shared block
-    [NATIVE_PRESENT_METRICS_MAGIC, 16_600, 1_100, 2_200, 3_300, 10_000, 42, 1].forEach(
-      (value, index) => view.setUint32(FRAME_METRICS_BYTES + index * 4, value, true),
+    [
+      NATIVE_PRESENT_METRICS_MAGIC,
+      16_600,
+      1_100,
+      2_200,
+      3_300,
+      10_000,
+      42,
+      1,
+    ].forEach((value, index) =>
+      view.setUint32(FRAME_METRICS_BYTES + index * 4, value, true),
     );
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(buf);
     const host = make(invoke);
@@ -760,20 +887,33 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
    * `null`, never a zeroed reading.
    */
   it('reports a missing present block as null, not as a zero frame time', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new ArrayBuffer(FRAME_METRICS_BYTES));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValue(new ArrayBuffer(FRAME_METRICS_BYTES));
     const host = make(invoke);
 
-    expect((host.readFrameMetrics!() as NativeFrameMetricsSnapshot).nativePresent).toBeNull();
+    expect(
+      (host.readFrameMetrics!() as NativeFrameMetricsSnapshot).nativePresent,
+    ).toBeNull();
     await flush();
-    expect((host.readFrameMetrics!() as NativeFrameMetricsSnapshot).nativePresent).toBeNull();
+    expect(
+      (host.readFrameMetrics!() as NativeFrameMetricsSnapshot).nativePresent,
+    ).toBeNull();
     host.teardown();
   });
 
   it('samplePixel parses the 4 sampled bytes to RGBA 0-1', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([255, 128, 0, 255]));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValue(new Uint8Array([255, 128, 0, 255]));
     const host = make(invoke);
     const px = await host.samplePixel(3, 4);
-    expect(invoke).toHaveBeenCalledWith('sample_pixels', { x: 3, y: 4, w: 1, h: 1 });
+    expect(invoke).toHaveBeenCalledWith('sample_pixels', {
+      x: 3,
+      y: 4,
+      w: 1,
+      h: 1,
+    });
     expect(px).not.toBeNull();
     expect(px!.r).toBeCloseTo(1);
     expect(px!.g).toBeCloseTo(128 / 255);
@@ -795,14 +935,20 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
       // Framed as `[status u8][reportLen u32 LE][report][pdf]`,
       // so the degradation report reaches the caller with its own export.
       if (command === 'export_node_pdf')
-        return Promise.resolve(Uint8Array.from([3, 2, 0, 0, 0, 0x5b, 0x5d, 7, 8]));
+        return Promise.resolve(
+          Uint8Array.from([3, 2, 0, 0, 0, 0x5b, 0x5d, 7, 8]),
+        );
       return Promise.resolve(undefined);
     });
     const host = make(invoke);
 
     const applied = host.applyDeltas(new Uint8Array([1]).buffer);
     host.render();
-    const pdf = host.exportTransport!.submit({ kind: 'pdf', nodeId: 9, contentsOnly: false });
+    const pdf = host.exportTransport!.submit({
+      kind: 'pdf',
+      nodeId: 9,
+      contentsOnly: false,
+    });
 
     await flush();
     expect(reached).toEqual(['frame_commit']);
@@ -837,22 +983,25 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
         reportJson: '',
       },
     ],
-  ])('publishes direct PDF terminal status %i from the Tauri frame', async (status, expected) => {
-    const invoke = vi.fn<TauriInvoke>((command) =>
-      command === 'export_node_pdf'
-        ? Promise.resolve(Uint8Array.from([status, 0, 0, 0, 0]))
-        : Promise.resolve(undefined),
-    );
-    const host = make(invoke);
+  ])(
+    'publishes direct PDF terminal status %i from the Tauri frame',
+    async (status, expected) => {
+      const invoke = vi.fn<TauriInvoke>((command) =>
+        command === 'export_node_pdf'
+          ? Promise.resolve(Uint8Array.from([status, 0, 0, 0, 0]))
+          : Promise.resolve(undefined),
+      );
+      const host = make(invoke);
 
-    const pdf = host.exportTransport!.submit({
-      kind: 'pdf',
-      nodeId: 9,
-      contentsOnly: false,
-    });
+      const pdf = host.exportTransport!.submit({
+        kind: 'pdf',
+        nodeId: 9,
+        contentsOnly: false,
+      });
 
-    await expect(pdf.result).resolves.toEqual(expected);
-  });
+      await expect(pdf.result).resolves.toEqual(expected);
+    },
+  );
 
   it('latches one fatal host notification when an accepted export loses its host', async () => {
     const onHostDead = vi.fn();
@@ -939,7 +1088,9 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
 describe('createTauriRenderCoreHost — teardown', () => {
   it('teardown clears caches + latches dead WITHOUT calling onHostDead', async () => {
     const onHostDead = vi.fn();
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValue(new Uint8Array([1, 2, 3]));
     const host = make(invoke, onHostDead);
     host.layoutSnapshot(1);
     await flush();
@@ -965,7 +1116,9 @@ describe('createTauriRenderCoreHost — teardown', () => {
       releaseFrame = resolve;
     });
     const invoke = vi.fn<TauriInvoke>((command) =>
-      command === 'frame_commit' ? frame : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
+      command === 'frame_commit'
+        ? frame
+        : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
     );
     const host = make(invoke);
 
@@ -1019,26 +1172,31 @@ describe('createTauriRenderCoreHost — teardown', () => {
         new DataView(bytes).setUint32(4, 9, true);
         return bytes;
       })(),
-      read: (host: ReturnType<typeof make>) => host.readFrameMetrics!().tilesPainted,
+      read: (host: ReturnType<typeof make>) =>
+        host.readFrameMetrics!().tilesPainted,
       empty: 0,
     },
-  ])('ignores late $name results after teardown', async ({ start, result, read, empty }) => {
-    let resolveRead!: (value: unknown) => void;
-    const invoke = vi.fn<TauriInvoke>(() =>
-      new Promise((resolve) => {
-        resolveRead = resolve;
-      }),
-    );
-    const host = make(invoke);
+  ])(
+    'ignores late $name results after teardown',
+    async ({ start, result, read, empty }) => {
+      let resolveRead!: (value: unknown) => void;
+      const invoke = vi.fn<TauriInvoke>(
+        () =>
+          new Promise((resolve) => {
+            resolveRead = resolve;
+          }),
+      );
+      const host = make(invoke);
 
-    start(host);
-    host.teardown();
-    resolveRead(result);
-    await flush();
+      start(host);
+      host.teardown();
+      resolveRead(result);
+      await flush();
 
-    expect(read(host)).toEqual(empty);
-    expect(invoke).toHaveBeenCalledOnce();
-  });
+      expect(read(host)).toEqual(empty);
+      expect(invoke).toHaveBeenCalledOnce();
+    },
+  );
 
   it('does not touch the native layer after explicit teardown', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
@@ -1061,7 +1219,9 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
 
   it('setCanvasActive STILL invokes after the host latches dead (other voids do not)', async () => {
     const onHostDead = vi.fn();
-    const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockRejectedValue(new Error('ipc down'));
     const host = make(invoke, onHostDead);
 
     // Latch dead via the first frame rejection.
@@ -1085,11 +1245,11 @@ describe('createTauriRenderCoreHost — layer lifecycle', () => {
 
 describe('createTauriRenderCoreHost — queue coalescing', () => {
   /**
-   * `resize_surface` and viewport-only frames are total-state pushes, so a newer
-   * queued value can replace an older one without changing the final state.
+   * `resize_surface` and state-only frames are total-state pushes, so queued
+   * state logs can be compacted without changing the final state.
    *
-   * Every other `frame_commit` remains a barrier: it may carry an incremental
-   * delta, chrome, background, or modifiers whose ordering must be preserved.
+   * A `frame_commit` carrying an incremental delta remains a barrier: dropping
+   * or reordering one loses authored edits.
    */
   function withBlockedQueue() {
     let release!: (value: unknown) => void;
@@ -1123,9 +1283,9 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     release(0);
     await flush();
 
-    expect(calls.filter(([c]) => c === 'resize_surface').map(([, a]) => a)).toEqual([
-      { width: 300, height: 300 },
-    ]);
+    expect(
+      calls.filter(([c]) => c === 'resize_surface').map(([, a]) => a),
+    ).toEqual([{ width: 300, height: 300 }]);
   });
 
   it('collapses queued viewport-only frames into the newest camera state', async () => {
@@ -1149,7 +1309,56 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     expect(f32s(viewport!)).toEqual([3, 30, 1, 800, 600, 2]);
   });
 
-  it('never collapses frame_commit — each frame carries unique edits', async () => {
+  it('compacts queued modifier frames to their equivalent latest state', async () => {
+    const { host, calls, release } = withBlockedQueue();
+
+    host.setModifier(7, 1, 2);
+    host.setModifier(8, 3, 4);
+    host.render(0, 16);
+    host.setModifier(7, 5, 6);
+    host.setViewport(30, 40, 2, 800, 600, 2);
+    host.render(0, 16);
+
+    release(0);
+    await flush();
+    await flush();
+
+    const frames = calls.filter(([c]) => c === 'frame_commit');
+    expect(frames).toHaveLength(2);
+    const records = decodeFrame(frames[1]?.[1]);
+    expect(records.map((record) => record.tag)).toEqual([
+      FRAME_RECORD.SET_VIEWPORT,
+      FRAME_RECORD.SET_MODIFIER,
+      FRAME_RECORD.SET_MODIFIER,
+    ]);
+    expect(idAndF32s(records[1]!)).toEqual([7, 5, 6]);
+    expect(idAndF32s(records[2]!)).toEqual([8, 3, 4]);
+  });
+
+  it('treats cleanModifiers as a reset while compacting queued state', async () => {
+    const { host, calls, release } = withBlockedQueue();
+
+    host.setModifier(7, 1, 2);
+    host.render(0, 16);
+    host.cleanModifiers();
+    host.setModifier(8, 3, 4);
+    host.render(0, 16);
+
+    release(0);
+    await flush();
+    await flush();
+
+    const frames = calls.filter(([c]) => c === 'frame_commit');
+    expect(frames).toHaveLength(2);
+    const records = decodeFrame(frames[1]?.[1]);
+    expect(records.map((record) => record.tag)).toEqual([
+      FRAME_RECORD.CLEAN_MODIFIERS,
+      FRAME_RECORD.SET_MODIFIER,
+    ]);
+    expect(idAndF32s(records[1]!)).toEqual([8, 3, 4]);
+  });
+
+  it('never compacts across incremental delta frames', async () => {
     const { host, calls, release } = withBlockedQueue();
 
     host.applyDeltas(new Uint8Array([2]).buffer);
@@ -1165,11 +1374,14 @@ describe('createTauriRenderCoreHost — queue coalescing', () => {
     // snapshot, so a dropped frame loses those edits for good.
     const frames = calls.filter(([c]) => c === 'frame_commit');
     expect(frames).toHaveLength(3);
-    expect(decodeFrame(frames[1]?.[1]).map((r) => Array.from(r.body))).toEqual([[2]]);
-    expect(decodeFrame(frames[2]?.[1]).map((r) => Array.from(r.body))).toEqual([[3]]);
+    expect(decodeFrame(frames[1]?.[1]).map((r) => Array.from(r.body))).toEqual([
+      [2],
+    ]);
+    expect(decodeFrame(frames[2]?.[1]).map((r) => Array.from(r.body))).toEqual([
+      [3],
+    ]);
   });
 });
-
 
 describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
   /**
@@ -1237,10 +1449,16 @@ describe('createTauriRenderCoreHost — frame batching (atomicity)', () => {
     // repaint DURING a window drag, not wait for a frame), and font/asset bytes
     // must land before any frame whose delta references them.
     host.resizeSurface(1600, 1200);
-    host.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
+    host.registerFont(1, 1, new Uint8Array([1]), {
+      weight: 400,
+      italic: false,
+    });
     await flush();
 
-    expect(invoke.mock.calls.map((c) => c[0])).toEqual(['resize_surface', 'register_font']);
+    expect(invoke.mock.calls.map((c) => c[0])).toEqual([
+      'resize_surface',
+      'register_font',
+    ]);
   });
 
   it('resolves the applyDeltas status from the flushed frame reply', async () => {

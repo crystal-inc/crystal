@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
@@ -18,9 +18,15 @@ function makeGraph(): SceneGraph {
 describe('getSnapTargets', () => {
   it('returns other root nodes as siblings for a root-level node', () => {
     const g = makeGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 200, y: 0, width: 50, height: 50, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 100, y: 0, width: 50, height: 50, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 200, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(a);
     g.addNode(b);
     g.addNode(c);
@@ -34,10 +40,16 @@ describe('getSnapTargets', () => {
 
   it('returns siblings + parent for a node inside a frame', () => {
     const g = makeGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
-    const a = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
 
@@ -50,7 +62,9 @@ describe('getSnapTargets', () => {
 
   it('excludes the node itself', () => {
     const g = makeGraph();
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(a);
 
     const targets = getSnapTargets(g, [a.id]);
@@ -60,11 +74,19 @@ describe('getSnapTargets', () => {
 
   it('handles multiple selected nodes with deduplication', () => {
     const g = makeGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+    });
     g.addNode(frame);
-    const a = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
-    const b = createNode('rect', { transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 } });
-    const c = createNode('rect', { transform: { x: 200, y: 10, width: 50, height: 50, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
+    const b = createNode('rect', {
+      transform: { x: 100, y: 10, width: 50, height: 50, rotation: 0 },
+    });
+    const c = createNode('rect', {
+      transform: { x: 200, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(a, frame.id);
     g.addNode(b, frame.id);
     g.addNode(c, frame.id);
@@ -78,6 +100,30 @@ describe('getSnapTargets', () => {
     expect(ids).not.toContain(b.id);
     // No duplicates
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('scans one shared sibling collection only once', () => {
+    const g = makeGraph();
+    const nodes = Array.from({ length: 5 }, (_, index) =>
+      createNode('rect', {
+        transform: {
+          x: index * 100,
+          y: 0,
+          width: 50,
+          height: 50,
+          rotation: 0,
+        },
+      }),
+    );
+    for (const node of nodes) g.addNode(node);
+    const getRootIds = vi.spyOn(g, 'getRootIds');
+
+    getSnapTargets(
+      g,
+      nodes.slice(0, 4).map((node) => node.id),
+    );
+
+    expect(getRootIds).toHaveBeenCalledOnce();
   });
 
   it('returns empty for unknown node', () => {

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { createCacheScope } from '@repo/shared';
 import { WORK_SURFACE_CORNER_RADIUS, WORK_SURFACE_GUTTER } from '../../metrics';
 import {
   createWorkSurfaceContourPath,
@@ -347,7 +348,14 @@ export async function createContourShadowRasters(
 // by stretching and translating what is already baked.
 // ---------------------------------------------------------------------------
 
-const cache = new Map<string, ContourShadowRasters>();
+// Two themes across the usual DPR/geometry variants fit without rebaking.
+// Custom themes and display changes remain correct after eviction; they simply
+// bake again instead of retaining canvas backing stores for the whole process.
+const MAX_CACHED_RASTER_VARIANTS = 8;
+const rasterCacheScope = createCacheScope();
+const cache = rasterCacheScope.boundedMap<string, ContourShadowRasters>(
+  MAX_CACHED_RASTER_VARIANTS,
+);
 const inFlight = new Set<string>();
 const listeners = new Set<() => void>();
 

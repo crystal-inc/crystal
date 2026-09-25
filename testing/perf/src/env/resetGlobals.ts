@@ -20,6 +20,6 @@ export function resetModuleGlobals(): void {
   // - `generateId()`'s counter — ids differ, but the delta interns them to integers.
   // - `Math.random()` jitter in `jittered-fractional-indexing` — varies `sys:index` content
   //   and length, but REORDER records carry interned ids, not index strings.
-  // - `setAssetByteResolver` and the scene store's stale `graph` pointer — both overwritten
-  //   by the next boot before any frame is measured.
+  // - image bytes — each render engine owns and disposes its own registry.
+  // - the scene store's stale `graph` pointer — overwritten by the next boot.
 }

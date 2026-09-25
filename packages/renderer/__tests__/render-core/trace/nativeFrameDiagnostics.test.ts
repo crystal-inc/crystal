@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   analyzeNativeFrameDiagnostics,
+  summarizeNativeFrameDiagnostics,
   type NativeDiagnosticMetric,
 } from '../../../src/render-core/trace/analyzer/nativeFrameDiagnostics';
 
@@ -338,5 +339,130 @@ describe('analyzeNativeFrameDiagnostics', () => {
         [{ id: Number.MAX_SAFE_INTEGER + 1, name: 'phase', unit: 'us' }],
       ),
     ).toThrow('native diagnostic metric catalog is invalid');
+  });
+});
+
+describe('summarizeNativeFrameDiagnostics', () => {
+  it('ranks function self time and keeps queue delay separate from renderer time', () => {
+    const metric = (
+      p95: number,
+      unit: string = 'us',
+    ): {
+      unit: string;
+      samples: number;
+      p50: number;
+      p95: number;
+      p99: number;
+    } => ({
+      unit,
+      samples: 5,
+      p50: p95 / 2,
+      p95,
+      p99: p95 * 1.2,
+    });
+    const report = {
+      issues: ['one analysis warning'],
+      frames: [
+        {
+          key: 'a',
+          sessionId: 's',
+          producerId: 1,
+          nativeFrameId: 1,
+          complete: true,
+          issues: [],
+          metrics: {},
+        },
+        {
+          key: 'b',
+          sessionId: 's',
+          producerId: 1,
+          nativeFrameId: 2,
+          complete: false,
+          issues: ['missing shard'],
+          metrics: {},
+        },
+      ],
+      incompleteFrameCount: 1,
+      nativeDurations: [],
+      nativeDurationPercentiles: { ...metric(18_000), unit: 'us' as const },
+      phasePercentiles: {
+        'function.delta_model.calls': metric(200, 'count'),
+        'function.delta_model.inclusive_us': metric(12_000),
+        'function.delta_model.self_us': metric(9_000),
+        'function.delta_model.max_us': metric(8_000),
+        'function.tile_raster.calls': metric(30, 'count'),
+        'function.tile_raster.inclusive_us': metric(6_000),
+        'function.tile_raster.self_us': metric(5_000),
+        'function.tile_raster.max_us': metric(3_000),
+        delta_apply_us: metric(13_000),
+        'native.render_us': metric(7_000),
+      },
+      queueEvents: [
+        {
+          sessionId: 's',
+          producerId: 1,
+          phase: 2,
+          originalWaitMs: 40,
+          survivingWaitMs: 5,
+          ipcServiceMs: 80,
+          totalAgeMs: 120,
+          backlogAtEnqueue: 12,
+          pendingAtDispatch: 3,
+          coalescedTotal: 7,
+          commandClass: 1,
+          queueSequence: 1,
+        },
+        // A readback must not contaminate the frame-commit queue diagnosis.
+        {
+          sessionId: 's',
+          producerId: 1,
+          phase: 2,
+          originalWaitMs: 999,
+          survivingWaitMs: 999,
+          ipcServiceMs: 999,
+          totalAgeMs: 999,
+          backlogAtEnqueue: 999,
+          pendingAtDispatch: 999,
+          coalescedTotal: 999,
+          commandClass: 3,
+          queueSequence: 2,
+        },
+      ],
+    };
+
+    const summary = summarizeNativeFrameDiagnostics(report, 1);
+
+    expect(summary.integrity).toEqual({
+      totalFrames: 2,
+      completeFrames: 1,
+      incompleteFrames: 1,
+      issues: ['one analysis warning'],
+    });
+    expect(summary.functions).toHaveLength(1);
+    expect(summary.functions[0]).toMatchObject({
+      name: 'delta_model',
+      selfUs: { p95: 9_000 },
+      inclusiveUs: { p95: 12_000 },
+      calls: { p95: 200 },
+    });
+    expect(summary.phases).toEqual([
+      {
+        name: 'delta_apply_us',
+        timing: expect.objectContaining({ p95: 13_000 }),
+      },
+    ]);
+    expect(summary.frameCommitQueue).toMatchObject({
+      events: 1,
+      serviceMs: { p95: 80 },
+      totalAgeMs: { p95: 120 },
+      backlogAtEnqueue: { p95: 12 },
+    });
+  });
+
+  it('rejects a non-positive report limit', () => {
+    const empty = analyzeNativeFrameDiagnostics([], catalog);
+    expect(() => summarizeNativeFrameDiagnostics(empty, 0)).toThrow(
+      'summary limit must be a positive integer',
+    );
   });
 });

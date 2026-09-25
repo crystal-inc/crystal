@@ -1,17 +1,17 @@
-use skia_safe::{gpu, AlphaType, ColorType, ImageInfo, Surface};
-use crate::render::{LodFlags, Viewport, paint_tile};
+use super::tile_space::tile_on_screen;
+use super::{alloc_render_target, RenderState};
 use crate::render::bleed::bake_tile_with_bleed;
 use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::paint::relevant_ids_for_tile;
 use crate::render::text::TextLayoutProvider;
+use crate::render::{paint_tile, LodFlags, Viewport};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid, tile_baked_world_rect};
+use crate::tiles::grid::{tile_baked_world_rect, Tile, TileGrid, TILE_SIZE};
 use crate::tiles::pool::TexturePool;
-use super::{RenderState, alloc_render_target};
-use super::tile_space::tile_on_screen;
+use skia_safe::{gpu, AlphaType, ColorType, ImageInfo, Surface};
 
 /// Memoize the diagnostic fingerprint against every input that can change its
 /// candidate set. Resource completion may change membership without an authored
@@ -25,7 +25,11 @@ struct ContentHashInputs {
 
 impl ContentHashInputs {
     fn new(epoch: u64, grid: &TileGrid, factor: f32) -> Self {
-        Self { epoch, membership: grid.membership_revision(), factor: factor.to_bits() }
+        Self {
+            epoch,
+            membership: grid.membership_revision(),
+            factor: factor.to_bits(),
+        }
     }
 }
 
@@ -38,26 +42,44 @@ impl ContentHashCache {
     /// Painting already needs this fingerprint. Publish the same observation to
     /// the diagnostic memo so finalization does not query/sort that tile again.
     pub(super) fn record(
-        &mut self, tile: Tile, epoch: u64, grid: &TileGrid,
-        pool: &ShapesPool, modifiers: &Modifiers, factor: f32,
+        &mut self,
+        tile: Tile,
+        epoch: u64,
+        grid: &TileGrid,
+        pool: &ShapesPool,
+        modifiers: &Modifiers,
+        factor: f32,
     ) -> u64 {
-    #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileFingerprint);
+        #[cfg(debug_assertions)]
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::TileFingerprint,
+        );
 
         let hash = tile_content_hash(grid, pool, modifiers, tile, factor);
-        self.entries.insert(tile, (ContentHashInputs::new(epoch, grid, factor), hash));
+        self.entries
+            .insert(tile, (ContentHashInputs::new(epoch, grid, factor), hash));
         hash
     }
 
     fn current(
-        &mut self, tile: Tile, epoch: u64, grid: &TileGrid,
-        pool: &ShapesPool, modifiers: &Modifiers, factor: f32,
+        &mut self,
+        tile: Tile,
+        epoch: u64,
+        grid: &TileGrid,
+        pool: &ShapesPool,
+        modifiers: &Modifiers,
+        factor: f32,
     ) -> (u64, bool) {
         let inputs = ContentHashInputs::new(epoch, grid, factor);
         if let Some(&(cached, hash)) = self.entries.get(&tile) {
-            if cached == inputs { return (hash, false); }
+            if cached == inputs {
+                return (hash, false);
+            }
         }
-        (self.record(tile, epoch, grid, pool, modifiers, factor), true)
+        (
+            self.record(tile, epoch, grid, pool, modifiers, factor),
+            true,
+        )
     }
 
     pub(super) fn remove(&mut self, tile: Tile) {
@@ -112,7 +134,6 @@ pub(super) fn tile_content_hash(
     h
 }
 
-
 /// Content-staleness scan over every cached tile: returns
 /// `(stale_content_tiles, visible_cached_tiles)`. For each cached tile that
 /// projects onto the LIVE screen, recompute its content fingerprint and compare
@@ -120,7 +141,7 @@ pub(super) fn tile_content_hash(
 /// pixels (the drag-trail / "weird trails" signal). The visible count is the
 /// denominator, so the profiler can show e.g. "3 / 28 tiles stale". Read-only.
 pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
-    let live = state.viewport;
+    let live = state.content_viewport();
     let epoch = state.content_epoch;
     let mut stale = 0u32;
     let mut visible = 0u32;
@@ -132,7 +153,12 @@ pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
         visible += 1;
         if let Some(&baked) = state.tile_content_versions.get(&tile) {
             let (current, recomputed) = state.content_hash_cache.current(
-                tile, epoch, &state.grid, &state.pool, &state.modifiers, bf,
+                tile,
+                epoch,
+                &state.grid,
+                &state.pool,
+                &state.modifiers,
+                bf,
             );
             recomputes += u32::from(recomputed);
             if baked != current {
@@ -143,7 +169,6 @@ pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
     state.content_hash_recomputes_last = recomputes;
     (stale, visible)
 }
-
 
 /// True when every node covering this tile paints SYNCHRONOUSLY (plain shapes /
 /// paths / fills / strokes). False if any covering node is an Image, Instance, or
@@ -169,7 +194,6 @@ fn tile_content_is_synchronous(
     }
     true
 }
-
 
 /// GENERAL phantom-pixel probe (opt-in, at-rest only). For each visible cached
 /// tile with SYNCHRONOUS content (async/image/text/instance/effect tiles are
@@ -304,7 +328,6 @@ pub(super) fn count_phantom_pixels(
     phantom
 }
 
-
 /// Count RGBA8888 pixels whose MAX per-channel absolute difference exceeds
 /// `threshold` (the AA tolerance). The pure core of the phantom-pixel diff — unit-
 /// tested directly with real byte buffers so a regression in the comparison is
@@ -325,7 +348,6 @@ fn count_mismatched_pixels(a: &[u8], b: &[u8], threshold: i32) -> u32 {
     }
     count
 }
-
 
 #[cfg(test)]
 mod content_staleness_tests {
@@ -357,7 +379,12 @@ mod content_staleness_tests {
             ..Shape::default()
         });
         let mut grid = TileGrid::new();
-        let bounds = Bounds { x: 80.0, y: 80.0, w: 120.0, h: 120.0 };
+        let bounds = Bounds {
+            x: 80.0,
+            y: 80.0,
+            w: 120.0,
+            h: 120.0,
+        };
         grid.insert(1, world_to_tiles(&bounds, CANONICAL_INDEX_FACTOR, 1.0));
         (pool, grid)
     }

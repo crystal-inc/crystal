@@ -2,7 +2,7 @@
 identifier = "e2e-canvas"
 description = "Native canvas IPC for the local live E2E frontend."
 commands.allow = [
-  "frame_commit", "read_presentation_state", "resize_surface",
+  "frame_commit", "frame_presentation", "read_presentation_state", "resize_surface",
   "set_debug_tiles", "set_phantom_check", "register_font", "register_asset",
   "register_asset_rgba", "text_extents", "text_layout_snapshot",
   "read_frame_metrics", "sample_pixels", "begin_export_node",

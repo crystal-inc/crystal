@@ -101,6 +101,11 @@ export {
   type ModifierState,
 } from './utils/modifiers';
 export {
+  createCacheScope,
+  type CacheScope,
+  type CacheSlot,
+} from './utils/cacheScope';
+export {
   SVG_MIME,
   isSvgFile,
   isImageFile,

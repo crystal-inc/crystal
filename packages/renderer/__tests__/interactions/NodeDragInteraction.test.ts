@@ -492,6 +492,24 @@ describe('NodeDragInteraction — translation via presence', () => {
     });
   });
 
+  it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
+    const { drag, graph, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
+
+    const override = presence.current?.overrides.get('r1')?.transform;
+    if (override) expect(override).toMatchObject({ x: 10, y: 10 });
+    expect(await drag.finish(pup())).toEqual({ kind: 'click' });
+    expect(rec.commits).toHaveLength(0);
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+  });
+
   it('a single-node drag writes a local presence override, NOT the graph', () => {
     const { drag, graph, presence, rec, canvasRect } = setup({
       select: ['r1'],
@@ -964,6 +982,20 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 });
 
 describe('NodeDragInteraction — single commit + cancel semantics', () => {
+  it('batches every selected-node write into one graph transaction', async () => {
+    const { drag, graph, canvasRect } = setup({
+      second: true,
+      select: ['r1', 'r2'],
+    });
+    const batchUpdate = vi.spyOn(graph, 'batchUpdate');
+
+    press(drag, 'r1', 50, 50, { rootIds: ['r1', 'r2'] });
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    await drag.onPointerUp(pup());
+
+    expect(batchUpdate).toHaveBeenCalledOnce();
+  });
+
   it('pointerup commits exactly one labeled atomic and clears overlays', async () => {
     const { drag, graph, presence, localScene, rec, canvasRect } = setup({
       select: ['r1'],
@@ -999,6 +1031,36 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
     // Graph snapped back (never touched).
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
     expect(graph.getNode('r1')!.components.transform.y).toBe(10);
+    expect(presence.current).toBeNull();
+    expect(localScene.isEmpty()).toBe(true);
+  });
+
+  it('clears gesture state when the final document write fails', async () => {
+    const { drag, state, presence, localScene, canvasRect } = setup({
+      select: ['r1'],
+    });
+    state.commit = vi.fn(async () => {
+      throw new Error('commit failed');
+    });
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+
+    await expect(drag.onPointerUp(pup())).rejects.toThrow('commit failed');
+
+    expect(presence.current).toBeNull();
+    expect(localScene.isEmpty()).toBe(true);
+  });
+
+  it('clears an active gesture when the interaction is destroyed', () => {
+    const { drag, presence, localScene, canvasRect } = setup({
+      select: ['r1'],
+    });
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(presence.current).not.toBeNull();
+
+    drag.destroy();
+
     expect(presence.current).toBeNull();
     expect(localScene.isEmpty()).toBe(true);
   });
@@ -1218,7 +1280,6 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1'],
-      travelled: true,
     });
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
     expect(s.localScene.isEmpty()).toBe(true);
@@ -1246,27 +1307,18 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.presence.current).toBeNull();
   });
 
-  it('commits a sub-threshold nudge and still reports it as a click', async () => {
-    // `MIN_DRAG_THRESHOLD` decides whether the gesture counts as a drag, not
-    // whether the element moves: a half-unit nudge commits a Move yet is not
-    // `travelled`.
+  it('moves nothing below the drag threshold and settles as a click', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(at(50.5, 50.5));
     const outcome = await session.finish();
 
-    expect(outcome).toEqual({
-      kind: 'committed',
-      operation: 'Move',
-      rootIds: ['r1'],
-      travelled: false,
-    });
-    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-    // Snapping rounds the half-unit nudge onto the pixel grid.
+    expect(outcome).toEqual({ kind: 'click' });
+    expect(s.rec.commits).toEqual([]);
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 11,
-      y: 11,
+      x: 10,
+      y: 10,
     });
   });
 
@@ -1348,7 +1400,6 @@ describe('CanvasNodeDragSession — Move', () => {
         kind: 'committed',
         operation: 'Move',
         rootIds: ['r1'],
-        travelled: true,
       });
       expect(s.graph.getNode('r1')!.parentId).toBe('f1');
       // target world (460,110) → local to f1 at (400,0) = (60,110).
@@ -1412,7 +1463,6 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1'],
-      travelled: true,
     });
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
@@ -1448,7 +1498,6 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1', 'r2'],
-      travelled: true,
     });
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
       x: 30,
@@ -1582,7 +1631,6 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     expect(outcome).toMatchObject({
       kind: 'committed',
       operation: final,
-      travelled: true,
     });
     expect(s.rec.commits).toEqual([{ label: final }]);
 
@@ -1713,7 +1761,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
 
     const outcome = await session.finish();
 
-    expect(outcome).toMatchObject({ kind: 'committed', operation: 'Move' });
+    expect(outcome).toEqual({ kind: 'click' });
     expect(s.graph.getAllNodes().size).toBe(1);
   });
 

@@ -40,6 +40,7 @@ import {
   scanDocFontUsages,
   type UsedFontUsage,
 } from '@repo/engine/nodes';
+import { createCacheScope } from '@repo/shared';
 import {
   getRegistered,
   isBundledFont,
@@ -68,14 +69,15 @@ export function attachFontLoadObserver(
 ): () => void {
   const { scene, loader } = opts;
   let disposed = false;
+  const cacheScope = createCacheScope();
 
   // Per-tuple attempt dedup. A settled rejection leaves the slot retryable in the
   // loader, but we don't want to retry-storm. Lives for the observer's
   // lifetime (= per-page); page switch attaches a fresh observer + fresh
   // dedup.
-  const attempted = new Set<string>();
-  const latestPendingUsage = new Map<string, UsedFontUsage>();
-  const attemptedCodepoints = new Set<string>();
+  const attempted = cacheScope.set<string>();
+  const latestPendingUsage = cacheScope.map<string, UsedFontUsage>();
+  const attemptedCodepoints = cacheScope.set<string>();
 
   const ensureSubsets = (font: UsedFontUsage): void => {
     if (disposed) return;
@@ -154,7 +156,7 @@ export function attachFontLoadObserver(
   return () => {
     if (disposed) return;
     disposed = true;
-    latestPendingUsage.clear();
     detachProbe();
+    cacheScope.dispose();
   };
 }

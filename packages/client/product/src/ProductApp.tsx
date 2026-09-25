@@ -87,6 +87,7 @@ import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import type {
   ProductAuthService,
   ProductComposition,
@@ -122,7 +123,7 @@ function AppRoutes({
   auth: ProductAuthService;
   connectLocalDocument?: ProductServices['connectLocalDocument'];
 }) {
-  const { route } = useNavigation();
+  const { route, navigate } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
   switch (route.screen) {
@@ -145,6 +146,14 @@ function AppRoutes({
             auth.session.reauthorizeRealtimeProtocols
           }
           prepareDocument={connectLocalDocument}
+          failed={(error, retry) => (
+            <EditorFailureScreen
+              title='Workspace failed to open'
+              message={error.message}
+              onBack={() => navigate({ screen: 'dashboard' })}
+              action={{ label: 'Retry connection', onClick: retry }}
+            />
+          )}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>
               <p className='text-title text-foreground-muted' role='status'>

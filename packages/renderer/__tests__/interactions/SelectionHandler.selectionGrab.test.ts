@@ -491,8 +491,8 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
     });
 
     it('a nudge too short to be a drag still selects what is under the cursor', async () => {
-      // Travel under `MIN_DRAG_THRESHOLD` still commits a Move but is a click,
-      // so the release gets the same answer a motionless press would.
+      // Travel under the drag threshold moves nothing, so the release gets the
+      // same answer a motionless press would.
       const s = setup(['a', 'b']);
       const nudged = { x: EMPTY_INSIDE_BOX.x + 0.5, y: EMPTY_INSIDE_BOX.y };
 
@@ -512,9 +512,8 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
         s.canvas,
       );
 
-      // The Move landed — this release is on the committed path.
-      expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-      // …and the box click still settled: empty space inside the box clears.
+      expect(s.rec.commits).toEqual([]);
+      // Empty space inside the box clears.
       expect(s.selectedIds).toEqual(new Set());
     });
 

@@ -2,7 +2,11 @@ import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
-import { createAssetPushChannel } from '../channels/assetPushChannel';
+import {
+  createAssetPushChannel,
+  type AssetPushChannel,
+} from '../channels/assetPushChannel';
+import { AssetRegistry } from '../channels/assetRegistry';
 import { createFontPushChannel } from '../channels/fontPushChannel';
 import { ChromeProducer } from '../chrome/ChromeProducer';
 import { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
@@ -30,6 +34,7 @@ export interface RenderCoreGraphBindingHost {
   markNodesDirty(nodeIds: readonly string[]): void;
   resetPushMemory(): void;
   signalReloadRequired(code: number, reason: string): void;
+  resolveAssetBytes(key: string): Uint8Array | null;
 }
 
 function isEmptyIncrementalDelta(buffer: ArrayBuffer): boolean {
@@ -68,12 +73,8 @@ export class RenderCoreGraphBinding {
     },
   });
 
-  private readonly assetPushChannel = createAssetPushChannel({
-    getCore: () => this.host.getCore(),
-    getSerializer: () => this.serializer,
-    isDestroyed: () => this.host.isDestroyed(),
-    markDirty: () => this.host.markDirty(),
-  });
+  private readonly assetRegistry: AssetRegistry;
+  private readonly assetPushChannel: AssetPushChannel;
 
   private readonly recoveryHost = {
     isDestroyed: () => this.host.isDestroyed(),
@@ -94,6 +95,16 @@ export class RenderCoreGraphBinding {
 
   constructor(host: RenderCoreGraphBindingHost) {
     this.host = host;
+    this.assetRegistry = new AssetRegistry((key) =>
+      host.resolveAssetBytes(key),
+    );
+    this.assetPushChannel = createAssetPushChannel({
+      assets: this.assetRegistry,
+      getCore: () => this.host.getCore(),
+      getSerializer: () => this.serializer,
+      isDestroyed: () => this.host.isDestroyed(),
+      markDirty: () => this.host.markDirty(),
+    });
   }
 
   initialize(context: SharedEngineContext, graph: SceneGraph): void {
@@ -128,6 +139,7 @@ export class RenderCoreGraphBinding {
           }
         : undefined,
       () => this.host.markDirty(),
+      this.assetRegistry,
     );
     this.serializer = serializer;
     this.graph = graph;
@@ -229,6 +241,10 @@ export class RenderCoreGraphBinding {
     this.assetPushChannel.pushAll();
   }
 
+  registerAsset(src: string, bytes: Uint8Array): void {
+    this.assetRegistry.register(src, bytes);
+  }
+
   releaseResourceWaiters(): void {
     this.assetPushChannel.releaseWaiters();
   }
@@ -259,5 +275,6 @@ export class RenderCoreGraphBinding {
     this.chromeProducer = null;
     this.graph = null;
     this.localScene = null;
+    this.assetRegistry.dispose();
   }
 }

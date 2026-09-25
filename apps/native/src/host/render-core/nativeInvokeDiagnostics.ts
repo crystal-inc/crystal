@@ -5,16 +5,28 @@ import {
   makeTraceRef,
   type CanvasTraceRecorder,
 } from '@repo/renderer/render-core/trace';
-import type { NativeInvokeDiagnostics } from './NativeInvokeQueue';
+import type {
+  NativeInvokeDiagnostics,
+  NativeInvokeTimingEvent,
+} from './NativeInvokeQueue';
 
 /** Site 18's bounded numeric facts are documented in the shared site catalog. */
 export function nativeInvokeDiagnostics(
   recorder: CanvasTraceRecorder,
+  onLiveTiming?: (event: NativeInvokeTimingEvent) => void,
 ): NativeInvokeDiagnostics {
+  const idleToken = Symbol('native-invoke-live-diagnostics');
   return {
-    recordingToken: () => recorder.recordingToken(),
+    // Keep the development overlay alive between recordings. A trace start/stop
+    // swaps this token, so an invocation crossing that boundary is rejected by
+    // NativeInvokeQueue rather than attributed to the wrong session.
+    recordingToken: () => recorder.recordingToken() ?? idleToken,
     now: () => performance.now(),
     onTiming: (event) => {
+      onLiveTiming?.(event);
+      // The live readout stays active in development, but building the trace
+      // record is pure recording overhead and must disappear while idle.
+      if (!event.recordable || recorder.recordingToken() === null) return;
       const phase = { dispatch: 1, fulfilled: 2, rejected: 3, closed: 4 }[
         event.phase
       ];

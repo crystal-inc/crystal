@@ -522,9 +522,8 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
   });
 
   it('enters the child when the second press nudged too little to be a drag', async () => {
-    // At 2000%, a 10px nudge is half a world unit: under the drag threshold
-    // but past the 0.3-unit snap band, so it commits a Move yet is still the
-    // second click the guarded pair was waiting for.
+    // At 2000%, a 10px nudge is half a world unit — under the per-axis world
+    // floor, so it moves nothing and is still the second click.
     const s = setup([], 20);
 
     await click(s, pressAt(PRESS.full, 20));
@@ -545,9 +544,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
       s.canvas,
     );
 
-    // Pixel snapping rounds the half-unit nudge up to a whole unit…
-    expect(transformOf(s, 'frame').x).toBe(1);
-    // …and it still entered the child.
+    expect(transformOf(s, 'frame').x).toBe(0);
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 

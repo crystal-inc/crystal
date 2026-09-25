@@ -1,4 +1,5 @@
 import * as hb from 'harfbuzzjs';
+import { createCacheScope } from '@repo/shared';
 import {
   GeometryResourcePendingError,
   type TextMeasureContext,
@@ -203,7 +204,15 @@ function readHheaMetrics(
  * the WASM heap it allocates is never reclaimed — harfbuzzjs exposes no `destroy()` and its
  * `FinalizationRegistry` does not fire in practice.
  */
-const preparedByCacheKey = new Map<string, PreparedFace>();
+// Candidate imports rebuild their projection environment per request, so this
+// cache is process-owned. Keep that reuse while bounding distinct font bodies:
+// an unlimited content-hash map retained every imported font for the process.
+const MAX_PREPARED_FACES = 200;
+const preparedFaceCacheScope = createCacheScope();
+const preparedByCacheKey = preparedFaceCacheScope.boundedMap<
+  string,
+  PreparedFace
+>(MAX_PREPARED_FACES);
 
 /** Test-only. The cache regression cannot be observed through measured widths. */
 export function preparedFaceCount(): number {
