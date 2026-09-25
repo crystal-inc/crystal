@@ -391,6 +391,25 @@ describe('NodeDragInteraction — translation via presence', () => {
     });
   });
 
+  it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
+    const { drag, graph, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
+
+    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
+
+    expect(drag.hasMovedPastThreshold).toBe(false);
+    const override = presence.current?.overrides.get('r1')?.transform;
+    if (override) expect(override).toMatchObject({ x: 10, y: 10 });
+    await drag.onPointerUp(pup());
+    expect(rec.commits).toHaveLength(0);
+    expect(graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+  });
+
   it('a single-node drag writes a local presence override, NOT the graph', () => {
     const { drag, graph, presence, rec, canvasRect } = setup({
       select: ['r1'],

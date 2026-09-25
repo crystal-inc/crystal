@@ -1149,6 +1149,28 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.setActiveTool).not.toHaveBeenCalled();
   });
 
+  it('treats a zoomed-out twitch under the screen threshold as a click', async () => {
+    const plain = makeHarness();
+    plain.setTool('shapes', 'rect');
+    plain.setViewport({ x: 0, y: 0, scale: 0.1 });
+    plain.handler.onPointerDown(down(10, 10), canvas);
+    await plain.handler.onPointerUp(up(10, 10), canvas);
+    const clicked = [...plain.graph.getAllNodes().values()][0]!;
+
+    h.setViewport({ x: 0, y: 0, scale: 0.1 });
+    h.handler.onPointerDown(down(10, 10), canvas);
+    // 3 screen px: 30 world units at 10%, far past the old one-unit threshold.
+    h.handler.onPointerMove(move(13, 10), canvas);
+    await h.handler.onPointerUp(up(13, 10), canvas);
+
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.components.transform).toMatchObject({
+      width: clicked.components.transform.width,
+      height: clicked.components.transform.height,
+    });
+  });
+
   it('a plain rectangle click commits a centered dynamic box', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     await h.handler.onPointerUp(up(10, 10), canvas);
