@@ -58,12 +58,15 @@ export type FrameCommitOutcome =
   | 'presented'
   | 'superseded'
   | 'unpainted'
-  | 'unsupported';
+  | 'unsupported'
+  | 'pending';
 
 export interface DecodedFrameCommitReply {
   readonly status: number;
   readonly outcome: FrameCommitOutcome;
   readonly presented?: PresentedVisualIdentity;
+  /** On `pending`: the ticket `frame_presentation` resolves to the final reply. */
+  readonly ticket?: number;
 }
 
 const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
@@ -72,6 +75,7 @@ const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
   'superseded',
   'unpainted',
   'unsupported',
+  'pending',
 ];
 
 /** Decode the native acknowledgement emitted only after `end_frame` returns. */
@@ -89,6 +93,11 @@ export function decodeFrameCommitReply(
   const outcome = REPLY_OUTCOMES[view.getUint8(6)];
   if (outcome === undefined) return null;
   const status = view.getInt32(8, true);
+  if (outcome === 'pending') {
+    const ticket = Number(view.getBigUint64(12, true));
+    if (!Number.isSafeInteger(ticket) || ticket < 1) return null;
+    return { status, outcome, ticket };
+  }
   if (outcome !== 'presented') return { status, outcome };
   const values = [12, 20, 28, 36].map((offset) =>
     Number(view.getBigUint64(offset, true)),

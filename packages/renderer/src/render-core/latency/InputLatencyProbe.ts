@@ -45,6 +45,12 @@ interface PendingMark {
   renderedFrames: number;
   probeMs: number;
   readonly baselinePrecededInput: boolean;
+  /**
+   * Claimed by a native commit whose presentation has not been reported yet.
+   * Such a mark belongs to that commit: a later claim neither re-claims nor
+   * supersedes it, because only the render thread knows whether it was shown.
+   */
+  inFlight?: boolean;
 }
 
 export interface InputLatencyReservation {
@@ -299,13 +305,20 @@ export class InputLatencyProbe {
 
   /**
    * Bind one frame to the newest input and resolve every older state it replaces.
+   *
+   * `inFlight` is for a commit whose presentation is reported later (the native
+   * host): the claimed mark then stays owned by that commit while later frames
+   * are committed.
    */
-  claimLatestPendingIdentity(): InputVisualIdentity | null {
+  claimLatestPendingIdentity(
+    options: { readonly inFlight?: boolean } = {},
+  ): InputVisualIdentity | null {
     const latest = this.latestPendingMark();
     if (!latest) return null;
+    if (options.inFlight) latest.inFlight = true;
     const superseded: UnresolvedInputLatency[] = [];
     for (const mark of [...this.pending.values()]) {
-      if (mark === latest) continue;
+      if (mark === latest || mark.inFlight) continue;
       this.pending.delete(mark.identity.inputSeq);
       this.clearTimeoutFor(mark.identity.inputSeq);
       superseded.push(terminal('superseded', mark));
@@ -495,6 +508,7 @@ export class InputLatencyProbe {
   private latestPendingMark(): PendingMark | undefined {
     let latest: PendingMark | undefined;
     for (const mark of this.pending.values()) {
+      if (mark.inFlight) continue;
       if (
         latest === undefined ||
         mark.identity.inputSeq > latest.identity.inputSeq

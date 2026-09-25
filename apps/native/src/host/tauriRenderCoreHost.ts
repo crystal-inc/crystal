@@ -158,6 +158,7 @@ import {
   registerInputLatencyHostPixelReadbackCapability,
   setInputLatencyHostPresentedFrameSupport,
   type InputLatencyProbe,
+  type InputVisualIdentity,
 } from '@repo/renderer/render-core/latency';
 import {
   decodeTraceMetricId,
@@ -194,6 +195,7 @@ import {
   frameReplyStatus,
   idF32Body,
   mergeStateFrameCommits,
+  type DecodedFrameCommitReply,
   type NativeFrameRecord,
   u32Body,
   withHeader,
@@ -437,6 +439,53 @@ export function createTauriRenderCoreHost(
     for (const resolve of resolvers) resolve(status);
   }
 
+  function settlePresentation(
+    reply: DecodedFrameCommitReply,
+    receiptAtMs: number,
+    visualIdentity: InputVisualIdentity,
+    probe: InputLatencyProbe | null,
+  ): void {
+    if (reply.outcome === 'presented' && reply.presented) {
+      if (
+        reply.presented.inputSeq !== visualIdentity.inputSeq ||
+        reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
+        reply.presented.viewportRevision !== visualIdentity.viewportRevision
+      ) {
+        if (probe?.hasPendingIdentity(visualIdentity)) {
+          probe.onProtocolMismatch(visualIdentity);
+        }
+      } else {
+        probe?.onPresentedFrame(reply.presented, receiptAtMs);
+      }
+    } else if (reply.outcome === 'superseded') {
+      probe?.onSuperseded(visualIdentity);
+    } else if (reply.outcome === 'unpainted') {
+      probe?.onCommit(visualIdentity, false);
+    } else {
+      probe?.onUnsupported(visualIdentity);
+    }
+  }
+
+  function awaitPresentation(
+    ticket: number,
+    visualIdentity: InputVisualIdentity,
+    probe: InputLatencyProbe | null,
+  ): void {
+    invoke('frame_presentation', { ticket }).then(
+      (raw) => {
+        const receiptAtMs = performance.now();
+        if (!isHostAlive()) return;
+        const reply = decodeFrameCommitReply(raw);
+        if (reply === null || reply.outcome === 'pending') {
+          probe?.onUnsupported(visualIdentity);
+          return;
+        }
+        settlePresentation(reply, receiptAtMs, visualIdentity, probe);
+      },
+      () => probe?.onUnsupported(visualIdentity),
+    );
+  }
+
   /**
    * Ship the buffered frame as ONE `frame_commit`. A frame that pushed no state
    * (the engine's per-frame dedup makes this the steady state on a settled
@@ -445,7 +494,8 @@ export function createTauriRenderCoreHost(
   function flushFrame(): void {
     const probe = activeLatencyProbe();
     probe?.setPresentedFrameSupported(activeTrace !== null);
-    const visualIdentity = probe?.claimLatestPendingIdentity() ?? null;
+    const visualIdentity =
+      probe?.claimLatestPendingIdentity({ inFlight: true }) ?? null;
     if (dead || frameRecords.length === 0) {
       // Nothing to send, but any buffered delta promise must still settle.
       if (pendingFrameDeltas.length > 0) abandonFrame(0);
@@ -530,28 +580,13 @@ export function createTauriRenderCoreHost(
           for (const resolve of resolvers) resolve(0);
           return;
         }
-        if (visualIdentity !== null) {
-          if (reply?.outcome === 'presented' && reply.presented) {
-            if (
-              reply.presented.inputSeq !== visualIdentity.inputSeq ||
-              reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
-              reply.presented.viewportRevision !==
-                visualIdentity.viewportRevision
-            ) {
-              if (probe?.hasPendingIdentity(visualIdentity)) {
-                probe.onProtocolMismatch(visualIdentity);
-              }
-            } else {
-              probe?.onPresentedFrame(reply.presented, receiptAtMs);
-            }
-          } else if (reply?.outcome === 'superseded') {
-            probe?.onSuperseded(visualIdentity);
-          } else if (reply?.outcome === 'unpainted') {
-            probe?.onCommit(visualIdentity, false);
-          } else if (reply?.outcome === 'unsupported') {
-            probe?.onUnsupported(visualIdentity);
-          } else if (reply?.outcome === 'status-only') {
-            probe?.onUnsupported(visualIdentity);
+        if (visualIdentity !== null && reply !== null) {
+          if (reply.outcome === 'pending' && reply.ticket !== undefined) {
+            // The frame is applied; its presentation arrives on its own call so
+            // the next frame's commit never waits for this one to be shown.
+            awaitPresentation(reply.ticket, visualIdentity, probe);
+          } else {
+            settlePresentation(reply, receiptAtMs, visualIdentity, probe);
           }
         }
         // Otherwise the reply is the frame's delta status: the FIRST rejecting

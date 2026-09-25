@@ -290,6 +290,30 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     expect(probe.latestPendingIdentity()).toEqual(input(9));
   });
 
+  it('leaves an in-flight commit identity to its own presentation reply', () => {
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    probe.markInput(input(7), 100, 0, 0, canvas());
+    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toEqual(input(7));
+
+    // A later frame with no newer input carries no identity rather than
+    // re-claiming the one already committed.
+    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toBeNull();
+
+    probe.markInput(input(8), 110, 0, 0, canvas());
+    expect(probe.claimLatestPendingIdentity({ inFlight: true })).toEqual(input(8));
+    expect(probe.takeResolvedSamples()).toEqual([]);
+
+    expect(
+      probe.onPresentedFrame({ ...input(7), frameId: 44, presentedAtMs: 9 }, 130),
+    ).toEqual([
+      expect.objectContaining({ kind: 'confirmed', inputSeq: 7, receiptUpperBoundMs: 30 }),
+    ]);
+    expect(probe.onSuperseded(input(8))).toEqual([
+      expect.objectContaining({ kind: 'superseded', inputSeq: 8 }),
+    ]);
+  });
+
   it('preserves event sequence when asynchronous reservations bind out of order', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
