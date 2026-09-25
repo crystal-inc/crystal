@@ -85,7 +85,10 @@ interface SourceablePropertyInputProps {
   editBinding?: NumberEditBinding;
   /** Position fields discard invalid edits; other fields retain diagnostics. */
   invalidSourcePolicy?: 'retain' | 'discard';
-  /** Presence gesture used for this field's owned scrub session. */
+  /** Text shown while idle; focusing still edits the authored numeric value. */
+  displayValueOverride?: string;
+  /** Domain command such as Auto, handled before numeric/source parsing. */
+  onSpecialTextCommit?: (text: string) => boolean;
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -104,6 +107,7 @@ type ScrubAwareValueSourceInputProps = Omit<
   precision: number;
   /** The selection disagrees about this value — see the blanking below. */
   mixed?: boolean;
+  displayValueOverride?: string;
 };
 
 function ScrubAwareValueSourceInput({
@@ -111,6 +115,7 @@ function ScrubAwareValueSourceInput({
   draft,
   precision,
   mixed,
+  displayValueOverride,
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
@@ -130,7 +135,15 @@ function ScrubAwareValueSourceInput({
   return (
     <ValueSourceInput
       {...props}
-      text={focused ? draft : mixed ? '' : displayText}
+      text={
+        focused
+          ? draft
+          : mixed
+            ? ''
+            : state.scrubbing
+              ? displayText
+              : (displayValueOverride ?? displayText)
+      }
     />
   );
 }
@@ -192,6 +205,8 @@ export function SourceablePropertyInput({
   affordance,
   editBinding,
   invalidSourcePolicy = 'retain',
+  displayValueOverride,
+  onSpecialTextCommit,
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
@@ -263,13 +278,18 @@ export function SourceablePropertyInput({
     setFocused(false);
     setDraft('');
     if (
-      invalidSourcePolicy === 'discard' &&
+      (invalidSourcePolicy === 'discard' ||
+        displayValueOverride !== undefined) &&
       committed === initialDraft.current
     ) {
       setError(false);
       return;
     }
     const trimmed = committed.trim();
+    if (onSpecialTextCommit?.(trimmed)) {
+      setError(false);
+      return;
+    }
     const numericValue = Number(trimmed);
     if (editBinding && trimmed.length > 0 && Number.isFinite(numericValue)) {
       // A domain-owned binding must also own direct keyboard commits, not
@@ -436,6 +456,7 @@ export function SourceablePropertyInput({
             draft={draft}
             precision={precision}
             mixed={mixed}
+            displayValueOverride={displayValueOverride}
             onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}

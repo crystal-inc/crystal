@@ -52,6 +52,10 @@ const DISTRIBUTION_OPTIONS: SelectOption[] = [
   { value: 'around', label: 'Around' },
   { value: 'evenly', label: 'Evenly' },
 ];
+const GAP_MODE_OPTIONS: SelectOption[] = [
+  { value: 'fixed', label: 'Fixed' },
+  { value: 'auto', label: 'Auto' },
+];
 
 export function AutoLayoutModeSelector({
   selection,
@@ -166,6 +170,8 @@ export function AutoLayoutDetails({
     : layout!.distribution === 'packed'
       ? ''
       : layout!.distribution;
+  const autoGap =
+    !isMixed(layout!.distribution) && layout!.distribution !== 'packed';
   const gapInput = (
     <InputRow
       className={
@@ -189,7 +195,13 @@ export function AutoLayoutDetails({
             ariaLabel='Gap'
             value={valueOrFallback<number>(layout!.gap, 0)}
             mixed={isMixed(layout!.gap)}
+            displayValueOverride={autoGap ? 'Auto' : undefined}
             onChange={setGap}
+            onSpecialTextCommit={(text) => {
+              if (text.toLowerCase() !== 'auto') return false;
+              setDistribution('between');
+              return true;
+            }}
             editBinding={gapEdit}
             precision={2}
             nodeId={firstId}
@@ -198,6 +210,26 @@ export function AutoLayoutDetails({
             className='min-w-0 gap-0 !px-0'
           />
         </div>
+      </PropertyDecisionBoundary>
+      <PropertyDecisionBoundary
+        availability={selection.property(
+          PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
+        )}
+      >
+        <Select
+          aria-label='Gap mode'
+          appearance='plain'
+          className='w-4 shrink-0 [&>span]:sr-only'
+          menuMinWidth={104}
+          value={
+            isMixed(layout!.distribution) ? '' : autoGap ? 'auto' : 'fixed'
+          }
+          placeholder='Mixed'
+          options={GAP_MODE_OPTIONS}
+          onChange={(value) =>
+            setDistribution(value === 'auto' ? 'between' : 'packed')
+          }
+        />
       </PropertyDecisionBoundary>
     </InputRow>
   );
@@ -217,6 +249,7 @@ export function AutoLayoutDetails({
                 horizontal={layout!.horizontalAlignment}
                 vertical={layout!.verticalAlignment}
                 direction={layout!.direction}
+                autoSpacing={autoGap}
                 onChange={setAlignment}
               />
             </PropertyDecisionBoundary>

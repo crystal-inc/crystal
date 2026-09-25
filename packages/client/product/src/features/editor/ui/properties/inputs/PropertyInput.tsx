@@ -38,6 +38,8 @@ interface PropertyInputProps {
   mixedDetails?: ReactNode;
   /** Idle text for composite values; edits still start from the numeric `value`. */
   displayValueOverride?: string;
+  /** Optional domain text command, handled before numeric/source parsing. */
+  onSpecialTextCommit?: (text: string) => boolean;
   /** Accessible name for the input element — falls back to a string `label`
    * if present. Forwarded to `<Input.Value aria-label=…>` so DOM tests can
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
@@ -68,6 +70,7 @@ export function PropertyInput({
   mixed,
   mixedDetails,
   displayValueOverride,
+  onSpecialTextCommit,
   ariaLabel,
   editBinding,
   invalidSourcePolicy,
@@ -167,6 +170,8 @@ export function PropertyInput({
           affordance={affordance}
           editBinding={editBinding}
           invalidSourcePolicy={invalidSourcePolicy}
+          displayValueOverride={displayValueOverride}
+          onSpecialTextCommit={onSpecialTextCommit}
         />
         {picker}
       </>
