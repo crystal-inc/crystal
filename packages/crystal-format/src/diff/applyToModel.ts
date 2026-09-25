@@ -147,8 +147,15 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
           if (!draft.tokenSets.some((s) => s.id === op.set.id)) draft.tokenSets.splice(Math.max(0, Math.min(op.index, draft.tokenSets.length)), 0, { ...op.set, tokens: [...op.set.tokens] });
         } else if (op.action === 'remove') {
           draft.tokenSets = draft.tokenSets.filter((s) => s.id !== op.id);
-        } else {
+        } else if (op.action === 'update') {
           draft.tokenSets = draft.tokenSets.map((s) => (s.id === op.id ? { ...s, name: op.name ?? s.name, status: op.status ?? s.status } : s));
+        } else {
+          // Unknown ids in `order` are ignored; a set missing from `order` is appended, keeping
+          // its position relative to the other appended sets.
+          const ordered = op.order.map((id) => draft.tokenSets.find((s) => s.id === id)).filter((s): s is CrystalTokenSet => s !== undefined);
+          const orderedIds = new Set(ordered.map((s) => s.id));
+          const missing = draft.tokenSets.filter((s) => !orderedIds.has(s.id));
+          draft.tokenSets = [...ordered, ...missing];
         }
         break;
       case 'token': {

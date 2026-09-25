@@ -38,6 +38,15 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     if (before.name !== set.name || before.status !== set.status) {
       ops.push({ op: 'tokenSet', action: 'update', id: set.id, ...(before.name !== set.name ? { name: set.name } : {}), ...(before.status !== set.status ? { status: set.status } : {}) });
     }
+  });
+  // A set present on both sides keeps its relative order — compare each side's order of the
+  // COMMON ids only, so an add/remove elsewhere never looks like a reorder of what's left.
+  const aCommonOrder = a.tokenSets.map((s) => s.id).filter((id) => bSets.has(id));
+  const bCommonOrder = b.tokenSets.map((s) => s.id).filter((id) => aSets.has(id));
+  if (!same(aCommonOrder, bCommonOrder)) ops.push({ op: 'tokenSet', action: 'reorder', order: b.tokenSets.map((s) => s.id) });
+  b.tokenSets.forEach((set) => {
+    const before = aSets.get(set.id);
+    if (!before) return; // a brand-new set's tokens travel wholesale on its `add`
     const beforeTokens = new Map(before.tokens.map((t) => [t.path, t]));
     const afterTokens = new Map(set.tokens.map((t) => [t.path, t]));
     for (const token of before.tokens) if (!afterTokens.has(token.path)) ops.push({ op: 'token', action: 'remove', setId: set.id, path: token.path });
@@ -59,64 +68,93 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
 
   // ── nodes ──
   const typeChanged = (id: string): boolean => a.nodes.has(id) && b.nodes.has(id) && a.nodes.get(id)!.type !== b.nodes.get(id)!.type;
-  // A type change is remove + add of the WHOLE subtree, so every descendant (in b) is re-added too.
+  const aParentOf = (id: string): string | null => a.nodes.get(id)?.parentId ?? null;
+  const bParentOf = (id: string): string | null => b.nodes.get(id)?.parentId ?? null;
+
+  // A "re-added top" is a node whose OWN type changed — remove+add of its whole original
+  // subtree. When one re-added top sits inside another (nested type changes), only the
+  // OUTERMOST gets an explicit remove: the outer one's cascade, running before anything else,
+  // unconditionally destroys the inner one's old copy too.
+  const underIdSet = (id: string, set: ReadonlySet<string>, parentOf: (id: string) => string | null): boolean => {
+    let cursor = parentOf(id);
+    while (cursor !== null) {
+      if (set.has(cursor)) return true;
+      cursor = parentOf(cursor);
+    }
+    return false;
+  };
+  const reAddedTopIdsRaw = new Set<string>();
+  for (const id of a.nodes.keys()) if (typeChanged(id)) reAddedTopIdsRaw.add(id);
+  const reAddedTopIds = new Set<string>();
+  for (const id of reAddedTopIdsRaw) if (!underIdSet(id, reAddedTopIdsRaw, aParentOf)) reAddedTopIds.add(id);
+  // Step 4: removes of re-added tops.
+  for (const id of reAddedTopIds) ops.push({ op: 'remove', id });
+
+  // `reAdded(id)`: must `id` be recreated fresh (an `add`) rather than moved? True when its
+  // OWN type changed; when it stays under a re-added node in `b` (the WHOLE subtree re-adds,
+  // per the type's own definition); or when its ORIGINAL (`a`-side) ancestor chain passes
+  // through a re-added top — such a node escaped to a different parent in `b`, but its old
+  // copy was unconditionally destroyed by the outer node's step-4 cascade before anything
+  // could move it, so it can only be reached by a fresh `add`.
   const reAddedMemo = new Map<string, boolean>();
   const reAdded = (id: string): boolean => {
     const cached = reAddedMemo.get(id);
     if (cached !== undefined) return cached;
-    const node = b.nodes.get(id);
-    const value = node !== undefined && (typeChanged(id) || (node.parentId !== null && reAdded(node.parentId)));
+    let value = false;
+    if (reAddedTopIds.has(id)) value = true;
+    else if (b.nodes.has(id)) {
+      const bParent = bParentOf(id);
+      value = bParent !== null && reAdded(bParent);
+    }
+    if (!value && a.nodes.has(id) && underIdSet(id, reAddedTopIds, aParentOf)) value = true;
     reAddedMemo.set(id, value);
     return value;
   };
-  const gone = (id: string): boolean => !b.nodes.has(id) || reAdded(id) || !bPages.has(b.nodes.get(id)!.pageId);
-  // Pass 1: the exact ids that get an explicit `remove` op — the top of each subtree that
-  // naturally disappears (its own or an ancestor's absence in `b`), skipping ids already
-  // covered by an ancestor's remove or by their whole page vanishing (the page-remove op
-  // cascades over them instead).
-  const removedIds = new Set<string>();
-  for (const node of a.nodes.values()) {
-    if (!gone(node.id)) continue;
-    const parentGone = node.parentId !== null && a.nodes.has(node.parentId) && gone(node.parentId);
-    const pageGone = node.parentId === null && !bPages.has(node.pageId);
-    if (!parentGone && !pageGone) removedIds.add(node.id);
-  }
-  // Not memoized: pass 2 below grows `removedIds` while this is in use, so every call must
-  // see the CURRENT membership rather than a cached one.
-  const underRemovedAncestor = (id: string): boolean => {
-    let cursor = a.nodes.get(id)?.parentId ?? null;
-    while (cursor !== null) {
-      if (removedIds.has(cursor)) return true;
-      cursor = a.nodes.get(cursor)?.parentId ?? null;
-    }
-    return false;
-  };
-  // A node whose id must be re-added (type change, or escaping/being carried out from under a
-  // removed ancestor) needs its OLD copy actually gone before the `add` step runs. `move` can't
-  // reach it either — same reason.
-  const mustReAdd = (id: string): boolean => reAdded(id) || (a.nodes.has(id) && underRemovedAncestor(id));
-  // Pass 2: `applyPatchToModel` runs node removes before adds, but page removes LAST — so a
-  // node whose only removal path pass 1 found was its own page vanishing (not covered by any
-  // node-level remove) is still occupying its id when the matching `add` runs, and the add
-  // silently no-ops against the stale copy. Walk `a` top-down (preorder) so that once an
-  // ancestor is added here, `underRemovedAncestor` already reports its descendants as covered
-  // by the time they are visited, and only a genuinely uncovered id gets its own entry.
-  for (const node of preorder(a)) {
-    if (mustReAdd(node.id) && !removedIds.has(node.id) && !underRemovedAncestor(node.id)) removedIds.add(node.id);
-  }
-  for (const id of removedIds) ops.push({ op: 'remove', id });
+
+  // Step 5: placement, in pre-order of `b`. A child's parent already exists (freshly added or
+  // already moved) and already sits on its final page by the time the child is placed, and a
+  // node escaping a subtree that step 6 is about to remove is relocated here, first.
   const bOrder = preorder(b);
   for (const node of bOrder) {
-    if (a.nodes.has(node.id) && !mustReAdd(node.id)) continue;
-    ops.push({ op: 'add', node, index: childrenOf(b, parentKey(node.pageId, node.parentId)).indexOf(node.id) });
-  }
-  for (const node of bOrder) {
     const before = a.nodes.get(node.id);
-    if (!before || mustReAdd(node.id)) continue;
-    if (before.parentId !== node.parentId || before.pageId !== node.pageId) {
+    if (!before || reAdded(node.id)) {
+      ops.push({ op: 'add', node, index: childrenOf(b, parentKey(node.pageId, node.parentId)).indexOf(node.id) });
+      continue;
+    }
+    const parentChanged = before.parentId !== node.parentId;
+    // A non-root node whose parent id is unchanged never needs its own move even when its
+    // page differs from `before` — that difference is the parent's own cross-page move, and
+    // `applyPatchToModel`'s restamp already carries the whole subtree to the new page.
+    const rootPageChanged = node.parentId === null && before.pageId !== node.pageId;
+    if (parentChanged || rootPageChanged) {
       ops.push({ op: 'move', id: node.id, pageId: node.pageId, parentId: node.parentId, index: childrenOf(b, parentKey(node.pageId, node.parentId)).indexOf(node.id) });
     }
   }
+
+  // Step 6: removes of gone tops. A node under a re-added top is already gone (step 4's
+  // unconditional cascade). A node under a "gone" ancestor that itself SURVIVES in `b` (moved
+  // away in step 5, above) is not covered by that ancestor's cascade — the surviving ancestor
+  // severs it, so such a node needs its own entry.
+  const goneTopIds = new Set<string>();
+  const underGoneTop = (id: string): boolean => {
+    let cursor = aParentOf(id);
+    while (cursor !== null) {
+      if (goneTopIds.has(cursor)) return true;
+      if (b.nodes.has(cursor)) return false;
+      cursor = aParentOf(cursor);
+    }
+    return false;
+  };
+  for (const node of preorder(a)) {
+    if (underIdSet(node.id, reAddedTopIds, aParentOf)) continue;
+    if (b.nodes.has(node.id)) continue;
+    if (underGoneTop(node.id)) continue;
+    const pageGone = node.parentId === null && !bPages.has(node.pageId);
+    if (pageGone) continue; // deferred to the page-remove cascade (last)
+    goneTopIds.add(node.id);
+    ops.push({ op: 'remove', id: node.id });
+  }
+
   // Reorders: whatever the structural ops above do not already produce.
   const simulated = applyPatchToModel(a, ops);
   for (const [key, order] of b.childOrder) {
@@ -129,7 +167,7 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   }
   for (const node of bOrder) {
     const before = a.nodes.get(node.id);
-    if (!before || mustReAdd(node.id)) continue;
+    if (!before || reAdded(node.id)) continue;
     const attrs: Record<string, unknown> = {};
     const unset: string[] = [];
     for (const [key, value] of Object.entries(node.attrs)) if (!(key in before.attrs) || !same(before.attrs[key], value)) attrs[key] = value;

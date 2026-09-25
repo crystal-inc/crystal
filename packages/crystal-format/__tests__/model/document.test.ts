@@ -5,6 +5,7 @@ import {
   emptyDocument,
   parentKey,
   withNode,
+  withoutNode,
 } from '../../src/model/document';
 import { canonicalNumber, canonicalizeValue } from '../../src/model/numbers';
 import type { CrystalNode } from '../../src/model/types';
@@ -42,6 +43,14 @@ describe('document helpers', () => {
     expect(documentEquals(ab, ba)).toBe(false);
     const ab2 = withNode(withNode(base, node('b', null), 0), node('a', null), 0);
     expect(documentEquals(ab, ab2)).toBe(true);
+  });
+
+  it('documentEquals treats a stale empty childOrder entry as absent', () => {
+    const base = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    const withF = withNode(base, node('F', null));
+    const withC = withNode(withF, node('C', 'F'));
+    // Removing C leaves F with zero children — the 'node:F' entry must not linger as [].
+    expect(documentEquals(withoutNode(withC, 'C'), withF)).toBe(true);
   });
 
   it('canonicalNumber keeps 4 decimals and no negative zero', () => {
