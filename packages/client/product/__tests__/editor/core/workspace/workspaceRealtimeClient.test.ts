@@ -3806,6 +3806,44 @@ describe('reconnect cursor (workspace protocol v2)', () => {
     await client.dispose();
   });
 
+  it('stops without reconnecting when the server closes 4400 for a protocol violation', async () => {
+    const doc = await openDoc();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const { client, head, socket } = await startConnected({
+      doc,
+      scheduleReconnect,
+    });
+    socket.serverClose(4400, 'invalid realtime frame');
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: null,
+    });
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('rejects the start of a client the server closes 4400 at handshake', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => socket,
+      scheduleReconnect,
+    });
+    const started = client.start();
+    socket.open();
+    socket.serverClose(4400, 'invalid realtime frame');
+    await expect(started).rejects.toMatchObject({
+      message: 'SERVER_REPORTED_PROTOCOL_VIOLATION',
+    });
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
   it('rejects the start of a client whose protocol is retired at handshake', async () => {
     const doc = await openDoc();
     const socket = new FakeSocket();

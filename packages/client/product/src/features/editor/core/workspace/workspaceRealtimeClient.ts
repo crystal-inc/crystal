@@ -358,6 +358,9 @@ const CONNECT_TIMEOUT_MS = 20_000;
 const FIRST_FRAME_TIMEOUT_MS = 120_000;
 // Server close code: this workspace protocol version is retired.
 const PROTOCOL_RETIRED_CLOSE_CODE = 4426;
+// Server close code: a frame this build sent violates the protocol. The same
+// build would send it again, so reconnecting cannot help.
+const PROTOCOL_VIOLATION_CLOSE_CODE = 4400;
 
 function defaultSetTimer(callback: () => void, delay: number): () => void {
   const timeout = setTimeout(callback, delay);
@@ -1860,6 +1863,15 @@ export function createWorkspaceRealtimeClient(
           options.head.setConnectivity('failed', 'protocol-retired');
           rejectHandshake(
             new WorkspaceRealtimeProtocolError('WORKSPACE_PROTOCOL_RETIRED'),
+          );
+          return;
+        }
+        if (code === PROTOCOL_VIOLATION_CLOSE_CODE) {
+          options.head.setConnectivity('failed');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError(
+              'SERVER_REPORTED_PROTOCOL_VIOLATION',
+            ),
           );
           return;
         }
