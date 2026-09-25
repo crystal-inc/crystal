@@ -17,6 +17,7 @@ import {
   fakeTeamId,
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -72,6 +73,7 @@ function renderDashboard(catalog: WorkspaceCatalog) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          auth: signedInProductAuth(),
           conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
@@ -119,14 +121,9 @@ describe('Dashboard page', () => {
     expect(within(recents).getByText('Atlas')).toBeTruthy();
     expect(within(sidebar).getByRole('button', { name: 'Launch' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Projects' })).toBeNull();
-    // Identity anchors the sidebar's foot — a mark and a name, not a control.
-    expect(
-      within(sidebar).getByRole('img', { name: 'Your profile' }),
-    ).toBeTruthy();
-    expect(within(sidebar).getByText('Dev Account')).toBeTruthy();
-    expect(
-      within(sidebar).queryByRole('button', { name: /account|profile/i }),
-    ).toBeNull();
+    // Identity anchors the sidebar's foot — the signed-in account, and its menu.
+    const account = within(sidebar).getByRole('button', { name: 'Account' });
+    expect(within(account).getByText('test@crystal.local')).toBeTruthy();
     // No route title in the bar: the page's first section IS its title.
     expect(
       screen.getByRole('heading', { level: 1, name: 'Recents' }),

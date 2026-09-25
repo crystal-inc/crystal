@@ -1,0 +1,133 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProductApp } from '@/ProductApp';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import { createBrowserAuthSession } from '@/features/auth/authSession';
+import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
+import {
+  BASE_URL,
+  createFakeAuthServer,
+  type FakeAuthServer,
+} from './features/auth/_fakeAuthServer';
+
+/**
+ * The auth boundary as the product composes it: the real `ProductApp`, a real browser session
+ * and the real password API, over a fake server at the `fetch` boundary. Only the editor canvas
+ * is substituted — it needs WASM and a GL surface, and it is not what decides who gets in.
+ */
+vi.mock('@/features/editor/templates/primary', () => ({
+  PrimaryLayout: ({ workspaceId }: { workspaceId: string }) => (
+    <h1>{`Editor ${workspaceId}`}</h1>
+  ),
+}));
+
+vi.mock('@repo/ui-kit/feedback/Toaster', () => ({ Toaster: () => null }));
+
+const EMAIL = 'ada@crystal.test';
+const PASSWORD = 'correct horse battery';
+
+async function signedInServer(): Promise<FakeAuthServer> {
+  const server = createFakeAuthServer();
+  server.addAccount(EMAIL, PASSWORD);
+  await server.fetch(`${BASE_URL}/auth/password/sign-in`, {
+    method: 'POST',
+    credentials: 'include',
+    body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+  });
+  return server;
+}
+
+function renderProduct(path: string, server: FakeAuthServer) {
+  window.history.replaceState(null, '', path);
+  const { catalog } = createFakeWorkspaceCatalog();
+  const local = createLocalProductServices();
+  render(
+    <ProductApp
+      composition={{
+        screens: {},
+        services: {
+          auth: {
+            session: createBrowserAuthSession({
+              baseUrl: BASE_URL,
+              fetch: server.fetch,
+            }),
+            api: createPasswordAuthApi({ baseUrl: BASE_URL, fetch: server.fetch }),
+          },
+          conversations: local.conversations,
+          workspaceCatalog: {
+            ...local.workspaceCatalog,
+            createWorkspaceCatalog: async () => catalog,
+          },
+          workspacePreview: local.workspacePreview,
+        },
+      }}
+    />,
+  );
+  return { user: userEvent.setup() };
+}
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, '', '/');
+});
+
+describe('ProductApp behind the auth boundary', () => {
+  it('draws sign-in, in the full composition, for a product address without a session', async () => {
+    renderProduct('/editor/workspace-1', createFakeAuthServer());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to Crystal' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Editor workspace-1' })).toBeNull();
+    // A switch, not a redirect: the address the visitor asked for is still the address.
+    expect(window.location.pathname).toBe('/editor/workspace-1');
+  });
+
+  it('draws the auth screen the address names', async () => {
+    renderProduct('/auth/sign-up', createFakeAuthServer());
+
+    expect(
+      await screen.findByRole('heading', { name: 'Create your Crystal account' }),
+    ).toBeTruthy();
+  });
+
+  it('has no auth screens for a signed-in account: the dashboard is drawn in their place', async () => {
+    renderProduct('/auth/sign-in', await signedInServer());
+
+    expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Sign in to Crystal' })).toBeNull();
+    expect(window.location.pathname).toBe('/auth/sign-in');
+  });
+
+  it('opens the profile from the account menu', async () => {
+    const { user } = renderProduct('/', await signedInServer());
+
+    await user.click(await screen.findByRole('button', { name: 'Account' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Profile' }));
+
+    expect(await screen.findByRole('main', { name: 'Profile' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/profile');
+  });
+
+  it('signs out from the account menu by switching to sign-in, with no navigation', async () => {
+    const server = await signedInServer();
+    const { user } = renderProduct('/', server);
+    const sidebar = await screen.findByRole('navigation', {
+      name: 'Dashboard navigation',
+    });
+    expect(within(sidebar).getByText(EMAIL)).toBeTruthy();
+    const historyLength = window.history.length;
+
+    await user.click(within(sidebar).getByRole('button', { name: 'Account' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to Crystal' }),
+    ).toBeTruthy();
+    await waitFor(() => expect(server.isSignedIn()).toBe(false));
+    expect(window.history.length).toBe(historyLength);
+    expect(window.location.pathname).toBe('/');
+  });
+});

@@ -1,5 +1,8 @@
 import type { WorkspaceDocumentSnapshot } from '@repo/workspace';
-import type { RpcSessionAuthority } from '@/features/auth/authSession';
+import type {
+  RequestAuthorization,
+  RpcSessionAuthority,
+} from '@/features/auth/authSession';
 
 export function createLocalDocumentConnection(input: {
   baseUrl: string;
@@ -20,15 +23,15 @@ export function createLocalDocumentConnection(input: {
         String.fromCharCode(...update.subarray(offset, offset + 32768)),
       );
     }
-    const send = (proof: string) =>
+    const send = (authorization: RequestAuthorization) =>
       (input.fetch ?? globalThis.fetch)(
         new URL('/rpc/localDocuments/connect', input.baseUrl),
         {
           method: 'POST',
-          credentials: 'include',
+          credentials: authorization.credentials,
           headers: {
             'content-type': 'application/json',
-            'x-crystal-csrf': proof,
+            ...authorization.headers,
           },
           body: JSON.stringify({
             documentId: workspaceId,
@@ -38,13 +41,13 @@ export function createLocalDocumentConnection(input: {
       ).catch(() => {
         throw new Error(unavailable);
       });
-    let proof = await input.session.getCsrfToken();
-    let response = await send(proof);
+    let authorization = await input.session.getRequestAuthorization();
+    let response = await send(authorization);
     if (response.status === 401) {
-      const current = await input.session.getCsrfToken().catch(() => null);
-      if (current !== null && current !== proof) {
-        proof = current;
-        response = await send(current);
+      const next = await input.session.reauthorize(authorization);
+      if (next !== null) {
+        authorization = next;
+        response = await send(next);
       }
     }
     const body: unknown = response.ok
@@ -55,8 +58,12 @@ export function createLocalDocumentConnection(input: {
         ? body.error
         : null;
     if (response.status === 401 || code === 'AUTH_REQUEST_FORBIDDEN') {
-      const current = await input.session.getCsrfToken().catch(() => null);
-      if (current === null || current === proof) input.session.invalidate();
+      const current = await input.session
+        .getRequestAuthorization()
+        .catch(() => null);
+      // `null` means the session already ended itself while reauthorizing.
+      if (current !== null && current.credential === authorization.credential)
+        input.session.invalidate();
       throw new Error(
         'Your session expired. Sign in to connect this document.',
       );

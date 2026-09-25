@@ -4,5 +4,21 @@
 <dict>
   <key>CFBundleIconName</key>
   <string>CrystalIcon</string>
+  <!-- The provider sign-in callback: the server redirects the system browser to
+       crystal-auth://callback?code=… and macOS hands that URL to this app. The
+       bundler derives the same entry from plugins.deep-link.desktop in
+       tauri.conf.json; it is stated here too so the registration does not
+       depend on that derivation. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>crystal-auth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>crystal-auth</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

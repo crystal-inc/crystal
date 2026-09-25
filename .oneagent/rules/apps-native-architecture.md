@@ -13,6 +13,8 @@ The independent Tauri composition root for Crystal on macOS and iOS. It installs
 
 `src/host/createNativeHost.ts` owns Tauri navigation/history, native file saves, native renderer transport, and viewport policy. All `@tauri-apps/*` JavaScript dependencies and imports belong to this application, never to the shared product or web app.
 
+The packaged app (document served from `tauri://`) carries the session as a bearer token: the refresh token lives in the Keychain (`tauri-plugin-crystal-credentials`), and provider sign-in runs in the system browser (`tauri-plugin-opener`) and returns through a deep link (`tauri-plugin-deep-link`). The release scheme is `crystal-auth://`; `native:dev` uses a separate `crystal-auth-dev-<digest>://` scheme for each worktree. A bare Vite preview at `http://localhost:5172` uses browser cookies. The E2E config replaces the app's capability list, so a permission a new plugin needs is granted in both `capabilities/default.json` and `tauri.e2e.conf.json`.
+
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
 Workspace previews are the exception that proves where the rule stops. The ownership rule covers the renderer that draws ON SCREEN; the preview renderer deliberately allocates its own detached canvas, so it never touches that surface. This application therefore bakes previews through the same WebGL/WASM offscreen renderer as the browser — its build already prepares that artifact (`prepare:wasm`).
@@ -47,9 +49,35 @@ current Git worktree. The checked-in `com.crystal.design` identity remains the
 release identity; each dev worktree receives
 `com.crystal.design.dev.w<digest>` so its IndexedDB, localStorage, and Tauri
 application data cannot overlap another worktree or the normal Crystal profile.
+On macOS, `native:dev` builds a debug `.app`, installs it as
+`/Applications/Crystal Dev <digest>.app`, and opens it. This lets macOS deliver
+the browser's OAuth callback to the running development app. Frontend changes
+require restarting `native:dev` to rebuild the bundle. The launcher signs and
+verifies a staged app before replacing the installed one; it first asks the
+running app from this worktree to quit. If Crystal cannot quit, close it and
+rerun the command. The local API must be
+running on port 3011; use the repository root command, which starts it first.
 Native E2E builds reuse that exact worktree profile, while their WebView remains
 incognito. The single `native` lifecycle script selects `dev`, `e2e`, or
 `release`; use the package commands instead of invoking Cargo/Tauri directly.
+
+Each macOS developer sets up their **own** local signing identity once. In
+**Keychain Access**, select the **login** keychain, then open **Certificate
+Assistant → Create a Certificate**. Name it exactly **Crystal Local
+Development**, choose **Self Signed Root** for the identity type and **Code
+Signing** for the certificate type, and complete the assistant. Keep its private
+key in that Mac's login keychain; do not export or share it with teammates or
+commit a `.p12` file. Each developer can use the same certificate name because
+the underlying private keys remain separate.
+
+Run `security find-identity -v -p codesigning` and check that **Crystal Local
+Development** appears among the valid identities. Then run `pnpm native:dev`
+from the repository root. The launcher stops before building if the identity
+is unavailable. A stable signing identity lets later debug builds keep the
+same Keychain access requirement. The existing ad hoc signed app may prompt
+once when switching identities; choose **Always Allow** only after confirming
+the request is for this app. Use a distribution identity for shipped builds,
+never this local certificate.
 
 Endpoint commands:
 
