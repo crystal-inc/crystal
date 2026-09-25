@@ -1095,6 +1095,36 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await client.dispose();
   });
 
+  it.each(['kicked', 'rejected'] as const)(
+    'stops for document integrity when a %s frame queued behind a snapshot download is followed by close 1011',
+    async (kind) => {
+      const { client, head, schedule, sockets, started } =
+        await snapshotBootstrap(() => new Promise<Response>(() => undefined));
+      sockets[0]!.message(
+        kind === 'kicked'
+          ? {
+              kind,
+              documentId,
+              generation: 3,
+              reason: 'document-integrity',
+            }
+          : { kind, reason: 'document-integrity' },
+      );
+      sockets[0]!.serverClose(1011, 'document integrity');
+      await Promise.resolve();
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'document-integrity',
+      });
+      expect(schedule).not.toHaveBeenCalled();
+      expect(await started).toHaveProperty(
+        'message',
+        'DOCUMENT_INTEGRITY_FAILED',
+      );
+      await client.dispose();
+    },
+  );
+
   it('aborts an in-flight snapshot download when the socket drops', async () => {
     let signal: AbortSignal | undefined;
     const { client, sockets, started } = await snapshotBootstrap((init) => {
