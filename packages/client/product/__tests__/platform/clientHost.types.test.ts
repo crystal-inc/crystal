@@ -29,6 +29,7 @@ type ExpectedWebRenderCoreLoad = (
 const requiredCapabilities = {
   navigation: {
     currentPath: () => '/',
+    currentQuery: () => '',
     push: () => {},
     back: () => {},
     forward: () => {},
@@ -39,6 +40,7 @@ const requiredCapabilities = {
     pickFiles: async () => ({ status: 'cancelled' as const }),
   },
   configureViewport: () => () => {},
+  sessionCarrier: { kind: 'cookie' as const },
 };
 
 describe('ClientHost render capability contracts', () => {

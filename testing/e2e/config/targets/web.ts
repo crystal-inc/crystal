@@ -1,4 +1,7 @@
+import { join } from 'node:path';
+
 import type { StaticServerOptions } from '@wdio/static-server-service';
+import { SevereServiceError } from 'webdriverio';
 
 import {
   configureTarget,
@@ -20,7 +23,21 @@ import {
   resolveRemoteSession,
 } from '../remoteProvider.ts';
 import { parseProfileScope } from '../profileScope.ts';
-import { resolveWebE2EServer } from '../webServer.ts';
+import {
+  historyNavigationFallback,
+  resolveWebE2EServer,
+} from '../webServer.ts';
+import {
+  prepareE2EAccount,
+  readE2EAccount,
+  specEntriesNeedE2EAccount,
+  type PreparedE2EAccount,
+} from '../e2eAccount.ts';
+import { signInPage } from '../../harness/core/lifecycle/signIn.ts';
+import {
+  provisionTestAccount,
+  startAuthStack,
+} from '../../services/authStack/index.ts';
 
 const target = configureTarget(WEB_TARGET);
 const automationProfile = configureAutomationProfile(
@@ -52,6 +69,16 @@ const staticServerOptions = {
       path: webAppBuildOutputPath(),
     },
   ],
+  middleware: [
+    {
+      mount: '/',
+      // The service's typings declare `middleware` a string, but it hands the value straight
+      // to `express().use(mount, middleware)`, which needs the function.
+      middleware: historyNavigationFallback(
+        join(webAppBuildOutputPath(), 'index.html'),
+      ) as unknown as string,
+    },
+  ],
   port: webServer.port,
 } satisfies StaticServerOptions;
 const capabilities = {
@@ -81,6 +108,13 @@ const capabilities = {
 } satisfies WebdriverIO.Capabilities;
 export const session = composeSessionConfig({ remote, capabilities });
 
+const initializeWorker = baseConfig.before;
+if (typeof initializeWorker !== 'function') {
+  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+}
+// Held by the launcher between onPrepare and onComplete; null when the run needed no account.
+let e2eAccount: PreparedE2EAccount | null = null;
+
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
@@ -90,4 +124,44 @@ export const config: WebdriverIO.Config = {
     ['static-server', staticServerOptions],
   ],
   capabilities: session.capabilities,
+  async onPrepare(launcherConfig): Promise<void> {
+    try {
+      e2eAccount = await prepareE2EAccount({
+        specs: launcherConfig.specs ?? [],
+        remote: remote !== null,
+        env: process.env,
+        start: () =>
+          startAuthStack({
+            // The server's stdout is one JSON line per request for the whole run; a failed
+            // start already reports its tail, so the console keeps lifecycle and stderr only.
+            log: (line) => {
+              if (!line.startsWith('server stdout:')) {
+                console.log(`[auth stack] ${line}`);
+              }
+            },
+          }),
+        provision: provisionTestAccount,
+      });
+    } catch (error) {
+      // WDIO logs and swallows an ordinary error thrown by onPrepare and starts the workers
+      // anyway; only a SevereServiceError stops the run before every spec fails on its own.
+      throw new SevereServiceError(
+        `E2E auth stack: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  },
+  async onComplete(): Promise<void> {
+    // WDIO runs onComplete after failed specs too, so the containers and server never
+    // outlive a red run.
+    await e2eAccount?.stop();
+    e2eAccount = null;
+  },
+  async before(capabilities, specs, browser): Promise<void> {
+    await initializeWorker(capabilities, specs, browser);
+    // Only workers whose specs run on the static E2E server sign in; a design-agent spec
+    // brings its own stack, and our localhost cookie would otherwise reach it too.
+    if (specEntriesNeedE2EAccount(specs)) {
+      await signInPage(readE2EAccount());
+    }
+  },
 };

@@ -457,6 +457,19 @@ left-click road exclusively. A lane, not a gap.
 
 ---
 
+## auth — the application's session against the real server (web and macOS)
+
+Once per run the harness starts an isolated API server, creates an account the real
+way (register, confirmation mail, confirm with a password), and each worker signs the
+application in once, before any spec: the web page with its own cookie request, the
+packaged macOS app through the product's own sign-in, which keeps the session in the
+Keychain. Design-agent specs bring their own stack and are not signed in.
+
+| test | what it checks |
+| --- | --- |
+| `survives the cheap scenario reset` | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session |
+| `takes a new account from sign-up to sign-out through the UI` (web only) | a visitor with no session signs up with an address and a name, opens the link the server actually mailed, chooses a password and lands in the product as that account; a display name changed on the profile is still there after a reload; signing out draws the sign-in screen and the chosen password opens the product again. Afterwards the run's own account is signed back in for the specs that follow |
+
 ## design-agent — a prompt reaching the document, and everything that can stop it
 
 The Design Agent suite covers one vertical — a request becomes candidates, a

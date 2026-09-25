@@ -53,6 +53,7 @@ import {
   useOptionalWorkspaceCatalog,
   useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
+import { signedInProductAuth } from '../auth/_testProductRuntime';
 
 const userId = 'user-1' as UserId;
 const teamId = 'team-1' as TeamId;
@@ -219,6 +220,7 @@ describe('WorkspaceCatalogProvider', () => {
         composition={{
           screens: {},
           services: {
+            auth: signedInProductAuth(),
             conversations: createLocalProductServices().conversations,
             workspaceCatalog: createService(createWorkspaceCatalog),
             workspacePreview: createLocalProductServices().workspacePreview,

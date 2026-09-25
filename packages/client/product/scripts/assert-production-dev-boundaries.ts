@@ -28,6 +28,8 @@ export const forbiddenMarkers = [
   'crystal-dev-trace-recording',
   'Reset E2E fixture:',
   'E2E reset status',
+  'E2E auth status',
+  'Sign in E2E account',
   '__CANDIDATE_RENDER_E2E_BRIDGE_V1__',
   'Render candidate capability corpus',
   'Render candidate missing-font readiness',

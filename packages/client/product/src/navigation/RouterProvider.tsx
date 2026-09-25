@@ -17,7 +17,9 @@ const RouterContext = createContext<RouterContextValue | null>(null);
 
 export function RouterProvider({ children }: { children: ReactNode }) {
   const navigation = getClientHost().navigation;
-  const [route, setRoute] = useState<Route>(() => parseRoute(navigation.currentPath()));
+  const [route, setRoute] = useState<Route>(() =>
+    parseRoute(navigation.currentPath(), navigation.currentQuery()),
+  );
 
   const navigate = useCallback(
     (next: Route) => {
@@ -31,7 +33,9 @@ export function RouterProvider({ children }: { children: ReactNode }) {
   const forward = useCallback(() => navigation.forward(), [navigation]);
 
   useMountEffect(() =>
-    navigation.subscribe(() => setRoute(parseRoute(navigation.currentPath()))),
+    navigation.subscribe(() =>
+      setRoute(parseRoute(navigation.currentPath(), navigation.currentQuery())),
+    ),
   );
 
   return (
