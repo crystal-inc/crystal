@@ -16,6 +16,14 @@ export class WorkspaceProtocolRetiredError extends Error {
   }
 }
 
+/** The server refused this session or account the document before its first head. */
+export class WorkspaceAccessDeniedError extends Error {
+  constructor() {
+    super("You don't have access to this workspace.");
+    this.name = 'WorkspaceAccessDeniedError';
+  }
+}
+
 const serverLoadFailure = (cause?: unknown) =>
   new Error(SERVER_LOAD_FAILURE, { cause });
 
@@ -45,6 +53,11 @@ export function hydrateFromAuthority(
           ? new WorkspaceProtocolRetiredError()
           : serverLoadFailure(),
       );
+      return;
+    }
+    if (snapshot.connectivity === 'revoked') {
+      stop();
+      onFailure(new WorkspaceAccessDeniedError());
       return;
     }
     if (snapshot.serverSequence === null) return;

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
@@ -15,6 +15,7 @@ import {
 import {
   createWorkspaceHeadController,
   type WorkspaceHeadController,
+  type WorkspaceHeadStore,
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 import { useDocumentSync } from './documentSync/DocumentSyncProvider';
@@ -55,6 +56,36 @@ type OpenResource = Readonly<{
   /** Retracts this document's head from the application-lifetime registry. */
   unpublishHead: () => void;
 }>;
+
+type AwaitingAuthority = Readonly<{
+  head: WorkspaceHeadStore;
+  retry: () => void;
+}>;
+
+/** The fallback while a document waits for its first head, unless the socket is offline. */
+function AwaitingAuthorityFallback({
+  awaiting,
+  fallback,
+}: {
+  readonly awaiting: AwaitingAuthority;
+  readonly fallback: ReactNode;
+}) {
+  const connectivity = useSyncExternalStore(
+    awaiting.head.subscribe,
+    () => awaiting.head.getSnapshot().connectivity,
+  );
+  if (connectivity !== 'offline') return fallback;
+  return (
+    <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+      <p className='text-title text-foreground-muted' role='status'>
+        Can&apos;t reach the server. Still trying to open this workspace…
+      </p>
+      <button type='button' onClick={awaiting.retry}>
+        Retry connection
+      </button>
+    </main>
+  );
+}
 
 interface DocumentLifecycle {
   open(factory: () => Promise<OpenResource>): Promise<OpenResource>;
@@ -106,6 +137,7 @@ function WorkspaceRealtimeDocumentProvider({
   readonly retryOpening: () => void;
 }) {
   const [resource, setResource] = useState<OpenResource | null>(null);
+  const [awaiting, setAwaiting] = useState<AwaitingAuthority | null>(null);
   const [failure, setFailure] = useState<Readonly<{
     message: string;
     retryable: boolean;
@@ -177,6 +209,11 @@ function WorkspaceRealtimeDocumentProvider({
     void opening
       .then((opened) => {
         if (cancelled) return;
+        if (opened.document.isAwaitingAuthority())
+          setAwaiting({
+            head: opened.head.store,
+            retry: opened.connection.retry,
+          });
         detachAuthority = hydrateFromAuthority(
           opened.document,
           opened.head.store,
@@ -221,7 +258,12 @@ function WorkspaceRealtimeDocumentProvider({
         ) : null}
       </main>
     );
-  if (!resource) return fallback;
+  if (!resource)
+    return awaiting ? (
+      <AwaitingAuthorityFallback awaiting={awaiting} fallback={fallback} />
+    ) : (
+      fallback
+    );
   return (
     <WorkspaceDocProvider value={resource.document}>
       <WorkspaceHeadProvider value={resource.head.store}>
