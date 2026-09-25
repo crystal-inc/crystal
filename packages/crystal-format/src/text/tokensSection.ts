@@ -9,7 +9,7 @@ const TOKEN_TYPES: readonly TokenType[] = [
   'typography', 'shadow', 'stroke',
 ];
 
-const LINE = /^([^\s:]+):\s*([A-Za-z]+)\s*=\s*(.*)$/;
+const LINE = /^(.+?):\s*([A-Za-z]+)\s*=\s*(.*)$/;
 const DESCRIPTION = /\s--\s("(?:[^"\\]|\\.)*")$/;
 
 export function printTokenLine(token: CrystalToken): string {
@@ -44,8 +44,15 @@ export function parseTokenLine(line: string): { token: CrystalToken } | { error:
   }
   let value: TokenValue;
   if (typeof parsed === 'string') value = { type, source: parsed } as TokenValue;
-  else if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) value = { type, ...(parsed as object) } as TokenValue;
-  else return { error: 'token value must be a JSON string or object' };
+  else if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const obj = parsed as Record<string, unknown>;
+    const hasSource = 'source' in obj;
+    const hasParts = 'parts' in obj;
+    if ((hasSource && hasParts) || (!hasSource && !hasParts)) {
+      return { error: 'token value must have exactly one of "source" or "parts"' };
+    }
+    value = { type, ...obj } as TokenValue;
+  } else return { error: 'token value must be a JSON string or object' };
   const token: CrystalToken = description === undefined
     ? { path, type: type as TokenType, value }
     : { path, type: type as TokenType, value, description };
