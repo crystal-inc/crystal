@@ -223,7 +223,7 @@ step, in order:
   — where `KeyboardEmitter` (`@repo/renderer`) listens, live under headless
   boot because `createRenderCoreEngine` starts it inside `engine.init`. Known
   gap: Cmd+D duplicate and arrow-key nudge are React hooks
-  (`useDuplicateKeyboard`, mounted by the editor's `Provider.tsx`) that
+  (Cmd+D lives in `useToolShortcuts`) that
   `bootEditor` never renders, so a `key` step cannot reach them — only
   renderer-level shortcuts (Delete, Escape, boolean ops, …) are reachable.
 - **`camera`** calls `BootedEditor.setViewport({ x, y, scale })` — moving the

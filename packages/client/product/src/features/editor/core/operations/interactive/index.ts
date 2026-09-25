@@ -1,4 +1,5 @@
 export { wrapInContainerFromSelection } from './wrapInContainerFromSelection';
+export { duplicateFromSelection } from './duplicateFromSelection';
 export { unwrapContainerFromSelection } from './unwrapContainerFromSelection';
 export { toggleAutoLayoutFromSelection } from './toggleAutoLayoutFromSelection';
 export { createComponentFromSelection } from './createComponentFromSelection';
