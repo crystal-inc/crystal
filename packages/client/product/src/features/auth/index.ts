@@ -1,5 +1,5 @@
 export { AuthBoundary } from './AuthBoundary';
-export { SignInSurface } from './SignInSurface';
+export { AuthServicesProvider } from './core/authServices';
 export {
   AuthSessionUnavailableError,
   browserAuthSession,
@@ -8,5 +8,6 @@ export {
   type BrowserAuthProvider,
   type BrowserAuthSession,
   type BrowserAuthSnapshot,
+  type RequestAuthorization,
   type RpcSessionAuthority,
 } from './authSession';

@@ -22,6 +22,7 @@ describe('saveFile', () => {
       installClientHost({
         navigation: {
           currentPath: () => '/',
+          currentQuery: () => '',
           push: () => {},
           back: () => {},
           forward: () => {},
@@ -45,6 +46,7 @@ describe('saveFile', () => {
           },
         },
         configureViewport: () => () => {},
+        sessionCarrier: { kind: 'cookie' as const },
       }),
     );
 
@@ -93,6 +95,7 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
   return {
     navigation: {
       currentPath: () => '/',
+      currentQuery: () => '',
       push: () => {},
       back: () => {},
       forward: () => {},
@@ -116,5 +119,6 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
       },
     },
     configureViewport: () => () => {},
+    sessionCarrier: { kind: 'cookie' as const },
   };
 }

@@ -356,6 +356,7 @@ test("a touch target resolves only shared specs whose capabilities it supports",
     "tokens",
     "design-agent",
     "renderer",
+    "auth",
   ]);
 
   assert.deepEqual(
@@ -369,6 +370,7 @@ test("a touch target resolves only shared specs whose capabilities it supports",
       "tokens",
       "design-agent",
       "renderer",
+      "auth",
     ],
   );
 });
@@ -572,6 +574,7 @@ test("the existing web/macOS targets share the current product taxonomy", () => 
     "tokens",
     "design-agent",
     "renderer",
+    "auth",
   ]);
   assert.deepEqual(Object.keys(macos), [
     "full",
@@ -582,5 +585,6 @@ test("the existing web/macOS targets share the current product taxonomy", () => 
     "tokens",
     "design-agent",
     "renderer",
+    "auth",
   ]);
 });

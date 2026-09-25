@@ -9,6 +9,7 @@ function fakeHost(): ClientHost {
   return {
     navigation: {
       currentPath: () => '/',
+      currentQuery: () => '',
       push: () => {},
       back: () => {},
       forward: () => {},
@@ -32,6 +33,7 @@ function fakeHost(): ClientHost {
       },
     },
     configureViewport: () => () => {},
+    sessionCarrier: { kind: 'cookie' as const },
   };
 }
 

@@ -68,6 +68,7 @@ interface ClientHost {
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
+  sessionCarrier: SessionCarrier; // { kind: 'cookie' } | { kind: 'bearer', load/save/clearRefreshToken }
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
 }
@@ -75,6 +76,26 @@ interface ClientHost {
 
 A host is installed once, at startup, by its application. Product code reads
 capabilities off the host; it never asks _which_ platform it is running on.
+
+`sessionCarrier` is how the signed-in session reaches the server. The browser
+host and `native:dev` (a document served over `http://`) use `cookie`: the
+HttpOnly cookie pair plus the in-memory CSRF proof. The packaged native app,
+whose document is served from `tauri://`, uses `bearer`: the server answers
+that origin with a token pair in the body, the access token lives only in the
+session's memory, and the refresh token is kept by the host in the macOS
+Keychain — never in `localStorage`, `sessionStorage` or IndexedDB. Each rotation
+replaces the kept token before the new access token is used, because the server
+revokes the whole session when a spent refresh token comes back. Request sites
+never branch on the carrier: they apply the session's `RequestAuthorization`
+(credentials mode plus headers) as given.
+
+A bearer carrier also runs provider sign-in (`openProviderSignIn`): the product
+makes a PKCE pair, the host opens the server's start URL with
+`client=native&code_challenge=…` in the system browser and returns the one-time
+code from the `crystal-auth://callback` deep link, and the product redeems it at
+`/auth/native/exchange` with the verifier it held in memory for at most five
+minutes. On a cookie carrier the provider button stays a plain link to the
+server's start URL.
 
 For the rarer case where the difference is in the module itself rather than in a
 capability, resolution picks a platform-suffixed file:
@@ -110,6 +131,8 @@ src/
 ```
 editor                — the canvas editor (by far the largest; see below)
 ai-agent              — the agent surface and its transport
+auth                  — the auth boundary, sign-in/sign-up/recovery screens, account menu
+profile               — the signed-in account's profile
 text-editor           — ProseMirror text editing surface
 tokens                — the Token manager: Sets, Themes, the picker, binding UI,
                         the canvas-side module, import/export
@@ -172,12 +195,20 @@ evidence, steering, review facts, conflicts, rollback — is the **Design run**
 tab of the development-only editor devtools, reading the same bound panel
 through `currentDesignRunPanel`.
 
-The runtime itself is composed by `createEditorDesignAgentRuntime` and joins
-the authenticated stack: the local composition supplies it, together with
-`auth`, when the host names an identity provider (`VITE_AUTH_SIGN_IN_URL`).
-Without one the editor runs unauthenticated: local editing remains available,
-and delegated AI canvas work reports `DESIGN_RUNTIME_UNAVAILABLE` without
-changing the document.
+The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
+the same session as the rest of the product. Every composition supplies it
+together with `auth`.
+
+## Behind one auth boundary
+
+`ProductApp` wraps the product in `AuthBoundary`. Signed-out visitors see the
+matching `/auth/*` screen or sign-in; signed-in users see the dashboard at auth
+routes. The boundary switches the rendered tree without changing browser
+history. The query client sits above it so identity changes clear shared cache.
+
+`features/auth` owns sign-in, sign-up, email confirmation, password recovery,
+session hooks and account controls. `features/profile` edits the signed-in
+account through `apiContract.profile`.
 
 The feature is split by ownership:
 

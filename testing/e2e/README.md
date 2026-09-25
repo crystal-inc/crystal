@@ -21,10 +21,14 @@ The default selection is `full`. The current public suite tree is:
 
 ```text
 full
-└── editor
-    ├── components
-    └── creation
-        └── smoke
+├── editor
+│   ├── components
+│   ├── creation
+│   │   └── smoke
+│   └── tokens
+├── design-agent
+├── renderer
+└── auth
 ```
 
 Select a suite, a spec, or a Mocha test name:
@@ -142,6 +146,62 @@ At the workspace level:
 - Appium, WebdriverIO, computer-vision, and artifact dependencies stay isolated;
 - pnpm and Turborepo can treat it as a real workspace and task-graph node;
 - the whole subsystem can be extracted later if a separate repository ever becomes useful.
+
+## Auth stack
+
+Any run whose specs use the E2E account needs a signed-in application, so `pnpm e2e:web`
+and `pnpm e2e:macos` each raise one isolated, throwaway server stack in the launcher's
+`onPrepare` (one per profile run on macOS):
+its own Postgres, Redis, MinIO and Mailpit containers on random host ports (via
+`testcontainers`), and the real production API server process in front of them, bound to
+loopback only on `CRYSTAL_E2E_API_PORT` (default `3021`). This is why the target needs
+Docker running locally. The stack is never the shared `apps/server/docker-compose.yml`
+project — that one runs under a fixed name other worktrees keep live data in — and it is
+torn down in `onComplete`, pass or fail, so containers and the server process never outlive
+a run.
+
+The run's test account is created the way a person creates one: `POST
+/auth/password/register` (email + display name, no password), a real confirmation mail
+collected from the stack's own Mailpit, then `POST /auth/password/confirm` with a token
+pulled from that mail and a freshly generated password. Nothing here is written to the
+repo — the account's email and password exist only in this run's processes.
+
+The application page then signs **itself** in: `signInPage` drives the built page to call
+`fetch('/auth/password/sign-in', …)` and `fetch('/auth/session', …)` from the page's own
+origin, so the browser stores the real HttpOnly session cookie through its normal cookie
+jar before any spec runs. **There is no login bypass** — no flag, header, or route accepts
+anything other than this real session. A test-only shortcut would leave a code path in the
+shipped server that skips the same checks a stolen credential would skip, so the sign-in a
+spec observes has to be the one a real user gets.
+
+Not every spec wants this. A spec under `specs/editor/design-agent/` or
+`specs/design-agent/` brings its own server stack and its own sign-in and navigates to that
+stack's own origin — see `pageSessionForSpec` in `config/suites.ts`. Signing the harness's
+page in for those would be actively harmful (a `localhost` session cookie is scoped to the
+host, not the port, so it would ride along to their stack too), so the harness does not do
+it: `specEntriesNeedE2EAccount` checks every spec in the run and only starts the auth stack
+when at least one of them is actually served by the static E2E server. A run selecting only
+own-session specs needs no Docker for this stack at all.
+
+### The packaged macOS app
+
+The `macos` build bakes the same `VITE_API_URL` as web, and the stack admits the app's
+`tauri://localhost` origin through `AUTH_NATIVE_ORIGINS`. There the session is a BEARER
+session: sign-in answers with tokens in the response body, and the product keeps the refresh
+token in the macOS Keychain through its host. A `fetch` from the harness could not put it
+there, so the macOS profiles sign in through the **product's own** sign-in instead: the E2E
+build mounts an auth bridge beside the auth boundary (`E2EAuthBridge`, E2E builds only), and
+the harness fills its credentials field and presses its sign-in control through the native
+page runtime (`harness/core/lifecycle/productAuth.ts`). The same bridge refreshes and signs
+out, which is how a spec checks the session — through the product, never a raw request. The
+tauri configurations set no CSP (`csp: null`), so nothing in the webview blocks the requests
+to `http://localhost:3021` or the realtime websocket.
+
+The E2E app runs under the worktree's persistent development identifier, so its Keychain
+entry is the developer's. A run therefore empties it before the app first launches, signs out
+through the product when a worker ends (the app's own `clear_refresh_token`), and empties it
+again in `onComplete` as the backstop for a crashed app or a killed worker
+(`config/nativeKeychain.ts`, `/usr/bin/security`). A run never leaves a session behind.
 
 ## Test lifecycle
 
