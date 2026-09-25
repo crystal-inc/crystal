@@ -15,7 +15,7 @@ import { PropertyInput } from '../inputs';
 import { valueOrFallback } from '@/features/editor/core/utils/mixed';
 
 const COORDINATE_INPUT_CLASSNAME =
-  'coordinate-input !h-5 !gap-0.5 !px-1 !text-caption hover:bg-surface-hover focus-within:bg-surface-hover [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle hover:[&_input]:text-foreground-secondary focus-within:[&_input]:text-foreground-secondary';
+  'coordinate-input !h-5 !gap-0.5 !px-1 !text-caption cursor-text [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle focus-within:[&_input]:text-foreground-secondary';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
  *  name, coordinates, and a trailing create-component action. */
@@ -72,7 +72,7 @@ export function NodeNameInput({
           )}
         </PropertyDecisionBoundary>
         {exists && (
-          <div className='flex min-w-0 items-center gap-1'>
+          <div className='-ml-1 flex min-w-0 items-center gap-1'>
             <PropertyDecisionBoundary
               availability={selection.property(PROPERTY_TARGET.transform.x)}
             >
