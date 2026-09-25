@@ -310,14 +310,14 @@ export async function* readCanonicalUpdates(
           ? await fetchVerifiedBinaryUpdate(input, item)
           : await decodeAndVerifyInlineUpdate({ ...item, update: item.update });
       input.signal.throwIfAborted();
-      yield Object.freeze({
+      yield {
         generation: item.generation,
         serverSeq: item.serverSeq,
         updateId: item.updateId,
         update,
         updateHash: item.updateHash,
         stateHash: item.stateHash,
-      });
+      };
       cursor = item.serverSeq;
     }
   }
