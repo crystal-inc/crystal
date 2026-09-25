@@ -86,6 +86,7 @@ export function NodeNameInput({
                 }
                 label='X'
                 showUnboundTokenPicker={false}
+                invalidSourcePolicy='discard'
                 value={valueOrFallback<number>(x, 0)}
                 onChange={setX}
                 readOnly={positionReadOnly}
@@ -106,6 +107,7 @@ export function NodeNameInput({
                 }
                 label='Y'
                 showUnboundTokenPicker={false}
+                invalidSourcePolicy='discard'
                 value={valueOrFallback<number>(y, 0)}
                 onChange={setY}
                 readOnly={positionReadOnly}
