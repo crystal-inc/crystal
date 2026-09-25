@@ -17,6 +17,8 @@ describe('exceedsDragThreshold', () => {
   it('keeps the one-world-unit floor however far in the camera is', () => {
     expect(exceedsDragThreshold(0.9, 0, 20)).toBe(false);
     expect(exceedsDragThreshold(1, 0, 20)).toBe(true);
+    // Per axis, as before: a diagonal under one unit on both axes is no drag.
+    expect(exceedsDragThreshold(0.8, 0.8, 20)).toBe(false);
   });
 });
 

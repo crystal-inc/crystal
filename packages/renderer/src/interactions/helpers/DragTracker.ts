@@ -18,10 +18,9 @@ export function exceedsDragThreshold(
   dy: number,
   viewportScale: number,
 ): boolean {
-  const distance = Math.hypot(dx, dy);
-  if (distance < MIN_DRAG_THRESHOLD) return false;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < MIN_DRAG_THRESHOLD) return false;
   if (!(viewportScale > 0) || !Number.isFinite(viewportScale)) return true;
-  return distance * viewportScale >= MIN_DRAG_SCREEN_PX;
+  return Math.hypot(dx, dy) * viewportScale >= MIN_DRAG_SCREEN_PX;
 }
 
 export interface DragInfo {
