@@ -92,6 +92,7 @@ export {
   sha256,
   sha256Bytes,
 } from './canonicalJson';
+export { bytesToHex, sha256Async } from './utils/digest';
 export { hasMod } from './utils/modifiers';
 export {
   SVG_MIME,
