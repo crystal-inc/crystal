@@ -11,11 +11,13 @@ export function AlignmentGrid({
   horizontal,
   vertical,
   direction,
+  autoSpacing = false,
   onChange,
 }: {
   horizontal: WithMixed<FlexAlignment>;
   vertical: WithMixed<FlexAlignment>;
   direction: WithMixed<FlexDirection>;
+  autoSpacing?: boolean;
   onChange: (horizontal: FlexAlignment, vertical: FlexAlignment) => void;
 }) {
   const mixedDirection = isMixed(direction);
@@ -36,7 +38,18 @@ export function AlignmentGrid({
     >
       {POSITIONS.map((row) =>
         POSITIONS.map((column) => {
-          const active = horizontal === column && vertical === row;
+          // Auto spacing owns the primary axis, leaving only three cross-axis
+          // alignment choices (the same reduction Figma makes).
+          const available =
+            !autoSpacing ||
+            (direction === 'horizontal' && column === 'center') ||
+            (direction === 'vertical' && row === 'center');
+          if (!available) return <span key={`${row}-${column}`} />;
+          const active = autoSpacing
+            ? direction === 'horizontal'
+              ? vertical === row
+              : horizontal === column
+            : horizontal === column && vertical === row;
           return (
             <button
               key={`${row}-${column}`}
@@ -44,7 +57,12 @@ export function AlignmentGrid({
               aria-label={`${VERTICAL_LABELS[POSITIONS.indexOf(row)]} ${HORIZONTAL_LABELS[POSITIONS.indexOf(column)]} alignment`}
               aria-pressed={active}
               disabled={mixedDirection}
-              onClick={() => onChange(column, row)}
+              onClick={() =>
+                onChange(
+                  autoSpacing && direction === 'horizontal' ? 'start' : column,
+                  autoSpacing && direction === 'vertical' ? 'start' : row,
+                )
+              }
               className='group flex items-center justify-center rounded-sm transition-colors cursor-pointer hover:bg-foreground/10 disabled:cursor-not-allowed disabled:opacity-40'
             >
               <span
