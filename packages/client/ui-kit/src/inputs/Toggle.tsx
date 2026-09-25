@@ -38,7 +38,7 @@ export function Toggle({
   return (
     <label
       className={cn(
-        'relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors dark:border-border dark:bg-[var(--panel-input-bg)] dark:text-foreground',
+        'relative inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors dark:border-border dark:bg-[var(--panel-input-bg)]',
         disabled ? 'cursor-not-allowed opacity-40' : 'cursor-pointer',
         checked
           ? checkedColor === 'black'
@@ -65,7 +65,11 @@ export function Toggle({
         <span className='pointer-events-none h-0.5 w-2 rounded bg-foreground-muted' />
       ) : (
         checked && (
-          <Check size={11} strokeWidth={3} className='pointer-events-none' />
+          <Check
+            size={11}
+            strokeWidth={3}
+            className='pointer-events-none dark:text-foreground-muted'
+          />
         )
       )}
     </label>
