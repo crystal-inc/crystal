@@ -25,7 +25,7 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { type RenderCoreCanvasEngine } from '@repo/renderer';
+import type { RenderCoreCanvasEngine } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -65,6 +65,8 @@ interface LiveEngine {
   beginReset(): Promise<void>;
   endReset(): void;
   settleToFullApplied(): Promise<boolean>;
+  awaitPresentedScene(signal: AbortSignal): Promise<boolean>;
+  subscribePresentationInvalidation(listener: () => void): () => void;
   destroy(): void;
 }
 
@@ -165,19 +167,11 @@ export function useCanvasEngine(
       setCurrentLocalScene(localScene);
       const offLocalScene = localScene?.subscribe(() => live.markDirty());
 
-      // Google fonts (e.g. from a .fig import) load asynchronously; text
-      // measured before the face arrives renders in a fallback. Re-sync the
-      // whole scene whenever any font finishes loading so glyphs reflow into the
-      // real typeface.
-      const onFontsLoaded = (): void => live.markDirty('fonts');
-      document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
-
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
         setCurrentLocalScene(null);
         offLocalScene?.();
-        document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         // Dev-only: the render-core profiler handlers close over the engine, so
         // clear them on teardown — otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is
@@ -237,6 +231,9 @@ export function useCanvasEngine(
         endReset: () => live.endReset(),
         resync: () => live.markDirty(),
         settleApplied: () => live.settleToFullApplied(),
+        awaitPresentedScene: (signal) => live.awaitPresentedScene(signal),
+        subscribePresentationInvalidation: (listener) =>
+          live.subscribePresentationInvalidation(listener),
       };
       resetPort = port;
       publishCurrentCanvasEngine(port);
@@ -337,6 +334,14 @@ export function useCanvasEngine(
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
      * host dies mid-session (`onHostDead`), we surface the typed fatal state —
      * there is no fallback rung to descend to.
+     *
+     * The engine is started only after `host.whenReady`, which is the same shape
+     * the WASM path has always had (nothing is projected until `loadRenderCore`
+     * resolves) and for the same reason: the native host also holds an
+     * in-webview render-core, for text MEASUREMENT, and Scene Geometry writes no
+     * text box at all while there is no measurement authority. A node created in
+     * that window would keep the size it was seeded with — `0 × 0` for a
+     * click-created text node — because nothing would mark it dirty again.
      */
     function mountNative(): void {
       if (cancelled) return;
@@ -353,8 +358,9 @@ export function useCanvasEngine(
       container!.appendChild(canvas);
       glCanvas = canvas;
 
+      let host;
       try {
-        const host = renderer.createHost({
+        host = renderer.createHost({
           // Native IPC is asynchronous. Do not publish a ready renderer until
           // Rust has acknowledged the first complete scene delta.
           onReady: markReady,
@@ -362,7 +368,26 @@ export function useCanvasEngine(
           // lower rung. Surfaces the typed fatal state.
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
         });
-        nativeHost = host;
+      } catch (err) {
+        fatal('native render host init threw', err);
+        return;
+      }
+      nativeHost = host;
+      // Constructed above so its own preparation is already in flight; started
+      // below only once that preparation has landed.
+      void Promise.resolve(host.whenReady?.()).then(
+        () => startNativeEngine(host, canvas),
+        (err) => fatal('native render host failed to prepare', err),
+      );
+    }
+
+    /** Build and start the engine over an already-prepared native host. */
+    function startNativeEngine(
+      host: NativeRenderCoreHost,
+      canvas: HTMLCanvasElement,
+    ): void {
+      if (cancelled || host !== nativeHost) return;
+      try {
         const renderEngine = createRenderCoreEngine(host, canvas);
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout

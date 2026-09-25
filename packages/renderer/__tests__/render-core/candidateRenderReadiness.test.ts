@@ -142,7 +142,7 @@ it('gives the global deadline precedence before inspecting a collected missing-f
     {
       now: () => {
         nowCalls += 1;
-        return nowCalls >= 5 ? 6 : 0;
+        return nowCalls >= 4 ? 6 : 0;
       },
     },
   );
@@ -162,7 +162,7 @@ it('gives the global deadline precedence before inspecting a collected missing-f
       },
     ],
   });
-  expect(nowCalls).toBe(5);
+  expect(nowCalls).toBe(4);
   expect(createSession).not.toHaveBeenCalled();
 });
 

@@ -71,6 +71,9 @@ export {
 export {
   finalizeSourceImport,
   SourceImportValidationError,
+  withTransientSourceImportScene,
+  type TransientSourceImportResources,
+  type TransientSourceImportScene,
   type FinalizeSourceImportOptions,
   type FinalizeSourceImportResult,
 } from '../import';
@@ -85,10 +88,18 @@ export {
   createToken,
   propagateValueSources,
   propagateAllValueSources,
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
   renameTokenWithConsumers,
   setPropertySource,
+  setPropertySources,
+  getNodeAwareResolutionSnapshot,
   type CreateTokenFailure,
   type CreateTokenInput,
   type CreateTokenResult,
   type SetPropertySourceInput,
+  type SetPropertySourcesInput,
+  type PropertySourcesResult,
+  type ValueSourcePropagationOptions,
+  type ValueSourceResolutionSnapshot,
 } from './values';

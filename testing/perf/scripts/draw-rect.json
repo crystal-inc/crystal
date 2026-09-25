@@ -1,0 +1,12 @@
+{
+  "id": "draw-rect",
+  "scene": "mixed-15006",
+  "steps": [
+    { "kind": "camera", "phase": "setup", "x": 400, "y": 400, "scale": 1, "frames": 5 },
+    { "kind": "tool", "phase": "cold", "tool": "shapes", "subTool": "rect" },
+    { "kind": "pointer", "phase": "cold", "from": [200, 200], "to": [300, 300], "steps": 20 },
+    { "kind": "tool", "phase": "warm", "tool": "shapes", "subTool": "rect" },
+    { "kind": "pointer", "phase": "warm", "from": [200, 200], "to": [300, 300], "steps": 20 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

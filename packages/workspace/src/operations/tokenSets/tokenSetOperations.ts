@@ -8,7 +8,11 @@ import type {
 import { generateId } from '@repo/shared';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations';
-import { propagateAllValueSources } from '../values/propagateValueSources';
+import {
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
+  type ValueSourcePropagationOptions,
+} from '../values/propagateValueSources';
 
 /**
  * The canonical Token SET commands — delete, duplicate, and the manual status
@@ -25,12 +29,14 @@ export function deleteTokenSet(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   setId: string,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
   if (!mutation.tokens().getSet(setId)) {
     return { ok: false, reason: 'MissingSet', ids: [setId] };
   }
+  const before = captureValueSourceResolutions(doc, options);
   mutation.tokens().removeSet(setId);
-  propagateAllValueSources(doc, mutation);
+  propagateChangedValueSources(doc, mutation, before, options);
   return { ok: true };
 }
 
@@ -74,6 +80,7 @@ export function duplicateTokenSet(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   setId: string,
+  options: ValueSourcePropagationOptions = {},
 ): DuplicateTokenSetResult {
   const store = mutation.tokens();
   const source = store.getSet(setId);
@@ -106,6 +113,7 @@ export function duplicateTokenSet(
   // Theme grants status per Set, and the copy is in no Token Theme, so under
   // one it reads as `disabled` until somebody adds it — its own fallback only
   // decides what happens once no Token Theme is active.
+  const before = captureValueSourceResolutions(doc, options);
   const created = store.addSet(
     {
       id: copyId,
@@ -116,7 +124,7 @@ export function duplicateTokenSet(
   );
   if (!created.ok) return { ok: false, reason: 'CopyRefused', cause: created };
 
-  propagateAllValueSources(doc, mutation);
+  propagateChangedValueSources(doc, mutation, before, options);
   return { ok: true, setId: copyId };
 }
 
@@ -145,11 +153,13 @@ export function setManualTokenSetStatus(
   mutation: WorkspaceMutationContext,
   setId: string,
   status: TokenSetStatus,
+  options: ValueSourcePropagationOptions = {},
 ): TokenThemeMutationResult {
   if (!mutation.tokens().getSet(setId)) {
     return { ok: false, reason: 'MissingSet', ids: [setId] };
   }
+  const before = captureValueSourceResolutions(doc, options);
   mutation.tokens().setTokenSetStatus(setId, status);
-  propagateAllValueSources(doc, mutation);
+  propagateChangedValueSources(doc, mutation, before, options);
   return { ok: true };
 }

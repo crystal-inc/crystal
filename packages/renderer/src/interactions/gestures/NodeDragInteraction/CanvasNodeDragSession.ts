@@ -50,7 +50,6 @@ import {
 } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
-  getAutoLayoutConfig,
   hasComponent,
 } from '@repo/engine/nodes';
 import {
@@ -66,9 +65,11 @@ import {
   type PreparedSiblingReparent,
 } from '@repo/engine/operations';
 import {
-  resolveAutoLayout,
-  type LayoutChildInput,
-  type LayoutConfig,
+  canonicalizeFlexState,
+  createRuntimeFlexState,
+  isCurrentFlexFlowChild,
+  resolveFlexLayout,
+  type FlexLayout,
 } from '@repo/engine/layout';
 import type { CanvasModifiers } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
@@ -82,6 +83,7 @@ import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
+import { resolveAutoLayoutInsertionIndex } from './autoLayoutInsertion';
 import {
   buildDragPlacementPlan,
   type DragMode,
@@ -878,25 +880,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active.lastTargetX = targetWorldX;
     active.lastTargetY = targetWorldY;
 
-    // Auto-layout fast path: when the carried element's parent is an auto-layout
-    // frame, drag reorders siblings along the layout axis via the owned overlay
-    // instead of free-positioning + reparent. No graph mutation.
+    // Within the current Auto Layout parent, dragging is an order edit. Once
+    // the dragged box leaves that parent, it rejoins the ordinary reparent
+    // state machine so an Auto Layout child can escape or enter another frame.
+    // A copy stays in its source's flow: it is reordered, never carried out.
     const parentNode = node.parentId
       ? effectiveGraph.getNode(node.parentId)
       : null;
-    const parentLayout = parentNode?.components.children?.layout;
-    if (parentLayout) {
-      this.reorderInAutoLayout(
-        carriedId,
-        targetWorldX,
-        targetWorldY,
-        node.parentId!,
-        parentLayout,
-        graph,
-      );
-      return true;
-    }
-
+    const parentLayout = parentNode?.components.children?.flexLayout;
+    const isFlowChild = isCurrentFlexFlowChild(node);
     const transform = node.components.transform;
     const draggedBounds: Bounds = {
       x: targetWorldX,
@@ -904,7 +896,30 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       width: transform.width,
       height: transform.height,
     };
-    const candidateParentId = this.findDropTarget(
+    let candidateParentId: string | null | undefined;
+    if (parentLayout && isFlowChild) {
+      candidateParentId = this.duplicateVisible
+        ? node.parentId
+        : this.findDropTarget(draggedBounds, active.excludeIds);
+      if (candidateParentId === node.parentId) {
+        this.reorderInAutoLayout(
+          carriedId,
+          targetWorldX,
+          targetWorldY,
+          node.parentId!,
+          parentLayout,
+          graph,
+        );
+        return true;
+      }
+      const structureOverlay = this.structureOverlay();
+      for (const id of active.reorderIntent?.order ?? this.carriedRootIds()) {
+        structureOverlay.releaseReorder(id);
+      }
+      active.reorderIntent = null;
+      active.siblingReflow.clear();
+    }
+    candidateParentId ??= this.findDropTarget(
       draggedBounds,
       active.excludeIds,
     );
@@ -1185,17 +1200,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /**
    * Reorder the carried element within its auto-layout parent via the owned
-   * overlay. Computes the insertion index by sibling midpoints (same as the
-   * legacy graph path), then writes a fractional index between the neighbours at
-   * that slot so the renderer's merged child sort places the node there. Records
-   * the intended full sibling order for the commit.
+   * overlay. Computes the insertion index by visual line and sibling midpoint,
+   * then writes a fractional index between the neighbours at that slot so the
+   * renderer's merged child sort places the node there. Records the intended
+   * full sibling order for the commit.
    */
   private reorderInAutoLayout(
     nodeId: string,
     worldX: number,
     worldY: number,
     parentId: string,
-    layout: LayoutConfig,
+    layout: FlexLayout,
     graph: SceneGraphLike,
   ): void {
     const parent = graph.getNode(parentId);
@@ -1203,61 +1218,77 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
     const entries = this.context.localScene.getEffectiveChildEntries(parentId);
     const siblings = entries.map((entry) => entry.id);
-    const isHorizontal = layout.mode === 'horizontal';
     const parentOffset = getParentWorldOffset(graph, parentId);
 
-    // Convert world position to parent-local along the layout axis.
-    const localPos = isHorizontal
-      ? worldX - parentOffset.x
-      : worldY - parentOffset.y;
+    // A duplicate forest's secondary roots keep their own prepared fractional
+    // positions; only its primary is reordered. Ordinary multi-drag, by
+    // contrast, is one contiguous preserved-order run.
+    const selected = new Set(
+      this.duplicateVisible ? [nodeId] : this.carriedRootIds(),
+    );
+    const flowIds = siblings.filter((id) => {
+      const sibling = this.context.localScene.getEffectiveNode(id);
+      return sibling ? isCurrentFlexFlowChild(sibling) : false;
+    });
+    const flowIdSet = new Set(flowIds);
+    const draggedIds = flowIds.filter((id) => selected.has(id));
+    const candidates = siblings
+      .filter((id) => flowIdSet.has(id) && !selected.has(id))
+      .flatMap((id) => {
+        const sibling = this.context.localScene.getEffectiveNode(id);
+        return sibling ? [{ id, ...sibling.components.transform }] : [];
+      });
+    const normalizedInsertAt = resolveAutoLayoutInsertionIndex(
+      candidates,
+      worldX - parentOffset.x,
+      worldY - parentOffset.y,
+      layout.direction,
+      layout.wrap === true,
+    );
+    const flowOrder = candidates.map(({ id }) => id);
+    flowOrder.splice(normalizedInsertAt, 0, ...draggedIds);
+    let flowCursor = 0;
+    // Excluded siblings are structural anchors. Replace only the slots that
+    // were occupied by flow children, retaining every absolute/hidden sibling
+    // at its existing structural position.
+    const newOrder = siblings.map((id) =>
+      flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
+    );
 
-    // Find insertion index based on sibling midpoints.
-    let newIndex = siblings.length;
-    for (let i = 0; i < siblings.length; i++) {
-      const sibId = siblings[i]!;
-      if (sibId === nodeId) continue;
-      const sib = this.context.localScene.getEffectiveNode(sibId);
-      if (!sib) continue;
-      const tr = sib.components.transform;
-      const mid = isHorizontal ? tr.x + tr.width / 2 : tr.y + tr.height / 2;
-      if (localPos < mid) {
-        newIndex = i;
-        break;
-      }
-    }
-
-    const currentIndex = siblings.indexOf(nodeId);
-    // When the node is already at (or adjacent above) the target slot the
-    // reorder is a no-op — mirrors the legacy guard so we don't thrash the
-    // overlay. The merged order (and thus the sibling reflow) is unchanged, so
-    // re-publish the existing reflow against the current merged order and stop.
-    if (currentIndex === newIndex || currentIndex === newIndex - 1) {
-      this.publishSiblingReflow(nodeId, parentId, layout, graph);
+    // Re-publish only when the structural order is already identical.
+    if (newOrder.every((id, index) => siblings[index] === id)) {
+      this.publishSiblingReflow(parentId, graph);
       return;
     }
 
-    const newOrder = siblings.filter((id) => id !== nodeId);
-    const insertAt = Math.min(newIndex, newOrder.length);
-    newOrder.splice(insertAt, 0, nodeId);
-
-    // Derive a fractional index that places the node between its new neighbours
-    // in the renderer's merged child sort. Read the live committed indices of
-    // the surrounding siblings.
     const indexOf = (id: string): string | null =>
       entries.find((entry) => entry.id === id)?.index ?? null;
-    const prevId = insertAt > 0 ? newOrder[insertAt - 1]! : null;
-    const nextId =
-      insertAt + 1 < newOrder.length ? newOrder[insertAt + 1]! : null;
-    const prevIndex = prevId ? indexOf(prevId) : null;
-    const nextIndex = nextId ? indexOf(nextId) : null;
-    const fractional = indexBetween(prevIndex, nextIndex);
-
-    this.structureOverlay().reorder(nodeId, fractional);
+    const structureOverlay = this.structureOverlay();
+    // A fixed excluded slot can split the flow order into multiple structural
+    // runs. Re-index every flow run between its excluded anchors so stationary
+    // flow siblings may cross an anchor while that excluded child itself stays
+    // in the same full-order slot. This makes merged preview and commit agree.
+    for (let start = 0; start < newOrder.length; ) {
+      if (!flowIdSet.has(newOrder[start]!)) {
+        start++;
+        continue;
+      }
+      let end = start + 1;
+      while (end < newOrder.length && flowIdSet.has(newOrder[end]!)) end++;
+      let prevIndex = start > 0 ? indexOf(newOrder[start - 1]!) : null;
+      const nextIndex = end < newOrder.length ? indexOf(newOrder[end]!) : null;
+      for (let index = start; index < end; index++) {
+        const fractional = indexBetween(prevIndex, nextIndex);
+        structureOverlay.reorder(newOrder[index]!, fractional);
+        prevIndex = fractional;
+      }
+      start = end;
+    }
     this.active!.reorderIntent = { parentId, order: newOrder };
 
     // Recompute the live sibling reflow against the now-updated merged order so
     // the displaced siblings shift to open a gap under the cursor.
-    this.publishSiblingReflow(nodeId, parentId, layout, graph);
+    this.publishSiblingReflow(parentId, graph);
   }
 
   /**
@@ -1274,42 +1305,36 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * sibling shift, and resizing the frame would require a graph write the
    * read-only-core model forbids.
    */
-  private publishSiblingReflow(
-    draggedId: string,
-    parentId: string,
-    layout: LayoutConfig,
-    graph: SceneGraphLike,
-  ): void {
+  private publishSiblingReflow(parentId: string, graph: SceneGraphLike): void {
     const active = this.active;
     if (!active) return;
     const frame = graph.getNode(parentId);
     if (!frame || !hasComponent(frame, 'children')) return;
 
-    // Build childInputs from the merged (reorder-aware) order, mirroring
-    // Auto-layout projection: skip children that don't participate in flow.
+    // Project the merged (reorder-aware) order through the one current solver.
     const mergedEntries =
       this.context.localScene.getEffectiveChildEntries(parentId);
-    const childInputs: LayoutChildInput[] = [];
-    for (const entry of mergedEntries) {
-      const child = entry.node;
-      if (!getAutoLayoutConfig(child).participates) continue;
-      childInputs.push({
-        id: child.id,
-        transform: child.components.transform,
-        layoutChild: child.components.layoutChild,
-      });
-    }
-
-    const { children: results } = resolveAutoLayout(
-      frame.components.transform,
-      layout,
-      childInputs,
+    const authored = createRuntimeFlexState(
+      frame,
+      mergedEntries.map((entry) => entry.node),
+      { surface: 'drag-preview', revision: 'crystal-flex-1' },
     );
+    if (!authored) return;
+    const canonical = canonicalizeFlexState(authored);
+    if (
+      canonical.diagnostics.length > 0 ||
+      canonical.truncatedDiagnosticCount > 0
+    ) {
+      return;
+    }
+    const resolution = resolveFlexLayout(canonical.state);
+    if (resolution.diagnostics.length > 0) return;
 
+    const carried = new Set(this.carriedRootIds());
     const reflow = new Map<string, Point>();
-    for (const [childId, result] of results) {
-      // The dragged node floats under the cursor — never pin it to its flow slot.
-      if (childId === draggedId) continue;
+    for (const [childId, result] of resolution.items) {
+      // The carried nodes float under the cursor — never pin them to a flow slot.
+      if (carried.has(childId)) continue;
       reflow.set(childId, { x: result.x, y: result.y });
     }
     active.siblingReflow = reflow;

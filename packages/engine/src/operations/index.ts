@@ -26,6 +26,7 @@ export {
   type ReversibleSiblingReparent,
 } from './reparentSiblings';
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
+export { permitsInstanceRootLayoutOverride } from './instanceLayoutAuthority';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
   prepareDuplicateForest,

@@ -10,8 +10,10 @@ export {
   getPropertyDefinition,
   componentFieldTarget,
   INSTANCE_LAYER_CAPABILITIES,
+  isInstanceLayoutScalarOverrideProperty,
   propertyTargetKey,
   resolveEditDecision,
+  resolvePropertyAvailability,
 } from './propertySchema/accessors';
 export {
   NODE_FIELD_SCHEMA,
@@ -27,6 +29,7 @@ export type {
   EditDecision,
   EditTargetContext,
   NodeFieldTarget,
+  PropertyAvailability,
   PropertyTarget,
   PropertySchemaDefinition,
   PropertyValue,
@@ -106,10 +109,16 @@ export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
 export {
   scanDocFonts,
   scanDocFontUsages,
+  scanTextNodeFonts,
+  scanTextNodeFontUsages,
   type UsedFont,
   type UsedFontUsage,
 } from './text/scanDocFonts';
 export { fontTupleKey } from './text/fontTupleKey';
+export {
+  MAX_TEXT_LINES,
+  normalizeTextMaxLines,
+} from './text/maxLines';
 export {
   DEFAULT_TEXT_CREATION_PROPERTIES,
   DEFAULT_TEXT_FONT_SIZE,

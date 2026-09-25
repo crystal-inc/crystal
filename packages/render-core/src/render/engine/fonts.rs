@@ -1,18 +1,13 @@
-use super::delta::invalidate_variants_and_repaint_instances;
+use super::delta::{stale_variants, invalidate_variants_and_repaint_instances};
 use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
 use super::RenderState;
 use crate::render::effects::painted_outset;
 use crate::scene::shape::Kind;
+use crate::text::fonts::font_family_alias;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, Bounds, Tile};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-/// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
-fn font_alias(id: u32, weight: u32, style: u8) -> String {
-    let s = if style == 1 { "italic" } else { "normal" };
-    format!("{id}-{weight}-{s}")
-}
 
 fn evict_text_layouts_for_nodes<T, U, K>(
     text_layout: &mut HashMap<u32, T>,
@@ -23,11 +18,10 @@ fn evict_text_layouts_for_nodes<T, U, K>(
     override_layout.retain(|(id, _), _| !affected.contains(id));
 }
 
-fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &str) {
+fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global_chain: bool) {
     // Collect world regions of every text node whose doc references this family.
     let mut regions: Vec<Bounds> = Vec::new();
     let mut affected: HashSet<u32> = HashSet::new();
-    let mut dirty_variants: HashSet<u32> = HashSet::new();
     let ids: Vec<u32> = state.pool.ids().collect();
     for id in ids {
         let Some(shape) = state.pool.get(id) else {
@@ -41,11 +35,10 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
             .as_ref()
             .map(|t| t.uses_family(family_alias))
             .unwrap_or(false);
-        if !uses {
+        if !global_chain && !uses {
             continue;
         }
         affected.insert(id);
-        dirty_variants.extend(state.pool.owning_variants_of(id));
         let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
         if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
             let aabb = aabb.outset(reach);
@@ -56,7 +49,6 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
                 h: aabb.h,
             });
         }
-        update_subtree_tiles(state, id); // dirty the grid tiles so they re-schedule
     }
 
     // A cached SkParagraph owns the fallback typeface it shaped with. Dropping only
@@ -67,6 +59,17 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
         &mut state.text_override_layout,
         &affected,
     );
+    for &id in &affected {
+        state.retained_text_layout.take(id);
+        update_subtree_tiles(state, id);
+    }
+    // A temporary detach can leave an outer snapshot cached until the next
+    // render. Follow retained roots too, without evicting structural facts.
+    let applied = crate::scene::apply_delta_v2::AppliedDelta {
+        upserted: affected.iter().copied().collect(),
+        ..Default::default()
+    };
+    let dirty_variants = stale_variants(state, &applied);
     invalidate_variants_and_repaint_instances(state, dirty_variants);
 
     if regions.is_empty() {
@@ -96,7 +99,7 @@ impl RenderState {
     /// TRAP #1: a render that landed before this call baked fallback
     /// glyphs into the tile cache. After registering, every tile of every text node
     /// using this family is dirtied + its stale texture dropped, so the next frame
-    /// re-bakes with the real font (see `invalidate_text_rendering_for_family`).
+    /// re-bakes with the real font (see `invalidate_text_rendering`).
     pub fn register_font(
         &mut self,
         family_id: u32,
@@ -106,15 +109,25 @@ impl RenderState {
         style: u8,
         flags: u8,
     ) {
-        let family_alias = font_alias(family_id, weight, style);
+        let family_alias = font_family_alias(family_id, weight, style);
         let registration = Arc::new(FontRegistration::new(
             FontKey::for_face(family_id, face_id, weight, style),
             bytes.to_vec(),
             flags,
         ));
+        // Fallback and emoji aliases are appended to EVERY run's family chain.
+        // Replacing an existing global face also affects every paragraph, even
+        // when this registration does not repeat its original flags.
+        let global_chain = flags & 0b11 != 0
+            || self.fonts.is_active_fallback_alias(&family_alias)
+            || self.fonts.emoji_alias() == Some(registration.alias());
         let registered = self.fonts.register(registration);
         if registered {
-            invalidate_text_rendering_for_family(self, &family_alias);
+            // Effective text can own normalized font/style inputs absent from the
+            // base node. Font registration invalidates that cache explicitly;
+            // unrelated scene edits no longer serve as an implicit eviction.
+            self.text_override_layout.clear();
+            invalidate_text_rendering(self, &family_alias, global_chain);
         }
     }
 }

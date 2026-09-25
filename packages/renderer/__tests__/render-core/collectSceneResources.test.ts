@@ -229,6 +229,7 @@ function fontImageFixture() {
         family: 'Custom',
         weight: 700,
         style: 'italic',
+        subsetTag: 'cyrillic',
         bytes: [7, 8, 9, 10],
       },
       {
@@ -356,8 +357,8 @@ function missingDiagnosticsFixture() {
       node('rect', id, {
         valueSources: {
           sources: {
-            first: { source: '{missing.var} + {missing.var}' },
-            second: { source: '{missing.var}' },
+            'transform:width': { source: '{missing.var} + {missing.var}' },
+            'transform:height': { source: '{missing.var}' },
           },
         },
       }),
@@ -458,9 +459,9 @@ function tokenReferenceFixture() {
     node('rect', 'bindings', {
       valueSources: {
         sources: {
-          direct: { source: '{root.color}' },
-          expression: { source: 'calc({expression.number} + 1)' },
-          modifier: {
+          'transform:width': { source: '{root.color}' },
+          'transform:height': { source: 'calc({expression.number} + 1)' },
+          'transform:x': {
             source: '#ffffff',
             modifier: {
               type: 'mix',
@@ -469,8 +470,8 @@ function tokenReferenceFixture() {
               space: 'srgb',
             },
           },
-          composite: { source: '{composite.shadow}' },
-          transitive: { source: '{transitive.start}' },
+          'transform:y': { source: '{composite.shadow}' },
+          'transform:rotation': { source: '{transitive.start}' },
         },
       },
     }),
@@ -657,7 +658,7 @@ function tokenThemeFixture() {
   graph.addNode(node('frame', 'root'));
   graph.addNode(
     node('rect', 'override-node', {
-      valueSources: { sources: { tokenTheme: { source: '{theme.value}' } } },
+      valueSources: { sources: { 'transform:width': { source: '{theme.value}' } } },
       themeOverrides: {
         overrides: {
           'collection-theme': 'missing-mode',
@@ -865,7 +866,7 @@ function malformedClosureFixture() {
   const graph = createStandaloneSceneGraph();
   graph.addNode(
     node('rect', 'root', {
-      valueSources: { sources: { root: { source: '{root.value}' } } },
+      valueSources: { sources: { 'transform:width': { source: '{root.value}' } } },
     }),
   );
   const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
@@ -959,7 +960,7 @@ function radialCurrentSchemaFixture() {
         ],
       },
       valueSources: {
-        sources: { points: { source: '{radial.polygonPoints}' } },
+        sources: { 'transform:width': { source: '{radial.polygonPoints}' } },
       },
     }),
     'radial-root',
@@ -983,7 +984,7 @@ function radialCurrentSchemaFixture() {
         ],
       },
       valueSources: {
-        sources: { ratio: { source: '{radial.starRatio}' } },
+        sources: { 'transform:width': { source: '{radial.starRatio}' } },
       },
     }),
     'radial-root',
@@ -1179,6 +1180,9 @@ describe('collectSceneResources', () => {
           family: font.family,
           weight: font.weight,
           style: font.style,
+          ...(font.subsetTag === undefined
+            ? {}
+            : { subsetTag: font.subsetTag }),
         };
       }),
       ...selectedImageIds.map((id) => {

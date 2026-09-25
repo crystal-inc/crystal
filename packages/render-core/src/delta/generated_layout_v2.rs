@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 9;
+pub const DELTA_V2_VERSION: u16 = 10;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -24,7 +24,7 @@ pub const INSTANCE_OVERRIDE_HEADER_SIZE: usize = 10;
 pub const INSTANCE_OVERRIDE_HEADER_OFFSET_HASH_HIGH: usize = 0;
 pub const INSTANCE_OVERRIDE_HEADER_OFFSET_HASH_LOW: usize = 4;
 pub const INSTANCE_OVERRIDE_HEADER_OFFSET_COUNT: usize = 8;
-pub const INSTANCE_OVERRIDE_RECORD_SIZE: usize = 52;
+pub const INSTANCE_OVERRIDE_RECORD_SIZE: usize = 60;
 pub const INSTANCE_OVERRIDE_RECORD_OFFSET_SOURCE_ID: usize = 0;
 pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CORE_MASK: usize = 4;
 pub const INSTANCE_OVERRIDE_RECORD_OFFSET_SECTION_MASK: usize = 6;
@@ -40,6 +40,8 @@ pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CORNER_RADIUS: usize = 24;
 pub const INSTANCE_OVERRIDE_RECORD_OFFSET_CORNER_SMOOTHING: usize = 40;
 pub const INSTANCE_OVERRIDE_RECORD_OFFSET_WIDTH: usize = 44;
 pub const INSTANCE_OVERRIDE_RECORD_OFFSET_HEIGHT: usize = 48;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_X: usize = 52;
+pub const INSTANCE_OVERRIDE_RECORD_OFFSET_Y: usize = 56;
 pub const INSTANCE_OVERRIDE_CORE_FLAG_OPACITY: u16 = 0x01;
 pub const INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE: u16 = 0x02;
 pub const INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT: u16 = 0x04;
@@ -49,6 +51,8 @@ pub const INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS: u16 = 0x20;
 pub const INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING: u16 = 0x40;
 pub const INSTANCE_OVERRIDE_CORE_FLAG_WIDTH: u16 = 0x80;
 pub const INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT: u16 = 0x100;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_X: u16 = 0x200;
+pub const INSTANCE_OVERRIDE_CORE_FLAG_Y: u16 = 0x400;
 
 pub const OP_UPSERT: u8 = 1;
 pub const OP_REMOVE: u8 = 2;
@@ -294,7 +298,7 @@ pub const CHROME_SELECTION_OFFSET_ROTATION: usize = 16;
 pub const CHROME_SELECTION_OFFSET_SKEW: usize = 20;
 pub const CHROME_SELECTION_OFFSET_FLAGS: usize = 24;
 pub const CHROME_SELECTION_OFFSET_HANDLEMASK: usize = 25;
-pub const CHROME_SELECTION_OFFSET__PAD: usize = 26;
+pub const CHROME_SELECTION_OFFSET_CONTOURVERTEXCOUNT: usize = 26;
 
 pub const CHROME_SNAP_LINE_OFFSET_AXIS: usize = 0;
 pub const CHROME_SNAP_LINE_OFFSET__PAD: usize = 1;
@@ -453,7 +457,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 9);
+        assert_eq!(DELTA_V2_VERSION, 10);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer

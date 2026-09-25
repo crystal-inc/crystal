@@ -1,7 +1,46 @@
-const CANONICAL_JSON_LIMITS = Object.freeze({
+export const CANONICAL_JSON_LIMITS = Object.freeze({
   maxDepth: 256,
+  /**
+   * The longest ORDINARY string a canonical value may carry — a node name, a
+   * text run, an id. `@repo/engine` independently chose the same number for a
+   * scene snapshot's fields, so it is the shared understanding of "a field",
+   * and it stays the default for every caller that does not say otherwise.
+   */
   maxStringLength: 16_384,
 });
+
+/**
+ * A caller's own ceiling on the longest single string a value may carry.
+ *
+ * It exists because one string is sometimes not a field but the WHOLE VALUE: a
+ * serialized document travels as one `string`, and asking a per-field cap
+ * whether a document fits is a category error. Raising the ceiling is
+ * therefore a statement about what is being hashed, made at the site that
+ * knows — never a module-wide loosening for everyone else.
+ *
+ * It is a BUDGET, not an escape hatch: there is no way to say "unbounded".
+ *
+ * The unit is UTF-16 code units, the unit `String.length` reports — NOT bytes.
+ * A caller deriving this from a byte budget is safe in one direction only:
+ * every UTF-16 code unit costs at least one UTF-8 byte, so a code-unit ceiling
+ * set at a byte budget can never admit a string that exceeds those bytes. The
+ * reverse derivation is not sound and must not be written.
+ */
+export interface CanonicalJsonStringBudget {
+  readonly maxStringLength: number;
+}
+
+function resolveStringBound(
+  budget: CanonicalJsonStringBudget | undefined,
+): number {
+  if (budget === undefined) return CANONICAL_JSON_LIMITS.maxStringLength;
+  const { maxStringLength } = budget;
+  if (!Number.isSafeInteger(maxStringLength) || maxStringLength <= 0)
+    throw new Error(
+      'Canonical JSON string bound must be a positive safe integer',
+    );
+  return maxStringLength;
+}
 
 type JsonPrimitive = string | number | boolean | null;
 const UTF8_ENCODER = new TextEncoder();
@@ -28,8 +67,15 @@ export interface CloneCanonicalJsonOptions {
 export function assertCanonicalJsonValue(
   value: unknown,
   label = 'value',
+  budget?: CanonicalJsonStringBudget,
 ): asserts value is CanonicalJsonValue {
-  inspectCanonicalJsonValue(value, label, Number.POSITIVE_INFINITY, false);
+  inspectCanonicalJsonValue(
+    value,
+    label,
+    Number.POSITIVE_INFINITY,
+    false,
+    resolveStringBound(budget),
+  );
 }
 
 function inspectCanonicalJsonValue(
@@ -37,6 +83,7 @@ function inspectCanonicalJsonValue(
   label: string,
   maxBytes: number,
   clone: boolean,
+  maxStringLength: number,
   beforeArrayAllocation?: CloneCanonicalJsonOptions['beforeArrayAllocation'],
   beforeObjectAllocation?: CloneCanonicalJsonOptions['beforeObjectAllocation'],
 ): { readonly byteLength: number; readonly value: CanonicalJsonValue } {
@@ -94,7 +141,7 @@ function inspectCanonicalJsonValue(
       return current;
     }
     if (typeof current === 'string') {
-      if (current.length > CANONICAL_JSON_LIMITS.maxStringLength)
+      if (current.length > maxStringLength)
         throw new Error(`${path} is too long`);
       addJsonString(current);
       return current;
@@ -211,13 +258,17 @@ export function cloneCanonicalJson<T>(
     label,
     maxBytes,
     true,
+    CANONICAL_JSON_LIMITS.maxStringLength,
     options.beforeArrayAllocation,
     options.beforeObjectAllocation,
   ).value as T;
 }
 
-export function canonicalJsonStringify(value: unknown): string {
-  assertCanonicalJsonValue(value);
+export function canonicalJsonStringify(
+  value: unknown,
+  budget?: CanonicalJsonStringBudget,
+): string {
+  assertCanonicalJsonValue(value, 'value', budget);
   const stringify = (current: CanonicalJsonValue): string => {
     if (current === null || typeof current !== 'object')
       return JSON.stringify(current);
@@ -236,11 +287,20 @@ export function canonicalJsonByteLength(
   maxBytes = Number.POSITIVE_INFINITY,
   label = 'value',
 ): number {
-  return inspectCanonicalJsonValue(value, label, maxBytes, false).byteLength;
+  return inspectCanonicalJsonValue(
+    value,
+    label,
+    maxBytes,
+    false,
+    CANONICAL_JSON_LIMITS.maxStringLength,
+  ).byteLength;
 }
 
-export function hashCanonicalJsonValue(input: unknown): string {
-  return `sha256:${sha256(canonicalJsonStringify(input))}`;
+export function hashCanonicalJsonValue(
+  input: unknown,
+  budget?: CanonicalJsonStringBudget,
+): string {
+  return `sha256:${sha256(canonicalJsonStringify(input, budget))}`;
 }
 
 /**

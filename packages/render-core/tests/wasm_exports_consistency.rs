@@ -161,7 +161,7 @@ fn signature(params: &[&str], return_type: &str) -> ScalarSignature {
 /// Both sites need pinning. Structural assignability only ties the loader's SEVEN
 /// export members to `RenderCoreExportExports`; the loader declares 36
 /// `_`-prefixed members in total, and the other 29 (`_apply_deltas`,
-/// `_text_extents`, `_sample_pixels`, `_measure_label`, …) are called as
+/// `_sample_pixels`, `_measure_label`, …) are called as
 /// `module._x(...)` with nothing checking they exist — the identical
 /// invisible-break class, one folder over.
 const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
@@ -182,6 +182,42 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
         "RenderCoreModule",
         &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
     ),
+    // The canonical text-metrics channel. Pinned for the same reason
+    // as the two above: it is the geometry path's only source of truth for how
+    // big a text node is, and a rename that reached only Rust would leave the
+    // editor sizing every text node off an `undefined` call, in the browser,
+    // with `tsc` and every unit test still green.
+    (
+        "../renderer/src",
+        "RenderCoreTextMetricsExports",
+        &["_text_layout_metrics", "_text_layout_metrics_len"],
+    ),
+    // The native shell's MEASUREMENT-ONLY instance. Same reason again, and one
+    // degree worse: on native these three exports are the ONLY thing that sizes
+    // a text node, because the painting core is on the far side of an async IPC
+    // boundary and cannot answer inside the frame. A rename reaching only Rust
+    // would leave native text at whatever box it already had — which for a
+    // click-created node is 0 × 0 — with `tsc` and every unit test green.
+    (
+        "../../apps/native/src",
+        "RenderCoreTextMeasurementExports",
+        &[
+            "_measure_register_font",
+            "_measure_text_layout_metrics",
+            "_measure_text_layout_metrics_len",
+        ],
+    ),
+];
+
+/// The pinned interfaces that ADDRESS the region export. Named rather than
+/// derived from `TS_EXPORT_INTERFACES`, so a `_export_region` member quietly
+/// disappearing from one of them is a FAILURE here instead of a check that
+/// silently stops running. A pinned interface outside this list (the
+/// text-metrics channel) simply has no region call whose parameter order could
+/// drift.
+const REGION_ADAPTER_INTERFACES: &[(&str, &str)] = &[
+    ("../renderer/src", "RenderCoreExportExports"),
+    ("../../apps/web/src", "RenderCoreModule"),
 ];
 
 /// Every `_foo` member declared inside `interface <name>` in a TypeScript file.
@@ -581,7 +617,7 @@ fn region_parameter_order_matches_every_host_adapter() {
     let rust = wasm_api_source::exports();
     assert_eq!(rust.get("export_region"), Some(&expected));
 
-    for (root, interface, _) in TS_EXPORT_INTERFACES {
+    for (root, interface) in REGION_ADAPTER_INTERFACES {
         let declarations = ts_interface_scalar_signatures(root, interface);
         assert_eq!(
             declarations.get("export_region"),

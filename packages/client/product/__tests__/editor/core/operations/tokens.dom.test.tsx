@@ -226,6 +226,60 @@ describe('tokens canonical ops', () => {
     expect(r.ok).toBe(true);
   });
 
+  it('applies multi-target sizing atomically when one target is already current', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const detach = attachSceneGraph(graph);
+    setCurrentDoc(doc);
+    cleanups.push(() => {
+      detach();
+      setCurrentDoc(null);
+    });
+    const setId = 'mixed-sizing';
+    await doc.atomic('seed', () => {
+      doc.tokenStore.addSet({ id: setId, name: 'Mixed sizing', tokens: {} });
+      setTestToken(doc.tokenStore, setId, 'size.card', {
+        name: 'size.card',
+        type: 'sizing',
+        value: { type: 'sizing', source: '48' },
+      } as never);
+    });
+    const inserted = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: {
+          transform: { x: 0, y: 0, width: 20, height: 20, rotation: 0 },
+        },
+      } as never,
+    });
+    expect(inserted.ok).toBe(true);
+    const nodeId = inserted.data!.nodeId;
+    await doc.atomic('seed current height binding', () => {
+      graph.updateComponent(nodeId, 'transform', { height: 48 });
+      graph.updateComponent(nodeId, 'valueSources', {
+        sources: {
+          'transform:height': { source: '{size.card}' },
+        },
+      });
+    });
+
+    const result = await applyToken({
+      nodeId,
+      tokenPath: 'size.card',
+      tokenSetId: setId,
+    });
+
+    expect(result).toEqual({ ok: true });
+    const node = graph.getNode(nodeId)!;
+    expect(node.components.transform).toMatchObject({ width: 48, height: 48 });
+    expect(node.components.valueSources?.sources).toMatchObject({
+      'transform:width': { source: '{size.card}' },
+      'transform:height': { source: '{size.card}' },
+    });
+  });
+
   it('clearTokenBinding clears a previously applied binding', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;

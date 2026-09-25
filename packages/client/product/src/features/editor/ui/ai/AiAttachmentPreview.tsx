@@ -49,7 +49,7 @@ export function AiAttachmentPreview({
           aria-label={`Remove ${attachment.name}`}
           title={`Remove ${attachment.name}`}
           onClick={() => onRemove?.(attachment.id)}
-          className='absolute right-1 top-1 flex size-5 cursor-pointer items-center justify-center rounded-full bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted'
+          className='absolute right-1 top-1 flex size-5 cursor-pointer items-center justify-center rounded-md bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted'
         >
           <X aria-hidden='true' size={12} strokeWidth={1.7} />
         </button>

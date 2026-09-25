@@ -16,6 +16,7 @@ import { WakeAttributionPanel } from './components/WakeAttributionPanel';
 import { NativePresentPanel } from './components/NativePresentPanel';
 import { CountersStrip } from './components/CountersStrip';
 import { PaintBreakdownPanel } from './components/PaintBreakdownPanel';
+import { ModernBenchLauncher } from '@/features/editor/bench/ModernBenchLauncher';
 
 /** Sparkline canvas dims (CSS px). */
 const SPARK_W = 320;
@@ -92,6 +93,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
 
   return (
     <div className="max-h-[80vh] overflow-y-auto overscroll-contain p-3">
+      <ModernBenchLauncher />
       <section aria-label="Continuous profile recording" className="mb-3">
         <div className="flex items-center justify-between gap-2">
           <div>

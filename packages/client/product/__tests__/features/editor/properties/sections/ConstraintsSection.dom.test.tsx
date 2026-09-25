@@ -5,7 +5,7 @@ import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { ConstraintsSection } from '@/features/editor/ui/properties/sections/ConstraintsSection';
 import { createNode } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 /** Seed a container parent + one child; render the section for that child. */
 async function renderChildInFrame(
@@ -28,7 +28,7 @@ async function renderChildInFrame(
         });
         if (opts.autoLayoutParent) {
           page.sceneGraph.updateComponent('parent', 'children', {
-            layout: DEFAULT_LAYOUT_CONFIG,
+            flexLayout: DEFAULT_FLEX_LAYOUT,
           });
         }
         page.sceneGraph.addNode(

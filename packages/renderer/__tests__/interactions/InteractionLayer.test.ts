@@ -5,6 +5,11 @@ import {
   type EscapeContext,
   type EscapeResolution,
 } from '../../src/interactions/InteractionLayer';
+import {
+  drainInteractionEventCosts,
+  noteInteractionOp,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
@@ -32,6 +37,7 @@ function createLayer(): InteractionLayer {
 }
 
 afterEach(() => {
+  setInteractionCostRecording(false);
   for (const layer of layers.splice(0)) layer.destroy();
   vi.restoreAllMocks();
 });
@@ -139,6 +145,7 @@ function context(options: ContextOptions = {}) {
   const selectedTargets = options.selectedTargets ?? [];
   let clearSelectionCalls = 0;
   let exitEditingCalls = 0;
+  let renderRequests = 0;
 
   const pressEscape = (
     {
@@ -207,6 +214,9 @@ function context(options: ContextOptions = {}) {
       }),
     },
     interactionTasks,
+    requestRender: () => {
+      renderRequests += 1;
+    },
     keyboard: {
       onKeydown: (next: (event: KeyboardEvent) => void) => {
         keydownListener = next;
@@ -240,6 +250,7 @@ function context(options: ContextOptions = {}) {
     editingPathId: () => editingPathId,
     exitEditingCalls: () => exitEditingCalls,
     clearSelectionCalls: () => clearSelectionCalls,
+    renderRequests: () => renderRequests,
   };
 }
 
@@ -296,6 +307,7 @@ function realPenCoordinator() {
     state,
     localScene: new LocalScene(graph),
     interactionTasks: new InteractionTaskScope(),
+    requestRender: () => {},
     keyboard: {
       onKeydown: (listener: (event: KeyboardEvent) => void) => {
         keydownListeners.add(listener);
@@ -1340,5 +1352,79 @@ describe('InteractionLayer', () => {
     expect(viewport).toMatchObject({ x: 30, y: 40 });
     expect(cursor.resetTemporary).toHaveBeenCalledTimes(1);
     expect(resolution).toEqual({ handled: true, releasePointer: true });
+  });
+});
+
+/**
+ * A gesture draws things that exist nowhere but on the gesture — the marquee
+ * band, a creation preview, the guides a snap puts down. Nothing in the
+ * document changes when they move, so nothing announces them, and the frame
+ * that draws them has to be asked for.
+ *
+ * The layer asks, once, for every gesture. That is deliberately not each
+ * gesture's job: an interaction written next year would have to remember, and
+ * the one that forgot would look exactly like this bug — a band the user is
+ * dragging that stays invisible until something unrelated wakes the loop.
+ */
+describe('gesture frames', () => {
+  it('asks for a frame for every event a live gesture consumes', () => {
+    const ctx = context();
+    const layer = createLayer();
+    const handler = new MockHandler(10, true);
+    layer.register(handler);
+    layer.initAll(ctx as never);
+
+    const before = ctx.renderRequests();
+    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
+    layer.route(pointer('pointermove', 1, 1), ctx.canvas);
+    layer.route(pointer('pointermove', 1, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 1, 0), ctx.canvas);
+
+    // Down, two moves, and the release that takes the chrome away again.
+    expect(ctx.renderRequests() - before).toBe(4);
+  });
+
+  it('asks for nothing while no gesture is latched', () => {
+    const ctx = context();
+    const layer = createLayer();
+    // Claims nothing, so a pointerdown latches no handler and a move is
+    // ordinary hover — whose own changes travel through the state store.
+    layer.register(new MockHandler(10, false));
+    layer.initAll(ctx as never);
+
+    const before = ctx.renderRequests();
+    layer.route(pointer('pointerdown', 1, 1), ctx.canvas);
+    layer.route(pointer('pointermove', 1, 0), ctx.canvas);
+    layer.route(pointer('pointermove', 1, 0), ctx.canvas);
+
+    expect(ctx.renderRequests() - before).toBe(0);
+  });
+});
+
+describe('InteractionLayer scoped costs', () => {
+  it('excludes unrelated work and closes the scope when a handler throws', () => {
+    const layer = createLayer();
+    class CountingHandler extends MockHandler {
+      fail = true;
+      override onPointerDown(): void {
+        noteInteractionOp('hitTestGrab');
+        if (this.fail) throw new Error('handler failed');
+      }
+    }
+    const handler = new CountingHandler(10, true);
+    layer.register(handler);
+    layer.initAll(context() as never);
+    const canvas = document.createElement('canvas');
+    setInteractionCostRecording(true);
+    noteInteractionOp('effectiveSceneGraph');
+    expect(() => layer.route(pointer('pointerdown', 1), canvas)).toThrow(
+      'handler failed',
+    );
+    handler.fail = false;
+    noteInteractionOp('resolveSceneTarget');
+    layer.route(pointer('pointerdown', 1), canvas);
+    expect(drainInteractionEventCosts()).toEqual([
+      expect.objectContaining({ type: 'pointerdown', ops: { hitTestGrab: 1 } }),
+    ]);
   });
 });

@@ -4,18 +4,13 @@
  * text wrap/line-break geometry is NOT stored on the node, so the serializer takes
  * an injected provider for positioned lines. This is that provider.
  *
- * It resolves each text node's positioned lines/runs from the shared text layout
- * (`@repo/renderer/shapes/text/layout`) — the SAME layout the canvas paints from —
- * so each `<tspan>` origin matches the on-canvas glyphs. The layout runs already
- * carry fully-resolved style (font family/size/weight/style + color + decoration),
- * so no separate PM-doc mark walk is needed; the aligned per-line inline origin
- * comes from the exported `mapPMPosToLayout` helper (the same alignment math the
- * caret overlay uses), so center/right alignment lines up.
- *
- * (A render-core `getLayoutSnapshot` read-back — glyph-accurate, matching the GPU
- * bake pixel-for-pixel — is a documented follow-up; that snapshot carries no style,
- * so it would still fuse with the in-thread run style here. For SVG tspan
- * positioning the in-thread layout is faithful, and works under both backends.)
+ * Positions come only from render-core. A retained node first uses its
+ * revision-gated snapshot; when a native cache has not warmed yet, the provider
+ * asks the same authority synchronously with the current node payload (the path
+ * virtual occurrences already require). Authored run styles are flattened
+ * without measurement and zipped to those canonical run spans. If both paths
+ * miss, SVG records its existing unpositioned-text degradation instead of
+ * fabricating geometry.
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';
@@ -24,8 +19,13 @@ import type {
   TextGeometryOccurrence,
   PositionedTextLine,
 } from '@repo/engine/svg-export';
-import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
-import { mapPMPosToLayout } from '@repo/renderer/shapes/text/caretPosition';
+import { DEFAULT_FONT_FAMILY } from '@repo/engine/nodes';
+import { rgbaToCss } from '@repo/paint';
+import { flattenTextNode } from '@repo/renderer/render-core/readback/flattenTextDoc';
+import {
+  resolveLayoutSnapshotFromSource,
+  resolveOccurrenceLayoutSnapshotFromSource,
+} from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 
 export function createTextGeometryProvider(
   graph: SceneGraphLike,
@@ -38,49 +38,52 @@ export function createTextGeometryProvider(
       const node = occurrence?.node ?? graph.getNode(nodeId);
       if (!node || !hasComponent(node, 'text')) return null;
 
-      const text = node.components.text;
-      const { width } = node.components.transform;
-      const { height } = node.components.transform;
-
-      const layout = layoutTextDoc(text.doc, {
-        boxWidth: width,
-        boxHeight: height,
-        autoResize: text.autoResize,
-        verticalAlign: text.verticalAlign,
-        textTruncation: text.textTruncation,
-        maxLines: text.maxLines,
-      });
+      // Native retained snapshots are warmed over async IPC. SVG/plugin export
+      // is synchronous, so its first read can legitimately miss that cache.
+      // Reuse the payload-in canonical path already required by virtual
+      // occurrences; the direct node is the exact materialization being
+      // exported and therefore a valid same-call request.
+      const layout = occurrence
+        ? resolveOccurrenceLayoutSnapshotFromSource(occurrence)
+        : (resolveLayoutSnapshotFromSource(nodeId) ??
+          resolveOccurrenceLayoutSnapshotFromSource({ key: nodeId, node }));
+      if (layout === null) return null;
+      const authored = flattenTextNode(node, () => 0);
+      if (authored === undefined) return null;
+      const authoredRuns = authored.paragraphs.flatMap(
+        (paragraph) => paragraph.spans,
+      );
 
       return layout.lines.map((line) => {
-        // Aligned inline origin of the line (center/right alignment folded in),
-        // via the same helper the caret overlay uses.
-        const origin = mapPMPosToLayout({
-          pmPos: line.pmStart,
-          layout,
-          containerInlineSize: width,
-          storedMarks: null,
-        });
-
-        let xOffset = 0;
         const runs = line.runs.map((run) => {
+          const style = authoredRuns.find(
+            (candidate) =>
+              candidate.pmStart <= run.pmStart &&
+              candidate.pmStart + candidate.text.length >= run.pmEnd,
+          );
+          const packed = style?.color ?? 0x000000ff;
           const positioned = {
-            xOffset,
+            xOffset: run.inlineOffset ?? 0,
             text: run.text,
-            fontFamily: run.fontFamily,
-            fontSize: run.fontSize,
-            fontWeight: run.fontWeight,
-            fontStyle: run.fontStyle,
-            fill: run.color,
-            textDecoration: run.textDecoration,
+            fontFamily: style?.fontFamily ?? DEFAULT_FONT_FAMILY,
+            fontSize: style?.fontSize ?? 16,
+            fontWeight: style?.fontWeight ?? 400,
+            fontStyle: style?.fontStyle ?? ('normal' as const),
+            fill: rgbaToCss({
+              r: ((packed >>> 24) & 0xff) / 255,
+              g: ((packed >>> 16) & 0xff) / 255,
+              b: ((packed >>> 8) & 0xff) / 255,
+              a: (packed & 0xff) / 255,
+            }),
+            textDecoration: style?.textDecoration ?? 'none',
           };
-          xOffset += run.inlineSize;
           return positioned;
         });
 
         return {
-          x: origin.inlineStart,
+          x: line.paragraphIndent,
           blockStart: line.blockStart,
-          baseline: line.blockStart + line.baseline,
+          baseline: line.baseline,
           height: line.blockSize,
           runs,
         };

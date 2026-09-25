@@ -1,4 +1,5 @@
 import {
+  componentIndexChangeInstances,
   isComponentIndexChangeSource,
   type ComponentIndexChange,
   type LocalScene,
@@ -6,6 +7,7 @@ import {
   type SceneGraph,
 } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
+import { autoLayoutPaintOrder } from '@repo/engine/layout';
 import { OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
 import { mergedEntries } from '../preview/mergeLocalScene';
 import { DeltaWireRegistry, appendTo, arraysEqual } from './deltaWireRegistry';
@@ -92,8 +94,19 @@ export class DeltaSerializerV2 {
     | InstanceOverrideResolutionContext
     | undefined;
 
+  /** Revision/fingerprint of the last text UPSERT encoded for render-core. */
+  private readonly textLayoutIdentity = new Map<
+    string,
+    { readonly revision: number; readonly fingerprint: string }
+  >();
+
   /** The wire id space + structure mirror (intern tables + child-order mirror). */
-  private readonly registry = new DeltaWireRegistry();
+  private readonly registry = new DeltaWireRegistry((nodeId) => {
+    // A recursive REMOVE retires descendants without necessarily surfacing
+    // each one through the graph dirty pull. Their next interned wire ids start
+    // at layout revision 1, so their serializer-side identities must too.
+    this.textLayoutIdentity.delete(nodeId);
+  });
 
   /** Current ids of nodes that own component-property definitions. Remembered
    * across incrementals so definition removal is detectable without an O(N)
@@ -109,8 +122,16 @@ export class DeltaSerializerV2 {
     }
   >();
   private readonly invalidatedDependencies = new Set<string>();
+  /** Same-page instances whose effective occurrence changed through a source. */
+  private readonly invalidatedLocalConsumers = new Set<string>();
+  /** Exact overlay ids dirtied since the last successful wire frame. */
+  private readonly invalidatedOverlayIds = new Set<string>();
   /** Active-scene consumers whose exact foreign source has disappeared. */
   private readonly blockedConsumerIds = new Set<string>();
+  /** A failed encode may have mutated the prospective registry without
+   * publishing bytes. The next successful call must therefore reseed the
+   * native mirror with a BULK rather than continue that discarded delta. */
+  private needsBulkReseed = false;
 
   /**
    * The set of overlay-affected ids the LAST active-overlay frame emitted, with
@@ -153,8 +174,10 @@ export class DeltaSerializerV2 {
     // so it does NOT need a change flag. The subscription is retained only so
     // `dispose()` has something to release (and to keep the serializer in the
     // overlay's subscriber set, matching the page-switch leak contract — see
-    // `dispose`); its body is intentionally empty.
+    // `dispose`). Exact changed ids also drive component-source invalidation;
+    // unlike the overlay snapshot, this includes nodes reparented out of a set.
     this.unsubscribeOverlay = localScene.subscribe((change) => {
+      for (const id of change.affectedIds) this.invalidatedOverlayIds.add(id);
       devTrace('delta-serializer.overlay-change', () => ({
         serializerId: this.debugId,
         revision: change.revision,
@@ -167,7 +190,8 @@ export class DeltaSerializerV2 {
     this.unsubscribeComponents =
       components !== undefined && isComponentIndexChangeSource(components)
         ? components.subscribeComponentIndex((change) => {
-            if (this.invalidateComponentSources(change)) {
+            const localChanged = this.invalidateLocalConsumers(change);
+            if (this.invalidateComponentSources(change) || localChanged) {
               onForeignSourceChange?.();
             }
           })
@@ -199,6 +223,22 @@ export class DeltaSerializerV2 {
    */
   internedId(nodeId: string): number | undefined {
     return this.registry.internedId(nodeId);
+  }
+
+  /**
+   * Revision the live effective text payload is expected to have in render-core.
+   * `null` means the current graph/preview payload has not been emitted yet.
+   * Recomputing the fingerprint here closes the edit→serialize→render race:
+   * nested Y.XmlFragment edits are rejected even before DirtyTracker drains them.
+   */
+  expectedTextLayoutRevision(nodeId: string): number | null {
+    const emitted = this.textLayoutIdentity.get(nodeId);
+    const current = this.localScene.getEffectiveNode(nodeId);
+    if (emitted === undefined || current?.components.text === undefined)
+      return null;
+    return textLayoutFingerprint(current) === emitted.fingerprint
+      ? emitted.revision
+      : null;
   }
 
   /**
@@ -247,6 +287,10 @@ export class DeltaSerializerV2 {
    * role for fonts: external code (the engine's asset-push) drives this to stay
    * in lockstep with what the serializer writes on the wire.
    */
+  async awaitReferencedAssets(): Promise<boolean> {
+    return this.registry.awaitReferencedAssets();
+  }
+
   resolveAssetId(src: string): number {
     return this.registry.assetIdFor(src);
   }
@@ -257,6 +301,7 @@ export class DeltaSerializerV2 {
       registry: this.registry,
       graph: this.graph,
       coreBlendMode,
+      effectiveScene: this.localScene,
       instanceResolution:
         this.instanceResolution === undefined
           ? undefined
@@ -277,10 +322,23 @@ export class DeltaSerializerV2 {
    * `entry.parentId` (the effective parent), never `node.parentId`.
    */
   serializeBulk(): ArrayBuffer {
+    try {
+      const buffer = this.serializeBulkAttempt();
+      this.needsBulkReseed = false;
+      return buffer;
+    } catch (error) {
+      this.needsBulkReseed = true;
+      throw error;
+    }
+  }
+
+  private serializeBulkAttempt(): ArrayBuffer {
     this.registry.resetIdSpace();
     this.componentDefOwnerIds.clear();
     this.installedDependencies.clear();
     this.invalidatedDependencies.clear();
+    this.invalidatedLocalConsumers.clear();
+    this.invalidatedOverlayIds.clear();
     // A bulk re-establishes the merged scene wholesale. Snapshot the overlay's
     // current contribution so the next incremental diffs against THIS bulk's
     // state (not a stale prior frame) — and record whether the bulk emitted an
@@ -310,6 +368,8 @@ export class DeltaSerializerV2 {
     void this.graph.getRecentChangedNodeIds();
 
     const buffer = encodeRecords(records, HEADER_FLAGS.BULK, this.encodeCtx());
+    this.textLayoutIdentity.clear();
+    this.recordTextLayoutUpserts(records);
     devTrace('delta-serializer.bulk', () => ({
       serializerId: this.debugId,
       recordCount: records.length,
@@ -434,8 +494,12 @@ export class DeltaSerializerV2 {
       if (!childOrder.includes(sourceNode.id)) {
         appendTo(this.registry.childOrder, parentId, sourceNode.id);
       }
-      for (const child of source.scene.getChildren(sourceNode.id)) {
-        visit(child, sourceNode.id);
+      for (const childId of autoLayoutPaintOrder(
+        sourceNode,
+        source.scene.getChildIds(sourceNode.id),
+      )) {
+        const child = source.scene.getNode(childId);
+        if (child) visit(child, sourceNode.id);
       }
     };
     visit(set, null, true);
@@ -508,6 +572,36 @@ export class DeltaSerializerV2 {
       }
     }
     return invalidated;
+  }
+
+  /** Capture active-page consumers while the component index still owns the
+   * exact reverse relation (including source deletion notifications). */
+  private invalidateLocalConsumers(change: ComponentIndexChange): boolean {
+    const resolution = this.instanceResolution;
+    if (resolution === undefined) return false;
+    let changed = false;
+    for (const consumer of componentIndexChangeInstances(
+      resolution.components,
+      change,
+    )) {
+      if (consumer.pageId !== resolution.pageId) continue;
+      const node = this.graph.getNode(consumer.nodeId);
+      if (node?.components.instance === undefined) continue;
+      const before = this.invalidatedLocalConsumers.size;
+      this.invalidatedLocalConsumers.add(consumer.nodeId);
+      changed ||= this.invalidatedLocalConsumers.size !== before;
+    }
+    return changed;
+  }
+
+  private withInvalidatedLocalConsumers(
+    changedIds: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    if (this.invalidatedLocalConsumers.size === 0) return changedIds;
+    const expanded = new Set(changedIds);
+    for (const id of this.invalidatedLocalConsumers) expanded.add(id);
+    this.invalidatedLocalConsumers.clear();
+    return expanded;
   }
 
   private refreshInvalidatedDependencies(records: RecordV2[]): Set<string> {
@@ -598,6 +692,18 @@ export class DeltaSerializerV2 {
    * single-consumer case where competing for the drain is correct.
    */
   serializeIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
+    if (this.needsBulkReseed) return this.serializeBulk();
+    try {
+      return this.serializeIncrementalAttempt(changedIds);
+    } catch (error) {
+      this.needsBulkReseed = true;
+      throw error;
+    }
+  }
+
+  private serializeIncrementalAttempt(
+    changedIds?: ReadonlySet<string>,
+  ): ArrayBuffer {
     if (
       this.invalidatedDependencies.size > 0 &&
       (overlayActive(this.localScene) || this.overlayWasActive)
@@ -605,20 +711,39 @@ export class DeltaSerializerV2 {
       return this.serializeBulk();
     }
     if (overlayActive(this.localScene) || this.overlayWasActive) {
-      const graphChanged = changedIds ?? this.drainGraphChanges();
+      const graphChanged = this.withInvalidatedLocalConsumers(
+        changedIds ?? this.drainGraphChanges(),
+      );
       this.refreshBlockedConsumers(graphChanged);
-      const committedChanged = this.withDependentInstances(graphChanged);
+      const committedChanged = this.withOuterAutoLayoutDependents(
+        this.withDependentInstances(graphChanged),
+      );
+      const overlayAffected = new Set([...this.invalidatedOverlayIds]);
+      const effectiveChanged = this.withEffectiveAutoLayoutDependents(
+        this.withOverlayComponentConsumers(
+          new Set([...committedChanged, ...overlayAffected]),
+        ),
+      );
       const result = serializeOverlayIncremental({
         encodeContext: this.encodeCtx(),
         localScene: this.localScene,
         overlayPrev: this.overlayPrev,
-        committedChanged,
+        committedChanged: effectiveChanged,
       });
       this.overlayPrev = result.overlayPrev;
       this.overlayWasActive = result.overlayWasActive;
+      this.invalidatedOverlayIds.clear();
+      for (const id of result.affectedIds) {
+        if (
+          this.localScene.getEffectiveNode(id)?.components.text === undefined
+        ) {
+          this.textLayoutIdentity.delete(id);
+        }
+      }
+      this.recordTextLayoutUpserts(result.records);
       devTrace('delta-serializer.overlay-incremental', () => ({
         serializerId: this.debugId,
-        committedChanged: [...committedChanged],
+        committedChanged: [...effectiveChanged],
         overlayIds: [...this.overlayPrev.keys()],
         overlayWasActive: this.overlayWasActive,
         overlaySize: this.localScene.size(),
@@ -628,7 +753,9 @@ export class DeltaSerializerV2 {
     }
 
     const dependencyRecords: RecordV2[] = [];
-    const graphChanged = changedIds ?? this.drainGraphChanges();
+    const graphChanged = this.withInvalidatedLocalConsumers(
+      changedIds ?? this.drainGraphChanges(),
+    );
     this.refreshBlockedConsumers(graphChanged);
     const sourceConsumers =
       this.refreshInvalidatedDependencies(dependencyRecords);
@@ -636,7 +763,9 @@ export class DeltaSerializerV2 {
       sourceConsumers.size === 0
         ? graphChanged
         : new Set([...graphChanged, ...sourceConsumers]);
-    const committedChanged = this.withDependentInstances(allChanged);
+    const committedChanged = this.withOuterAutoLayoutDependents(
+      this.withDependentInstances(allChanged),
+    );
     const buffer = this.serializeCommittedIncremental(
       committedChanged,
       dependencyRecords,
@@ -703,6 +832,121 @@ export class DeltaSerializerV2 {
     for (const node of this.graph.getAllNodes().values()) {
       const setId = node.components.instance?.componentSetId;
       if (setId !== undefined && sourceSets.has(setId)) expanded.add(node.id);
+    }
+    return expanded;
+  }
+
+  /** A transient occurrence-size change is also a layout input for each
+   * enclosing physical Flex container. Re-emit the complete direct island so
+   * sibling placement and Hug container geometry stay atomic on the mirror. */
+  private withOuterAutoLayoutDependents(
+    changedIds: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    let expanded: Set<string> | undefined;
+    const expandedIslands = new Set<string>();
+    const addIsland = (containerId: string): void => {
+      if (expandedIslands.has(containerId)) return;
+      expandedIslands.add(containerId);
+      expanded ??= new Set(changedIds);
+      expanded.add(containerId);
+      for (const childId of this.graph.getChildIds(containerId)) {
+        expanded.add(childId);
+      }
+    };
+    for (const changedId of changedIds) {
+      let child = this.graph.getNode(changedId);
+      if (child?.components.children?.flexLayout !== undefined) {
+        addIsland(child.id);
+      }
+      while (child?.parentId !== null && child?.parentId !== undefined) {
+        const parent = this.graph.getNode(child.parentId);
+        if (parent?.components.children?.flexLayout === undefined) break;
+        addIsland(parent.id);
+        child = parent;
+      }
+    }
+    return expanded ?? changedIds;
+  }
+
+  /** Overlay counterpart of `withOuterAutoLayoutDependents`, reading the
+   * merged hierarchy so reparented reals and ghosts participate correctly. */
+  private withEffectiveAutoLayoutDependents(
+    changedIds: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    const expanded = new Set(changedIds);
+    const expandedIslands = new Set<string>();
+    const addIsland = (parentId: string): void => {
+      if (expandedIslands.has(parentId)) return;
+      expandedIslands.add(parentId);
+      expanded.add(parentId);
+      for (const entry of this.localScene.getEffectiveChildEntries(parentId)) {
+        expanded.add(entry.id);
+      }
+    };
+    for (const changedId of changedIds) {
+      let childId: string | null | undefined = changedId;
+      const child = this.localScene.getEffectiveNode(changedId);
+      if (child?.components.children?.flexLayout !== undefined) {
+        addIsland(child.id);
+      }
+      while (childId !== null && childId !== undefined) {
+        const parentId = this.localScene.getEffectiveParentId(childId);
+        if (parentId === null || parentId === undefined) break;
+        const parent = this.localScene.getEffectiveNode(parentId);
+        if (parent?.components.children?.flexLayout === undefined) break;
+        addIsland(parentId);
+        childId = parentId;
+      }
+    }
+    return expanded;
+  }
+
+  /** Preview edits to an active-page component source have no persisted index
+   * event, so derive their owning sets from both effective and committed
+   * ancestry and include every indexed consumer in the same wire frame. The
+   * committed walk catches a source child preview-reparented out of its set. */
+  private withOverlayComponentConsumers(
+    changedIds: ReadonlySet<string>,
+  ): ReadonlySet<string> {
+    const resolution = this.instanceResolution;
+    if (resolution === undefined) return changedIds;
+    const componentSetIds = new Set<string>();
+    const collectSetAncestor = (
+      initial: BaseNode | undefined,
+      nodeAt: (id: string) => BaseNode | undefined,
+      parentOf: (node: BaseNode) => string | null | undefined,
+    ): void => {
+      let node = initial;
+      const seen = new Set<string>();
+      while (node !== undefined && !seen.has(node.id)) {
+        seen.add(node.id);
+        if (node.components.componentSet !== undefined) {
+          componentSetIds.add(node.id);
+          return;
+        }
+        const parentId = parentOf(node);
+        node = parentId ? nodeAt(parentId) : undefined;
+      }
+    };
+    for (const changedId of changedIds) {
+      collectSetAncestor(
+        this.localScene.getEffectiveNode(changedId),
+        (id) => this.localScene.getEffectiveNode(id),
+        (node) => this.localScene.getEffectiveParentId(node.id),
+      );
+      collectSetAncestor(
+        this.graph.getNode(changedId),
+        (id) => this.graph.getNode(id),
+        (node) => node.parentId,
+      );
+    }
+    if (componentSetIds.size === 0) return changedIds;
+    const expanded = new Set(changedIds);
+    for (const consumer of componentIndexChangeInstances(
+      resolution.components,
+      { pageId: resolution.pageId, componentSetIds },
+    )) {
+      if (consumer.pageId === resolution.pageId) expanded.add(consumer.nodeId);
     }
     return expanded;
   }
@@ -778,6 +1022,7 @@ export class DeltaSerializerV2 {
         if (removeId === undefined) continue;
         affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
         records.push({ op: OPS.REMOVE, removeId });
+        this.textLayoutIdentity.delete(nodeId);
         this.registry.retireSubtree(nodeId);
         continue;
       }
@@ -828,6 +1073,9 @@ export class DeltaSerializerV2 {
         // mirror keeps its position). Reconcile detects the divergence.
         affectedParents.add(newParent);
       }
+      if (this.graph.getChildIds(nodeId).length > 0) {
+        affectedParents.add(nodeId);
+      }
     }
 
     for (const parent of affectedParents) {
@@ -839,7 +1087,25 @@ export class DeltaSerializerV2 {
     this.overlayWasActive = false;
     if (this.overlayPrev.size > 0) this.overlayPrev.clear();
 
-    return encodeRecords(records, 0, this.encodeCtx());
+    const buffer = encodeRecords(records, 0, this.encodeCtx());
+    this.recordTextLayoutUpserts(records);
+    return buffer;
+  }
+
+  private recordTextLayoutUpserts(records: readonly RecordV2[]): void {
+    for (const record of records) {
+      if (record.op !== OPS.UPSERT) continue;
+      const { node } = record;
+      if (node.components.text === undefined) {
+        this.textLayoutIdentity.delete(node.id);
+        continue;
+      }
+      const previous = this.textLayoutIdentity.get(node.id);
+      this.textLayoutIdentity.set(node.id, {
+        revision: previous === undefined ? 1 : previous.revision + 1,
+        fingerprint: textLayoutFingerprint(node),
+      });
+    }
   }
 
   /**
@@ -863,10 +1129,14 @@ export class DeltaSerializerV2 {
       return;
     }
 
-    const childIds =
+    const structuralChildIds =
       parent === null
         ? this.graph.getRootIds()
         : this.graph.getChildIds(parent);
+    const childIds =
+      parent === null
+        ? structuralChildIds
+        : autoLayoutPaintOrder(this.graph.getNode(parent), structuralChildIds);
     const actual = childIds.filter(
       (id) =>
         this.registry.isInterned(id) &&
@@ -911,7 +1181,10 @@ export class DeltaSerializerV2 {
     arrivals: Map<string | null, string[]>,
     affectedParents: Set<string | null>,
   ): void {
-    for (const childId of this.graph.getChildIds(parentId)) {
+    for (const childId of autoLayoutPaintOrder(
+      this.graph.getNode(parentId),
+      this.graph.getChildIds(parentId),
+    )) {
       const child = this.graph.getNode(childId);
       if (child === undefined) continue;
       if (!this.registry.isInterned(childId)) {
@@ -929,6 +1202,19 @@ export class DeltaSerializerV2 {
       );
     }
   }
+}
+
+function textLayoutFingerprint(node: BaseNode): string {
+  const text = node.components.text;
+  if (text === undefined) return '';
+  return JSON.stringify({
+    transform: node.components.transform,
+    text: {
+      ...text,
+      doc: text.doc.toJSON(),
+    },
+    strokes: node.components.strokes,
+  });
 }
 
 /**

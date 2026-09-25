@@ -58,14 +58,102 @@ function bundle() {
         tokenSetStatuses: [{ tokenSetId: 'set-a', status: 'enabled' }],
       },
     ],
-    themeGroups: [
-      { id: 'collection-a', name: 'Theme', themeIds: ['mode-a'] },
-    ],
+    themeGroups: [{ id: 'collection-a', name: 'Theme', themeIds: ['mode-a'] }],
     activeThemes: [{ themeGroupId: 'collection-a', themeId: 'mode-a' }],
   });
 }
 
 describe('NativeSceneResourceBundleV2', () => {
+  it('allows fallback styles/subsets from one logical family and rejects two fallback families', () => {
+    const input = {
+      schemaVersion: 2 as const,
+      fonts: [
+        {
+          id: 'a-regular-latin',
+          family: 'A',
+          weight: 400,
+          style: 'normal' as const,
+          subsetTag: 'latin',
+          bytes: [1],
+          isFallback: true,
+        },
+        {
+          id: 'a-bold-cyrillic',
+          family: 'A',
+          weight: 700,
+          style: 'normal' as const,
+          subsetTag: 'cyrillic',
+          bytes: [2],
+          isFallback: true,
+        },
+      ],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    };
+    const created = createNativeSceneResourceBundle(input);
+    expect(created.fonts.map(({ subsetTag }) => subsetTag)).toEqual([
+      'cyrillic',
+      'latin',
+    ]);
+    const latin = created.fonts.find(({ id }) => id === 'a-regular-latin')!;
+    expect(latin.contentHash).not.toBe(
+      createNativeSceneResourceBundle({
+        ...input,
+        fonts: [{ ...input.fonts[0]!, subsetTag: 'latin-ext' }],
+      }).fonts[0]!.contentHash,
+    );
+    expect(() =>
+      createNativeSceneResourceBundle({
+        ...input,
+        fonts: [input.fonts[0]!, { ...input.fonts[1]!, family: 'B' }],
+      }),
+    ).toThrow(/fallback.*logical family/i);
+  });
+
+  it('reuses its own deeply immutable validated resource owner across replay', () => {
+    const value = bundle();
+    expect(decodeNativeSceneResourceBundle(value)).toBe(value);
+    expect(Object.isFrozen(value.fonts[0]!.bytes)).toBe(true);
+    expect(Object.isFrozen(value.tokenSets[0]!.tokens)).toBe(true);
+    expect(hashNativeSceneResourceBundle(value)).toBe(
+      hashCanonicalJsonValue(value),
+    );
+    expect(hashNativeSceneResourceBundle(value)).toBe(
+      hashCanonicalJsonValue(value),
+    );
+  });
+  it('still enforces stricter resource limits on previously verified owners', () => {
+    const value = bundle();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { maxBinaryResourceCount: 0 }),
+    ).toThrow();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { maxBinaryResourceBytes: 0 }),
+    ).toThrow();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { maxBinaryResourceBytes: NaN }),
+    ).toThrow();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { onLimitExceeded: 1 as never }),
+    ).toThrow();
+  });
+  it('does not confer verified ownership on mutable copies or frozen forged bytes', () => {
+    const original = structuredClone(bundle());
+    const owned = decodeNativeSceneResourceBundle(original);
+    Reflect.set(original.fonts[0]!.bytes, 0, 123);
+    expect(owned.fonts[0]!.bytes[0]).toBe(0);
+    expect(hashNativeSceneResourceBundle(owned)).toBe(
+      hashCanonicalJsonValue(owned),
+    );
+    expect(() =>
+      decodeNativeSceneResourceBundle(Object.freeze(original)),
+    ).toThrow();
+    expect(() => hashNativeSceneResourceBundle(original)).toThrow();
+  });
+
   it('uses only the canonical Token and Theme vocabulary', () => {
     const value = bundle();
     expect(value.schemaVersion).toBe(2);
@@ -128,9 +216,7 @@ describe('NativeSceneResourceBundleV2', () => {
             id: 'sparse',
             name: 'Sparse',
             themeGroupId: 'z',
-            tokenSetStatuses: [
-              { tokenSetId: 'base', status: 'disabled' },
-            ],
+            tokenSetStatuses: [{ tokenSetId: 'base', status: 'disabled' }],
           },
         ],
         themeGroups: [
@@ -148,38 +234,38 @@ describe('NativeSceneResourceBundleV2', () => {
   it('validates the manual fallback in canonical Token Set cascade order', () => {
     type TokenSetInput = NativeSceneResourceBundleInputV2['tokenSets'][number];
     const earlySet = {
-        id: 'z-early',
-        name: 'Early',
-        tokens: {
-          shared: {
-            name: 'Early number',
-            type: 'number' as const,
-            value: { type: 'number' as const, source: '1' },
-          },
+      id: 'z-early',
+      name: 'Early',
+      tokens: {
+        shared: {
+          name: 'Early number',
+          type: 'number' as const,
+          value: { type: 'number' as const, source: '1' },
         },
-      } satisfies TokenSetInput;
+      },
+    } satisfies TokenSetInput;
     const lateSet = {
-        id: 'a-late',
-        name: 'Late',
-        tokens: {
-          shared: {
-            name: 'Late text',
-            type: 'fontFamily' as const,
-            value: { type: 'fontFamily' as const, source: 'text' },
-          },
+      id: 'a-late',
+      name: 'Late',
+      tokens: {
+        shared: {
+          name: 'Late text',
+          type: 'fontFamily' as const,
+          value: { type: 'fontFamily' as const, source: 'text' },
         },
-      } satisfies TokenSetInput;
+      },
+    } satisfies TokenSetInput;
     const aliasSet = {
-        id: 'alias',
-        name: 'Alias',
-        tokens: {
-          alias: {
-            name: 'Alias',
-            type: 'number' as const,
-            value: { type: 'number' as const, source: '{shared}' },
-          },
+      id: 'alias',
+      name: 'Alias',
+      tokens: {
+        alias: {
+          name: 'Alias',
+          type: 'number' as const,
+          value: { type: 'number' as const, source: '{shared}' },
         },
-      } satisfies TokenSetInput;
+      },
+    } satisfies TokenSetInput;
     const tokenSets = [earlySet, lateSet, aliasSet];
     expect(() =>
       createNativeSceneResourceBundle({
@@ -221,9 +307,7 @@ describe('NativeSceneResourceBundleV2', () => {
             ],
           },
         ],
-        themeGroups: [
-          { id: 'group', name: 'Group', themeIds: ['inactive'] },
-        ],
+        themeGroups: [{ id: 'group', name: 'Group', themeIds: ['inactive'] }],
         activeThemes: [],
       }),
     ).toThrow(/missing|unresolvable/i);
@@ -299,21 +383,27 @@ describe('NativeSceneResourceBundleV2', () => {
       themeGroups: [] as { id: string; name: string; themeIds: string[] }[],
       activeThemes: [],
     };
-    expect(() => createNativeSceneResourceBundle(input)).toThrow(/owner|orphan/i);
+    expect(() => createNativeSceneResourceBundle(input)).toThrow(
+      /owner|orphan/i,
+    );
 
     input.themeGroups = [
       { id: 'first', name: 'Group', themeIds: ['theme'] },
       { id: 'second', name: 'Group', themeIds: ['theme'] },
     ];
-    expect(() => createNativeSceneResourceBundle(input)).toThrow(/multiple|owner/i);
+    expect(() => createNativeSceneResourceBundle(input)).toThrow(
+      /multiple|owner/i,
+    );
   });
   it('validates and returns one captured view of a shape-shifting bundle', () => {
     const expected = bundle();
     const mutable = JSON.parse(JSON.stringify(expected));
-    const shiftedFonts = [{
-      ...expected.fonts[0]!,
-      contentHash: `sha256:${'0'.repeat(64)}`,
-    }];
+    const shiftedFonts = [
+      {
+        ...expected.fonts[0]!,
+        contentHash: `sha256:${'0'.repeat(64)}`,
+      },
+    ];
     let fontReads = 0;
     const shifting = new Proxy(mutable, {
       get: (target, key, receiver) => {
@@ -324,9 +414,7 @@ describe('NativeSceneResourceBundleV2', () => {
 
     const decoded = decodeNativeSceneResourceBundle(shifting);
 
-    expect(decoded.fonts[0]?.contentHash).toBe(
-      expected.fonts[0]?.contentHash,
-    );
+    expect(decoded.fonts[0]?.contentHash).toBe(expected.fonts[0]?.contentHash);
   });
 
   it('throws a structured candidate byte limit before allocating that byte array', () => {
@@ -377,12 +465,14 @@ describe('NativeSceneResourceBundleV2', () => {
         maxBinaryResourceBytes: 16,
         maxBinaryResourceCount: 1,
       }),
-    ).toThrowError(expect.objectContaining({
-      name: 'NativeSceneResourceDecodeLimitError',
-      limit: 'binary-resource-count',
-      actual: 2,
-      maximum: 1,
-    }));
+    ).toThrowError(
+      expect.objectContaining({
+        name: 'NativeSceneResourceDecodeLimitError',
+        limit: 'binary-resource-count',
+        actual: 2,
+        maximum: 1,
+      }),
+    );
   });
 
   it('lets a trusted caller translate a decoder-owned limit with a private sentinel', () => {
@@ -417,10 +507,13 @@ describe('NativeSceneResourceBundleV2', () => {
     const descriptorReads = vi.fn(() => {
       throw new Error('token descriptor must not be read');
     });
-    value.tokenSets[0].tokens = new Proxy({}, {
-      ownKeys: () => keys,
-      getOwnPropertyDescriptor: descriptorReads,
-    });
+    value.tokenSets[0].tokens = new Proxy(
+      {},
+      {
+        ownKeys: () => keys,
+        getOwnPropertyDescriptor: descriptorReads,
+      },
+    );
 
     expect(() => decodeNativeSceneResourceBundle(value)).toThrow(
       /tokens.*count|too many tokens/i,
@@ -448,9 +541,7 @@ describe('NativeSceneResourceBundleV2', () => {
     );
     expect(orderDescriptorReads).not.toHaveBeenCalled();
 
-    const statuses = Object.fromEntries(
-      order.map((id) => [id, 'enabled']),
-    );
+    const statuses = Object.fromEntries(order.map((id) => [id, 'enabled']));
     const statusDescriptorReads = vi.fn(() => {
       throw new Error('Token Set status entry must not be read');
     });
@@ -501,6 +592,20 @@ describe('NativeSceneResourceBundleV2', () => {
     expect(hashNativeSceneResourceBundle(changedMetadata)).not.toBe(
       hashNativeSceneResourceBundle(original),
     );
+  });
+
+  it('normalizes an explicit false fallback marker like an omitted marker', () => {
+    const font = {
+      id: 'font',
+      family: 'Inter',
+      weight: 400,
+      style: 'normal' as const,
+      bytes: [1, 2, 3],
+    };
+
+    expect(
+      hashNativeSceneResourceEntry('font', { ...font, isFallback: false }),
+    ).toBe(hashNativeSceneResourceEntry('font', font));
   });
 
   it('validates every public resource-entry hash kind and existing hash', () => {
@@ -705,9 +810,7 @@ describe('NativeSceneResourceBundleV2', () => {
       themeGroups: [],
       activeThemes: [],
     });
-    expect(Object.hasOwn(value.tokenSets[0]!.tokens, '__proto__')).toBe(
-      true,
-    );
+    expect(Object.hasOwn(value.tokenSets[0]!.tokens, '__proto__')).toBe(true);
 
     expect(() =>
       createNativeSceneResourceBundle({
@@ -850,9 +953,7 @@ describe('NativeSceneResourceBundleV2', () => {
     const dependencyFirst = createChain([...entries].reverse());
 
     for (const value of [dependentFirst, dependencyFirst]) {
-      expect(Object.keys(value.tokenSets[0]!.tokens)).toHaveLength(
-        10_000,
-      );
+      expect(Object.keys(value.tokenSets[0]!.tokens)).toHaveLength(10_000);
       expect(value.tokenSets[0]!.tokens.v0000!.value).toEqual({
         type: 'number',
         source: '{v0001}',

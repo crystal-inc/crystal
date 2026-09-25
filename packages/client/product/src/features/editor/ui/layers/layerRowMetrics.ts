@@ -34,3 +34,20 @@ const LAYER_ROW_LEADING_INSET = MENU_INDENT_PX;
 export function layerRowIndent(depth: number): number {
   return LAYER_ROW_LEADING_INSET + MENU_INDENT_PX * Math.max(0, depth);
 }
+
+/**
+ * The vertical slot one row occupies: the row's own `h-7` plus the 2px that
+ * used to be the list's `gap-0.5`.
+ *
+ * The gap became padding on the slot because the tree is virtualized, and a
+ * virtualizer places rows by arithmetic rather than by flow — a gap BETWEEN
+ * children is one fewer than the children, so a window starting at row 500
+ * would sit two pixels off for every row above it. Padding belongs to the row,
+ * so N rows are exactly N slots wherever the window starts.
+ *
+ * It is a pixel count because the virtualizer needs one before anything is
+ * measured, which couples it to Tailwind's 16px root: `h-7` is 1.75rem and the
+ * old gap was 0.125rem. A root font size other than 16px would need this to be
+ * derived instead.
+ */
+export const LAYER_ROW_SLOT_PX = 30;

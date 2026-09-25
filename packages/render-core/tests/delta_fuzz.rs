@@ -853,6 +853,7 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
         removed: Vec::new(),
         reordered_moved: Vec::new(),
         dirty_variants: Vec::new(),
+        previous_ancestors: Vec::new(),
     }));
     assert_eq!(pool.get(1).map(|s| s.parent), Some(2));
 

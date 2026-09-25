@@ -51,10 +51,9 @@
 //
 //   TILE-LOCAL WALK (C.8 — formerly the O(pool)-per-tile gap): the recursion is
 //   PRUNED to the `relevant` set = `grid.ids_in(tile)` (the candidates whose AABB
-//   touches the tile) ∪ all their ANCESTORS. The DFS recurses into a child C iff
-//   `relevant.contains(C)` — so a subtree with no candidate inside it is never
-//   visited, and per-tile cost stops scaling with total scene size. The ancestor
-//   inclusion is REQUIRED for correctness: a candidate under a clipping frame
+//   touches the tile) ∪ all their ANCESTORS. PaintTree prepares only those
+//   branches in authored sibling order, so traversal never scans unrelated
+//   roots or children. Ancestor inclusion is REQUIRED for correctness: a candidate under a clipping frame
 //   whose body lives in another tile must still reach the frame so its clip +
 //   world-matrix accumulation apply. A node's own body still DRAWS only when its
 //   reach-inflated AABB intersects the tile (the unchanged per-node cull) — an
@@ -95,8 +94,10 @@
 // uses, so a stroke band / shadow / arrowhead overhang both schedules its
 // tiles AND paints into them.
 
-use std::collections::HashSet;
-
+use std::collections::HashMap;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use skia_safe::Rect;
 
 use crate::delta::generated_layout_v2::{
@@ -104,7 +105,8 @@ use crate::delta::generated_layout_v2::{
     INSTANCE_OVERRIDE_CORE_FLAG_CORNER_RADIUS, INSTANCE_OVERRIDE_CORE_FLAG_CORNER_SMOOTHING,
     INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT, INSTANCE_OVERRIDE_CORE_FLAG_INSTANCE_VARIANT,
     INSTANCE_OVERRIDE_CORE_FLAG_OPACITY, INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE,
-    INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    INSTANCE_OVERRIDE_CORE_FLAG_WIDTH, INSTANCE_OVERRIDE_CORE_FLAG_X,
+    INSTANCE_OVERRIDE_CORE_FLAG_Y, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
     SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_RADIAL,
     SECTION_BIT_STROKES, SECTION_BIT_TEXT,
 };
@@ -115,7 +117,6 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{Effect, Fill, Stroke};
 use crate::scene::shape::{InstanceNodeOverride, PropValue, Shape};
 use crate::scene::shapes_pool::ShapeSource;
-use crate::text::fonts::FontStore;
 
 mod cull;
 mod entry;
@@ -124,6 +125,7 @@ mod group;
 mod occurrence;
 mod slice;
 mod telemetry;
+mod tree;
 mod walk;
 
 #[cfg(test)]
@@ -144,53 +146,13 @@ pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
 pub(crate) use walk::MAX_PAINT_DEPTH;
 
-pub(crate) trait OverrideScopeView {
-    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool;
-}
-
-impl OverrideScopeView for [u32] {
-    fn suffix_matches(&self, start: usize, expected: &[u32]) -> bool {
-        self.get(start..).is_some_and(|scope| scope == expected)
-    }
-}
-
 pub(crate) struct OverridePolicyView<'a> {
     values: &'a [(u32, PropValue)],
-    normalized: &'a [InstanceNodeOverride],
-    scope_start: usize,
 }
 
 impl<'a> OverridePolicyView<'a> {
-    pub(crate) fn new(
-        values: &'a [(u32, PropValue)],
-        normalized: &'a [InstanceNodeOverride],
-        scope_start: usize,
-    ) -> Self {
-        Self {
-            values,
-            normalized,
-            scope_start,
-        }
-    }
-
-    pub(crate) fn record<S: OverrideScopeView + ?Sized>(
-        &self,
-        id: u32,
-        scope: &S,
-    ) -> Option<&'a InstanceNodeOverride> {
-        self.normalized.iter().find(|record| {
-            record.source_id == id && scope.suffix_matches(self.scope_start, &record.scope)
-        })
-    }
-
-    pub(crate) fn record_with_index<S: OverrideScopeView + ?Sized>(
-        &self,
-        id: u32,
-        scope: &S,
-    ) -> Option<(usize, &'a InstanceNodeOverride)> {
-        self.normalized.iter().enumerate().find(|(_, record)| {
-            record.source_id == id && scope.suffix_matches(self.scope_start, &record.scope)
-        })
+    pub(crate) fn new(values: &'a [(u32, PropValue)]) -> Self {
+        Self { values }
     }
 
     pub(crate) fn resolve_visible(&self, definition: u32) -> Option<bool> {
@@ -213,6 +175,45 @@ impl<'a> OverridePolicyView<'a> {
             PropValue::Ref(target) if *id == definition && *target != 0 => Some(*target),
             _ => None,
         })
+    }
+}
+
+#[derive(Default)]
+struct NormalizedOverrideIndex {
+    by_source: HashMap<u32, HashMap<Box<[u32]>, usize>>,
+    #[cfg(test)]
+    lookup_count: AtomicUsize,
+}
+
+impl NormalizedOverrideIndex {
+    fn build(records: &[InstanceNodeOverride]) -> Self {
+        let mut by_source: HashMap<u32, HashMap<Box<[u32]>, usize>> = HashMap::new();
+        for (index, record) in records.iter().enumerate() {
+            by_source
+                .entry(record.source_id)
+                .or_default()
+                .entry(record.scope.clone().into_boxed_slice())
+                .or_insert(index);
+        }
+        Self {
+            by_source,
+            #[cfg(test)]
+            lookup_count: AtomicUsize::new(0),
+        }
+    }
+
+    fn find(&self, source_id: u32, scope: &[u32], scope_start: usize) -> Option<usize> {
+        #[cfg(test)]
+        self.lookup_count.fetch_add(1, Ordering::Relaxed);
+        self.by_source
+            .get(&source_id)?
+            .get(scope.get(scope_start..)?)
+            .copied()
+    }
+
+    #[cfg(test)]
+    fn lookup_count(&self) -> usize {
+        self.lookup_count.load(Ordering::Relaxed)
     }
 }
 
@@ -376,12 +377,8 @@ pub(crate) enum OrderedOverridePhase {
 }
 
 impl OrderedOverridePhase {
-    pub(crate) const ALL: [Self; 4] = [
-        Self::Inherited,
-        Self::Body,
-        Self::Appearance,
-        Self::Current,
-    ];
+    pub(crate) const ALL: [Self; 4] =
+        [Self::Inherited, Self::Body, Self::Appearance, Self::Current];
 }
 
 pub(crate) fn reduce_ordered_override_layers<'a, A: OrderedOverrideLayerAdapter<'a>>(
@@ -476,6 +473,7 @@ pub struct OverrideContext<'a> {
     values: &'a [(u32, PropValue)],
     appearance: Option<InstanceAppearanceOverride<'a>>,
     normalized: &'a [InstanceNodeOverride],
+    normalized_index: Arc<NormalizedOverrideIndex>,
     parent: Option<&'a OverrideContext<'a>>,
     inherited_root: Option<(u32, u32)>,
     scope: Vec<u32>,
@@ -514,6 +512,7 @@ impl<'a> OverrideContext<'a> {
             values,
             appearance: None,
             normalized,
+            normalized_index: Arc::new(NormalizedOverrideIndex::build(normalized)),
             parent: None,
             inherited_root: None,
             scope: Vec::new(),
@@ -548,6 +547,7 @@ impl<'a> OverrideContext<'a> {
                 effects: &instance.effects,
             }),
             normalized,
+            normalized_index: Arc::new(NormalizedOverrideIndex::build(normalized)),
             parent: None,
             inherited_root: None,
             scope: Vec::new(),
@@ -595,6 +595,7 @@ impl<'a> OverrideContext<'a> {
                 effects: &appearance_source.effects,
             }),
             normalized,
+            normalized_index: Arc::new(NormalizedOverrideIndex::build(normalized)),
             parent,
             inherited_root: parent.map(|_| (source_id, root_id)),
             scope,
@@ -642,8 +643,7 @@ impl<'a> OverrideContext<'a> {
         if let Some(parent) = self.parent {
             parent.visit_normalized_chain(id, current_scope, visit);
         }
-        let policy = OverridePolicyView::new(self.values, self.normalized, self.scope_start);
-        if let Some((index, record)) = policy.record_with_index(id, current_scope) {
+        if let Some((index, record)) = self.normalized_record_with_index(id, current_scope) {
             visit(OverrideRecordLayer {
                 owner: self.owner,
                 index,
@@ -661,10 +661,25 @@ impl<'a> OverrideContext<'a> {
         if let Some(parent) = self.parent {
             parent.visit_instance_body_chain(id, current_scope, visit);
         }
-        let policy = OverridePolicyView::new(self.values, self.normalized, self.scope_start);
-        if let Some(record) = policy.record(id, current_scope) {
+        if let Some((_, record)) = self.normalized_record_with_index(id, current_scope) {
             visit(record);
         }
+    }
+
+    fn normalized_record_with_index(
+        &self,
+        id: u32,
+        current_scope: &[u32],
+    ) -> Option<(usize, &'a InstanceNodeOverride)> {
+        let index = self
+            .normalized_index
+            .find(id, current_scope, self.scope_start)?;
+        Some((index, self.normalized.get(index)?))
+    }
+
+    #[cfg(test)]
+    fn normalized_lookup_count(&self) -> usize {
+        self.normalized_index.lookup_count()
     }
 
     /// This instance's EFFECTIVE value for a `visible` def bound by a variant-child,
@@ -678,8 +693,7 @@ impl<'a> OverrideContext<'a> {
     /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
     /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
     pub(crate) fn resolve_visible(&self, def_id: u32) -> Option<bool> {
-        OverridePolicyView::new(self.values, self.normalized, self.scope_start)
-            .resolve_visible(def_id)
+        OverridePolicyView::new(self.values).resolve_visible(def_id)
     }
 
     /// Resolve one already-normalized shape's effective visibility through this
@@ -705,8 +719,7 @@ impl<'a> OverrideContext<'a> {
     /// instead of mutating the mirror.
     #[cfg(test)]
     pub(crate) fn resolve_text(&self, char_def: u32) -> Option<&str> {
-        OverridePolicyView::new(self.values, self.normalized, self.scope_start)
-            .resolve_text(char_def)
+        OverridePolicyView::new(self.values).resolve_text(char_def)
     }
 
     pub(crate) fn text_source(
@@ -744,8 +757,7 @@ impl<'a> OverrideContext<'a> {
     /// nested instance renders UNCHANGED. This is the swap twin of
     /// `resolve_visible`: a lens over the same values, never a materialized clone.
     pub(crate) fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
-        OverridePolicyView::new(self.values, self.normalized, self.scope_start)
-            .resolve_swap(swap_def)
+        OverridePolicyView::new(self.values).resolve_swap(swap_def)
     }
 }
 
@@ -819,12 +831,10 @@ impl<'context, 'scene> OrderedOverrideLayerAdapter<'scene>
         base: Option<&Shape>,
         reduction: &mut OverrideReduction<'scene>,
     ) -> Result<(), Self::Error> {
-        let policy = OverridePolicyView::new(
-            self.context.values,
-            self.context.normalized,
-            self.context.scope_start,
-        );
-        if let Some((index, record)) = policy.record_with_index(self.id, self.current_scope) {
+        if let Some((index, record)) = self
+            .context
+            .normalized_record_with_index(self.id, self.current_scope)
+        {
             reduction.apply_normalized(
                 base,
                 OverrideRecordLayer {
@@ -881,6 +891,12 @@ fn apply_normalized_record_impl(
     }
     if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT != 0 {
         effective.h = override_.height;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_X != 0 {
+        effective.x = override_.x;
+    }
+    if override_.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_Y != 0 {
+        effective.y = override_.y;
     }
     if override_.section_mask & SECTION_BIT_FILLS != 0 {
         effective.fills = override_.fills.clone();
@@ -984,18 +1000,13 @@ struct PaintPass<'a> {
     /// The `wasm_api` layer owns the `InstanceCache` + snapshot pre-pass and
     /// passes a read-only provider in; tests pass an `EmptyInstanceProvider`.
     instances: &'a dyn InstanceProvider,
-    /// TILE-LOCAL RECURSION PRUNE (C.8): the `relevant` id set for this tile —
-    /// `grid.ids_in(tile)` ∪ their ancestors (see `relevant_ids_for_tile`). The
-    /// DFS recurses into a child C iff `relevant.contains(C)`, so a subtree with
-    /// no candidate inside it is never walked. `None` disables the prune (the
+    /// Ordered tile-local hierarchy of candidates and their ancestors.
+    /// DFS visits only the prepared child lists, in authored paint order.
+    /// `None` disables the prune (the
     /// full-subtree walk): instance snapshots want the whole variant, and the
     /// unit tests have no grid. The per-node DRAW gate (reach-inflated AABB ∩
     /// tile) is UNCHANGED regardless — pruning only skips recursion.
-    relevant: Option<&'a HashSet<u32>>,
-    /// The font registry (B.1). Threaded so `paint_text` can resolve list-marker
-    /// prefixes (B.6); the glyph runs themselves are already shaped into the
-    /// cached `Paragraph`s, so paint reuses those blobs without touching fonts.
-    fonts: &'a FontStore,
+    relevant: Option<&'a tree::PaintTree>,
     /// PER-NODE LAID-OUT TEXT (B.1). A `Kind::Text` node resolves its CachedText
     /// here; a miss (not yet laid out / greeked) paints nothing. The layout
     /// itself runs ONCE in the `wasm_api` render PRE-PASS — `paint_text` NEVER

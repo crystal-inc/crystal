@@ -30,7 +30,7 @@
     "ts-morph": "^24.0.0"
   },
   "devDependencies": {
-    "@figma/plugin-typings": "^1.130.0",
+    "@figma/plugin-typings": "^1.138.0",
     "@penpot/plugin-types": "^1.4.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",

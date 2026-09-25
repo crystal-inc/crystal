@@ -29,8 +29,9 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import {
-  DEFAULT_LAYOUT_CONFIG,
-  type LayoutChildConfig,
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexItemLayout,
 } from '@repo/engine/layout';
 import {
   IDENTITY_AFFINE,
@@ -82,7 +83,7 @@ function ptr(
   x: number,
   y: number,
   modifiers: Partial<
-    Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey'>
+    Pick<PointerEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey' | 'detail'>
   > = {},
 ): PointerEvent {
   return {
@@ -92,6 +93,7 @@ function ptr(
     altKey: modifiers.altKey ?? false,
     metaKey: modifiers.metaKey ?? false,
     ctrlKey: modifiers.ctrlKey ?? false,
+    detail: modifiers.detail ?? 1,
     type,
   } as unknown as PointerEvent;
 }
@@ -128,6 +130,7 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence,
+    requestRender: () => {},
     getPlugin: (name: string) =>
       name === 'snap'
         ? { setGuides: vi.fn(), clearGuides: vi.fn() }
@@ -146,7 +149,7 @@ interface RectSpec {
   readonly rotation?: number;
   readonly skew?: number;
   readonly constraints?: ConstraintsComponent;
-  readonly layoutChild?: LayoutChildConfig;
+  readonly layoutChild?: FlexItemLayout;
 }
 
 function addRect(graph: Graph, spec: RectSpec, parentId?: string): void {
@@ -194,7 +197,10 @@ function addAutoLayoutFrame(
 ): void {
   addFrame(graph, id, box);
   graph.updateComponent(id, 'children', {
-    layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal' },
+    flexLayout: {
+      ...DEFAULT_FLEX_LAYOUT,
+      sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    },
   });
 }
 
@@ -514,22 +520,22 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
     [
       'primary',
       'e',
-      { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed' },
+      { sizing: { horizontal: 'fill', vertical: 'fixed' } },
       'width',
     ],
     [
       'cross',
       's',
-      { sizingAlongPrimary: 'fixed', sizingAlongCross: 'fill' },
+      { sizing: { horizontal: 'fixed', vertical: 'fill' } },
       'height',
     ],
   ] satisfies readonly [
     string,
     HandlePosition,
-    Pick<LayoutChildConfig, 'sizingAlongPrimary' | 'sizingAlongCross'>,
+    Pick<FlexItemLayout, 'sizing'>,
     'width' | 'height',
   ][])(
-    'does not persist a manual resize along the horizontal %s fill axis',
+    'switches a manually resized horizontal %s Fill axis to Fixed atomically',
     async (_axis, handle, sizing, field) => {
       const graph = createStandaloneSceneGraph();
       addAutoLayoutFrame(graph, 'parent', {
@@ -546,12 +552,12 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
           y: 0,
           width: 100,
           height: 100,
-          layoutChild: { ...sizing, isAbsolute: false },
+          layoutChild: { ...DEFAULT_FLEX_ITEM_LAYOUT, ...sizing },
         },
         'parent',
       );
       const selectedIds = new Set(['child']);
-      const { ctx } = makeCtx(graph, selectedIds);
+      const { ctx, commits } = makeCtx(graph, selectedIds);
 
       await resize(
         graph,
@@ -561,9 +567,197 @@ describe('TransformInteraction resize — parent-owned fill axes', () => {
         handle === 'e' ? { x: 80, y: 0 } : { x: 0, y: 80 },
       );
 
-      expect(transformOf(graph, 'child')[field]).toBe(100);
+      expect(transformOf(graph, 'child')[field]).toBe(180);
+      expect(graph.getNode('child')?.components.layoutChild).toMatchObject({
+        sizing: {
+          ...sizing.sizing,
+          [field === 'width' ? 'horizontal' : 'vertical']: 'fixed',
+        },
+      });
+      expect(commits).toEqual(['Resize']);
     },
   );
+
+  it.each([
+    ['minimum', 150, -100, 120],
+    ['maximum', 150, 300, 160],
+  ] as const)(
+    'settles a Fill child at its %s during the same resize commit',
+    async (_bound, startWidth, deltaX, expectedWidth) => {
+      const graph = createStandaloneSceneGraph();
+      addAutoLayoutFrame(graph, 'parent', {
+        x: 0,
+        y: 0,
+        width: 400,
+        height: 400,
+      });
+      addRect(
+        graph,
+        {
+          id: 'child',
+          x: 0,
+          y: 0,
+          width: startWidth,
+          height: 100,
+          layoutChild: {
+            ...DEFAULT_FLEX_ITEM_LAYOUT,
+            sizing: { horizontal: 'fill', vertical: 'fixed' },
+            bounds: {
+              horizontal: { min: 120, max: 160 },
+              vertical: {},
+            },
+          },
+        },
+        'parent',
+      );
+      const selectedIds = new Set(['child']);
+      const { ctx, commits } = makeCtx(graph, selectedIds);
+
+      await resize(graph, ctx, selectedIds, 'e', { x: deltaX, y: 0 });
+
+      expect(transformOf(graph, 'child').width).toBe(expectedWidth);
+      expect(
+        graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+      ).toBe('fixed');
+      expect(commits).toEqual(['Resize']);
+    },
+  );
+});
+
+describe('TransformInteraction resize — Hug parent transitions', () => {
+  it('makes a dragged Hug axis Fixed in the current contract', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    const parent = graph.getNode('parent')!;
+    graph.updateComponent('parent', 'children', {
+      flexLayout: {
+        ...parent.components.children!.flexLayout!,
+        sizing: {
+          ...parent.components.children!.flexLayout!.sizing,
+          horizontal: 'hug',
+        },
+      },
+    });
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+
+    await resize(graph, ctx, selectedIds, 'e', { x: 80, y: 0 });
+
+    expect(transformOf(graph, 'parent').width).toBe(280);
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('fixed');
+    expect(commits).toEqual(['Resize']);
+  });
+
+  it('returns a fixed axis to Hug on a double-clicked edge in one commit', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    const parent = graph.getNode('parent')!;
+    graph.updateComponent('parent', 'children', {
+      flexLayout: {
+        ...parent.components.children!.flexLayout!,
+        sizing: {
+          ...parent.components.children!.flexLayout!.sizing,
+          horizontal: 'fixed',
+        },
+        distribution: { mode: 'between', gap: 0 },
+      },
+    });
+    addRect(
+      graph,
+      {
+        id: 'child',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 20,
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fill', vertical: 'fixed' },
+        },
+      },
+      'parent',
+    );
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 2 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await Promise.resolve();
+
+    expect(transformOf(graph, 'parent').width).toBe(200);
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('hug');
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.distribution
+        .mode,
+    ).toBe('packed');
+    expect(
+      graph.getNode('child')?.components.layoutChild?.sizing.horizontal,
+    ).toBe('fixed');
+    expect(commits).toEqual(['Resize to Hug']);
+  });
+
+  it('recognizes two completed edge clicks when PointerEvent.detail never increments', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 'e');
+    const interaction = new TransformInteraction(ctx);
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 1 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await interaction.onPointerUp(
+      ptr('pointerup', grab.x, grab.y, { detail: 1 }),
+    );
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 1 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await Promise.resolve();
+
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .horizontal,
+    ).toBe('hug');
+    expect(commits).toEqual(['Resize to Hug']);
+  });
 });
 
 // ── Change #2: the same frame reflows its children in both contexts ─────────
@@ -1406,8 +1600,8 @@ describe('TransformInteraction resize — a turned multi-selection is stretched 
  * The two scopes are given DIFFERENT widths on purpose: with equal boxes both
  * models produce the same factor and the case proves nothing.
  */
-describe('TransformInteraction resize — each scope grows from its own anchor', () => {
-  it('gives two frames two different factors from one drag', async () => {
+describe('TransformInteraction resize — parent scopes share one world anchor', () => {
+  it('resizes members in different parents with one shared factor', async () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
     addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
@@ -1421,7 +1615,7 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
     // each, at that scope's own east edge (600..700 in `f1`, 1150..1350 in
     // `f2`). There is no hull box: nothing is drawn at x = 1350 spanning both.
     const eastHandles = eachHandlePoint(graph, ctx, selectedIds, 'e');
-    expect(eastHandles.map((p) => p.x)).toEqual([700, 1350]);
+    expect(eastHandles.map((p) => p.x)).toEqual([1350]);
 
     // The user grabs the FIRST scope's handle; the drag is shared by both.
     await resize(graph, ctx, selectedIds, 'e', { x: 100, y: 0 });
@@ -1431,10 +1625,10 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
     // Each anchors on its own west edge, so neither origin moves.
     const a = transformOf(graph, 'a');
     expect(a.x).toBe(100);
-    expect(a.width).toBe(200);
+    expect(a.width).toBe(113);
     const d = transformOf(graph, 'd');
-    expect(d.x).toBe(150);
-    expect(d.width).toBe(300);
+    expect(d.x).toBe(223);
+    expect(d.width).toBe(227);
     // Neither scope was dragged vertically, so nothing moved on Y.
     expect(a.y).toBe(100);
     expect(d.y).toBe(150);
@@ -1457,8 +1651,8 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
   it('shears two turned single-member scopes rather than turning each box', async () => {
     const ANGLE = 30;
     const DRAG = 100;
-    const WIDTH_A = 136.60254;
-    const WIDTH_D = 223.205081;
+    const WIDTH_A = 779.9038105676659;
+    const WIDTH_D = WIDTH_A;
 
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
@@ -1489,7 +1683,7 @@ describe('TransformInteraction resize — each scope grows from its own anchor',
       { id: 'd', f: (WIDTH_D + DRAG) / WIDTH_D, width: 200, height: 100 },
     ];
     // Different boxes, different factors — so this is not one factor twice.
-    expect(Math.abs(cases[0]!.f - cases[1]!.f)).toBeGreaterThan(0.1);
+    expect(cases[0]!.f).toBe(cases[1]!.f);
 
     for (const c of cases) {
       const box = transformOf(graph, c.id);
@@ -1661,81 +1855,81 @@ const MODIFIER_EXPECTED: Record<
   none: {
     a: {
       id: 'a',
-      x: 106,
-      y: 128,
-      width: 208,
-      height: 97,
-      rotation: 20.99000128633884,
-      skew: -4.166013603549118,
+      x: 101,
+      y: 121,
+      width: 148,
+      height: 74,
+      rotation: 22.844739260931334,
+      skew: -0.3113383344931293,
     },
     b: {
       id: 'b',
-      x: 187,
-      y: 167,
-      width: 285,
-      height: 159,
-      rotation: 21.36672481211633,
-      skew: -3.361682110833499,
+      x: 245,
+      y: 194,
+      width: 233,
+      height: 137,
+      rotation: 22.844739260931334,
+      skew: -0.3113383344931293,
     },
   },
   shift: {
     a: {
       id: 'a',
-      x: 104,
-      y: 132,
-      width: 211,
-      height: 105,
-      rotation: 23,
-      skew: 0,
+      x: 100,
+      y: 121,
+      width: 148,
+      height: 74,
+      rotation: 23.0,
+      skew: -0.0,
     },
     b: {
       id: 'b',
-      x: 185,
-      y: 172,
-      width: 289,
-      height: 171,
-      rotation: 23,
-      skew: 0,
+      x: 245,
+      y: 200,
+      width: 233,
+      height: 138,
+      rotation: 23.0,
+      skew: -0.0,
     },
   },
   alt: {
     a: {
       id: 'a',
-      x: 32,
-      y: 93,
-      width: 276,
-      height: 124,
-      rotation: 19.969818519939054,
-      skew: -6.404691430759158,
+      x: 22,
+      y: 79,
+      width: 156,
+      height: 77,
+      rotation: 22.705722199123517,
+      skew: -0.5915039940671107,
     },
     b: {
       id: 'b',
-      x: 115,
-      y: 131,
-      width: 351,
-      height: 189,
-      rotation: 20.342227104333915,
-      skew: -5.57686283717203,
+      x: 231,
+      y: 186,
+      width: 246,
+      height: 144,
+      rotation: 22.705722199123517,
+      skew: -0.5915039940671107,
     },
   },
   shiftAlt: {
     a: {
       id: 'a',
-      x: 29,
-      y: 85,
-      width: 282,
-      height: 141,
-      rotation: 23,
-      skew: 0,
+      x: 22,
+      y: 73,
+      width: 157,
+      height: 78,
+      rotation: 23.0,
+      skew: -0.0,
     },
     b: {
       id: 'b',
-      x: 111,
-      y: 119,
-      width: 357,
-      height: 211,
-      rotation: 23,
-      skew: 0,
+      x: 231,
+      y: 190,
+      width: 246,
+      height: 146,
+      rotation: 23.0,
+      skew: -0.0,
     },
   },
 };

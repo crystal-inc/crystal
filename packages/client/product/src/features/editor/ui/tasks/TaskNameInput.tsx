@@ -7,10 +7,12 @@ export function TaskNameInput({
   title,
   onRename,
   onFinish,
+  className,
 }: {
   title: string;
   onRename: (next: string) => void;
   onFinish: () => void;
+  className?: string;
 }) {
   const { bindings } = useDraftEditor<string>({
     external: title,
@@ -29,7 +31,7 @@ export function TaskNameInput({
           bindings.onBlur();
           onFinish();
         }}
-        className='h-full w-full rounded-[12px] bg-app-control-hover px-2 text-section-label font-normal text-foreground outline-none'
+        className={`h-full w-full rounded-[12px] bg-app-control-hover px-2 text-foreground outline-none ${className ?? 'text-section-label font-normal'}`}
       />
     </div>
   );

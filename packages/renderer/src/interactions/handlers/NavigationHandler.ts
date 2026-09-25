@@ -124,7 +124,11 @@ export class NavigationHandler extends BaseInputHandler {
     };
 
     window.addEventListener('blur', this.handleBlur);
-    context.canvas.addEventListener('wheel', this.handleWheel, { passive: false });
+    (context.interactionSurface ?? context.canvas).addEventListener(
+      'wheel',
+      this.handleWheel,
+      { passive: false },
+    );
   }
 
   canHandle(e: PointerEvent, _canvas: HTMLCanvasElement): boolean {
@@ -171,6 +175,9 @@ export class NavigationHandler extends BaseInputHandler {
     this.unsubKeyDown?.();
     this.unsubKeyUp?.();
     window.removeEventListener('blur', this.handleBlur);
-    this.context.canvas.removeEventListener('wheel', this.handleWheel);
+    (this.context.interactionSurface ?? this.context.canvas).removeEventListener(
+      'wheel',
+      this.handleWheel,
+    );
   }
 }

@@ -1,10 +1,17 @@
 import { keymap } from 'prosemirror-keymap';
 import { baseKeymap } from 'prosemirror-commands';
 import {
-  splitListItem, liftListItem, sinkListItem, wrapInList,
+  splitListItem,
+  liftListItem,
+  sinkListItem,
+  wrapInList,
 } from 'prosemirror-schema-list';
 import {
-  toggleBold, toggleItalic, toggleUnderline, toggleStrike, setTextAlign,
+  toggleBold,
+  toggleItalic,
+  toggleUnderline,
+  toggleStrike,
+  setTextAlign,
   textSchema,
 } from '@repo/engine/nodes';
 import {
@@ -14,7 +21,7 @@ import {
   type Plugin,
 } from 'prosemirror-state';
 import type * as Y from 'yjs';
-import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
+import type { LayoutResult } from '@repo/renderer/shapes/text/layout';
 import {
   mapPMPosToLayout,
   locatePMPosAtInline,
@@ -45,8 +52,14 @@ export function buildTextKeymap(
   onRedo: () => void,
 ): Plugin[] {
   const fragmentResolver = (): Y.XmlFragment => fragment;
-  const undoCommand = () => { onUndo(); return true; };
-  const redoCommand = () => { onRedo(); return true; };
+  const undoCommand = () => {
+    onUndo();
+    return true;
+  };
+  const redoCommand = () => {
+    onRedo();
+    return true;
+  };
   return [
     keymap({
       'Mod-z': undoCommand,
@@ -82,18 +95,6 @@ function toCaretMarks(
   return marks;
 }
 
-function buildLayoutForNode(node: EditingNodeSnapshot) {
-  const { text, transform } = node.components;
-  return layoutTextDoc(text.doc, {
-    boxWidth: transform.width,
-    boxHeight: transform.height,
-    autoResize: text.autoResize,
-    verticalAlign: text.verticalAlign,
-    textTruncation: text.textTruncation,
-    maxLines: text.maxLines,
-  });
-}
-
 /**
  * Vertical-arrow + Home/End navigation that reads the same engine layout
  * that paints the caret. PM's `baseKeymap` ArrowDown navigates via
@@ -114,7 +115,20 @@ function buildLayoutForNode(node: EditingNodeSnapshot) {
  */
 export function buildNavigationKeymap(
   getNode: () => EditingNodeSnapshot | null,
+  getNodeId: () => string | null,
+  getLayoutSnapshot: (nodeId: string) => LayoutResult | null,
 ): Plugin {
+  const currentLayout = (): {
+    node: EditingNodeSnapshot;
+    layout: LayoutResult;
+  } | null => {
+    const node = getNode();
+    const nodeId = getNodeId();
+    if (node === null || nodeId === null) return null;
+    const layout = getLayoutSnapshot(nodeId);
+    return layout === null ? null : { node, layout };
+  };
+
   function collapseHorizontal(toStart: boolean): Command {
     return (state, dispatch) => {
       if (state.selection.empty) return false;
@@ -132,9 +146,9 @@ export function buildNavigationKeymap(
   function move(direction: 1 | -1, extend: boolean): Command {
     return (state, dispatch, view) => {
       if (view?.composing) return false;
-      const node = getNode();
-      if (node === null) return false;
-      const layout = buildLayoutForNode(node);
+      const current = currentLayout();
+      if (current === null) return false;
+      const { node, layout } = current;
       if (layout.lines.length === 0) return false;
       const caret = mapPMPosToLayout({
         pmPos: state.selection.head,
@@ -152,7 +166,9 @@ export function buildNavigationKeymap(
       });
       if (dispatch) {
         const anchor = extend ? state.selection.anchor : pmPos;
-        dispatch(state.tr.setSelection(TextSelection.create(state.doc, anchor, pmPos)));
+        dispatch(
+          state.tr.setSelection(TextSelection.create(state.doc, anchor, pmPos)),
+        );
       }
       return true;
     };
@@ -161,9 +177,9 @@ export function buildNavigationKeymap(
   function moveToLineEdge(toStart: boolean, extend: boolean): Command {
     return (state, dispatch, view) => {
       if (view?.composing) return false;
-      const node = getNode();
-      if (node === null) return false;
-      const layout = buildLayoutForNode(node);
+      const current = currentLayout();
+      if (current === null) return false;
+      const { node, layout } = current;
       if (layout.lines.length === 0) return false;
       const caret = mapPMPosToLayout({
         pmPos: state.selection.head,
@@ -175,7 +191,9 @@ export function buildNavigationKeymap(
       const pos = toStart ? line.pmStart : line.pmEnd;
       if (dispatch) {
         const anchor = extend ? state.selection.anchor : pos;
-        dispatch(state.tr.setSelection(TextSelection.create(state.doc, anchor, pos)));
+        dispatch(
+          state.tr.setSelection(TextSelection.create(state.doc, anchor, pos)),
+        );
       }
       return true;
     };

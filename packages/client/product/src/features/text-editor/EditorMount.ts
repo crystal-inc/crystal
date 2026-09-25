@@ -17,7 +17,10 @@ import {
 } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
 import type { TextEditingEntrySelection } from '@repo/renderer';
-import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
+import {
+  resolveLayoutSnapshotFromSource,
+  subscribeTextLayoutSnapshots,
+} from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildTextStoredMarks } from './storedMarks';
 import {
@@ -337,11 +340,10 @@ export function mountTextEditor(
     getNodeId: () => nodeId,
     subscribeNodeChanges: (listener) =>
       subscribeEffectiveSceneNode(nodeId, listener),
-    // Read-back-first layout source. It returns render-core's glyph-complete
-    // snapshot when available, or `null` so the plugin uses in-thread
-    // `layoutTextDoc`. The first-frame race is
-    // covered without a missing caret.
+    // Canonical revision-gated readback. Miss/stale suppresses the custom
+    // overlay until render-core has laid out the exact current payload.
     getLayoutSnapshot: resolveLayoutSnapshotFromSource,
+    subscribeLayoutSnapshots: subscribeTextLayoutSnapshots,
   };
 
   const plugins: Plugin[] = [
@@ -354,12 +356,20 @@ export function mountTextEditor(
     // command that returns `true` wins. Out-of-range moves return `false`
     // and fall through to `baseKeymap` (so e.g. ArrowDown at the last line
     // still gets PM's "leave the editor / no-op" semantics).
-    buildNavigationKeymap(getEditingNode),
+    buildNavigationKeymap(
+      getEditingNode,
+      () => nodeId,
+      resolveLayoutSnapshotFromSource,
+    ),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {
-        view?.dom.blur();
+        // Capture and leave while the live PM range still describes what the
+        // user selected. WebKit may synchronously collapse the selection when
+        // the contenteditable blurs; blurring first would let that cursor
+        // overwrite a deliberately preserved mixed-range creation snapshot.
         onExit();
+        view?.dom.blur();
         return true;
       },
     }),
@@ -496,8 +506,11 @@ export function mountTextEditor(
   // Canvas measurement uses `${weight} ${size}px ${family}` (see
   // `buildCanvasFontString`) — these CSS rules produce the same font
   // shorthand and therefore the same per-character widths. `auto`
-  // line-height collapses to the unitless multiplier 1.2 to match
-  // `AUTO_LINE_HEIGHT_MULTIPLIER` in `shapes/text/measure.ts`.
+  // line-height collapses to the unitless multiplier 1.2, matching
+  // `APPROXIMATE_LINE_HEIGHT_RATIO` in `shapes/text/measure.ts` — which is the
+  // in-thread APPROXIMATION, not the document's line height. Real Auto line
+  // height is per-font and comes from the canonical layout, so the shim drifts
+  // from the canvas by that difference (Inter at 100px: 121 vs 120).
   const runs = initialTextCreationProperties ?? preset.runs;
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM

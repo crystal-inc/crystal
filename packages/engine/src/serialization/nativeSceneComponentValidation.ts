@@ -1,8 +1,13 @@
 import type { NodeType } from '../nodes/types';
 import { getPropertyDefinition } from '../nodes/propertySchema/accessors';
 import type { PropertyTarget } from '../nodes/propertySchema/types';
+import {
+  parseBindingTargetKey,
+  propertyTargetToBindingTarget,
+} from '../tokens/binding/targets';
 import type { ExportResourceLimits } from '../export/ExportPlan';
 import { isPersistableSkew, MAX_ABS_SKEW_DEG } from '../geometry/affine';
+import { FLEX_LAYOUT_CONTRACT } from '../layout/flex';
 import {
   RADIAL_MAX_POINT_COUNT,
   RADIAL_MIN_POINT_COUNT,
@@ -86,7 +91,7 @@ function validatePropertyTarget(value: unknown, label: string): void {
       assertExactKeys(value, new Set(['kind', 'component', 'path']), label);
       assertNonEmptyString(value.component, `${label}.component`);
       assertArray(value.path, `${label}.path`);
-      if (value.path.length < 1 || value.path.length > 2)
+      if (value.path.length < 1 || value.path.length > 4)
         throw new Error(`${label} is not a canonical property target`);
       value.path.forEach((field, index) =>
         assertNonEmptyString(field, `${label}.path[${index}]`),
@@ -135,11 +140,7 @@ function validatePropertyTarget(value: unknown, label: string): void {
 
 function validateOverrideValueSource(value: unknown, label: string): void {
   assertPlainObject(value, label);
-  assertExactKeys(
-    value,
-    new Set(['source', 'subField', 'modifier']),
-    label,
-  );
+  assertExactKeys(value, new Set(['source', 'subField', 'modifier']), label);
   assertRequiredKeys(value, ['source'], label);
   assertString(value.source, `${label}.source`);
   if (value.subField !== undefined)
@@ -169,7 +170,11 @@ function validateOverrideValueSource(value: unknown, label: string): void {
   }
 }
 
-function validateInstanceOverrideValue(value: unknown, label: string): void {
+function validateInstanceOverrideValue(
+  value: unknown,
+  label: string,
+  property: PropertyTarget,
+): void {
   assertPlainObject(value, label);
   assertString(value.kind, `${label}.kind`);
   if (value.kind === 'absent') {
@@ -180,6 +185,9 @@ function validateInstanceOverrideValue(value: unknown, label: string): void {
   assertExactKeys(value, new Set(['kind', 'value', 'valueSource']), label);
   assertRequiredKeys(value, ['kind', 'value'], label);
   if (value.valueSource !== undefined) {
+    if (propertyTargetToBindingTarget(property) === null) {
+      throw new Error(`${label}.valueSource targets a non-bindable property`);
+    }
     validateOverrideValueSource(value.valueSource, `${label}.valueSource`);
   }
 }
@@ -204,18 +212,8 @@ const COMPONENT_FIELD_KEYS: Record<
   cornerRadius: new Set(['cornerRadius']),
   cornerSmoothing: new Set(['cornerSmoothing']),
   radialShape: new Set(['pointCount', 'innerRatio']),
-  children: new Set(['clipContent', 'layout']),
-  layoutChild: new Set([
-    'alignSelf',
-    'sizingAlongPrimary',
-    'sizingAlongCross',
-    'isAbsolute',
-    'primaryGrow',
-    'minWidth',
-    'maxWidth',
-    'minHeight',
-    'maxHeight',
-  ]),
+  children: new Set(['clipContent', 'flexLayout']),
+  layoutChild: new Set(['sizing', 'participation', 'bounds']),
   constraints: new Set(['horizontal', 'vertical']),
   layoutGrids: new Set(['grids']),
   points: new Set(['points']),
@@ -645,113 +643,234 @@ function validateComponentPayload(
     case 'children': {
       if (value.clipContent !== undefined)
         assertBoolean(value.clipContent, `${label}.clipContent`);
-      if (value.layout !== undefined && value.layout !== null) {
-        assertPlainObject(value.layout, `${label}.layout`);
+      if (value.flexLayout !== undefined && value.flexLayout !== null) {
+        const flexLabel = `${label}.flexLayout`;
+        assertPlainObject(value.flexLayout, flexLabel);
         assertExactKeys(
-          value.layout,
-          new Set([
-            'mode',
-            'primaryAxisAlign',
-            'crossAxisAlign',
-            'paddingTop',
-            'paddingRight',
-            'paddingBottom',
-            'paddingLeft',
-            'gap',
-            'itemReverseZIndex',
-            'widthSizing',
-            'heightSizing',
-            'wrap',
-          ]),
-          `${label}.layout`,
+          value.flexLayout,
+          new Set(FLEX_LAYOUT_CONTRACT.keys.layout),
+          flexLabel,
+        );
+        assertRequiredKeys(
+          value.flexLayout,
+          FLEX_LAYOUT_CONTRACT.keys.layout,
+          flexLabel,
         );
         assertEnum(
-          value.layout.mode,
-          ['horizontal', 'vertical'],
-          `${label}.layout.mode`,
+          value.flexLayout.mode,
+          FLEX_LAYOUT_CONTRACT.modes,
+          `${flexLabel}.mode`,
         );
         assertEnum(
-          value.layout.primaryAxisAlign,
-          [
-            'min',
-            'center',
-            'max',
-            'space-between',
-            'space-around',
-            'space-evenly',
-          ],
-          `${label}.layout.primaryAxisAlign`,
+          value.flexLayout.direction,
+          FLEX_LAYOUT_CONTRACT.directions,
+          `${flexLabel}.direction`,
+        );
+        assertPlainObject(value.flexLayout.sizing, `${flexLabel}.sizing`);
+        assertExactKeys(
+          value.flexLayout.sizing,
+          new Set(FLEX_LAYOUT_CONTRACT.keys.axes),
+          `${flexLabel}.sizing`,
+        );
+        assertRequiredKeys(
+          value.flexLayout.sizing,
+          FLEX_LAYOUT_CONTRACT.keys.axes,
+          `${flexLabel}.sizing`,
         );
         assertEnum(
-          value.layout.crossAxisAlign,
-          ['min', 'center', 'max', 'baseline'],
-          `${label}.layout.crossAxisAlign`,
+          value.flexLayout.sizing.horizontal,
+          FLEX_LAYOUT_CONTRACT.containerSizing,
+          `${flexLabel}.sizing.horizontal`,
         );
-        for (const field of [
-          'paddingTop',
-          'paddingRight',
-          'paddingBottom',
-          'paddingLeft',
-          'gap',
-        ]) {
-          assertNumber(value.layout[field], `${label}.layout.${field}`);
+        assertEnum(
+          value.flexLayout.sizing.vertical,
+          FLEX_LAYOUT_CONTRACT.containerSizing,
+          `${flexLabel}.sizing.vertical`,
+        );
+        assertPlainObject(value.flexLayout.alignment, `${flexLabel}.alignment`);
+        assertExactKeys(
+          value.flexLayout.alignment,
+          new Set(FLEX_LAYOUT_CONTRACT.keys.axes),
+          `${flexLabel}.alignment`,
+        );
+        assertRequiredKeys(
+          value.flexLayout.alignment,
+          FLEX_LAYOUT_CONTRACT.keys.axes,
+          `${flexLabel}.alignment`,
+        );
+        assertEnum(
+          value.flexLayout.alignment.horizontal,
+          FLEX_LAYOUT_CONTRACT.alignments,
+          `${flexLabel}.alignment.horizontal`,
+        );
+        assertEnum(
+          value.flexLayout.alignment.vertical,
+          FLEX_LAYOUT_CONTRACT.alignments,
+          `${flexLabel}.alignment.vertical`,
+        );
+        if (
+          value.flexLayout.alignment.horizontal === 'baseline' ||
+          (value.flexLayout.alignment.vertical === 'baseline' &&
+            value.flexLayout.direction !== 'horizontal')
+        ) {
+          throw new Error(
+            `${flexLabel}.baseline requires a horizontal layout and vertical alignment`,
+          );
+        }
+        assertPlainObject(
+          value.flexLayout.distribution,
+          `${flexLabel}.distribution`,
+        );
+        assertExactKeys(
+          value.flexLayout.distribution,
+          new Set(FLEX_LAYOUT_CONTRACT.keys.distribution),
+          `${flexLabel}.distribution`,
+        );
+        assertRequiredKeys(
+          value.flexLayout.distribution,
+          FLEX_LAYOUT_CONTRACT.keys.distribution,
+          `${flexLabel}.distribution`,
+        );
+        assertEnum(
+          value.flexLayout.distribution.mode,
+          FLEX_LAYOUT_CONTRACT.distributions,
+          `${flexLabel}.distribution.mode`,
+        );
+        assertNumber(
+          value.flexLayout.distribution.gap,
+          `${flexLabel}.distribution.gap`,
+        );
+        assertPlainObject(value.flexLayout.padding, `${flexLabel}.padding`);
+        assertExactKeys(
+          value.flexLayout.padding,
+          new Set(FLEX_LAYOUT_CONTRACT.keys.padding),
+          `${flexLabel}.padding`,
+        );
+        assertRequiredKeys(
+          value.flexLayout.padding,
+          FLEX_LAYOUT_CONTRACT.keys.padding,
+          `${flexLabel}.padding`,
+        );
+        for (const field of FLEX_LAYOUT_CONTRACT.keys.padding) {
+          assertNumber(
+            value.flexLayout.padding[field],
+            `${flexLabel}.padding.${field}`,
+          );
         }
         assertBoolean(
-          value.layout.itemReverseZIndex,
-          `${label}.layout.itemReverseZIndex`,
+          value.flexLayout.strokesIncludedInLayout,
+          `${flexLabel}.strokesIncludedInLayout`,
         );
-        // Absent ⇒ no wrap, the historical single-line flow.
-        if (value.layout.wrap !== undefined)
-          assertBoolean(value.layout.wrap, `${label}.layout.wrap`);
-        assertEnum(
-          value.layout.widthSizing,
-          ['fixed', 'hug'],
-          `${label}.layout.widthSizing`,
+        assertBoolean(value.flexLayout.wrap, `${flexLabel}.wrap`);
+        if (
+          value.flexLayout.wrap === true &&
+          value.flexLayout.direction !== 'horizontal'
+        ) {
+          throw new Error(`${flexLabel}.wrap requires horizontal direction`);
+        }
+        assertPlainObject(
+          value.flexLayout.counterAxis,
+          `${flexLabel}.counterAxis`,
+        );
+        assertExactKeys(
+          value.flexLayout.counterAxis,
+          new Set(FLEX_LAYOUT_CONTRACT.keys.counterAxis),
+          `${flexLabel}.counterAxis`,
+        );
+        assertRequiredKeys(
+          value.flexLayout.counterAxis,
+          ['mode'],
+          `${flexLabel}.counterAxis`,
         );
         assertEnum(
-          value.layout.heightSizing,
-          ['fixed', 'hug'],
-          `${label}.layout.heightSizing`,
+          value.flexLayout.counterAxis.mode,
+          FLEX_LAYOUT_CONTRACT.counterAxisModes,
+          `${flexLabel}.counterAxis.mode`,
+        );
+        if (value.flexLayout.counterAxis.gap !== undefined) {
+          assertNumber(
+            value.flexLayout.counterAxis.gap,
+            `${flexLabel}.counterAxis.gap`,
+          );
+        }
+        assertEnum(
+          value.flexLayout.stacking,
+          FLEX_LAYOUT_CONTRACT.stacking,
+          `${flexLabel}.stacking`,
         );
       }
       return;
     }
-    case 'layoutChild':
+    case 'layoutChild': {
+      assertRequiredKeys(value, ['sizing', 'participation', 'bounds'], label);
+      assertPlainObject(value.sizing, `${label}.sizing`);
+      assertExactKeys(
+        value.sizing,
+        new Set(FLEX_LAYOUT_CONTRACT.keys.axes),
+        `${label}.sizing`,
+      );
       assertRequiredKeys(
-        value,
-        ['sizingAlongPrimary', 'sizingAlongCross', 'isAbsolute'],
-        label,
+        value.sizing,
+        FLEX_LAYOUT_CONTRACT.keys.axes,
+        `${label}.sizing`,
       );
-      assertEnum(
-        value.sizingAlongPrimary,
-        ['fixed', 'hug', 'fill'],
-        `${label}.sizingAlongPrimary`,
-      );
-      assertEnum(
-        value.sizingAlongCross,
-        ['fixed', 'hug', 'fill'],
-        `${label}.sizingAlongCross`,
-      );
-      assertBoolean(value.isAbsolute, `${label}.isAbsolute`);
-      // Absent ⇒ inherit the parent's `crossAxisAlign`. `stretch` and `baseline`
-      // are deliberately not members — see `CrossAxisAlignSelf`.
-      if (value.alignSelf !== undefined)
+      for (const axis of FLEX_LAYOUT_CONTRACT.keys.axes) {
         assertEnum(
-          value.alignSelf,
-          ['min', 'center', 'max'],
-          `${label}.alignSelf`,
+          value.sizing[axis],
+          FLEX_LAYOUT_CONTRACT.itemSizing,
+          `${label}.sizing.${axis}`,
         );
-      for (const field of [
-        'primaryGrow',
-        'minWidth',
-        'maxWidth',
-        'minHeight',
-        'maxHeight',
-      ]) {
-        if (value[field] !== undefined)
-          assertNumber(value[field], `${label}.${field}`);
+      }
+      assertEnum(
+        value.participation,
+        ['flow', 'absolute'],
+        `${label}.participation`,
+      );
+      assertPlainObject(value.bounds, `${label}.bounds`);
+      assertExactKeys(
+        value.bounds,
+        new Set(FLEX_LAYOUT_CONTRACT.keys.axes),
+        `${label}.bounds`,
+      );
+      assertRequiredKeys(
+        value.bounds,
+        FLEX_LAYOUT_CONTRACT.keys.axes,
+        `${label}.bounds`,
+      );
+      for (const axis of FLEX_LAYOUT_CONTRACT.keys.axes) {
+        const bounds = value.bounds[axis];
+        assertPlainObject(bounds, `${label}.bounds.${axis}`);
+        assertExactKeys(
+          bounds,
+          new Set(['min', 'max']),
+          `${label}.bounds.${axis}`,
+        );
+        if (bounds.min !== undefined) {
+          assertNumber(bounds.min, `${label}.bounds.${axis}.min`);
+          if (bounds.min < 0)
+            throw new Error(
+              `${label}.bounds.${axis}.min is outside the non-negative range`,
+            );
+        }
+        if (bounds.max !== undefined) {
+          assertNumber(bounds.max, `${label}.bounds.${axis}.max`);
+          if (bounds.max < 0)
+            throw new Error(
+              `${label}.bounds.${axis}.max is outside the non-negative range`,
+            );
+        }
+        if (
+          typeof bounds.min === 'number' &&
+          typeof bounds.max === 'number' &&
+          bounds.min > bounds.max
+        ) {
+          throw new Error(
+            `${label}.bounds.${axis} has an invalid range: min must not exceed max`,
+          );
+        }
       }
       return;
+    }
     case 'constraints':
       assertEnum(
         value.horizontal,
@@ -981,6 +1100,7 @@ function validateComponentPayload(
         validateInstanceOverrideValue(
           override.value,
           `${overrideLabel}.value`,
+          override.property as unknown as PropertyTarget,
         );
       });
       return;
@@ -1007,6 +1127,11 @@ function validateComponentPayload(
       assertPlainObject(value.sources, `${label}.sources`);
       for (const [target, source] of Object.entries(value.sources)) {
         const sourceLabel = `${label}.sources.${target}`;
+        try {
+          parseBindingTargetKey(target);
+        } catch {
+          throw new Error(`${sourceLabel} is not a canonical binding target`);
+        }
         assertPlainObject(source, sourceLabel);
         assertExactKeys(
           source,

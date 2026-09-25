@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import type { BaseNode } from '../../src/nodes/types';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { LocalScene } from '../../src/scene/LocalScene';
@@ -115,6 +116,82 @@ function maxCornerDistance(
 // rotated/skewed ancestors, deep clone parent links) survives the wrapper's
 // removal unchanged.
 describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
+  it('prepares an independent current Flex and local-stroke snapshot', () => {
+    const graph = createStandaloneSceneGraph();
+    const source = createNode('frame', {
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'center' },
+          distribution: { mode: 'packed', gap: 12 },
+          wrap: true,
+          counterAxis: { mode: 'auto', gap: 9 },
+          stacking: 'first-on-top',
+          padding: { top: 1, right: 2, bottom: 3, left: 4 },
+          strokesIncludedInLayout: true,
+        },
+      },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 0, b: 0, a: 1 },
+            },
+            opacity: 1,
+            visible: true,
+            position: 'inside',
+            weight: {
+              kind: 'per-side',
+              values: { top: 1, right: 2, bottom: 3, left: 4 },
+            },
+          },
+        ],
+      },
+    });
+    graph.addNode(source);
+
+    // A projected ghost is the one place a prepared copy leaves the forest as a
+    // plain object; mutating it must not reach the source.
+    const { overlay } = overlayOver(graph);
+    let clone: BaseNode | undefined;
+    const projected = prepareOrThrow(graph, [source.id]).project(
+      overlay,
+      NO_PLACEMENT,
+      {
+        mapNode: (node) => {
+          clone ??= node;
+          return node;
+        },
+      },
+    );
+    expect(projected.ok).toBe(true);
+    if (!clone) throw new Error('expected a projected copy');
+    clone.components.children!.flexLayout!.padding.left = 99;
+    clone.components.children!.flexLayout!.distribution.gap = 77;
+    const cloneStroke = clone.components.strokes!.strokes[0]!;
+    if (cloneStroke.weight.kind !== 'per-side') {
+      throw new Error('expected per-side stroke weight');
+    }
+    Reflect.set(cloneStroke.weight.values, 'left', 66);
+
+    expect(graph.getNode(source.id)?.components.children?.flexLayout).toMatchObject(
+      {
+        distribution: { gap: 12 },
+        padding: { left: 4 },
+      },
+    );
+    expect(
+      graph.getNode(source.id)?.components.strokes?.strokes[0]?.weight,
+    ).toEqual({
+      kind: 'per-side',
+      values: { top: 1, right: 2, bottom: 3, left: 4 },
+    });
+  });
+
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],

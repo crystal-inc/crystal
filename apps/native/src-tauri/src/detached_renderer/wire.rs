@@ -1,6 +1,11 @@
 pub(crate) const INVALID_PAYLOAD: &str = "detached-renderer: invalid-payload";
+// The detached wire is private to one Tauri bundle and migrates lockstep with
+// its TypeScript packer. Raw payloads therefore carry no compatibility prefix;
+// this fixture version pins both halves to the same build-time schema.
+#[cfg(test)]
+const WIRE_VERSION: u64 = 2;
 pub(crate) const SESSION_HEADER_BYTES: usize = 8;
-pub(crate) const FONT_HEADER_BYTES: usize = 24;
+pub(crate) const FONT_HEADER_BYTES: usize = 28;
 pub(crate) const RGBA_HEADER_BYTES: usize = 20;
 
 #[cfg(test)]
@@ -22,7 +27,8 @@ pub(crate) const COMMANDS: [&str; 12] = [
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FontPayload<'a> {
     pub session_id: u64,
-    pub id: u32,
+    pub family_id: u32,
+    pub face_id: u32,
     pub weight: u32,
     pub style: u8,
     pub flags: u8,
@@ -76,15 +82,16 @@ pub(crate) fn parse_register_font(bytes: &[u8]) -> Result<FontPayload<'_>, &'sta
     if bytes.len() <= FONT_HEADER_BYTES {
         return Err(INVALID_PAYLOAD);
     }
-    let weight = u32_le(bytes, 12)?;
-    let style = u32_le(bytes, 16)?;
-    let flags = u32_le(bytes, 20)?;
+    let weight = u32_le(bytes, 16)?;
+    let style = u32_le(bytes, 20)?;
+    let flags = u32_le(bytes, 24)?;
     if !(1..=1_000).contains(&weight) || style > 1 || flags > 3 {
         return Err(INVALID_PAYLOAD);
     }
     Ok(FontPayload {
         session_id: u64_le(bytes, 0)?,
-        id: u32_le(bytes, 8)?,
+        family_id: u32_le(bytes, 8)?,
+        face_id: u32_le(bytes, 12)?,
         weight,
         style: style as u8,
         flags: flags as u8,
@@ -201,7 +208,7 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
-    const FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v1.json");
+    const FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v2.json");
 
     fn fixture() -> Value {
         serde_json::from_str(FIXTURE).expect("valid shared fixture")
@@ -219,6 +226,7 @@ mod tests {
     #[test]
     fn shared_fixture_pins_commands_session_and_little_endian_headers() {
         let fixture = fixture();
+        assert_eq!(fixture["version"].as_u64(), Some(WIRE_VERSION));
         let commands: Vec<&str> = fixture["commands"]
             .as_array()
             .unwrap()
@@ -242,7 +250,8 @@ mod tests {
         );
         let font = parse_register_font(&font_bytes).unwrap();
         assert_eq!(font.session_id, 0x0102_0304_0506_0708);
-        assert_eq!(font.id, 0x1122_3344);
+        assert_eq!(font.family_id, 0x1122_3344);
+        assert_eq!(font.face_id, 0x5566_7788);
         assert_eq!(font.weight, 700);
         assert_eq!(font.style, 1);
         assert_eq!(font.flags, 0);
@@ -357,8 +366,8 @@ mod tests {
         assert_eq!(parse_register_font(&[]), Err(INVALID_PAYLOAD));
         let mut font = vec![0; FONT_HEADER_BYTES + 1];
         font[0] = 1;
-        font[12..16].copy_from_slice(&400_u32.to_le_bytes());
-        font[16..20].copy_from_slice(&2_u32.to_le_bytes());
+        font[16..20].copy_from_slice(&400_u32.to_le_bytes());
+        font[20..24].copy_from_slice(&2_u32.to_le_bytes());
         assert_eq!(parse_register_font(&font), Err(INVALID_PAYLOAD));
 
         let mut rgba = vec![0; RGBA_HEADER_BYTES + 7];

@@ -138,6 +138,7 @@ vi.mock('@/features/editor/core/fonts/bootstrapWebFonts', () => ({
 // add corresponding mocks here.)
 
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
+import type { WorkspaceDoc } from '@repo/workspace';
 import {
   getCurrentDoc,
   setCurrentDoc,
@@ -161,6 +162,29 @@ afterEach(() => {
 });
 
 describe('useBootstrapWorkspace', () => {
+  it('attaches the renderer to a provider-owned document without opening or destroying another copy', async () => {
+    const document = new FakeDoc('provider-owned');
+    const { result, unmount } = renderHook(() =>
+      useBootstrapWorkspace(
+        'provider-owned',
+        document as unknown as WorkspaceDoc,
+      ),
+    );
+
+    await act(async () => {
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(result.current.state).toBe('ready');
+    expect(openCalls).toHaveLength(0);
+    expect(getCurrentDoc()).toBe(document);
+
+    unmount();
+    expect(getCurrentDoc()).toBeNull();
+    expect(document.destroyed).toBe(false);
+  });
+
   it('publishes the doc to currentDoc once bootstrap resolves', async () => {
     const { result } = renderHook(() => useBootstrapWorkspace('ws-happy'));
     expect(result.current.state).toBe('loading');

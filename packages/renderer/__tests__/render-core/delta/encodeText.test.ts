@@ -7,6 +7,7 @@ import {
 } from '../../../src/render-core/delta/encodeSections';
 import {
   TEXT_CONTAINER_HEADER_SIZE,
+  TEXT_CONTAINER_OFFSETS,
   TEXT_PARAGRAPH_HEADER_SIZE,
   TEXT_SPAN_RECORD_SIZE,
 } from '../../../src/render-core/generated/deltaLayoutV2';
@@ -36,6 +37,23 @@ function span(text: string, overrides: Partial<FlatTextSpan> = {}): FlatTextSpan
 }
 
 describe('encodeText', () => {
+  it('normalizes maxLines before writing the signed i32 wire field', () => {
+    const doc: FlatTextDoc = {
+      autoResize: 'fixed',
+      verticalAlign: 'top',
+      textTruncation: 'ending',
+      maxLines: 2 ** 31,
+      paragraphs: [],
+    };
+    const view = new DataView(new ArrayBuffer(measureText(doc)));
+
+    encodeText(view, 0, doc);
+
+    expect(view.getInt32(TEXT_CONTAINER_OFFSETS.maxLines, true)).toBe(
+      1_000_000,
+    );
+  });
+
   it('returns the measured size and lays the trailing blob out as concatenated span text', () => {
     const spanA = span('Hello ', {
       fontId: 1,

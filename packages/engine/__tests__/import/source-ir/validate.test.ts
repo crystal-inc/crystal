@@ -45,16 +45,22 @@ function imageFill(hash: string): Fill {
   };
 }
 
-function page(partial: Partial<SourceImportPage> & { nodes: readonly BaseNode[] }): SourceImportPage {
+function page(
+  partial: Partial<SourceImportPage> & { nodes: readonly BaseNode[] },
+): SourceImportPage {
   return {
     meta: partial.meta ?? { name: 'Page' },
     nodes: partial.nodes,
-    rootIds: partial.rootIds ?? partial.nodes.filter((n) => n.parentId === null).map((n) => n.id),
+    rootIds:
+      partial.rootIds ??
+      partial.nodes.filter((n) => n.parentId === null).map((n) => n.id),
     imageNodeAssets: partial.imageNodeAssets ?? new Map(),
   };
 }
 
-function ir(partial: Partial<SourceImportIR> & { pages: readonly SourceImportPage[] }): SourceImportIR {
+function ir(
+  partial: Partial<SourceImportIR> & { pages: readonly SourceImportPage[] },
+): SourceImportIR {
   return {
     pages: partial.pages,
     assets: partial.assets ?? new Map(),
@@ -62,7 +68,9 @@ function ir(partial: Partial<SourceImportIR> & { pages: readonly SourceImportPag
   };
 }
 
-function problemKinds(result: ReturnType<typeof validateSourceIR>): SourceIRProblem['kind'][] {
+function problemKinds(
+  result: ReturnType<typeof validateSourceIR>,
+): SourceIRProblem['kind'][] {
   return result.ok ? [] : result.problems.map((p) => p.kind);
 }
 
@@ -89,7 +97,9 @@ describe('validateSourceIR — valid graphs', () => {
       imageNodeAssets: new Map([[imgId, hash]]),
     });
 
-    const result = validateSourceIR(ir({ pages: [p1, p2], assets: new Map([[hash, bytes]]) }));
+    const result = validateSourceIR(
+      ir({ pages: [p1, p2], assets: new Map([[hash, bytes]]) }),
+    );
 
     expect(result.ok).toBe(true);
   });
@@ -98,7 +108,9 @@ describe('validateSourceIR — valid graphs', () => {
     const hash = 'sha256-fill';
     const rectId = nid('rect');
     const p = page({
-      nodes: [node(rectId, 'rect', null, { fills: { fills: [imageFill(hash)] } })],
+      nodes: [
+        node(rectId, 'rect', null, { fills: { fills: [imageFill(hash)] } }),
+      ],
     });
     const result = validateSourceIR(
       ir({ pages: [p], assets: new Map([[hash, new Uint8Array([9])]]) }),
@@ -125,32 +137,97 @@ describe('validateSourceIR — structural problems', () => {
     expect(result.ok).toBe(false);
     expect(problemKinds(result)).toContain('parents-out-of-order');
     if (!result.ok) {
-      const problem = result.problems.find((p) => p.kind === 'parents-out-of-order');
-      expect(problem).toMatchObject({ pageIndex: 0, nodeId: rectId, parentId: frameId });
+      const problem = result.problems.find(
+        (p) => p.kind === 'parents-out-of-order',
+      );
+      expect(problem).toMatchObject({
+        pageIndex: 0,
+        nodeId: rectId,
+        parentId: frameId,
+      });
     }
   });
 
   it('reports a duplicate node id within a page', () => {
     const dup = nid('dup');
-    const p = page({ nodes: [node(dup, 'rect', null), node(dup, 'ellipse', null)] });
-    expect(problemKinds(validateSourceIR(ir({ pages: [p] })))).toContain('duplicate-node-id');
+    const p = page({
+      nodes: [node(dup, 'rect', null), node(dup, 'ellipse', null)],
+    });
+    expect(problemKinds(validateSourceIR(ir({ pages: [p] })))).toContain(
+      'duplicate-node-id',
+    );
   });
 
   it('reports an unknown parent reference', () => {
     const rectId = nid('rect');
-    const p = page({ nodes: [node(rectId, 'rect', 'ghost-parent')], rootIds: [] });
+    const p = page({
+      nodes: [node(rectId, 'rect', 'ghost-parent')],
+      rootIds: [],
+    });
     const kinds = problemKinds(validateSourceIR(ir({ pages: [p] })));
     expect(kinds).toContain('unknown-parent');
   });
 
   it('reports a rootId that is not present in the page', () => {
     const rectId = nid('rect');
-    const p = page({ nodes: [node(rectId, 'rect', null)], rootIds: [rectId, 'phantom'] });
-    expect(problemKinds(validateSourceIR(ir({ pages: [p] })))).toContain('dangling-root');
+    const p = page({
+      nodes: [node(rectId, 'rect', null)],
+      rootIds: [rectId, 'phantom'],
+    });
+    expect(problemKinds(validateSourceIR(ir({ pages: [p] })))).toContain(
+      'dangling-root',
+    );
   });
 });
 
 describe('validateSourceIR — asset problems', () => {
+  it('returns a typed invalid-node problem for malformed paint collections', () => {
+    const malformed = node(nid('malformed'), 'rect', null);
+    (
+      malformed.components as unknown as {
+        fills: { fills: object };
+      }
+    ).fills = { fills: {} };
+
+    const result = validateSourceIR(
+      ir({ pages: [page({ nodes: [malformed] })] }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems).toEqual([
+        expect.objectContaining({
+          kind: 'invalid-node',
+          nodeId: malformed.id,
+          reason: 'fills.fills must be an array',
+        }),
+      ]);
+    }
+  });
+
+  it('rejects a negative imported min/max bound', () => {
+    const invalid = node(nid('negative-min'), 'rect', null, {
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: { min: -1 }, vertical: {} },
+      },
+    });
+
+    const result = validateSourceIR(
+      ir({ pages: [page({ nodes: [invalid] })] }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.problems).toEqual([
+        expect.objectContaining({
+          kind: 'invalid-node',
+          nodeId: invalid.id,
+          reason: 'layoutChild.bounds.horizontal.min must be non-negative',
+        }),
+      ]);
+    }
+  });
+
   it('reports a missing asset for an image NODE hash', () => {
     const imgId = nid('img');
     const p = page({
@@ -162,19 +239,31 @@ describe('validateSourceIR — asset problems', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const problem = result.problems.find((p) => p.kind === 'missing-asset');
-      expect(problem).toMatchObject({ nodeId: imgId, hash: 'sha256-missing', via: 'image-node' });
+      expect(problem).toMatchObject({
+        nodeId: imgId,
+        hash: 'sha256-missing',
+        via: 'image-node',
+      });
     }
   });
 
   it('reports a missing asset for an image FILL hash', () => {
     const rectId = nid('rect');
     const p = page({
-      nodes: [node(rectId, 'rect', null, { fills: { fills: [imageFill('sha256-nope')] } })],
+      nodes: [
+        node(rectId, 'rect', null, {
+          fills: { fills: [imageFill('sha256-nope')] },
+        }),
+      ],
     });
     const result = validateSourceIR(ir({ pages: [p], assets: new Map() }));
     if (!result.ok) {
       const problem = result.problems.find((p) => p.kind === 'missing-asset');
-      expect(problem).toMatchObject({ nodeId: rectId, hash: 'sha256-nope', via: 'fill' });
+      expect(problem).toMatchObject({
+        nodeId: rectId,
+        hash: 'sha256-nope',
+        via: 'fill',
+      });
     } else {
       expect.fail('expected a missing-asset problem');
     }
@@ -188,16 +277,80 @@ describe('validateSourceIR — parenting legality', () => {
     const frameId = nid('frame');
     const sectionId = nid('section');
     const p = page({
-      nodes: [node(frameId, 'frame', null), node(sectionId, 'section', frameId)],
+      nodes: [
+        node(frameId, 'frame', null),
+        node(sectionId, 'section', frameId),
+      ],
       rootIds: [frameId],
     });
     const result = validateSourceIR(ir({ pages: [p] }));
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      const problem = result.problems.find((p) => p.kind === 'illegal-parenting');
-      expect(problem).toMatchObject({ pageIndex: 0, parentId: frameId, childId: sectionId });
+      const problem = result.problems.find(
+        (p) => p.kind === 'illegal-parenting',
+      );
+      expect(problem).toMatchObject({
+        pageIndex: 0,
+        parentId: frameId,
+        childId: sectionId,
+      });
     }
+  });
+});
+
+describe('validateSourceIR — resource limits', () => {
+  it('continues collecting the full problem list after a page exceeds its node budget', () => {
+    const nodes = Array.from({ length: 10_001 }, (_, index) =>
+      node(`oversized-${index}`, 'rect', null),
+    );
+    const result = validateSourceIR(
+      ir({
+        pages: [
+          page({
+            nodes,
+            imageNodeAssets: new Map([['oversized-0', 'sha256-missing']]),
+          }),
+        ],
+      }),
+    );
+
+    expect(problemKinds(result)).toEqual(
+      expect.arrayContaining(['resource-limit', 'missing-asset']),
+    );
+    if (!result.ok) {
+      expect(
+        result.problems.filter((problem) => problem.kind === 'resource-limit'),
+      ).toHaveLength(2);
+    }
+  });
+});
+
+describe('validateSourceIR — malformed containers', () => {
+  it('returns a typed problem instead of throwing for a malformed page map', () => {
+    const malformed = {
+      pages: [
+        {
+          meta: { name: 'Malformed' },
+          nodes: [],
+          rootIds: [],
+          imageNodeAssets: {},
+        },
+      ],
+      assets: new Map(),
+      warnings: [],
+    } as unknown as SourceImportIR;
+
+    expect(validateSourceIR(malformed)).toEqual({
+      ok: false,
+      problems: [
+        {
+          kind: 'malformed-source-ir',
+          path: 'pages[0].imageNodeAssets',
+          reason: 'must be a Map',
+        },
+      ],
+    });
   });
 });
 

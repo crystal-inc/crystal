@@ -1,4 +1,9 @@
-import type { DragManagerOptions, DragStartEvent, DragMoveEvent, DragEndEvent } from './types';
+import type {
+  DragManagerOptions,
+  DragStartEvent,
+  DragMoveEvent,
+  DragEndEvent,
+} from './types';
 
 export class DragManager {
   private items = new Map<string, HTMLElement>();
@@ -11,7 +16,9 @@ export class DragManager {
   private activated = false;
 
   private options: DragManagerOptions;
-  constructor(options: DragManagerOptions) { this.options = options; }
+  constructor(options: DragManagerOptions) {
+    this.options = options;
+  }
 
   updateOptions(options: DragManagerOptions): void {
     this.options = options;
@@ -50,15 +57,22 @@ export class DragManager {
     const onMove = (e: PointerEvent) => this._onPointerMove(e);
     const onUp = (e: PointerEvent) => this._onPointerUp(e, false);
     const onCancel = () => this._onPointerUp(null, true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      this._onPointerUp(null, true);
+    };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKeyDown, true);
 
     this.cleanupListeners = [
       () => window.removeEventListener('pointermove', onMove),
       () => window.removeEventListener('pointerup', onUp),
       () => window.removeEventListener('pointercancel', onCancel),
+      () => window.removeEventListener('keydown', onKeyDown, true),
     ];
   }
 

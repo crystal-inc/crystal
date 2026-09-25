@@ -3,7 +3,11 @@ import type {
   WorkspacePreviewManifest,
   WorkspacePreviewRepository,
 } from '@repo/workspace';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
+import type { Theme } from '@/shared/types/theme';
 import {
   WORKSPACE_PREVIEW_FILL_RATIO,
   WORKSPACE_PREVIEW_HEIGHT,
@@ -13,7 +17,7 @@ import {
   WORKSPACE_PREVIEW_MIN_INTERVAL_MS,
   WORKSPACE_PREVIEW_PRESET,
   WORKSPACE_PREVIEW_REPAIR_CONCURRENCY,
-  WORKSPACE_PREVIEW_RENDERER_VERSION,
+  workspacePreviewRendererVersion,
   WORKSPACE_PREVIEW_WIDTH,
 } from '../config';
 import type {
@@ -31,14 +35,14 @@ export interface DefaultWorkspacePreviewGeneratorOptions {
   renderer: WorkspacePreviewRenderer;
   source: WorkspacePreviewSource;
   now?: () => number;
-  background?: string;
+  getTheme?: () => Theme;
 }
 
 /** Coordinates durable preview CAS work, without owning browser event policy. */
 export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerator {
   private readonly options: DefaultWorkspacePreviewGeneratorOptions;
   private readonly now: () => number;
-  private readonly background: string;
+  private readonly getTheme: () => Theme;
   private readonly repairs = new RepairQueue(
     WORKSPACE_PREVIEW_REPAIR_CONCURRENCY,
   );
@@ -47,7 +51,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
     this.options = options;
     this.now = options.now ?? Date.now;
-    this.background = options.background ?? DEFAULT_WORK_SURFACE_COLOR;
+    this.getTheme = options.getTheme ?? (() => 'dark');
   }
 
   /**
@@ -69,11 +73,12 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     }
     const workspaceId = checkpoint.snapshot.workspaceId as WorkspaceId;
     const observedAt = this.now();
+    const theme = this.getTheme();
     const manifest = await this.options.repository.markStale({
       workspaceId,
       sourceRevision: checkpoint.snapshot.revision,
       firstPageId: checkpoint.firstPageId,
-      rendererVersion: WORKSPACE_PREVIEW_RENDERER_VERSION,
+      rendererVersion: workspacePreviewRendererVersion(theme),
       preset: WORKSPACE_PREVIEW_PRESET,
       width: WORKSPACE_PREVIEW_WIDTH,
       height: WORKSPACE_PREVIEW_HEIGHT,
@@ -127,7 +132,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
         height: WORKSPACE_PREVIEW_HEIGHT,
         fillRatio: WORKSPACE_PREVIEW_FILL_RATIO,
         maxScale: WORKSPACE_PREVIEW_MAX_SCALE,
-        background: this.background,
+        background: resolveWorkSurfaceColor(DEFAULT_WORK_SURFACE_COLOR, theme),
       });
       const committed = await this.options.repository.commitGeneration({
         lease,
@@ -211,8 +216,15 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     ) {
       return { status: 'up-to-date' };
     }
+    // A renderer-version change can make a previously fresh image stale even
+    // though its document revision has not changed. Repaint it on the first
+    // dashboard visit instead of delaying the only visible repair request.
+    const sameRevisionNeedsRepaint =
+      manifest.status === 'stale' &&
+      manifest.renderedRevision === checkpoint.snapshot.revision;
     if (
       !bypassMinInterval &&
+      !sameRevisionNeedsRepaint &&
       manifest.generatedAt !== null &&
       manifest.generatedAt + WORKSPACE_PREVIEW_MIN_INTERVAL_MS > at
     ) {

@@ -5,6 +5,7 @@ import {
   buildTextListDocFragment,
   canonicalizeTextFontSize,
   DEFAULT_TEXT_FONT_SIZE,
+  normalizeTextMaxLines,
   type LineMeta,
   type TextComponent,
   type LineHeightValue,
@@ -91,11 +92,6 @@ function convertTextTruncation(
 
 function convertLeadingTrim(raw: string | undefined): TextComponent['leadingTrim'] {
   return raw === 'CAP_HEIGHT' ? 'cap-height' : 'none';
-}
-
-function convertMaxLines(raw: unknown): number | null {
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 1) return null;
-  return Math.floor(raw);
 }
 
 function convertLineHeight(lh: FigmaNumberValue | undefined): LineHeightValue {
@@ -426,7 +422,7 @@ export function convertText(node: NodeChange, push?: PushWarning): TextComponent
       typeof node.textTruncation === 'string' ? node.textTruncation : undefined,
       node.textAutoResize,
     ),
-    maxLines: convertMaxLines(node.maxLines),
+    maxLines: normalizeTextMaxLines(node.maxLines),
     leadingTrim: convertLeadingTrim(
       typeof node.leadingTrim === 'string' ? node.leadingTrim : undefined,
     ),

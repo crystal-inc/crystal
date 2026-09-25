@@ -8,11 +8,32 @@
           "description": "enables the E2E-only embedded WebDriver",
           "windows": ["main"],
           "permissions": [
+            "e2e-canvas",
+            "e2e-local-app",
             "core:default",
             "dialog:default",
+            "fs:allow-read-file",
             "fs:allow-write-file",
             "wdio:default",
             "wdio-webdriver:default",
+            "crystal-e2e-runtime:allow-runtime-identity",
+            "crystal-e2e-runtime:allow-capabilities",
+            "crystal-e2e-runtime:allow-perform",
+            "crystal-e2e-runtime:allow-begin-held",
+            "crystal-e2e-runtime:allow-release-all"
+          ]
+        },
+        {
+          "identifier": "e2e-local-live",
+          "description": "allows native canvas and test input on the local app",
+          "windows": ["main"],
+          "local": false,
+          "remote": {
+            "urls": ["http://localhost:5172/*"]
+          },
+          "permissions": [
+            "e2e-canvas",
+            "core:default",
             "crystal-e2e-runtime:allow-runtime-identity",
             "crystal-e2e-runtime:allow-capabilities",
             "crystal-e2e-runtime:allow-perform",

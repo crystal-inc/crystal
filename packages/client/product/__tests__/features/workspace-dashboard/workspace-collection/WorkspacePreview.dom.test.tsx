@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from '@testing-library/react';
 import type {
   WorkspaceId,
   WorkspacePreviewManifest,
@@ -15,6 +21,7 @@ import {
 import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
 import { WorkspacePreviewUrlRegistry } from '@/features/workspace-preview/storage/WorkspacePreviewUrlRegistry';
 import { WorkspacePreview } from '@/features/workspace-dashboard/workspace-collection/workspace-card/WorkspacePreview';
+import { useAppThemeStore } from '@/shared/stores/theme';
 
 const workspaceId = 'workspace-1' as WorkspaceId;
 const observers: FakeIntersectionObserver[] = [];
@@ -56,7 +63,7 @@ function manifest(
   return {
     workspaceId,
     preset: 'workspace-card-v1',
-    rendererVersion: '1',
+    rendererVersion: '3:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision',
@@ -80,7 +87,7 @@ function renderPreview(
   });
   if (cachedPreview) {
     queryClient.setQueryData(
-      workspacePreviewQueryKeys.detail(workspaceId),
+      workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
       cachedPreview,
     );
   }
@@ -99,7 +106,12 @@ function renderPreview(
       createObjectUrl: vi.fn(() => `blob:workspace-preview-${nextObjectUrl++}`),
       revokeObjectUrl: vi.fn(),
     }),
-    queryOptions: { networkMode: 'always', staleTime: Infinity, refetchOnWindowFocus: false, retry: false },
+    queryOptions: {
+      networkMode: 'always',
+      staleTime: Infinity,
+      refetchOnWindowFocus: false,
+      retry: false,
+    },
     mutationOptions: { networkMode: 'always', retry: false },
   };
   const view = render(
@@ -115,11 +127,15 @@ function renderPreview(
 function intersect(index = 0) {
   const observer = observers[index];
   if (!observer) throw new Error(`Missing observer ${index}`);
-  observer.callback([{ isIntersecting: true } as IntersectionObserverEntry], observer as never);
+  observer.callback(
+    [{ isIntersecting: true } as IntersectionObserverEntry],
+    observer as never,
+  );
 }
 
 afterEach(() => {
   cleanup();
+  useAppThemeStore.getState().setTheme('dark');
   observers.length = 0;
   nextObjectUrl = 1;
   vi.unstubAllGlobals();
@@ -127,12 +143,33 @@ afterEach(() => {
 });
 
 describe('WorkspacePreview', () => {
+  it('requests a new bake on each theme change while the card is visible', async () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const repository = {
+      getManifest: vi.fn(async () => null),
+      readAsset: vi.fn(),
+    } as unknown as WorkspacePreviewRepository;
+    const { generator } = renderPreview(repository);
+
+    intersect();
+    await waitFor(() => expect(generator.repair).toHaveBeenCalledTimes(1));
+    act(() => useAppThemeStore.getState().setTheme('light'));
+    intersect(1);
+    await waitFor(() => expect(generator.repair).toHaveBeenCalledTimes(2));
+    act(() => useAppThemeStore.getState().setTheme('dark'));
+    intersect(2);
+    await waitFor(() => expect(generator.repair).toHaveBeenCalledTimes(3));
+  });
+
   it('loads a valid preview only after its card becomes visible, retains it while stale, generating, and failed, and swaps after a committed source changes', async () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     let current = manifest();
     const repository = {
       getManifest: vi.fn(async () => current),
-      readAsset: vi.fn(async () => ({ bytes: new Uint8Array([1]), mimeType: 'image/jpeg' as const })),
+      readAsset: vi.fn(async () => ({
+        bytes: new Uint8Array([1]),
+        mimeType: 'image/jpeg' as const,
+      })),
     } as unknown as WorkspacePreviewRepository;
     const { generator, queryClient, view } = renderPreview(repository);
 
@@ -150,7 +187,7 @@ describe('WorkspacePreview', () => {
     ).entries()) {
       current = manifest({ status });
       await queryClient.invalidateQueries({
-        queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+        queryKey: workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
       });
       await waitFor(() =>
         expect(repository.getManifest).toHaveBeenCalledTimes(index + 2),
@@ -164,7 +201,7 @@ describe('WorkspacePreview', () => {
 
     current = manifest({ reference: 'preview-2', status: 'fresh' });
     await queryClient.invalidateQueries({
-      queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+      queryKey: workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
     });
     await waitFor(() =>
       expect(view.container.querySelector('img')?.getAttribute('src')).toBe(
@@ -182,7 +219,9 @@ describe('WorkspacePreview', () => {
     const { generator, queryClient, view } = renderPreview(repository);
 
     intersect();
-    await waitFor(() => expect(generator.repair).toHaveBeenCalledWith(workspaceId));
+    await waitFor(() =>
+      expect(generator.repair).toHaveBeenCalledWith(workspaceId),
+    );
     expect(view.container.querySelector('img')).toBeNull();
 
     const durableView = {
@@ -191,18 +230,25 @@ describe('WorkspacePreview', () => {
       needsRepair: false,
       status: 'fresh' as const,
     };
-    queryClient.setQueryData(workspacePreviewQueryKeys.detail(workspaceId), durableView);
-    const cachedBeforeDecodeError = queryClient.getQueryData(
-      workspacePreviewQueryKeys.detail(workspaceId),
+    queryClient.setQueryData(
+      workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
+      durableView,
     );
-    await waitFor(() => expect(view.container.querySelector('img')).not.toBeNull());
+    const cachedBeforeDecodeError = queryClient.getQueryData(
+      workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
+    );
+    await waitFor(() =>
+      expect(view.container.querySelector('img')).not.toBeNull(),
+    );
     const image = view.container.querySelector('img');
     if (!image) throw new Error('Expected a durable preview image');
     fireEvent.error(image);
 
     expect(view.container.querySelector('img')).toBeNull();
     expect(
-      queryClient.getQueryData(workspacePreviewQueryKeys.detail(workspaceId)),
+      queryClient.getQueryData(
+        workspacePreviewQueryKeys.detail(workspaceId, 'dark'),
+      ),
     ).toBe(cachedBeforeDecodeError);
   });
 
@@ -238,7 +284,9 @@ describe('WorkspacePreview', () => {
     const { generator, view } = renderPreview(repository);
 
     intersect();
-    await waitFor(() => expect(generator.repair).toHaveBeenCalledWith(workspaceId));
+    await waitFor(() =>
+      expect(generator.repair).toHaveBeenCalledWith(workspaceId),
+    );
     expect(view.container.querySelector('img')).toBeNull();
   });
 });

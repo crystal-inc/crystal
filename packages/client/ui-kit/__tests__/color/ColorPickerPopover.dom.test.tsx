@@ -285,7 +285,7 @@ describe('<ColorPickerPopover> floating surface', () => {
         opacity={0.6}
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
-        onImageUpload={vi.fn()}
+        onImagePick={vi.fn()}
         onChange={onChange}
         onClose={noop}
       />,
@@ -308,7 +308,7 @@ describe('<ColorPickerPopover> floating surface', () => {
       imageHash: 'uploaded-image',
       scaleMode: 'fill',
     };
-    const onImageUpload = vi.fn(async () => uploaded);
+    const onImagePick = vi.fn(async () => uploaded);
     render(
       <ColorPickerPopover
         anchorElement={createAnchor()}
@@ -316,17 +316,17 @@ describe('<ColorPickerPopover> floating surface', () => {
         opacity={0.6}
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
-        onImageUpload={onImageUpload}
+        onImagePick={onImagePick}
         onChange={onChange}
         onClose={noop}
       />,
     );
 
     await user.click(screen.getByRole('button', { name: 'Image' }));
-    const file = new File(['image'], 'fill.png', { type: 'image/png' });
-    await user.upload(screen.getByLabelText('Upload image'), file);
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
 
-    expect(onImageUpload).toHaveBeenCalledWith(file);
+    expect(onImagePick).toHaveBeenCalledOnce();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
     expect(onChange).toHaveBeenLastCalledWith(uploaded, 0.6);
   });
 
@@ -339,7 +339,7 @@ describe('<ColorPickerPopover> floating surface', () => {
         capabilities={FULL_CAPABILITIES}
         surface={SURFACE}
         imagePreviewSrc='data:image/png;base64,iVBORw=='
-        onImageUpload={vi.fn()}
+        onImagePick={vi.fn()}
         onChange={noop}
         onClose={noop}
       />,

@@ -124,7 +124,10 @@ describe('render-core asset registry', () => {
 
   it('ensureAssetLoaded ignores an empty src and swallows fetch failure', async () => {
     const reg = await importRegistry();
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 404 }),
+    );
 
     await reg.ensureAssetLoaded('');
     await reg.ensureAssetLoaded('https://example.com/missing.png');

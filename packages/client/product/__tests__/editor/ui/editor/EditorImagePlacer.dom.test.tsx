@@ -17,6 +17,9 @@ import {
   createSceneSelection,
   sceneSelectionNodeIds,
 } from '@/features/editor/core/selection/sceneSelection';
+import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
+import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
+import type { PickFilesResult } from '@/platform';
 
 const selectedNodeIds = () =>
   sceneSelectionNodeIds(useSelectionStore.getState().selection);
@@ -199,15 +202,17 @@ describe('EditorImagePlacer', () => {
     const dimensions = deferred<{ width: number; height: number }>();
     mockedReadFileAsDataURL.mockReturnValue(dataUrl.promise);
     mockedGetImageDimensions.mockReturnValue(dimensions.promise);
-    const { container } = render(<EditorImagePlacer />);
-    const input =
-      container.querySelector<HTMLInputElement>('input[type="file"]')!;
-
-    fireEvent.change(input, {
-      target: {
-        files: [new File(['image'], 'slow.png', { type: 'image/png' })],
-      },
+    const file = new File(['image'], 'slow.png', { type: 'image/png' });
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [{ name: file.name, toFile: async () => file }],
     });
+    const { container } = render(<EditorImagePlacer />);
+
+    openImagePicker();
+    await waitFor(() =>
+      expect(mockedGetImageDimensions).toHaveBeenCalledOnce(),
+    );
     fireEvent.keyDown(window, { key: 'Escape' });
     dataUrl.resolve('data:image/png;base64,AA==');
     dimensions.resolve({ width: 20, height: 10 });
@@ -219,18 +224,107 @@ describe('EditorImagePlacer', () => {
     expect(container.querySelector('.absolute.inset-0')).toBeNull();
   });
 
+  it('Escape invalidates a native file read before image preparation starts', async () => {
+    const materialized = deferred<File>();
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [{ name: 'slow.png', toFile: () => materialized.promise }],
+    });
+    const { container } = render(<EditorImagePlacer />);
+
+    openImagePicker();
+    await waitFor(() => expect(hostPickFiles).toHaveBeenCalledOnce());
+    fireEvent.keyDown(window, { key: 'Escape' });
+    materialized.resolve(
+      new File(['image'], 'slow.png', { type: 'image/png' }),
+    );
+
+    await Promise.resolve();
+    expect(mockedGetImageDimensions).not.toHaveBeenCalled();
+    expect(useToolStore.getState().pendingDrop).toBeNull();
+    expect(container.querySelector('.absolute.inset-0')).toBeNull();
+  });
+
+  it('ignores a slower selection after a newer image has been prepared', async () => {
+    const first = deferred<File>();
+    const second = new File(['second'], 'second.png', { type: 'image/png' });
+    hostPickFiles
+      .mockResolvedValueOnce({
+        status: 'selected',
+        files: [{ name: 'first.png', toFile: () => first.promise }],
+      })
+      .mockResolvedValueOnce({
+        status: 'selected',
+        files: [{ name: second.name, toFile: async () => second }],
+      });
+    mockedReadFileAsDataURL.mockResolvedValue('data:image/png;base64,Ag==');
+    mockedGetImageDimensions.mockResolvedValue({ width: 40, height: 20 });
+    render(<EditorImagePlacer />);
+
+    openImagePicker();
+    await waitFor(() => expect(hostPickFiles).toHaveBeenCalledTimes(1));
+    openImagePicker();
+    await waitFor(() =>
+      expect(useToolStore.getState().pendingDrop).toEqual({
+        kind: 'image',
+        payload: {
+          src: 'data:image/png;base64,Ag==',
+          naturalWidth: 40,
+          naturalHeight: 20,
+        },
+      }),
+    );
+
+    first.resolve(new File(['first'], 'first.png', { type: 'image/png' }));
+    await Promise.resolve();
+
+    expect(mockedGetImageDimensions).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the first dialog valid when its action is invoked again while opening', async () => {
+    const picker = deferred<PickFilesResult>();
+    const file = new File(['image'], 'chosen.png', { type: 'image/png' });
+    hostPickFiles.mockReturnValueOnce(picker.promise);
+    mockedReadFileAsDataURL.mockResolvedValue('data:image/png;base64,Aw==');
+    mockedGetImageDimensions.mockResolvedValue({ width: 30, height: 15 });
+    render(<EditorImagePlacer />);
+
+    openImagePicker();
+    openImagePicker();
+    expect(hostPickFiles).toHaveBeenCalledOnce();
+
+    picker.resolve({
+      status: 'selected',
+      files: [{ name: file.name, toFile: async () => file }],
+    });
+
+    await waitFor(() =>
+      expect(useToolStore.getState().pendingDrop).toEqual({
+        kind: 'image',
+        payload: {
+          src: 'data:image/png;base64,Aw==',
+          naturalWidth: 30,
+          naturalHeight: 15,
+        },
+      }),
+    );
+  });
+
   it('Escape invalidates deferred SVG preparation before placement opens', async () => {
     const parsed = deferred<Awaited<ReturnType<typeof parseSvg>>>();
     mockedParseSvg.mockReturnValue(parsed.promise);
-    const { container } = render(<EditorImagePlacer />);
-    const input =
-      container.querySelector<HTMLInputElement>('input[type="file"]')!;
     const file = new File(['<svg/>'], 'slow.svg', { type: 'image/svg+xml' });
     Object.defineProperty(file, 'text', {
       value: vi.fn().mockResolvedValue('<svg/>'),
     });
 
-    fireEvent.change(input, { target: { files: [file] } });
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [{ name: file.name, toFile: async () => file }],
+    });
+    const { container } = render(<EditorImagePlacer />);
+
+    openImagePicker();
     await waitFor(() => expect(mockedParseSvg).toHaveBeenCalledTimes(1));
     fireEvent.keyDown(window, { key: 'Escape' });
     parsed.resolve({

@@ -12,6 +12,7 @@ import {
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { canBindToken, type Token } from '@repo/engine/tokens';
+import type { WorkspaceBinaryResourceBundle } from '../../doc/WorkspaceDoc';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
 import { resourceShapeFromTokenSet } from '../../snapshots/tokenSetResourceShape';
 import {
@@ -101,11 +102,29 @@ export interface ValidatedImmutableContext {
   readonly themeIds: ReadonlySet<string>;
   readonly fontFamilies: ReadonlySet<string>;
   readonly imageIds: ReadonlySet<string>;
+  /**
+   * Frozen fonts and images the target document does not hold yet, which the
+   * mutation that validated this context must write before its operations.
+   * Always empty unless the caller allowed introduction.
+   */
+  readonly introducedBinaryResources: WorkspaceBinaryResourceBundle;
+}
+
+export interface ValidateImmutableContextOptions {
+  readonly requireLiveSnapshotMatch: boolean;
+  /**
+   * An accepted candidate brings its own authorized fonts and images into the
+   * document it is committed to: a fresh draft holds none of the resources its
+   * text and image nodes need. An ABSENT entry is then introduced by the same
+   * transaction; an entry the document already holds with different contents
+   * is still a frozen-definition violation.
+   */
+  readonly introduceAbsentBinaryResources?: boolean;
 }
 
 export function validateImmutableContext(
   input: ApplyCandidateOperationsInput,
-  options: { readonly requireLiveSnapshotMatch: boolean } = {
+  options: ValidateImmutableContextOptions = {
     requireLiveSnapshotMatch: true,
   },
 ): ValidatedImmutableContext {
@@ -327,10 +346,22 @@ export function validateImmutableContext(
       `Immutable ${preparedMismatch.kind} "${preparedMismatch.id}" is missing or changed`,
     );
   }
+  const introducedFonts: WorkspaceBinaryResourceBundle['fonts'][number][] = [];
+  const introducedImages: WorkspaceBinaryResourceBundle['images'][number][] = [];
   for (const font of prepared === null ? resources.fonts : []) {
     const actual = input.workspace.getFont(font.id);
     const expectedBytes = (font as NativeSceneResourceBundleV2['fonts'][number])
       .bytes;
+    if (!actual && options.introduceAbsentBinaryResources === true) {
+      introducedFonts.push({
+        id: font.id,
+        family: font.family,
+        weight: font.weight,
+        italic: font.style === 'italic',
+        bytes: Uint8Array.from(expectedBytes),
+      });
+      continue;
+    }
     if (
       !actual ||
       actual.family !== font.family ||
@@ -349,7 +380,12 @@ export function validateImmutableContext(
     const expectedBytes = (
       image as NativeSceneResourceBundleV2['images'][number]
     ).bytes;
-    if (!bytesEqual(input.workspace.getImage(image.id), expectedBytes)) {
+    const actualImage = input.workspace.getImage(image.id);
+    if (actualImage === null && options.introduceAbsentBinaryResources === true) {
+      introducedImages.push({ id: image.id, bytes: Uint8Array.from(expectedBytes) });
+      continue;
+    }
+    if (!bytesEqual(actualImage, expectedBytes)) {
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
@@ -368,6 +404,10 @@ export function validateImmutableContext(
     themeIds,
     fontFamilies: new Set(resources.fonts.map(({ family }) => family)),
     imageIds: new Set(resources.images.map(({ id }) => id)),
+    introducedBinaryResources: Object.freeze({
+      fonts: Object.freeze(introducedFonts),
+      images: Object.freeze(introducedImages),
+    }),
   };
 }
 

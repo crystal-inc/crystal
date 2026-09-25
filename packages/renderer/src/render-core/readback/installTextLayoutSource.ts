@@ -1,29 +1,36 @@
 // packages/renderer/src/render-core/readback/installTextLayoutSource.ts
 //
-// Registers the SYNCHRONOUS text-layout READ-BACK source (Task 9d.2) against a
+// Registers the synchronous text-layout read-back source against a
 // serializer's interned-id space, extracted from `RenderCoreCanvasEngine`. Same
 // lifecycle as the push channels — the engine calls this on init + every page
 // switch (fresh serializer → fresh ids) and clears the module-level source in
 // `destroy`.
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { setActiveTextLayoutSource, type TextLayoutSource } from './activeTextLayoutSource';
-import { decodeLayoutSnapshot } from './ReadbackChannel';
+import { hasComponent } from '@repo/engine/nodes';
+import { createTextLayoutMetricsRequest } from '../../text-metrics/createTextLayoutMetricsRequest';
+import {
+  setActiveTextLayoutSource,
+  type TextLayoutSource,
+} from './activeTextLayoutSource';
+import { decodeCanonicalLayoutSnapshot } from './ReadbackChannel';
 
 /**
  * Register the read-back text-layout source against `serializer`'s interned-id
- * space, so the editor caret/selection geometry + the auto-resize box-fit read
- * render-core's glyph-complete layout snapshot (`layoutSnapshot`) instead of an
- * in-thread `layoutTextDoc`. It returns `null` on a cache miss (the node hasn't
- * been laid out by render-core's render pre-pass yet — the first-edit-frame
- * race), at which point the consumers fall back to in-thread THAT frame — so
- * geometry is never missing.
+ * space, so the editor's caret and selection geometry read render-core's
+ * glyph-complete layout snapshot (`layoutSnapshot`). It returns `null` on a
+ * cache miss or revision mismatch; consumers defer custom geometry until the
+ * exact current payload has been laid out.
  *
- * No-op only when there is no core yet (the source stays cleared → consumers run
- * their in-thread path). `layoutSnapshot` is a REQUIRED host method (main's
- * `RenderCoreHost` refactor — no longer an optional `readback` export), so a live
- * core always installs the source. The registration is a module-level singleton;
- * the engine's `destroy` clears it.
+ * This is the positions seam only. Text-box sizing uses
+ * `installTextLayoutMetricsProvider` against the current payload. See
+ * `activeTextLayoutSource.ts` for the split.
+ *
+ * No-op only when there is no core yet (the source stays cleared and surface
+ * consumers defer custom positions). `layoutSnapshot` is a REQUIRED host
+ * method (main's `RenderCoreHost` refactor — no longer an optional `readback`
+ * export), so a live core always installs the source. The registration is a
+ * module-level singleton; the engine's `destroy` clears it.
  */
 export function installTextLayoutSource(
   core: RenderCoreHost | null,
@@ -39,8 +46,12 @@ export function installTextLayoutSource(
   // `LayoutResult` PARSING stays engine-side (`decodeLayoutSnapshot`). Intrinsic
   // sizing is owned by SceneGeometryProjection and does not depend on renderer
   // read-back.
+  const occurrenceTransport = core.textLayoutSnapshot;
+  let occurrenceRevision = 0;
   const source: TextLayoutSource = {
     getLayoutSnapshot: (nodeId) => {
+      const expectedRevision = serializer.expectedTextLayoutRevision(nodeId);
+      if (expectedRevision === null) return null;
       const interned = serializer.internedId(nodeId);
       if (interned === undefined) return null;
       const bytes = core.layoutSnapshot(interned);
@@ -49,8 +60,45 @@ export function installTextLayoutSource(
       // fresh `Uint8Array<ArrayBuffer>` so `.buffer` is exactly the snapshot
       // bytes (host-agnostic — any byteOffset / over-large backing buffer is
       // normalized). A caret read, not a per-frame path, so the copy is cheap.
-      return decodeLayoutSnapshot(bytes.slice().buffer);
+      const snapshot = decodeCanonicalLayoutSnapshot(bytes.slice().buffer);
+      return snapshot?.revision === expectedRevision ? snapshot.layout : null;
     },
+    ...(occurrenceTransport
+      ? {
+          getLayoutSnapshotForOccurrence: (occurrence) => {
+            if (!hasComponent(occurrence.node, 'text')) return null;
+            occurrenceRevision = (occurrenceRevision + 1) >>> 0;
+            try {
+              const transform = occurrence.node.components.transform;
+              const request = createTextLayoutMetricsRequest({
+                nodeId: occurrence.key,
+                revision: occurrenceRevision,
+                text: occurrence.node.components.text,
+                boxWidth: transform.width,
+                boxHeight: transform.height,
+                internFont: (family, weight, italic) =>
+                  serializer.resolveFontId(family, weight, italic),
+              });
+              const bytes = occurrenceTransport(
+                request.document,
+                request.boxWidth,
+                request.boxHeight,
+                request.revision,
+              );
+              if (!bytes || bytes.length === 0) return null;
+              const snapshot = decodeCanonicalLayoutSnapshot(
+                bytes.slice().buffer,
+              );
+              if (snapshot?.revision !== request.revision) return null;
+              return { ...occurrence, layout: snapshot.layout };
+            } catch {
+              // Missing font, admission rejection or transport failure means
+              // this occurrence has no canonical answer. Never fabricate one.
+              return null;
+            }
+          },
+        }
+      : {}),
   };
   setActiveTextLayoutSource(source);
 }

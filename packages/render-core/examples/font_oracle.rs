@@ -66,7 +66,7 @@ fn raster(fonts: &FontStore, alias: &str) -> Result<RasterResult, String> {
         1,
         None,
     );
-    paint_text(surface.canvas(), fonts, &layout, 12.0, 12.0, 0.0, 1.0);
+    paint_text(surface.canvas(), &layout, 12.0, 12.0, 0.0, 1.0);
 
     let info = ImageInfo::new((WIDTH, HEIGHT), ColorType::RGBA8888, skia_safe::AlphaType::Premul, None);
     let mut pixels = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn pinned_fixture_decodes_covers_every_probe_glyph_and_paints_ink() {
-        let bytes = include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
+        let bytes = include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
         let (fonts, glyphs) = target_oracle(bytes).expect("valid fixture");
         assert!(glyphs.iter().all(|glyph| *glyph > 0));
         assert!(raster(&fonts, "e2e-lobster-400-normal")

@@ -92,7 +92,16 @@ fn paint_ref_to_surface(
     let image = image.map(|(img, mip)| {
         (img, mip, (img.width() as u32, img.height() as u32))
     });
-    draw_image(surface.canvas(), eff, image, image_ref, smoothing, world_opacity);
+    draw_image(
+        surface.canvas(),
+        ImageDraw {
+            eff,
+            image,
+            image_ref,
+            smoothing,
+            opacity: world_opacity,
+        },
+    );
     surface
 }
 
@@ -839,7 +848,6 @@ fn render_image_scene_png() -> Vec<u8> {
         &vp,
         &provider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         // Full detail at scale 1.0 (no hysteresis on the test seed).
         crate::render::lod::lod_flags_for(vp.scale),
@@ -952,7 +960,6 @@ fn render_adjust_crop_tile_scene_png() -> Vec<u8> {
         &vp,
         &provider,
         &crate::render::instances::EmptyInstanceProvider,
-        &crate::text::fonts::FontStore::new(),
         &crate::render::text::EmptyTextLayoutProvider,
         crate::render::lod::lod_flags_for(vp.scale),
         false,

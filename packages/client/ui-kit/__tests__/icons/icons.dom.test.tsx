@@ -99,6 +99,7 @@ const VENDOR_ICON_EXPORTS = [
   'Scissors',
   'Search',
   'Settings2',
+  'Shield',
   'ShieldOff',
   'SlidersHorizontal',
   'Square',

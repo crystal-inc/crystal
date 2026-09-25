@@ -134,11 +134,10 @@ describe('the dev Token library', () => {
     expect(types).toContain('text');
 
     // The gap is what every spacing Token binds to, and only a frame that
-    // actually CARRIES a layout has one. `layout: null` is the default every
-    // container is born with, so presence of the key proves nothing — this
-    // asserts a configured layout, which is the thing with a gap in it.
+    // actually carries a current Flex layout has one. Absence is the default,
+    // so this asserts configured layout rather than a container discriminator.
     const withLayout = nodes.filter(
-      (node) => (node.components.children?.layout ?? null) !== null,
+      (node) => (node.components.children?.flexLayout ?? null) !== null,
     );
     expect(withLayout.map((node) => node.name)).toEqual(['Auto Frame']);
 

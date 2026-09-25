@@ -50,8 +50,8 @@ use render_core::render::paint::{paint_export_roots, paint_export_subtree};
 use render_core::render::text::EmptyTextLayoutProvider;
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::paint_data::{
-    BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as ScenePaint,
-    Stroke, StrokeCap, StrokePosition,
+    AutoResize, BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef,
+    LetterSpacingUnit, Paint as ScenePaint, Stroke, StrokeCap, StrokePosition,
 };
 use render_core::scene::shape::{InstanceNodeOverride, InstanceOverrides, Kind, PropValue, Shape};
 use render_core::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
@@ -415,7 +415,6 @@ fn skia_reference_raster(scene: &Scene, dw: u32, dh: u32, images: &dyn ImageProv
         &modifiers,
         images,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         scene.root,
         &base,
@@ -695,7 +694,6 @@ fn slice_region_pdf_matches_full_scene_raster_with_exact_crop_and_order() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &reference_base,
@@ -762,7 +760,6 @@ fn slice_region_pdf_keeps_a_clipping_frames_own_centered_stroke() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -835,7 +832,6 @@ fn slice_region_pdf_keeps_overflowing_children_of_an_effect_island() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -912,7 +908,6 @@ fn slice_region_pdf_keeps_overflowing_variant_descendants_in_an_instance_island(
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -994,7 +989,6 @@ fn slice_region_pdf_applies_instance_and_normalized_child_opacity_once() {
         &Modifiers::new(),
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -1081,7 +1075,6 @@ fn slice_region_pdf_composes_variant_root_and_physical_instance_opacity() {
         &Modifiers::new(),
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -1185,7 +1178,6 @@ fn slice_region_pdf_composes_active_variant_root_blend_against_document_backdrop
         &Modifiers::new(),
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -1303,7 +1295,6 @@ fn instance_island_projection_keeps_revealed_and_swapped_overflow() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &text,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -1531,7 +1522,6 @@ impl PdfEffectRasterizer for RasterizeEffectsWithText<'_> {
             &modifiers,
             &EmptyImageProvider,
             &EmptyInstanceProvider,
-            &FontStore::with_bundled(),
             self.paint_text,
             id,
             &geo.base,
@@ -1667,7 +1657,6 @@ impl PdfEffectRasterizer for ProjectedRasterizeEffects<'_> {
             &self.modifiers,
             &EmptyImageProvider,
             &EmptyInstanceProvider,
-            &FontStore::with_bundled(),
             &self.projection,
             projected_id,
             &geo.base,
@@ -1709,7 +1698,6 @@ impl PdfEffectRasterizer for RasterizeEffects<'_> {
             &modifiers,
             &EmptyImageProvider,
             &EmptyInstanceProvider,
-            &FontStore::new(),
             &EmptyTextLayoutProvider,
             id,
             &geo.base,
@@ -2022,6 +2010,8 @@ fn text_scene_and_layout(
     s: &str,
     w: f32,
     h: f32,
+    auto_resize: AutoResize,
+    letter_spacing: f32,
 ) -> (Scene, HashMap<u32, render_core::render::text::CachedText>) {
     use render_core::text::doc::{TextData, TextParagraph, TextSpan};
     let span = TextSpan {
@@ -2032,8 +2022,8 @@ fn text_scene_and_layout(
         font_size: 40.0,
         font_weight: 400,
         color: 0x0000_00ff,
-        letter_spacing: 0.0,
-        letter_spacing_unit: Default::default(),
+        letter_spacing,
+        letter_spacing_unit: LetterSpacingUnit::Px,
         line_height: 0.0,
         line_height_unit: Default::default(),
         italic: false,
@@ -2045,6 +2035,7 @@ fn text_scene_and_layout(
         decoration_offset: 0.0,
     };
     let text = TextData {
+        auto_resize,
         paragraphs: vec![TextParagraph {
             align: Default::default(),
             list_style: Default::default(),
@@ -2057,8 +2048,15 @@ fn text_scene_and_layout(
     };
     let mut shape = base_shape(1, Kind::Text, 0.0, 0.0, w, h);
     shape.text = Some(text.clone());
-    let cached =
-        render_core::render::text::layout_text(&FontStore::with_bundled(), &text, w, h, 1, None);
+    let constraint = render_core::render::text::layout_width(auto_resize, w);
+    let cached = render_core::render::text::layout_text(
+        &FontStore::with_bundled(),
+        &text,
+        constraint,
+        h,
+        1,
+        None,
+    );
     let mut layout = HashMap::new();
     layout.insert(1, cached);
     let mut pool = ShapesPool::new();
@@ -2080,6 +2078,8 @@ fn effect_island_geometry_covers_fixed_height_text_overflow() {
         "A long line that wraps below its authored fixed height",
         120.0,
         10.0,
+        AutoResize::Fixed,
+        0.0,
     );
     let mut text = scene.pool.get(1).expect("text shape").clone();
     text.effects = vec![layer_blur_effect()];
@@ -2168,7 +2168,7 @@ fn instance_island_projection_uses_override_text_extent() {
     pool.upsert(base_shape(2, Kind::Slice, 0.0, 0.0, 110.0, 120.0));
 
     let override_occurrence_key = render_core::render::text::OccurrenceTextLayoutKey::new(
-        pool.scene_revision(),
+        pool.version_of(11).max(pool.version_of(1)),
         render_core::render::text::OccurrenceTextSource::Normalized {
             owner: 1,
             record: 0,
@@ -2227,7 +2227,6 @@ fn instance_island_projection_uses_override_text_extent() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &fonts,
         &provider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),
@@ -2333,7 +2332,6 @@ fn text_reference_raster(
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::with_bundled(),
         &provider,
         scene.root,
         &base,
@@ -2363,9 +2361,11 @@ fn ink_fraction(png: &[u8]) -> f64 {
 
 #[test]
 fn embedded_text_pdf_matches_raster() {
-    let (scene, mut layout_emit) = text_scene_and_layout("Hello World", 300.0, 60.0);
+    let (scene, mut layout_emit) =
+        text_scene_and_layout("Hello World", 300.0, 60.0, AutoResize::AutoBoth, 0.0);
     // A second identical layout for the reference (emit consumes its map via visit).
-    let (_scene2, layout_ref) = text_scene_and_layout("Hello World", 300.0, 60.0);
+    let (_scene2, layout_ref) =
+        text_scene_and_layout("Hello World", 300.0, 60.0, AutoResize::AutoBoth, 0.0);
 
     let (pdf_png, pw, ph) = text_pdf_raster(&scene, &mut layout_emit, 3.0);
     let ref_png = text_reference_raster(&scene, layout_ref, pw, ph);
@@ -2395,4 +2395,30 @@ fn embedded_text_pdf_matches_raster() {
         "embedded text↔raster SSIM {s:.4} below text floor {TEXT_PARITY_SSIM:.2} — the \
          embedded font renders to different pixels than render-core's own text raster"
     );
+}
+
+#[test]
+fn embedded_text_pdf_uses_the_corrected_auto_width_origin() {
+    let leftmost_ink = |letter_spacing: f32| -> u32 {
+        let (scene, mut layout) = text_scene_and_layout(
+            "\u{00e9}",
+            180.0,
+            80.0,
+            AutoResize::AutoBoth,
+            letter_spacing,
+        );
+        let (png, _, _) = text_pdf_raster(&scene, &mut layout, 2.0);
+        let (w, _h, rgba) = decode(&png);
+        rgba.chunks_exact(4)
+            .enumerate()
+            .filter_map(|(index, pixel)| {
+                (pixel[0] < 250 || pixel[1] < 250 || pixel[2] < 250).then_some(index as u32 % w)
+            })
+            .min()
+            .expect("embedded glyph paints ink")
+    };
+
+    let natural = leftmost_ink(0.0);
+    assert_eq!(leftmost_ink(20.0), natural);
+    assert_eq!(leftmost_ink(-10.0), natural);
 }

@@ -16,7 +16,7 @@ import {
   type RadialWireData,
   type StrokeWireItem,
 } from './encodeSections';
-import { flattenTextDoc } from '../readback/flattenTextDoc';
+import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import {
   collectInstanceOverrideWire,
@@ -25,6 +25,7 @@ import {
 } from './instanceOverrideWire';
 import { borderContourFor } from './geometryWire';
 import { instanceComponentPropsSection } from './componentPropsWire';
+import type { InstanceTextLayoutProjection } from './instanceTextLayoutProjection';
 
 /** The token sections present on one node, plus their sectionMask. */
 export interface NodeSections {
@@ -60,6 +61,7 @@ export function sectionsOf(
   graph: SceneGraph,
   registry: DeltaWireRegistry,
   instanceResolution?: InstanceOverrideResolutionContext,
+  textProjection?: InstanceTextLayoutProjection,
 ): NodeSections {
   const sections: NodeSections = { mask: 0 };
   const isInstance = node.components.instance !== undefined;
@@ -102,6 +104,7 @@ export function sectionsOf(
       graph,
       registry,
       instanceResolution,
+      textProjection,
     );
     if (overrides !== undefined) {
       sections.instanceOverrides = overrides;
@@ -128,11 +131,11 @@ export function sectionsOf(
     sections.image = image;
     sections.mask |= SECTION_BITS.image;
   }
-  const text = node.components.text;
+  const text = flattenTextNode(node, (family, weight, italic) =>
+    registry.fontIdFor(family, weight, italic),
+  );
   if (text !== undefined) {
-    sections.text = flattenTextDoc(text, (family, weight, italic) =>
-      registry.fontIdFor(family, weight, italic),
-    );
+    sections.text = text;
     sections.mask |= SECTION_BITS.text;
   }
   // B.1a — a variant-child that binds its visibility / text / nested-instance to

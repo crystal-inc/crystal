@@ -1,3 +1,4 @@
+import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
 import { useState } from 'react';
 import {
   useAiMode,
@@ -46,6 +47,7 @@ function ToolbarAiChatInput({
   return (
     <AiChatInput
       id='editor-ai-prompt'
+      attachmentActions={<DesignApprovalModeSelect />}
       value={value}
       onValueChange={setValue}
       onSubmit={(content) => {

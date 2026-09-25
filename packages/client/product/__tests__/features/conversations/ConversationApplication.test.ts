@@ -28,6 +28,40 @@ function deterministicApplication(
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 
+it('switches idle Codex models while preserving the thread, history and durable selection', async () => {
+  const repository = new InMemoryConversationRepository();
+  const calls: Parameters<ConversationRuntime['completeTurn']>[0][] = [];
+  const app = createConversationApplication(repository, {
+    runtime: {
+      async completeTurn(input) {
+        calls.push(input);
+        expect(
+          (await repository.read(input.conversationId))?.selectedModel,
+        ).toBe(input.selectedModel);
+        return {
+          kind: 'completed',
+          continuationReference: 'codex-thread',
+          parts: [{ kind: 'text', phase: 'final', text: 'Done' }],
+        };
+      },
+    },
+  });
+  await app.sendMessage({ ...FIRST_PROMPT, selectedModel: 'gpt-5.6-luna' });
+  const result = await app.sendMessage({
+    ...FIRST_PROMPT,
+    selectedModel: 'gpt-5.6-sol',
+    text: 'Make it blue',
+  });
+  expect(calls[1]).toMatchObject({
+    selectedModel: 'gpt-5.6-sol',
+    continuationReference: 'codex-thread',
+    text: 'Make it blue',
+  });
+  expect(result.selectedModel).toBe('gpt-5.6-sol');
+  expect(result.turns).toHaveLength(2);
+  expect(result.turns.every((turn) => turn.status === 'completed')).toBe(true);
+});
+
 it('carries the accepted durable turn identity through the API runtime stream', async () => {
   const inputs: unknown[] = [];
   const complete = vi.fn(async (input: CompleteConversationTurnInput) => {
@@ -1028,7 +1062,7 @@ describe('durable conversation runtime lifecycle', () => {
     expect(runtimeCalls).toBe(1);
   });
 
-  it('routes a second message to the direct-input root without creating another durable turn', async () => {
+  it.each(['before', 'after'] as const)('persists accepted direct input once when the turn finishes %s its receipt', async (completion) => {
     let markRuntimeStarted!: () => void;
     const runtimeStarted = new Promise<void>((resolve) => {
       markRuntimeStarted = resolve;
@@ -1048,8 +1082,9 @@ describe('durable conversation runtime lifecycle', () => {
         return { kind: 'accepted' };
       },
     );
+    const repository = new InMemoryConversationRepository();
     const application = createConversationApplication(
-      new InMemoryConversationRepository(),
+      repository,
       {
         now: () => 100,
         generateId: () => `id-${crypto.randomUUID()}`,
@@ -1087,26 +1122,42 @@ describe('durable conversation runtime lifecycle', () => {
     const first = application.sendMessage(FIRST_PROMPT);
     await runtimeStarted;
 
-    const steered = application.sendMessage({
+    const message = {
       ...FIRST_PROMPT,
       text: 'First fix the tests',
-    });
+    };
+    const options = { clientMessageId: 'steering-1' };
+    const steered = application.sendMessage(message, options);
+    const duplicate = application.sendMessage(message, options);
 
     await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
-    releaseRuntime();
-    const completed = await first;
+    if (completion === 'before') {
+      releaseRuntime();
+      await first;
+    }
     acceptActiveMessage();
+    await Promise.all([steered, duplicate]);
+    if (completion === 'after') {
+      releaseRuntime();
+      await first;
+    }
 
     expect(sendMessage).toHaveBeenCalledWith({
       runId: 'run-1',
       nodeId: 'root-1',
-      clientMessageId: expect.any(String),
+      clientMessageId: 'steering-1',
       text: 'First fix the tests',
     });
-    await expect(steered).resolves.toEqual(completed);
-    expect(completed.turns).toEqual([
+    const persisted = await repository.read(FIRST_PROMPT.conversationId);
+    expect(persisted?.turns).toEqual([
       expect.objectContaining({ status: 'completed' }),
     ]);
+    expect(persisted?.turns[0]?.entries.filter((entry) => entry.kind === 'user-message')).toEqual([
+      expect.objectContaining({ text: FIRST_PROMPT.text.trim() }),
+      expect.objectContaining({ id: 'steering-1', text: message.text }),
+    ]);
+    expect(persisted?.turns[0]?.entries.filter((entry) => entry.kind === 'assistant-message')).toHaveLength(1);
+    await expect(application.sendMessage(message, options)).resolves.toEqual(persisted);
     expect(runtimeCalls).toBe(1);
   });
 
@@ -1396,5 +1447,306 @@ describe('durable conversation runtime lifecycle', () => {
       }),
     );
     expect(runtimeCalls).toBe(1);
+  });
+});
+
+it.each(['unsupported', 'not-active'] as const)(
+  'queues %s active input as an ordered follow-up',
+  async (resultKind) => {
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const calls: string[] = [];
+    const onQueued = vi.fn();
+    const sendMessage = vi.fn(async () => ({ kind: resultKind }));
+    const app = createConversationApplication(
+      new InMemoryConversationRepository(),
+      {
+        runtime: {
+          async completeTurn(input) {
+            calls.push(input.text);
+            input.onAgentRunEvent?.({
+              kind: 'run.opened',
+              runId: 'run-1',
+              rootNodeId: 'root-1',
+            });
+            input.onAgentRunEvent?.({
+              kind: 'agent.discovered',
+              runId: 'run-1',
+              node: {
+                id: 'root-1',
+                parentId: null,
+                label: 'Root',
+                status: 'running',
+                capabilities: {
+                  directInput: resultKind === 'not-active',
+                  targetedStop: false,
+                },
+              },
+            });
+            if (calls.length === 1) await blocked;
+            return {
+              kind: 'completed',
+              continuationReference: 'thread',
+              parts: [],
+            };
+          },
+          sendMessage,
+        },
+      },
+    );
+    const first = app.sendMessage(FIRST_PROMPT);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const second = app.sendMessage(
+      { ...FIRST_PROMPT, text: 'Follow up' },
+      { onQueued },
+    );
+    await vi.waitFor(() => expect(onQueued).toHaveBeenCalledOnce());
+    expect(calls).toHaveLength(1);
+    release();
+    await first;
+    const completed = await second;
+    expect(calls).toEqual([FIRST_PROMPT.text.trim(), 'Follow up']);
+    expect(completed.turns).toHaveLength(2);
+  },
+);
+
+it('persists accepted canvas steering in the originating turn without sending it to the native root', async () => {
+  let finish!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const sendMessage = vi.fn();
+  const steerCanvasWork = vi.fn(async () => 'accepted' as const);
+  const app = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime: {
+        async completeTurn() {
+          await blocked;
+          return {
+            kind: 'completed',
+            continuationReference: 'thread',
+            parts: [],
+          };
+        },
+        sendMessage,
+      },
+    },
+  );
+  const first = app.sendMessage(FIRST_PROMPT);
+  await vi.waitFor(async () =>
+    expect(await app.read(FIRST_PROMPT.conversationId)).not.toBeNull(),
+  );
+  const steered = await app.sendMessage(
+    { ...FIRST_PROMPT, text: 'Make the header blue' },
+    { steerCanvasWork, clientMessageId: 'steering-1' },
+  );
+  expect(steered.turns).toHaveLength(1);
+  expect(steered.turns[0]?.entries.at(-1)).toMatchObject({
+    id: 'steering-1',
+    text: 'Make the header blue',
+  });
+  expect(steerCanvasWork).toHaveBeenCalledWith(
+    FIRST_PROMPT.conversationId,
+    'Make the header blue',
+  );
+  expect(sendMessage).not.toHaveBeenCalled();
+  finish();
+  expect((await first).turns[0]?.entries).toHaveLength(3);
+});
+
+it('retains a rejected canvas steering failure without sending or queueing the same intent elsewhere', async () => {
+  let finish!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const onQueued = vi.fn();
+  const sendMessage = vi.fn();
+  const app = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime: {
+        async completeTurn() {
+          await blocked;
+          return {
+            kind: 'completed',
+            continuationReference: 'thread',
+            parts: [],
+          };
+        },
+        sendMessage,
+      },
+    },
+  );
+  const first = app.sendMessage(FIRST_PROMPT);
+  await vi.waitFor(async () =>
+    expect(await app.read(FIRST_PROMPT.conversationId)).not.toBeNull(),
+  );
+  await expect(
+    app.sendMessage(
+      { ...FIRST_PROMPT, text: 'Change it' },
+      { onQueued, steerCanvasWork: async () => 'rejected' },
+    ),
+  ).rejects.toThrow('Canvas work could not accept');
+  expect(onQueued).not.toHaveBeenCalled();
+  expect(sendMessage).not.toHaveBeenCalled();
+  finish();
+  await first;
+});
+
+it('delivers multiple queued messages once in submission order', async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: string[] = [];
+  const onQueued = vi.fn();
+  const app = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime: {
+        async completeTurn(input) {
+          calls.push(input.text);
+          if (calls.length === 1) await blocked;
+          return {
+            kind: 'completed',
+            continuationReference: 'thread',
+            parts: [],
+          };
+        },
+      },
+    },
+  );
+  const first = app.sendMessage(FIRST_PROMPT);
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  const second = app.sendMessage(
+    { ...FIRST_PROMPT, text: 'Second' },
+    { onQueued },
+  );
+  const third = app.sendMessage(
+    { ...FIRST_PROMPT, text: 'Third' },
+    { onQueued },
+  );
+  await vi.waitFor(() => expect(onQueued).toHaveBeenCalledTimes(2));
+  release();
+  await Promise.all([first, second, third]);
+  expect(calls).toEqual([FIRST_PROMPT.text.trim(), 'Second', 'Third']);
+  expect((await app.read(FIRST_PROMPT.conversationId))?.turns).toHaveLength(3);
+});
+
+it('never recreates a removed conversation for queued input', async () => {
+  const calls: string[] = [];
+  const onQueued = vi.fn();
+  const app = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime: {
+        async completeTurn(input) {
+          calls.push(input.text);
+          await new Promise<void>((resolve) =>
+            input.signal?.addEventListener('abort', () => resolve(), {
+              once: true,
+            }),
+          );
+          return { kind: 'interrupted', continuationReference: 'thread' };
+        },
+      },
+    },
+  );
+  const first = app.sendMessage(FIRST_PROMPT);
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  const queued = app.sendMessage(
+    { ...FIRST_PROMPT, text: 'Do not resurrect' },
+    { onQueued },
+  );
+  const rejected = expect(queued).rejects.toThrow(
+    'Queued message was cancelled',
+  );
+  await vi.waitFor(() => expect(onQueued).toHaveBeenCalledOnce());
+  await app.delete(FIRST_PROMPT.conversationId);
+  await Promise.all([first, rejected]);
+  expect(calls).toHaveLength(1);
+  expect(await app.read(FIRST_PROMPT.conversationId)).toBeNull();
+});
+
+it('does not reroute an uncertain active delivery into a duplicate follow-up', async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const onQueued = vi.fn();
+  const calls: string[] = [];
+  const app = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime: {
+        async completeTurn(input) {
+          calls.push(input.text);
+          input.onAgentRunEvent?.({
+            kind: 'run.opened',
+            runId: 'run-1',
+            rootNodeId: 'root-1',
+          });
+          input.onAgentRunEvent?.({
+            kind: 'agent.discovered',
+            runId: 'run-1',
+            node: {
+              id: 'root-1',
+              parentId: null,
+              label: 'Root',
+              status: 'running',
+              capabilities: { directInput: true, targetedStop: false },
+            },
+          });
+          await blocked;
+          return {
+            kind: 'completed',
+            continuationReference: 'thread',
+            parts: [],
+          };
+        },
+        async sendMessage() {
+          return { kind: 'uncertain' };
+        },
+      },
+    },
+  );
+  const first = app.sendMessage(FIRST_PROMPT);
+  await vi.waitFor(() => expect(calls).toHaveLength(1));
+  await expect(
+    app.sendMessage({ ...FIRST_PROMPT, text: 'Maybe delivered' }, { onQueued }),
+  ).rejects.toThrow('could not confirm');
+  expect(onQueued).not.toHaveBeenCalled();
+  release();
+  await first;
+  expect(calls).toHaveLength(1);
+});
+
+it('steers owned canvas work after its provider turn ends without starting another native turn', async () => {
+  const completeTurn = vi.fn<ConversationRuntime['completeTurn']>(async () => ({
+    kind: 'completed',
+    continuationReference: 'thread',
+    parts: [],
+  }));
+  const app = createConversationApplication(
+    new InMemoryConversationRepository(),
+    { runtime: { completeTurn } },
+  );
+  await app.sendMessage(FIRST_PROMPT);
+  const onAccepted = vi.fn();
+  const result = await app.sendMessage(
+    { ...FIRST_PROMPT, text: 'Adjust the retained preview' },
+    {
+      onAccepted,
+      steerCanvasWork: async () => 'accepted',
+    },
+  );
+  expect(completeTurn).toHaveBeenCalledOnce();
+  expect(onAccepted).not.toHaveBeenCalled();
+  expect(result.turns).toHaveLength(1);
+  expect(result.turns[0]?.entries.at(-1)).toMatchObject({
+    text: 'Adjust the retained preview',
   });
 });

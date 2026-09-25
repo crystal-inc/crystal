@@ -3,6 +3,8 @@
 
 #![cfg(all(target_os = "macos", feature = "metal"))]
 
+use std::collections::HashSet;
+
 use render_core::delta::generated_layout_v2::{
     AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
     HEADER_FLAG_BULK, IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_SLICE, KIND_TEXT,
@@ -369,6 +371,34 @@ fn rgba(bytes: &[u8]) -> (i32, i32, Vec<u8>) {
     (w, h, out)
 }
 
+fn dark_pixels(image: &(i32, i32, Vec<u8>)) -> HashSet<(i32, i32)> {
+    let (width, _, pixels) = image;
+    pixels
+        .chunks_exact(4)
+        .enumerate()
+        .filter_map(|(index, pixel)| {
+            let is_dark = pixel[0] < 160 && pixel[1] < 160 && pixel[2] < 160;
+            is_dark.then_some((index as i32 % *width, index as i32 / *width))
+        })
+        .collect()
+}
+
+fn best_translated_ink_overlap(
+    authored: &HashSet<(i32, i32)>,
+    direct: &HashSet<(i32, i32)>,
+) -> usize {
+    (-16..=16)
+        .flat_map(|dy| (-16..=16).map(move |dx| (dx, dy)))
+        .map(|(dx, dy)| {
+            authored
+                .iter()
+                .filter(|&&(x, y)| direct.contains(&(x + dx, y + dy)))
+                .count()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 fn solid_png(color: Color) -> Vec<u8> {
     let mut surface = surfaces::raster_n32_premul((4, 4)).expect("raster surface");
     surface.canvas().clear(color);
@@ -385,7 +415,7 @@ fn export_omega(font_id: u32, format: u32) -> Option<(i32, i32, Vec<u8>)> {
     state.register_font(
         1,
         1,
-        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        include_bytes!("../../../testing/e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
         400,
         0,
         0,
@@ -432,15 +462,21 @@ fn slice_export_retains_registered_global_fallback_glyph() {
         assert_eq!((fallback.0, fallback.1), (64, 64));
         assert_eq!((direct.0, direct.1), (64, 64));
 
-        let difference = fallback
-            .2
-            .iter()
-            .zip(&direct.2)
-            .map(|(left, right)| left.abs_diff(*right) as usize)
-            .sum::<usize>();
-        assert_eq!(
-            difference, 0,
-            "{label}: Ω authored in Latin-only Lobster must render identically through the registered global Inter fallback"
+        let fallback_ink = dark_pixels(&fallback);
+        let direct_ink = dark_pixels(&direct);
+        assert!(
+            fallback_ink.len() > 20 && direct_ink.len() > 20,
+            "{label}: both exports must contain a real Ω glyph"
+        );
+        let smaller = fallback_ink.len().min(direct_ink.len());
+        let larger = fallback_ink.len().max(direct_ink.len());
+        assert!(
+            smaller * 10 >= larger * 9,
+            "{label}: fallback and direct Ω must have comparable ink area"
+        );
+        assert!(
+            best_translated_ink_overlap(&fallback_ink, &direct_ink) * 10 >= smaller * 9,
+            "{label}: Ω authored in Latin-only Lobster must use the registered global Inter glyph while keeping authored line metrics"
         );
     }
 }

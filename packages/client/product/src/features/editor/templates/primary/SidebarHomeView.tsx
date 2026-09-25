@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
+import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
+import { useCallback, useState } from 'react';
 import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
@@ -25,7 +26,6 @@ import {
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
-import { useAiFlowDemoPresence } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
@@ -298,6 +298,14 @@ function AiFlowTaskStatus({
  * instead of introducing a second type scale and a second grey in one column.
  */
 export function SidebarHomeView() {
+  return (
+    <ReactProfilerBoundary id='sidebar'>
+      <SidebarHomeViewContent />
+    </ReactProfilerBoundary>
+  );
+}
+
+function SidebarHomeViewContent() {
   const workSpace = useWorkSpace();
   const tasksWidth = useAppShellLeftPanelController({
     defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
@@ -317,14 +325,12 @@ export function SidebarHomeView() {
       sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
     }),
   });
-  const { runningTaskIds } = useAiFlowDemoPresence();
-  const aiFlowRunningTaskIds = new Set(runningTaskIds);
+  const runningTaskIds = new Set<string>();
   for (const task of workSpace.tasks) {
     const run = workSpace.agentRun(task.id).state;
-    if (run.kind === 'running') aiFlowRunningTaskIds.add(task.id);
+    if (run.kind === 'running') runningTaskIds.add(task.id);
   }
   const rootLayerIds = useSceneRootIds();
-  const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
@@ -528,7 +534,7 @@ export function SidebarHomeView() {
   });
 
   return (
-    <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
+    <Layers.Provider>
       <div
         className='pointer-events-none absolute z-40 flex flex-col'
         style={{
@@ -666,7 +672,7 @@ export function SidebarHomeView() {
                         >
                           <span className='truncate'>{task.title}</span>
                           <AiFlowTaskStatus
-                            running={aiFlowRunningTaskIds.has(task.id)}
+                            running={runningTaskIds.has(task.id)}
                           />
                         </AppShell.Menu.Button>
                       )}
@@ -730,14 +736,15 @@ export function SidebarHomeView() {
                 Layers
               </div>
 
-              <ScrollArea
-                ref={layersScrollContainerRef}
-                className='min-h-0 flex-1'
-              >
-                <div className='pb-2'>
-                  <Layers.Tree />
-                </div>
-              </ScrollArea>
+              {/*
+                The tree scrolls itself. It is virtualized, so the element it
+                measures has to be the one it owns — a scroller above it would
+                make the window depend on a box the tree cannot see, and two
+                nested scrollers would fight over the same wheel.
+              */}
+              <div className='flex min-h-0 flex-1 flex-col'>
+                <Layers.Tree />
+              </div>
             </FloatingContainer>
           </SidebarModuleRegion>
         ) : null}

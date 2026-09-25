@@ -105,11 +105,6 @@ export function TokensToolsMenu({ activeSetId }: TokensToolsMenuProps) {
 
   return (
     <>
-      {/* The picker sits outside the surface on purpose: selecting a row
-       *  collapses it, so an input mounted inside would unmount while the file
-       *  dialog was still open. */}
-      <input {...importPicker.inputProps} />
-
       <button
         ref={setTrigger}
         type='button'

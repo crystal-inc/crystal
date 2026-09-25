@@ -1,4 +1,4 @@
-import { createContext, use, type RefObject } from 'react';
+import { createContext, use } from 'react';
 import type { SceneTargetKey } from '@repo/engine/scene';
 
 export interface LayersContextValue {
@@ -26,9 +26,6 @@ export interface LayersContextValue {
     setEditingPageId: (id: string | null) => void;
     setRenamingNodeId: (id: string | null) => void;
     setLastInteractedRowId: (id: string | null) => void;
-  };
-  meta: {
-    scrollContainerRef: RefObject<HTMLDivElement | null> | null;
   };
 }
 

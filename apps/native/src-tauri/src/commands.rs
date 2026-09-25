@@ -26,7 +26,6 @@
 //!   are unaffected.
 //! - Buffer read-backs (`text_layout_snapshot`, `read_frame_metrics`,
 //!   `sample_pixels`) reply with `tauri::ipc::Response::new(bytes)`;
-//!   `text_extents` replies with a JSON `[w, h]` array.
 //!
 //! ## Liveness contract
 //! Every host-forwarding command maps a missing host (`None`) or a dead render
@@ -424,6 +423,22 @@ fn with_host<T>(
     f(&host).map_err(|_| "host dead".to_string())
 }
 
+/// Actual on-screen Full-frame completion, read without forcing or blocking a render.
+#[tauri::command]
+pub async fn read_presentation_state(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let host = clone_host(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let receipt = host.read_presentation_state().map_err(|_| "host dead".to_string())?;
+        Ok(serde_json::json!({
+            "hostInstance": receipt.host_instance.to_string(),
+            "sceneGeneration": receipt.scene_generation.to_string(),
+            "presentedSceneGeneration": receipt.presented_scene_generation.map(|value| value.to_string()),
+        }))
+    }).await.map_err(|error| error.to_string())?
+}
+
 /// `frame_commit` — ONE engine frame's whole command log, applied indivisibly.
 /// Raw body (the frame wire format; see `render_core::native_api::frame_commit`).
 ///
@@ -553,18 +568,6 @@ pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Resu
 // All four read-backs are request/reply round-trips that block until the render
 // thread answers (a snapshot/metrics read renders until `Full` first), so each
 // runs on the blocking pool via `spawn_blocking` rather than Tauri's main thread.
-
-/// `text_extents` — `{ id }` → JSON `[w, h]`.
-#[tauri::command]
-pub async fn text_extents(state: State<'_, AppState>, id: u32) -> Result<[f32; 2], String> {
-    log_first_command("text_extents");
-    let host = clone_host(state.inner())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        host.text_extents(id).map_err(|_| "host dead".to_string())
-    })
-    .await
-    .map_err(|_| "host dead".to_string())?
-}
 
 /// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
 #[tauri::command]
@@ -1469,9 +1472,9 @@ mod tests {
                     0,
                 )
             }),
-            RegistrationCase::EncodedAsset => {
-                with_host(&state, |host| host.register_asset(id, vec![137, 80, 78, 71]))
-            }
+            RegistrationCase::EncodedAsset => with_host(&state, |host| {
+                host.register_asset(id, vec![137, 80, 78, 71])
+            }),
             RegistrationCase::Rgba => with_host(&state, |host| {
                 host.register_asset_rgba(id, vec![255, 0, 0, 255], 1, 1)
             }),

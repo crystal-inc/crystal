@@ -1027,10 +1027,25 @@ export class SelectionHandler extends BaseInputHandler {
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
     if (!interaction) return { handled: false, releasePointer: false };
+    const cancellationEvent = new PointerEvent('pointercancel', {
+      pointerId: pointerEvent.pointerId,
+      pointerType: pointerEvent.pointerType,
+      isPrimary: pointerEvent.isPrimary,
+      clientX: pointerEvent.clientX,
+      clientY: pointerEvent.clientY,
+      screenX: pointerEvent.screenX,
+      screenY: pointerEvent.screenY,
+      ctrlKey: pointerEvent.ctrlKey,
+      altKey: pointerEvent.altKey,
+      shiftKey: pointerEvent.shiftKey,
+      metaKey: pointerEvent.metaKey,
+      button: pointerEvent.button,
+      buttons: 0,
+    });
     return {
       handled: true,
       releasePointer: true,
-      task: this.trackTerminalTask(interaction.onPointerUp(pointerEvent)),
+      task: this.trackTerminalTask(interaction.onPointerUp(cancellationEvent)),
     };
   }
 

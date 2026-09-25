@@ -63,6 +63,7 @@ describe('test-only embedded WebDriver', () => {
       expect(content).not.toContain('"wdio:');
       expect(content).not.toContain('wdio-webdriver');
       expect(content).not.toContain('crystal-e2e-runtime');
+      expect(content).not.toContain('"remote"');
     }
     expect(packageJson).toMatchObject({
       devDependencies: {
@@ -90,11 +91,30 @@ describe('test-only embedded WebDriver', () => {
               description: 'enables the E2E-only embedded WebDriver',
               windows: ['main'],
               permissions: [
+                'e2e-canvas',
+                'e2e-local-app',
                 'core:default',
                 'dialog:default',
+                'fs:allow-read-file',
                 'fs:allow-write-file',
                 'wdio:default',
                 'wdio-webdriver:default',
+                'crystal-e2e-runtime:allow-runtime-identity',
+                'crystal-e2e-runtime:allow-capabilities',
+                'crystal-e2e-runtime:allow-perform',
+                'crystal-e2e-runtime:allow-begin-held',
+                'crystal-e2e-runtime:allow-release-all',
+              ],
+            },
+            {
+              identifier: 'e2e-local-live',
+              description: 'allows native canvas and test input on the local app',
+              windows: ['main'],
+              local: false,
+              remote: { urls: ['http://localhost:5172/*'] },
+              permissions: [
+                'e2e-canvas',
+                'core:default',
                 'crystal-e2e-runtime:allow-runtime-identity',
                 'crystal-e2e-runtime:allow-capabilities',
                 'crystal-e2e-runtime:allow-perform',
@@ -106,6 +126,17 @@ describe('test-only embedded WebDriver', () => {
         },
       },
     });
+  });
+
+  it('loads app-command permissions only in the instrumented E2E build', () => {
+    const build = readFileSync(resolve(tauriRoot, 'build.rs'), 'utf8');
+    expect(build).toMatch(/if env::var_os\("CARGO_FEATURE_E2E_RUNTIME"\)\.is_some\(\)[\s\S]*permissions_path_pattern\("e2e-permissions\/\*\.toml"\)/);
+    expect(existsSync(resolve(tauriRoot, 'permissions'))).toBe(false);
+    const overlay = JSON.parse(readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'));
+    const remote = overlay.app.security.capabilities.find((capability: { remote?: unknown }) => capability.remote);
+    expect(remote.permissions).toContain('e2e-canvas');
+    expect(remote.permissions).not.toContain('e2e-local-app');
+    expect(remote.permissions).not.toContain('fs:allow-write-file');
   });
 
   it('keeps the native E2E runtime local to Rust and registers exact commands', () => {

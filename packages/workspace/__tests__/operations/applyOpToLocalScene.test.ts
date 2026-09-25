@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   createNode as createEngineNode,
@@ -1124,7 +1125,7 @@ describe('applyOpToLocalScene', () => {
   });
 
   describe('9f — auto-layout + token-binding ghosts', () => {
-    it('applyAutoLayout overrides a host frame children.layout', () => {
+    it('applyAutoLayout overrides a host frame children.flexLayout', () => {
       const graph = createStandaloneSceneGraph();
       const frame = createNode('frame');
       graph.addNode(frame);
@@ -1137,12 +1138,12 @@ describe('applyOpToLocalScene', () => {
       );
 
       const eff = localScene.getEffectiveNode(frame.id)!;
-      expect(eff.components.children?.layout).toBeTruthy();
-      expect(eff.components.children?.layout?.mode).toBeTruthy();
+      expect(eff.components.children?.flexLayout).toBeTruthy();
+      expect(eff.components.children?.flexLayout?.mode).toBeTruthy();
       // Real node untouched.
-      expect(graph.getNode(frame.id)!.components.children?.layout ?? null).toBe(
-        null,
-      );
+      expect(
+        graph.getNode(frame.id)!.components.children?.flexLayout ?? null,
+      ).toBe(null);
     });
 
     it('applyAutoLayout merges a config override onto the default layout', () => {
@@ -1154,21 +1155,25 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'applyAutoLayout',
-          input: { nodeIds: [frame.id], config: { gap: 24 } },
+          input: {
+            nodeIds: [frame.id],
+            config: { distribution: { mode: 'packed', gap: 24 } },
+          },
         },
         localScene.forOwner('test'),
         graph,
       );
 
       expect(
-        localScene.getEffectiveNode(frame.id)!.components.children?.layout?.gap,
+        localScene.getEffectiveNode(frame.id)!.components.children?.flexLayout
+          ?.distribution.gap,
       ).toBe(24);
     });
 
-    it('removeAutoLayout clears children.layout to null on a host frame', () => {
+    it('removeAutoLayout clears children.flexLayout to null on a host frame', () => {
       const graph = createStandaloneSceneGraph();
       const frame = createNode('frame', {
-        children: { layout: { mode: 'horizontal' } as never },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
       });
       graph.addNode(frame);
       const localScene = new LocalScene(graph);
@@ -1180,8 +1185,8 @@ describe('applyOpToLocalScene', () => {
       );
 
       expect(
-        localScene.getEffectiveNode(frame.id)!.components.children?.layout ??
-          null,
+        localScene.getEffectiveNode(frame.id)!.components.children
+          ?.flexLayout ?? null,
       ).toBe(null);
     });
 
@@ -1189,7 +1194,7 @@ describe('applyOpToLocalScene', () => {
       const graph = createStandaloneSceneGraph();
       const bare = createNode('frame');
       const layouted = createNode('frame', {
-        children: { layout: { mode: 'horizontal' } as never },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
       });
       graph.addNode(bare);
       graph.addNode(layouted);
@@ -1207,11 +1212,11 @@ describe('applyOpToLocalScene', () => {
       );
 
       expect(
-        localScene.getEffectiveNode(bare.id)!.components.children?.layout,
+        localScene.getEffectiveNode(bare.id)!.components.children?.flexLayout,
       ).toBeTruthy();
       expect(
-        localScene.getEffectiveNode(layouted.id)!.components.children?.layout ??
-          null,
+        localScene.getEffectiveNode(layouted.id)!.components.children
+          ?.flexLayout ?? null,
       ).toBe(null);
     });
 
@@ -1566,25 +1571,46 @@ describe('applyOpToLocalScene', () => {
       expect(localScene.getEffectiveParentId(child.id)).toBe(grandparent.id);
     });
 
-    it('duplicateNodes ghosts a deep clone of each subtree under the same parent', () => {
+    it('[AL-PROBE-050/054] duplicateNodes preserves current Flex sizing and Token sources', () => {
       const graph = createStandaloneSceneGraph();
       const parent = createNode('frame');
-      const rect = createNode('rect');
+      const layout = {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal' as const,
+        sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+      };
+      const frame = createNode('frame', {
+        children: {
+          flexLayout: layout,
+        },
+        valueSources: {
+          sources: {
+            'layout:gap': { source: '{layout.gap}' },
+            'transform:width': { source: '{layout.width}' },
+          },
+        },
+      });
       graph.addNode(parent);
-      graph.addNode(rect, parent.id);
+      graph.addNode(frame, parent.id);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'duplicateNodes', input: { nodeIds: [rect.id] } },
+        { kind: 'duplicateNodes', input: { nodeIds: [frame.id] } },
         localScene.forOwner('test'),
         graph,
       );
 
       expect(localScene.size().ghosts).toBeGreaterThanOrEqual(1);
       const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
-      expect(ghost.type).toBe('rect');
+      expect(ghost.type).toBe('frame');
       expect(ghost.parentId).toBe(parent.id);
-      expect(ghost.id).not.toBe(rect.id);
+      expect(ghost.id).not.toBe(frame.id);
+      expect(ghost.components.children).toMatchObject(
+        frame.components.children!,
+      );
+      expect(ghost.components.valueSources).toEqual(
+        frame.components.valueSources,
+      );
     });
 
     it('duplicateNodes previews a direct variant as an instance ghost', () => {

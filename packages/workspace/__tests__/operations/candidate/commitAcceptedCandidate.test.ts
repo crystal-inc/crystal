@@ -2,7 +2,7 @@ import {
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
 } from '@repo/engine/serialization';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { canonicalJsonStringify } from '@repo/shared';
 import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -1126,7 +1126,10 @@ describe('commitAcceptedCandidate', () => {
                 fixture.targetParentId!,
                 'children',
                 {
-                  layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal' },
+                  flexLayout: {
+                    ...DEFAULT_FLEX_LAYOUT,
+                    direction: 'horizontal',
+                  },
                 },
               );
             }

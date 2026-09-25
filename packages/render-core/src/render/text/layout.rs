@@ -3,17 +3,18 @@
 //! truncation fit, and stacks them into the public `CachedText`.
 
 use skia_safe::{
-    textlayout::{Paragraph, TextStyle},
+    textlayout::{Paragraph, ParagraphBuilder, ParagraphStyle, TextStyle},
     Paint,
 };
 
 use crate::render::paints::rgba_color;
-use crate::scene::paint_data::{AutoResize, StrokePosition, TextAlign, TextTruncation};
+use crate::scene::paint_data::{AutoResize, ListStyle, StrokePosition, TextAlign, TextTruncation};
 use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
+use super::ink::{decoration_ink, paragraph_ink, union_ink, InkBounds};
 use super::lists::{compute_list_item_indices, list_indent, list_prefix};
-use super::style::{build_paragraph, collect_decoration_overlays};
+use super::style::{build_paragraph, collect_decoration_overlays, letter_spacing_px};
 use super::textcase::build_pm_range;
 use super::{CachedText, DecorationOverlay, ListPrefix, ParagraphPmRange, TextStroke};
 
@@ -112,6 +113,17 @@ impl TextLayoutWorkingBytesCursor {
             };
             if !self.paragraph_admitted {
                 self.bytes = self.bytes.checked_add(self.per_paragraph)?;
+                if !matches!(paragraph.list_style, ListStyle::None) {
+                    // Roman ordinals can exceed a fixed digit count. This bounds
+                    // their input without allocating or scanning a marker string.
+                    let marker_input = text.paragraphs.len().checked_div(1000)?.checked_add(16)?;
+                    let marker_bytes = OPAQUE_PARAGRAPH_WORKING_BYTES.checked_add(
+                        marker_input.checked_mul(TEXT_INPUT_WORKING_BYTES_PER_BYTE)?,
+                    )?;
+                    self.bytes = self.bytes.checked_add(marker_bytes.checked_mul(
+                        1 + usize::from(matches!(text.truncation, TextTruncation::Ending)),
+                    )?)?;
+                }
                 self.paragraph_admitted = true;
                 return Some(TextLayoutWorkingBytesStep::Inspected { font_id: None });
             }
@@ -172,8 +184,7 @@ pub fn layout_text(
 ) -> CachedText {
     // P0 #11: the per-list-run ordinal for every paragraph, computed ONCE from
     // the full flat sequence (document order) — see `compute_list_item_indices`.
-    // Threaded into every `lay_out_paragraph` call below (pass 1, the
-    // truncation re-fit, and the stroke pass) so a marker's number always
+    // Threaded into the fill and truncation re-fit so a marker's number always
     // reflects its position within its OWN list run, not its nesting level.
     let item_indices = compute_list_item_indices(&text.paragraphs);
 
@@ -185,7 +196,6 @@ pub fn layout_text(
             para,
             pi,
             box_w,
-            None,
             None,
             item_indices[pi],
         ));
@@ -209,14 +219,8 @@ pub fn layout_text(
     // count (so a truncated heading's stroke ends with the glyphs, not beyond).
     if let Some(stroke) = stroke {
         if stroke.width > 0.0 {
-            cached.stroke_paragraphs = Some(build_stroke_paragraphs(
-                fonts,
-                text,
-                box_w,
-                &cached,
-                &item_indices,
-                stroke,
-            ));
+            cached.stroke_paragraphs =
+                Some(build_stroke_paragraphs(fonts, text, box_w, &cached, stroke));
             cached.stroke_position = stroke.position;
         }
     }
@@ -236,7 +240,6 @@ fn build_stroke_paragraphs(
     text: &TextData,
     box_w: f32,
     cached: &CachedText,
-    item_indices: &[u32],
     stroke: TextStroke,
 ) -> Vec<Paragraph> {
     // Center strokes at the raw width (the stroke straddles the glyph outline).
@@ -260,16 +263,13 @@ fn build_stroke_paragraphs(
             }
             _ => None,
         };
-        let laid = lay_out_paragraph(
-            fonts,
-            src,
-            slot,
-            box_w,
-            max_lines,
-            Some(&transform),
-            item_indices[slot],
-        );
-        out.push(laid.paragraph);
+        // Stroke paint only consumes glyphs; do not prepare unused markers,
+        // decorations or readback geometry for this parallel paragraph set.
+        let (_, available_width) = paragraph_inset(src, box_w);
+        let mut paragraph =
+            build_paragraph(fonts, src, available_width, max_lines, Some(&transform));
+        paragraph.layout(available_width);
+        out.push(paragraph);
     }
     out
 }
@@ -298,13 +298,44 @@ struct LaidParagraph {
     /// Index of the source paragraph (used by decoration overlays).
     source_index: usize,
     x_origin: f32,
+    inline_spacing_edges: InlineSpacingEdges,
     prefix: Option<ListPrefix>,
     /// Inter-paragraph gap ABOVE this paragraph (0 for the first).
     gap_above: f32,
     /// Decoration overlays measured against THIS layout (re-measured on re-fit).
     overlays: Vec<DecorationOverlay>,
+    /// The band this paragraph's AUTHORED decorations paint, paragraph-local and
+    /// measured against THIS layout — the half of the node's ink that is not a
+    /// glyph, so `paragraph_ink` cannot see it. `None` when no run authors a
+    /// decoration offset or thickness.
+    decoration_ink: Option<InkBounds>,
     /// PM range + source→painted code-unit map for the caret read-back (C.1).
     pm_range: ParagraphPmRange,
+}
+
+/// SkParagraph contributes half of a run's letter spacing outside each end of
+/// an unwrapped paragraph. Auto-width layouts remove those two outer half-gaps
+/// once here so every cache consumer shares the same logical and paint origin.
+#[derive(Clone, Copy, Debug, Default)]
+struct InlineSpacingEdges {
+    leading: f32,
+    trailing: f32,
+}
+
+impl InlineSpacingEdges {
+    fn for_unwrapped_paragraph(para: &TextParagraph) -> Self {
+        let mut runs = para.spans.iter().filter(|span| !span.text.is_empty());
+        let Some(first) = runs.next() else {
+            return Self::default();
+        };
+        let last = runs.next_back().unwrap_or(first);
+        let leading = letter_spacing_px(first) / 2.0;
+        let trailing = letter_spacing_px(last) / 2.0;
+        Self {
+            leading: if leading.is_finite() { leading } else { 0.0 },
+            trailing: if trailing.is_finite() { trailing } else { 0.0 },
+        }
+    }
 }
 
 /// The effective layout width of a paragraph: `box_w` minus its first-line indent
@@ -331,16 +362,26 @@ fn lay_out_paragraph(
     source_index: usize,
     box_w: f32,
     max_lines: Option<usize>,
-    style_transform: Option<&dyn Fn(&TextStyle) -> TextStyle>,
     item_index: u32,
 ) -> LaidParagraph {
     let (x_origin, avail) = paragraph_inset(para, box_w);
-    let mut paragraph = build_paragraph(fonts, para, avail, max_lines, style_transform);
+    // Only auto-width/auto-both reach layout with the sentinel unbounded width.
+    // Wrapped fixed/auto-height needs visual-line edge data; preserve its
+    // existing behavior until the cache represents those lines explicitly.
+    let inline_spacing_edges = if box_w == f32::MAX {
+        InlineSpacingEdges::for_unwrapped_paragraph(para)
+    } else {
+        InlineSpacingEdges::default()
+    };
+    let mut paragraph = build_paragraph(fonts, para, avail, max_lines, None);
     paragraph.layout(avail);
 
     // D5: measure the self-painted offset-underline segments against THIS layout.
     let mut overlays = Vec::new();
     collect_decoration_overlays(&paragraph, para, source_index, &mut overlays);
+    // …and, against the SAME layout, the band every authored decoration paints —
+    // Skia's own underline/strike included, which the overlays do not describe.
+    let decoration_ink = decoration_ink(&paragraph, para);
 
     // Marker geometry: gutter inline x, body first-line baseline (0.7× size).
     let first_span = para.spans.first();
@@ -352,18 +393,36 @@ fn lay_out_paragraph(
         .unwrap_or(body_font_size * 0.8);
     let li = list_indent(para);
     let indent = x_origin - li;
-    let prefix = list_prefix(para, item_index).map(|glyph| ListPrefix {
-        glyph,
-        x: indent + li / 3.0,
-        baseline_y,
-        font_size: body_font_size * 0.7,
-        color: body_color,
+    let prefix = list_prefix(para, item_index).map(|glyph| {
+        let font_size = body_font_size * 0.7;
+        let mut pstyle = ParagraphStyle::new();
+        pstyle.set_text_align(skia_safe::textlayout::TextAlign::Left);
+        let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
+        let mut style = TextStyle::new();
+        style.set_font_size(font_size);
+        style.set_font_families(&["inter-400-normal"]);
+        style.set_color(rgba_color(body_color));
+        builder.push_style(&style);
+        builder.add_text(&glyph);
+        builder.pop();
+        let mut marker = builder.build();
+        marker.layout(f32::INFINITY);
+        let marker_baseline = marker
+            .get_line_metrics_at(0)
+            .map(|m| m.baseline as f32)
+            .unwrap_or(font_size * 0.8);
+        ListPrefix {
+            paragraph: marker,
+            x: indent + li / 3.0,
+            y: baseline_y - marker_baseline,
+        }
     });
 
     LaidParagraph {
         paragraph,
         source_index,
-        x_origin,
+        x_origin: x_origin - inline_spacing_edges.leading,
+        inline_spacing_edges,
         prefix,
         gap_above: if source_index > 0 {
             para.paragraph_spacing
@@ -371,6 +430,7 @@ fn lay_out_paragraph(
             0.0
         },
         overlays,
+        decoration_ink,
         pm_range: build_pm_range(para),
     }
 }
@@ -452,7 +512,6 @@ fn apply_truncation(
                 lp.source_index,
                 box_w,
                 Some(remaining),
-                None,
                 item_indices[lp.source_index],
             );
             // 9b.8 truncated-tail clamp: the re-fit paragraph's PAINTED text ends
@@ -477,6 +536,11 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
     let mut prefixes = Vec::with_capacity(laid.len());
     let mut pm_ranges = Vec::with_capacity(laid.len());
     let mut decoration_overlays = Vec::new();
+    let mut paint_ink: Option<InkBounds> = None;
+    // Widest canonical inline extent across paragraphs. For unwrapped auto
+    // modes this excludes Skia's leading/trailing outer half-gaps; wrapped
+    // modes retain their paragraph-wide intrinsic extent.
+    let mut content_width = 0.0_f32;
     let mut block_y = 0.0_f32;
     // Overlays carry the SOURCE paragraph index; after dropping/reordering on
     // truncation they must point at the cache slot, so remap source → slot.
@@ -490,17 +554,19 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         prefixes.push(lp.prefix);
         pm_ranges.push(lp.pm_range);
         block_offsets.push(block_y);
+        // The node-local ink of this paragraph: glyphs and authored decoration
+        // bands, carried from paragraph space into node space by the same
+        // `(x_origin, block_offset)` pair `paint_text` places the paragraph at.
+        let placed = union_ink(paragraph_ink(&mut lp.paragraph), lp.decoration_ink)
+            .map(|ink| ink.translate(lp.x_origin, block_y));
+        paint_ink = union_ink(paint_ink, placed);
+        content_width = content_width.max(
+            (lp.paragraph.max_intrinsic_width() + lp.x_origin - lp.inline_spacing_edges.trailing)
+                .max(0.0),
+        );
         block_y += lp.paragraph.height();
         paragraphs.push(lp.paragraph);
     }
-    // Widest unwrapped content across paragraphs — drives auto-width sizing and
-    // the C.2 read-back. The paragraph's own x origin (indent + list gutter)
-    // shifts the content right, so include it in the occupied width.
-    let content_width = paragraphs
-        .iter()
-        .zip(x_origins.iter())
-        .map(|(p, x)| p.max_intrinsic_width() + *x)
-        .fold(0.0_f32, f32::max);
     CachedText {
         version,
         box_w,
@@ -515,6 +581,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         total_height: block_y,
         content_width,
         decoration_overlays,
+        paint_ink,
         pm_ranges,
     }
 }

@@ -64,7 +64,7 @@ export class RenderScheduler {
    * After running a frame, should the loop re-arm rAF (vs. sleep)? Re-arm only
    * if more work is queued: an active animation, a fresh `invalidate()` that
    * arrived after `consumeRender()`, or tracker work queued during the frame
-   * (e.g. LOD `markAll` from `systems.update`, or the error-recovery `markAll`).
+   * (for example, an error-recovery `markAll`).
    */
   shouldKeepLooping(trackerHasPending: boolean): boolean {
     return this.animations.size > 0 || this.needsRender || trackerHasPending;

@@ -1,0 +1,21 @@
+{
+  "id": "zoom",
+  "scene": "mixed-4506",
+  "steps": [
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 0.1, "frames": 2 },
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 0.5, "frames": 2 },
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 1.0, "frames": 2 },
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 4.0, "frames": 2 },
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 1.0, "frames": 2 },
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 0.5, "frames": 2 },
+    { "kind": "camera", "phase": "cold", "x": 0, "y": 0, "scale": 0.1, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 0.1, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 0.5, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 1.0, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 4.0, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 1.0, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 0.5, "frames": 2 },
+    { "kind": "camera", "phase": "warm", "x": 0, "y": 0, "scale": 0.1, "frames": 2 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

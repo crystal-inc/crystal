@@ -5,10 +5,13 @@ import {
 import { ActionQueue } from '../../atomic/ActionQueue';
 import { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
+import { PAGE_EMPTY_CANVAS_INTRO_PENDING } from '../../doc/pageKeys';
+import { PAGES } from '../../doc/workspaceRoots';
 import {
   isCanonicalWorkspaceActionRunnerFor,
   WorkspaceActionRunner,
 } from '../../mutations/WorkspaceActionRunner';
+import type { WorkspaceActionScope } from '../../mutations/WorkspaceActionScope';
 import {
   createCandidateImmutableResourceContext,
   executePreparedCandidateOperations,
@@ -150,6 +153,26 @@ interface ParsedCommitInput {
   readonly commitIdempotencyKey: string;
   readonly runner: WorkspaceActionRunner;
 }
+
+/**
+ * Package-internal opaque capability used by the v0.2 atomic bundle writer.
+ * It exposes no mutable plan and is deliberately absent from public barrels.
+ */
+export interface PreparedAcceptedCandidateCommit {
+  readonly kind: 'prepared-accepted-candidate-commit';
+}
+
+interface StoredPreparedAcceptedCandidateCommit {
+  readonly input: ParsedCommitInput;
+  readonly prepared: Awaited<
+    ReturnType<typeof prepareCandidateOperationExecution>
+  > | null;
+}
+
+const PREPARED_ACCEPTED_COMMITS = new WeakMap<
+  PreparedAcceptedCandidateCommit,
+  StoredPreparedAcceptedCandidateCommit
+>();
 
 const COMMIT_INPUT_REQUIRED_KEYS = Object.freeze([
   'workspace',
@@ -484,7 +507,7 @@ function success(
   receipt: CandidateCommitReceiptV1,
   replayed: boolean,
   captureBaselineAuthority: PostInsertEditCaptureBaselineAuthority | null = null,
-): CommitAcceptedCandidateResult {
+): Extract<CommitAcceptedCandidateResult, { readonly ok: true }> {
   const result = { ok: true as const, receipt, replayed } as Extract<
     CommitAcceptedCandidateResult,
     { readonly ok: true }
@@ -718,6 +741,248 @@ function sameStrings(
   );
 }
 
+function executeAcceptedCandidateCommitInCurrentTransaction(
+  input: ParsedCommitInput,
+  prepared: Awaited<
+    ReturnType<typeof prepareCandidateOperationExecution>
+  > | null,
+  scope: WorkspaceActionScope,
+  seam: CandidateCommitTestSeam | undefined,
+): Extract<CommitAcceptedCandidateResult, { readonly ok: true }> {
+  const replay = readReplay(input);
+  if (replay) return success(replay, true);
+  if (!prepared) {
+    fail(
+      'corrupt-commit-ledger',
+      'Prepared candidate replay disappeared before the atomic transaction',
+    );
+  }
+  if (
+    input.workspace.getWorkspaceId() !== input.capability.contextRef.workspaceId
+  ) {
+    fail(
+      'workspace-mismatch',
+      'Commit capability does not belong to the target workspace',
+    );
+  }
+  const now = Date.now();
+  if (!Number.isFinite(now)) {
+    fail('invalid-commit-contract', 'Commit clock returned a non-finite value');
+  }
+  if (Date.parse(input.capability.expiresAt) <= now) {
+    fail('capability-expired', 'Commit capability has expired', {
+      stale: true,
+    });
+  }
+
+  const ledger = candidateCommitLedgerFor(input.workspace);
+  if (ledger.readNonce(input.capability.singleUseNonceHash) !== null) {
+    fail(
+      'capability-used',
+      'Commit capability nonce has already been consumed',
+      { stale: true },
+    );
+  }
+  const relevantTargetHash = hashCandidateCommitRelevantTarget({
+    graph: input.page.sceneGraph,
+    logicalPageId: input.logicalPageId,
+    authorization: input.authorization,
+  });
+  if (relevantTargetHash !== input.capability.expectedRelevantTargetHash) {
+    fail('relevant-target-stale', 'Relevant placement target has changed', {
+      stale: true,
+    });
+  }
+
+  const dependencyState = observeDependencyState(input);
+  if (
+    dependencyState.entries.some(({ state }) => state !== 'authorized') ||
+    hashCandidateCommitDependencyState(
+      dependencyState,
+      input.dependencyReadSet,
+    ) !== input.capability.expectedDependencyStateHash
+  ) {
+    fail('dependency-state-stale', 'Candidate dependency state has changed', {
+      stale: true,
+    });
+  }
+  const placementStateHash = hashCandidateCommitPlacementState({
+    graph: input.page.sceneGraph,
+    logicalPageId: input.logicalPageId,
+    authorization: input.authorization,
+    placementBinding: input.placementBinding,
+    operations: input.operations,
+  });
+  if (placementStateHash !== input.capability.expectedPlacementStateHash) {
+    fail('placement-state-stale', 'Candidate placement state has changed', {
+      stale: true,
+    });
+  }
+
+  const checkpoint = ledger.checkpoint({
+    commitIdempotencyKey: input.commitIdempotencyKey,
+    nonceHash: input.capability.singleUseNonceHash,
+  });
+  scope.onRollback(() => ledger.restore(checkpoint));
+  let previousSnapshotHash: string | undefined;
+  const execution = executePreparedCandidateOperations(prepared, {
+    beforeExecute: () => {
+      previousSnapshotHash = pageSnapshotHash(input.page);
+    },
+    afterOperationApplied: seam?.afterTargetOperationApplied,
+  });
+  // First-node insertion normally schedules this page-local marker cleanup
+  // from a Yjs observer after the write. The canonical commit owns the whole
+  // transition, so settle it inside the same outer transaction instead.
+  const yPage = input.workspace.ydoc
+    .getMap<import('yjs').Map<unknown>>(PAGES)
+    .get(input.page.id);
+  yPage?.delete(PAGE_EMPTY_CANVAS_INTRO_PENDING);
+  if (!previousSnapshotHash) {
+    fail(
+      'apply-failed',
+      'Candidate executor did not expose its validated boundary',
+    );
+  }
+  const boundRootIds = input.placementBinding.rootBindings.map(
+    ({ candidateRootNodeId }) => candidateRootNodeId,
+  );
+  if (!sameStrings(execution.rootIds, boundRootIds)) {
+    fail(
+      'invalid-root-binding',
+      'Committed candidate roots do not match the placement binding',
+    );
+  }
+  // Receipt snapshot fields describe the actual live transition. They
+  // intentionally may differ from the binder's frozen post-placement
+  // provenance hash when an edit outside the exact CAS slice survived.
+  const committedSnapshotHash = pageSnapshotHash(input.page);
+  const touchedParentNodeIds =
+    input.authorization.target.kind === 'child-slot'
+      ? [input.authorization.target.parentId]
+      : [];
+  const receipt = parseCandidateCommitReceipt({
+    commitId: crypto.randomUUID(),
+    commitIdempotencyKey: input.commitIdempotencyKey,
+    capabilityHash: input.capabilityHash,
+    decisionHash: input.capability.decisionHash,
+    operationHash: input.capability.operationHash,
+    placementOperationHash: input.capability.placementOperationHash,
+    copyRiskDecisionHash: input.receiptEvidence.copyRiskDecisionHash,
+    disciplinePolicyHash: input.receiptEvidence.disciplinePolicyHash,
+    previousSnapshotHash,
+    committedSnapshotHash,
+    createdRootNodeIds: boundRootIds,
+    touchedParentNodeIds,
+    undoGroupId: scope.origin.actionId,
+  });
+  ledger.writeSuccess({
+    receipt,
+    nonceHash: input.capability.singleUseNonceHash,
+  });
+  return success(receipt, false);
+}
+
+/** @internal Direct-module seam for the sole v0.2 atomic bundle writer. */
+export async function prepareAcceptedCandidateCommit(
+  rawInput: CommitAcceptedCandidateInput,
+  seam?: Pick<
+    CandidateCommitTestSeam,
+    | 'onDryRunWorkspaceCreated'
+    | 'afterDryRunOperationApplied'
+    | 'beforeTargetCommit'
+  >,
+): Promise<PreparedAcceptedCandidateCommit> {
+  const input = staticParse(snapshotCommitInput(rawInput));
+  const replay = readReplay(input);
+  let prepared: StoredPreparedAcceptedCandidateCommit['prepared'] = null;
+  if (!replay) {
+    if (
+      input.workspace.getWorkspaceId() !==
+      input.capability.contextRef.workspaceId
+    ) {
+      fail(
+        'workspace-mismatch',
+        'Commit capability does not belong to the target workspace',
+      );
+    }
+    const now = Date.now();
+    if (!Number.isFinite(now)) {
+      fail(
+        'invalid-commit-contract',
+        'Commit clock returned a non-finite value',
+      );
+    }
+    if (Date.parse(input.capability.expiresAt) <= now) {
+      fail('capability-expired', 'Commit capability has expired', {
+        stale: true,
+      });
+    }
+    if (
+      candidateCommitLedgerFor(input.workspace).readNonce(
+        input.capability.singleUseNonceHash,
+      ) !== null
+    ) {
+      fail(
+        'capability-used',
+        'Commit capability nonce has already been consumed',
+        { stale: true },
+      );
+    }
+    prepared = await prepareCandidateOperationExecution(
+      {
+        workspace: input.workspace,
+        page: input.page,
+        logicalPageId: input.logicalPageId,
+        resources: input.resources,
+        operations: input.operations,
+        authority: parseCandidateAuthority({
+          mode: 'candidate-place',
+          authorization: input.authorization,
+          guard: guardFromCandidatePlacementBinding(input.placementBinding),
+        }),
+      },
+      seam,
+    );
+    await seam?.beforeTargetCommit?.();
+  }
+  const capability = Object.freeze({
+    kind: 'prepared-accepted-candidate-commit' as const,
+  });
+  PREPARED_ACCEPTED_COMMITS.set(capability, { input, prepared });
+  return capability;
+}
+
+/** @internal Must run inside one caller-owned WorkspaceDoc transaction. */
+export function executePreparedAcceptedCandidateCommit(
+  capability: PreparedAcceptedCandidateCommit,
+  scope: WorkspaceActionScope,
+  seam?: Pick<CandidateCommitTestSeam, 'afterTargetOperationApplied'>,
+): Extract<CommitAcceptedCandidateResult, { readonly ok: true }> {
+  const stored = PREPARED_ACCEPTED_COMMITS.get(capability);
+  if (!stored) {
+    fail(
+      'invalid-commit-contract',
+      'Prepared accepted candidate commit is unknown or already consumed',
+    );
+  }
+  PREPARED_ACCEPTED_COMMITS.delete(capability);
+  return executeAcceptedCandidateCommitInCurrentTransaction(
+    stored.input,
+    stored.prepared,
+    scope,
+    seam,
+  );
+}
+
+/** @internal Shares the exact legacy/v0.2 per-document serialization lane. */
+export function serializeAcceptedCandidateCommit<T>(
+  workspace: WorkspaceDoc,
+  task: () => T | Promise<T>,
+): Promise<T> {
+  return queueFor(workspace).enqueue(task);
+}
+
 function runCommitAction(
   input: ParsedCommitInput,
   prepared: Awaited<ReturnType<typeof prepareCandidateOperationExecution>>,
@@ -727,150 +992,12 @@ function runCommitAction(
     .run('Apply AI design', (_mutation, scope) => {
       let actionResult: CommitAcceptedCandidateResult | undefined;
       input.workspace.ydoc.transact(() => {
-        const replay = readReplay(input);
-        if (replay) {
-          actionResult = success(replay, true);
-          return;
-        }
-        if (
-          input.workspace.getWorkspaceId() !==
-          input.capability.contextRef.workspaceId
-        ) {
-          fail(
-            'workspace-mismatch',
-            'Commit capability does not belong to the target workspace',
-          );
-        }
-        const now = Date.now();
-        if (!Number.isFinite(now)) {
-          fail(
-            'invalid-commit-contract',
-            'Commit clock returned a non-finite value',
-          );
-        }
-        if (Date.parse(input.capability.expiresAt) <= now) {
-          fail('capability-expired', 'Commit capability has expired', {
-            stale: true,
-          });
-        }
-
-        const ledger = candidateCommitLedgerFor(input.workspace);
-        if (ledger.readNonce(input.capability.singleUseNonceHash) !== null) {
-          fail(
-            'capability-used',
-            'Commit capability nonce has already been consumed',
-            {
-              stale: true,
-            },
-          );
-        }
-        const relevantTargetHash = hashCandidateCommitRelevantTarget({
-          graph: input.page.sceneGraph,
-          logicalPageId: input.logicalPageId,
-          authorization: input.authorization,
-        });
-        if (
-          relevantTargetHash !== input.capability.expectedRelevantTargetHash
-        ) {
-          fail(
-            'relevant-target-stale',
-            'Relevant placement target has changed',
-            {
-              stale: true,
-            },
-          );
-        }
-
-        const dependencyState = observeDependencyState(input);
-        if (
-          dependencyState.entries.some(({ state }) => state !== 'authorized') ||
-          hashCandidateCommitDependencyState(
-            dependencyState,
-            input.dependencyReadSet,
-          ) !== input.capability.expectedDependencyStateHash
-        ) {
-          fail(
-            'dependency-state-stale',
-            'Candidate dependency state has changed',
-            {
-              stale: true,
-            },
-          );
-        }
-        const placementStateHash = hashCandidateCommitPlacementState({
-          graph: input.page.sceneGraph,
-          logicalPageId: input.logicalPageId,
-          authorization: input.authorization,
-          placementBinding: input.placementBinding,
-          operations: input.operations,
-        });
-        if (
-          placementStateHash !== input.capability.expectedPlacementStateHash
-        ) {
-          fail(
-            'placement-state-stale',
-            'Candidate placement state has changed',
-            {
-              stale: true,
-            },
-          );
-        }
-
-        const checkpoint = ledger.checkpoint({
-          commitIdempotencyKey: input.commitIdempotencyKey,
-          nonceHash: input.capability.singleUseNonceHash,
-        });
-        scope.onRollback(() => ledger.restore(checkpoint));
-        let previousSnapshotHash: string | undefined;
-        const execution = executePreparedCandidateOperations(prepared, {
-          beforeExecute: () => {
-            previousSnapshotHash = pageSnapshotHash(input.page);
-          },
-          afterOperationApplied: seam?.afterTargetOperationApplied,
-        });
-        if (!previousSnapshotHash) {
-          fail(
-            'apply-failed',
-            'Candidate executor did not expose its validated boundary',
-          );
-        }
-        const boundRootIds = input.placementBinding.rootBindings.map(
-          ({ candidateRootNodeId }) => candidateRootNodeId,
+        actionResult = executeAcceptedCandidateCommitInCurrentTransaction(
+          input,
+          prepared,
+          scope,
+          seam,
         );
-        if (!sameStrings(execution.rootIds, boundRootIds)) {
-          fail(
-            'invalid-root-binding',
-            'Committed candidate roots do not match the placement binding',
-          );
-        }
-        // Receipt snapshot fields describe the actual live transition. They
-        // intentionally may differ from the binder's frozen post-placement
-        // provenance hash when an edit outside the exact CAS slice survived.
-        const committedSnapshotHash = pageSnapshotHash(input.page);
-        const touchedParentNodeIds =
-          input.authorization.target.kind === 'child-slot'
-            ? [input.authorization.target.parentId]
-            : [];
-        const receipt = parseCandidateCommitReceipt({
-          commitId: crypto.randomUUID(),
-          commitIdempotencyKey: input.commitIdempotencyKey,
-          capabilityHash: input.capabilityHash,
-          decisionHash: input.capability.decisionHash,
-          operationHash: input.capability.operationHash,
-          placementOperationHash: input.capability.placementOperationHash,
-          copyRiskDecisionHash: input.receiptEvidence.copyRiskDecisionHash,
-          disciplinePolicyHash: input.receiptEvidence.disciplinePolicyHash,
-          previousSnapshotHash,
-          committedSnapshotHash,
-          createdRootNodeIds: boundRootIds,
-          touchedParentNodeIds,
-          undoGroupId: scope.origin.actionId,
-        });
-        ledger.writeSuccess({
-          receipt,
-          nonceHash: input.capability.singleUseNonceHash,
-        });
-        actionResult = success(receipt, false);
       }, scope.origin);
       if (!actionResult) {
         fail('apply-failed', 'Candidate commit transaction produced no result');

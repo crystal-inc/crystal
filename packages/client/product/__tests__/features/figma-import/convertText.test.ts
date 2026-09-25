@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import { MAX_TEXT_LINES } from '@repo/engine/nodes';
 import { convertText } from '@/features/figma-import/convertText';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
 
@@ -118,6 +119,13 @@ describe('convertText — new container fields default sensibly when omitted', (
     const zeroNode = makeNode() as FigmaNodeChange;
     (zeroNode as unknown as { maxLines: number }).maxLines = 0;
     expect(convertText(zeroNode).maxLines).toBeNull();
+  });
+
+  it('clamps maxLines to the canonical wire-safe limit', () => {
+    const node = makeNode() as FigmaNodeChange;
+    (node as unknown as { maxLines: number }).maxLines = MAX_TEXT_LINES + 1;
+
+    expect(convertText(node).maxLines).toBe(MAX_TEXT_LINES);
   });
 
   it('maps CAP_HEIGHT leadingTrim to cap-height', () => {

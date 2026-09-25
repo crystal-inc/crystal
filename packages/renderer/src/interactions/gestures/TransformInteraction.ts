@@ -18,14 +18,25 @@ import {
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
+  clampLayoutChildSize,
   getNodeAutoLayout,
   hasAutoLayout,
   getNodeConstraints,
+  isCurrentFlexFlowChild,
   parentOwnedTransformFields,
   resolveConstraints,
+  scaleFlexItemBounds,
+  scaleFlexLayoutLengths,
   type ConstraintChildInput,
   type ConstraintPatch,
+  type FlexItemLayout,
 } from '@repo/engine/layout';
+import {
+  FLEX_ITEM_BOUND_BINDING_TARGETS,
+  FLEX_LAYOUT_LENGTH_BINDING_TARGETS,
+  bindingTargetKey,
+  clearValueSourceEntries,
+} from '@repo/engine/tokens';
 import {
   nodeSceneTargets,
   type SceneGraphLike,
@@ -62,8 +73,34 @@ import {
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
+import { DOUBLE_CLICK_THRESHOLD } from '../../config';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
+
+function semanticScaleFactor(
+  original: TransformComponent,
+  update: Partial<TransformComponent>,
+): number | null {
+  const candidates = [
+    original.width !== 0 && update.width !== undefined
+      ? update.width / original.width
+      : null,
+    original.height !== 0 && update.height !== undefined
+      ? update.height / original.height
+      : null,
+  ];
+  const factor = candidates.find(
+    (candidate): candidate is number =>
+      candidate !== null && Number.isFinite(candidate) && candidate > 0,
+  );
+  return factor !== undefined && factor !== 1 ? factor : null;
+}
+
+const FLEX_LAYOUT_SCALE_BINDING_KEYS =
+  FLEX_LAYOUT_LENGTH_BINDING_TARGETS.map(bindingTargetKey);
+
+const FLEX_ITEM_BOUND_SCALE_BINDING_KEYS =
+  FLEX_ITEM_BOUND_BINDING_TARGETS.map(bindingTargetKey);
 
 /** Nothing selected: no boxes, no handles, no scopes to index into. */
 const EMPTY_HIT_GEOMETRY: SelectionHitGeometry = {
@@ -84,9 +121,7 @@ interface TransformState {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
   /** Capture bound to the product document/page/graph active at pointer-down. */
-  creationPropertyCapture:
-    | ((targets: readonly SceneTarget[]) => void)
-    | null;
+  creationPropertyCapture: ((targets: readonly SceneTarget[]) => void) | null;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -152,6 +187,8 @@ interface TransformState {
   /** Final resolved child patches + frame sizes from the last pointermove. */
   lastConstraintPatches: Map<string, ConstraintPatch>;
   lastConstraintSizes: Map<string, { width: number; height: number }>;
+  /** Stable identity of a side-handle click that may begin a double-click. */
+  sideHandleClickKey: string | null;
 }
 
 /**
@@ -266,6 +303,8 @@ function selectedSizeChangesGraph(
 
 export class TransformInteraction implements CanvasInteraction {
   private state: TransformState | null = null;
+  private lastCompletedSideHandleClick: { key: string; at: number } | null =
+    null;
   private cursorSet = false;
   private lastWorldPoint: Point = { x: 0, y: 0 };
   private unsubKeyDown?: () => void;
@@ -361,6 +400,74 @@ export class TransformInteraction implements CanvasInteraction {
     if (!hit) return false;
 
     const graph = this.context.state.getGraph();
+    const sideHandleClickKey =
+      hit.type === 'handle' &&
+      selectedIds.size === 1 &&
+      ['n', 'e', 's', 'w'].includes(hit.position)
+        ? `${[...selectedIds][0]!}:${hit.position}`
+        : null;
+    const now = Date.now();
+    const isRepeatedCompletedSideHandleClick =
+      sideHandleClickKey !== null &&
+      this.lastCompletedSideHandleClick?.key === sideHandleClickKey &&
+      now - this.lastCompletedSideHandleClick.at < DOUBLE_CLICK_THRESHOLD;
+    // A completed click is consumed by the next press. Pointerup will arm a
+    // fresh one when this press also completes without resizing.
+    this.lastCompletedSideHandleClick = null;
+
+    // A double-click on a side handle returns that physical frame axis to Hug.
+    if (
+      (e.detail >= 2 || isRepeatedCompletedSideHandleClick) &&
+      hit.type === 'handle' &&
+      selectedIds.size === 1 &&
+      ['n', 'e', 's', 'w'].includes(hit.position)
+    ) {
+      const id = [...selectedIds][0]!;
+      const node = graph.getNode(id);
+      const layout = node ? getNodeAutoLayout(node) : null;
+      const field =
+        hit.position === 'e' || hit.position === 'w' ? 'width' : 'height';
+      const axis = field === 'width' ? 'horizontal' : 'vertical';
+      if (node && layout) {
+        if (layout.sizing[axis] !== 'hug') {
+          void this.context.state.commit('Resize to Hug', (commitGraph) => {
+            const current = commitGraph.getNode(id);
+            const currentLayout = current ? getNodeAutoLayout(current) : null;
+            if (!current || !currentLayout) return;
+            const flowChildren = commitGraph
+              .getChildIds(id)
+              .map((childId) => commitGraph.getNode(childId))
+              .filter(
+                (child): child is NonNullable<typeof child> => child != null,
+              )
+              .filter(isCurrentFlexFlowChild);
+            const nextLayout = {
+              ...currentLayout,
+              sizing: { ...currentLayout.sizing, [axis]: 'hug' as const },
+              ...(currentLayout.direction === axis && flowChildren.length > 0
+                ? {
+                    distribution: {
+                      ...currentLayout.distribution,
+                      mode: 'packed' as const,
+                    },
+                  }
+                : {}),
+            };
+            commitGraph.updateComponent(id, 'children', {
+              flexLayout: nextLayout,
+            });
+            for (const child of flowChildren) {
+              const item = child.components.layoutChild;
+              if (!item || item.sizing[axis] !== 'fill') continue;
+              commitGraph.updateComponent(child.id, 'layoutChild', {
+                sizing: { ...item.sizing, [axis]: 'fixed' },
+              });
+            }
+          });
+        }
+        return true;
+      }
+    }
 
     // The gesture's start snapshot, in each parent's own space. It comes from
     // the geometry the hit was taken against, so `hit.scopeIndex` indexes the
@@ -524,6 +631,7 @@ export class TransformInteraction implements CanvasInteraction {
       constraintFrames,
       lastConstraintPatches: new Map(),
       lastConstraintSizes: new Map(),
+      sideHandleClickKey,
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
@@ -632,23 +740,34 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    // Auto-layout: strip resize on fields the parent layout owns. Fill sizing
-    // is driven by the layout engine, so a manual drag on those axes would be
-    // overwritten by the next auto-layout projection.
-    for (const [id, partial] of updates) {
-      for (const field of parentOwnedTransformFields(graph, id)) {
-        delete partial[field];
-      }
-    }
-
     // Normalize through the engine-owned per-type write policy so the preview
     // and the persisted transform use the same precision.
     const normalizedUpdates = new Map<string, Partial<TransformComponent>>();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
+      const bounded =
+        node && mode === 'resize'
+          ? {
+              ...partial,
+              ...(partial.width !== undefined && {
+                width: clampLayoutChildSize(
+                  node.components.layoutChild,
+                  'width',
+                  partial.width,
+                ),
+              }),
+              ...(partial.height !== undefined && {
+                height: clampLayoutChildSize(
+                  node.components.layoutChild,
+                  'height',
+                  partial.height,
+                ),
+              }),
+            }
+          : partial;
       normalizedUpdates.set(
         id,
-        node ? normalizeTransformForWrite(node.type, partial) : partial,
+        node ? normalizeTransformForWrite(node.type, bounded) : bounded,
       );
     }
     this.state.lastUpdates = normalizedUpdates;
@@ -859,6 +978,7 @@ export class TransformInteraction implements CanvasInteraction {
       rotationCommitToken,
       rotationSession,
       creationPropertyCapture,
+      sideHandleClickKey,
     } = terminalState;
     const label =
       mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
@@ -871,6 +991,10 @@ export class TransformInteraction implements CanvasInteraction {
     let rotationCommitReceipt: RotationCommitReceipt | null = null;
     try {
       const committedGraph = this.context.state.getGraph();
+      const completedSideHandleClick =
+        mode === 'resize' &&
+        sideHandleClickKey !== null &&
+        !selectedSizeChangesGraph(committedGraph, selectedIds, lastUpdates);
       const shouldCaptureCreationProperties =
         mode !== 'rotate' &&
         creationPropertyCapture !== null &&
@@ -923,32 +1047,90 @@ export class TransformInteraction implements CanvasInteraction {
                 flipHorizontal: partial.flipHorizontal,
               }),
             });
+            const changedBindingKeys = (
+              ['x', 'y', 'width', 'height', 'rotation'] as const
+            ).flatMap((field) =>
+              localPartial[field] !== undefined &&
+              localPartial[field] !== node.components.transform[field]
+                ? [bindingTargetKey({ kind: 'transform', field })]
+                : [],
+            );
+            const scaleFactor =
+              mode === 'scale'
+                ? semanticScaleFactor(node.components.transform, localPartial)
+                : null;
             graph.updateComponent(id, 'transform', localPartial);
+            clearValueSourceEntries(graph, id, changedBindingKeys);
             const points = lastPointUpdates.get(id);
             if (points) graph.updateComponent(id, 'points', points);
 
-            // Manual resize of an auto-layout frame switches the affected
-            // axes to 'fixed' — otherwise the next auto-layout projection
-            // would hug the size back and ignore the user's drag.
             const layout = getNodeAutoLayout(node);
-            if (layout) {
-              const patch: Partial<typeof layout> = {};
+            if (layout && scaleFactor !== null) {
+              graph.updateComponent(id, 'children', {
+                flexLayout: scaleFlexLayoutLengths(layout, scaleFactor),
+              });
+              clearValueSourceEntries(
+                graph,
+                id,
+                FLEX_LAYOUT_SCALE_BINDING_KEYS,
+              );
+            } else if (layout && mode === 'resize') {
+              // Manual resize of an auto-layout frame switches the affected
+              // axes to 'fixed' — otherwise the next auto-layout projection
+              // would hug the size back and ignore the user's drag. Semantic
+              // Scale preserves the authored sizing mode and scales its
+              // physical lengths instead.
+              const sizing = { ...layout.sizing };
+              if (partial.width !== undefined) sizing.horizontal = 'fixed';
+              if (partial.height !== undefined) sizing.vertical = 'fixed';
               if (
-                partial.width !== undefined &&
-                layout.widthSizing !== 'fixed'
+                sizing.horizontal !== layout.sizing.horizontal ||
+                sizing.vertical !== layout.sizing.vertical
               ) {
-                patch.widthSizing = 'fixed';
-              }
-              if (
-                partial.height !== undefined &&
-                layout.heightSizing !== 'fixed'
-              ) {
-                patch.heightSizing = 'fixed';
-              }
-              if (Object.keys(patch).length > 0) {
                 graph.updateComponent(id, 'children', {
-                  layout: { ...layout, ...patch },
+                  flexLayout: { ...layout, sizing },
                 });
+              }
+            }
+
+            // A direct resize takes ownership of a Fill child axis. Persist the
+            // new outer size and its Fixed sizing transition in this gesture's
+            // single atomic receipt so projection cannot snap it back.
+            const parentOwned = parentOwnedTransformFields(graph, id);
+            if (node.components.layoutChild && scaleFactor !== null) {
+              graph.updateComponent(id, 'layoutChild', {
+                bounds: scaleFlexItemBounds(
+                  node.components.layoutChild,
+                  scaleFactor,
+                ),
+              });
+              clearValueSourceEntries(
+                graph,
+                id,
+                FLEX_ITEM_BOUND_SCALE_BINDING_KEYS,
+              );
+            } else if (
+              node.components.layoutChild &&
+              parentOwned.size > 0 &&
+              mode === 'resize'
+            ) {
+              const parent = graph.getParent(id);
+              const parentLayout = parent ? getNodeAutoLayout(parent) : null;
+              if (parentLayout) {
+                const item = node.components.layoutChild;
+                const sizing: FlexItemLayout['sizing'] = { ...item.sizing };
+                if (partial.width !== undefined && parentOwned.has('width')) {
+                  sizing.horizontal = 'fixed';
+                }
+                if (partial.height !== undefined && parentOwned.has('height')) {
+                  sizing.vertical = 'fixed';
+                }
+                if (
+                  sizing.horizontal !== item.sizing.horizontal ||
+                  sizing.vertical !== item.sizing.vertical
+                ) {
+                  graph.updateComponent(id, 'layoutChild', { sizing });
+                }
               }
             }
 
@@ -959,6 +1141,7 @@ export class TransformInteraction implements CanvasInteraction {
             // fixed. Lands inside the same atomic as the transform write so
             // one undo step reverts both.
             if (
+              mode === 'resize' &&
               hasComponent(node, 'text') &&
               (partial.width !== undefined || partial.height !== undefined) &&
               node.components.text.autoResize !== 'fixed'
@@ -993,22 +1176,19 @@ export class TransformInteraction implements CanvasInteraction {
       // Publish coordination only AFTER the atomic succeeded. Publishing inside
       // finalize would leave a stale marker if WorkspaceDoc rolled the action
       // back, causing a later resize to the same dimensions to skip reflow.
-      markConstraintSizesCommitted(
-        committedGraph,
-        lastConstraintSizes,
-      );
+      markConstraintSizesCommitted(committedGraph, lastConstraintSizes);
       if (
         mode === 'rotate' &&
         lastUpdates.size > 0 &&
         rotationEpoch !== null &&
         rotationCommitReceipt !== null
       ) {
-        const committedScopes = resolveScopes(
-          [...selectedIds],
-          committedGraph,
-        );
+        const committedScopes = resolveScopes([...selectedIds], committedGraph);
         rotationSession.commitRotation(rotationCommitReceipt, committedScopes);
       }
+      this.lastCompletedSideHandleClick = completedSideHandleClick
+        ? { key: sideHandleClickKey, at: Date.now() }
+        : null;
     } finally {
       if (rotationCommitReceipt !== null) {
         rotationSession.abortRotationCommit(rotationCommitReceipt);

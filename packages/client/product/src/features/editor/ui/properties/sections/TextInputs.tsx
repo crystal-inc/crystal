@@ -8,6 +8,7 @@ import {
   ListOrdered,
 } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
+import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import {
   MIXED,
@@ -34,7 +35,11 @@ import {
   applyParagraphAttrAtScope,
   applyListKindAtScope,
 } from '@/features/editor/core/text/applyTextEdit';
-import type { ListKind } from '@repo/engine/nodes';
+import {
+  MAX_TEXT_LINES,
+  normalizeTextMaxLines,
+  type ListKind,
+} from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
@@ -91,14 +96,16 @@ const CASE_OPTIONS: ToggleOption<string>[] = [
   },
 ];
 
-const TRIM_OPTIONS: ToggleOption<string>[] = [
-  { value: 'none', title: 'No trim', render: 'Off' },
-  { value: 'cap-height', title: 'Trim to cap-height', render: 'Cap' },
-];
-
 const TRUNCATE_OPTIONS: ToggleOption<string>[] = [
   { value: 'none', title: 'No truncation', render: <Minus size={12} /> },
   { value: 'ending', title: 'Truncate with ellipsis', render: 'A…' },
+];
+
+const AUTO_RESIZE_OPTIONS = [
+  { value: 'auto-width', label: 'Auto width' },
+  { value: 'auto-height', label: 'Auto height' },
+  { value: 'auto-both', label: 'Auto width & height' },
+  { value: 'fixed', label: 'Fixed size' },
 ];
 
 const LIST_STYLE_OPTIONS: ToggleOption<ListKind>[] = [
@@ -338,8 +345,9 @@ export function TextInputs({
     paragraphSpacing,
     textDecoration,
     textCase,
-    leadingTrim,
     textTruncation,
+    autoResize,
+    maxLines,
     listStyle,
   } = result;
 
@@ -539,21 +547,32 @@ export function TextInputs({
             </Properties.Field>
             <Properties.Divider />
             <Properties.Field>
-              <Properties.Row label='Vertical trim'>
-                <ToggleGroup
-                  label='Vertical trim'
-                  options={TRIM_OPTIONS}
-                  value={leadingTrim}
-                  onChange={(v) =>
-                    edit(EDIT_LABEL.leadingTrim, ({ target }) =>
-                      createSetPropertyIntent(
-                        target,
-                        PROPERTY_TARGET.text.leadingTrim,
-                        v as 'none' | 'cap-height',
-                      ),
-                    )
-                  }
-                />
+              <Properties.Row label='Text resize'>
+                <div className='min-w-0 flex-1'>
+                  <Select
+                    aria-label='Text resize'
+                    value={isMixed(autoResize) ? MIXED_SENTINEL : autoResize}
+                    onChange={(value) => {
+                      if (value === MIXED_SENTINEL) return;
+                      edit(EDIT_LABEL.autoResize, ({ target }) =>
+                        createSetPropertyIntent(
+                          target,
+                          PROPERTY_TARGET.text.autoResize,
+                          value as
+                            | 'fixed'
+                            | 'auto-height'
+                            | 'auto-width'
+                            | 'auto-both',
+                        ),
+                      );
+                    }}
+                    options={
+                      isMixed(autoResize)
+                        ? [MIXED_OPTION, ...AUTO_RESIZE_OPTIONS]
+                        : AUTO_RESIZE_OPTIONS
+                    }
+                  />
+                </div>
               </Properties.Row>
             </Properties.Field>
             <Properties.Field>
@@ -602,9 +621,75 @@ export function TextInputs({
                 />
               </Properties.Row>
             </Properties.Field>
+            {textTruncation === 'ending' && autoResize === 'auto-height' && (
+              <Properties.Field>
+                <Properties.Row label='Max lines'>
+                  <MaxLinesInput
+                    value={isMixed(maxLines) ? null : maxLines}
+                    mixed={isMixed(maxLines)}
+                    onCommit={(value) =>
+                      edit(EDIT_LABEL.maxLines, ({ target }) =>
+                        createSetPropertyIntent(
+                          target,
+                          PROPERTY_TARGET.text.maxLines,
+                          value,
+                        ),
+                      )
+                    }
+                  />
+                </Properties.Row>
+              </Properties.Field>
+            )}
           </>
         )}
       </Properties.Stack>
     </Properties.Section>
+  );
+}
+
+function MaxLinesInput({
+  value,
+  mixed,
+  onCommit,
+}: {
+  value: number | null;
+  mixed: boolean;
+  onCommit: (value: number | null) => void;
+}) {
+  const { bindings } = useDraftEditor<number | null, number | null>({
+    external: value,
+    format: (current) => (current === null ? '' : String(current)),
+    parse: (input) => {
+      const trimmed = input.trim();
+      if (trimmed === '') return { ok: true, value: null };
+      const parsed = Number(trimmed);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        return { ok: false, error: 'Enter a positive whole number' };
+      }
+      const normalized = normalizeTextMaxLines(parsed);
+      if (normalized !== parsed) {
+        return {
+          ok: false,
+          error: `Enter a value no greater than ${MAX_TEXT_LINES}`,
+        };
+      }
+      return { ok: true, value: normalized };
+    },
+    onCommit,
+  });
+
+  return (
+    <div className='w-24'>
+      <input
+        {...bindings}
+        type='number'
+        aria-label='Max lines'
+        min={1}
+        max={MAX_TEXT_LINES}
+        step={1}
+        placeholder={mixed ? 'Mixed' : '∞'}
+        className='h-7 w-full rounded border-0 bg-[var(--panel-input-bg)] px-2 text-caption text-foreground outline-none'
+      />
+    </div>
   );
 }

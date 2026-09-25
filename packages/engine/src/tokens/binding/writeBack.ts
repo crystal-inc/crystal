@@ -133,15 +133,29 @@ export function writeResolvedValue(
   ensureCollectionReferenceId(graph, nodeId, target);
 
   switch (target.kind) {
-    case 'transform':
-      // Generic dispatch for x/y/width/height/rotation. Min/max width/height
-      // are scaffolded — TransformComponent doesn't carry those fields yet,
-      // so updateComponent silently drops unknown keys until the scene model
-      // + auto-layout sizing constraints land.
-      graph.updateComponent(nodeId, 'transform', {
-        [target.field]: narrowNumber(literal, baseFontSize),
-      });
+    case 'transform': {
+      const value = narrowNumber(literal, baseFontSize);
+      if (
+        target.field === 'minWidth' ||
+        target.field === 'maxWidth' ||
+        target.field === 'minHeight' ||
+        target.field === 'maxHeight'
+      ) {
+        const item = node.components.layoutChild;
+        if (!item) break;
+        const axis = target.field.endsWith('Width') ? 'horizontal' : 'vertical';
+        const bound = target.field.startsWith('min') ? 'min' : 'max';
+        graph.updateComponent(nodeId, 'layoutChild', {
+          bounds: {
+            ...item.bounds,
+            [axis]: { ...item.bounds[axis], [bound]: value },
+          },
+        });
+        break;
+      }
+      graph.updateComponent(nodeId, 'transform', { [target.field]: value });
       break;
+    }
 
     case 'appearance':
       graph.updateComponent(nodeId, 'appearance', {
@@ -361,12 +375,35 @@ export function writeResolvedValue(
     }
 
     case 'layout': {
-      if (!hasComponent(node, 'children') || !node.components.children.layout)
+      if (
+        !hasComponent(node, 'children') ||
+        !node.components.children.flexLayout
+      )
         break;
-      const cur = node.components.children.layout;
-      graph.updateComponent(nodeId, 'children', {
-        layout: { ...cur, [target.field]: narrowNumber(literal, baseFontSize) },
-      });
+      const current = node.components.children.flexLayout;
+      const value = narrowNumber(literal, baseFontSize);
+      const flexLayout =
+        target.field === 'gap'
+          ? {
+              ...current,
+              distribution: { ...current.distribution, gap: value },
+            }
+          : target.field === 'counterAxisSpacing'
+            ? {
+                ...current,
+                counterAxis: {
+                  ...current.counterAxis,
+                  gap: value,
+                },
+              }
+            : {
+                ...current,
+                padding: {
+                  ...current.padding,
+                  [target.field.slice('padding'.length).toLowerCase()]: value,
+                },
+              };
+      graph.updateComponent(nodeId, 'children', { flexLayout });
       break;
     }
 

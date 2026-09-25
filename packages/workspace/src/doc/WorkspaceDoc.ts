@@ -84,6 +84,19 @@ import {
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
+  /**
+   * Pin the underlying `Y.Doc`'s client id.
+   *
+   * **Test/measurement only.** Yjs assigns a random client id per document
+   * instance by default, and that id reaches every CRDT item id it creates —
+   * it is varint-encoded into every update, so ids of different magnitude
+   * occupy different numbers of bytes. That randomness is required for real
+   * usage: two collaborators sharing a client id would corrupt the CRDT.
+   * Leave this undefined in production so every real client keeps a distinct
+   * random id; only a deterministic harness (or a test asserting on exact
+   * bytes) should ever set it.
+   */
+  readonly clientId?: number;
 }
 
 /** An immutable, self-contained Yjs state capture suitable for rendering. */
@@ -569,6 +582,14 @@ export class WorkspaceDoc {
   private constructor(opts: WorkspaceDocOptions, pooled = false) {
     this.pooled = pooled;
     this.ydoc = new Y.Doc();
+    if (opts.clientId !== undefined) {
+      // `clientID` is a mutable instance property Yjs assigns randomly in
+      // its constructor body, not a `DocOpts` constructor field, so pinning
+      // it means reassigning it here — before this constructor returns and
+      // before any CRDT item is created, so the pinned id is baked into
+      // every item this document ever produces.
+      this.ydoc.clientID = opts.clientId;
+    }
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
 

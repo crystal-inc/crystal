@@ -1,13 +1,22 @@
+import fc from 'fast-check';
+import type {
+  EditDecision,
+  EditTargetContext,
+  PropertyTarget,
+} from '../../src/nodes/propertySchema/types';
 import { describe, expect, it } from 'vitest';
 import {
+  componentFieldTarget,
   getPropertyDefinition,
   resolveEditDecision,
+  resolvePropertyAvailability,
 } from '../../src/nodes/propertySchema/accessors';
 import { NODE_PROPERTY_SCHEMA } from '../../src/nodes/propertySchema/schema';
 import type { BaseNode } from '../../src/nodes/types';
 import type { ComponentLayerId } from '../../src/scene/targets';
 import { bindingTargetToPropertyTarget } from '../../src/tokens/binding/targets';
 import { resolveBindingEditDecision } from '../../src/tokens/binding/scoping';
+import { DEFAULT_FLEX_LAYOUT } from '../../src/layout';
 
 const layerId = (value: string): ComponentLayerId => value as ComponentLayerId;
 
@@ -56,8 +65,224 @@ const fillPaint = {
   itemId: 'fill-1',
   field: 'paint',
 } as const;
+const FLEX_LAYOUT_INSTANCE_AUTHORITY = [
+  {
+    property: componentFieldTarget('children', ['flexLayout', 'direction']),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'sizing',
+      'horizontal',
+    ]),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'sizing',
+      'vertical',
+    ]),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'alignment',
+      'horizontal',
+    ]),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'alignment',
+      'vertical',
+    ]),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'distribution',
+      'mode',
+    ]),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'distribution',
+      'gap',
+    ]),
+    enabled: true,
+  },
+  {
+    property: componentFieldTarget('children', ['flexLayout', 'wrap']),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'counterAxis',
+      'mode',
+    ]),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'counterAxis',
+      'gap',
+    ]),
+    enabled: true,
+  },
+  {
+    property: componentFieldTarget('children', ['flexLayout', 'stacking']),
+    enabled: false,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'padding',
+      'top',
+    ]),
+    enabled: true,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'padding',
+      'right',
+    ]),
+    enabled: true,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'padding',
+      'bottom',
+    ]),
+    enabled: true,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'padding',
+      'left',
+    ]),
+    enabled: true,
+  },
+  {
+    property: componentFieldTarget('children', [
+      'flexLayout',
+      'strokesIncludedInLayout',
+    ]),
+    enabled: false,
+  },
+] as const;
 
 describe('node property schema', () => {
+  it('resolves a property definition once for a whole selection', () => {
+    let reads = 0;
+    const property = {
+      kind: 'component-field',
+      component: 'transform',
+      get path() {
+        reads += 1;
+        return ['width'] as const;
+      },
+    } as const;
+    const targets = Array.from({ length: 100 }, () => ({
+      target: realTarget,
+      node: node(),
+    }));
+    expect(resolveEditDecision({ property, targets })).toEqual({
+      enabled: true,
+    });
+    expect(reads).toBe(1);
+  });
+
+  it('preserves support and restriction precedence across mixed selections', () => {
+    const properties: readonly PropertyTarget[] = [
+      width,
+      fillPaint,
+      { kind: 'component-field', component: 'fills', path: ['fills'] },
+      { kind: 'component-field', component: 'appearance', path: ['locked'] },
+      { kind: 'text-field', field: 'content' },
+    ];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...properties),
+        fc.array(
+          fc.record({
+            kind: fc.constantFrom('rect', 'line', 'frame', 'text'),
+            locked: fc.boolean(),
+            readOnly: fc.boolean(),
+            virtual: fc.boolean(),
+            fill: fc.boolean(),
+          }),
+          { maxLength: 30 },
+        ),
+        (property, specs) => {
+          const targets: EditTargetContext[] = specs.map((spec) => {
+            const value = node();
+            value.type = spec.kind;
+            value.components.appearance.locked = spec.locked;
+            if (spec.fill)
+              value.components.fills = {
+                fills: [
+                  {
+                    referenceId: 'fill-1',
+                    paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+                    opacity: 1,
+                    visible: true,
+                  },
+                ],
+              };
+            return {
+              node: value,
+              target: spec.virtual ? instanceLayerTarget : realTarget,
+              readOnly: spec.readOnly,
+            };
+          });
+          // Frozen aggregation contract: independent single-target decisions,
+          // followed by the previous all-enabled / distinct-reasons rule.
+          const singles = targets.map((target) =>
+            resolveEditDecision({ property, targets: [target] }),
+          );
+          const reasons = new Set(
+            singles.map((d) => (d.enabled ? 'enabled' : d.reason)),
+          );
+          const expected: EditDecision =
+            singles.length === 0
+              ? { enabled: false, reason: 'unsupported' }
+              : singles.every((d) => d.enabled)
+                ? { enabled: true }
+                : reasons.size > 1
+                  ? { enabled: false, reason: 'mixed-selection' }
+                  : singles[0]!;
+          const supported =
+            singles.length > 0 &&
+            singles.every((d) => d.enabled || d.reason !== 'unsupported');
+          expect(resolveEditDecision({ property, targets })).toEqual(expected);
+          expect(resolvePropertyAvailability({ property, targets })).toEqual({
+            supported,
+            decision: expected,
+          });
+          expect(
+            resolvePropertyAvailability({
+              property,
+              targets: [...targets].reverse(),
+            }),
+          ).toEqual({ supported, decision: expected });
+        },
+      ),
+      { seed: 20260910, numRuns: 300 },
+    );
+  });
+
   it('classifies resize and content-driven sizing with their full capability requirements', () => {
     expect(
       getPropertyDefinition({
@@ -83,6 +308,15 @@ describe('node property schema', () => {
     expect(NODE_PROPERTY_SCHEMA.valueSources.fields.sources.kind).toBe(
       'internal',
     );
+  });
+
+  it('keeps current Flex binding identity on exact leaves, not aggregates', () => {
+    expect(NODE_PROPERTY_SCHEMA.children.fields.flexLayout).toMatchObject({
+      bindable: false,
+    });
+    expect(NODE_PROPERTY_SCHEMA.layoutChild.fields.bounds).toMatchObject({
+      bindable: false,
+    });
   });
 
   it('intersects base support with the single instance-layer capability profile', () => {
@@ -112,6 +346,29 @@ describe('node property schema', () => {
         targets: [{ target: instanceLayerTarget, node: styledNode }],
       }),
     ).toEqual({ enabled: true });
+  });
+
+  it('[AL-PROBE-093] allows exactly the six occurrence-owned layout scalars across all sixteen instance Flex leaves', () => {
+    const layoutNode = {
+      ...node({
+        children: { clipContent: false, flexLayout: DEFAULT_FLEX_LAYOUT },
+      }),
+      type: 'frame' as const,
+    };
+
+    for (const { property, enabled } of FLEX_LAYOUT_INSTANCE_AUTHORITY) {
+      expect(
+        resolveEditDecision({
+          property,
+          targets: [{ target: instanceLayerTarget, node: layoutNode }],
+        }),
+        property.path.join('.'),
+      ).toEqual(
+        enabled
+          ? { enabled: true }
+          : { enabled: false, reason: 'restricted-by-instance' },
+      );
+    }
   });
 
   it('binds a collection item nobody has stamped yet — a freshly drawn shape', () => {

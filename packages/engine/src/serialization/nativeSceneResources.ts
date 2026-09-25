@@ -67,6 +67,9 @@ export interface NativeSceneFontResourceV1 {
   readonly family: string;
   readonly weight: number;
   readonly style: 'normal' | 'italic';
+  /** Stable identity of one physical Unicode-subset face within the tuple. */
+  readonly subsetTag?: string;
+  readonly isFallback?: boolean;
   /** Exact resource bytes represented as JSON byte values (0..255). */
   readonly bytes: readonly number[];
   readonly contentHash: string;
@@ -288,6 +291,17 @@ function payloadWithoutHash(
   return payload;
 }
 
+function normalizedResourcePayload(
+  kind: NativeSceneResourceEntryKind,
+  value: Record<string, unknown>,
+): Record<string, unknown> {
+  const payload = payloadWithoutHash(value);
+  if (kind === 'font' && payload.isFallback === false) {
+    delete payload.isFallback;
+  }
+  return payload;
+}
+
 export type NativeSceneResourceEntryKind =
   | 'font'
   | 'image'
@@ -324,9 +338,16 @@ function validateResourceEntryShape(
   requireHash: boolean,
 ): void {
   const payloadKeys = resourceEntryPayloadKeys(kind);
-  const allowed = new Set([...payloadKeys, 'contentHash']);
-  if (requireHash) exactKeys(entry, allowed, label);
-  else {
+  const allowed = new Set([
+    ...payloadKeys,
+    'contentHash',
+    ...(kind === 'font' ? ['subsetTag', 'isFallback'] : []),
+  ]);
+  if (requireHash) {
+    allowedKeys(entry, allowed, label);
+    for (const key of [...payloadKeys, 'contentHash'])
+      if (!(key in entry)) throw new Error(`${label}.${key} is required`);
+  } else {
     allowedKeys(entry, allowed, label);
     for (const key of payloadKeys)
       if (!(key in entry)) throw new Error(`${label}.${key} is required`);
@@ -339,6 +360,10 @@ function validateResourceEntryShape(
       integer(entry.weight, `${label}.weight`, 1, 1000);
       if (entry.style !== 'normal' && entry.style !== 'italic')
         throw new Error(`${label}.style is unsupported`);
+      if ('subsetTag' in entry)
+        string(entry.subsetTag, `${label}.subsetTag`);
+      if ('isFallback' in entry && typeof entry.isFallback !== 'boolean')
+        throw new Error(`${label}.isFallback must be a boolean`);
       bytes(entry.bytes, `${label}.bytes`);
       break;
     case 'image':
@@ -389,7 +414,8 @@ function validateResourceEntryShape(
       if (!Array.isArray(entry.tokenSetStatuses))
         throw new Error(`${label}.tokenSetStatuses must be an array`);
       if (
-        entry.tokenSetStatuses.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets
+        entry.tokenSetStatuses.length >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets
       )
         throw new Error(`${label}.tokenSetStatuses has too many entries`);
       const selectedSetIds = new Set<string>();
@@ -404,7 +430,9 @@ function validateResourceEntryShape(
           );
         selectedSetIds.add(selected.tokenSetId);
         if (
-          !['enabled', 'reference-only', 'disabled'].includes(selected.status as string)
+          !['enabled', 'reference-only', 'disabled'].includes(
+            selected.status as string,
+          )
         )
           throw new Error(`${selectedLabel}.status is invalid`);
       });
@@ -437,7 +465,7 @@ function computeNativeSceneResourceEntryHash(
   kind: NativeSceneResourceEntryKind,
   entry: Record<string, unknown>,
 ): string {
-  const payload = payloadWithoutHash(entry);
+  const payload = normalizedResourcePayload(kind, entry);
   return hashCanonicalJsonValue({ kind, payload });
 }
 
@@ -478,7 +506,7 @@ function withHash<T extends object>(
   value: T,
 ): T & { contentHash: string } {
   const payload = cloneCanonicalJson(
-    payloadWithoutHash(value as Record<string, unknown>),
+    normalizedResourcePayload(kind, value as Record<string, unknown>),
   ) as T;
   return {
     ...payload,
@@ -533,9 +561,7 @@ export function createNativeSceneResourceBundle(
         ? input.tokenSets.map(({ id }) => [id, 'enabled'] as const)
         : Object.entries(input.tokenSetStatuses),
     ),
-    themes: input.themes
-      .map((entry) => withHash('theme', entry))
-      .sort(byId),
+    themes: input.themes.map((entry) => withHash('theme', entry)).sort(byId),
     themeGroups: input.themeGroups
       .map((entry) => withHash('theme-group', entry))
       .sort(byId),
@@ -553,6 +579,11 @@ function byId<T extends { id: string }>(a: T, b: T): number {
 function compareCanonicalStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
+
+// Only this codec can certify an owner, after defensive cloning, complete
+// validation and recursive freezing. Weak keys keep the lifetime tied to callers.
+const verifiedResourceBundles = new WeakSet<object>();
+const verifiedResourceHashes = new WeakMap<object, string>();
 
 export function decodeNativeSceneResourceBundle(
   candidate: unknown,
@@ -581,6 +612,16 @@ export function decodeNativeSceneResourceBundle(
   ) {
     throw new Error('onLimitExceeded must be a function');
   }
+  // Additional caller limits must still be enforced even for a certified owner.
+  if (
+    maxBinaryResourceCount === undefined &&
+    maxBinaryResourceBytes === undefined &&
+    candidate !== null &&
+    typeof candidate === 'object' &&
+    verifiedResourceBundles.has(candidate)
+  ) {
+    return candidate as NativeSceneResourceBundleV2;
+  }
   const throwDecodeLimit = (
     limit: NativeSceneResourceDecodeLimitDetails['limit'],
     actual: number,
@@ -598,18 +639,12 @@ export function decodeNativeSceneResourceBundle(
   const topLevelArrayLimits = new Map<string, number>([
     ['resource bundle.fonts', NATIVE_SCENE_RESOURCE_LIMITS.maxFonts],
     ['resource bundle.images', NATIVE_SCENE_RESOURCE_LIMITS.maxImages],
-    [
-      'resource bundle.tokenSets',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
-    ],
+    ['resource bundle.tokenSets', NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets],
     [
       'resource bundle.tokenSetOrder',
       NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
     ],
-    [
-      'resource bundle.themes',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes,
-    ],
+    ['resource bundle.themes', NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes],
     [
       'resource bundle.themeGroups',
       NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups,
@@ -627,7 +662,10 @@ export function decodeNativeSceneResourceBundle(
       if (topLevelMaximum !== undefined) {
         assertNativeSceneLimit(length, topLevelMaximum, `${path} count`);
       }
-      if (path === 'resource bundle.fonts' || path === 'resource bundle.images') {
+      if (
+        path === 'resource bundle.fonts' ||
+        path === 'resource bundle.images'
+      ) {
         observedBinaryResourceCount += length;
         if (
           maxBinaryResourceCount !== undefined &&
@@ -640,7 +678,11 @@ export function decodeNativeSceneResourceBundle(
           );
         }
       }
-      if (/^resource bundle\.(?:fonts|images)\[(?:0|[1-9]\d*)\]\.bytes$/.test(path)) {
+      if (
+        /^resource bundle\.(?:fonts|images)\[(?:0|[1-9]\d*)\]\.bytes$/.test(
+          path,
+        )
+      ) {
         assertNativeSceneLimit(
           length,
           NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
@@ -663,14 +705,20 @@ export function decodeNativeSceneResourceBundle(
           );
         }
       }
-      if (/^resource bundle\.themes\[(?:0|[1-9]\d*)\]\.tokenSetStatuses$/.test(path)) {
+      if (
+        /^resource bundle\.themes\[(?:0|[1-9]\d*)\]\.tokenSetStatuses$/.test(
+          path,
+        )
+      ) {
         assertNativeSceneLimit(
           length,
           NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
           `${path} count`,
         );
       }
-      if (/^resource bundle\.themeGroups\[(?:0|[1-9]\d*)\]\.themeIds$/.test(path)) {
+      if (
+        /^resource bundle\.themeGroups\[(?:0|[1-9]\d*)\]\.themeIds$/.test(path)
+      ) {
         assertNativeSceneLimit(
           length,
           NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes,
@@ -686,11 +734,7 @@ export function decodeNativeSceneResourceBundle(
           `${path} count`,
         );
       }
-      if (
-        /^resource bundle\.tokenSets\[(?:0|[1-9]\d*)\]\.tokens$/.test(
-          path,
-        )
-      ) {
+      if (/^resource bundle\.tokenSets\[(?:0|[1-9]\d*)\]\.tokens$/.test(path)) {
         assertNativeSceneLimit(
           keyCount,
           NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet,
@@ -730,15 +774,9 @@ export function decodeNativeSceneResourceBundle(
     throw new Error('Too many Token Sets');
   if (themes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes)
     throw new Error('Too many Themes');
-  if (
-    themeGroups.length >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups
-  )
+  if (themeGroups.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups)
     throw new Error('Too many Theme Groups');
-  if (
-    activeThemes.length >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes
-  )
+  if (activeThemes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes)
     throw new Error('Too many active Themes');
 
   let totalBytes = 0;
@@ -788,15 +826,21 @@ export function decodeNativeSceneResourceBundle(
   });
 
   const value = input as unknown as NativeSceneResourceBundleV2;
+  const fallbackFamilies = new Set(
+    value.fonts
+      .filter(({ isFallback }) => isFallback === true)
+      .map(({ family }) => family),
+  );
+  if (fallbackFamilies.size > 1) {
+    throw new Error(
+      'resource bundle fallback fonts must belong to one logical family',
+    );
+  }
   assertSortedUnique(value.fonts, ({ id }) => id, 'font');
   assertSortedUnique(value.images, ({ id }) => id, 'image');
   assertSortedUnique(value.tokenSets, ({ id }) => id, 'Token Set');
   assertSortedUnique(value.themes, ({ id }) => id, 'Theme');
-  assertSortedUnique(
-    value.themeGroups,
-    ({ id }) => id,
-    'Theme Group',
-  );
+  assertSortedUnique(value.themeGroups, ({ id }) => id, 'Theme Group');
   assertSortedUnique(
     value.activeThemes,
     ({ themeGroupId }) => themeGroupId,
@@ -849,7 +893,10 @@ export function decodeNativeSceneResourceBundle(
           `Theme Group "${collection.id}" references missing Theme "${themeId}"`,
         );
   }
-  const ownerByTokenThemeId = new Map<string, NativeSceneTokenThemeGroupResourceV2>();
+  const ownerByTokenThemeId = new Map<
+    string,
+    NativeSceneTokenThemeGroupResourceV2
+  >();
   for (const group of value.themeGroups) {
     for (const themeId of group.themeIds) {
       const existingOwner = ownerByTokenThemeId.get(themeId);
@@ -863,7 +910,9 @@ export function decodeNativeSceneResourceBundle(
   for (const tokenTheme of value.themes) {
     const owner = ownerByTokenThemeId.get(tokenTheme.id);
     if (!owner)
-      throw new Error(`Theme "${tokenTheme.id}" is orphaned without a Theme Group owner`);
+      throw new Error(
+        `Theme "${tokenTheme.id}" is orphaned without a Theme Group owner`,
+      );
     if (owner.id !== tokenTheme.themeGroupId)
       throw new Error(
         `Theme "${tokenTheme.id}" names Theme Group "${tokenTheme.themeGroupId}" but is owned by "${owner.id}"`,
@@ -875,7 +924,9 @@ export function decodeNativeSceneResourceBundle(
         `Active Theme references missing Theme Group "${active.themeGroupId}"`,
       );
     if (!themeIds.has(active.themeId))
-      throw new Error(`Active Theme references missing Theme "${active.themeId}"`);
+      throw new Error(
+        `Active Theme references missing Theme "${active.themeId}"`,
+      );
     const collection = value.themeGroups.find(
       ({ id }) => id === active.themeGroupId,
     )!;
@@ -949,9 +1000,7 @@ export function decodeNativeSceneResourceBundle(
       // means the bundle is not closed.
       const result = resolveFromContext(path, context, undefined, memo);
       if (!isResolved(result))
-        throw new Error(
-          `${label} token "${path}" has an unresolvable source`,
-        );
+        throw new Error(`${label} token "${path}" has an unresolvable source`);
     }
   };
   if (value.themes.length > 0) {
@@ -959,7 +1008,10 @@ export function decodeNativeSceneResourceBundle(
       validateContext(
         contextForStatuses(
           new Map(
-            mode.tokenSetStatuses.map(({ tokenSetId, status }) => [tokenSetId, status]),
+            mode.tokenSetStatuses.map(({ tokenSetId, status }) => [
+              tokenSetId,
+              status,
+            ]),
           ),
         ),
         `Theme "${mode.id}"`,
@@ -996,7 +1048,9 @@ export function decodeNativeSceneResourceBundle(
     );
   }
 
-  return deepFreeze(input as unknown as NativeSceneResourceBundleV2);
+  const bundle = deepFreeze(input as unknown as NativeSceneResourceBundleV2);
+  verifiedResourceBundles.add(bundle);
+  return bundle;
 }
 
 /** Validate the canonical logical-resource graph without manufacturing binary entries. */
@@ -1030,5 +1084,10 @@ export function canonicalizeNativeSceneResourceBundle(input: unknown): string {
 }
 
 export function hashNativeSceneResourceBundle(input: unknown): string {
-  return hashCanonicalJsonValue(decodeNativeSceneResourceBundle(input));
+  const bundle = decodeNativeSceneResourceBundle(input);
+  const retained = verifiedResourceHashes.get(bundle);
+  if (retained !== undefined) return retained;
+  const digest = hashCanonicalJsonValue(bundle);
+  verifiedResourceHashes.set(bundle, digest);
+  return digest;
 }

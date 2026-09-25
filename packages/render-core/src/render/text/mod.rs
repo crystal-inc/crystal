@@ -25,8 +25,11 @@ use skia_safe::{textlayout::Paragraph, Color};
 use crate::scene::paint_data::StrokePosition;
 use crate::text::doc::{TextData, TextParagraph};
 
+mod ink;
 mod layout;
 mod lists;
+mod measurement;
+mod metrics;
 mod paint;
 mod readback;
 mod snapshot;
@@ -36,26 +39,21 @@ mod textcase;
 #[cfg(test)]
 mod tests;
 
+pub use ink::{text_paint_extent, text_vertical_offset, InkBounds};
 pub use layout::{effective_layout_box, layout_text, layout_width};
+pub use measurement::TextMeasurementStore;
+pub use metrics::{
+    encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
+    snapshot_text_layout_payload, FirstLineMetrics, TextLayoutMeasurementError, TextLayoutMetrics,
+    MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+};
 pub(crate) use layout::{
     text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
 };
 pub use paint::{paint_text, paint_text_shadows};
-pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_extents};
+pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for};
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
 pub use textcase::apply_text_case;
-
-/// The AABB HEIGHT a shape should be indexed / culled by. A `Kind::Text` node whose
-/// glyphs overflow its box (content taller than the fixed height) must be covered by
-/// its laid-out `total_height`, not the box: otherwise the tiles BELOW the box
-/// exclude the node, the paint walk prunes it there, and the overflow is ragged-cut
-/// (the "bottom half of a line disappears, worse at higher zoom" bug). Falls back to
-/// the box height for non-text and for text with no cached layout yet (the pre-pass
-/// re-derives the node's tile range the frame it lays out). Only the DOWN direction
-/// matters — the layout starts at the box top (y = 0), so glyphs overflow downward.
-pub fn text_extent_height(box_h: f32, total_height: Option<f32>) -> f32 {
-    box_h.max(total_height.unwrap_or(box_h))
-}
 
 /// CP-D — a STABLE digest of a characters-override string, the second half of the
 /// per-node override-layout cache key `(node_id, text_hash)`. Computed identically
@@ -96,7 +94,33 @@ pub enum OccurrenceTextSource {
     },
 }
 
-/// Collision-safe identity of one effective text layout. The scene revision and
+impl OccurrenceTextSource {
+    fn owner(self) -> u32 {
+        match self {
+            Self::Base { node } => node,
+            Self::Normalized { owner, .. } => owner,
+            Self::Component {
+                values:
+                    OccurrenceComponentValuesSource::Shape { owner }
+                    | OccurrenceComponentValuesSource::Record { owner, .. },
+                ..
+            } => owner,
+        }
+    }
+
+    /// Both stamps share a monotonic source clock. Any relevant mutation is newer
+    /// than BOTH prior stamps, so max is an exact dependency revision, not a hash.
+    /// A pinned export uses its immutable pin for both dependencies.
+    pub(crate) fn revision(
+        self,
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        node: u32,
+    ) -> u64 {
+        pool.text_version(node).max(pool.text_version(self.owner()))
+    }
+}
+
+/// Collision-safe identity of one effective text layout. The input revision and
 /// source location identify the exact authored payload; geometry and stroke are
 /// represented by their wire bits rather than a digest.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -109,6 +133,16 @@ pub struct OccurrenceTextLayoutKey {
 }
 
 impl OccurrenceTextLayoutKey {
+    pub(crate) fn inputs_current(
+        &self,
+        pool: &dyn crate::scene::shapes_pool::ShapeSource,
+        node: u32,
+    ) -> bool {
+        pool.get(node).is_some()
+            && pool.get(self.source.owner()).is_some()
+            && self.revision == self.source.revision(pool, node)
+    }
+
     pub fn new(
         revision: u64,
         source: OccurrenceTextSource,
@@ -240,24 +274,13 @@ pub struct TextStroke {
     pub position: StrokePosition,
 }
 
-/// A list marker (bullet / number) prefix for a paragraph. B.6 fills this in;
-/// B.1 always leaves it `None` (no list rendering yet). The marker is laid out +
-/// painted as its own tiny throwaway paragraph in `paint_text` (1–3 glyphs, only
-/// for list paragraphs — the BODY text is still blitted from the cache). All
-/// geometry is PARAGRAPH-LOCAL: `x` is the marker's inline origin inside the
-/// indent gutter (left of the body text), `baseline_y` the body's first-line
-/// baseline so the marker sits on the same baseline as the text it precedes.
+/// A list marker prepared with its body paragraph. Paint only replays this
+/// paragraph; both handles share the same input validity and retention budget.
 pub struct ListPrefix {
-    pub glyph: String,
-    /// Inline (x) origin of the marker, paragraph-local (sits in the gutter).
+    pub paragraph: Paragraph,
+    /// Paragraph-local origin inside the indent gutter, aligned to the body baseline.
     pub x: f32,
-    /// First-line baseline of the body paragraph (paragraph-local y) — the
-    /// marker is painted to land on the same baseline as the body's first line.
-    pub baseline_y: f32,
-    pub font_size: f32,
-    /// Marker color (the paragraph's first-span color), captured at layout time
-    /// so `paint_text` never reaches back into the scene `TextData`.
-    pub color: u32,
+    pub y: f32,
 }
 
 /// One self-painted underline segment for decision D5 — a run that carries an
@@ -336,7 +359,7 @@ pub struct ParagraphPmRange {
 /// Holds Skia `Paragraph` handles → lives render-side (the scene mirror stays
 /// Skia-free, per the twin invariant).
 pub struct CachedText {
-    /// Matches the node's text-upsert version (`ShapesPool::version_of`). The
+    /// Matches the node's text-input change stamp (`ShapesPool::version_of`). The
     /// pre-pass re-lays out when the live version diverges from this.
     pub version: u64,
     /// The constraint width the paragraphs were laid out at. A change to the
@@ -371,15 +394,26 @@ pub struct CachedText {
     /// List markers per paragraph. B.6 fills these; `None` everywhere in B.1.
     pub prefixes: Vec<Option<ListPrefix>>,
     /// Total block height of all paragraphs stacked. B.7 (vertical-align) and
-    /// the textExtents read-back consume this.
+    /// intrinsic geometry consume this.
     pub total_height: f32,
     /// Max intrinsic (unwrapped) content width across all paragraphs — the width
-    /// the laid-out content actually occupies. Drives auto-width box sizing and
-    /// the C.2 textExtents read-back.
+    /// the laid-out content actually occupies. Drives auto-width box sizing.
     pub content_width: f32,
     /// Self-painted underline segments for D5 offset runs (empty in the common
     /// no-offset case — those runs use Skia's native decoration instead).
     pub decoration_overlays: Vec<DecorationOverlay>,
+    /// WHERE THIS NODE'S MARKS LAND — glyph ink unioned with the bands authored
+    /// decorations paint, node-local, measured from the LAYOUT ORIGIN (before
+    /// the vertical-align shift). `None` when nothing with area is painted
+    /// (empty or whitespace-only text).
+    ///
+    /// Computed ONCE here, at layout time, because `extended_visit` and
+    /// `get_rects_for_range` are pre-pass primitives — the paint walk, the tile
+    /// indexer and the export framing all read it and none of them may lay out.
+    /// Free to be negative and to exceed the box: legal overhang belongs outside
+    /// the logical node (spec invariant 3) and this is what stops it being
+    /// clipped there (invariant 4).
+    pub paint_ink: Option<InkBounds>,
     /// Per-cached-paragraph PM range + (when textCase changes length) the
     /// source→painted code-unit map, in cache-slot order (C.1). Drives the
     /// node-level PM-pos → (paragraph, painted code-unit offset) mapping the

@@ -1,5 +1,6 @@
 import type { LocalScene } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
+import { autoLayoutPaintOrder } from '@repo/engine/layout';
 
 /**
  * One merged node entry: the (override-merged) node plus its EFFECTIVE parent.
@@ -14,6 +15,23 @@ export interface MergedEntry {
   readonly node: BaseNode;
   /** The effective parent id (`null` = root) the entry was visited under. */
   readonly parentId: string | null;
+}
+
+/** Effective siblings in canvas paint order, independent from structural order. */
+export function orderedEffectiveChildEntries(
+  localScene: LocalScene,
+  parentId: string | null,
+): ReturnType<LocalScene['getEffectiveChildEntries']> {
+  const entries = localScene.getEffectiveChildEntries(parentId);
+  if (parentId === null) return entries;
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  return autoLayoutPaintOrder(
+    localScene.getEffectiveNode(parentId),
+    entries.map((entry) => entry.id),
+  ).flatMap((id) => {
+    const entry = byId.get(id);
+    return entry ? [entry] : [];
+  });
 }
 
 /**
@@ -44,7 +62,7 @@ export function mergedEntries(localScene: LocalScene): readonly MergedEntry[] {
   const ordered: MergedEntry[] = [];
 
   const visit = (parentId: string | null): void => {
-    for (const entry of localScene.getEffectiveChildEntries(parentId)) {
+    for (const entry of orderedEffectiveChildEntries(localScene, parentId)) {
       ordered.push({ node: entry.node, parentId });
       visit(entry.id);
     }

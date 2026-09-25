@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
+import type { AiChatDraft } from '@/features/editor/ai-chat/useAiChatTasks';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,7 @@ import {
   terminalAgentRun,
   transcriptItemIds,
 } from './_agentRunFixtures';
+import { pickFiles as hostPickFiles } from '../../_setup/clientHost';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -37,9 +39,21 @@ const INITIAL_TASK: AiTask = {
 };
 
 const AVAILABLE_MODELS = [
-  { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
-  { id: 'claude-opus', displayName: 'Claude Opus' },
-  { id: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
+  {
+    id: 'claude-sonnet',
+    displayName: 'Claude Sonnet',
+    continuationFamily: 'claude',
+  },
+  {
+    id: 'claude-opus',
+    displayName: 'Claude Opus',
+    continuationFamily: 'claude',
+  },
+  {
+    id: 'gpt-5.6-terra',
+    displayName: 'GPT-5.6 Terra',
+    continuationFamily: 'codex',
+  },
 ] as const;
 
 function reopenedTask(input: {
@@ -151,7 +165,184 @@ function HeaderHarness() {
 
 afterEach(cleanup);
 
+function AttachedDraftHarness({
+  text,
+  ...props
+}: Pick<ComponentProps<typeof AiChatSpace>, 'onSendMessage'> & {
+  text: string;
+}) {
+  const [draft, setDraft] = useState<AiChatDraft>({
+    text,
+    attachments: [
+      {
+        id: 'reference-1',
+        path: '/tmp/reference.png',
+        name: 'reference.png',
+        kind: 'image',
+      },
+    ],
+  });
+  return (
+    <AiChatSpace
+      task={INITIAL_TASK}
+      availableModels={AVAILABLE_MODELS}
+      onSelectModel={vi.fn()}
+      draft={draft}
+      onDraftChange={setDraft}
+      {...props}
+    />
+  );
+}
+
 describe('AiChatSpace', () => {
+  it('uses the shared picker for native attachment references', async () => {
+    const user = userEvent.setup();
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: 'brief.md',
+          localReference: {
+            path: '/Users/example/brief.md',
+            name: 'brief.md',
+          },
+          toFile: async () => new File(['brief'], 'brief.md'),
+        },
+      ],
+    });
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+
+    await waitFor(() => expect(screen.getByText('brief.md')).toBeTruthy());
+    expect(hostPickFiles).toHaveBeenCalledWith({ selection: 'multiple' });
+  });
+
+  it('explains unsupported attachments and preserves the draft until the user removes them', async () => {
+    const send = vi.fn(() => true);
+    const { user } = await renderWithDoc(
+      <AttachedDraftHarness
+        text='Use the attached reference'
+        onSendMessage={send}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
+    expect(
+      document.getElementById(input.getAttribute('aria-describedby') ?? '')
+        ?.textContent,
+    ).toBe(
+      'Attachments cannot be sent in this chat yet. Remove them to send your message.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(input);
+    await user.keyboard('{Enter}');
+    expect(send).not.toHaveBeenCalled();
+    expect(input.value).toBe('Use the attached reference');
+    await user.click(
+      screen.getByRole('button', { name: 'Remove reference.png' }),
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(false);
+    expect(input.hasAttribute('aria-describedby')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(send).toHaveBeenCalledExactlyOnceWith('Use the attached reference');
+  });
+
+  it.each([true, false])(
+    'accepts typing and send with production cancel and directInput=%s',
+    async (directInput) => {
+      const cancel = vi.fn();
+      const sendMessage = vi.fn(() => true);
+      const { user } = await renderWithDoc(
+        <AiChatSpace
+          task={INITIAL_TASK}
+          availableModels={AVAILABLE_MODELS}
+          onSelectModel={vi.fn()}
+          onSendMessage={sendMessage}
+          agentRun={{
+            ...runningAgentRun('root', {
+              root: agentNode({
+                id: 'root',
+                parentId: null,
+                label: 'Root',
+                directInput,
+              }),
+            }),
+            cancel,
+          }}
+        />,
+      );
+      const input = screen.getByRole('textbox', { name: 'Ask AI' });
+      await user.type(input, 'Keep the sidebar');
+      await user.click(screen.getByRole('button', { name: 'Send' }));
+      expect(sendMessage).toHaveBeenCalledWith('Keep the sidebar');
+      expect(cancel).not.toHaveBeenCalled();
+      await user.click(screen.getByRole('button', { name: 'Stop generation' }));
+      expect(cancel).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('stops only the selected capable child through its activity menu', async () => {
+    const stop = vi.fn();
+    const cancel = vi.fn();
+    const { user } = await renderWithDoc(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          ...runningAgentRun(
+            'root',
+            {
+              root: agentNode({ id: 'root', parentId: null, label: 'Root' }),
+              child: agentNode({
+                id: 'child',
+                parentId: 'root',
+                label: 'Header worker',
+              }),
+              sibling: agentNode({
+                id: 'sibling',
+                parentId: 'root',
+                label: 'Footer worker',
+                targetedStop: false,
+              }),
+            },
+            { stop },
+          ),
+          cancel,
+        }}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Actions for Footer worker' }),
+    ).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Actions for Header worker' }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Stop Header worker' }),
+    );
+    expect(stop).toHaveBeenCalledExactlyOnceWith('child');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'Open Footer worker' }),
+    ).toBeTruthy();
+  });
+
   it('keeps native canvas work headless in the running conversation', async () => {
     await renderWithDoc(
       <AiChatSpace
@@ -358,7 +549,7 @@ describe('AiChatSpace', () => {
     await user.click(send);
 
     expect(onSendMessage).toHaveBeenCalledOnce();
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
     expect(send.disabled).toBe(true);
 
     view.rerender(
@@ -385,7 +576,7 @@ describe('AiChatSpace', () => {
     await user.click(send);
     expect(onSendMessage).toHaveBeenCalledTimes(2);
     expect(onSendMessage).toHaveBeenLastCalledWith('Steer the active root');
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
     expect(send.disabled).toBe(true);
 
     failInitialSubmission(new Error('Stale initial persistence failure'));
@@ -393,7 +584,7 @@ describe('AiChatSpace', () => {
     await Promise.resolve();
     expect(screen.queryByText('Stale initial persistence failure')).toBeNull();
     expect(input.value).toBe('');
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
 
     finishActiveSubmission();
     await waitFor(() => expect(input.disabled).toBe(false));
@@ -474,6 +665,11 @@ describe('AiChatSpace', () => {
     expect(modelSelect.getAttribute('aria-disabled')).toBeNull();
 
     await user.click(modelSelect);
+    expect(
+      screen
+        .getByRole('listbox')
+        .querySelector('[data-floating-container][data-tone="inverted"]'),
+    ).not.toBeNull();
     expect(screen.queryByRole('option', { name: 'Claude Haiku' })).toBeNull();
     await user.click(screen.getByRole('option', { name: 'GPT-5.6 Terra' }));
 
@@ -494,7 +690,13 @@ describe('AiChatSpace', () => {
     });
     const send = within(composer).getByRole('button', { name: 'Send' });
 
-    expect(Array.from(actions.children)).toEqual([modelSelect, send]);
+    expect(Array.from(actions.children)).toEqual([
+      modelSelect.parentElement,
+      send,
+    ]);
+    expect(
+      screen.getByRole('combobox', { name: 'Design approval mode' }),
+    ).toBeTruthy();
     expect(modelSelect.style.background).toBe('transparent');
     expect(modelSelect.classList.contains('rounded-md')).toBe(false);
     expect(modelSelect.classList.contains('text-app-label-muted')).toBe(true);
@@ -512,8 +714,8 @@ describe('AiChatSpace', () => {
     const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
     expect(modelSelect.getAttribute('aria-disabled')).toBeNull();
     await user.click(modelSelect);
-    await user.click(screen.getByRole('option', { name: 'GPT-5.6 Terra' }));
-    expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
+    await user.click(screen.getByRole('option', { name: 'Claude Opus' }));
+    expect(modelSelect.textContent).toContain('Claude Opus');
   });
 
   it('keeps a reopened nonterminal turn uncertain and disables another send', async () => {
@@ -527,7 +729,7 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
     ).toBe(true);
@@ -564,14 +766,74 @@ describe('AiChatSpace', () => {
     },
   ])(
     'restores a $name turn without changing its retry truth',
-    async ({ task, message, disabled }) => {
+    async ({ task, message }) => {
       await renderWithDoc(<Harness initialTask={task} />);
 
       expect(screen.getByRole('alert').textContent).toBe(message);
       expect(
         screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
           .disabled,
-      ).toBe(disabled);
+      ).toBe(false);
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+          .disabled,
+      ).toBe(true);
+    },
+  );
+
+  it.each([false, true])(
+    'places the failure notice below the stopped timer and any streamed answer (answer: %s)',
+    async (hasAnswer) => {
+      const task = reopenedTask({
+        status: 'failed',
+        error: 'The agent could not complete this turn',
+      });
+      const root = agentNode({
+        id: 'root',
+        parentId: null,
+        label: 'Root',
+        status: 'failed',
+        transcript: hasAnswer
+          ? [
+              {
+                kind: 'message',
+                id: 'streamed-answer',
+                role: 'assistant',
+                content: 'The design request could not be completed.',
+              },
+            ]
+          : [],
+        transcriptTurnIdByItemId: { 'streamed-answer': 'turn-1' },
+      });
+      const run = terminalAgentRun('root', { root });
+      await renderWithDoc(
+        <AiChatSpace
+          task={task}
+          availableModels={AVAILABLE_MODELS}
+          onSelectModel={vi.fn()}
+          onSendMessage={vi.fn()}
+          agentRun={{
+            ...run,
+            state: {
+              ...run.state,
+              outcome: 'failed',
+              timing: { startedAt: 0, endedAt: 108000 },
+            },
+          }}
+        />,
+      );
+      const notice = screen.getByRole('alert');
+      expect(
+        screen.getByRole('timer').compareDocumentPosition(notice) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      if (hasAnswer) {
+        expect(
+          screen
+            .getByText('The design request could not be completed.')
+            .compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      }
     },
   );
 
@@ -672,7 +934,11 @@ describe('AiChatSpace', () => {
       expect(notice.previousElementSibling?.textContent).toBe(
         'Persisted prompt',
       );
-      expect(notice.nextElementSibling?.textContent).toBe('Retry safely');
+      expect(
+        notice.compareDocumentPosition(
+          within(transcript).getByText('Retry safely'),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
       expect(within(transcript).getByText('Completed later')).toBeTruthy();
       expect(
         screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
@@ -726,21 +992,15 @@ describe('AiChatSpace', () => {
     expect(
       userMessage.closest('[data-message-role]')?.classList.contains('ml-auto'),
     ).toBe(true);
-    expect(
-      userMessage
-        .closest('[data-message-role]')
-        ?.classList.contains('bg-[var(--panel-input-bg)]'),
-    ).toBe(true);
+    expect(userMessage.classList.contains('bg-[var(--panel-input-bg)]')).toBe(
+      true,
+    );
     expect(
       userMessage
         .closest('[data-message-role]')
         ?.classList.contains('bg-app-control-hover'),
     ).toBe(false);
-    expect(
-      userMessage
-        .closest('[data-message-role]')
-        ?.classList.contains('rounded-[12px]'),
-    ).toBe(true);
+    expect(userMessage.classList.contains('rounded-[12px]')).toBe(true);
     expect(
       userMessage
         .closest('[data-message-role]')
@@ -758,8 +1018,8 @@ describe('AiChatSpace', () => {
     ).toBe(false);
     for (const message of [userMessage, assistantMessage]) {
       const container = message.closest('[data-message-role]');
-      expect(container?.classList.contains('text-label')).toBe(true);
-      expect(container?.classList.contains('text-title')).toBe(false);
+      expect(container?.classList.contains('text-title')).toBe(true);
+      expect(container?.classList.contains('leading-6')).toBe(true);
     }
   });
 
@@ -816,7 +1076,7 @@ describe('AiChatSpace', () => {
     ).toBeTruthy();
   });
 
-  it('presents a provider delegation with the shared timer and one container per subagent', async () => {
+  it('presents a provider delegation with the shared timer and one shared agent table', async () => {
     const startedAt = Date.now();
     await renderWithDoc(
       <AiChatSpace
@@ -871,16 +1131,16 @@ describe('AiChatSpace', () => {
 
     const timer = screen.getByRole('timer');
     expect(timer.textContent).toMatch(/^Working for \d+s$/);
-    expect(timer.classList.contains('-mb-2')).toBe(true);
-    expect(timer.classList.contains('text-label')).toBe(true);
-    expect(timer.classList.contains('text-title')).toBe(false);
+    expect(timer.className).not.toMatch(/-mb-/);
+    expect(timer.classList.contains('text-title')).toBe(true);
+    expect(timer.classList.contains('leading-6')).toBe(true);
     const activity = screen.getByRole('status', {
-      name: '1 subagent working',
+      name: '1 agent working',
     });
     expect(within(activity).getByText('Layout agent')).toBeTruthy();
     expect(within(activity).getByText('Content agent')).toBeTruthy();
-    expect(within(activity).getByText('Working')).toBeTruthy();
-    expect(within(activity).getByText('Done')).toBeTruthy();
+    expect(within(activity).getByRole('img', { name: 'Working' })).toBeTruthy();
+    expect(within(activity).getByRole('img', { name: 'Done' })).toBeTruthy();
     expect(screen.queryByText('In progress')).toBeNull();
     expect(
       activity.closest('[data-transcript-item-kind="delegation"]')?.classList,
@@ -1130,8 +1390,8 @@ describe('AiChatSpace', () => {
       expect(row.className).not.toMatch(/rounded/);
       expect(row.classList).toContain('text-app-label-muted');
       expect(row.classList).toContain('min-h-6');
-      expect(row.classList).toContain('-mt-4');
-      expect(row.classList).toContain('gap-1.5');
+      expect(row.className).not.toMatch(/-mt-/);
+      expect(row.classList).toContain('gap-3');
     }
     expect(screen.getByText('Reasoning')).toBeTruthy();
     expect(screen.queryByText(command)).toBeNull();
@@ -1849,8 +2109,75 @@ describe('AiChatSpace', () => {
     expect(
       within(screen.getByRole('log', { name: 'Conversation' }))
         .getAllByText('Repeat this')
-        .map((message) => message.getAttribute('data-transcript-item-id')),
+        .map((message) =>
+          message
+            .closest('[data-transcript-item-id]')
+            ?.getAttribute('data-transcript-item-id'),
+        ),
     ).toEqual(['durable-first', 'durable-second']);
+  });
+
+  it('renders persisted commentary and canvas result as separate messages after reopening', async () => {
+    const task = conversationToAiTask({
+      version: 1,
+      id: 'reopened-design',
+      workspaceId: 'workspace',
+      title: 'Design',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'session',
+      turns: [
+        {
+          id: 'turn-complete',
+          createdAt: 1,
+          status: 'completed',
+          entries: [
+            {
+              kind: 'user-message',
+              id: 'request',
+              createdAt: 1,
+              text: 'Create a page',
+            },
+            {
+              kind: 'assistant-message',
+              id: 'answer',
+              createdAt: 2,
+              parts: [
+                {
+                  kind: 'text',
+                  phase: 'commentary',
+                  text: 'Building the layout.',
+                },
+                { kind: 'text', phase: 'unknown', text: 'Adding the cards.' },
+                {
+                  kind: 'text',
+                  phase: 'final',
+                  text: 'The design is saved to canvas.',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    await renderWithDoc(
+      <AiChatSpace
+        task={task}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+      />,
+    );
+    const messages = screen
+      .getByRole('log', { name: 'Conversation' })
+      .querySelectorAll('[data-message-role="assistant"]');
+    expect([...messages].map((message) => message.textContent)).toEqual([
+      'Building the layout.',
+      'Adding the cards.',
+      'The design is saved to canvas.',
+    ]);
   });
 
   it('keeps one canonical durable assistant message over native multipart output', async () => {
@@ -2003,7 +2330,7 @@ describe('AiChatSpace', () => {
     expect(input.disabled).toBe(false);
   });
 
-  it('uses the shared 14px title scale for the AI task title', async () => {
+  it('matches chat text size with regular weight for the AI task title', async () => {
     await renderWithDoc(<HeaderHarness />);
 
     const heading = screen.getByRole('heading', {
@@ -2013,7 +2340,7 @@ describe('AiChatSpace', () => {
 
     expect(heading.classList.contains('text-title')).toBe(true);
     expect(heading.classList.contains('text-label')).toBe(false);
-    expect(heading.classList.contains('font-medium')).toBe(true);
+    expect(heading.classList.contains('font-normal')).toBe(true);
   });
 
   it('renames the task through the actions menu', async () => {

@@ -43,84 +43,91 @@ const ZERO_FRAME_METRICS: NativeFrameMetricsSnapshot = {
   nativeGpu: null,
 };
 
-function toPair(result: unknown): { width: number; height: number } | null {
-  if (!Array.isArray(result) || result.length < 2) return null;
-  const [width, height] = result;
-  return typeof width === 'number' && typeof height === 'number'
-    ? { width, height }
-    : null;
-}
-
 export class NativeReadCache {
   private readonly invoke: ReadInvoke;
   private readonly isHostAlive: () => boolean;
-  private readonly extents = new Map<number, { width: number; height: number } | null>();
+  private readonly canReadText: () => boolean;
+  private readonly onLayoutSnapshotAvailable: () => void;
   private readonly snapshots = new Map<number, Uint8Array | null>();
   private readonly inflight = new Set<string>();
   private metrics: NativeFrameMetricsSnapshot | null = null;
   private textEpoch = 0;
   private lifecycleGeneration = 0;
 
-  constructor(invoke: ReadInvoke, isHostAlive: () => boolean) {
+  constructor(
+    invoke: ReadInvoke,
+    isHostAlive: () => boolean,
+    canReadText: () => boolean,
+    onLayoutSnapshotAvailable: () => void,
+  ) {
     this.invoke = invoke;
     this.isHostAlive = isHostAlive;
+    this.canReadText = canReadText;
+    this.onLayoutSnapshotAvailable = onLayoutSnapshotAvailable;
   }
 
   invalidateText(): void {
     this.textEpoch += 1;
-    this.extents.clear();
     this.snapshots.clear();
   }
 
-  textExtents(nodeId: number): { width: number; height: number } | null {
-    if (this.extents.has(nodeId)) return this.extents.get(nodeId) ?? null;
-    const epoch = this.textEpoch;
-    this.refresh(`extents:${nodeId}`, () => this.textEpoch === epoch, async (isCurrent) => {
-      const result = await this.invoke('text_extents', { id: nodeId });
-      if (isCurrent()) this.extents.set(nodeId, toPair(result));
-    });
-    return null;
-  }
-
   layoutSnapshot(nodeId: number): Uint8Array | null {
-    if (this.snapshots.has(nodeId)) return this.snapshots.get(nodeId) ?? null;
+    if (!this.canReadText()) return null;
+    const snapshot = this.snapshots.get(nodeId);
+    if (snapshot != null) return snapshot;
     const epoch = this.textEpoch;
-    this.refresh(`snapshot:${nodeId}`, () => this.textEpoch === epoch, async (isCurrent) => {
-      const result = await this.invoke('text_layout_snapshot', { id: nodeId });
-      if (isCurrent()) this.snapshots.set(nodeId, decodeNativeBytes(result));
-    });
+    this.refresh(
+      `snapshot:${nodeId}`,
+      () => this.textEpoch === epoch,
+      async (isCurrent) => {
+        const result = await this.invoke('text_layout_snapshot', {
+          id: nodeId,
+        });
+        if (!isCurrent()) return;
+        const decoded = decodeNativeBytes(result);
+        // Native returns an empty byte vector when the requested revision has no
+        // snapshot yet. Keep that as a miss so the next poll retries it.
+        const snapshot =
+          decoded !== null && decoded.byteLength > 0 ? decoded : null;
+        this.snapshots.set(nodeId, snapshot);
+        if (snapshot !== null) this.onLayoutSnapshotAvailable();
+      },
+    );
     return null;
   }
 
   readFrameMetrics(): NativeFrameMetricsSnapshot {
     const generation = this.lifecycleGeneration;
-    this.refresh('frame_metrics', () => this.lifecycleGeneration === generation, async (isCurrent) => {
-      const result = await this.invoke('read_frame_metrics');
-      const bytes = decodeNativeBytes(result);
-      if (bytes && isCurrent()) {
-        const buffer = bytes.slice().buffer;
-        this.metrics = {
-          ...parseFrameMetrics(buffer),
-          // The native block is APPENDED after the shared layout, so the shared
-          // decoder above reads the same buffer and simply ignores it.
-          // Two appended blocks, in the order the render thread writes them:
-          // GPU first, present LAST (its decoder recovers a shared-layout skew
-          // by looking at the tail).
-          nativeGpu: parseNativeGpuMetrics(buffer, FRAME_METRICS_BYTES),
-          nativePresent: parseNativePresentMetrics(
-            buffer,
-            FRAME_METRICS_BYTES + NATIVE_GPU_METRICS_BYTES,
-          ),
-        };
-      }
-    });
+    this.refresh(
+      'frame_metrics',
+      () => this.lifecycleGeneration === generation,
+      async (isCurrent) => {
+        const result = await this.invoke('read_frame_metrics');
+        const bytes = decodeNativeBytes(result);
+        if (bytes && isCurrent()) {
+          const buffer = bytes.slice().buffer;
+          this.metrics = {
+            ...parseFrameMetrics(buffer),
+            // The native block is APPENDED after the shared layout, so the shared
+            // decoder above reads the same buffer and simply ignores it.
+            // Two appended blocks, in the order the render thread writes them:
+            // GPU first, present LAST (its decoder recovers a shared-layout skew
+            // by looking at the tail).
+            nativeGpu: parseNativeGpuMetrics(buffer, FRAME_METRICS_BYTES),
+            nativePresent: parseNativePresentMetrics(
+              buffer,
+              FRAME_METRICS_BYTES + NATIVE_GPU_METRICS_BYTES,
+            ),
+          };
+        }
+      },
+    );
     return this.metrics ?? ZERO_FRAME_METRICS;
   }
 
   dispose(): void {
     this.lifecycleGeneration += 1;
     this.textEpoch += 1;
-    this.extents.clear();
     this.snapshots.clear();
     this.metrics = null;
     this.inflight.clear();
@@ -133,7 +140,8 @@ export class NativeReadCache {
   ): void {
     if (!this.isHostAlive() || this.inflight.has(key)) return;
     this.inflight.add(key);
-    const isCurrent = (): boolean => this.isHostAlive() && belongsToCurrentLifecycle();
+    const isCurrent = (): boolean =>
+      this.isHostAlive() && belongsToCurrentLifecycle();
     void run(isCurrent)
       .catch(() => {
         // Read failures are non-fatal; a later poll retries them.

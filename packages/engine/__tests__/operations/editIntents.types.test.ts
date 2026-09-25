@@ -17,9 +17,20 @@ describe('semantic edit intent types', () => {
       {
         kind: 'component-field',
         component: 'children',
-        path: ['layout', 'gap'],
+        path: ['flexLayout'],
       },
-      20,
+      {
+        mode: 'flex',
+        direction: 'horizontal',
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        alignment: { horizontal: 'start', vertical: 'start' },
+        distribution: { mode: 'packed', gap: 20 },
+        wrap: false,
+        counterAxis: { mode: 'auto' },
+        stacking: 'last-on-top',
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: true,
+      },
     );
     const _appearanceIntent = createSetPropertyIntent(
       { kind: 'node', nodeId: 'frame-1' },
@@ -82,16 +93,6 @@ describe('semantic edit intent types', () => {
         field: 'referenceId',
       },
       'replacement-id',
-    );
-    createSetPropertyIntent(
-      node,
-      {
-        kind: 'component-field',
-        component: 'children',
-        // @ts-expect-error A nested container is not itself a settable leaf.
-        path: ['layout'],
-      },
-      undefined,
     );
     createSetPropertyIntent(
       node,

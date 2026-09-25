@@ -15,7 +15,9 @@ afterEach(() => {
 
 describe('saveFile', () => {
   it('delegates persistence to the installed client host', async () => {
-    const save = vi.fn<ClientHost['files']['save']>().mockResolvedValue('cancelled');
+    const save = vi
+      .fn<ClientHost['files']['save']>()
+      .mockResolvedValue('cancelled');
     cleanup.push(
       installClientHost({
         navigation: {
@@ -25,7 +27,10 @@ describe('saveFile', () => {
           forward: () => {},
           subscribe: () => () => {},
         },
-        files: { save },
+        files: {
+          save,
+          pickFiles: async () => ({ status: 'cancelled' }),
+        },
         renderer: {
           kind: 'wasm',
           load: async () => {
@@ -34,28 +39,36 @@ describe('saveFile', () => {
         },
         detachedRenderer: {
           createSession(): never {
-            throw new Error('Detached renderer is unavailable in the save test host');
+            throw new Error(
+              'Detached renderer is unavailable in the save test host',
+            );
           },
         },
         configureViewport: () => () => {},
       }),
     );
 
-    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('cancelled');
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe(
+      'cancelled',
+    );
     expect(save).toHaveBeenCalledWith('data', 'file.txt', 'text/plain');
   });
 
   it('notifies exactly once when the host reports a failed save', async () => {
     cleanup.push(installClientHost(hostWithSave(async () => 'failed')));
 
-    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('failed');
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe(
+      'failed',
+    );
     expect(notify).toHaveBeenCalledOnce();
   });
 
   it('keeps cancellation quiet', async () => {
     cleanup.push(installClientHost(hostWithSave(async () => 'cancelled')));
 
-    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('cancelled');
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe(
+      'cancelled',
+    );
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -69,7 +82,9 @@ describe('saveFile', () => {
       ),
     );
 
-    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('failed');
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe(
+      'failed',
+    );
     expect(notify).toHaveBeenCalledOnce();
   });
 });
@@ -83,7 +98,10 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
       forward: () => {},
       subscribe: () => () => {},
     },
-    files: { save },
+    files: {
+      save,
+      pickFiles: async () => ({ status: 'cancelled' }),
+    },
     renderer: {
       kind: 'wasm',
       load: async () => {
@@ -92,7 +110,9 @@ function hostWithSave(save: ClientHost['files']['save']): ClientHost {
     },
     detachedRenderer: {
       createSession(): never {
-        throw new Error('Detached renderer is unavailable in the save test host');
+        throw new Error(
+          'Detached renderer is unavailable in the save test host',
+        );
       },
     },
     configureViewport: () => () => {},

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { createTestNode } from '@repo/engine/testing';
 import {
   canAcceptChildInGraph,
@@ -7,8 +8,10 @@ import {
 import {
   componentLayerId,
   getInstancePropertyOverride,
+  resolveSceneTarget,
 } from '@repo/engine/scene';
 import { parseTokenId } from '@repo/engine/tokens';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { WorkspaceTesting } from '../../src/testing';
 import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { setPropertySource } from '../../src/operations/values/setPropertySource';
@@ -24,6 +27,12 @@ const OPACITY = {
   kind: 'component-field',
   component: 'appearance',
   path: ['opacity'],
+} as const;
+
+const VISIBLE = {
+  kind: 'component-field',
+  component: 'appearance',
+  path: ['visible'],
 } as const;
 
 async function instanceFixture(workspaceId: string) {
@@ -88,6 +97,288 @@ async function instanceFixture(workspaceId: string) {
 }
 
 describe('instance Property source ownership', () => {
+  it('[AL-PROBE-064/093] propagates a main Flex gap through every instance and keeps an override local', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'instance-current-flex-gap-source',
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const layout = {
+        ...DEFAULT_FLEX_LAYOUT,
+        direction: 'horizontal' as const,
+        sizing: { horizontal: 'hug' as const, vertical: 'hug' as const },
+        distribution: { mode: 'packed' as const, gap: 8 },
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      };
+      const set = createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      });
+      set.id = 'set';
+      const variant = createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+        children: {
+          flexLayout: layout,
+        },
+      });
+      variant.id = 'variant';
+      const firstLayerId = componentLayerId('first-layer');
+      const secondLayerId = componentLayerId('second-layer');
+      const first = createTestNode('rect', {
+        componentLayer: { id: firstLayerId },
+        transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      });
+      first.id = 'first';
+      const second = createTestNode('rect', {
+        componentLayer: { id: secondLayerId },
+        transform: { x: 18, y: 0, width: 10, height: 10, rotation: 0 },
+      });
+      second.id = 'second';
+      const instance = createTestNode('frame', {
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      });
+      instance.id = 'instance';
+      const sibling = createTestNode('frame', {
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+      });
+      sibling.id = 'sibling';
+      await doc.atomic('Seed current Flex instances', () => {
+        graph.addNode(set);
+        graph.addNode(variant, set.id);
+        graph.addNode(first, variant.id);
+        graph.addNode(second, variant.id);
+        graph.addNode(instance);
+        graph.addNode(sibling);
+      });
+      doc.tokenStore.addSet({ id: 'tokens', name: 'Tokens', tokens: {} });
+      const mainTokenId = parseTokenId('main-gap');
+      const setMainGap = (source: string) =>
+        doc.tokenStore.setToken('tokens', mainTokenId, {
+          id: mainTokenId,
+          setId: 'tokens',
+          path: 'layout.main-gap',
+          name: 'layout.main-gap',
+          type: 'spacing',
+          value: { type: 'spacing', source },
+        });
+      setMainGap('20');
+      const runner = new WorkspaceActionRunner(doc);
+      await runner.run('Bind main gap', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: variant.id },
+          bindingTarget: { kind: 'layout', field: 'gap' },
+          authoredSource: '{layout.main-gap}',
+        }),
+      );
+
+      const resolved = (nodeId: string) =>
+        resolveSceneTarget({
+          pageId: page.id,
+          graph,
+          components: doc.componentIndex,
+          target: { kind: 'node', nodeId },
+        })!;
+      expect(
+        resolved(instance.id).node.components.children?.flexLayout,
+      ).toMatchObject({ distribution: { gap: 20 } });
+      expect(resolved(instance.id).node.components.transform.width).toBe(40);
+      expect(
+        resolved(sibling.id).node.components.children?.flexLayout,
+      ).toMatchObject({ distribution: { gap: 20 } });
+      expect(resolved(sibling.id).node.components.transform.width).toBe(40);
+
+      await runner.run('Update main gap', (mutation) => {
+        setMainGap('30');
+        return propagateValueSources(
+          doc,
+          mutation,
+          new Set(['layout.main-gap']),
+        );
+      });
+      expect(resolved(instance.id).node.components.transform.width).toBe(50);
+      expect(resolved(sibling.id).node.components.transform.width).toBe(50);
+
+      const reloaded = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: 'instance-current-flex-gap-source-reloaded' },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      try {
+        const reloadedPage = reloaded.getPage(page.id)!;
+        const reloadedResolved = (nodeId: string) =>
+          resolveSceneTarget({
+            pageId: page.id,
+            graph: reloadedPage.sceneGraph,
+            components: reloaded.componentIndex,
+            target: { kind: 'node', nodeId },
+          })!;
+        expect(
+          reloadedResolved(instance.id).node.components.children?.flexLayout,
+        ).toMatchObject({ distribution: { gap: 30 } });
+        expect(
+          reloadedResolved(instance.id).node.components.transform.width,
+        ).toBe(50);
+        expect(
+          reloadedResolved(sibling.id).node.components.transform.width,
+        ).toBe(50);
+      } finally {
+        await reloaded.destroy();
+      }
+
+      const instanceTokenId = parseTokenId('instance-gap');
+      const setInstanceGap = (source: string) =>
+        doc.tokenStore.setToken('tokens', instanceTokenId, {
+          id: instanceTokenId,
+          setId: 'tokens',
+          path: 'layout.instance-gap',
+          name: 'layout.instance-gap',
+          type: 'spacing',
+          value: { type: 'spacing', source },
+        });
+      setInstanceGap('20');
+      const paddingTokenId = parseTokenId('instance-padding');
+      doc.tokenStore.setToken('tokens', paddingTokenId, {
+        id: paddingTokenId,
+        setId: 'tokens',
+        path: 'layout.instance-padding',
+        name: 'layout.instance-padding',
+        type: 'spacing',
+        value: { type: 'spacing', source: '12' },
+      });
+      await runner.run('Bind instance gap', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: instance.id },
+          bindingTarget: { kind: 'layout', field: 'gap' },
+          authoredSource: '{layout.instance-gap}',
+        }),
+      );
+      await runner.run('Bind instance padding', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: { kind: 'node', nodeId: instance.id },
+          bindingTarget: { kind: 'layout', field: 'paddingLeft' },
+          authoredSource: '{layout.instance-padding}',
+        }),
+      );
+
+      expect(
+        resolved(instance.id).node.components.children?.flexLayout,
+      ).toMatchObject({ distribution: { gap: 20 }, padding: { left: 12 } });
+      expect(
+        graph.getNode(instance.id)?.components.instanceOverrides?.properties,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            property: expect.objectContaining({
+              path: ['flexLayout', 'distribution', 'gap'],
+            }),
+          }),
+          expect.objectContaining({
+            property: expect.objectContaining({
+              path: ['flexLayout', 'padding', 'left'],
+            }),
+          }),
+        ]),
+      );
+
+      const inheritedAfterMainEdit = {
+        ...graph.getNode(variant.id)!.components.children!.flexLayout!,
+        alignment: { horizontal: 'end' as const, vertical: 'center' as const },
+      };
+      graph.updateComponent(variant.id, 'children', {
+        flexLayout: inheritedAfterMainEdit,
+      });
+      expect(
+        resolved(instance.id).node.components.children?.flexLayout,
+      ).toMatchObject({
+        distribution: { gap: 20 },
+        padding: { left: 12 },
+        alignment: { horizontal: 'end', vertical: 'center' },
+      });
+      expect(
+        resolved(sibling.id).node.components.children?.flexLayout,
+      ).toMatchObject({
+        distribution: { gap: 30 },
+        padding: { left: 0 },
+        alignment: { horizontal: 'end', vertical: 'center' },
+      });
+
+      await runner.run('Update instance gap', (mutation) => {
+        setInstanceGap('40');
+        return propagateValueSources(
+          doc,
+          mutation,
+          new Set(['layout.instance-gap']),
+        );
+      });
+      expect(
+        resolved(instance.id).node.components.children?.flexLayout,
+      ).toMatchObject({ distribution: { gap: 40 } });
+      expect(resolved(instance.id).node.components.transform.width).toBe(72);
+      expect(resolved(sibling.id).node.components.transform.width).toBe(50);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('[AL-PROBE-076/080] propagates boolean visibility only to the addressed occurrence', async () => {
+    const fixture = await instanceFixture(
+      'instance-visibility-property-source',
+    );
+    const { doc, page, graph, layerId, child, instance, sibling } = fixture;
+    try {
+      const visibilityId = parseTokenId('card-visible');
+      const setVisibility = (source: string) =>
+        doc.tokenStore.setToken('tokens', visibilityId, {
+          id: visibilityId,
+          setId: 'tokens',
+          path: 'card.visible',
+          name: 'card.visible',
+          type: 'boolean',
+          value: { type: 'boolean', source },
+        });
+      setVisibility('true');
+      const runner = new WorkspaceActionRunner(doc);
+      await runner.run('Bind occurrence visibility', (mutation) =>
+        setPropertySource(doc, mutation, {
+          pageId: page.id,
+          sceneTarget: {
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          },
+          bindingTarget: { kind: 'appearance-visibility' },
+          authoredSource: '{card.visible}',
+        }),
+      );
+      await runner.run('Hide occurrence from token', (mutation) => {
+        setVisibility('false');
+        return propagateValueSources(doc, mutation, new Set(['card.visible']));
+      });
+
+      expect(
+        getInstancePropertyOverride(
+          graph.getNode(instance.id)!.components.instanceOverrides!.properties,
+          [layerId],
+          VISIBLE,
+        )?.value,
+      ).toMatchObject({
+        kind: 'value',
+        value: false,
+        valueSource: { source: '{card.visible}' },
+      });
+      expect(graph.getNode(child.id)?.components.appearance.visible).toBe(true);
+      expect(
+        graph.getNode(sibling.id)?.components.instanceOverrides?.properties,
+      ).toEqual([]);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('propagates an instance-root source in its empty-path override only', async () => {
     const fixture = await instanceFixture('instance-root-property-source');
     const { doc, page, graph, instance, sibling, setToken } = fixture;

@@ -1,5 +1,8 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import {
+  createNativeSceneResourceBundle,
+  hashNativeSceneResourceEntry,
+} from '@repo/engine/serialization';
 
 import * as rendererPublicApi from '../../src';
 import type {
@@ -22,6 +25,7 @@ function resourceBundle() {
         family: 'Inter',
         weight: 400,
         style: 'normal',
+        subsetTag: 'latin-ext',
         bytes: [1, 2, 3],
       },
     ],
@@ -117,6 +121,39 @@ describe('createFrozenSceneResourceSource', () => {
     expect(createFrozenSceneResourceSource).toBeTypeOf('function');
   });
 
+  it('normalizes false fallback metadata without changing the candidate resource hash', () => {
+    const bundle = createNativeSceneResourceBundle({
+      schemaVersion: 2,
+      fonts: [
+        {
+          id: 'font-a',
+          family: 'Inter',
+          weight: 400,
+          style: 'normal',
+          isFallback: false,
+          bytes: [1, 2, 3],
+        },
+      ],
+      images: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
+    });
+    const font = createFrozenSceneResourceSource(bundle).getFontById('font-a')!;
+
+    expect(font.isFallback).toBeUndefined();
+    expect(
+      hashNativeSceneResourceEntry('font', {
+        id: font.id,
+        family: font.family,
+        weight: font.weight,
+        style: font.style,
+        bytes: Array.from(font.bytes),
+      }),
+    ).toBe(font.contentHash);
+  });
+
   it('S1 snapshots caller-owned font and image bytes at construction', () => {
     // Mutation caught: retain a caller-owned byte array in the source.
     const canonical = resourceBundle();
@@ -139,6 +176,7 @@ describe('createFrozenSceneResourceSource', () => {
     expect(source.getFontById('font-a')?.bytes).toEqual(
       new Uint8Array([1, 2, 3]),
     );
+    expect(source.getFontById('font-a')?.subsetTag).toBe('latin-ext');
     expect(source.getImage('image-a')?.bytes).toEqual(
       new Uint8Array([4, 5, 6, 7]),
     );

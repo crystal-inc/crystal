@@ -11,15 +11,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, waitFor } from '@testing-library/react';
 import * as Y from 'yjs';
-import {
-  prosemirrorJSONToYXmlFragment,
-  ySyncPluginKey,
-} from 'y-prosemirror';
-import {
-  AllSelection,
-  EditorState,
-  TextSelection,
-} from 'prosemirror-state';
+import { prosemirrorJSONToYXmlFragment, ySyncPluginKey } from 'y-prosemirror';
+import { AllSelection, EditorState, TextSelection } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
 import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -27,6 +20,8 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
+import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -37,14 +32,15 @@ import {
   shouldCaptureTextCreationPropertiesForTransaction,
   shouldClaimTextEditingOwnershipForTransaction,
 } from '@/features/text-editor/EditorMount';
+import { applyListKindAtScope } from '@/features/editor/core/text/applyTextEdit';
 import { TEXT_POINTER_SELECTION_CAPTURE_META } from '@/features/text-editor/selectionDecoration';
 
 function makeEmptyFragment(): Y.XmlFragment {
   const tempDoc = new Y.Doc();
   const fragment = tempDoc.get('src', Y.XmlFragment);
-  const pmJson = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null),
-  ]).toJSON();
+  const pmJson = textSchema.nodes
+    .doc!.create(null, [textSchema.nodes.paragraph!.create(null)])
+    .toJSON();
   prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
   return fragment;
 }
@@ -52,9 +48,11 @@ function makeEmptyFragment(): Y.XmlFragment {
 function makeFragmentWithText(text: string): Y.XmlFragment {
   const tempDoc = new Y.Doc();
   const fragment = tempDoc.get('src', Y.XmlFragment);
-  const pmJson = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
-  ]).toJSON();
+  const pmJson = textSchema.nodes
+    .doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
+    ])
+    .toJSON();
   prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
   return fragment;
 }
@@ -92,7 +90,12 @@ async function seedMultiParagraphTextNode(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 80, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       text: {
         autoResize: 'auto-both',
         verticalAlign: 'top',
@@ -123,7 +126,12 @@ async function seedTextNode(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       text: {
         autoResize: 'auto-both',
         verticalAlign: 'top',
@@ -132,7 +140,10 @@ async function seedTextNode(
         leadingTrim: 'none',
         hangingPunctuation: false,
         hangingList: false,
-        doc: initialText === '' ? makeEmptyFragment() : makeFragmentWithText(initialText),
+        doc:
+          initialText === ''
+            ? makeEmptyFragment()
+            : makeFragmentWithText(initialText),
       },
     },
   });
@@ -151,11 +162,28 @@ beforeEach(() => {
     pendingTextEntrySelection: null,
   });
   useSceneStore.setState({ graph: null } as never);
+  setActiveTextLayoutSource({
+    getLayoutSnapshot: (nodeId) => {
+      const node = useSceneStore.getState().graph?.getNode(nodeId);
+      if (!node?.components.text) return null;
+      const text = node.components.text;
+      const transform = node.components.transform;
+      return layoutTextDoc(text.doc, {
+        boxWidth: transform.width,
+        boxHeight: transform.height,
+        autoResize: text.autoResize,
+        verticalAlign: text.verticalAlign,
+        textTruncation: text.textTruncation,
+        maxLines: text.maxLines,
+      });
+    },
+  });
   // jsdom does not implement document.elementFromPoint, which PM's mousedown
   // handler calls via posAtCoords. Stub it so PM bails out gracefully when
   // userEvent.type fires synthetic pointer events at the editable.
   if (!('elementFromPoint' in document)) {
-    (document as Document & { elementFromPoint: () => null }).elementFromPoint = () => null;
+    (document as Document & { elementFromPoint: () => null }).elementFromPoint =
+      () => null;
   }
 });
 
@@ -164,13 +192,16 @@ afterEach(() => {
   vi.restoreAllMocks();
   useSceneStore.setState({ graph: null } as never);
   setCurrentLocalScene(null);
+  setActiveTextLayoutSource(null);
 });
 
 async function findProseMirror(): Promise<HTMLElement> {
   // PM renders the editable as <div class="ProseMirror" contenteditable="true">.
   // Poll until it appears (mount goes through two RAFs before focus).
   for (let i = 0; i < 50; i++) {
-    const el = document.querySelector<HTMLElement>('.ProseMirror[contenteditable="true"]');
+    const el = document.querySelector<HTMLElement>(
+      '.ProseMirror[contenteditable="true"]',
+    );
     if (el) return el;
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
   }
@@ -214,9 +245,7 @@ describe('EditorMount — initial selection', () => {
       verticalAlignment: 'bottom',
     };
 
-    useEditingStore
-      .getState()
-      .enterEditing(nodeId, creationProperties);
+    useEditingStore.getState().enterEditing(nodeId, creationProperties);
     const editable = await findProseMirror();
     const view = useTextEditMode.getState().mountedEditor!.view;
     const storedMarks = new Map(
@@ -242,9 +271,7 @@ describe('EditorMount — initial selection', () => {
       unit: 'percent',
       value: 5,
     });
-    expect(
-      useEditingStore.getState().pendingTextCreationProperties,
-    ).toBeNull();
+    expect(useEditingStore.getState().pendingTextCreationProperties).toBeNull();
   });
 
   // Ordinary user entry, such as a move-tool double-click, selects the whole content so
@@ -278,11 +305,9 @@ describe('EditorMount — initial selection', () => {
       y: 0,
       toJSON: () => ({}),
     });
-    useEditingStore.getState().enterEditing(
-      nodeId,
-      undefined,
-      { kind: 'screen-point', x: 190, y: 5 },
-    );
+    useEditingStore
+      .getState()
+      .enterEditing(nodeId, undefined, { kind: 'screen-point', x: 190, y: 5 });
     await findProseMirror();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
@@ -306,11 +331,9 @@ describe('EditorMount — initial selection', () => {
       y: 0,
       toJSON: () => ({}),
     });
-    useEditingStore.getState().enterEditing(
-      nodeId,
-      undefined,
-      { kind: 'screen-point', x: 190, y: 5 },
-    );
+    useEditingStore
+      .getState()
+      .enterEditing(nodeId, undefined, { kind: 'screen-point', x: 190, y: 5 });
     await findProseMirror();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
@@ -428,10 +451,7 @@ describe('EditorMount — cursor + selection propagation', () => {
     const state = EditorState.create({
       schema: textSchema,
       doc: textSchema.nodes.doc!.create(null, [
-        textSchema.nodes.paragraph!.create(
-          null,
-          textSchema.text('hello'),
-        ),
+        textSchema.nodes.paragraph!.create(null, textSchema.text('hello')),
       ]),
     });
 
@@ -463,18 +483,16 @@ describe('EditorMount — cursor + selection propagation', () => {
     expect(shouldCaptureTextCreationPropertiesForTransaction(typing)).toBe(
       true,
     );
-    expect(
-      shouldCaptureTextCreationPropertiesForTransaction(typingStyle),
-    ).toBe(true);
-    expect(
-      shouldClaimTextEditingOwnershipForTransaction(selectionOnly),
-    ).toBe(false);
-    expect(
-      shouldClaimTextEditingOwnershipForTransaction(typing),
-    ).toBe(true);
-    expect(
-      shouldClaimTextEditingOwnershipForTransaction(typingStyle),
-    ).toBe(true);
+    expect(shouldCaptureTextCreationPropertiesForTransaction(typingStyle)).toBe(
+      true,
+    );
+    expect(shouldClaimTextEditingOwnershipForTransaction(selectionOnly)).toBe(
+      false,
+    );
+    expect(shouldClaimTextEditingOwnershipForTransaction(typing)).toBe(true);
+    expect(shouldClaimTextEditingOwnershipForTransaction(typingStyle)).toBe(
+      true,
+    );
     expect(
       shouldClaimTextEditingOwnershipForTransaction(passiveYjsTyping),
     ).toBe(false);
@@ -530,9 +548,8 @@ describe('EditorMount — cursor + selection propagation', () => {
 
     expect(view.state.doc.textContent).toBe('');
     expect(
-      view.state.storedMarks?.find(
-        (mark) => mark.type.name === 'fontSize',
-      )?.attrs.value,
+      view.state.storedMarks?.find((mark) => mark.type.name === 'fontSize')
+        ?.attrs.value,
     ).toBe(30);
   });
 
@@ -678,6 +695,49 @@ describe('EditorMount — cursor + selection propagation', () => {
     expect(selectionEnd).not.toBeNull();
     expect(Math.abs(selectionEnd! - selectionStart!)).toBe(2);
   });
+
+  it('keeps a selected paragraph editable while switching list kinds', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'Hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+
+    const apply = async (kind: 'none' | 'bullet' | 'ordered') => {
+      const editing = useEditingStore.getState();
+      const result = await applyListKindAtScope(
+        editing.selectionStart !== null && editing.selectionEnd !== null
+          ? {
+              kind: 'range',
+              nodeId,
+              from: editing.selectionStart,
+              to: editing.selectionEnd,
+            }
+          : { kind: 'cursor', nodeId, pos: editing.cursorPos },
+        [nodeId],
+        kind,
+      );
+      expect(result.ok).toBe(true);
+
+      const expectedNode =
+        kind === 'none'
+          ? 'paragraph'
+          : kind === 'bullet'
+            ? 'bullet_list'
+            : 'ordered_list';
+      await waitFor(() => {
+        expect(view.state.doc.firstChild?.type.name).toBe(expectedNode);
+      });
+      expect(useEditingStore.getState().nodeId).toBe(nodeId);
+      expect(view.isDestroyed).toBe(false);
+    };
+
+    await apply('bullet');
+    await apply('ordered');
+    await apply('none');
+  });
 });
 
 /**
@@ -692,7 +752,11 @@ describe('EditorMount — cursor + selection propagation', () => {
  * desync.
  */
 describe('EditorMount — engine-driven arrow navigation', () => {
-  function dispatchKey(target: HTMLElement, key: string, opts: { shiftKey?: boolean } = {}) {
+  function dispatchKey(
+    target: HTMLElement,
+    key: string,
+    opts: { shiftKey?: boolean } = {},
+  ) {
     const event = new KeyboardEvent('keydown', {
       key,
       shiftKey: opts.shiftKey ?? false,
@@ -701,6 +765,22 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     });
     target.dispatchEvent(event);
   }
+
+  it('defers Home to ProseMirror when canonical geometry is missing', async () => {
+    setActiveTextLayoutSource(null);
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello world');
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)),
+    );
+
+    dispatchKey(editable, 'Home');
+
+    expect(view.state.selection.from).toBe(7);
+  });
 
   it('ArrowLeft synchronously collapses a full selection at the first text position', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
@@ -736,13 +816,43 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     // Pos 3 sits inside "first" (1 = paragraph-open token, 2 = after 'f',
     // 3 = after 'fi'). First paragraph's end is at pos 6 → "second" starts
     // at pos 8 (skip closing token + opening token of next paragraph).
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)),
+    );
 
     dispatchKey(editable, 'ArrowDown');
 
     const { from, to } = view.state.selection;
     expect(from).toBe(to); // collapsed
     expect(from).toBeGreaterThan(6); // past the first paragraph
+  });
+
+  it('ArrowUp/Down and Home/End follow visual lines inside one wrapped paragraph', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'AV To fi AV To fi AV To fi');
+    const node = useSceneStore.getState().graph!.getNode(nodeId)!;
+    node.components.transform.width = 70;
+    node.components.transform.height = 200;
+    node.components.text!.autoResize = 'fixed';
+    useEditingStore.getState().enterEditing(nodeId);
+    const editable = await findProseMirror();
+    const view = useTextEditMode.getState().mountedEditor!.view;
+
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)),
+    );
+    dispatchKey(editable, 'ArrowDown');
+    const secondLinePos = view.state.selection.head;
+    expect(secondLinePos).toBeGreaterThan(2);
+
+    dispatchKey(editable, 'Home');
+    const secondLineStart = view.state.selection.head;
+    expect(secondLineStart).toBeGreaterThan(1);
+    dispatchKey(editable, 'End');
+    expect(view.state.selection.head).toBeGreaterThan(secondLineStart);
+
+    dispatchKey(editable, 'ArrowUp');
+    expect(view.state.selection.head).toBeLessThan(secondLineStart);
   });
 
   it('ArrowUp from second line lands on first line', async () => {
@@ -753,7 +863,9 @@ describe('EditorMount — engine-driven arrow navigation', () => {
 
     const view = useTextEditMode.getState().mountedEditor!.view;
     // Pos 10 sits inside "second" (paragraph-open at 7, +3 chars → 10).
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)),
+    );
 
     dispatchKey(editable, 'ArrowUp');
 
@@ -771,7 +883,9 @@ describe('EditorMount — engine-driven arrow navigation', () => {
 
     const view = useTextEditMode.getState().mountedEditor!.view;
     // Place caret near end of "hello world" (text starts at pos 1).
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)),
+    );
 
     dispatchKey(editable, 'Home');
 
@@ -788,7 +902,9 @@ describe('EditorMount — engine-driven arrow navigation', () => {
 
     const view = useTextEditMode.getState().mountedEditor!.view;
     // Place caret at start.
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)),
+    );
 
     dispatchKey(editable, 'End');
 
@@ -805,7 +921,9 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     const editable = await findProseMirror();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)),
+    );
 
     dispatchKey(editable, 'ArrowDown', { shiftKey: true });
 
@@ -821,7 +939,9 @@ describe('EditorMount — engine-driven arrow navigation', () => {
     const editable = await findProseMirror();
 
     const view = useTextEditMode.getState().mountedEditor!.view;
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)));
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)),
+    );
 
     dispatchKey(editable, 'Home', { shiftKey: true });
 

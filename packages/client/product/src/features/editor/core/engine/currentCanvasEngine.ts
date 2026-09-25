@@ -4,6 +4,8 @@ export interface CanvasEngineResetPort {
   endReset(): void;
   resync(): void;
   settleApplied(): Promise<boolean>;
+  awaitPresentedScene?(signal: AbortSignal): Promise<boolean>;
+  subscribePresentationInvalidation?(listener: () => void): () => void;
 }
 
 let current: CanvasEngineResetPort | null = null;

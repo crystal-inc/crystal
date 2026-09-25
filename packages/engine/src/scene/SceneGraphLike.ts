@@ -37,6 +37,13 @@ export interface AddNodeOptions {
    * keep the engine's whole-world-pixel invariant.
    */
   preserveFractionalPosition?: boolean;
+  /** Restore an exact persisted transform, including derived fractional size. */
+  preserveFractionalTransform?: boolean;
+}
+
+export interface UpdateComponentOptions {
+  /** Preserve exact derived layout geometry at the current Flex write seam. */
+  readonly preserveFractionalTransform?: boolean;
 }
 
 /** Minimal page-qualified scene capability for one multi-page mutation. */
@@ -126,6 +133,7 @@ export interface SceneGraphLike {
     id: string,
     key: K,
     partial: Partial<NonNullable<NodeComponents[K]>>,
+    options?: UpdateComponentOptions,
   ): void;
   removeComponent<K extends OptionalComponentKey>(id: string, key: K): void;
   /** Delete one key from the existing componentProperties Y.Map. */

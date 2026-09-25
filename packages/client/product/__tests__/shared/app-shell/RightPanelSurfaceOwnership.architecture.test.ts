@@ -18,7 +18,7 @@ const PANEL_TOGGLE_ACCEPTS_STYLE: 'style' extends keyof SharedPanelToggleProps
   : false = false;
 
 describe('right panel surface ownership', () => {
-  it('composes one AppShell surface in both real right panels', () => {
+  it('composes the editor surface without reserving an empty dashboard panel', () => {
     const editorLayout = source(
       'features',
       'editor',
@@ -41,8 +41,7 @@ describe('right panel surface ownership', () => {
 
     expect(editorLayout).toContain('<AppShell.RightPanel.Overlay');
     expect(editorLayout).toContain('<AppShell.RightPanel.Surface');
-    expect(dashboardShell).toContain('<AppShell.RightPanel.Track');
-    expect(dashboardShell).toContain('<AppShell.RightPanel.Surface');
+    expect(dashboardShell).not.toContain('<AppShell.RightPanel.');
     expect(surface).toContain('FloatingContainer');
   });
 
@@ -67,13 +66,12 @@ describe('right panel surface ownership', () => {
 
     expect(PANEL_TOGGLE_ACCEPTS_CLASS_NAME).toBe(false);
     expect(PANEL_TOGGLE_ACCEPTS_STYLE).toBe(false);
-    for (const featureSource of [editorLayout, dashboardShell]) {
-      const usages = panelToggleUsages(featureSource);
-      expect(usages.length).toBeGreaterThan(0);
-      for (const usage of usages) {
-        expect(usage).not.toContain('className=');
-        expect(usage).not.toContain('style=');
-      }
+    const usages = panelToggleUsages(editorLayout);
+    expect(usages.length).toBeGreaterThan(0);
+    expect(panelToggleUsages(dashboardShell)).toHaveLength(0);
+    for (const usage of usages) {
+      expect(usage).not.toContain('className=');
+      expect(usage).not.toContain('style=');
     }
   });
 });

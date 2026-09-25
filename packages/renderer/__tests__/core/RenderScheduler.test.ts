@@ -81,8 +81,7 @@ describe('RenderScheduler', () => {
     const s = new RenderScheduler();
     s.invalidate();
     s.consumeRender();
-    // No new invalidate, but the tracker has queued work (e.g. LOD markAll
-    // during systems.update, after flush).
+    // No new invalidate, but error recovery queued markAll after flush.
     expect(s.shouldKeepLooping(true)).toBe(true);
     // Once that work is drained, it sleeps.
     expect(s.shouldKeepLooping(false)).toBe(false);

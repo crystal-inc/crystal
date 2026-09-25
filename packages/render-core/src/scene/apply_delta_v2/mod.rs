@@ -64,12 +64,35 @@ pub struct AppliedDelta {
     /// A full-list root REORDER that bumps one node thus re-tiles O(moved), not
     /// O(roots) (9b.2: the bounded-root-reorder fix).
     pub reordered_moved: Vec<u32>,
-    /// Variant roots made stale by a REMOVE in this buffer (#3). A removed subtree's
-    /// parent links vanish with it, so the engine can't walk up to the owning
-    /// variant AFTER the fact — we capture `owning_variants_of(id)` HERE, BEFORE
-    /// `remove(id)`, while the chain is intact. The engine drops these variants'
+    /// Variant roots captured before REMOVE or a reparenting UPSERT changes
+    /// their descendant's old parent chain. Post-apply ancestor walks cannot
+    /// recover those old owners. The engine drops these variants'
     /// snapshots and repaints their instances (the upserted side walks up live).
     pub dirty_variants: Vec<u32>,
+    /// Ancestor identities captured before reparenting UPSERTs. Render-side
+    /// subtree summaries may survive without any current instance referring to
+    /// their root, so the decoder preserves the old chain without filtering it.
+    pub previous_ancestors: Vec<u32>,
+}
+
+/// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
+/// UPSERT record carries — into a `TextData`.
+///
+/// This exists so canonical text-layout measurement can be handed
+/// a text payload directly, without a delta record, a node id, or a scene to
+/// apply it to. It deliberately reuses `parse_text` rather than restating the
+/// wire: there is exactly ONE decoder for the text section, so a measurement
+/// and a paint can never disagree about what the bytes meant. Every read stays
+/// bounds-checked, so a malformed or hostile buffer returns `Err`, never a
+/// panic.
+///
+/// The section must be the WHOLE buffer: trailing bytes are not an error here
+/// (the section is self-describing and `parse_text` stops at its own end), but
+/// a caller passing anything other than one encoded section gets whatever that
+/// prefix decodes to, exactly as the record path would.
+pub fn parse_text_section(buf: &[u8]) -> Result<crate::text::doc::TextData, DeltaError> {
+    let mut cursor = Cursor::new(buf, 0, buf.len());
+    text::parse_text(&mut cursor)
 }
 
 /// Validate the header, then apply every record to `pool`. A BULK header
@@ -135,7 +158,30 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 {
                     return Err(DeltaError::ParentCycle);
                 }
+                pool.acknowledge_text_upsert(
+                    shape.id, matches!(shape.kind, crate::scene::shape::Kind::Text),
+                );
                 if pool.get(shape.id) != Some(&shape) {
+                    if !applied.bulk {
+                        if let Some(old) =
+                            pool.get(shape.id).filter(|old| old.parent != shape.parent)
+                        {
+                            let mut current = old.parent;
+                            for _ in 0..=10_000 {
+                                if current == ROOT_PARENT {
+                                    break;
+                                }
+                                applied.previous_ancestors.push(current);
+                                if pool.is_variant_key(current) {
+                                    applied.dirty_variants.push(current);
+                                }
+                                let Some(ancestor) = pool.get(current) else {
+                                    break;
+                                };
+                                current = ancestor.parent;
+                            }
+                        }
+                    }
                     applied.upserted.push(shape.id);
                     pool.upsert(shape);
                 }

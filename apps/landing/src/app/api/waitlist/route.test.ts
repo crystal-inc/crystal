@@ -1,12 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { POST } from './route';
-import {
-  d1WaitlistRepository,
-} from '../../../server/waitlist/d1-waitlist-runtime';
-import {
-  WaitlistConfigurationError,
-} from '../../../server/waitlist/d1-waitlist-repository';
+import { d1WaitlistRepository } from '../../../server/waitlist/d1-waitlist-runtime';
+import { WaitlistConfigurationError } from '../../../server/waitlist/d1-waitlist-repository';
 
 vi.mock('../../../server/waitlist/d1-waitlist-runtime', async () => {
   return {
@@ -14,15 +10,19 @@ vi.mock('../../../server/waitlist/d1-waitlist-runtime', async () => {
   };
 });
 
-vi.mock('../../../server/waitlist/d1-waitlist-repository', async (importOriginal) => {
-  const actual = await importOriginal<
-    typeof import('../../../server/waitlist/d1-waitlist-repository')
-  >();
+vi.mock(
+  '../../../server/waitlist/d1-waitlist-repository',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('../../../server/waitlist/d1-waitlist-repository')
+      >();
 
-  return {
-    ...actual,
-  };
-});
+    return {
+      ...actual,
+    };
+  },
+);
 
 const insert = vi.mocked(d1WaitlistRepository.insert);
 
@@ -42,14 +42,35 @@ describe('POST /api/waitlist', () => {
   it.each([
     ['created', 201],
     ['already-subscribed', 200],
-  ] as const)('maps %s to %i with the stable success body', async (outcome, status) => {
-    insert.mockResolvedValue(outcome);
+  ] as const)(
+    'maps %s to %i with the stable success body',
+    async (outcome, status) => {
+      insert.mockResolvedValue(outcome);
 
-    const response = await POST(request('{"email":"designer@example.com"}'));
+      const response = await POST(request('{"email":"designer@example.com"}'));
 
-    expect(response.status).toBe(status);
-    await expect(response.json()).resolves.toEqual({
-      data: { status: 'subscribed' },
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toEqual({
+        data: { status: 'subscribed' },
+      });
+      expect(insert).toHaveBeenCalledExactlyOnceWith({
+        email: 'designer@example.com',
+        newsletterConsent: false,
+      });
+    },
+  );
+
+  it('forwards an explicit newsletter opt-in', async () => {
+    insert.mockResolvedValue('created');
+
+    const response = await POST(
+      request('{"email":"designer@example.com","newsletterConsent":true}'),
+    );
+
+    expect(response.status).toBe(201);
+    expect(insert).toHaveBeenCalledExactlyOnceWith({
+      email: 'designer@example.com',
+      newsletterConsent: true,
     });
   });
 
@@ -62,7 +83,7 @@ describe('POST /api/waitlist', () => {
     });
   });
 
-  it.each(['null', '[]', '"designer@example.com"']) (
+  it.each(['null', '[]', '"designer@example.com"'])(
     'returns INVALID_JSON for non-object JSON: %s',
     async (body) => {
       const response = await POST(request(body));
@@ -85,13 +106,16 @@ describe('POST /api/waitlist', () => {
   it.each([
     [JSON.stringify({ email: `${'a'.repeat(1025)}` }), {}],
     ['{}', { 'content-length': '1025' }],
-  ])('returns PAYLOAD_TOO_LARGE for an oversized request', async (body, headers) => {
-    const response = await POST(request(body, headers));
+  ])(
+    'returns PAYLOAD_TOO_LARGE for an oversized request',
+    async (body, headers) => {
+      const response = await POST(request(body, headers));
 
-    expect(response.status).toBe(413);
-    expect((await response.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
-    expect(insert).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(413);
+      expect((await response.json()).error.code).toBe('PAYLOAD_TOO_LARGE');
+      expect(insert).not.toHaveBeenCalled();
+    },
+  );
 
   it('maps missing database configuration to SERVICE_UNAVAILABLE', async () => {
     insert.mockRejectedValue(new WaitlistConfigurationError());
@@ -103,8 +127,12 @@ describe('POST /api/waitlist', () => {
   });
 
   it('hides unexpected persistence details', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    insert.mockRejectedValue(new Error('password=secret email=designer@example.com'));
+    const errorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    insert.mockRejectedValue(
+      new Error('password=secret email=designer@example.com'),
+    );
 
     const response = await POST(request('{"email":"designer@example.com"}'));
 

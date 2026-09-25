@@ -7,7 +7,7 @@ import type {
   RGBA,
   ImageAdjustments,
 } from '@repo/paint';
-import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
+import type { FlexItemLayout, FlexLayout } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../tokens/types';
 import type { CornerValue } from '@repo/shared';
@@ -97,7 +97,7 @@ export interface CornerSmoothingComponent {
 
 export interface ChildrenComponent {
   clipContent?: boolean;
-  layout?: LayoutConfig | null;
+  flexLayout?: FlexLayout | null;
 }
 
 /**
@@ -428,7 +428,7 @@ export interface NodeComponents {
 
   // ── Layout ────────────────────────────
   children?: ChildrenComponent;
-  layoutChild?: LayoutChildConfig;
+  layoutChild?: FlexItemLayout;
   constraints?: ConstraintsComponent;
   layoutGrids?: LayoutGridComponent;
 

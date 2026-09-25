@@ -1,5 +1,6 @@
 import {
   cropTransformIsIdentity,
+  normalizeTextMaxLines,
   type ArrowheadComponent,
   type ImageComponent,
   type PathComponent,
@@ -162,7 +163,9 @@ function paintBlendByte(blendMode: Fill['blendMode']): number {
  */
 const GRADIENT_TRANSFORM_BYTES = 24; // f32 × 6
 
-function measureGradientTransform(transform: GradientTransform | undefined): number {
+function measureGradientTransform(
+  transform: GradientTransform | undefined,
+): number {
   return 1 + (transform ? GRADIENT_TRANSFORM_BYTES : 0);
 }
 
@@ -191,17 +194,39 @@ function measurePaint(paint: Paint): number {
     case 'image':
       return 1 + measureImageRef(imagePaintWireInput(paint));
     case 'linear-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 4 + measureGradientTransform(paint.transform); // + angle + gate
+      return (
+        1 +
+        2 +
+        paint.stops.length * 8 +
+        4 +
+        measureGradientTransform(paint.transform)
+      ); // + angle + gate
     case 'radial-gradient':
     case 'diamond-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 16 + measureGradientTransform(paint.transform); // + cx, cy, rx, ry + gate
+      return (
+        1 +
+        2 +
+        paint.stops.length * 8 +
+        16 +
+        measureGradientTransform(paint.transform)
+      ); // + cx, cy, rx, ry + gate
     case 'angular-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 12 + measureGradientTransform(paint.transform); // + cx, cy, angle + gate
+      return (
+        1 +
+        2 +
+        paint.stops.length * 8 +
+        12 +
+        measureGradientTransform(paint.transform)
+      ); // + cx, cy, angle + gate
   }
 }
 
 /** Write the gradient stop list (position f32 + straight-alpha rgba u32 each). */
-function writeStops(view: DataView, off: number, stops: readonly ColorStop[]): number {
+function writeStops(
+  view: DataView,
+  off: number,
+  stops: readonly ColorStop[],
+): number {
   for (const stop of stops) {
     view.setFloat32(off, stop.position, true);
     view.setUint32(off + 4, packRgbaStraight(stop.color), true);
@@ -231,15 +256,28 @@ function writePaint(
       );
     case 'linear-gradient': {
       view.setUint8(off, PAINT_TYPES.linear);
-      view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
+      view.setUint16(
+        off + 1,
+        assertU16Count(paint.stops.length, 'gradient stop'),
+        true,
+      );
       off = writeStops(view, off + 3, paint.stops);
       view.setFloat32(off, paint.angle, true);
       return writeGradientTransform(view, off + 4, paint.transform);
     }
     case 'radial-gradient':
     case 'diamond-gradient': {
-      view.setUint8(off, paint.type === 'radial-gradient' ? PAINT_TYPES.radial : PAINT_TYPES.diamond);
-      view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
+      view.setUint8(
+        off,
+        paint.type === 'radial-gradient'
+          ? PAINT_TYPES.radial
+          : PAINT_TYPES.diamond,
+      );
+      view.setUint16(
+        off + 1,
+        assertU16Count(paint.stops.length, 'gradient stop'),
+        true,
+      );
       off = writeStops(view, off + 3, paint.stops);
       view.setFloat32(off, paint.center.x, true);
       view.setFloat32(off + 4, paint.center.y, true);
@@ -249,7 +287,11 @@ function writePaint(
     }
     case 'angular-gradient': {
       view.setUint8(off, PAINT_TYPES.angular);
-      view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
+      view.setUint16(
+        off + 1,
+        assertU16Count(paint.stops.length, 'gradient stop'),
+        true,
+      );
       off = writeStops(view, off + 3, paint.stops);
       view.setFloat32(off, paint.center.x, true);
       view.setFloat32(off + 4, paint.center.y, true);
@@ -335,7 +377,10 @@ export function encodeStroke(
   view.setUint16(off + 16, assertU16Count(dash.length, 'dash interval'), true);
   // Per-side flag @18 (the former _pad byte → a uniform stroke stays
   // byte-identical); _pad u8 @19 stays zero.
-  view.setUint8(off + STROKE_PER_SIDE_FLAG_OFFSET, borderContour !== undefined ? 1 : 0);
+  view.setUint8(
+    off + STROKE_PER_SIDE_FLAG_OFFSET,
+    borderContour !== undefined ? 1 : 0,
+  );
   let intervalOff = off + STROKE_HEADER_SIZE;
   for (const iv of dash) {
     view.setFloat32(intervalOff, iv, true);
@@ -345,7 +390,10 @@ export function encodeStroke(
   if (borderContour !== undefined) {
     // Reuse the PATH section's exact vertex layout so the Rust reader tessellates
     // the same even-odd contour render-core fills (the fill happens in sub-task 4).
-    next = encodePath(view, next, { fillRule: 'evenodd', subPaths: borderContour });
+    next = encodePath(view, next, {
+      fillRule: 'evenodd',
+      subPaths: borderContour,
+    });
   }
   return next;
 }
@@ -358,12 +406,20 @@ export function measureEffect(_effect: Effect): number {
   return EFFECT_SIZE;
 }
 
-export function encodeEffect(view: DataView, off: number, effect: Effect): number {
+export function encodeEffect(
+  view: DataView,
+  off: number,
+  effect: Effect,
+): number {
   view.setUint8(off, EFFECT_TYPES[effect.type]);
   view.setUint8(off + 1, effect.visible ? 1 : 0);
   // blendMode @2 (same absent→normal mapping fills/strokes use); _pad u8 @3 stays zero.
   view.setUint8(off + 2, paintBlendByte(effect.blendMode));
-  view.setUint32(off + 4, effect.color !== undefined ? packRgbaStraight(effect.color) : 0, true);
+  view.setUint32(
+    off + 4,
+    effect.color !== undefined ? packRgbaStraight(effect.color) : 0,
+    true,
+  );
   view.setFloat32(off + 8, effect.offset?.x ?? 0, true);
   view.setFloat32(off + 12, effect.offset?.y ?? 0, true);
   view.setFloat32(off + 16, effect.radius, true);
@@ -409,15 +465,27 @@ export function measurePath(path: PathComponent): number {
   return size;
 }
 
-export function encodePath(view: DataView, off: number, path: PathComponent): number {
+export function encodePath(
+  view: DataView,
+  off: number,
+  path: PathComponent,
+): number {
   view.setUint8(off, FILL_RULES[path.fillRule]);
   // _pad u8 @1 stays zero.
-  view.setUint16(off + 2, assertU16Count(path.subPaths.length, 'subPath'), true);
+  view.setUint16(
+    off + 2,
+    assertU16Count(path.subPaths.length, 'subPath'),
+    true,
+  );
   off += 4;
   for (const sub of path.subPaths) {
     view.setUint8(off, sub.closed ? 1 : 0);
     // _pad u8 @1 stays zero.
-    view.setUint16(off + 2, assertU16Count(sub.vertices.length, 'vertex'), true);
+    view.setUint16(
+      off + 2,
+      assertU16Count(sub.vertices.length, 'vertex'),
+      true,
+    );
     off += 4;
     for (const v of sub.vertices) {
       view.setFloat32(off, v.x, true);
@@ -446,7 +514,11 @@ export function measureRadial(_radial: RadialWireData): number {
   return RADIAL_RECORD_SIZE;
 }
 
-export function encodeRadial(view: DataView, off: number, radial: RadialWireData): number {
+export function encodeRadial(
+  view: DataView,
+  off: number,
+  radial: RadialWireData,
+): number {
   view.setUint16(off + RADIAL_OFFSETS.pointCount, radial.pointCount, true);
   if (radial.innerRatio !== undefined) {
     view.setUint8(off + RADIAL_OFFSETS.flags, RADIAL_FLAG_HAS_INNER_RATIO);
@@ -475,12 +547,13 @@ interface ImageRefWireInput {
   tileScale?: number;
 }
 
-const IMAGE_PAINT_FIT: Record<ImagePaint['scaleMode'], ImageComponent['fit']> = {
-  fill: 'fill',
-  fit: 'contain',
-  crop: 'crop',
-  tile: 'tile',
-};
+const IMAGE_PAINT_FIT: Record<ImagePaint['scaleMode'], ImageComponent['fit']> =
+  {
+    fill: 'fill',
+    fit: 'contain',
+    crop: 'crop',
+    tile: 'tile',
+  };
 
 function imagePaintWireInput(paint: ImagePaint): ImageRefWireInput {
   return {
@@ -493,7 +566,8 @@ function imagePaintWireInput(paint: ImagePaint): ImageRefWireInput {
 
 function imageRefFlags(image: ImageRefWireInput): number {
   let flags = 0;
-  if (!imageAdjustmentsAreNeutral(image.adjustments)) flags |= IMAGE_FLAG_ADJUST;
+  if (!imageAdjustmentsAreNeutral(image.adjustments))
+    flags |= IMAGE_FLAG_ADJUST;
   if (
     image.fit === 'crop' &&
     image.cropTransform !== undefined &&
@@ -501,7 +575,11 @@ function imageRefFlags(image: ImageRefWireInput): number {
   ) {
     flags |= IMAGE_FLAG_CROP;
   }
-  if (image.fit === 'tile' && image.tileScale !== undefined && image.tileScale !== 1) {
+  if (
+    image.fit === 'tile' &&
+    image.tileScale !== undefined &&
+    image.tileScale !== 1
+  ) {
     flags |= IMAGE_FLAG_TILE;
   }
   return flags;
@@ -572,6 +650,8 @@ const DECORATION_STYLES = { solid: 0, wavy: 1, dotted: 2, dashed: 3 } as const;
 
 export interface FlatTextSpan {
   fontId: number;
+  /** Resolved authoring metadata; not encoded (fontId is the wire identity). */
+  fontFamily?: string;
   /** Source PM position (code-unit) of this span's first character. */
   pmStart: number;
   text: string;
@@ -629,21 +709,40 @@ function utf8ByteLength(text: string): number {
 export function measureText(doc: FlatTextDoc): number {
   let size = TEXT_CONTAINER_HEADER_SIZE;
   for (const paragraph of doc.paragraphs) {
-    size += TEXT_PARAGRAPH_HEADER_SIZE + paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
+    size +=
+      TEXT_PARAGRAPH_HEADER_SIZE +
+      paragraph.spans.length * TEXT_SPAN_RECORD_SIZE;
     for (const span of paragraph.spans) size += utf8ByteLength(span.text);
   }
   return size;
 }
 
-export function encodeText(view: DataView, off: number, doc: FlatTextDoc): number {
+export function encodeText(
+  view: DataView,
+  off: number,
+  doc: FlatTextDoc,
+): number {
   const start = off;
 
   // Container header.
-  view.setUint8(off + TEXT_CONTAINER_OFFSETS.autoResize, AUTO_RESIZE_MODES[doc.autoResize]);
-  view.setUint8(off + TEXT_CONTAINER_OFFSETS.verticalAlign, VERTICAL_ALIGNS[doc.verticalAlign]);
-  view.setUint8(off + TEXT_CONTAINER_OFFSETS.textTruncation, TEXT_TRUNCATIONS[doc.textTruncation]);
+  view.setUint8(
+    off + TEXT_CONTAINER_OFFSETS.autoResize,
+    AUTO_RESIZE_MODES[doc.autoResize],
+  );
+  view.setUint8(
+    off + TEXT_CONTAINER_OFFSETS.verticalAlign,
+    VERTICAL_ALIGNS[doc.verticalAlign],
+  );
+  view.setUint8(
+    off + TEXT_CONTAINER_OFFSETS.textTruncation,
+    TEXT_TRUNCATIONS[doc.textTruncation],
+  );
   // _pad u8 @3 stays zero.
-  view.setInt32(off + TEXT_CONTAINER_OFFSETS.maxLines, doc.maxLines ?? -1, true);
+  view.setInt32(
+    off + TEXT_CONTAINER_OFFSETS.maxLines,
+    normalizeTextMaxLines(doc.maxLines) ?? -1,
+    true,
+  );
   view.setUint16(
     off + TEXT_CONTAINER_OFFSETS.paragraphCount,
     assertU16Count(doc.paragraphs.length, 'paragraph'),
@@ -659,7 +758,8 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
     off -
     start +
     doc.paragraphs.reduce(
-      (n, p) => n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.length * TEXT_SPAN_RECORD_SIZE,
+      (n, p) =>
+        n + TEXT_PARAGRAPH_HEADER_SIZE + p.spans.length * TEXT_SPAN_RECORD_SIZE,
       0,
     );
   blobOff += start; // back to absolute
@@ -670,11 +770,29 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
       assertU16Count(paragraph.spans.length, 'span'),
       true,
     );
-    view.setUint8(off + TEXT_PARAGRAPH_OFFSETS.textAlign, TEXT_ALIGNS[paragraph.textAlign]);
-    view.setUint8(off + TEXT_PARAGRAPH_OFFSETS.listStyle, LIST_STYLES[paragraph.listStyle]);
-    view.setFloat32(off + TEXT_PARAGRAPH_OFFSETS.paragraphSpacing, paragraph.paragraphSpacing, true);
-    view.setFloat32(off + TEXT_PARAGRAPH_OFFSETS.paragraphIndent, paragraph.paragraphIndent, true);
-    view.setUint16(off + TEXT_PARAGRAPH_OFFSETS.listLevel, paragraph.listLevel, true);
+    view.setUint8(
+      off + TEXT_PARAGRAPH_OFFSETS.textAlign,
+      TEXT_ALIGNS[paragraph.textAlign],
+    );
+    view.setUint8(
+      off + TEXT_PARAGRAPH_OFFSETS.listStyle,
+      LIST_STYLES[paragraph.listStyle],
+    );
+    view.setFloat32(
+      off + TEXT_PARAGRAPH_OFFSETS.paragraphSpacing,
+      paragraph.paragraphSpacing,
+      true,
+    );
+    view.setFloat32(
+      off + TEXT_PARAGRAPH_OFFSETS.paragraphIndent,
+      paragraph.paragraphIndent,
+      true,
+    );
+    view.setUint16(
+      off + TEXT_PARAGRAPH_OFFSETS.listLevel,
+      paragraph.listLevel,
+      true,
+    );
     // _pad u16 @14 stays zero.
     off += TEXT_PARAGRAPH_HEADER_SIZE;
 
@@ -686,19 +804,41 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
       view.setFloat32(off + TEXT_SPAN_OFFSETS.fontSize, span.fontSize, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.fontWeight, span.fontWeight, true);
       view.setUint32(off + TEXT_SPAN_OFFSETS.color, span.color >>> 0, true);
-      view.setFloat32(off + TEXT_SPAN_OFFSETS.letterSpacing, span.letterSpacing, true);
-      view.setFloat32(off + TEXT_SPAN_OFFSETS.lineHeight, span.lineHeight, true);
-      view.setUint8(off + TEXT_SPAN_OFFSETS.lineHeightUnit, LINE_HEIGHT_UNITS[span.lineHeightUnit]);
+      view.setFloat32(
+        off + TEXT_SPAN_OFFSETS.letterSpacing,
+        span.letterSpacing,
+        true,
+      );
+      view.setFloat32(
+        off + TEXT_SPAN_OFFSETS.lineHeight,
+        span.lineHeight,
+        true,
+      );
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.lineHeightUnit,
+        LINE_HEIGHT_UNITS[span.lineHeightUnit],
+      );
       view.setUint8(
         off + TEXT_SPAN_OFFSETS.letterSpacingUnit,
         LETTER_SPACING_UNITS[span.letterSpacingUnit],
       );
-      view.setUint8(off + TEXT_SPAN_OFFSETS.fontStyle, span.fontStyle === 'italic' ? 1 : 0);
-      view.setUint8(off + TEXT_SPAN_OFFSETS.textCase, TEXT_CASES[span.textCase]);
-      view.setUint8(off + TEXT_SPAN_OFFSETS.textDecoration, TEXT_DECORATIONS[span.textDecoration]);
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.fontStyle,
+        span.fontStyle === 'italic' ? 1 : 0,
+      );
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.textCase,
+        TEXT_CASES[span.textCase],
+      );
+      view.setUint8(
+        off + TEXT_SPAN_OFFSETS.textDecoration,
+        TEXT_DECORATIONS[span.textDecoration],
+      );
       view.setUint8(
         off + TEXT_SPAN_OFFSETS.decorationStyle,
-        span.decorationStyle !== null ? DECORATION_STYLES[span.decorationStyle] : 0,
+        span.decorationStyle !== null
+          ? DECORATION_STYLES[span.decorationStyle]
+          : 0,
       );
       // _pad u16 @38 stays zero.
       view.setUint32(
@@ -706,12 +846,21 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
         span.decorationColor !== null ? span.decorationColor >>> 0 : 0,
         true,
       );
-      view.setFloat32(off + TEXT_SPAN_OFFSETS.decorationThickness, span.decorationThickness ?? 0, true);
-      view.setFloat32(off + TEXT_SPAN_OFFSETS.decorationOffset, span.decorationOffset ?? 0, true);
+      view.setFloat32(
+        off + TEXT_SPAN_OFFSETS.decorationThickness,
+        span.decorationThickness ?? 0,
+        true,
+      );
+      view.setFloat32(
+        off + TEXT_SPAN_OFFSETS.decorationOffset,
+        span.decorationOffset ?? 0,
+        true,
+      );
       off += TEXT_SPAN_RECORD_SIZE;
 
       // Append the span's UTF-8 bytes into the trailing blob region.
-      for (let i = 0; i < bytes.length; i++) view.setUint8(blobOff + i, bytes[i] as number);
+      for (let i = 0; i < bytes.length; i++)
+        view.setUint8(blobOff + i, bytes[i] as number);
       blobOff += bytes.length;
     }
   }
@@ -777,7 +926,11 @@ export function measureComponentProps(cp: FlatComponentProps): number {
 }
 
 /** Write the three ref def-ids (u32×3). Shared by both roles. */
-function encodeRefs(view: DataView, off: number, cp: FlatComponentProps): number {
+function encodeRefs(
+  view: DataView,
+  off: number,
+  cp: FlatComponentProps,
+): number {
   view.setUint32(off, cp.visible >>> 0, true);
   view.setUint32(off + 4, cp.characters >>> 0, true);
   view.setUint32(off + 8, cp.mainComponent >>> 0, true);
@@ -792,7 +945,11 @@ export function encodeComponentProps(
   off = encodeRefs(view, off, cp);
   if (cp.role === 'refs') return off;
   // instance role: the values follow the refs prefix.
-  view.setUint16(off, assertU16Count(cp.values.length, 'componentProp value'), true);
+  view.setUint16(
+    off,
+    assertU16Count(cp.values.length, 'componentProp value'),
+    true,
+  );
   off += 2;
   for (const { defId, value } of cp.values) {
     view.setUint32(off, defId >>> 0, true);
@@ -814,7 +971,8 @@ export function encodeComponentProps(
         const bytes = utf8Encoder.encode(value.text);
         view.setUint32(off, bytes.length, true);
         off += 4;
-        for (let i = 0; i < bytes.length; i++) view.setUint8(off + i, bytes[i] as number);
+        for (let i = 0; i < bytes.length; i++)
+          view.setUint8(off + i, bytes[i] as number);
         off += bytes.length;
         break;
       }

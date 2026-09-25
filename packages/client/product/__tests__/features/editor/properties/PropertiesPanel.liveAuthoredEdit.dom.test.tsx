@@ -8,7 +8,7 @@ import {
 import { LocalScene, nodeSceneTarget } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import type { EditIntent } from '@repo/engine/operations';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import {
   CreationHandler,
   InteractionLayer,
@@ -348,7 +348,9 @@ describe('PropertiesPanel — live authored edits', () => {
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
     // Corner radius reads from inside Appearance, which opens closed.
-    await rendered.user.click(screen.getByRole('button', { name: 'Appearance' }));
+    await rendered.user.click(
+      screen.getByRole('button', { name: 'Appearance' }),
+    );
 
     act(() => {
       publishAuthoredEdit({
@@ -580,8 +582,17 @@ describe('PropertiesPanel — live authored edits', () => {
       expect.objectContaining({ isPrimary: true, showHandles: true }),
     ]);
     expect(chrome.labels).toEqual([
-      expect.objectContaining({ kind: 'sizeBadge', text: '100 × 120' }),
+      expect.objectContaining({
+        text: '100 × 120',
+        anchorX: 60,
+        anchorY: 130,
+        tangentX: 1,
+        normalX: 0,
+        normalY: 1,
+      }),
     ]);
+    // Both signed zeros represent the same exactly horizontal tangent.
+    expect(chrome.labels[0]?.tangentY === 0).toBe(true);
     expect(chrome.cornerHandles).toEqual([]);
     expect(created.components.transform).toMatchObject({
       x: 10,
@@ -694,8 +705,17 @@ describe('PropertiesPanel — live authored edits', () => {
       expect.objectContaining({ isPrimary: true, showHandles: true }),
     ]);
     expect(chrome.labels).toEqual([
-      expect.objectContaining({ kind: 'sizeBadge', text: '100 × 100' }),
+      expect.objectContaining({
+        text: '100 × 100',
+        anchorX: 50,
+        anchorY: 100,
+        tangentX: 1,
+        normalX: 0,
+        normalY: 1,
+      }),
     ]);
+
+    expect(chrome.labels[0]?.tangentY === 0).toBe(true);
 
     await rendered.user.pointer({
       keys: '[/MouseLeft]',
@@ -765,7 +785,7 @@ describe('PropertiesPanel — live authored edits', () => {
         page.sceneGraph.addNode({
           ...createTestNode('frame', {
             transform: { x: 0, y: 0, width: 300, height: 300 },
-            children: { clipContent: true, layout: DEFAULT_LAYOUT_CONFIG },
+            children: { clipContent: true, flexLayout: DEFAULT_FLEX_LAYOUT },
           }),
           id: 'auto-layout-parent',
           name: 'Auto layout parent',
@@ -830,9 +850,11 @@ describe('PropertiesPanel — live authored edits', () => {
     });
     await context.interactionTasks.beginReset();
 
+    // Creation follows the pointer-owned spatial slot. The drag starts before
+    // the existing sibling's midpoint, so the new ordinary flow child is first.
     expect(graph.getChildIds('auto-layout-parent')).toEqual([
-      'flow-sibling',
       created.id,
+      'flow-sibling',
     ]);
     expect(graph.getNode('flow-sibling')?.parentId).toBe('auto-layout-parent');
     expect(graph.getChildren(created.id)).toEqual([]);

@@ -25,7 +25,9 @@ function findRepoRoot(): string {
     if (parent === dir) break;
     dir = parent;
   }
-  throw new Error('canonicalRoutes: could not locate pnpm-workspace.yaml (repo root)');
+  throw new Error(
+    'canonicalRoutes: could not locate pnpm-workspace.yaml (repo root)',
+  );
 }
 
 /** All `.ts` / `.tsx` PRODUCTION source files under `dir` (skips tests + build/vendor). */
@@ -33,7 +35,12 @@ function sourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '__tests__') continue;
+    if (
+      entry.name === 'node_modules' ||
+      entry.name === 'dist' ||
+      entry.name === '__tests__'
+    )
+      continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) out.push(...sourceFiles(full));
     else if (entry.isFile() && /\.tsx?$/.test(entry.name)) out.push(full);
@@ -63,19 +70,26 @@ describe('canonical SVG serializer route', () => {
     expect(typeof serializeNodeToSvg).toBe('function');
   });
 
-  it('is the ONLY SVG-document emitter in the app + library source', () => {
+  it('keeps SVG markup in the document serializer and the UI cursor glyph', () => {
     const emitters = SCANNED_SRC_DIRS.flatMap(sourceFiles)
       .filter((file) => readFileSync(file, 'utf8').includes(SVG_DOC_NAMESPACE))
       .map((file) => relative(REPO_ROOT, file).replaceAll('\\', '/'));
 
-    expect(emitters).toEqual(['packages/engine/src/svg-export/serialize.ts']);
+    // A CSS cursor is UI artwork, not an exported scene document. Keep the
+    // complete emitter list explicit so any new SVG route still trips this guard.
+    expect(emitters).toEqual([
+      'packages/engine/src/svg-export/serialize.ts',
+      'packages/renderer/src/interactions/cursors/arrowPairGlyph.ts',
+    ]);
   });
 
   it('has no second `*ToSvg` serializer function defined anywhere', () => {
     const definitions = new Set<string>();
     for (const file of SCANNED_SRC_DIRS.flatMap(sourceFiles)) {
       const source = readFileSync(file, 'utf8');
-      for (const match of source.matchAll(/export\s+(?:async\s+)?function\s+(\w*[Tt]oSvg)\b/g)) {
+      for (const match of source.matchAll(
+        /export\s+(?:async\s+)?function\s+(\w*[Tt]oSvg)\b/g,
+      )) {
         definitions.add(match[1]!);
       }
     }
