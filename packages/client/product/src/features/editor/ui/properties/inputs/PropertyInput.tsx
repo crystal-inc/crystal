@@ -45,6 +45,8 @@ interface PropertyInputProps {
   ariaLabel?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
   editBinding?: NumberEditBinding;
+  /** Discard invalid authored text without retaining a diagnostic source. */
+  invalidSourcePolicy?: 'retain' | 'discard';
 }
 
 export function PropertyInput({
@@ -68,6 +70,7 @@ export function PropertyInput({
   displayValueOverride,
   ariaLabel,
   editBinding,
+  invalidSourcePolicy,
 }: PropertyInputProps) {
   const inputId = useId();
   const {
@@ -163,6 +166,7 @@ export function PropertyInput({
           ariaLabel={inputAriaLabel}
           affordance={affordance}
           editBinding={editBinding}
+          invalidSourcePolicy={invalidSourcePolicy}
         />
         {picker}
       </>

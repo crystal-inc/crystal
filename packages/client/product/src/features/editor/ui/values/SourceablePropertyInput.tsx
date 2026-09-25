@@ -1,4 +1,10 @@
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
@@ -77,6 +83,8 @@ interface SourceablePropertyInputProps {
   affordance?: ReactNode;
   /** Domain-owned lifecycle for semantic previews such as text marks. */
   editBinding?: NumberEditBinding;
+  /** Position fields discard invalid edits; other fields retain diagnostics. */
+  invalidSourcePolicy?: 'retain' | 'discard';
   /** Presence gesture used for this field's owned scrub session. */
 }
 
@@ -183,6 +191,7 @@ export function SourceablePropertyInput({
   inputId: suppliedInputId,
   affordance,
   editBinding,
+  invalidSourcePolicy = 'retain',
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
@@ -211,6 +220,7 @@ export function SourceablePropertyInput({
 
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
+  const initialDraft = useRef('');
   const [error, setError] = useState(false);
 
   // Discard an in-progress edit when the field switches to a DIFFERENT node /
@@ -238,8 +248,9 @@ export function SourceablePropertyInput({
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
     // px when there's no entry.
-    const initialDraft = entrySource ?? pxText;
-    setDraft(initialDraft);
+    const valueOnFocus = entrySource ?? pxText;
+    initialDraft.current = valueOnFocus;
+    setDraft(valueOnFocus);
     setError(false);
     setFocused(true);
   }
@@ -251,6 +262,13 @@ export function SourceablePropertyInput({
     if (!focused) return;
     setFocused(false);
     setDraft('');
+    if (
+      invalidSourcePolicy === 'discard' &&
+      committed === initialDraft.current
+    ) {
+      setError(false);
+      return;
+    }
     const trimmed = committed.trim();
     const numericValue = Number(trimmed);
     if (editBinding && trimmed.length > 0 && Number.isFinite(numericValue)) {
@@ -300,6 +318,7 @@ export function SourceablePropertyInput({
         sceneTarget,
         target,
         text: authoredSource,
+        invalidSourcePolicy,
       });
       setError(!result.ok);
       return;
@@ -449,7 +468,7 @@ export function SourceablePropertyInput({
         </Input.Root>
       </Input.Provider>
 
-      {error && (
+      {error && invalidSourcePolicy === 'retain' && (
         <div
           role='alert'
           className='absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70'
