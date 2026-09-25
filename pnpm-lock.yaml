@@ -439,6 +439,9 @@ importers:
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@repo/render-core':
+        specifier: workspace:*
+        version: link:../../packages/render-core
       '@repo/renderer':
         specifier: workspace:*
         version: link:../../packages/renderer
