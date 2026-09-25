@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import { createNode, readPlainText } from '@repo/engine/nodes';
+import { solidFill } from '@repo/paint';
+import { perCornerValue, uniformValue } from '@repo/shared';
+import { attrsFromComponents, componentsFromAttrs } from '../../src/model/attrs';
+import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
+
+describe('attrsFromComponents', () => {
+  it('always prints name and geometry, omits type defaults', () => {
+    const node = createNode('frame', { transform: { x: 10, y: 20, width: 300, height: 200 } });
+    const attrs = attrsFromComponents('frame', 'Hero', node.components);
+    expect(Object.keys(attrs).slice(0, 5)).toEqual(['name', 'x', 'y', 'w', 'h']);
+    expect(attrs).toMatchObject({ name: 'Hero', x: 10, y: 20, w: 300, h: 200 });
+    expect(attrs).not.toHaveProperty('fill'); // frame default fill (white) is omitted
+    expect(attrs).not.toHaveProperty('opacity');
+    expect(attrs).not.toHaveProperty('clip');
+  });
+
+  it('prints a single opaque solid fill as a hex string and anything else as JSON', () => {
+    const solid = createNode('rect', {
+      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 })] },
+    });
+    expect(attrsFromComponents('rect', 'R', solid.components).fill).toBe('#ff0000');
+
+    const translucent = createNode('rect', {
+      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 0.5 })] },
+    });
+    expect(attrsFromComponents('rect', 'R', translucent.components).fill).toBe('#ff000080');
+
+    const two = createNode('rect', {
+      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }), solidFill({ r: 0, g: 0, b: 1, a: 1 })] },
+    });
+    expect(Array.isArray(attrsFromComponents('rect', 'R', two.components).fill)).toBe(true);
+
+    const none = createNode('rect', { fills: { fills: [] } });
+    expect(attrsFromComponents('rect', 'R', none.components).fill).toEqual([]);
+  });
+
+  it('prints corner radius as a number or a 4-tuple', () => {
+    const uniform = createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } });
+    expect(attrsFromComponents('rect', 'R', uniform.components).radius).toBe(8);
+    const per = createNode('rect', {
+      cornerRadius: {
+        cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }),
+      },
+    });
+    expect(attrsFromComponents('rect', 'R', per.components).radius).toEqual([1, 2, 3, 4]);
+  });
+
+  // NOTE: adapted from the task brief. `@repo/engine`'s `ChildrenComponent` stores auto
+  // layout as `flexLayout: FlexLayout | null` (direction/sizing/alignment/distribution/
+  // counterAxis/stacking/padding/strokesIncludedInLayout) — not the flat `layout:
+  // LayoutConfig` shape (`primaryAxisAlign`/`crossAxisAlign`/`paddingTop`.../
+  // `itemReverseZIndex`/`widthSizing`/`heightSizing`) the brief assumed. See
+  // task-2-report.md for the full mapping and rationale.
+  it('flattens auto layout into layout / gap / padding / justify / align', () => {
+    const node = createNode('frame', {
+      children: {
+        clipContent: true,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'vertical',
+          sizing: { horizontal: 'fixed', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'center' },
+          distribution: { mode: 'packed', gap: 24 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 48, right: 48, bottom: 48, left: 48 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    const attrs = attrsFromComponents('frame', 'F', node.components);
+    expect(attrs).toMatchObject({ layout: 'column', gap: 24, padding: 48, justify: 'center', wSizing: 'fixed' });
+    expect(attrs).not.toHaveProperty('align'); // 'start' is the layout default (both axes)
+    expect(attrs).not.toHaveProperty('hSizing'); // 'hug' is the layout default for both axes
+    expect(attrs).not.toHaveProperty('distribute'); // 'packed' is the default
+    expect(attrs).not.toHaveProperty('wrap'); // false is the default
+    expect(attrs).not.toHaveProperty('reverseZ'); // 'last-on-top' is the default
+  });
+
+  it('round-trips layoutChild sizing, bounds, and absolute placement', () => {
+    const source = createNode('frame', {
+      layoutChild: {
+        sizing: { horizontal: 'fill', vertical: 'hug' },
+        participation: 'absolute',
+        bounds: { horizontal: { min: 10, max: 200 }, vertical: {} },
+      },
+    });
+    const attrs = attrsFromComponents('frame', 'Child', source.components);
+    expect(attrs).toMatchObject({ sizeW: 'fill', sizeH: 'hug', absolute: true, minW: 10, maxW: 200 });
+    expect(attrs).not.toHaveProperty('minH');
+    expect(attrs).not.toHaveProperty('maxH');
+    const { components, diagnostics } = componentsFromAttrs('frame', attrs, null);
+    expect(diagnostics).toEqual([]);
+    expect(attrsFromComponents('frame', 'Child', components)).toEqual(attrs);
+  });
+});
+
+describe('componentsFromAttrs', () => {
+  it('round-trips through attrsFromComponents for a decorated rect', () => {
+    const source = createNode('rect', {
+      transform: { x: 1.5, y: 2, width: 30, height: 40, rotation: 15 },
+      appearance: { opacity: 0.5 },
+      fills: { fills: [solidFill({ r: 0, g: 0.5, b: 1, a: 1 })] },
+      cornerRadius: { cornerRadius: uniformValue(6) },
+    });
+    const attrs = attrsFromComponents('rect', 'Box', source.components);
+    const { components, name, diagnostics } = componentsFromAttrs('rect', attrs, null);
+    expect(diagnostics).toEqual([]);
+    expect(name).toBe('Box');
+    expect(attrsFromComponents('rect', name, components)).toEqual(attrs);
+  });
+
+  it('builds a solid stroke from stroke / strokeWidth / strokeAlign', () => {
+    const { components } = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, stroke: '#00ff00', strokeWidth: 2, strokeAlign: 'inside' },
+      null,
+    );
+    expect(components.strokes?.strokes).toHaveLength(1);
+    expect(components.strokes?.strokes[0]).toMatchObject({
+      paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
+      weight: { kind: 'uniform', value: 2 },
+      position: 'inside',
+    });
+  });
+
+  it('reports unknown and invalid attributes without throwing', () => {
+    const { diagnostics } = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, bogus: 1, opacity: 'high', gap: 8 },
+      null,
+    );
+    expect(diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'opacity'],
+      ['invalid-attr', 'gap'],
+      ['unknown-attr', 'bogus'],
+    ]);
+  });
+
+  it('hydrates a text node document from the text argument', () => {
+    const doc = {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }],
+    };
+    const { components } = componentsFromAttrs('text', { name: 'T', x: 0, y: 0, w: 100, h: 20 }, doc);
+    expect(readPlainText(components.text?.doc)).toBe('Hello');
+  });
+});
+
+describe('tags', () => {
+  it('derives component-system tags from attrs and maps back to frame', () => {
+    const base = { id: 'n', pageId: 'p', parentId: null, text: null } as const;
+    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'F' } })).toBe('Frame');
+    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'S', axes: [], defaultVariant: 'v' } })).toBe('ComponentSet');
+    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'V', variant: {} } })).toBe('Variant');
+    expect(tagForNode({ ...base, type: 'frame', attrs: { name: 'I', of: 'v', ofSet: 's' } })).toBe('Instance');
+    expect(tagForNode({ ...base, type: 'star', attrs: { name: 'S' } })).toBe('Star');
+    expect(nodeTypeForTag('Instance')).toBe('frame');
+    expect(nodeTypeForTag('Ellipse')).toBe('ellipse');
+    expect(nodeTypeForTag('Nope')).toBeUndefined();
+  });
+});
