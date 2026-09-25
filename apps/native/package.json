@@ -40,8 +40,10 @@
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-deep-link": "^2.4.10",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-fs": "^2.5.1",
+    "@tauri-apps/plugin-opener": "^2.5.5",
     "nanoid": "catalog:",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19"

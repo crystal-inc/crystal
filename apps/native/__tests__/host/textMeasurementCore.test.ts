@@ -21,8 +21,11 @@ interface RegisteredFace {
 }
 
 /** Emscripten test double with a real linear heap and bump allocator. */
-function fakeModule(record: Uint8Array | null = new Uint8Array(48).fill(3)) {
-  const heap = new Uint8Array(64 * 1024);
+function fakeModule(
+  record: Uint8Array | null = new Uint8Array(48).fill(3),
+  initialHeapSize = 64 * 1024,
+) {
+  let heap = new Uint8Array(initialHeapSize);
   let next = 64;
   const faces: RegisteredFace[] = [];
   const measured: Array<{
@@ -38,6 +41,11 @@ function fakeModule(record: Uint8Array | null = new Uint8Array(48).fill(3)) {
     _malloc: (n) => {
       const ptr = next;
       next += Math.max(n, 1);
+      if (next > heap.length) {
+        const grown = new Uint8Array(Math.max(next, heap.length * 2));
+        grown.set(heap);
+        heap = grown;
+      }
       return ptr;
     },
     _free: () => {},
@@ -95,6 +103,17 @@ function fakeModule(record: Uint8Array | null = new Uint8Array(48).fill(3)) {
 }
 
 describe('the native text measurement core', () => {
+  it('uses the current WASM heap after a font push grows it', async () => {
+    const module = fakeModule(undefined, 80);
+    const core = createNativeTextMeasurementCore(async () => module.exports);
+    await core.whenReady();
+
+    const bytes = new Uint8Array(40).fill(7);
+    core.registerFont(1, 1, bytes, { weight: 400, italic: false });
+
+    expect(module.faces[0]?.bytes).toEqual([...bytes]);
+  });
+
   it('registers a face pushed before the module loaded, once the module arrives', async () => {
     const module = fakeModule();
     let resolveModule: (value: RenderCoreTextMeasurementExports) => void = () => {};

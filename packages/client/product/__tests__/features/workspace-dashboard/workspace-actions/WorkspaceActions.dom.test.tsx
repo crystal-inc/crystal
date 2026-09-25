@@ -27,6 +27,7 @@ import {
   fakeTeamId,
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -195,6 +196,7 @@ function renderRoute(
       composition={{
         screens: { editor: editorScreen },
         services: {
+          auth: signedInProductAuth(),
           conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,

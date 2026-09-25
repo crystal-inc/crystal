@@ -37,7 +37,7 @@ export interface WorkspaceRealtimeProviderProps {
   ) => Promise<void>;
   readonly createClient?: WorkspaceRealtimeProviderClientFactory;
   readonly onError?: (error: unknown) => void;
-  readonly onAuthenticationRevoked?: () => void;
+  readonly reauthorizeWebSocketProtocols?: WorkspaceRealtimeClientOptions['reauthorizeWebSocketProtocols'];
 }
 
 type OpenResource = Readonly<{
@@ -93,7 +93,7 @@ function WorkspaceRealtimeDocumentProvider({
   prepareDocument,
   retryOpening,
   onError,
-  onAuthenticationRevoked,
+  reauthorizeWebSocketProtocols,
 }: WorkspaceRealtimeProviderProps & {
   readonly lifecycle: DocumentLifecycle;
   readonly retryOpening: () => void;
@@ -119,7 +119,7 @@ function WorkspaceRealtimeDocumentProvider({
           endpoint,
           webSocketProtocols,
           head,
-          onAuthenticationRevoked,
+          reauthorizeWebSocketProtocols,
         });
         return Object.freeze({ document, head, client, unpublishHead });
       } catch (error) {

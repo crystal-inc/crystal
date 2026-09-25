@@ -112,6 +112,11 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
   return {
     font: {
       ...heap,
+      // Object spread snapshots accessors. WASM may replace its heap during _malloc,
+      // so each push must read the current view after allocating.
+      get HEAPU8(): Uint8Array {
+        return exports.HEAPU8;
+      },
       _register_font: (familyId, faceId, ptr, len, weight, style, flags) =>
         exports._measure_register_font(
           familyId,
@@ -129,6 +134,9 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
     },
     metrics: {
       ...heap,
+      get HEAPU8(): Uint8Array {
+        return exports.HEAPU8;
+      },
       _text_layout_metrics: (ptr, len, boxW, boxH, revision) =>
         exports._measure_text_layout_metrics(ptr, len, boxW, boxH, revision),
       _text_layout_metrics_len: () => exports._measure_text_layout_metrics_len(),

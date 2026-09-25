@@ -8,6 +8,7 @@ describe('public API contract cutover', () => {
       'canvasAutocomplete',
       'capture',
       'frontierRun',
+      'profile',
       'specializedWork',
     ]);
     // Retired generation experiments must not re-enter the product registry.
