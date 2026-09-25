@@ -16,6 +16,25 @@ function base(): CrystalDocument {
   for (const n of [node('f1', null), node('a', 'f1'), node('b', 'f1'), node('c', null)]) doc = withNode(doc, n);
   return doc;
 }
+/** Promotes f1's children (a, b) to the page root, then removes the now-childless f1. */
+function unwrapF1(doc: CrystalDocument): CrystalDocument {
+  let d = withNode(withoutNode(doc, 'a'), node('a', null), 0);
+  d = withNode(withoutNode(d, 'b'), node('b', null), 1);
+  d = withoutNode(d, 'f1');
+  return d;
+}
+function twoPageBase(): CrystalDocument {
+  let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }, { id: 'p2', name: 'Second' }] };
+  doc = withNode(doc, { id: 'q', type: 'rect', pageId: 'p2', parentId: null, attrs: { name: 'q', x: 0, y: 0, w: 10, h: 10 }, text: null });
+  return doc;
+}
+function removePage(doc: CrystalDocument, pageId: string): CrystalDocument {
+  let next: CrystalDocument = { ...doc, pages: doc.pages.filter((p) => p.id !== pageId) };
+  for (const rootId of [...(doc.childOrder.get(`page:${pageId}`) ?? [])]) next = withoutNode(next, rootId);
+  const childOrder = new Map(next.childOrder);
+  childOrder.delete(`page:${pageId}`);
+  return { ...next, childOrder };
+}
 
 describe('merge3', () => {
   it('merges disjoint attributes of the same node without conflict', () => {
@@ -93,5 +112,67 @@ describe('merge3', () => {
     expect(conflicts).toEqual([]);
     const merged = applyPatchToModel(theirs, patch);
     expect(merged.nodes.get('b')).toMatchObject({ parentId: null, attrs: { fill: '#00ff00' } });
+  });
+
+  it('C1: a type-changed (re-added) node is not an id-collision with theirs', () => {
+    const b = base();
+    const ours: CrystalDocument = { ...b, nodes: new Map(b.nodes).set('f1', { ...b.nodes.get('f1')!, type: 'section' }) };
+    const theirs = setAttr(b, 'c', { x: 42 });
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('f1')?.type).toBe('section');
+    expect([...childrenOf(merged, 'node:f1')].sort()).toEqual(['a', 'b']);
+    expect(merged.nodes.get('c')?.attrs).toMatchObject({ x: 42 });
+  });
+
+  it('P2: theirs adds a node into a subtree ours removes — the subtree and the addition survive', () => {
+    const b = base();
+    const ours = withoutNode(b, 'f1');
+    const theirs = withNode(b, node('new', 'f1'));
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'f1', resolvedWith: 'theirs' }]);
+    expect(patch).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('f1')).toBe(true);
+    expect(merged.nodes.has('new')).toBe(true);
+  });
+
+  it('P3: theirs moves an existing node into a subtree ours removes — the subtree and the moved-in node survive', () => {
+    const b = base();
+    const ours = withoutNode(b, 'f1');
+    const theirs = withNode(withoutNode(b, 'c'), node('c', 'f1'));
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'f1', resolvedWith: 'theirs' }]);
+    expect(patch).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('f1')).toBe(true);
+    expect(merged.nodes.get('c')?.parentId).toBe('f1');
+  });
+
+  it('P5: theirs unwraps f1, ours deletes f1 — a and b survive, two removed/theirs conflicts, no remove f1 in the patch', () => {
+    const b = base();
+    const ours = withoutNode(b, 'f1');
+    const theirs = unwrapF1(b);
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect([...conflicts].sort((x, y) => (x.id! < y.id! ? -1 : 1))).toEqual([
+      { kind: 'removed', id: 'a', resolvedWith: 'theirs' },
+      { kind: 'removed', id: 'b', resolvedWith: 'theirs' },
+    ]);
+    expect(patch.some((op) => op.op === 'remove' && op.id === 'f1')).toBe(false);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('a')).toBe(true);
+    expect(merged.nodes.has('b')).toBe(true);
+  });
+
+  it('P8: ours removes page p2, theirs edits a node on it — page removed, one page/ours conflict', () => {
+    const b = twoPageBase();
+    const ours = removePage(b, 'p2');
+    const theirs = setAttr(b, 'q', { x: 5 });
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'page', id: 'p2', resolvedWith: 'ours' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.pages.some((p) => p.id === 'p2')).toBe(false);
+    expect(merged.nodes.has('q')).toBe(false);
   });
 });
