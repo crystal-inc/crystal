@@ -44,4 +44,21 @@ describe('token lines', () => {
     );
     expect(printThemes([], '')).toBe('');
   });
+
+  it('handles paths containing colons in round-trip', () => {
+    const weirdPath: CrystalToken = { path: 'weird:path', type: 'color', value: { type: 'color', source: '#fff' } };
+    expect(parseTokenLine(printTokenLine(weirdPath))).toEqual({ token: weirdPath });
+  });
+
+  it('rejects token values with both source and parts', () => {
+    expect(parseTokenLine('a.b: color = {"source":"a","parts":{"fontSize":"1"}}')).toMatchObject({
+      error: expect.stringContaining('exactly one'),
+    });
+  });
+
+  it('rejects empty token value objects', () => {
+    expect(parseTokenLine('a.b: color = {}')).toMatchObject({
+      error: expect.stringContaining('exactly one'),
+    });
+  });
 });
