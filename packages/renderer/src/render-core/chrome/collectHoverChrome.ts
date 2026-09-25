@@ -30,16 +30,18 @@ import {
   resolveEffectiveWorldAffine,
 } from '../../core/effectiveTransform';
 import { nodeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
-import { hoverContourVertices } from './hoverContour';
+import { hoverContourVertices, type HoverContourCache } from './hoverContour';
 import type { FlatChromeHover } from './encodeChrome';
 
 export interface CollectHoverChromeInputs {
   hoveredId: string | null;
+  contourCache?: HoverContourCache;
   /** The active tool — hover only shows under 'move' (other tools own their UX). */
   tool: string;
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
+  transformFrame?: ReturnType<typeof createEffectiveTransformFrame>;
 }
 
 /**
@@ -57,20 +59,24 @@ export function collectHoverChrome(
   if (!node) return null;
 
   const localPresence = presence.getLocalPresence();
-  const frame = createEffectiveTransformFrame(localPresence);
-  const contour = hoverContourVertices(
-    // The contour is read off the node as the gesture currently has it: a live
-    // resize changes the size the shape is built at, and a live corner-radius
-    // drag changes how it is rounded.
-    projectAuthoredEditNode(
-      graph,
-      worldTransformCache,
-      node,
-      localPresence,
-      frame,
-    ),
-    resolveEffectiveWorldAffine(graph, worldTransformCache, hoveredId, frame),
+  const frame =
+    inputs.transformFrame ?? createEffectiveTransformFrame(localPresence);
+  const projected = projectAuthoredEditNode(
+    graph,
+    worldTransformCache,
+    node,
+    localPresence,
+    frame,
   );
+  const affine = resolveEffectiveWorldAffine(
+    graph,
+    worldTransformCache,
+    hoveredId,
+    frame,
+  );
+  const contour = inputs.contourCache
+    ? inputs.contourCache.get(projected, affine, graph.getVersion())
+    : hoverContourVertices(projected, affine);
   if (contour === null) return null;
 
   return {

@@ -19,11 +19,12 @@ import {
   hasImageFill,
   convertImageFit,
   convertImageCropTile,
+  resolveFigmaStrokeWeight,
 } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
-import { convertLayout, convertLayoutChild } from './convertLayout';
+import { normalizeFigmaAutoLayout } from './normalizeAutoLayout';
 import { convertConstraints } from './convertConstraints';
 import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
@@ -48,6 +49,7 @@ import {
   getParentingConfig,
   isPersistableInnerRatio,
   isValidRadialPointCount,
+  parseTransformGeometry,
   type BaseNode,
   type CornerRadius,
   type ImageComponent,
@@ -552,6 +554,17 @@ function processNode(
   }
 
   const transform = convertTransform(nc.transform, nc.size);
+  // Real .fig files can contain empty boolean results with NaN geometry. Keep
+  // the engine's geometry contract, but report the lost layer instead of
+  // aborting the entire document. Children cannot be placed without a valid
+  // parent transform, so the same warning covers the skipped subtree.
+  if (!parseTransformGeometry(transform, 'complete').ok) {
+    push(
+      'Geometry',
+      `"${nc.name ?? treeNode.type}" has invalid position or size; the layer and its children were skipped`,
+    );
+    return null;
+  }
   const node = createNode(nodeType, { transform });
 
   // Override id and set metadata
@@ -642,7 +655,15 @@ function processNode(
         'a group carried a fill (a group has no box) — dropped',
       );
     }
-  } else if (nodeType !== 'image' && nodeType !== 'line') {
+  } else if (
+    nodeType !== 'image' &&
+    nodeType !== 'line' &&
+    nodeType !== 'text'
+  ) {
+    // Text fills are glyph colours and are already represented by the text
+    // document's per-run `color` marks. Attaching the base Figma fill as a
+    // node-level fill as well would make `flattenTextNode` treat it as an
+    // intentional whole-node override and erase mixed run colours.
     const paintSource =
       (nodeType === 'frame' || nodeType === 'section') &&
       nc.backgroundPaints?.length
@@ -667,9 +688,8 @@ function processNode(
     }
   }
 
-  // Strokes. Attach when Figma carries stroke paints even if this node type
-  // has no strokes component by default (e.g. text — TextShape renders node
-  // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
+  // Strokes. Preserve authored stroke paints even when this node type has no
+  // strokes component by default, so imports do not silently lose source data.
   // A box-less container (group) has no box to stroke — drop + warn if present.
   if (isBoxlessContainer) {
     if (nc.strokePaints?.length) {
@@ -681,7 +701,7 @@ function processNode(
   } else {
     const strokes = convertStrokes(
       nc.strokePaints,
-      nc.strokeWeight,
+      resolveFigmaStrokeWeight(nc),
       nc.strokeAlign,
       pushForNode,
       nc.dashPattern,
@@ -863,10 +883,29 @@ function processNode(
         );
       }
     } else {
-      const layout = convertLayout(nc);
+      const directChildren = allNodes
+        .slice(flattenStart)
+        .filter((child) => child.parentId === node.id);
+      const normalizedLayout = normalizeFigmaAutoLayout(
+        {
+          kind: 'figma-source',
+          nodeChange: nc,
+          children: directChildren,
+          sourceByNodeId: ncMap,
+        },
+        pushForNode,
+      );
+      const directChildrenById = new Map(
+        directChildren.map((child) => [child.id, child] as const),
+      );
+      for (const [childId, patch] of normalizedLayout?.childLayoutPatches ??
+        []) {
+        const child = directChildrenById.get(childId);
+        if (child) child.components.layoutChild = patch;
+      }
       node.components.children = {
         clipContent: nc.frameMaskDisabled !== true,
-        layout: layout ?? null,
+        flexLayout: normalizedLayout?.flexLayout ?? null,
       };
 
       // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
@@ -876,12 +915,6 @@ function processNode(
         node.components.layoutGrids = layoutGrids;
       }
     }
-  }
-
-  // Per-child auto-layout properties
-  const layoutChild = convertLayoutChild(nc);
-  if (layoutChild) {
-    node.components.layoutChild = layoutChild;
   }
 
   // Constraints (pin/scale relative to the containing frame). Unknown enums →

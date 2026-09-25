@@ -12,7 +12,7 @@
 //! correctness thresholds or production constants.
 //!
 //! Run (release is mandatory):
-//! `cargo test --release --features metal --test preview_export_cost_metal -- --nocapture`
+//! `cargo test --release --features metal --test preview_export_cost_metal -- --ignored --nocapture`
 //!
 //! Optional controls:
 //! - `PREVIEW_EXPORT_BENCH_LABEL` identifies the binary/candidate in output;
@@ -295,7 +295,12 @@ fn report(build: &str, label: &str, scene: SceneFixture, samples: &[Sample]) {
 }
 
 #[test]
+#[ignore = "manual release-only export measurement; requires generated benchmark fixtures"]
 fn preview_export_cost_on_a_cold_detached_host() {
+    assert!(
+        !cfg!(debug_assertions),
+        "run this measurement with --release -- --ignored --nocapture",
+    );
     let samples_per_label = env_count("PREVIEW_EXPORT_BENCH_SAMPLES", DEFAULT_SAMPLES);
     let warmups = env_count("PREVIEW_EXPORT_BENCH_WARMUPS", DEFAULT_WARMUPS);
     let build = std::env::var("PREVIEW_EXPORT_BENCH_LABEL").unwrap_or_else(|_| "baseline".into());
@@ -332,4 +337,99 @@ fn preview_export_cost_on_a_cold_detached_host() {
         report(&build, "aa-a", scene, &labels[0]);
         report(&build, "aa-b", scene, &labels[1]);
     }
+}
+
+/// Fixtures are generated and byte-checked by the actual TypeScript LocalScene
+/// + DeltaSerializerV2 test. The REVIEW fixture is an incremental overlay, not
+/// a fabricated replacement canonical scene. No desktop screenshot is involved.
+#[test]
+fn checkpoint_observation_exports_review_overlay_and_scoped_live_pixels() {
+    use render_core::render::engine::NodeExportRequest;
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(100, 80)
+        .expect("checkpoint observation proof requires a Metal device; must not silently skip");
+    let mut state = RenderState::new(ctx, screen, Viewport::default());
+    state.register_font(
+        1,
+        1,
+        include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+        400,
+        0,
+        0,
+    );
+    let canonical = include_bytes!("fixtures/checkpoint-observation-canonical.bin");
+    let review = include_bytes!("fixtures/checkpoint-observation-review.bin");
+    let live = include_bytes!("fixtures/checkpoint-observation-live.bin");
+    let request = NodeExportRequest {
+        node_id: 1,
+        scale: 1.0,
+        format: 0,
+        quality: 100,
+        contents_only: true,
+    };
+
+    fn complete(state: &mut RenderState, id: u32) -> Vec<u8> {
+        let clock = InstantClock::default();
+        for _ in 0..1_000 {
+            state.export_step(8.0, &clock);
+            if let Some(outcome) = state.take_export_outcome(id) {
+                return match outcome {
+                    ExportOutcome::Completed(bytes) => bytes,
+                    other => panic!("capture failed: {other:?}"),
+                };
+            }
+        }
+        panic!("capture did not complete within bounded steps");
+    }
+    fn pixels(bytes: &[u8]) -> Vec<u8> {
+        let image = Image::from_encoded(Data::new_copy(bytes)).expect("valid PNG");
+        assert_eq!(
+            (image.width(), image.height()),
+            (100, 80),
+            "crop must exclude the neighbouring 200px rectangle"
+        );
+        let info = ImageInfo::new((100, 80), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut data = vec![0; 100 * 80 * 4];
+        assert!(image.read_pixels(&info, &mut data, 400, (0, 0), CachingHint::Disallow));
+        data
+    }
+    assert_eq!(state.apply_deltas(canonical), 0);
+    let id = state.begin_node_export(request);
+    let red = pixels(&complete(&mut state, id));
+    assert_eq!(&red[(5 * 100 + 5) * 4..][..4], &[255, 0, 0, 255]);
+
+    assert_eq!(state.apply_deltas(review), 0);
+    let id = state.begin_node_export(request);
+    // A newer scene after acceptance must not change pixels of the pinned job.
+    assert_eq!(state.apply_deltas(canonical), 0);
+    let review_bytes = complete(&mut state, id);
+    if let Ok(path) = std::env::var("CHECKPOINT_OBSERVATION_PNG") {
+        std::fs::write(path, &review_bytes).expect("write bounded proof artifact");
+    }
+    let blue = pixels(&review_bytes);
+    assert_eq!(&blue[(5 * 100 + 5) * 4..][..4], &[0, 0, 255, 255]);
+    // Text uses the document default black; node fills do not override span color.
+    let text_pixels = blue
+        .chunks_exact(4)
+        .filter(|p| p[0] < 10 && p[1] < 10 && p[2] < 200 && p[3] == 255)
+        .count();
+    assert!(
+        text_pixels > 20,
+        "overlay text must be painted, not only its blue background"
+    );
+    assert!(
+        !blue
+            .chunks_exact(4)
+            .any(|p| p[1] > 240 && p[0] < 10 && p[2] < 10),
+        "sibling outside authorized root leaked into capture"
+    );
+
+    assert_eq!(state.apply_deltas(live), 0);
+    let id = state.begin_node_export(request);
+    let live_bytes = complete(&mut state, id);
+    assert_eq!(
+        pixels(&live_bytes),
+        blue,
+        "LIVE and REVIEW must depict the same scoped work"
+    );
+    println!("checkpoint-observation: Metal rendered canonical red, REVIEW blue + text, exact scoped LIVE, and acceptance-time snapshot (100x80)");
 }

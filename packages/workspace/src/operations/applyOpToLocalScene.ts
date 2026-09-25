@@ -32,9 +32,9 @@ import {
   type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 import {
-  DEFAULT_LAYOUT_CONFIG,
+  DEFAULT_FLEX_LAYOUT,
   hasAutoLayout,
-  type LayoutConfig,
+  type FlexLayout,
 } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
 import type { Operation } from './types';
@@ -377,7 +377,7 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── Auto-layout ghosts — override the frame's `children.layout` slot ───
+    // ── Auto-layout ghosts — override the frame's current flex slot ────────
     // Minimal scope: only host frames are ghosted. The real applyAutoLayout
     // also wraps primitives in a NEW frame; replicating that wrap-and-reparent
     // here is out of scope for the layout-config preview (the wrapInContainer
@@ -387,10 +387,11 @@ export function applyOpToLocalScene(
       for (const id of op.input.nodeIds) {
         const node = getEffectiveNode(localScene, mainScene, id);
         if (!node || !getAutoLayoutConfig(node).hosts) continue;
-        overrideLayout(localScene, id, {
-          ...DEFAULT_LAYOUT_CONFIG,
-          ...op.input.config,
-        });
+        overrideFlexLayout(
+          localScene,
+          id,
+          mergeFlexLayout(DEFAULT_FLEX_LAYOUT, op.input.config),
+        );
       }
       return;
     }
@@ -399,7 +400,7 @@ export function applyOpToLocalScene(
       for (const id of op.input.nodeIds) {
         const node = getEffectiveNode(localScene, mainScene, id);
         if (!node || !hasAutoLayout(node)) continue;
-        overrideLayout(localScene, id, null);
+        overrideFlexLayout(localScene, id, null);
       }
       return;
     }
@@ -409,12 +410,13 @@ export function applyOpToLocalScene(
         const node = getEffectiveNode(localScene, mainScene, id);
         if (!node || !getAutoLayoutConfig(node).hosts) continue;
         if (hasAutoLayout(node)) {
-          overrideLayout(localScene, id, null);
+          overrideFlexLayout(localScene, id, null);
         } else {
-          overrideLayout(localScene, id, {
-            ...DEFAULT_LAYOUT_CONFIG,
-            ...op.input.config,
-          });
+          overrideFlexLayout(
+            localScene,
+            id,
+            mergeFlexLayout(DEFAULT_FLEX_LAYOUT, op.input.config),
+          );
         }
       }
       return;
@@ -796,17 +798,33 @@ function resolveInsertIndex(
 }
 
 /**
- * Override a node's `children.layout` slot. `layout: null` removes auto-layout
- * in the merged view; a `LayoutConfig` adds it. The `children` component merge
+ * Override a node's current flex slot. `null` removes auto-layout in the
+ * merged view; a `FlexLayout` adds it. The `children` component merge
  * preserves the existing `clipContent` flag (override is a shallow per-slot
  * merge), so only the layout sub-field changes.
  */
-function overrideLayout(
+function overrideFlexLayout(
   localScene: OwnedLocalScene,
   nodeId: string,
-  layout: LayoutConfig | null,
+  flexLayout: FlexLayout | null,
 ): void {
-  localScene.overrideNode(nodeId, { children: { layout } });
+  localScene.overrideNode(nodeId, { children: { flexLayout } });
+}
+
+function mergeFlexLayout(
+  base: FlexLayout,
+  patch: Partial<FlexLayout> | undefined,
+): FlexLayout {
+  if (!patch) return base;
+  return {
+    ...base,
+    ...patch,
+    sizing: patch.sizing ?? base.sizing,
+    alignment: patch.alignment ?? base.alignment,
+    distribution: patch.distribution ?? base.distribution,
+    counterAxis: patch.counterAxis ?? base.counterAxis,
+    padding: patch.padding ?? base.padding,
+  };
 }
 
 function bboxOf(nodes: readonly BaseNode[]): TransformComponent {

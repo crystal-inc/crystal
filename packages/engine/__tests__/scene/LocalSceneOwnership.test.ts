@@ -102,3 +102,40 @@ describe('LocalScene ownership', () => {
     expect(scene.getEffectiveNode(ghost.id)).toBeDefined();
   });
 });
+
+it('preserves owner precedence and excludes only the addressed owner', () => {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode('rect');
+  graph.addNode(node);
+  const scene = new LocalScene(graph);
+  const first = scene.forOwner(Symbol('first'));
+  const second = scene.forOwner(Symbol('second'));
+  first.overrideNode(node.id, { transform: { x: 10 } });
+  second.overrideNode(node.id, { transform: { x: 20 } });
+
+  expect(scene.getEffectiveNode(node.id)?.components.transform.x).toBe(20);
+  expect(scene.getEffectiveNodeExcluding(node.id, first.owner)?.components.transform.x).toBe(20);
+  expect(scene.getEffectiveNodeExcluding(node.id, second.owner)?.components.transform.x).toBe(10);
+  second.clear();
+  expect(scene.getEffectiveNode(node.id)?.components.transform.x).toBe(10);
+});
+
+it('snapshots deduplicated IDs before later owner mutations', () => {
+  const graph = createStandaloneSceneGraph();
+  const firstNode = createNode('rect');
+  const secondNode = createNode('rect');
+  graph.addNode(firstNode);
+  graph.addNode(secondNode);
+  const scene = new LocalScene(graph);
+  const first = scene.forOwner(Symbol('first'));
+  const second = scene.forOwner(Symbol('second'));
+  first.overrideNode(firstNode.id, { transform: { x: 10 } });
+  second.overrideNode(firstNode.id, { transform: { y: 20 } });
+  second.overrideNode(secondNode.id, { transform: { x: 30 } });
+  const idsBeforeClear = scene.overriddenIds();
+
+  first.clear();
+  second.clear();
+  expect([...idsBeforeClear]).toEqual([firstNode.id, secondNode.id]);
+  expect([...scene.overriddenIds()]).toEqual([]);
+});

@@ -1,22 +1,23 @@
 import {
-  getAutoLayoutConfig,
   getParentingConfig,
   hasComponent,
-  type TextComponent,
+  type TextCreationProperties,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
+  canonicalizeFlexState,
+  createRuntimeFlexState,
+  isCurrentFlexFlowChild,
   getNodeConstraints,
   hasAutoLayout,
-  resolveAutoLayout,
+  resolveFlexLayout,
   resolveConstraints,
   type ConstraintChildInput,
-  type LayoutChildInput,
 } from '@repo/engine/layout';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
-import { layoutTextDoc } from '../../shapes/text/layout';
-import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
-import type { LayoutResult, LineHeightValue } from '../../shapes/text/types';
+import { TextLayoutMetricsError } from '../../text-metrics/types';
+import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
+import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryDepth,
@@ -31,68 +32,105 @@ import type {
   GeometryStage,
   SceneGeometryPlan,
 } from './types';
-import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
+import {
+  isCurrentFlexFractionalTransform,
+  markCurrentFlexFractionalTransform,
+} from './types';
+import {
+  GeometryInvalidInputError,
+  type GeometryProjectionEnvironment,
+} from '../../geometry-projection/environment';
+import type { TextMeasurementAdmission } from '../../text-metrics/types';
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
   id: string,
   transform: TransformComponent,
+  preserveCurrentFlexFraction = false,
 ): void {
-  plan.set(id, { ...plan.get(id), transform });
-}
-
-function physicalTextSize(
-  text: TextComponent,
-  transform: TransformComponent,
-  emptyDocumentStyle?: {
-    readonly fontSize: number;
-    readonly lineHeight: LineHeightValue;
-  },
-  environment?: GeometryProjectionEnvironment,
-): { width: number; height: number; singleLineHeight: number } {
-  const layout = layoutTextDoc(text.doc, {
-    boxWidth: transform.width,
-    boxHeight: transform.height,
-    autoResize: text.autoResize,
-    verticalAlign: text.verticalAlign,
-    textTruncation: text.textTruncation,
-    maxLines: text.maxLines,
-    emptyDocumentStyle,
-  }, environment);
-  const toPhysical = (
-    inlineSize: number,
-    blockSize: number,
-    writingMode: LayoutResult['writingMode'],
-  ) => {
-    const rect = logicalToPhysical({
-      inlineStart: 0,
-      blockStart: 0,
-      inlineSize,
-      blockSize,
-      writingMode,
-      containerInlineSize: inlineSize,
-    });
-    return { width: rect.width, height: rect.height };
+  const previous = plan.get(id);
+  const patch = {
+    ...previous,
+    transform,
   };
-  const both = toPhysical(
-    layout.inlineSize,
-    layout.blockSize,
-    layout.writingMode,
+  plan.set(
+    id,
+    preserveCurrentFlexFraction || isCurrentFlexFractionalTransform(previous)
+      ? markCurrentFlexFractionalTransform(patch)
+      : patch,
   );
-  const firstLine = layout.lines[0]?.blockSize ?? layout.blockSize;
-  const single = toPhysical(layout.inlineSize, firstLine, layout.writingMode);
+}
+
+function isEffectivelyVisible(read: GeometryReadView, id: string): boolean {
+  const visited = new Set<string>();
+  let currentId: string | null | undefined = id;
+  while (currentId) {
+    const current = read.getNode(currentId);
+    if (!current) return false;
+    if (!current.components.appearance.visible) return false;
+    if (visited.has(currentId)) return false;
+    visited.add(currentId);
+    currentId = read.getParentId(currentId);
+  }
+  return currentId === null;
+}
+
+/**
+ * The caret's typing style for the ONE locally edited node, in the shape
+ * `flattenTextDoc` synthesizes an empty paragraph's run from.
+ *
+ * Italic is absent from `TextCreationProperties` — the product's creation
+ * memory carries family, weight, size, line height and tracking — so the
+ * synthesized run is upright. The first typed character materializes the real
+ * marks and this stops being consulted.
+ */
+function caretParagraphStyle(
+  properties: TextCreationProperties,
+): FlatTextEmptyParagraphStyle {
   return {
-    width: both.width,
-    height: both.height,
-    singleLineHeight: single.height,
+    fontFamily: properties.fontFamily,
+    fontWeight: properties.fontWeight,
+    italic: false,
+    fontSize: properties.fontSize,
+    lineHeight: properties.lineHeight,
   };
 }
 
+/**
+ * Size every non-fixed text node from the canonical render-core SkParagraph
+ * implementation in the frame the change lands.
+ *
+ * The stage owns the resize-mode policy and nothing else; the measurement and
+ * its gating live in `textIntrinsicSize.ts`. Three properties are load-bearing:
+ *
+ * - **The box it measures against is the box it reads**, i.e. the EFFECTIVE
+ *   one. `read` is the projection's patched view over the graph (and, in a
+ *   live-edit projection, over the LocalScene overlay), so a gesture in flight
+ *   supplies the live width and the paragraph wraps to the width the user is
+ *   dragging — the same box render-core's `effective_layout_box` gives paint.
+ *   Reading `baseRead` here would re-wrap to the committed width and text
+ *   would reflow differently during a drag than after it.
+ * - **No provider means no patch.** Never an estimated box and never a stale
+ *   one: the node keeps whatever box it already had until an authority exists.
+ * - **The lower bound is restored, and it is the only quantization here.**
+ *   `textBoxFromMetrics` ceils every axis a mode owns, so the transform this
+ *   stage writes is already the smallest whole-pixel box that contains the
+ *   measurement — never a fraction the storage boundary would otherwise round
+ *   down and clip. See `textIntrinsicSize.ts#ceilContentExtent` for why that
+ *   is also what makes a second projection over an unchanged node converge.
+ */
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',
   project(context) {
-    const { read, affectedIds, activeTextCreationProperties, environment } = context;
+    const {
+      read,
+      affectedIds,
+      activeTextCreationProperties,
+      environment,
+      textLayoutMetrics,
+    } = context;
     const plan = new Map<string, NodeComponentOverride>();
+    if (!textLayoutMetrics) return plan;
     for (const id of orderedGeometryIds(
       read,
       affectedIds,
@@ -111,41 +149,38 @@ const textIntrinsicStage: GeometryStage = {
         activeTextCreationProperties?.nodeId === id
           ? activeTextCreationProperties.value
           : undefined;
-      const measured = physicalTextSize(
-        node.components.text,
+      let metrics;
+      try {
+        metrics = measureTextIntrinsic(
+          textLayoutMetrics,
+          id,
+          node.components.text,
+          transform,
+          activeProperties ? caretParagraphStyle(activeProperties) : undefined,
+          context.textMeasurementAdmission,
+        );
+      } catch (error) {
+        // "The provider could not answer" is the ONE failure this stage
+        // absorbs, and it absorbs it exactly the way it absorbs having no
+        // provider at all: leave the box alone this frame. Anything else — a
+        // measurement of the WRONG state above all — escapes, because a box
+        // written from it would be wrong in a way nothing downstream could
+        // attribute, and a thrown frame is cheaper to find than that.
+        if (error instanceof TextLayoutMetricsError) {
+          // Once the aggregate pass ceiling is crossed, stop before flattening
+          // any remaining nodes. The admitted prefix may still commit, while
+          // every remaining box stays untouched and the projection result
+          // carries the typed limit diagnostic created by the shared ledger.
+          if (error.kind === 'measurement-limit-exceeded') break;
+          continue;
+        }
+        throw error;
+      }
+      const { width, height } = textBoxFromMetrics(
+        node.components.text.autoResize,
+        metrics,
         transform,
-        activeProperties
-          ? {
-              fontSize: activeProperties.fontSize,
-              lineHeight: activeProperties.lineHeight,
-            }
-          : undefined,
-        environment,
       );
-      let width = transform.width;
-      let height = transform.height;
-      if (node.components.text.autoResize === 'auto-both') {
-        width = measured.width;
-        height = measured.height;
-      } else if (node.components.text.autoResize === 'auto-height') {
-        height = measured.height;
-      } else {
-        width = measured.width;
-        height = measured.singleLineHeight;
-      }
-      const ownsIntrinsicWidth =
-        node.components.text.autoResize === 'auto-both' ||
-        node.components.text.autoResize === 'auto-width';
-      if (ownsIntrinsicWidth) {
-        // The measured advance is a lower bound. Ceil fractional widths so
-        // the content-driven box can never end up narrower than its glyphs.
-        width = Math.ceil(width);
-      } else {
-        width = Math.round(width);
-      }
-      // Every non-fixed text mode owns its measured height. Ceil it for the
-      // same reason: the integer box must contain the complete line block.
-      height = Math.ceil(height);
       if (width !== transform.width || height !== transform.height) {
         setDesiredTransform(plan, id, { ...transform, width, height });
       }
@@ -158,56 +193,125 @@ export function projectAutoLayout(
   read: GeometryReadView,
   frameIds: readonly string[],
   environment?: GeometryProjectionEnvironment,
+  textLayoutMetrics: GeometryStageContext['textLayoutMetrics'] = null,
+  activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
+  textMeasurementAdmission?: TextMeasurementAdmission,
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
   const frames = [...new Set(frameIds)].sort(
     (left, right) =>
       geometryDepth(read, right) - geometryDepth(read, left) ||
-      (environment?.compareCodeUnits ?? ((leftId, rightId) =>
-        leftId.localeCompare(rightId)))(left, right),
+      (
+        environment?.compareCodeUnits ??
+        ((leftId, rightId) => leftId.localeCompare(rightId))
+      )(left, right),
   );
 
   for (const frameId of frames) {
     const frame = effective.getNode(frameId);
-    const layout = frame?.components.children?.layout;
-    if (!frame || !layout) continue;
-    const wantsBaseline =
-      layout.mode === 'horizontal' && layout.crossAxisAlign === 'baseline';
-    const children: LayoutChildInput[] = [];
-    for (const childId of effective.getChildIds(frameId)) {
-      const child = effective.getNode(childId);
-      if (!child || !getAutoLayoutConfig(child).participates) continue;
-      const input: LayoutChildInput = {
-        id: childId,
-        transform: child.components.transform,
-        layoutChild: child.components.layoutChild,
-      };
-      if (wantsBaseline) {
-        const baseline = resolveAutoLayoutBaselineOffset(child, environment);
-        if (baseline !== null && baseline !== undefined)
-          input.baselineOffset = baseline;
+    if (!frame || !isEffectivelyVisible(effective, frameId)) continue;
+    const flexLayout = frame?.components.children?.flexLayout;
+    if (frame && flexLayout) {
+      const effectiveFrameVisible = isEffectivelyVisible(effective, frameId);
+      const children = [];
+      for (const childId of effective.getChildIds(frameId)) {
+        const child = effective.getNode(childId);
+        if (!child) continue;
+        children.push(child);
       }
-      children.push(input);
-    }
-    const { frameSize, children: positions } = resolveAutoLayout(
-      frame.components.transform,
-      layout,
-      children,
-    );
-    const frameTransform = frame.components.transform;
-    if (
-      frameTransform.width !== frameSize.width ||
-      frameTransform.height !== frameSize.height
-    ) {
-      setDesiredTransform(plan, frameId, { ...frameTransform, ...frameSize });
-    }
-    for (const [childId, position] of positions) {
-      const child = effective.getNode(childId);
-      if (!child) continue;
-      const current = child.components.transform;
-      if (!geometryValueEqual(current, { ...current, ...position })) {
-        setDesiredTransform(plan, childId, { ...current, ...position });
+      const wantsBaseline =
+        effectiveFrameVisible &&
+        flexLayout.direction === 'horizontal' &&
+        flexLayout.alignment.vertical === 'baseline';
+      const baselineOffsets = new Map<string, number | null | undefined>();
+      if (wantsBaseline) {
+        for (const child of children) {
+          if (!isCurrentFlexFlowChild(child)) continue;
+          if (textMeasurementAdmission?.exhausted) break;
+          const activeProperties =
+            activeTextCreationProperties?.nodeId === child.id
+              ? activeTextCreationProperties.value
+              : undefined;
+          const baseline = resolveAutoLayoutBaselineOffset(
+            child,
+            environment,
+            textLayoutMetrics,
+            activeProperties
+              ? caretParagraphStyle(activeProperties)
+              : undefined,
+            textMeasurementAdmission,
+          );
+          baselineOffsets.set(child.id, baseline);
+        }
+      }
+      const authored = createRuntimeFlexState(
+        frame,
+        children,
+        {
+          surface: 'native-scene',
+          revision: 'crystal-flex-1',
+        },
+        effectiveFrameVisible,
+        baselineOffsets,
+      );
+      if (authored) {
+        const canonicalResult = canonicalizeFlexState(authored);
+        if (
+          canonicalResult.diagnostics.length > 0 ||
+          canonicalResult.truncatedDiagnosticCount > 0
+        ) {
+          throw new GeometryInvalidInputError([
+            ...canonicalResult.diagnostics.map(({ code, path }) => ({
+              code,
+              path: `${frameId}.${path}`,
+            })),
+            ...(canonicalResult.truncatedDiagnosticCount === 0
+              ? []
+              : [
+                  {
+                    code: 'diagnostics-truncated',
+                    path: `${frameId}.canonicalization`,
+                  },
+                ]),
+          ]);
+        }
+        const canonical = canonicalResult.state;
+        const resolution = resolveFlexLayout(canonical);
+        if (resolution.diagnostics.length > 0) {
+          throw new GeometryInvalidInputError(
+            resolution.diagnostics.map(({ code, path }) => ({
+              code,
+              path: `${frameId}.${path}`,
+            })),
+          );
+        }
+        if (
+          !geometryValueEqual(frame.components.transform, resolution.container)
+        ) {
+          setDesiredTransform(
+            plan,
+            frameId,
+            {
+              ...frame.components.transform,
+              ...resolution.container,
+            },
+            true,
+          );
+        }
+        for (const [childId, position] of resolution.items) {
+          const child = effective.getNode(childId);
+          if (!child) continue;
+          const current = child.components.transform;
+          if (!geometryValueEqual(current, position)) {
+            setDesiredTransform(
+              plan,
+              childId,
+              { ...current, ...position },
+              true,
+            );
+          }
+        }
       }
     }
   }
@@ -217,7 +321,8 @@ export function projectAutoLayout(
 const autoLayoutStage: GeometryStage = {
   name: 'auto-layout',
   project(context) {
-    const { read, affectedIds, environment } = context;
+    const { read, affectedIds, environment, activeTextCreationProperties } =
+      context;
     return projectAutoLayout(
       read,
       orderedGeometryIds(
@@ -227,6 +332,9 @@ const autoLayoutStage: GeometryStage = {
         environment?.compareCodeUnits,
       ),
       environment,
+      context.textLayoutMetrics,
+      activeTextCreationProperties,
+      context.textMeasurementAdmission,
     );
   },
 };
@@ -246,16 +354,16 @@ const groupResizeStage: GeometryStage = {
       const baseGroup = baseRead.getNode(id);
       if (!group || !baseGroup || !getParentingConfig(group).boxless) continue;
       const parent = group.parentId ? read.getNode(group.parentId) : undefined;
-      const parentLayout = parent?.components.children?.layout;
+      const parentLayout = parent?.components.children?.flexLayout;
       const childLayout = group.components.layoutChild;
-      if (!parentLayout || !childLayout || childLayout.isAbsolute) continue;
-      const primaryIsWidth = parentLayout.mode === 'horizontal';
-      const fillWidth = primaryIsWidth
-        ? childLayout.sizingAlongPrimary === 'fill'
-        : childLayout.sizingAlongCross === 'fill';
-      const fillHeight = primaryIsWidth
-        ? childLayout.sizingAlongCross === 'fill'
-        : childLayout.sizingAlongPrimary === 'fill';
+      if (
+        !parentLayout ||
+        !childLayout ||
+        childLayout.participation === 'absolute'
+      )
+        continue;
+      const fillWidth = childLayout.sizing.horizontal === 'fill';
+      const fillHeight = childLayout.sizing.vertical === 'fill';
       const baseTransform = baseGroup.components.transform;
       const transform = group.components.transform;
       const scaleX =
@@ -291,13 +399,8 @@ const groupResizeStage: GeometryStage = {
 const constraintsStage: GeometryStage = {
   name: 'constraints',
   project(context) {
-    const {
-      baseRead,
-      read,
-      affectedIds,
-      previousContainerSizes,
-      environment,
-    } = context;
+    const { baseRead, read, affectedIds, previousContainerSizes, environment } =
+      context;
     const plan = new Map<string, NodeComponentOverride>();
     for (const id of orderedGeometryIds(
       read,
@@ -306,12 +409,7 @@ const constraintsStage: GeometryStage = {
       environment?.compareCodeUnits,
     )) {
       const frame = read.getNode(id);
-      if (
-        !frame ||
-        !getParentingConfig(frame).acceptsChildren ||
-        hasAutoLayout(frame)
-      )
-        continue;
+      if (!frame || !getParentingConfig(frame).acceptsChildren) continue;
       if (!getParentingConfig(frame).constrainsChildren) continue;
       const current = frame.components.transform;
       const base = baseRead.getNode(id)?.components.transform;
@@ -326,7 +424,12 @@ const constraintsStage: GeometryStage = {
       const children: ConstraintChildInput[] = [];
       for (const childId of baseRead.getChildIds(id)) {
         const child = baseRead.getNode(childId);
-        if (!child) continue;
+        if (
+          !child ||
+          (hasAutoLayout(frame) &&
+            child.components.layoutChild?.participation !== 'absolute')
+        )
+          continue;
         const transform = child.components.transform;
         children.push({
           id: childId,
@@ -417,11 +520,13 @@ export function createDefaultGeometryStages(
   environment: GeometryProjectionEnvironment,
 ): readonly GeometryStage[] {
   return Object.freeze(
-    DEFAULT_GEOMETRY_STAGES.map((stage) => Object.freeze({
-      name: stage.name,
-      project(context: GeometryStageContext): SceneGeometryPlan {
-        return stage.project({ ...context, environment });
-      },
-    })),
+    DEFAULT_GEOMETRY_STAGES.map((stage) =>
+      Object.freeze({
+        name: stage.name,
+        project(context: GeometryStageContext): SceneGeometryPlan {
+          return stage.project({ ...context, environment });
+        },
+      }),
+    ),
   );
 }

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createSwitchComponentIntent,
   EditIntentRejectedError,
+  planEditIntents,
   type EditIntent,
 } from '@repo/engine/operations';
 import {
@@ -13,7 +14,9 @@ import {
   createStandaloneSceneGraph,
   createTestNode,
 } from '@repo/engine/testing';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { SceneLiveEditSession } from '../../src/interactions/SceneLiveEditSession';
+import { projectPlannedEditIntents } from '../../src/interactions/projectPlannedEditIntents';
 import type {
   GesturePresence,
   PresenceProvider,
@@ -203,6 +206,76 @@ describe('SceneLiveEditSession', () => {
     expect(presence.getLocalPresence()).toBeNull();
     expect(getActiveAuthoredEditProjection(presence)).toBeNull();
   });
+
+  it('projects a counter-axis leaf from an omitted optional parent as canonical JSON', () => {
+    const fixture = setup();
+    const session = new SceneLiveEditSession({
+      state: fixture.state,
+      preview: {
+        kind: 'local-scene',
+        scene: fixture.localScene.forOwner(Symbol('counter-axis-edit')),
+      },
+    });
+
+    session.begin();
+    session.preview([
+      {
+        kind: 'set-property',
+        target: { kind: 'node', nodeId: fixture.flexContainerId },
+        property: {
+          kind: 'component-field',
+          component: 'children',
+          path: ['flexLayout', 'counterAxis', 'gap'],
+        },
+        value: 12,
+      },
+    ]);
+
+    const preview = fixture.localScene.getEffectiveNode(
+      fixture.flexContainerId,
+    );
+    expect(preview?.components.children?.flexLayout?.counterAxis).toEqual({
+      mode: 'auto',
+      gap: 12,
+    });
+    expect(() => JSON.stringify(preview?.components)).not.toThrow();
+  });
+
+  it('projects a nested leaf clear without persisting an undefined JSON field', () => {
+    const fixture = setup();
+    fixture.graph.updateComponent(fixture.flexContainerId, 'children', {
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        counterAxis: { mode: 'auto', gap: 12 },
+      },
+    });
+    const result = planEditIntents(
+      {
+        pageId: 'page',
+        graph: fixture.graph,
+        components: fixture.components,
+      },
+      [
+        {
+          kind: 'set-property',
+          target: { kind: 'node', nodeId: fixture.flexContainerId },
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout', 'counterAxis', 'gap'],
+          },
+          value: undefined,
+        },
+      ],
+    );
+    if (!result.ok) throw new Error('expected edit plans');
+
+    const counterAxis = projectPlannedEditIntents(result.plans).get(
+      fixture.flexContainerId,
+    )?.children?.flexLayout?.counterAxis;
+    expect(counterAxis).toEqual({ mode: 'auto' });
+    expect(counterAxis).not.toHaveProperty('gap');
+  });
 });
 
 function createPresence(): PresenceProvider {
@@ -265,6 +338,11 @@ function setup() {
   });
   child.id = 'child';
   graph.addNode(child, variant.id);
+  const flexContainer = createTestNode('frame', {
+    children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+  });
+  flexContainer.id = 'flex-container';
+  graph.addNode(flexContainer);
   const instance = createTestNode('frame', {
     instance: { componentSetId: set.id, variantId: variant.id },
     transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 },
@@ -344,9 +422,11 @@ function setup() {
       getComponentIndex: () => components,
       commitEditIntents,
     },
+    components,
     commitEditIntents,
     instanceId: instance.id,
     childId: child.id,
+    flexContainerId: flexContainer.id,
     layerTarget,
     opacityIntent,
     widthIntent,

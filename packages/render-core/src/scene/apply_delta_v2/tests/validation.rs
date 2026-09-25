@@ -6,7 +6,7 @@
 use super::*;
 use crate::delta::generated_layout_v2::{
     BLEND_NORMAL, DELTA_MAGIC_BYTES, FILL_RULE_NONZERO, KIND_ELLIPSE, KIND_FRAME, KIND_PATH,
-    KIND_POLYGON, KIND_RECT, KIND_STAR, OP_UPSERT, RADIAL_FLAG_HAS_INNER_RATIO,
+    KIND_POLYGON, KIND_RECT, KIND_STAR, KIND_TEXT, OP_UPSERT, RADIAL_FLAG_HAS_INNER_RATIO,
     RADIAL_OFFSET_FLAGS, RADIAL_OFFSET_INNER_RATIO, RADIAL_OFFSET_POINT_COUNT, RADIAL_RECORD_SIZE,
     SECTION_BIT_FILLS, SECTION_BIT_PATH, SECTION_BIT_RADIAL, UPSERT_CORE_SIZE,
 };
@@ -30,6 +30,26 @@ fn one_shape_buffer(kind: u8, section_mask: u16, sections: &[u8]) -> Vec<u8> {
     spec.section_mask = section_mask;
     write_upsert(&mut buf, &spec, sections);
     buf
+}
+
+#[test]
+fn identical_text_upserts_advance_the_accepted_layout_revision() {
+    let mut pool = ShapesPool::new();
+    let buf = one_shape_buffer(KIND_TEXT, 0, &[]);
+
+    apply_delta_v2(&mut pool, &buf).unwrap();
+    assert_eq!(pool.text_readback_revision(1), 1);
+    let input_stamp = pool.version_of(1);
+
+    let mut incremental = Vec::new();
+    write_header(&mut incremental, 2, false);
+    write_upsert(&mut incremental, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    write_upsert(&mut incremental, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    let applied = apply_delta_v2(&mut pool, &incremental).unwrap();
+    assert_eq!(pool.text_readback_revision(1), 3);
+    assert_eq!(pool.version_of(1), input_stamp);
+    assert!(applied.upserted.is_empty());
+
 }
 
 #[test]
@@ -356,4 +376,86 @@ fn invalid_geometry_appends_status_without_renumbering_existing_errors() {
     assert_eq!(DeltaError::ParentCycle.code(), -8);
     assert_eq!(DeltaError::InvalidGeometry.code(), -10);
     assert_eq!(DeltaError::InvalidGeometry.name(), "InvalidGeometry");
+}
+
+#[test]
+fn reparenting_keeps_the_original_chain_when_an_old_ancestor_also_moves() {
+    let mut pool = ShapesPool::new();
+    let mut initial = Vec::new();
+    write_header(&mut initial, 5, true);
+    for (id, parent) in [(10, 0), (11, 10), (12, 11), (20, 0), (30, 0)] {
+        write_upsert(&mut initial, &CoreSpec::new(id, parent, KIND_FRAME), &[]);
+    }
+    apply_delta_v2(&mut pool, &initial).unwrap();
+    let mut edits = Vec::new();
+    write_header(&mut edits, 2, false);
+    write_upsert(&mut edits, &CoreSpec::new(12, 20, KIND_FRAME), &[]);
+    write_upsert(&mut edits, &CoreSpec::new(11, 30, KIND_FRAME), &[]);
+    let applied = apply_delta_v2(&mut pool, &edits).unwrap();
+    assert_eq!(pool.get(12).unwrap().parent, 20);
+    assert_eq!(pool.get(11).unwrap().parent, 30);
+    assert!(
+        applied.previous_ancestors.contains(&10),
+        "the original owner is no longer reachable through either edited node"
+    );
+    assert!(applied.previous_ancestors.contains(&11));
+
+    let no_change = apply_delta_v2(&mut pool, &edits).unwrap();
+    assert!(
+        no_change.previous_ancestors.is_empty(),
+        "replayed unchanged UPSERTs must not create ownership work"
+    );
+}
+
+#[test]
+fn text_readback_revision_resets_at_kind_changes_removal_and_bulk() {
+    let mut pool = ShapesPool::new();
+    let bulk = one_shape_buffer(KIND_TEXT, 0, &[]);
+    apply_delta_v2(&mut pool, &bulk).unwrap();
+    let initial_stamp = pool.version_of(1);
+
+    let mut transitions = Vec::new();
+    write_header(&mut transitions, 3, false);
+    write_upsert(&mut transitions, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    write_upsert(&mut transitions, &CoreSpec::new(1, 0, KIND_RECT), &[]);
+    write_upsert(&mut transitions, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    apply_delta_v2(&mut pool, &transitions).unwrap();
+    assert_eq!(pool.text_readback_revision(1), 1);
+    assert!(pool.version_of(1) > initial_stamp);
+
+    let before_removal = pool.version_of(1);
+    let mut reinsert = Vec::new();
+    write_header(&mut reinsert, 2, false);
+    write_remove(&mut reinsert, 1);
+    write_upsert(&mut reinsert, &CoreSpec::new(1, 0, KIND_TEXT), &[]);
+    apply_delta_v2(&mut pool, &reinsert).unwrap();
+    assert_eq!(pool.text_readback_revision(1), 1);
+    assert!(pool.version_of(1) > before_removal);
+
+    let before_bulk = pool.version_of(1);
+    apply_delta_v2(&mut pool, &bulk).unwrap();
+    assert_eq!(pool.text_readback_revision(1), 1);
+    assert!(pool.version_of(1) > before_bulk);
+}
+
+#[test]
+fn recursive_removal_discards_descendant_readback_revisions() {
+    let mut pool = ShapesPool::new();
+    let mut initial = Vec::new();
+    write_header(&mut initial, 2, true);
+    write_upsert(&mut initial, &CoreSpec::new(1, 0, KIND_FRAME), &[]);
+    write_upsert(&mut initial, &CoreSpec::new(2, 1, KIND_TEXT), &[]);
+    apply_delta_v2(&mut pool, &initial).unwrap();
+    assert_eq!(pool.text_readback_revision(1), 0);
+    assert_eq!(pool.text_readback_revision(2), 1);
+    let old_stamp = pool.version_of(2);
+
+    let mut remove = Vec::new();
+    write_header(&mut remove, 1, false);
+    write_remove(&mut remove, 1);
+    apply_delta_v2(&mut pool, &remove).unwrap();
+    assert_eq!(pool.text_readback_revision(2), 0);
+    apply_delta_v2(&mut pool, &initial).unwrap();
+    assert_eq!(pool.text_readback_revision(2), 1);
+    assert!(pool.version_of(2) > old_stamp);
 }

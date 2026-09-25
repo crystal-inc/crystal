@@ -22,8 +22,11 @@ export type AiChatActivity = AiChatAgentActivity | AiChatTimingActivity;
 export interface AiChatMessage {
   readonly id: string;
   readonly turnId: string;
+  readonly turnCompleted?: boolean;
   readonly role: 'user' | 'assistant';
   readonly content: string;
+  readonly phase?: 'commentary' | 'final' | 'unknown';
+  readonly createdAt?: number;
   readonly attachments?: ReadonlyArray<AiAttachmentRef>;
   readonly activity?: AiChatActivity;
 }
@@ -48,7 +51,9 @@ export function createAiTask(input: {
   readonly id: string;
   readonly availableModels: readonly AgentModelSummary[];
 }): AiTask | null {
-  const selectedModel = input.availableModels[0]?.id;
+  const selectedModel =
+    input.availableModels.find((model) => model.id === 'gpt-5.6-luna')?.id ??
+    input.availableModels[0]?.id;
   if (selectedModel === undefined) return null;
   return {
     id: input.id,
@@ -63,6 +68,25 @@ export function selectAiTaskModel(
   model: string,
   availableModels: readonly AgentModelSummary[],
 ): AiTask {
-  if (!availableModels.some((available) => available.id === model)) return task;
+  if (
+    !availableAiTaskModels(task, availableModels).some(
+      (available) => available.id === model,
+    )
+  )
+    return task;
   return { ...task, selectedModel: model };
+}
+
+/** A saved provider thread can change models, but cannot move to another provider. */
+export function availableAiTaskModels(
+  task: AiTask,
+  models: readonly AgentModelSummary[],
+): readonly AgentModelSummary[] {
+  if (task.messages.length === 0) return models;
+  const family = models.find(
+    (model) => model.id === task.selectedModel,
+  )?.continuationFamily;
+  return family === undefined
+    ? models.filter((model) => model.id === task.selectedModel)
+    : models.filter((model) => model.continuationFamily === family);
 }

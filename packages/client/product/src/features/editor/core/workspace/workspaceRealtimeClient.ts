@@ -1,0 +1,1005 @@
+import {
+  inspectRawWorkspaceUpdateProtection,
+  parseDesignAgentCommitReceipt,
+  type DesignAgentCommitReceiptV1,
+  type WorkspaceDoc,
+} from '@repo/workspace';
+import { sha256 } from '@repo/shared';
+import * as Y from 'yjs';
+import { z } from 'zod';
+import type {
+  AppliedWorkspaceAuthorityV1,
+  WorkspaceHeadController,
+} from './workspaceHead';
+
+const SHA_256 = /^sha256:[0-9a-f]{64}$/;
+// Canonical server commits include embedded resources, and bootstrap frames can
+// carry the complete snapshot. Match the server snapshot store's 128 MiB budget.
+const MAX_DOCUMENT_FRAME_BYTES = 128 * 1024 * 1024;
+const MAX_STATE_VECTOR_BYTES = 2_000_000;
+const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
+  kind: 'workspace-realtime-remote',
+});
+
+const idSchema = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._:-]{0,511}$/);
+const digestSchema = z.string().regex(SHA_256);
+const sequenceSchema = z.number().int().nonnegative().safe();
+const documentBinarySchema = z
+  .string()
+  .max(4 * Math.ceil(MAX_DOCUMENT_FRAME_BYTES / 3));
+const stateVectorSchema = z
+  .string()
+  .max(4 * Math.ceil(MAX_STATE_VECTOR_BYTES / 3));
+const accessSchema = z.enum(['owner', 'editor', 'commenter', 'viewer']);
+const rejectionReasonSchema = z.enum([
+  'unauthenticated',
+  'forbidden',
+  'room-not-found',
+  'document-not-found',
+  'room-full',
+  'rate-limited',
+]);
+
+const authoritativeUpdateSchema = z
+  .object({
+    documentId: idSchema,
+    generation: sequenceSchema,
+    updateId: idSchema,
+    update: documentBinarySchema,
+    serverSeq: sequenceSchema,
+    stateHash: digestSchema,
+  })
+  .strict();
+
+const serverFrameSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('accepted'),
+      documentId: idSchema,
+      access: accessSchema,
+      generation: sequenceSchema,
+      currentServerSeq: sequenceSchema,
+      stateHash: digestSchema,
+      snapshotUpdateDigest: digestSchema,
+      stateVector: stateVectorSchema,
+      sync: documentBinarySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('needsFullSnapshot'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      currentServerSeq: sequenceSchema,
+      stateHash: digestSchema,
+      snapshotUpdateDigest: digestSchema,
+      stateVector: stateVectorSchema,
+      snapshot: documentBinarySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('missingUpdates'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      currentServerSeq: sequenceSchema,
+      stateHash: digestSchema,
+      updates: z.array(authoritativeUpdateSchema).max(10_000),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('rejected'),
+      reason: rejectionReasonSchema,
+    })
+    .strict(),
+  authoritativeUpdateSchema
+    .extend({ kind: z.literal('remoteUpdate') })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('updateAccepted'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      updateId: idSchema,
+      serverSeq: sequenceSchema,
+      stateHash: digestSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('updateRejected'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      updateId: idSchema,
+      reason: z.enum([
+        'forbidden',
+        'too-large',
+        'rate-limited',
+        'malformed',
+        'stale-permission',
+        'protected-root',
+      ]),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('snapshotRequired'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('permissionChanged'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      access: accessSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('kicked'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      reason: rejectionReasonSchema,
+    })
+    .strict(),
+]);
+
+type ServerFrame = z.infer<typeof serverFrameSchema>;
+type AuthoritativeUpdateFrame = z.infer<typeof authoritativeUpdateSchema>;
+type RoomAccess = z.infer<typeof accessSchema>;
+
+export type WorkspaceRealtimeClientUpdateFrameV1 = Readonly<{
+  kind: 'update';
+  documentId: string;
+  generation: number;
+  updateId: string;
+  update: string;
+}>;
+
+export type WorkspaceRealtimeServerUpdateFrameV1 =
+  | Readonly<{
+      kind: 'remoteUpdate';
+      documentId: string;
+      generation: number;
+      updateId: string;
+      update: string;
+      serverSeq: number;
+      stateHash: string;
+    }>
+  | Readonly<{
+      kind: 'updateAccepted';
+      documentId: string;
+      generation: number;
+      updateId: string;
+      serverSeq: number;
+      stateHash: string;
+    }>;
+
+export interface WorkspaceRealtimeSocket {
+  readonly readyState: number;
+  addEventListener(type: string, listener: (event: unknown) => void): void;
+  removeEventListener(type: string, listener: (event: unknown) => void): void;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+}
+
+export interface WorkspaceRealtimeClient {
+  start(): Promise<void>;
+  retryConnection(): Promise<void>;
+  dispose(): Promise<void>;
+}
+
+export interface WorkspaceRealtimeClientOptions {
+  readonly document: WorkspaceDoc;
+  readonly roomId?: string;
+  readonly endpoint: string;
+  /** Session-bound WebSocket subprotocols. Cookies remain opaque and browser-managed. */
+  readonly webSocketProtocols:
+    | readonly [string, ...string[]]
+    | (() => Promise<readonly [string, ...string[]]>);
+  readonly head: WorkspaceHeadController;
+  readonly webSocketFactory?: (
+    endpoint: string,
+    protocols: readonly string[],
+  ) => WorkspaceRealtimeSocket;
+  readonly createUpdateId?: () => string;
+  readonly scheduleReconnect?: (reconnect: () => void) => () => void;
+  /** Clears the in-memory browser authority after an exact unauthenticated signal. */
+  readonly onAuthenticationRevoked?: () => void;
+  readonly readLatestReceipt?: (
+    document: WorkspaceDoc,
+  ) => DesignAgentCommitReceiptV1 | null;
+}
+
+export class WorkspaceRealtimeProtocolError extends Error {
+  readonly code = 'WORKSPACE_REALTIME_PROTOCOL_VIOLATION' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'WorkspaceRealtimeProtocolError';
+  }
+}
+
+type PendingUpdate = Readonly<{
+  updateId: string;
+  update: Uint8Array;
+}>;
+
+type SeenUpdate = Readonly<{
+  serverSequence: number;
+  updateHash: string;
+  stateHash: string;
+}>;
+
+function defaultSocketFactory(
+  endpoint: string,
+  protocols: readonly string[],
+): WorkspaceRealtimeSocket {
+  return new WebSocket(endpoint, [
+    ...protocols,
+  ]) as unknown as WorkspaceRealtimeSocket;
+}
+
+function defaultScheduleReconnect(reconnect: () => void): () => void {
+  const timeout = setTimeout(reconnect, 250);
+  return () => clearTimeout(timeout);
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(offset, offset + chunkSize),
+    );
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(
+  value: string,
+  maxBytes = MAX_DOCUMENT_FRAME_BYTES,
+): Uint8Array {
+  let binary: string;
+  try {
+    binary = atob(value);
+  } catch {
+    throw new WorkspaceRealtimeProtocolError('INVALID_BASE64_UPDATE');
+  }
+  if (binary.length > maxBytes) {
+    throw new WorkspaceRealtimeProtocolError('BINARY_UPDATE_TOO_LARGE');
+  }
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  if (bytesToBase64(bytes).replace(/=+$/u, '') !== value.replace(/=+$/u, '')) {
+    throw new WorkspaceRealtimeProtocolError('NON_CANONICAL_BASE64_UPDATE');
+  }
+  return bytes;
+}
+
+function hashUpdate(update: Uint8Array): string {
+  return `sha256:${sha256(update)}`;
+}
+
+function advanceStateHash(previous: string, update: Uint8Array): string {
+  return `sha256:${sha256(`${previous}\0${hashUpdate(update)}`)}`;
+}
+
+function hasUpdateContent(update: Uint8Array): boolean {
+  try {
+    const decoded = Y.decodeUpdate(update);
+    return decoded.structs.length > 0 || decoded.ds.clients.size > 0;
+  } catch (error) {
+    throw new WorkspaceRealtimeProtocolError(
+      error instanceof Error ? error.message : 'INVALID_YJS_UPDATE',
+    );
+  }
+}
+
+function assertServerStateVectorApplied(
+  document: Y.Doc,
+  encodedServerStateVector: Uint8Array,
+): void {
+  let serverStateVector: Map<number, number>;
+  let appliedStateVector: Map<number, number>;
+  try {
+    serverStateVector = Y.decodeStateVector(encodedServerStateVector);
+    appliedStateVector = Y.decodeStateVector(Y.encodeStateVector(document));
+  } catch (error) {
+    throw new WorkspaceRealtimeProtocolError(
+      error instanceof Error ? error.message : 'INVALID_YJS_STATE_VECTOR',
+    );
+  }
+  for (const [clientId, serverClock] of serverStateVector) {
+    if ((appliedStateVector.get(clientId) ?? 0) < serverClock) {
+      throw new WorkspaceRealtimeProtocolError(
+        'SERVER_STATE_VECTOR_NOT_APPLIED',
+      );
+    }
+  }
+}
+
+function assertBootstrapUpdateCoversServerStateVector(
+  document: WorkspaceDoc,
+  update: Uint8Array,
+  encodedServerStateVector: Uint8Array,
+): void {
+  const verificationDocument = new Y.Doc();
+  try {
+    Y.applyUpdate(verificationDocument, Y.encodeStateAsUpdate(document.ydoc));
+    Y.applyUpdate(verificationDocument, update);
+    assertServerStateVectorApplied(
+      verificationDocument,
+      encodedServerStateVector,
+    );
+  } finally {
+    verificationDocument.destroy();
+  }
+}
+
+function defaultReadLatestReceipt(
+  document: WorkspaceDoc,
+): DesignAgentCommitReceiptV1 | null {
+  const root = document.ydoc.getMap<unknown>('designAgentCommits');
+  const rawReceipts = root.get('receipts');
+  if (rawReceipts === undefined) return null;
+  if (!(rawReceipts instanceof Y.Map)) {
+    throw new WorkspaceRealtimeProtocolError('DESIGN_AGENT_RECEIPTS_INVALID');
+  }
+  const receipts: DesignAgentCommitReceiptV1[] = [];
+  for (const value of rawReceipts.values()) {
+    if (typeof value !== 'string') {
+      throw new WorkspaceRealtimeProtocolError('DESIGN_AGENT_RECEIPT_INVALID');
+    }
+    try {
+      receipts.push(
+        parseDesignAgentCommitReceipt(JSON.parse(value) as unknown),
+      );
+    } catch {
+      throw new WorkspaceRealtimeProtocolError('DESIGN_AGENT_RECEIPT_INVALID');
+    }
+  }
+  receipts.sort((left, right) => {
+    const byTime = left.persistedAt.localeCompare(right.persistedAt);
+    return byTime === 0
+      ? left.receiptHash.localeCompare(right.receiptHash)
+      : byTime;
+  });
+  return receipts.at(-1) ?? null;
+}
+
+function socketMessageData(event: unknown): string {
+  if (
+    event === null ||
+    typeof event !== 'object' ||
+    !('data' in event) ||
+    typeof event.data !== 'string'
+  ) {
+    throw new WorkspaceRealtimeProtocolError('NON_TEXT_REALTIME_FRAME');
+  }
+  return event.data;
+}
+
+function socketCloseCode(event: unknown): number {
+  if (
+    event !== null &&
+    typeof event === 'object' &&
+    'code' in event &&
+    typeof event.code === 'number'
+  ) {
+    return event.code;
+  }
+  return 1006;
+}
+
+function assertDocumentFence(
+  frame: { documentId: string; generation: number },
+  documentId: string,
+  generation: number | null,
+): void {
+  if (frame.documentId !== documentId) {
+    throw new WorkspaceRealtimeProtocolError('DOCUMENT_IDENTITY_MISMATCH');
+  }
+  if (generation !== null && frame.generation !== generation) {
+    throw new WorkspaceRealtimeProtocolError('DOCUMENT_GENERATION_MISMATCH');
+  }
+}
+
+function freezeAppliedAuthority(
+  generation: number,
+  serverSequence: number,
+  stateHash: string,
+  receipt: DesignAgentCommitReceiptV1 | null,
+): AppliedWorkspaceAuthorityV1 {
+  return Object.freeze({
+    generation,
+    serverSequence,
+    stateHash,
+    lastDesignAgentReceipt: receipt,
+  });
+}
+
+export function createWorkspaceRealtimeClient(
+  options: WorkspaceRealtimeClientOptions,
+): WorkspaceRealtimeClient {
+  const documentId = options.document.id;
+  const roomId = options.roomId ?? documentId;
+  if (options.head.store.getSnapshot().documentId !== documentId) {
+    throw new WorkspaceRealtimeProtocolError('HEAD_DOCUMENT_IDENTITY_MISMATCH');
+  }
+  if (
+    typeof options.webSocketProtocols !== 'function' &&
+    options.webSocketProtocols.length === 0
+  ) {
+    throw new WorkspaceRealtimeProtocolError(
+      'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
+    );
+  }
+  const createSocket = options.webSocketFactory ?? defaultSocketFactory;
+  const scheduleReconnect =
+    options.scheduleReconnect ?? defaultScheduleReconnect;
+  const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
+  const readLatestReceipt =
+    options.readLatestReceipt ?? defaultReadLatestReceipt;
+  const pending: PendingUpdate[] = [];
+  const seenUpdates = new Map<string, SeenUpdate>();
+  let socket: WorkspaceRealtimeSocket | null = null;
+  let detachSocketListeners: (() => void) | null = null;
+  let socketEpoch = 0;
+  let access: RoomAccess | null = null;
+  let inFlightUpdateId: string | null = null;
+  let cancelReconnect: (() => void) | null = null;
+  let attached = false;
+  let disposed = false;
+  let connectionPromise: Promise<void> | null = null;
+  let resolveConnection: (() => void) | null = null;
+  let rejectConnection: ((error: unknown) => void) | null = null;
+  let cachedStateAtAttach: Uint8Array | null = null;
+  let cachedPendingUpdateId: string | null = null;
+
+  const clearSocketListeners = (): void => {
+    const detach = detachSocketListeners;
+    detachSocketListeners = null;
+    detach?.();
+  };
+
+  const rejectHandshake = (error: unknown): void => {
+    rejectConnection?.(error);
+    resolveConnection = null;
+    rejectConnection = null;
+    connectionPromise = null;
+  };
+
+  const resolveHandshake = (): void => {
+    resolveConnection?.();
+    resolveConnection = null;
+    rejectConnection = null;
+    connectionPromise = null;
+  };
+
+  const failProtocol = (cause: unknown): void => {
+    const error =
+      cause instanceof WorkspaceRealtimeProtocolError
+        ? cause
+        : new WorkspaceRealtimeProtocolError(
+            cause instanceof Error ? cause.message : 'INVALID_REALTIME_FRAME',
+          );
+    options.head.setConnectivity('failed');
+    rejectHandshake(error);
+    const failedSocket = socket;
+    socket = null;
+    clearSocketListeners();
+    failedSocket?.close(4400, 'workspace protocol violation');
+  };
+
+  const currentGeneration = (): number | null =>
+    options.head.store.getSnapshot().generation;
+
+  const publishApplied = (
+    generation: number,
+    serverSequence: number,
+    stateHash: string,
+  ): void => {
+    const receipt = readLatestReceipt(options.document);
+    options.head.publishApplied(
+      freezeAppliedAuthority(generation, serverSequence, stateHash, receipt),
+    );
+  };
+
+  const assertUpdateIdentity = (
+    frame: AuthoritativeUpdateFrame,
+    update: Uint8Array,
+  ): 'new' | 'duplicate' => {
+    const existing = seenUpdates.get(frame.updateId);
+    if (!existing) return 'new';
+    if (
+      existing.serverSequence === frame.serverSeq &&
+      existing.updateHash === hashUpdate(update) &&
+      existing.stateHash === frame.stateHash
+    ) {
+      return 'duplicate';
+    }
+    throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
+  };
+
+  const enqueueLocalUpdate = (
+    update: Uint8Array,
+    placement: 'front' | 'back' = 'back',
+  ): string => {
+    const protection = inspectRawWorkspaceUpdateProtection(
+      options.document,
+      update,
+    );
+    if (!protection.ok) {
+      throw new WorkspaceRealtimeProtocolError(
+        `LOCAL_UPDATE_REJECTED:${protection.code}`,
+      );
+    }
+    const updateId = createUpdateId();
+    if (!idSchema.safeParse(updateId).success) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_ID_INVALID');
+    }
+    if (
+      pending.some((item) => item.updateId === updateId) ||
+      seenUpdates.has(updateId)
+    ) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
+    }
+    const item = Object.freeze({ updateId, update: update.slice() });
+    if (placement === 'front') pending.unshift(item);
+    else pending.push(item);
+    return updateId;
+  };
+
+  const queueCachedStateMissingFromServer = (
+    serverStateVector: Uint8Array,
+  ): void => {
+    if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
+    const cachedDocument = new Y.Doc();
+    try {
+      Y.applyUpdate(cachedDocument, cachedStateAtAttach);
+      const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
+      if (!hasUpdateContent(missing)) {
+        cachedStateAtAttach = null;
+        return;
+      }
+      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front');
+    } finally {
+      cachedDocument.destroy();
+    }
+  };
+
+  const applyAuthoritativeUpdate = (frame: AuthoritativeUpdateFrame): void => {
+    const head = options.head.store.getSnapshot();
+    assertDocumentFence(frame, documentId, head.generation);
+    const update = base64ToBytes(frame.update);
+    if (assertUpdateIdentity(frame, update) === 'duplicate') return;
+    if (head.serverSequence === null || head.stateHash === null) {
+      throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
+    }
+    if (frame.serverSeq !== head.serverSequence + 1) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_SEQUENCE_GAP');
+    }
+    if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
+    }
+    Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
+    seenUpdates.set(
+      frame.updateId,
+      Object.freeze({
+        serverSequence: frame.serverSeq,
+        updateHash: hashUpdate(update),
+        stateHash: frame.stateHash,
+      }),
+    );
+    publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+  };
+
+  const pump = (): void => {
+    const head = options.head.store.getSnapshot();
+    if (
+      socket?.readyState !== 1 ||
+      head.connectivity !== 'online' ||
+      head.generation === null ||
+      inFlightUpdateId !== null ||
+      pending.length === 0
+    ) {
+      return;
+    }
+    if (access !== 'owner' && access !== 'editor') {
+      failProtocol(
+        new WorkspaceRealtimeProtocolError('DOCUMENT_WRITE_ACCESS_REQUIRED'),
+      );
+      return;
+    }
+    const next = pending[0]!;
+    const frame: WorkspaceRealtimeClientUpdateFrameV1 = Object.freeze({
+      kind: 'update',
+      documentId,
+      generation: head.generation,
+      updateId: next.updateId,
+      update: bytesToBase64(next.update),
+    });
+    inFlightUpdateId = next.updateId;
+    socket.send(JSON.stringify(frame));
+  };
+
+  const handleAcceptedUpdate = (
+    frame: Extract<ServerFrame, { kind: 'updateAccepted' }>,
+  ): void => {
+    const head = options.head.store.getSnapshot();
+    assertDocumentFence(frame, documentId, head.generation);
+    const update = pending.find((item) => item.updateId === frame.updateId);
+    if (!update) {
+      const existing = seenUpdates.get(frame.updateId);
+      if (
+        existing?.serverSequence === frame.serverSeq &&
+        existing.stateHash === frame.stateHash
+      ) {
+        return;
+      }
+      throw new WorkspaceRealtimeProtocolError('UNKNOWN_UPDATE_ACCEPTANCE');
+    }
+    if (head.serverSequence === null || head.stateHash === null) {
+      throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
+    }
+    if (frame.serverSeq !== head.serverSequence + 1) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_SEQUENCE_GAP');
+    }
+    if (advanceStateHash(head.stateHash, update.update) !== frame.stateHash) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
+    }
+    seenUpdates.set(
+      frame.updateId,
+      Object.freeze({
+        serverSequence: frame.serverSeq,
+        updateHash: hashUpdate(update.update),
+        stateHash: frame.stateHash,
+      }),
+    );
+    const index = pending.findIndex((item) => item.updateId === frame.updateId);
+    pending.splice(index, 1);
+    if (cachedPendingUpdateId === frame.updateId) {
+      cachedPendingUpdateId = null;
+      cachedStateAtAttach = null;
+    }
+    inFlightUpdateId = null;
+    publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    pump();
+  };
+
+  const handleBootstrap = (
+    frame: Extract<
+      ServerFrame,
+      { kind: 'accepted' | 'needsFullSnapshot' | 'missingUpdates' }
+    >,
+  ): void => {
+    const existing = options.head.store.getSnapshot();
+    assertDocumentFence(frame, documentId, existing.generation);
+    access = frame.kind === 'accepted' ? frame.access : access;
+    if (frame.kind === 'accepted') {
+      const sync = base64ToBytes(frame.sync);
+      const stateVector = base64ToBytes(
+        frame.stateVector,
+        MAX_STATE_VECTOR_BYTES,
+      );
+      assertBootstrapUpdateCoversServerStateVector(
+        options.document,
+        sync,
+        stateVector,
+      );
+      Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
+      queueCachedStateMissingFromServer(stateVector);
+      publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
+    } else if (frame.kind === 'needsFullSnapshot') {
+      const snapshot = base64ToBytes(frame.snapshot);
+      const stateVector = base64ToBytes(
+        frame.stateVector,
+        MAX_STATE_VECTOR_BYTES,
+      );
+      if (hashUpdate(snapshot) !== frame.snapshotUpdateDigest) {
+        throw new WorkspaceRealtimeProtocolError('SNAPSHOT_DIGEST_MISMATCH');
+      }
+      assertBootstrapUpdateCoversServerStateVector(
+        options.document,
+        snapshot,
+        stateVector,
+      );
+      Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
+      queueCachedStateMissingFromServer(stateVector);
+      publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
+    } else {
+      if (
+        existing.serverSequence === null ||
+        existing.stateHash === null ||
+        existing.generation === null
+      ) {
+        throw new WorkspaceRealtimeProtocolError(
+          'MISSING_UPDATES_WITHOUT_AUTHORITY',
+        );
+      }
+      for (const update of frame.updates) applyAuthoritativeUpdate(update);
+      const applied = options.head.store.getSnapshot();
+      if (
+        applied.serverSequence !== frame.currentServerSeq ||
+        applied.stateHash !== frame.stateHash
+      ) {
+        throw new WorkspaceRealtimeProtocolError('RECONNECT_HEAD_MISMATCH');
+      }
+    }
+    resolveHandshake();
+    pump();
+  };
+
+  const retryFromServer = (): void => {
+    options.head.setConnectivity('reconnecting');
+    void connect().catch(() => undefined);
+  };
+
+  const handleFrame = (frame: ServerFrame): void => {
+    switch (frame.kind) {
+      case 'accepted':
+      case 'needsFullSnapshot':
+      case 'missingUpdates':
+        handleBootstrap(frame);
+        return;
+      case 'remoteUpdate':
+        applyAuthoritativeUpdate(frame);
+        return;
+      case 'updateAccepted':
+        handleAcceptedUpdate(frame);
+        return;
+      case 'updateRejected':
+        assertDocumentFence(frame, documentId, currentGeneration());
+        if (frame.updateId !== inFlightUpdateId) {
+          throw new WorkspaceRealtimeProtocolError('UNKNOWN_UPDATE_REJECTION');
+        }
+        inFlightUpdateId = null;
+        if (frame.reason === 'stale-permission') retryFromServer();
+        else
+          failProtocol(
+            new WorkspaceRealtimeProtocolError(
+              `UPDATE_REJECTED:${frame.reason}`,
+            ),
+          );
+        return;
+      case 'snapshotRequired':
+        assertDocumentFence(frame, documentId, currentGeneration());
+        retryFromServer();
+        return;
+      case 'permissionChanged':
+        assertDocumentFence(frame, documentId, currentGeneration());
+        access = frame.access;
+        pump();
+        return;
+      case 'kicked':
+        assertDocumentFence(frame, documentId, currentGeneration());
+        options.head.setConnectivity('revoked');
+        if (frame.reason === 'unauthenticated') {
+          options.onAuthenticationRevoked?.();
+        }
+        rejectHandshake(
+          new WorkspaceRealtimeProtocolError(`SESSION_REVOKED:${frame.reason}`),
+        );
+        {
+          const rejectedSocket = socket;
+          socket = null;
+          clearSocketListeners();
+          rejectedSocket?.close(4401, 'session revoked');
+        }
+        return;
+      case 'rejected':
+        if (
+          frame.reason === 'unauthenticated' ||
+          frame.reason === 'forbidden'
+        ) {
+          options.head.setConnectivity('revoked');
+        } else {
+          options.head.setConnectivity('failed');
+        }
+        if (frame.reason === 'unauthenticated') {
+          options.onAuthenticationRevoked?.();
+        }
+        rejectHandshake(
+          new WorkspaceRealtimeProtocolError(`HELLO_REJECTED:${frame.reason}`),
+        );
+        {
+          const rejectedSocket = socket;
+          socket = null;
+          clearSocketListeners();
+          rejectedSocket?.close(4401, 'hello rejected');
+        }
+    }
+  };
+
+  const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
+    if (origin === REMOTE_WORKSPACE_ORIGIN || disposed) return;
+    try {
+      enqueueLocalUpdate(update);
+      pump();
+    } catch (error) {
+      failProtocol(error);
+    }
+  };
+
+  const attachDocument = (): void => {
+    if (attached) return;
+    cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+    options.document.ydoc.on('update', onLocalUpdate);
+    attached = true;
+  };
+
+  const detachDocument = (): void => {
+    if (!attached) return;
+    options.document.ydoc.off('update', onLocalUpdate);
+    attached = false;
+  };
+
+  function connect(): Promise<void> {
+    if (disposed) {
+      return Promise.reject(
+        new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
+      );
+    }
+    if (connectionPromise) return connectionPromise;
+    cancelReconnect?.();
+    cancelReconnect = null;
+    attachDocument();
+    const prior = options.head.store.getSnapshot();
+    options.head.setConnectivity(
+      prior.serverSequence === null ? 'connecting' : 'reconnecting',
+    );
+    const previous = socket;
+    socket = null;
+    clearSocketListeners();
+    previous?.close(1000, 'workspace reconnect');
+    const epoch = ++socketEpoch;
+    connectionPromise = new Promise<void>((resolve, reject) => {
+      resolveConnection = resolve;
+      rejectConnection = reject;
+    });
+    const pending = connectionPromise;
+    const openSocket = (protocols: readonly [string, ...string[]]): void => {
+      if (disposed || epoch !== socketEpoch) return;
+      if (protocols.length === 0) {
+        throw new WorkspaceRealtimeProtocolError(
+          'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
+        );
+      }
+      const nextSocket = createSocket(options.endpoint, protocols);
+      socket = nextSocket;
+
+      const onOpen = (): void => {
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        const head = options.head.store.getSnapshot();
+        nextSocket.send(
+          JSON.stringify({
+            kind: 'hello',
+            documentId,
+            roomId,
+            stateVector: bytesToBase64(
+              Y.encodeStateVector(options.document.ydoc),
+            ),
+            lastSeenServerSeq: head.serverSequence ?? 0,
+          }),
+        );
+      };
+      const onMessage = (event: unknown): void => {
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        try {
+          const parsed = serverFrameSchema.parse(
+            JSON.parse(socketMessageData(event)) as unknown,
+          );
+          handleFrame(parsed);
+        } catch (error) {
+          failProtocol(error);
+        }
+      };
+      const onClose = (event: unknown): void => {
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        socket = null;
+        clearSocketListeners();
+        inFlightUpdateId = null;
+        const code = socketCloseCode(event);
+        if (code === 4401 || code === 4403) {
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('SESSION_REVOKED'),
+          );
+          const revoke = (): void => {
+            if (disposed || epoch !== socketEpoch) return;
+            options.head.setConnectivity('revoked');
+            if (code === 4401) options.onAuthenticationRevoked?.();
+          };
+          if (
+            code === 4401 &&
+            typeof options.webSocketProtocols === 'function'
+          ) {
+            options.head.setConnectivity('reconnecting');
+            // The server rechecks the socket's original credential. A normal
+            // refresh invalidates that credential without revoking the session.
+            void options
+              .webSocketProtocols()
+              .then((current) => {
+                if (disposed || epoch !== socketEpoch) return;
+                if (
+                  current.length !== protocols.length ||
+                  current.some((value, index) => value !== protocols[index])
+                ) {
+                  void connect().catch(() => undefined);
+                } else {
+                  revoke();
+                }
+              })
+              .catch(revoke);
+          } else {
+            revoke();
+          }
+          return;
+        }
+        options.head.setConnectivity(
+          options.head.store.getSnapshot().serverSequence === null
+            ? 'offline'
+            : 'reconnecting',
+        );
+        rejectHandshake(
+          new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'),
+        );
+        cancelReconnect = scheduleReconnect(() => {
+          cancelReconnect = null;
+          void connect().catch(() => undefined);
+        });
+      };
+      nextSocket.addEventListener('open', onOpen);
+      nextSocket.addEventListener('message', onMessage);
+      nextSocket.addEventListener('close', onClose);
+      detachSocketListeners = () => {
+        nextSocket.removeEventListener('open', onOpen);
+        nextSocket.removeEventListener('message', onMessage);
+        nextSocket.removeEventListener('close', onClose);
+      };
+    };
+    const failConnection = (error: unknown): void => {
+      if (disposed || epoch !== socketEpoch) return;
+      options.head.setConnectivity('offline');
+      rejectHandshake(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    };
+    try {
+      if (typeof options.webSocketProtocols === 'function') {
+        void options
+          .webSocketProtocols()
+          .then(openSocket)
+          .catch(failConnection);
+      } else {
+        openSocket(options.webSocketProtocols);
+      }
+    } catch (error) {
+      failConnection(error);
+    }
+    return pending;
+  }
+
+  return Object.freeze({
+    start: connect,
+    retryConnection: connect,
+    async dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelReconnect?.();
+      cancelReconnect = null;
+      detachDocument();
+      const active = socket;
+      socket = null;
+      socketEpoch += 1;
+      clearSocketListeners();
+      active?.close(1000, 'workspace disposed');
+      rejectHandshake(
+        new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),
+      );
+      options.head.setConnectivity('offline');
+    },
+  });
+}

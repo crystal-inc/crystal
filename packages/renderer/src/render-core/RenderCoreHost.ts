@@ -4,6 +4,16 @@ import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
 import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
 import type { GpuTimingProbe } from './gpu';
 import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
+import type {
+  TextLayoutMetricsTransport,
+  TextLayoutSnapshotTransport,
+} from './readback/TextLayoutMetricsChannel';
+
+/** A far-side receipt that a scene generation was actually shown on screen. */
+export type RenderCorePresentedScene = Readonly<{
+  hostInstance: string;
+  sceneGeneration: string;
+}>;
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -25,6 +35,19 @@ import type { ExportTransport, RenderCoreExportExports } from './readback/Export
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
+  awaitPresentedScene?(
+    signal: AbortSignal,
+  ): Promise<RenderCorePresentedScene | null>;
+  /**
+   * When canonical layout-snapshot availability can change. An in-process host
+   * completes layout inside `render`, which is the default. An IPC host warms a
+   * read cache later and publishes availability only when that async reply is
+   * stored; treating its frame boundary as readiness creates a false retry.
+   */
+  readonly textLayoutSnapshotAvailability?:
+    | 'render-boundary'
+    | 'async-cache';
   /**
    * GPU timing, where the host can offer it. Absent on a host that cannot
    * measure the GPU at all — which is not the same as a GPU that costs nothing,
@@ -145,15 +168,6 @@ export interface RenderCoreHost {
    */
   readFrameMetrics?(): FrameMetricsSnapshot;
   /**
-   * Synchronous rendered extents of a text node BY ITS INTERNED numeric id — the
-   * per-frame auto-resize box-fit reads it inline. `null` on a miss (unknown /
-   * not-yet-laid-out id, or a zero-size read on a non-empty node) so the caller
-   * falls back to an in-thread measurement rather than collapsing the box. An IPC
-   * host answers from a cache warmed by background refresh; the WASM host decodes
-   * the `_text_extents` static buffer.
-   */
-  textExtents(nodeId: number): { width: number; height: number } | null;
-  /**
    * Synchronous glyph-complete layout snapshot BYTES of a text node BY ITS
    * INTERNED numeric id (the wire the engine decodes via `decodeLayoutSnapshot`).
    * `null` on a cache miss (the node hasn't been laid out by render-core's render
@@ -161,6 +175,13 @@ export interface RenderCoreHost {
    * caret/selection consumers fall back to in-thread layout THAT frame.
    */
   layoutSnapshot(nodeId: number): Uint8Array | null;
+  /**
+   * Measure a current encoded TEXT payload synchronously. Hosts must omit this
+   * capability rather than answer from an asynchronous layout cache.
+   */
+  textLayoutMetrics?: TextLayoutMetricsTransport;
+  /** Glyph/line positions for a current encoded TEXT payload. */
+  textLayoutSnapshot?: TextLayoutSnapshotTransport;
   /**
    * EYEDROPPER PIXEL READ-BACK. The RGBA of a single DEVICE pixel at top-left
    * screen-space `(x, y)` on the painted GL/Skia surface. Returns `null` when the

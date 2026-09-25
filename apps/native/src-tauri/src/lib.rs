@@ -477,13 +477,13 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::frame_commit,
+            commands::read_presentation_state,
             commands::resize_surface,
             commands::set_debug_tiles,
             commands::set_phantom_check,
             commands::register_font,
             commands::register_asset,
             commands::register_asset_rgba,
-            commands::text_extents,
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,

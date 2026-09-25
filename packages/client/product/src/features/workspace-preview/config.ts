@@ -1,5 +1,11 @@
+import type { Theme } from '@/shared/types/theme';
+
 export const WORKSPACE_PREVIEW_PRESET = 'workspace-card-v1' as const;
-export const WORKSPACE_PREVIEW_RENDERER_VERSION = '1' as const;
+/** The baked JPEG includes the canvas colour, so its theme is part of its version. */
+export const WORKSPACE_PREVIEW_RENDERER_VERSION = '3' as const;
+export function workspacePreviewRendererVersion(theme: Theme): string {
+  return `${WORKSPACE_PREVIEW_RENDERER_VERSION}:${theme}`;
+}
 export const WORKSPACE_PREVIEW_WIDTH = 960;
 export const WORKSPACE_PREVIEW_HEIGHT = 600;
 export const WORKSPACE_PREVIEW_FILL_RATIO = 0.88;

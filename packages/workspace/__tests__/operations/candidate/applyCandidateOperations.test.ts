@@ -167,6 +167,44 @@ describe('applyCandidateOperations', () => {
     await workspace.destroy();
   });
 
+  it('preserves fractional transforms emitted by the canonical Flex solver', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-fractional-flex-transform',
+    });
+    const page = workspace.getPages()[0]!;
+    const transform = {
+      x: 10.25,
+      y: -4.75,
+      width: 99.5,
+      height: 40.125,
+      rotation: 0,
+    };
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: 'insertNode', node: candidateNode('flex-child', 'rect') },
+        {
+          kind: 'updateComponent',
+          nodeId: 'flex-child',
+          patch: {
+            component: 'transform',
+            value: transform,
+            preserveFractionalTransform: true,
+          },
+        },
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(page.sceneGraph.getNode('flex-child')?.components.transform).toEqual(
+      transform,
+    );
+    await workspace.destroy();
+  });
+
   it('supports collections, tokens, bindings, modes, and immutable component refs', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'candidate-rich',

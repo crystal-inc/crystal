@@ -6,7 +6,10 @@
 // negative code into the SAME recovery ladder the sync path uses (arm a re-BULK
 // next frame). The eyedropper awaits its (possibly async) sampler.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
@@ -16,7 +19,10 @@ import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { CanvasStateProvider } from '../../src/types';
-import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import type {
+  GesturePresence,
+  PresenceProvider,
+} from '../../src/core/PresenceProvider';
 import {
   getInputLatencyProbe,
   registerInputLatencyHostPixelReadbackCapability,
@@ -66,7 +72,6 @@ function asyncRecordingCore(applyResponses: (number | Promise<number>)[]): {
       return 0;
     },
     isContextLost: () => false,
-    textExtents: () => null,
     layoutSnapshot: () => null,
     samplePixel: () => null,
     teardown: () => {},
@@ -95,12 +100,17 @@ function makePresence(): PresenceProvider {
   } as unknown as PresenceProvider;
 }
 
-function makeStateProvider(initial: SceneGraph): { provider: CanvasStateProvider } {
+function makeStateProvider(initial: SceneGraph): {
+  provider: CanvasStateProvider;
+} {
   const graph = initial;
   const subs = new Set<() => void>();
   let viewport = { x: 0, y: 0, scale: 1 };
   const provider = {
-    getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
+    getScene: () => ({
+      nodes: graph.getAllNodes(),
+      rootIds: graph.getRootIds(),
+    }),
     getGraph: () => graph,
     getSelection: () => nodeSelection(),
     getComponentIndex: () => emptyComponentIndex,
@@ -117,22 +127,47 @@ function makeStateProvider(initial: SceneGraph): { provider: CanvasStateProvider
     getEditingPathId: () => null,
     getPages: () => [{ id: 'p1', name: 'Page 1' }],
     getActivePageId: () => 'p1',
-    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
-    addNode: vi.fn(), removeNode: vi.fn(), moveNode: vi.fn(),
-    reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
-    updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
+    getLocks: () => ({
+      isEscapeLocked: () => false,
+      isEnterLocked: () => false,
+    }),
+    addNode: vi.fn(),
+    removeNode: vi.fn(),
+    moveNode: vi.fn(),
+    reorderChildren: vi.fn(),
+    updateNode: vi.fn(),
+    updateComponent: vi.fn(),
+    updateCollectionItem: vi.fn(),
+    insertCollectionItem: vi.fn(),
+    removeCollectionItem: vi.fn(),
     commit: (_l: string, fn: () => void) => Promise.resolve(fn()),
     commitEphemeral: (fn: () => void) => fn(),
-    select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
-    clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
+    select: vi.fn(),
+    deselect: vi.fn(),
+    toggleSelect: vi.fn(),
+    clearSelection: vi.fn(),
+    setHovered: vi.fn(),
+    setDropTargetFrame: vi.fn(),
     setViewport: (v: Partial<typeof viewport>) => {
       viewport = { ...viewport, ...v };
     },
-    setActiveTool: vi.fn(), setActiveSubTool: vi.fn(), setCursor: vi.fn(),
+    setActiveTool: vi.fn(),
+    setActiveSubTool: vi.fn(),
+    setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(), setEditingPathId: vi.fn(),
-    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
-    enterEditing: vi.fn(), exitEditing: vi.fn(), updateEditingCursor: vi.fn(),
+    setLock: vi.fn(),
+    clearLock: vi.fn(),
+    tryReleaseLock: vi.fn(),
+    setEditingPathId: vi.fn(),
+    getEditingState: () => ({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    enterEditing: vi.fn(),
+    exitEditing: vi.fn(),
+    updateEditingCursor: vi.fn(),
     createComponentFromSelection: vi.fn(),
     createInstance: vi.fn().mockReturnValue(null),
     removeComponent: vi.fn(),
@@ -174,7 +209,12 @@ function makeCanvas(): HTMLCanvasElement {
 
 function seedGraph(): SceneGraph {
   const g = createStandaloneSceneGraph();
-  g.addNode(createNode('rect', { transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 } }), null);
+  g.addNode(
+    createNode('rect', {
+      transform: { x: 10, y: 20, width: 100, height: 50, rotation: 0 },
+    }),
+    null,
+  );
   return g;
 }
 
@@ -215,21 +255,11 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       clientWidth: { value: 800 },
       clientHeight: { value: 600 },
     });
-    engine.init(
-      container,
-      makeStateProvider(graph).provider,
-      makePresence(),
-    );
+    engine.init(container, makeStateProvider(graph).provider, makePresence());
     const latencies: unknown[] = [];
     engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
     const probe = getInputLatencyProbe(ownedCanvas)!;
-    probe.markInput(
-      null,
-      performance.now(),
-      0,
-      0,
-      ownedCanvas,
-    );
+    probe.markInput(null, performance.now(), 0, 0, ownedCanvas);
     flushFrames(1); // Build the pre-input pixel baseline.
     latencies.length = 0;
 
@@ -447,13 +477,7 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       sceneRevision: 8,
       viewportRevision: 9,
     };
-    probe!.markInput(
-      teardownIdentity,
-      performance.now(),
-      0,
-      0,
-      ownedCanvas,
-    );
+    probe!.markInput(teardownIdentity, performance.now(), 0, 0, ownedCanvas);
     engine.destroy();
     expect(latencies).toEqual([
       expect.objectContaining({ kind: 'unsupported', inputSeq: 7 }),
@@ -468,7 +492,11 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     const graph = seedGraph();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new SpatialIndexSystem());
-    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
     flushFrames(1); // init BULK — consumes the scripted 0.
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -507,7 +535,11 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     const graph = seedGraph();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new SpatialIndexSystem());
-    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
     flushFrames(1); // init BULK — consumes the scripted 0.
 
     graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 999 });
@@ -539,7 +571,11 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     const graph = seedGraph();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new SpatialIndexSystem());
-    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
     flushFrames(1); // init BULK.
     const rendersAfterInit = renders.n;
 
@@ -563,7 +599,11 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
     const graph = seedGraph();
     const engine = new RenderCoreCanvasEngine(core, makeCanvas());
     engine.systems.register(new SpatialIndexSystem());
-    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
     flushFrames(1);
 
     graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 77 });
@@ -584,6 +624,62 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
   });
 });
 
+describe('native presented scene capture', () => {
+  it.each(['reset', 'destroy', 'graph', 'overlay'] as const)(
+    'rejects a presentation completing after %s invalidates its binding',
+    async (action) => {
+      const { core } = asyncRecordingCore([]);
+      let complete!: (value: {
+        hostInstance: string;
+        sceneGeneration: string;
+      }) => void;
+      core.awaitPresentedScene = vi.fn(
+        () =>
+          new Promise<{ hostInstance: string; sceneGeneration: string } | null>(
+            (resolve) => {
+              complete = resolve;
+            },
+          ),
+      );
+      const graph = seedGraph();
+      const state = makeStateProvider(graph).provider;
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), state, makePresence());
+      const capture = engine.awaitPresentedScene(new AbortController().signal);
+      for (let n = 0; n < 20; n += 1) await Promise.resolve();
+      expect(core.awaitPresentedScene).toHaveBeenCalledOnce();
+      if (action === 'reset') await engine.beginReset();
+      else if (action === 'destroy') engine.destroy();
+      else if (action === 'overlay')
+        engine
+          .getLocalScene()!
+          .forOwner(Symbol('test'))
+          .addGhost(createTestNode('rect'), null, 'a0');
+      else state.getGraph = () => seedGraph();
+      complete({ hostInstance: 'native-1', sceneGeneration: '9' });
+      expect(await capture).toBe(false);
+      if (action !== 'destroy') engine.destroy();
+    },
+  );
+
+  it('cannot substitute an applied delta ACK for an absent presentation capability', async () => {
+    const { core } = asyncRecordingCore([]);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(seedGraph()).provider,
+      makePresence(),
+    );
+    expect(await engine.settleToFullApplied()).toBe(true);
+    expect(await engine.awaitPresentedScene(new AbortController().signal)).toBe(
+      false,
+    );
+    engine.destroy();
+  });
+});
+
 function makeEyedropperContext(): SharedEngineContext {
   return {
     canvas: makeCanvas(),
@@ -597,9 +693,15 @@ describe('EyedropperHandler — awaited sampler (Task F2-2)', () => {
     const handler = new EyedropperHandler((_x, _y) => Promise.resolve(rgba));
     handler.init(makeEyedropperContext());
     const picked: RGBA[] = [];
-    handler.activate((c) => picked.push(c), () => {});
+    handler.activate(
+      (c) => picked.push(c),
+      () => {},
+    );
 
-    handler.onPointerDown({ clientX: 10, clientY: 20 } as PointerEvent, makeCanvas());
+    handler.onPointerDown(
+      { clientX: 10, clientY: 20 } as PointerEvent,
+      makeCanvas(),
+    );
     await flushMicrotasks();
 
     expect(picked).toEqual([rgba]);
@@ -611,9 +713,15 @@ describe('EyedropperHandler — awaited sampler (Task F2-2)', () => {
     const handler = new EyedropperHandler((_x, _y) => rgba);
     handler.init(makeEyedropperContext());
     const picked: RGBA[] = [];
-    handler.activate((c) => picked.push(c), () => {});
+    handler.activate(
+      (c) => picked.push(c),
+      () => {},
+    );
 
-    handler.onPointerDown({ clientX: 5, clientY: 6 } as PointerEvent, makeCanvas());
+    handler.onPointerDown(
+      { clientX: 5, clientY: 6 } as PointerEvent,
+      makeCanvas(),
+    );
     await flushMicrotasks();
 
     expect(picked).toEqual([rgba]);

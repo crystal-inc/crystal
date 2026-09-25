@@ -11,16 +11,16 @@ use crate::render::effects::{
     draw_effects_at, fused_leaf_blur_sigma, push_effect_layers_at, EffectScope,
 };
 use crate::render::geometry::silhouette;
-use crate::render::images::draw_image;
+use crate::render::images::{draw_image, ImageDraw};
 use crate::render::instances::{draw_instance, resolved_painted_outset_per_side};
 use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{
-    effective_layout_box, paint_text, paint_text_shadows, text_extent_height, text_stroke,
-    OccurrenceTextLayoutKey,
+    effective_layout_box, paint_text, paint_text_shadows, text_paint_extent, text_stroke,
+    text_vertical_offset, OccurrenceTextLayoutKey,
 };
 use crate::render::transform::local_matrix;
-use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
+use crate::scene::paint_data::BlendMode;
 use crate::scene::shape::Kind;
 
 use super::cull::{gradient_below_perceptible, is_subpixel_leaf, rects_touch, shadow_perceptible};
@@ -250,21 +250,23 @@ pub(super) fn paint_subtree(
     // would prune the node from a tile the index promised it to.
     let [reach_l, reach_t, reach_r, reach_b] =
         resolved_painted_outset_per_side(pass.pool, cull_shape);
-    // Text can overflow its box DOWNWARD (content taller than the fixed height); cull
-    // by the glyph extent (`total_height`) so an overflowing paragraph isn't pruned in
-    // the tiles BELOW its box (→ the ragged bottom-cut). Non-text keeps the box height
-    // and skips the cache lookup. Matches the tile-INDEXING twin (`update_subtree_tiles`).
-    let cull_h = if matches!(s.kind, Kind::Text) {
-        text_extent_height(eff.h, pass.text_layout.layout(id).map(|c| c.total_height))
+    // Text paints outside its box in EVERY direction (a swash, a slant, a
+    // negative side bearing, ink above the origin, an authored underline below
+    // the block); cull by `text_paint_extent` so no part of that is pruned in the
+    // tiles around the box. Non-text keeps the box and skips the cache lookup.
+    // Matches the tile-INDEXING twin (`update_subtree_tiles`) — a cull narrower
+    // than the index would prune a node from a tile the index promised it to.
+    let [body_l, body_t, body_r, body_b] = if matches!(s.kind, Kind::Text) {
+        text_paint_extent(s.text.as_ref(), eff.w, eff.h, pass.text_layout.layout(id))
     } else {
-        eff.h
+        [0.0, 0.0, eff.w, eff.h]
     };
     let aabb = world_matrix
         .map_rect(Rect::new(
-            -reach_l,
-            -reach_t,
-            eff.w + reach_r,
-            cull_h + reach_b,
+            body_l - reach_l,
+            body_t - reach_t,
+            body_r + reach_r,
+            body_b + reach_b,
         ))
         .0;
     let intersects = rects_touch(aabb, pass.tile_world);
@@ -437,11 +439,13 @@ pub(super) fn paint_subtree(
                 if let Some(image) = &s.image {
                     draw_image(
                         canvas,
-                        &eff,
-                        pass.images.image(image.asset_id),
-                        image,
-                        s.corner_smoothing,
-                        body_opacity,
+                        ImageDraw {
+                            eff: &eff,
+                            image: pass.images.image(image.asset_id),
+                            image_ref: image,
+                            smoothing: s.corner_smoothing,
+                            opacity: body_opacity,
+                        },
                     );
                     crate::metrics::with_paint(|p| p.image_draws = p.image_draws.saturating_add(1));
                 }
@@ -590,9 +594,10 @@ pub(super) fn paint_subtree(
                         let text = s.text.as_ref()?;
                         let (box_w, box_h) =
                             effective_layout_box(text.auto_resize, (eff.w, eff.h), None);
+                        let source = ov.text_source(id, definition);
                         let key = OccurrenceTextLayoutKey::new(
-                            pass.pool.scene_revision(),
-                            ov.text_source(id, definition),
+                            source.revision(pass.pool, id),
+                            source,
                             box_w,
                             box_h,
                             text_stroke(s.strokes.as_slice()),
@@ -602,31 +607,15 @@ pub(super) fn paint_subtree(
                     .or_else(|| pass.text_layout.layout(id));
                 if let Some(cached) = cached {
                     // Vertical-align shift (B.7) — CHEAP, computed here per frame,
-                    // NO layout (reads the cached `total_height`). Only a FIXED box
-                    // has slack to distribute; auto modes hug content so the box
-                    // height tracks the text and vertical-align is a no-op.
-                    // Clamp to >= 0 so overflowing text never shifts up.
+                    // NO layout (reads the cached `total_height`).
                     // Use the EFFECTIVE box height (`eff.h`, modifier-aware) — the
                     // same height the cached layout keyed on — so centering tracks a
                     // live resize gesture instead of lagging on the committed `s.h`.
                     // At rest `eff.h == s.h`, so goldens are unchanged.
-                    let v_offset = match s.text.as_ref().map(|t| t.auto_resize) {
-                        Some(AutoResize::Fixed) => {
-                            match s
-                                .text
-                                .as_ref()
-                                .map(|t| t.vertical_align)
-                                .unwrap_or_default()
-                            {
-                                VerticalAlign::Top => 0.0,
-                                VerticalAlign::Middle => {
-                                    ((eff.h - cached.total_height) / 2.0).max(0.0)
-                                }
-                                VerticalAlign::Bottom => (eff.h - cached.total_height).max(0.0),
-                            }
-                        }
-                        _ => 0.0,
-                    };
+                    // Shared with `text_paint_extent`: the region the tile index and
+                    // the cull cover has to be where these very glyphs are drawn.
+                    let v_offset =
+                        text_vertical_offset(s.text.as_ref(), eff.h, cached.total_height);
                     // TEXT DROP SHADOW (B.9): a text node's `silhouette` is None,
                     // so `draw_drop_shadows` (above) casts nothing for it — the
                     // shadow of TEXT is the shadow of its GLYPHS. `paint_text_shadows`
@@ -646,7 +635,7 @@ pub(super) fn paint_subtree(
                             body_opacity,
                         );
                     }
-                    paint_text(canvas, pass.fonts, cached, 0.0, 0.0, v_offset, body_opacity);
+                    paint_text(canvas, cached, 0.0, 0.0, v_offset, body_opacity);
                 }
             }
             // Strokes after fills (TS parity — see the module PAINT SCOPE
@@ -695,18 +684,11 @@ pub(super) fn paint_subtree(
         }
     }
 
-    for &child in pass.pool.children_of(id) {
-        // TILE-LOCAL PRUNE (C.8): skip a child subtree that contains no candidate
-        // for this tile. `relevant` = candidates ∪ their ancestors, so a child in
-        // `relevant` is either a candidate (its own body may be in the tile) or an
-        // ancestor of one (must be walked so its clip/matrix reach the candidate).
-        // A child NOT in `relevant` has no descendant touching this tile — pruning
-        // it is exact, never a missed paint. `None` (snapshots / tests) walks all.
-        if let Some(relevant) = pass.relevant {
-            if !relevant.contains(&child) {
-                continue;
-            }
-        }
+    let children = pass.relevant.map_or_else(
+        || pass.pool.children_of(id),
+        |tree| tree.children_of(id),
+    );
+    for &child in children {
         // SUB-PIXEL LEAF SKIP (8c.2 — geometry LOD): drop a LEAF child whose
         // painted device footprint is below one device pixel at the current
         // scale·dpr. Skipped BEFORE descending, so the child is never visited

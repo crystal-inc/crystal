@@ -169,7 +169,7 @@ describe('DirtyTracker', () => {
       expect(dt.hasPending()).toBe(false);
     });
 
-    it('reflects a markAll fired AFTER a flush (LOD/error-recovery path)', () => {
+    it('reflects a markAll fired AFTER a flush (error-recovery path)', () => {
       const dt = new DirtyTracker(mockProvider());
       dt.markAll();
       dt.flush();

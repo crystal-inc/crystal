@@ -1,9 +1,10 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { FileUp } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
+import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
 import type { FigmaImportResult } from './importFigFile';
 import { useImportFigFileMutation } from './mutations/useImportFigFileMutation';
 
@@ -22,7 +23,6 @@ export function ImportFigButton({
   const pendingRef = useRef<FigmaImportResult | null>(null);
   const mountedRef = useRef(true);
   const importGenerationRef = useRef(0);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const importMutation = useImportFigFileMutation(location);
 
@@ -52,15 +52,18 @@ export function ImportFigButton({
     onImported(selected.workspaceId);
   };
 
-  const handleImport = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const importGeneration = ++importGenerationRef.current;
-    discardPendingImport();
-    importMutation.reset();
-
+  const handleImport = async () => {
+    let importGeneration: number | null = null;
     try {
+      const files = await pickFilesWithFeedback({
+        selection: 'single',
+        filters: [{ label: 'Figma', extensions: ['fig'] }],
+      });
+      if (!files) return;
+      const file = await files[0].toFile();
+      importGeneration = ++importGenerationRef.current;
+      discardPendingImport();
+      importMutation.reset();
       const result = await importMutation.mutateAsync(file);
       if (
         !mountedRef.current ||
@@ -78,17 +81,10 @@ export function ImportFigButton({
     } catch (error) {
       if (
         mountedRef.current &&
-        importGeneration === importGenerationRef.current
+        (importGeneration === null ||
+          importGeneration === importGenerationRef.current)
       ) {
         console.error('.fig import error:', error);
-      }
-    } finally {
-      if (
-        mountedRef.current &&
-        importGeneration === importGenerationRef.current &&
-        fileInputRef.current
-      ) {
-        fileInputRef.current.value = '';
       }
     }
   };
@@ -97,19 +93,11 @@ export function ImportFigButton({
     <>
       <Button
         icon={<FileUp aria-hidden='true' size={15} />}
-        onClick={() => fileInputRef.current?.click()}
+        onClick={() => void handleImport()}
         disabled={importMutation.isPending}
       >
         {importMutation.isPending ? 'Importing…' : children}
       </Button>
-      <input
-        ref={fileInputRef}
-        type='file'
-        accept='.fig'
-        onChange={(event) => void handleImport(event)}
-        className='hidden'
-      />
-
       {importMutation.isError ? (
         <p role='alert' className='text-section-label text-foreground-muted'>
           {importMutation.error instanceof Error

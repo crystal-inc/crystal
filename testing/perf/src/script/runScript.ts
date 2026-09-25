@@ -1,0 +1,217 @@
+import type { BootedEditor } from '../boot/bootEditor';
+import type { Step, Script, StepOutcome } from './types';
+
+/**
+ * jsdom doesn't implement `PointerEvent` everywhere; falls back to `MouseEvent` since the
+ * engine only reads clientX/clientY, button/buttons, shiftKey and pointer-identity fields.
+ * Same fallback shape `determinism.test.ts` uses.
+ */
+function dispatchPointer(
+  canvas: HTMLCanvasElement,
+  type: 'pointerdown' | 'pointermove' | 'pointerup',
+  x: number,
+  y: number,
+  buttons: number,
+  shift: boolean,
+): void {
+  const Ctor =
+    (window as unknown as { PointerEvent?: typeof MouseEvent }).PointerEvent ??
+    window.MouseEvent;
+  const event = new Ctor(type, {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    buttons,
+    shiftKey: shift,
+    bubbles: true,
+    cancelable: true,
+  });
+  for (const [key, value] of [
+    ['pointerId', 1],
+    ['isPrimary', true],
+    ['pointerType', 'mouse'],
+  ] as const) {
+    Object.defineProperty(event, key, { value, configurable: true });
+  }
+  canvas.dispatchEvent(event);
+}
+
+/**
+ * One macrotask tick (`setTimeout(…, 0)`), not a fixed microtask count: a gesture's commit
+ * (`doc.atomic`) resolves several microtask hops after `dispatchEvent` returns synchronously.
+ * A fixed `Promise.resolve()` count under-drained it — a second gesture's `pointerdown` landed
+ * while `SelectionHandler.terminalTask` was still set and silently no-opped (shrink-after-grow,
+ * rotate-back, repeated translate all reproduced it). The ephemeral doc has no real async I/O,
+ * so one macrotask tick is enough to exhaust whatever the commit chain still has pending.
+ */
+async function settleMicrotasks(): Promise<void> {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * `pointerdown` at `from`, `steps` interpolated `pointermove`s ending exactly at `to`, then
+ * `pointerup` — `flushFrames(1)` after each. `hover: true` sends only the interpolated moves
+ * (no down/up bracket), matching how a real hover stream never fires with a button held.
+ */
+async function runPointer(
+  booted: BootedEditor,
+  step: Extract<Step, { kind: 'pointer' }>,
+): Promise<StepOutcome> {
+  const [fromX, fromY] = step.from;
+  const [toX, toY] = step.to;
+  const hover = step.hover ?? false;
+  const heldButtons = hover ? 0 : (step.buttons ?? 1);
+  const shift = step.shift ?? false;
+
+  if (!hover) {
+    dispatchPointer(booted.canvas, 'pointerdown', fromX, fromY, heldButtons, shift);
+    booted.flushFrames(1);
+  }
+
+  const moveCount = Math.max(0, step.steps);
+  const firstMove = hover ? 0 : 1;
+  for (let i = firstMove; i <= moveCount; i += 1) {
+    // moveCount === 0 only happens under hover; the single point is `from` (t = 0).
+    const t = moveCount === 0 ? 0 : i / moveCount;
+    const x = fromX + (toX - fromX) * t;
+    const y = fromY + (toY - fromY) * t;
+    dispatchPointer(booted.canvas, 'pointermove', x, y, heldButtons, shift);
+    booted.flushFrames(1);
+  }
+
+  if (!hover) {
+    dispatchPointer(booted.canvas, 'pointerup', toX, toY, 0, shift);
+    await settleMicrotasks();
+    booted.flushFrames(1);
+  }
+
+  return { phase: step.phase, executed: true };
+}
+
+/**
+ * `keydown` on `window`, where `KeyboardEmitter` listens (live under `bootEditor` via
+ * `engine.init`). Known gap: Cmd+D duplicate and arrow-key nudge are React hooks
+ * (`useDuplicateKeyboard`) this interpreter cannot reach — see the package README.
+ */
+async function runKey(booted: BootedEditor, step: Extract<Step, { kind: 'key' }>): Promise<StepOutcome> {
+  const ctrl = step.ctrl ?? false;
+  const shift = step.shift ?? false;
+  const repeatCount = Math.max(1, step.repeat ?? 1);
+
+  for (let i = 0; i < repeatCount; i += 1) {
+    window.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: step.key,
+        ctrlKey: ctrl,
+        shiftKey: shift,
+        repeat: i > 0,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    booted.flushFrames(1);
+  }
+
+  window.dispatchEvent(
+    new window.KeyboardEvent('keyup', {
+      key: step.key,
+      ctrlKey: ctrl,
+      shiftKey: shift,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await settleMicrotasks();
+  booted.flushFrames(1);
+
+  return { phase: step.phase, executed: true };
+}
+
+/**
+ * Lands the camera at an EXACT `x`/`y`/`scale` via `BootedEditor.setViewport`, rather than
+ * synthesizing the wheel deltas that would be needed to approximate a precise target.
+ */
+function runCamera(booted: BootedEditor, step: Extract<Step, { kind: 'camera' }>): StepOutcome {
+  booted.setViewport({ x: step.x, y: step.y, scale: step.scale });
+  booted.flushFrames(step.frames);
+  return { phase: step.phase, executed: true };
+}
+
+/**
+ * Selects `tool` via `BootedEditor.setTool` — the same seam `useToolShortcuts` writes
+ * through, one layer below the React effect `bootEditor` never mounts.
+ */
+function runTool(booted: BootedEditor, step: Extract<Step, { kind: 'tool' }>): StepOutcome {
+  booted.setTool(step.tool, step.subTool);
+  booted.flushFrames(1);
+  return { phase: step.phase, executed: true };
+}
+
+/** `flushFrames(frames)` with no input — silence, on purpose. */
+function runIdle(booted: BootedEditor, step: Extract<Step, { kind: 'idle' }>): StepOutcome {
+  booted.flushFrames(step.frames);
+  return { phase: step.phase, executed: true };
+}
+
+/**
+ * Flushes frames until `pending()` hits zero or `maxFrames` is reached, and reports which —
+ * a capped run still has queued work behind it and must not read as a fast quiesced one.
+ */
+function runSettle(booted: BootedEditor, step: Extract<Step, { kind: 'settle' }>): StepOutcome {
+  let framesRun = 0;
+  while (booted.pending() > 0 && framesRun < step.maxFrames) {
+    booted.flushFrames(1);
+    framesRun += 1;
+  }
+
+  const stillPending = booted.pending();
+  const note =
+    stillPending === 0
+      ? `settled after ${framesRun} frame${framesRun === 1 ? '' : 's'}`
+      : `hit maxFrames cap (${step.maxFrames}) without settling; ${stillPending} callback(s) still pending`;
+
+  return { phase: step.phase, executed: true, note };
+}
+
+/**
+ * A `kind` this interpreter has no handler for. Recorded as an explicit skip rather than
+ * silently doing nothing — a silent skip emits a SMALLER count that reads as an improvement.
+ */
+function runUnsupported(step: Step): StepOutcome {
+  const record = step as { kind?: unknown; phase?: unknown };
+  const phase = typeof record.phase === 'string' ? record.phase : 'unknown';
+  return {
+    phase,
+    executed: false,
+    skipReason: `unsupported step kind: ${String(record.kind)}`,
+  };
+}
+
+async function runStep(booted: BootedEditor, step: Step): Promise<StepOutcome> {
+  switch (step.kind) {
+    case 'pointer':
+      return runPointer(booted, step);
+    case 'key':
+      return runKey(booted, step);
+    case 'camera':
+      return runCamera(booted, step);
+    case 'tool':
+      return runTool(booted, step);
+    case 'idle':
+      return runIdle(booted, step);
+    case 'settle':
+      return runSettle(booted, step);
+    default:
+      return runUnsupported(step);
+  }
+}
+
+/**
+ * Executes a `Script`'s steps IN ORDER, one outcome per step, never throwing (see
+ * `runUnsupported`). Steps run sequentially (`for` + `await`), never via `Promise.all`.
+ */
+export async function runScript(booted: BootedEditor, script: Script): Promise<StepOutcome[]> {
+  const outcomes: StepOutcome[] = [];
+  for (const step of script.steps) outcomes.push(await runStep(booted, step));
+  return outcomes;
+}

@@ -11,6 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
 import { contourAnchors } from './_chromeContour';
+import { HoverContourCache } from '../../../src/render-core/chrome/hoverContour';
 import {
   getNodeWorldCorners,
   nodeWorldAffine,
@@ -211,6 +212,7 @@ describe('collectHoverChrome', () => {
 
   it.each([
     ['componentVariant', { componentVariant: { coordinates: {} } }],
+    ['component set', { componentSet: { defaultVariantId: 'variant', variantAxes: [] } }],
     ['instance', { instance: { componentSetId: 'componentVariant' } }],
   ] as const)(
     'marks a deeply nested child of a %s for the component accent',
@@ -227,6 +229,32 @@ describe('collectHoverChrome', () => {
       });
     },
   );
+
+  it('updates inherited hover accent after reparenting while reusing contour geometry', () => {
+    const ordinary = typedNode('ordinary', 'frame');
+    const component = typedNode('component', 'frame', {
+      componentVariant: { coordinates: {} },
+    });
+    const child = { ...typedNode('child', 'rect'), parentId: ordinary.id };
+    const nodes: Record<string, BaseNode> = { ordinary, component, child };
+    const graph = makeGraph(nodes);
+    const contourCache = new HoverContourCache();
+    const read = () => collectHoverChrome(inputs({
+      hoveredId: child.id,
+      graph,
+      contourCache,
+      worldTransformCache: new WorldTransformCache(),
+    }));
+
+    const before = read();
+    expect(before?.usesComponentAccent).toBe(false);
+    nodes.child = { ...child, parentId: component.id };
+    const inside = read();
+    expect(inside?.usesComponentAccent).toBe(true);
+    expect(inside?.contour).toEqual(before?.contour);
+    nodes.child = { ...child, parentId: ordinary.id };
+    expect(read()?.usesComponentAccent).toBe(false);
+  });
 
   /**
    * The whole point of the change: a turned rectangle is outlined on its own

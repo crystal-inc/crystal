@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { createTestNode,
-  createStandaloneSceneGraph } from '@repo/engine/testing';
-import  type { NodeId } from '@repo/engine/nodes';
+import {
+  createTestNode,
+  createStandaloneSceneGraph,
+} from '@repo/engine/testing';
+import type { NodeId } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import {
@@ -14,7 +16,9 @@ describe('moveSelection', () => {
   let graph: ReturnType<typeof createStandaloneSceneGraph>;
 
   beforeEach(async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: `test-${crypto.randomUUID()}` });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `test-${crypto.randomUUID()}`,
+    });
     setCurrentDoc(doc);
     graph = createStandaloneSceneGraph();
     useSceneStore.setState({ graph } as never);
@@ -173,6 +177,78 @@ describe('moveSelection', () => {
     expect(result.ok).toBe(true);
     expect(graph.getNode('a')!.parentId).toBe('target');
     expect(graph.getNode('b')!.parentId).toBe('target');
+  });
+
+  it('settles both current Flex islands after a multi-layer reparent', async () => {
+    const currentFlex = {
+      mode: 'flex' as const,
+      direction: 'horizontal' as const,
+      sizing: { horizontal: 'hug' as const, vertical: 'hug' as const },
+      alignment: { horizontal: 'start' as const, vertical: 'start' as const },
+      distribution: { mode: 'packed' as const, gap: 5 },
+      wrap: false,
+      counterAxis: { mode: 'auto' as const },
+      stacking: 'last-on-top' as const,
+      padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      strokesIncludedInLayout: true,
+    };
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 65, height: 30, rotation: 0 },
+        children: { clipContent: false, flexLayout: currentFlex },
+      }),
+      id: 'source',
+    });
+    graph.addNode({
+      ...createTestNode('frame', {
+        transform: { x: 100, y: 0, width: 20, height: 20, rotation: 0 },
+        children: { clipContent: false, flexLayout: currentFlex },
+      }),
+      id: 'target',
+    });
+    for (const [index, id] of ['a', 'b'].entries()) {
+      graph.addNode(
+        {
+          ...createTestNode('rect', {
+            transform: {
+              x: 10 + index * 25,
+              y: 10,
+              width: 20,
+              height: 10,
+              rotation: 0,
+            },
+            layoutChild: {
+              sizing: { horizontal: 'fixed', vertical: 'fixed' },
+              participation: 'flow',
+              bounds: { horizontal: {}, vertical: {} },
+            },
+          }),
+          id,
+        },
+        'source',
+      );
+    }
+
+    const result = await _moveSelection({
+      nodeIds: ['a', 'b'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('target')?.components.transform).toMatchObject({
+      width: 65,
+      height: 30,
+    });
+    expect(graph.getNode('a')?.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(graph.getNode('b')?.components.transform).toMatchObject({
+      x: 35,
+      y: 10,
+    });
   });
 
   it('prunes a group left empty when its children are reparented OUT (cascading)', async () => {

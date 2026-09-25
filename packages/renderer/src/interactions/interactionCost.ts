@@ -26,7 +26,9 @@ export const INTERACTION_OPS = Object.freeze([
 export type InteractionOp = (typeof INTERACTION_OPS)[number];
 
 /** Per-op counts for one event. A sparse record — an op that did not run is absent. */
-export type InteractionOpCounts = Readonly<Partial<Record<InteractionOp, number>>>;
+export type InteractionOpCounts = Readonly<
+  Partial<Record<InteractionOp, number>>
+>;
 
 /** What one routed pointer event cost. */
 export interface InteractionEventCost {
@@ -34,18 +36,19 @@ export interface InteractionEventCost {
   readonly type: string;
   /** The handler that owned the event, or `null` when none claimed it. */
   readonly handler: string | null;
-  /** Wall time inside `InteractionLayer.route` (ms). */
+  /** Wall time inside the synchronous event dispatch bracket (ms). */
   readonly routeMs: number;
   /** How many times each counted operation ran while routing it. */
   readonly ops: InteractionOpCounts;
 }
 
 /** The empty cost list — shared so an unmeasured frame allocates nothing. */
-export const NO_INTERACTION_COSTS: readonly InteractionEventCost[] = Object.freeze([]);
+export const NO_INTERACTION_COSTS: readonly InteractionEventCost[] =
+  Object.freeze([]);
 
-// Dense counters, preallocated once. Recording is an index increment; the
-// sparse projection is built at drain, where a consumer is already known.
-const counts = new Int32Array(INTERACTION_OPS.length);
+// Routing scopes keep unrelated frame/projection work out of the next event.
+// A nested route gets exclusive counts and restores its caller on drain.
+const scopes: Int32Array[] = [];
 const opIndex = new Map<InteractionOp, number>(
   INTERACTION_OPS.map((op, index) => [op, index]),
 );
@@ -54,12 +57,13 @@ let recording = false;
 
 /**
  * Start or stop counting. Off by default; the engine turns it on with the
- * profiler sink, exactly like every other probe here.
+ * development profiler sink. Shared geometry callers do not require a bundler
+ * environment; the engine owns whether that recording capability is available.
  */
 export function setInteractionCostRecording(on: boolean): void {
   recording = on;
-  if (!on) {
-    counts.fill(0);
+  if (!recording) {
+    scopes.length = 0;
     events = [];
   }
 }
@@ -67,6 +71,12 @@ export function setInteractionCostRecording(on: boolean): void {
 /** Is anything counting? Read by the routing bracket before it takes a clock. */
 export function isInteractionCostRecording(): boolean {
   return recording;
+}
+
+/** Open one synchronous routing scope; pair with drain even when routing throws. */
+export function beginInteractionOps(): void {
+  if (!recording) return;
+  scopes.push(new Int32Array(INTERACTION_OPS.length));
 }
 
 /**
@@ -79,19 +89,22 @@ export function isInteractionCostRecording(): boolean {
  */
 export function noteInteractionOp(op: InteractionOp): void {
   if (!recording) return;
+  const counts = scopes.at(-1);
+  if (counts === undefined) return;
   const index = opIndex.get(op);
   if (index === undefined) return;
   counts[index] = (counts[index] ?? 0) + 1;
 }
 
-/** Read the counters into a sparse record and zero them for the next event. */
+/** Close this routing scope and project its exclusive counts into a sparse record. */
 export function drainInteractionOps(): InteractionOpCounts {
   const drained: Partial<Record<InteractionOp, number>> = {};
+  const counts = scopes.pop();
+  if (counts === undefined) return drained;
   for (let i = 0; i < counts.length; i++) {
     const value = counts[i]!;
     if (value === 0) continue;
     drained[INTERACTION_OPS[i]!] = value;
-    counts[i] = 0;
   }
   return drained;
 }

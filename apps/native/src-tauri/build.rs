@@ -9,7 +9,20 @@ fn main() {
     write_build_identity(&canonical_app_bundle_id, &plugin_host_bundle_id);
     #[cfg(target_os = "macos")]
     build_macos_plugin_host(&plugin_host_bundle_id);
-    tauri_build::build()
+    if env::var_os("CARGO_FEATURE_E2E_RUNTIME").is_some() {
+        // The live gate loads the loopback development frontend. Remote pages
+        // need explicit app-command permissions as well as plugin permissions.
+        // Keep that manifest out of normal builds, whose local IPC policy is
+        // unchanged by the test-only capability overlay.
+        println!("cargo:rerun-if-changed=e2e-permissions");
+        tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new()
+                .permissions_path_pattern("e2e-permissions/*.toml"),
+        ))
+        .expect("build native E2E permissions");
+    } else {
+        tauri_build::build()
+    }
 }
 
 fn write_build_identity(canonical_app_bundle_id: &str, plugin_host_bundle_id: &str) {
@@ -102,7 +115,7 @@ fn build_macos_plugin_host(plugin_host_bundle_id: &str) {
     // directory. macOS codesign rejects those attributes when Tauri embeds and
     // signs the app, so normalize this exact build artifact before bundling.
     let xpc_bundle = out_dir.join("CrystalPluginHost.xpc");
-    let status = Command::new("xattr")
+    let status = Command::new("/usr/bin/xattr")
         .args(["-c", "-r"])
         .arg(&xpc_bundle)
         .status()

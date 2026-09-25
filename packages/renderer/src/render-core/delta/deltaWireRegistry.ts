@@ -1,4 +1,4 @@
-import { ensureAssetLoaded } from '../channels/assetRegistry';
+import { ensureAssetLoaded, hasAsset } from '../channels/assetRegistry';
 
 /**
  * The wire id space + structure mirror the {@link DeltaSerializerV2} writes
@@ -15,6 +15,12 @@ import { ensureAssetLoaded } from '../channels/assetRegistry';
  *   reference key on) outlives the node id space.
  */
 export class DeltaWireRegistry {
+  private readonly onRetire: ((nodeId: string) => void) | undefined;
+
+  constructor(onRetire?: (nodeId: string) => void) {
+    this.onRetire = onRetire;
+  }
+
   /**
    * Intern table mapping string node ids to compact u32 ids the binary
    * protocol speaks. Monotonic counter starting at 1 — 0 is reserved for the
@@ -30,6 +36,30 @@ export class DeltaWireRegistry {
    */
   private readonly assetIds = new Map<string, number>();
   private nextAssetId = 1;
+  private readonly nodeAssetSources = new Map<string, Set<string>>();
+  private writingAssetSources: Set<string> | null = null;
+
+  /** Track the exact image references emitted by each live node's wire record. */
+  recordNodeAssets<T>(nodeId: string, write: () => T): T {
+    const sources = new Set<string>();
+    const previous = this.writingAssetSources;
+    this.writingAssetSources = sources;
+    try {
+      const result = write();
+      this.nodeAssetSources.set(nodeId, sources);
+      return result;
+    } finally {
+      this.writingAssetSources = previous;
+    }
+  }
+
+  async awaitReferencedAssets(): Promise<boolean> {
+    const sources = new Set(
+      [...this.nodeAssetSources.values()].flatMap((values) => [...values]),
+    );
+    await Promise.all([...sources].map((src) => ensureAssetLoaded(src)));
+    return [...sources].every((src) => hasAsset(src));
+  }
 
   /**
    * `{family,weight,italic}` → fontId intern map for text spans (monotonic from
@@ -124,6 +154,7 @@ export class DeltaWireRegistry {
    * best-effort and never throws into the serialize path.
    */
   assetIdFor(src: string): number {
+    this.writingAssetSources?.add(src);
     const existing = this.assetIds.get(src);
     if (existing !== undefined) return existing;
     const id = this.nextAssetId++;
@@ -187,6 +218,7 @@ export class DeltaWireRegistry {
    * (their identity outlives the node id space).
    */
   resetIdSpace(): void {
+    this.nodeAssetSources.clear();
     this.interned.clear();
     this.nextInternId = 1;
     this.childOrder.clear();
@@ -199,24 +231,35 @@ export class DeltaWireRegistry {
 
   /** Recursively retire a removed subtree's intern entries + order mirror. */
   retireSubtree(nodeId: string): void {
+    this.nodeAssetSources.delete(nodeId);
     const children = this.childOrder.get(nodeId);
     if (children !== undefined) {
       for (const childId of [...children]) this.retireSubtree(childId);
     }
     this.childOrder.delete(nodeId);
-    if (this.interned.delete(nodeId)) this.retired.add(nodeId);
+    if (this.interned.delete(nodeId)) {
+      this.retired.add(nodeId);
+      this.onRetire?.(nodeId);
+    }
     this.parentOf.delete(nodeId);
   }
 }
 
 /** Append `value` to the array at `key`, creating the array on first use. */
-export function appendTo<K>(map: Map<K, string[]>, key: K, value: string): void {
+export function appendTo<K>(
+  map: Map<K, string[]>,
+  key: K,
+  value: string,
+): void {
   const list = map.get(key);
   if (list !== undefined) list.push(value);
   else map.set(key, [value]);
 }
 
-export function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+export function arraysEqual(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (a[i] !== b[i]) return false;

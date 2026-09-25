@@ -146,7 +146,6 @@ use std::path::PathBuf;
             vp,
             &crate::render::images::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
-            &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
             // Seed from the test scale (no hysteresis) — matches the old raw
             // per-tile `scale >= LOD_SHADOWS` check the shadow-LOD tests rely on.
@@ -1200,7 +1199,6 @@ use std::path::PathBuf;
                 &Modifiers::new(),
                 &crate::render::EmptyImageProvider,
                 &crate::render::instances::EmptyInstanceProvider,
-                &crate::text::fonts::FontStore::new(),
                 &crate::render::text::EmptyTextLayoutProvider,
                 &roots,
                 base,
@@ -1541,7 +1539,6 @@ use std::path::PathBuf;
             &pool,
             &Modifiers::new(),
             &crate::render::EmptyImageProvider,
-            &crate::text::fonts::FontStore::new(),
             node.id,
             node.x,
             node.y,
@@ -1562,7 +1559,6 @@ use std::path::PathBuf;
             &Modifiers::new(),
             &crate::render::EmptyImageProvider,
             &crate::render::instances::EmptyInstanceProvider,
-            &crate::text::fonts::FontStore::new(),
             &crate::render::text::EmptyTextLayoutProvider,
             &[node.id],
             &skia_safe::Matrix::new_identity(),

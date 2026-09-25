@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { NodeType } from '../nodes/types';
+import { getAutoLayoutConfigByType } from '../nodes/typeConfig';
 import {
   createStandaloneTextFragment,
   textFragmentToPmJson,
@@ -33,6 +34,7 @@ import {
 } from './nativeSceneReferenceValidation';
 
 export {
+  NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH,
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
@@ -43,6 +45,66 @@ export {
   type NativeTokenThemeOverridesSnapshot,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
+
+function validateCurrentFlexGraphSemantics(
+  byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  children: ReadonlyMap<string, readonly string[]>,
+): void {
+  for (const container of byId.values()) {
+    const layout = container.components.children?.flexLayout;
+    if (!layout) continue;
+    const directChildren = (children.get(container.id) ?? []).map(
+      (id) => byId.get(id)!,
+    );
+    const flow = directChildren.filter(
+      (child) =>
+        getAutoLayoutConfigByType(child.type).participates &&
+        child.components.appearance.visible &&
+        child.components.layoutChild?.participation !== 'absolute',
+    );
+    const mainAxis = layout.direction;
+    const crossAxis = mainAxis === 'horizontal' ? 'vertical' : 'horizontal';
+    const childSizing = (
+      child: NativeSceneNodeSnapshot,
+      axis: 'horizontal' | 'vertical',
+    ) => child.components.layoutChild?.sizing[axis] ?? 'fixed';
+
+    if (
+      layout.wrap &&
+      directChildren.some((child) => childSizing(child, crossAxis) === 'fill')
+    ) {
+      throw new Error(
+        `Node "${container.id}" has wrapped cross-axis Fill content`,
+      );
+    }
+    if (flow.length === 0) continue;
+
+    if (
+      layout.sizing[mainAxis] === 'hug' &&
+      flow.some((child) => childSizing(child, mainAxis) === 'fill')
+    ) {
+      throw new Error(
+        `Node "${container.id}" has main-axis Fill content under a Hug parent`,
+      );
+    }
+    if (
+      layout.sizing[crossAxis] === 'hug' &&
+      flow.every((child) => childSizing(child, crossAxis) === 'fill')
+    ) {
+      throw new Error(
+        `Node "${container.id}" has only cross-axis Fill content under a Hug parent`,
+      );
+    }
+    if (
+      layout.sizing[mainAxis] === 'hug' &&
+      layout.distribution.mode !== 'packed'
+    ) {
+      throw new Error(
+        `Node "${container.id}" has automatic distribution on a non-empty Hug main axis`,
+      );
+    }
+  }
+}
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -141,6 +203,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
       children.set(node.parentId, list);
     }
   }
+  validateCurrentFlexGraphSemantics(byId, children);
 
   const state = new Map<string, 0 | 1 | 2>();
   const visitCycle = (id: string, depth = 0): void => {
@@ -572,6 +635,8 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
         components: components as never,
       },
       node.parentId,
+      undefined,
+      { preserveFractionalTransform: true },
     );
     added.add(node.id);
   };
@@ -582,7 +647,9 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
 /** The two places a `Paint` can sit on a snapshot node. */
 type NativeScenePaintItem =
   | NonNullable<NativeSceneNodeComponentsSnapshot['fills']>['fills'][number]
-  | NonNullable<NativeSceneNodeComponentsSnapshot['strokes']>['strokes'][number];
+  | NonNullable<
+      NativeSceneNodeComponentsSnapshot['strokes']
+    >['strokes'][number];
 
 /** Drop `id` from every gradient stop of one fill/stroke item. */
 function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
@@ -689,4 +756,59 @@ export function parseNativeSceneSnapshot(
   input: unknown,
 ): NativeSceneSnapshotV4 {
   return validateAndCloneSnapshot(input);
+}
+
+/**
+ * Thrown when a declared root is absent from the snapshot, or is present but
+ * is not a root. Placement can only be identified against the roots it claims.
+ */
+export class NativeScenePlacementError extends Error {
+  readonly rootId: string;
+
+  constructor(rootId: string) {
+    super(`NATIVE_SCENE_PLACEMENT_ROOT_INVALID: ${rootId}`);
+    this.name = 'NativeScenePlacementError';
+    this.rootId = rootId;
+  }
+}
+
+/**
+ * The projection `hashNativeScenePlacement` is defined in terms of: the
+ * declared roots, in the order declared, each with the transform it is placed
+ * by.
+ *
+ * Exported for the same reason as `nativeSceneSnapshotIdentityValue` — a
+ * checkpoint's placement is hashed by the server and re-checked by the client,
+ * so the pre-image has to be one definition rather than two that agree today.
+ */
+export function nativeScenePlacementIdentityValue(
+  input: unknown,
+  rootIds: readonly string[],
+): unknown {
+  const snapshot = validateAndCloneSnapshot(input);
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const roots = rootIds.map((rootId) => {
+    const node = nodes.get(rootId);
+    if (node === undefined || node.parentId !== null) {
+      throw new NativeScenePlacementError(rootId);
+    }
+    return { rootId, transform: node.components.transform };
+  });
+  return { rootIds: [...rootIds], roots };
+}
+
+/**
+ * The digest of where a snapshot's declared roots are placed.
+ *
+ * Deliberately narrower than the snapshot digest: it answers "is this going
+ * where the checkpoint said it would", so it must not move when unrelated
+ * content inside a root changes.
+ */
+export function hashNativeScenePlacement(
+  input: unknown,
+  rootIds: readonly string[],
+): string {
+  return hashCanonicalJsonValue(
+    nativeScenePlacementIdentityValue(input, rootIds) as never,
+  );
 }

@@ -71,6 +71,85 @@ describe('moveNodePreservingWorldPosition — under a rotated ancestor', () => {
 });
 
 describe('moveNodePreservingWorldPosition', () => {
+  it.each([
+    ['horizontal', 'vertical'],
+    ['vertical', 'horizontal'],
+  ] as const)(
+    'preserves physical sizing, bounds, and authored transform when moving from %s to %s current Flex',
+    (sourceDirection, targetDirection) => {
+      const graph = createStandaloneSceneGraph();
+      const currentFlex = (direction: 'horizontal' | 'vertical') => ({
+        mode: 'flex' as const,
+        direction,
+        sizing: { horizontal: 'fixed' as const, vertical: 'fixed' as const },
+        alignment: { horizontal: 'start' as const, vertical: 'start' as const },
+        distribution: { mode: 'packed' as const, gap: 0 },
+        wrap: false,
+        counterAxis: { mode: 'auto' as const },
+        stacking: 'last-on-top' as const,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        strokesIncludedInLayout: true,
+      });
+      const source = createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: currentFlex(sourceDirection),
+        },
+      });
+      const target = createNode('frame', {
+        transform: { x: 300, y: 0, width: 200, height: 200, rotation: 0 },
+        children: {
+          clipContent: false,
+          flexLayout: currentFlex(targetDirection),
+        },
+      });
+      graph.addNode(source);
+      graph.addNode(target);
+      const child = createNode('rect', {
+        transform: {
+          x: 20,
+          y: 30,
+          width: 20,
+          height: 60,
+          rotation: 45,
+          skew: 12,
+          flipHorizontal: true,
+        },
+        layoutChild: {
+          sizing: { horizontal: 'fill', vertical: 'hug' },
+          participation: 'flow',
+          bounds: {
+            horizontal: { min: 10, max: 90 },
+            vertical: { min: 25, max: 120 },
+          },
+        },
+      });
+      graph.addNode(child, source.id);
+      const before = graph.getNode(child.id)!;
+
+      moveNodePreservingWorldPosition(graph, child.id, target.id);
+
+      const after = graph.getNode(child.id)!;
+      expect(after.parentId).toBe(target.id);
+      expect(after.components.transform).toMatchObject({
+        width: before.components.transform.width,
+        height: before.components.transform.height,
+        rotation: 45,
+        skew: 12,
+        flipHorizontal: true,
+      });
+      expect(after.components.layoutChild).toEqual({
+        sizing: { horizontal: 'fill', vertical: 'hug' },
+        participation: 'flow',
+        bounds: {
+          horizontal: { min: 10, max: 90 },
+          vertical: { min: 25, max: 120 },
+        },
+      });
+    },
+  );
+
   it('keeps an exact canonical line transform through a nested reparent', () => {
     const graph = createStandaloneSceneGraph();
     const sourceParent = createNode('frame', {
@@ -106,7 +185,9 @@ describe('moveNodePreservingWorldPosition', () => {
     expect(worldAfter.y).toBeCloseTo(worldBefore.y, 12);
     expect(worldAfter.rotation).toBe(worldBefore.rotation);
     expect(moved.components.transform.width).toBe(geometry.transform.width);
-    expect(moved.components.transform.rotation).toBe(geometry.transform.rotation);
+    expect(moved.components.transform.rotation).toBe(
+      geometry.transform.rotation,
+    );
     expect(moved.components.points).toEqual({ points: geometry.points });
   });
 });

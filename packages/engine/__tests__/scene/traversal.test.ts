@@ -10,19 +10,54 @@ beforeEach(() => {
   counter = 0;
   setIdGenerator(() => `n${++counter}`);
 });
-
 describe('hitTest', () => {
+  it('clips descendant hits at each transformed clip boundary without clipping the parent', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 45 },
+      children: { clipContent: true },
+    });
+    const child = createNode('rect', {
+      transform: { x: 80, y: 30, width: 80, height: 40, rotation: 0 },
+    });
+    g.addNode(frame);
+    g.addNode(child, frame.id);
+
+    expect(hitTest(g, { x: 210, y: 210 })).toBeNull();
+
+    g.updateComponent(frame.id, 'children', { clipContent: false });
+    expect(hitTest(g, { x: 210, y: 210 })).toBe(child.id);
+  });
+
+  it('clips descendant hits to a rounded frame silhouette', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      children: { clipContent: true },
+      cornerRadius: { cornerRadius: uniformValue(40) },
+    });
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    g.addNode(frame);
+    g.addNode(child, frame.id);
+
+    expect(hitTest(g, { x: 2, y: 2 })).toBeNull();
+    expect(hitTest(g, { x: 50, y: 2 })).toBe(child.id);
+
+    g.updateComponent(frame.id, 'children', { clipContent: false });
+    expect(hitTest(g, { x: 2, y: 2 })).toBe(child.id);
+  });
+
   it('returns the deepest node at a point', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0,
-      y: 0,
-      width: 500,
-      height: 500, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+    });
     g.addNode(frame);
-    const rect = createNode('rect', { transform: { x: 10,
-      y: 10,
-      width: 50,
-      height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(rect, frame.id);
 
     expect(hitTest(g, { x: 15, y: 15 })).toBe(rect.id);
@@ -32,21 +67,74 @@ describe('hitTest', () => {
 
   it('skips invisible nodes', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0,
-      y: 0,
-      width: 100,
-      height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(rect);
     g.updateComponent(rect.id, 'appearance', { visible: false });
 
     expect(hitTest(g, { x: 50, y: 50 })).toBeNull();
+  });
+
+  it('keeps transparent absolute children hittable and honors auto-layout stacking', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 0 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          stacking: 'first-on-top',
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    const first = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: {
+        opacity: 0,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'absolute',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    const last = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'absolute',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    g.addNode(frame);
+    g.addNode(first, frame.id);
+    g.addNode(last, frame.id);
+
+    expect(hitTest(g, { x: 50, y: 50 })).toBe(first.id);
+
+    g.updateComponent(first.id, 'appearance', { visible: false });
+    expect(hitTest(g, { x: 50, y: 50 })).toBe(last.id);
   });
 });
 
 describe('hitTest — slice outline', () => {
   it('returns null for a click in the slice interior', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(slice);
 
     expect(hitTest(g, { x: 50, y: 50 }, 6)).toBeNull();
@@ -54,7 +142,9 @@ describe('hitTest — slice outline', () => {
 
   it('returns slice id for a click on the outline (inside tolerance band)', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(slice);
 
     expect(hitTest(g, { x: 50, y: 2 }, 6)).toBe(slice.id);
@@ -64,23 +154,31 @@ describe('hitTest — slice outline', () => {
 
   it('returns null far outside the slice', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(slice);
     expect(hitTest(g, { x: 200, y: 200 }, 6)).toBeNull();
   });
 
   it('with tolerance 0, only the exact outline is hit', () => {
     const g = createStandaloneSceneGraph();
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(slice);
     expect(hitTest(g, { x: 1, y: 50 }, 0)).toBeNull();
   });
 
   it('click through slice picks the node beneath when present', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(rect);
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(slice);
 
     expect(hitTest(g, { x: 50, y: 50 }, 6)).toBe(rect.id);
@@ -89,9 +187,13 @@ describe('hitTest — slice outline', () => {
 
   it('fullHitIds promotes a slice interior to a hit target (selected-drag case)', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(rect);
-    const slice = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const slice = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(slice);
 
     // Without selection — interior click falls through to rect (existing behavior)
@@ -103,23 +205,33 @@ describe('hitTest — slice outline', () => {
 
   it('fullHitIds does not affect unselected slices', () => {
     const g = createStandaloneSceneGraph();
-    const sliceA = createNode('slice', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const sliceA = createNode('slice', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(sliceA);
-    const sliceB = createNode('slice', { transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 } });
+    const sliceB = createNode('slice', {
+      transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(sliceB);
 
     // Only sliceB is in fullHitIds. Point (75,75) is in both slices' interiors.
     // sliceB wins (it's on top and is in fullHitIds). sliceA stays click-through.
-    expect(hitTest(g, { x: 75, y: 75 }, 6, new Set([sliceB.id]))).toBe(sliceB.id);
+    expect(hitTest(g, { x: 75, y: 75 }, 6, new Set([sliceB.id]))).toBe(
+      sliceB.id,
+    );
   });
 });
 
 describe('hitTest — candidateIds filtering', () => {
   it('omitting candidateIds behaves identically to before', () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 500, height: 500, rotation: 0 },
+    });
     g.addNode(frame);
-    const rect = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50, rotation: 0 },
+    });
     g.addNode(rect, frame.id);
 
     // Same expectations as the canonical "deepest node" test, no candidate arg.
@@ -133,9 +245,13 @@ describe('hitTest — candidateIds filtering', () => {
 
   it('excluding the true topmost hit from candidates skips it', () => {
     const g = createStandaloneSceneGraph();
-    const back = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const back = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(back);
-    const front = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const front = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(front);
 
     // Both cover (50,50); `front` is on top → topmost hit without filtering.
@@ -143,14 +259,20 @@ describe('hitTest — candidateIds filtering', () => {
 
     // Candidate set excludes `front`. Its bounds check is skipped, so the hit
     // falls through to `back` (which IS a candidate).
-    expect(hitTest(g, { x: 50, y: 50 }, 0, undefined, new Set([back.id]))).toBe(back.id);
+    expect(hitTest(g, { x: 50, y: 50 }, 0, undefined, new Set([back.id]))).toBe(
+      back.id,
+    );
   });
 
   it('with the correct candidate set the topmost is returned', () => {
     const g = createStandaloneSceneGraph();
-    const back = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const back = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(back);
-    const front = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const front = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(front);
 
     // The spatial index at the point would return both — pass both.
@@ -161,7 +283,9 @@ describe('hitTest — candidateIds filtering', () => {
 
   it('empty candidate set → no node passes the bounds check → null', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
     g.addNode(rect);
 
     expect(hitTest(g, { x: 50, y: 50 }, 0, undefined, new Set())).toBeNull();
@@ -176,7 +300,12 @@ describe('hitTest — candidateIds filtering', () => {
         subPaths: [
           {
             closed: true,
-            vertices: [[0, 0], [100, 0], [100, 100], [0, 100]].map(([x, y]) => ({
+            vertices: [
+              [0, 0],
+              [100, 0],
+              [100, 100],
+              [0, 100],
+            ].map(([x, y]) => ({
               x: x!,
               y: y!,
               handleIn: null,
@@ -213,7 +342,9 @@ describe('hitTest — candidateIds filtering', () => {
 
     // (50,50) is squarely on the path — but it is not a candidate, so nothing
     // about its shape is ever computed.
-    expect(hitTest(watched, { x: 50, y: 50 }, 0, undefined, new Set())).toBeNull();
+    expect(
+      hitTest(watched, { x: 50, y: 50 }, 0, undefined, new Set()),
+    ).toBeNull();
     expect(contourReads).toBe(0);
 
     // Named as a candidate, the same point resolves — through the contour.
@@ -284,8 +415,18 @@ describe('hitTest — the shape, not the box around it', () => {
         path: {
           fillRule,
           subPaths: [
-            ring([[0, 0], [100, 0], [100, 100], [0, 100]]),
-            ring([[30, 30], [70, 30], [70, 70], [30, 70]]),
+            ring([
+              [0, 0],
+              [100, 0],
+              [100, 100],
+              [0, 100],
+            ]),
+            ring([
+              [30, 30],
+              [70, 30],
+              [70, 70],
+              [30, 70],
+            ]),
           ],
         },
       });
@@ -370,13 +511,21 @@ describe('hitTest — the allowance follows the shape', () => {
     g.addNode(text);
 
     const tol = 6;
-    expect(hitTest(g, { x: 104, y: 20 }, 0, undefined, undefined, tol)).toBe(text.id);
-    expect(hitTest(g, { x: 108, y: 20 }, 0, undefined, undefined, tol)).toBeNull();
+    expect(hitTest(g, { x: 104, y: 20 }, 0, undefined, undefined, tol)).toBe(
+      text.id,
+    );
+    expect(
+      hitTest(g, { x: 108, y: 20 }, 0, undefined, undefined, tol),
+    ).toBeNull();
     // Off the corner it is the straight line, not the larger axis: 5 and 5 away
     // on the two axes is 7.07 away, which is past a reach of 6 — even though
     // each axis alone is within it.
-    expect(hitTest(g, { x: 105, y: 45 }, 0, undefined, undefined, tol)).toBeNull();
-    expect(hitTest(g, { x: 104, y: 44 }, 0, undefined, undefined, tol)).toBe(text.id);
+    expect(
+      hitTest(g, { x: 105, y: 45 }, 0, undefined, undefined, tol),
+    ).toBeNull();
+    expect(hitTest(g, { x: 104, y: 44 }, 0, undefined, undefined, tol)).toBe(
+      text.id,
+    );
   });
 
   it('leaves a slice’s band to its own tolerance', () => {
@@ -387,12 +536,18 @@ describe('hitTest — the allowance follows the shape', () => {
     g.addNode(slice);
 
     // Two units outside the outline, with a 6-unit slice band: hit either way.
-    expect(hitTest(g, { x: 50, y: -2 }, 6, undefined, undefined, 0)).toBe(slice.id);
+    expect(hitTest(g, { x: 50, y: -2 }, 6, undefined, undefined, 0)).toBe(
+      slice.id,
+    );
     // Nine units outside it: past the slice's own band, and a grab allowance of
     // twenty does not stretch it.
-    expect(hitTest(g, { x: 50, y: -9 }, 6, undefined, undefined, 20)).toBeNull();
+    expect(
+      hitTest(g, { x: 50, y: -9 }, 6, undefined, undefined, 20),
+    ).toBeNull();
     // Nor does it make the interior grabbable.
-    expect(hitTest(g, { x: 50, y: 50 }, 6, undefined, undefined, 20)).toBeNull();
+    expect(
+      hitTest(g, { x: 50, y: 50 }, 6, undefined, undefined, 20),
+    ).toBeNull();
   });
 });
 
@@ -409,7 +564,9 @@ describe('nodeHitDistance — one statement of what a node offers a pointer', ()
     expect(measured).toBeCloseTo((100 - 50 * Math.SQRT2 - 10) / Math.SQRT2, 6);
     // The two agree at the boundary, which is what lets a caller ORDER
     // candidates by this number and trust the probe that follows.
-    expect(hitTest(g, corner, 0, undefined, undefined, measured)).toBe(turned.id);
+    expect(hitTest(g, corner, 0, undefined, undefined, measured)).toBe(
+      turned.id,
+    );
     expect(
       hitTest(g, corner, 0, undefined, undefined, measured * 0.99),
     ).toBeNull();
@@ -431,14 +588,17 @@ describe('nodeHitDistance — one statement of what a node offers a pointer', ()
     for (let away = 0; away <= 6; away += 0.25) {
       const probes = [
         { x: corner.x, y: corner.y - away },
-        { x: edge / 2 - away * Math.SQRT1_2, y: edge / 2 - away * Math.SQRT1_2 },
+        {
+          x: edge / 2 - away * Math.SQRT1_2,
+          y: edge / 2 - away * Math.SQRT1_2,
+        },
       ];
       for (const probe of probes) {
         const measured = nodeHitDistance(g, turned.id, probe);
         expect(measured).toBeLessThan(Infinity);
-        expect(
-          hitTest(g, probe, 0, undefined, undefined, measured),
-        ).toBe(turned.id);
+        expect(hitTest(g, probe, 0, undefined, undefined, measured)).toBe(
+          turned.id,
+        );
       }
     }
   });
@@ -700,4 +860,3 @@ describe('hitTest — a block with no contour is taken where it is DRAWN', () =>
     expect(hitTest(g, { x: 110, y: 20 })).toBeNull();
   });
 });
-

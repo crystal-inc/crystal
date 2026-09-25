@@ -32,7 +32,22 @@ Consumers import through explicit subpaths — there is no root barrel.
 | `@repo/product/composition` | service composition for the running app |
 | `@repo/product/createLocalProductServices` | the local (browser/native) service set |
 | `@repo/product/platform` | `ClientHost` contract + registry |
+| `@repo/product/design-agent` | the design-agent surface: durable runs, the canvas review, protocol types |
+| `@repo/product/editor-engine` | the canvas-engine composition: plugin registration, the `CanvasStateProvider`, the local `PresenceProvider`, and the two module-level publications a non-React caller makes (`setCurrentDoc`, `attachSceneGraph`) |
+| `@repo/product/bench` | `buildBenchScene` / `buildMixed` / `BENCH_SCENES` — the deterministic stress-scene generators used by the in-app bench screens |
+| `@repo/product/testing` | `__resetForMeasurement` — puts the editor's module-level singletons back |
 | `@repo/product/styles.css` | the product stylesheet |
+
+`editor-engine` is published for the headless `@repo/perf` harness, which boots
+the real editor to count work. A harness supplying its own state provider or
+its own plugin subset would drift from production without anyone noticing, so
+the composition is exported rather than re-implemented.
+
+`bench` is published for the same harness's committed-scene generator
+(`testing/perf/cli/generateScenes.ts`): it builds the exact scenes these
+scene-building functions already produce and captures them as fixtures, so a
+second hand-written scene builder can never quietly diverge from the one the
+in-app bench screens use.
 
 ## `ClientHost` — the one platform seam
 
@@ -52,7 +67,7 @@ interface ClientHost {
 ```
 
 A host is installed once, at startup, by its application. Product code reads
-capabilities off the host; it never asks *which* platform it is running on.
+capabilities off the host; it never asks _which_ platform it is running on.
 
 For the rarer case where the difference is in the module itself rather than in a
 capability, resolution picks a platform-suffixed file:
@@ -98,10 +113,12 @@ workspace-preview     — offscreen preview baking (has its own README)
 workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 web-import            — captured web page → design tree conversion
-live-draft            — streamed draft generation surface
-assisted-draft        — assisted generation
-frontier-dev · frontier-render · frontier-evaluator — generation program surfaces
-e2e-fixtures          — deterministic scenarios the E2E suite prepares
+design-agent          — the server-run design agent: durable design runs behind
+                        the AI panel's canvas work, the on-canvas review, and
+                        the full run panel as a devtools tab (see below)
+canvas-work           — scoped conversation-to-design-run dispatch and cancellation
+e2e-fixtures          — deterministic scenarios the E2E suite prepares, including
+                        candidate-render regression fixtures
 ```
 
 ### Inside `features/editor`
@@ -128,6 +145,45 @@ core/                 — the editor's domain layer (no JSX)
 ├── templates/primary/   — the layout that composes those compounds
 ├── ai-chat/ · devtools/ · bench/ · spike/
 ```
+
+## The design agent under the AI panel
+
+The AI panel is a conversation and stays one. When the agent runtime delegates
+canvas work to the client, an editor composed with a design runtime executes
+it as a durable, server-owned design run (`frontierRun` v2).
+`createDesignRunCanvasGeneration` is the
+`CanvasWorkRun` the canvas-work executor drives, and the client never
+writes a candidate into the document. The run is bound once per open document
+by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
+
+The decision is taken on the canvas. `DesignRunCanvasReview` sits over the
+work surface and offers the choice, the approval and the discard next to the
+projected checkpoint; an approval is gated on the checkpoint the canvas is
+showing being the candidate the verified review binds
+(`designRunCanvasApprovalGate`). The complete run surface — start options,
+evidence, steering, review facts, conflicts, rollback — is the **Design run**
+tab of the development-only editor devtools, reading the same bound panel
+through `currentDesignRunPanel`.
+
+The runtime itself is composed by `createEditorDesignAgentRuntime` and joins
+the authenticated stack: the local composition supplies it, together with
+`auth`, when the host names an identity provider (`VITE_AUTH_SIGN_IN_URL`).
+Without one the editor runs unauthenticated: local editing remains available,
+and delegated AI canvas work reports `DESIGN_RUNTIME_UNAVAILABLE` without
+changing the document.
+
+The feature is split by ownership:
+
+- `composition/` binds the authenticated runtime to application and document lifetimes.
+- `runtime/` owns request admission, sessions, reducers, and conversation ownership.
+- `transport/` owns RPC access, event streams, and evidence uploads.
+- `checkpoints/` verifies resources and projects checkpoints through canonical handoff.
+- `review/` verifies review artifacts and prepares decision previews.
+- `canvas-work/` adapts conversation delegations to durable runs.
+- `ui/` contains the conversation, canvas, and devtools presentation.
+
+`@repo/product/design-agent` is the public surface. Protocol types come directly
+from `@repo/api-contracts`; the product does not forward shared contract types.
 
 ## The three layers, and the rule that keeps them apart
 
@@ -164,6 +220,8 @@ prop, no `forwardRef`.
   lands as one labelled undo entry. Live gesture previews use
   `doc.ephemeralLive` plus one `atomic` on release.
 - **Colours come from theme tokens**, never hardcoded values.
+- **Never import `@repo/product/testing` from production code** — the subpath
+  export exists so test-only usage stays visible in imports.
 
 ## Testing
 

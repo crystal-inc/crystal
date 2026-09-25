@@ -1,8 +1,8 @@
+import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   within,
 } from '@testing-library/react';

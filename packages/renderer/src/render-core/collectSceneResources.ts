@@ -338,6 +338,7 @@ type CollectionOwnershipV1 = 'detached' | 'owned';
 interface SceneResourceLookupV1 {
   getFont(key: SceneFontKeyV1): SelectedFontResourceV1 | undefined;
   getImage(id: string): SelectedImageResourceV1 | undefined;
+  listFonts(): readonly SelectedFontResourceV1[];
 }
 
 function createOwnedSceneResourceLookup(
@@ -360,6 +361,7 @@ function createOwnedSceneResourceLookup(
     getFont: ({ family, weight, style }) =>
       fontsByFamily.get(family)?.get(weight)?.get(style),
     getImage: (id) => imagesById.get(id),
+    listFonts: () => bundle.fonts,
   };
 }
 
@@ -438,6 +440,11 @@ function collectSceneResourcesWithOwnership(
   const fontsById = new Map<string, SelectedFontResourceV1>();
   for (const { resource } of fontResolutions) {
     if (resource && !fontsById.has(resource.id)) {
+      fontsById.set(resource.id, resource);
+    }
+  }
+  for (const resource of source.listFonts()) {
+    if (resource.isFallback && !fontsById.has(resource.id)) {
       fontsById.set(resource.id, resource);
     }
   }
@@ -730,6 +737,10 @@ function collectSceneResourcesWithOwnership(
             family: font.family,
             weight: font.weight,
             style: font.style,
+            ...(font.subsetTag === undefined
+              ? {}
+              : { subsetTag: font.subsetTag }),
+            ...(font.isFallback ? { isFallback: true } : {}),
             bytes: Array.from(font.bytes),
             contentHash: font.contentHash,
           })),
@@ -759,6 +770,10 @@ function collectSceneResourcesWithOwnership(
         family: font.family,
         weight: font.weight,
         style: font.style,
+        ...(font.subsetTag === undefined
+          ? {}
+          : { subsetTag: font.subsetTag }),
+        ...(font.isFallback ? { isFallback: true } : {}),
       }),
     ),
     ...images.map((image) =>

@@ -10,20 +10,10 @@ import type { PropertyTarget } from '../../nodes/propertySchema/types';
 type DirectPathField<Path> = Path extends readonly [infer Field]
   ? Field
   : never;
-type NestedPathField<Path, Parent> = Path extends readonly [Parent, infer Field]
-  ? Field
-  : never;
 type DirectComponentField<Component extends ComponentFieldTarget['component']> =
   DirectPathField<
     Extract<ComponentFieldTarget, { component: Component }>['path']
   >;
-type NestedComponentField<
-  Component extends ComponentFieldTarget['component'],
-  Parent,
-> = NestedPathField<
-  Extract<ComponentFieldTarget, { component: Component }>['path'],
-  Parent
->;
 type CollectionField<Component extends CollectionItemFieldTarget['component']> =
   Extract<CollectionItemFieldTarget, { component: Component }>['field'];
 
@@ -32,10 +22,10 @@ type TransformBindingField =
       DirectComponentField<'transform'>,
       'width' | 'height' | 'x' | 'y' | 'rotation'
     >
-  | Extract<
-      DirectComponentField<'layoutChild'>,
-      'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight'
-    >;
+  | 'minWidth'
+  | 'maxWidth'
+  | 'minHeight'
+  | 'maxHeight';
 type AppearanceBindingField = Extract<
   DirectComponentField<'appearance'>,
   'opacity'
@@ -52,10 +42,13 @@ type EffectBindingField =
     >
   | 'offsetX'
   | 'offsetY';
-type LayoutBindingField = Extract<
-  NestedComponentField<'children', 'layout'>,
-  'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'gap'
->;
+type LayoutBindingField =
+  | 'paddingTop'
+  | 'paddingRight'
+  | 'paddingBottom'
+  | 'paddingLeft'
+  | 'gap'
+  | 'counterAxisSpacing';
 type CanonicalTextField = TextField;
 
 function isBindableTextField(
@@ -113,6 +106,24 @@ export type BindingTarget =
       aspect: 'color' | 'width';
     };
 
+/** Numeric Flex container fields whose authored values scale with the node. */
+export const FLEX_LAYOUT_LENGTH_BINDING_TARGETS = [
+  { kind: 'layout', field: 'gap' },
+  { kind: 'layout', field: 'counterAxisSpacing' },
+  { kind: 'layout', field: 'paddingTop' },
+  { kind: 'layout', field: 'paddingRight' },
+  { kind: 'layout', field: 'paddingBottom' },
+  { kind: 'layout', field: 'paddingLeft' },
+] as const satisfies readonly BindingTarget[];
+
+/** Numeric Flex item limits whose authored values scale with the child. */
+export const FLEX_ITEM_BOUND_BINDING_TARGETS = [
+  { kind: 'transform', field: 'minWidth' },
+  { kind: 'transform', field: 'maxWidth' },
+  { kind: 'transform', field: 'minHeight' },
+  { kind: 'transform', field: 'maxHeight' },
+] as const satisfies readonly BindingTarget[];
+
 /**
  * Projects the binding-specific address (including legacy stable key aliases)
  * onto the canonical property whose edit policy the binding must obey.
@@ -128,10 +139,16 @@ export function bindingTargetToPropertyTarget(
         target.field === 'minHeight' ||
         target.field === 'maxHeight'
       ) {
+        const horizontal = target.field.endsWith('Width');
+        const minimum = target.field.startsWith('min');
         return {
           kind: 'component-field',
           component: 'layoutChild',
-          path: [target.field],
+          path: [
+            'bounds',
+            horizontal ? 'horizontal' : 'vertical',
+            minimum ? 'min' : 'max',
+          ],
         } as BindablePropertyTarget;
       }
       return {
@@ -194,12 +211,29 @@ export function bindingTargetToPropertyTarget(
       };
     case 'text':
       return { kind: 'text-field', field: target.field };
-    case 'layout':
+    case 'layout': {
+      const path = (() => {
+        switch (target.field) {
+          case 'gap':
+            return ['flexLayout', 'distribution', 'gap'] as const;
+          case 'counterAxisSpacing':
+            return ['flexLayout', 'counterAxis', 'gap'] as const;
+          case 'paddingTop':
+            return ['flexLayout', 'padding', 'top'] as const;
+          case 'paddingRight':
+            return ['flexLayout', 'padding', 'right'] as const;
+          case 'paddingBottom':
+            return ['flexLayout', 'padding', 'bottom'] as const;
+          case 'paddingLeft':
+            return ['flexLayout', 'padding', 'left'] as const;
+        }
+      })();
       return {
         kind: 'component-field',
         component: 'children',
-        path: ['layout', target.field],
+        path,
       } as BindablePropertyTarget;
+    }
     case 'borderSide':
       return {
         kind: 'component-field',
@@ -269,7 +303,7 @@ export function propertyTargetToBindingTarget(
       : null;
   }
   if (target.kind !== 'component-field') return null;
-  const [field, nestedField] = target.path;
+  const [field] = target.path;
   if (target.component === 'transform') {
     return field === 'width' ||
       field === 'height' ||
@@ -280,12 +314,23 @@ export function propertyTargetToBindingTarget(
       : null;
   }
   if (target.component === 'layoutChild') {
-    return field === 'minWidth' ||
-      field === 'maxWidth' ||
-      field === 'minHeight' ||
-      field === 'maxHeight'
-      ? { kind: 'transform', field }
-      : null;
+    const [root, axis, bound] = target.path;
+    if (
+      root !== 'bounds' ||
+      (axis !== 'horizontal' && axis !== 'vertical') ||
+      (bound !== 'min' && bound !== 'max')
+    ) {
+      return null;
+    }
+    const dimension = axis === 'horizontal' ? 'Width' : 'Height';
+    return {
+      kind: 'transform',
+      field: `${bound}${dimension}` as
+        | 'minWidth'
+        | 'maxWidth'
+        | 'minHeight'
+        | 'maxHeight',
+    };
   }
   if (target.component === 'appearance') {
     if (field === 'opacity') return { kind: 'appearance', field };
@@ -295,14 +340,33 @@ export function propertyTargetToBindingTarget(
   if (target.component === 'cornerRadius' && field === 'cornerRadius') {
     return { kind: 'cornerRadius', field: 'all' };
   }
-  if (target.component === 'children' && field === 'layout') {
-    return nestedField === 'paddingTop' ||
-      nestedField === 'paddingRight' ||
-      nestedField === 'paddingBottom' ||
-      nestedField === 'paddingLeft' ||
-      nestedField === 'gap'
-      ? { kind: 'layout', field: nestedField }
-      : null;
+  if (target.component === 'children' && field === 'flexLayout') {
+    const [, group, leaf] = target.path;
+    if (group === 'distribution' && leaf === 'gap') {
+      return { kind: 'layout', field: 'gap' };
+    }
+    if (group === 'counterAxis' && leaf === 'gap') {
+      return { kind: 'layout', field: 'counterAxisSpacing' };
+    }
+    if (
+      group === 'padding' &&
+      (leaf === 'top' ||
+        leaf === 'right' ||
+        leaf === 'bottom' ||
+        leaf === 'left')
+    ) {
+      return {
+        kind: 'layout',
+        field:
+          leaf === 'top'
+            ? 'paddingTop'
+            : leaf === 'right'
+              ? 'paddingRight'
+              : leaf === 'bottom'
+                ? 'paddingBottom'
+                : 'paddingLeft',
+      };
+    }
   }
   return null;
 }
@@ -416,6 +480,7 @@ const LAYOUT_FIELDS = new Set<LayoutField>([
   'paddingBottom',
   'paddingLeft',
   'gap',
+  'counterAxisSpacing',
 ]);
 const BORDER_SIDE_SIDES = new Set<BorderSideSide>([
   'top',
@@ -490,54 +555,67 @@ export function narrowBindingTarget(raw: {
 export function parseBindingTargetKey(key: string): BindingTarget {
   const parts = key.split(':');
   const kind = parts[0];
+  let target: BindingTarget;
   switch (kind) {
     case 'transform':
-      return {
+      target = {
         kind: 'transform',
         field: validateField(parts[1], TRANSFORM_FIELDS, 'transform'),
       };
+      break;
     case 'appearance':
-      return {
+      target = {
         kind: 'appearance',
         field: validateField(parts[1], APPEARANCE_FIELDS, 'appearance'),
       };
+      break;
     case 'appearance-visibility':
-      return { kind: 'appearance-visibility' };
+      target = { kind: 'appearance-visibility' };
+      break;
     case 'fill':
-      return {
+      if (!parts[1]) throw new Error('Invalid fill key');
+      target = {
         kind: 'fill',
-        fillKey: parts[1]!,
+        fillKey: parts[1],
         field: validateField(parts[2], FILL_FIELDS, 'fill'),
       };
+      break;
     case 'stroke':
-      return {
+      if (!parts[1]) throw new Error('Invalid stroke key');
+      target = {
         kind: 'stroke',
-        strokeKey: parts[1]!,
+        strokeKey: parts[1],
         field: validateField(parts[2], STROKE_FIELDS, 'stroke'),
       };
+      break;
     case 'effect':
-      return {
+      if (!parts[1]) throw new Error('Invalid effect key');
+      target = {
         kind: 'effect',
-        effectKey: parts[1]!,
+        effectKey: parts[1],
         field: validateField(parts[2], EFFECT_FIELDS, 'effect'),
       };
+      break;
     case 'cornerRadius':
-      return {
+      target = {
         kind: 'cornerRadius',
         field: validateField(parts[1], CORNER_RADIUS_FIELDS, 'cornerRadius'),
       };
+      break;
     case 'text':
-      return {
+      target = {
         kind: 'text',
         field: validateField(parts[1], TEXT_FIELDS, 'text'),
       };
+      break;
     case 'layout':
-      return {
+      target = {
         kind: 'layout',
         field: validateField(parts[1], LAYOUT_FIELDS, 'layout'),
       };
+      break;
     case 'borderSide':
-      return {
+      target = {
         kind: 'borderSide',
         side: validateField(parts[1], BORDER_SIDE_SIDES, 'borderSide.side'),
         aspect: validateField(
@@ -546,7 +624,12 @@ export function parseBindingTargetKey(key: string): BindingTarget {
           'borderSide.aspect',
         ),
       };
+      break;
     default:
       throw new Error(`Unknown binding target kind: ${kind}`);
   }
+  if (bindingTargetKey(target) !== key) {
+    throw new Error(`Non-canonical binding target key: ${key}`);
+  }
+  return target;
 }

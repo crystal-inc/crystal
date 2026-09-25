@@ -8,6 +8,7 @@ import {
   type SceneRasterizerHostFactoryV1,
   type SceneRasterizerHostReadinessV1,
   type SceneRasterizerHostSessionV1,
+  type SceneRasterizerPrepareGeometryInputV1,
   type SceneRasterizerRegisterResourcesInputV1,
   type SceneRasterizerRootBoundsV1,
   type SceneRasterizerSettleRenderInputV1,
@@ -35,10 +36,19 @@ it('root-exports the narrow production host protocol without deep testing hooks'
     'registerResources',
   );
   expectTypeOf<SceneRasterizerHostReadinessV1>().toHaveProperty(
+    'prepareGeometry',
+  );
+  expectTypeOf<SceneRasterizerHostReadinessV1>().toHaveProperty(
     'applySnapshot',
   );
   expectTypeOf<SceneRasterizerHostReadinessV1>().toHaveProperty('settleRender');
-  expectTypeOf<SceneRasterizerRegisterResourcesInputV1>().not.toHaveProperty(
+  expectTypeOf<SceneRasterizerRegisterResourcesInputV1>().toHaveProperty(
+    'graph',
+  );
+  expectTypeOf<SceneRasterizerPrepareGeometryInputV1>().not.toHaveProperty(
+    'graph',
+  );
+  expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(
     'graph',
   );
   expectTypeOf<SceneRasterizerApplySnapshotInputV1>().not.toHaveProperty(

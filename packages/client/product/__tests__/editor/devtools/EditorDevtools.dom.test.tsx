@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
@@ -178,6 +179,7 @@ describe('EditorDevtools', () => {
 
     const performanceTab = screen.getByRole('tab', { name: 'Performance' });
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
+    const designRunTab = screen.getByRole('tab', { name: 'Design run' });
     performanceTab.focus();
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowRight' });
@@ -185,20 +187,24 @@ describe('EditorDevtools', () => {
     expect(document.activeElement).toBe(logsTab);
 
     fireEvent.keyDown(logsTab, { key: 'ArrowRight' });
+    expect(designRunTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(designRunTab);
+
+    fireEvent.keyDown(designRunTab, { key: 'ArrowRight' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowLeft' });
-    expect(logsTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(logsTab);
+    expect(designRunTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(designRunTab);
 
-    fireEvent.keyDown(logsTab, { key: 'Home' });
+    fireEvent.keyDown(designRunTab, { key: 'Home' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'End' });
-    expect(logsTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(logsTab);
+    expect(designRunTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(designRunTab);
   });
 
   it('moves the dialog when the header is dragged', () => {

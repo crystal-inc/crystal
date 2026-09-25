@@ -1,7 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { applyMarkToYFragment, applyParagraphAttrToYFragment } from '../../../src/nodes/text/markOps';
+import {
+  applyListKindToYFragment,
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+} from '../../../src/nodes/text/markOps';
 import { textSchema } from '../../../src/nodes/text/schema';
 
 function seedFragmentWithText(text: string): { ydoc: Y.Doc; fragment: Y.XmlFragment } {
@@ -117,5 +121,24 @@ describe('applyParagraphAttrToYFragment', () => {
     const json = yXmlFragmentToProsemirrorJSON(fragment);
     expect(json.content[0].attrs?.paragraphSpacing).toBe(12);
     expect(json.content[1].attrs?.paragraphSpacing).toBe(12);
+  });
+});
+
+describe('applyListKindToYFragment', () => {
+  it('switches whole-document list kinds without creating invalid text selections', () => {
+    const { fragment } = seedFragmentWithText('Hello');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    applyListKindToYFragment(fragment, 'bullet');
+    applyListKindToYFragment(fragment, 'ordered');
+    applyListKindToYFragment(fragment, 'none');
+
+    expect(warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('TextSelection endpoint not pointing'),
+    );
+    expect(yXmlFragmentToProsemirrorJSON(fragment).content[0].type).toBe(
+      'paragraph',
+    );
+    warn.mockRestore();
   });
 });

@@ -21,9 +21,18 @@ import {
   type LiveEditProjection,
 } from '../interactions/LiveEditSession';
 import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
+import {
+  resolvedInstanceGeometryGraph,
+  type ResolvedInstanceGeometryGraph,
+} from '../rendering/helpers/effectiveSceneGraph';
 import { projectPlannedEditIntents } from '../interactions/projectPlannedEditIntents';
 import { DEFAULT_GEOMETRY_STAGES } from './sceneGeometry/defaultStages';
-import type { GeometryProjectionEnvironment } from '../geometry-projection/environment';
+import {
+  GeometryInvalidInputError,
+  GeometryMissingBoundsError,
+  GeometryResourcePendingError,
+  type GeometryProjectionEnvironment,
+} from '../geometry-projection/environment';
 import {
   collectGeometryInvalidation,
   geometryPlansEqual,
@@ -36,6 +45,14 @@ import {
 } from './sceneGeometry/readPlan';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
+import {
+  GEOMETRY_QUANTITIES,
+  buildGeometryDependencyGraph,
+  planGeometryWorklist,
+  stableCyclePath,
+  type GeometryInvalidationFact,
+  type GeometryQuantityRef,
+} from './sceneGeometry/dependencyGraph';
 import type {
   GeometryFrameStats,
   GeometryProjectionDiagnostic,
@@ -46,10 +63,15 @@ import type {
   GeometryStage,
   SceneGeometryPlan,
 } from './sceneGeometry/types';
+import {
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+  TextLayoutMetricsError,
+  type TextLayoutMetricsProvider,
+  type TextMeasurementAdmission,
+} from '../text-metrics/types';
+import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLayoutMetricsProvider';
 
-export {
-  ZERO_GEOMETRY_FRAME_STATS,
-} from './sceneGeometry/types';
+export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 export type {
   GeometryFrameStats,
   GeometryProjectionDiagnostic,
@@ -64,7 +86,270 @@ export type {
 
 const ALL_SENTINEL = '__all__';
 
-/** Freeze an accumulated per-stage map into the result's stage list. */
+function instanceResolutionRejection(
+  graph: SceneGraphLike,
+): string | undefined {
+  return 'rejectedInstanceId' in graph
+    ? (graph as ResolvedInstanceGeometryGraph).rejectedInstanceId()
+    : undefined;
+}
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function canonicalGeometryValue(value: unknown): unknown {
+  if (typeof value === 'number') return value === 0 ? 0 : value;
+  if (Array.isArray(value)) return value.map(canonicalGeometryValue);
+  if (value && typeof value === 'object') {
+    const output: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort(compareCodeUnits)) {
+      output[key] = canonicalGeometryValue(
+        (value as Record<string, unknown>)[key],
+      );
+    }
+    return output;
+  }
+  return value;
+}
+
+function geometryPlanFingerprint(
+  plan: SceneGeometryPlan,
+  compareIds: (left: string, right: string) => number,
+): string {
+  return JSON.stringify(
+    [...plan]
+      .sort(([left], [right]) => compareIds(left, right))
+      .map(([id, patch]) => [id, canonicalGeometryValue(patch)]),
+  );
+}
+
+function factsForAffectedIds(
+  affectedIds: ReadonlySet<string>,
+): readonly GeometryInvalidationFact[] {
+  return [...affectedIds].flatMap((nodeId) =>
+    [
+      'intrinsic-inline',
+      'intrinsic-block',
+      'baseline',
+      'allocated-inline',
+      'allocated-block',
+      'position-inline',
+      'position-block',
+      'reservation-inline',
+      'reservation-block',
+      'final-transform',
+    ].map((quantity) => ({
+      nodeId,
+      quantity: quantity as GeometryQuantityRef['quantity'],
+      reason: 'node-change' as const,
+    })),
+  );
+}
+
+/** Translate renderer dirtiness into the first quantity frontier. */
+export function geometryInvalidationsForDirty(
+  graph: SceneGraphLike,
+  dirty: DirtyFlags | undefined,
+): readonly GeometryInvalidationFact[] | undefined {
+  if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
+  if (dirty.nodes.size === 0) return undefined;
+  const facts: GeometryInvalidationFact[] = [];
+  const add = (
+    nodeId: string,
+    quantities: readonly GeometryQuantityRef['quantity'][],
+    reason: GeometryInvalidationFact['reason'],
+  ): void => {
+    for (const quantity of quantities) facts.push({ nodeId, quantity, reason });
+  };
+  for (const nodeId of [...dirty.nodes].sort(compareCodeUnits)) {
+    if (!graph.getNode(nodeId)) return undefined;
+    const touched = dirty.nodeTouches.get(nodeId);
+    if (!touched || touched.size === 0) {
+      add(nodeId, GEOMETRY_QUANTITIES, 'node-change');
+      continue;
+    }
+    for (const component of [...touched].sort(compareCodeUnits)) {
+      switch (component) {
+        case 'text':
+          add(
+            nodeId,
+            ['intrinsic-inline', 'intrinsic-block', 'baseline'],
+            'text-content',
+          );
+          break;
+        case 'children':
+          add(
+            nodeId,
+            [
+              'intrinsic-inline',
+              'intrinsic-block',
+              'allocated-inline',
+              'allocated-block',
+              'final-transform',
+            ],
+            'layout-config',
+          );
+          break;
+        case 'transform':
+          add(
+            nodeId,
+            [
+              'intrinsic-inline',
+              'intrinsic-block',
+              'reservation-inline',
+              'reservation-block',
+              'final-transform',
+            ],
+            'child-size',
+          );
+          break;
+        case 'layoutChild':
+        case 'constraints':
+        case 'appearance':
+          add(
+            nodeId,
+            ['reservation-inline', 'reservation-block', 'final-transform'],
+            'participation',
+          );
+          break;
+        case 'strokes':
+          add(
+            nodeId,
+            [
+              'intrinsic-inline',
+              'intrinsic-block',
+              'reservation-inline',
+              'reservation-block',
+            ],
+            'stroke',
+          );
+          break;
+        case 'points':
+        case 'path':
+        case 'radialShape':
+        case 'image':
+          add(
+            nodeId,
+            [
+              'intrinsic-inline',
+              'intrinsic-block',
+              'reservation-inline',
+              'reservation-block',
+            ],
+            'child-size',
+          );
+          break;
+        default:
+          break;
+      }
+    }
+  }
+  const unique = new Map<string, GeometryInvalidationFact>();
+  for (const fact of facts) {
+    unique.set(
+      `${fact.nodeId}\u0000${fact.quantity}\u0000${fact.reason}`,
+      fact,
+    );
+  }
+  return [...unique.values()].sort(
+    (left, right) =>
+      compareCodeUnits(left.nodeId, right.nodeId) ||
+      compareCodeUnits(left.quantity, right.quantity) ||
+      compareCodeUnits(left.reason, right.reason),
+  );
+}
+
+function geometryGraphScope(
+  read: GeometryReadView,
+  seedNodeIds?: readonly string[],
+  maxTasks?: number,
+): {
+  readonly rootIds: readonly string[];
+  readonly overflow: readonly string[] | null;
+} {
+  const maximumNodes =
+    maxTasks === undefined
+      ? Number.MAX_SAFE_INTEGER
+      : Math.floor(maxTasks / GEOMETRY_QUANTITIES.length);
+  const roots = new Set<string>();
+  if (seedNodeIds === undefined) {
+    for (const rootId of read.getRootIds()) roots.add(rootId);
+  } else {
+    for (const seed of [...new Set(seedNodeIds)].sort(compareCodeUnits)) {
+      let currentId: string | null | undefined = seed;
+      let rootId: string | null = null;
+      const ancestors = new Set<string>();
+      while (currentId && !ancestors.has(currentId)) {
+        ancestors.add(currentId);
+        if (!read.getNode(currentId)) {
+          rootId = null;
+          break;
+        }
+        if (ancestors.size > maximumNodes) {
+          return {
+            rootIds: [...roots],
+            overflow: [...ancestors],
+          };
+        }
+        rootId = currentId;
+        currentId = read.getParentId(currentId);
+      }
+      if (rootId) {
+        roots.add(rootId);
+        if (roots.size > maximumNodes) {
+          return {
+            rootIds: [...roots].sort(compareCodeUnits),
+            overflow: [...roots],
+          };
+        }
+      }
+    }
+  }
+  const pending = [...roots].sort(compareCodeUnits).reverse();
+  const visited = new Set<string>();
+  while (pending.length > 0) {
+    const nodeId = pending.pop()!;
+    if (visited.has(nodeId) || !read.getNode(nodeId)) continue;
+    visited.add(nodeId);
+    if (visited.size > maximumNodes) {
+      return {
+        rootIds: [...roots].sort(compareCodeUnits),
+        overflow: [...visited],
+      };
+    }
+    const childIds = read.getChildIds(nodeId);
+    for (let index = childIds.length - 1; index >= 0; index -= 1) {
+      pending.push(childIds[index]!);
+    }
+  }
+  return {
+    rootIds: [...roots].sort(compareCodeUnits),
+    overflow: null,
+  };
+}
+
+function changedTransformCyclePath(
+  before: SceneGeometryPlan,
+  after: SceneGeometryPlan,
+  compareIds: (left: string, right: string) => number,
+): readonly GeometryQuantityRef[] {
+  const changedIds = [...new Set([...before.keys(), ...after.keys()])]
+    .filter(
+      (nodeId) =>
+        JSON.stringify(canonicalGeometryValue(before.get(nodeId))) !==
+        JSON.stringify(canonicalGeometryValue(after.get(nodeId))),
+    )
+    .sort(compareIds);
+  if (changedIds.length === 0) return [];
+  const path = changedIds.map((nodeId) => ({
+    nodeId,
+    quantity: 'final-transform' as const,
+  }));
+  return [...path, { ...path[0]! }];
+}
+
+/** Collect an accumulated per-stage map into the result's stage list. */
 function collectStageDurations(
   stageMs: ReadonlyMap<string, number> | null,
 ): readonly StageTiming[] {
@@ -79,15 +364,24 @@ export class SceneGeometryProjection {
   private readonly stages: readonly GeometryStage[];
   private readonly maxPasses: number;
   private readonly environment?: GeometryProjectionEnvironment;
+  /** `undefined` reads the live binding, `null` explicitly disables sizing. */
+  private readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
 
   constructor(
     options: {
       readonly stages?: readonly GeometryStage[];
       readonly maxPasses?: number;
       readonly environment?: GeometryProjectionEnvironment;
+      readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
     } = {},
   ) {
     this.environment = options.environment;
+    this.textLayoutMetrics =
+      options.textLayoutMetrics !== undefined
+        ? options.textLayoutMetrics
+        : options.environment
+          ? null
+          : undefined;
     this.stages = Object.freeze([
       ...(options.stages ??
         (options.environment
@@ -101,34 +395,241 @@ export class SceneGeometryProjection {
     read: GeometryReadView,
     options: GeometryProjectionOptions = {},
   ): GeometryProjectionResult {
-    const affectedIds = collectGeometryInvalidation(
+    const textLayoutMetrics =
+      this.textLayoutMetrics === undefined
+        ? getActiveTextLayoutMetricsProvider()
+        : this.textLayoutMetrics;
+    const compareIds = this.environment?.compareCodeUnits ?? compareCodeUnits;
+    const maxTasks = options.maxTasks ?? Number.MAX_SAFE_INTEGER;
+    if (!Number.isSafeInteger(maxTasks) || maxTasks <= 0) {
+      throw new RangeError('maxTasks must be a positive safe integer');
+    }
+    if (this.stages.length === 0) {
+      return {
+        patches: new Map(),
+        passes: 1,
+        diagnostics: [],
+        stageDurations: NO_STAGE_TIMINGS,
+      };
+    }
+    const seedNodeIds =
+      options.invalidations !== undefined
+        ? options.invalidations.map(({ nodeId }) => nodeId)
+        : options.invalidatedIds !== undefined &&
+            options.invalidatedIds.length > 0
+          ? options.invalidatedIds
+          : undefined;
+    const shouldDiscoverScope =
+      seedNodeIds !== undefined || options.maxTasks !== undefined;
+    const scope = shouldDiscoverScope
+      ? geometryGraphScope(read, seedNodeIds, options.maxTasks)
+      : undefined;
+    if (scope?.overflow) {
+      return {
+        patches: new Map(),
+        passes: 1,
+        diagnostics: [
+          {
+            kind: 'budget-exceeded',
+            passes: 1,
+            stages: [this.stages[0]!.name],
+            affectedIds: [...scope.overflow].sort(compareIds),
+            executedTaskCount: 0,
+            taskCap: maxTasks,
+          },
+        ],
+        stageDurations: NO_STAGE_TIMINGS,
+      };
+    }
+    const dependencyGraph = buildGeometryDependencyGraph(
       read,
-      options.invalidatedIds,
-      this.environment?.compareCodeUnits,
+      compareIds,
+      scope?.rootIds,
     );
+    const worklist =
+      options.invalidations !== undefined
+        ? planGeometryWorklist(
+            dependencyGraph,
+            options.invalidations,
+            compareIds,
+          )
+        : options.invalidatedIds === undefined ||
+            options.invalidatedIds.length === 0
+          ? dependencyGraph.tasks
+          : planGeometryWorklist(
+              dependencyGraph,
+              factsForAffectedIds(
+                collectGeometryInvalidation(
+                  read,
+                  options.invalidatedIds,
+                  compareIds,
+                ),
+              ),
+              compareIds,
+            );
+    const affectedIds = new Set(worklist.map(({ nodeId }) => nodeId));
     const previousContainerSizes = options.previousContainerSizes ?? new Map();
+    const sourceRevision = read.getRevision?.();
     let patches: SceneGeometryPlan = new Map();
     let passes = 0;
+    let executedTaskCount = 0;
     let changingStages: string[] = [];
+    const fingerprints = new Map<string, number>([
+      [geometryPlanFingerprint(patches, compareIds), 0],
+    ]);
+    let passDiagnostics: GeometryProjectionDiagnostic[] = [];
     // Per-stage wall time, accumulated across passes. `null` on an unmeasured
     // frame so the loop below takes no clock reading at all.
     const stageMs = options.measureStages ? new Map<string, number>() : null;
 
     for (let pass = 1; pass <= this.maxPasses; pass += 1) {
       passes = pass;
+      passDiagnostics = [];
+      let admittedTextBytes = 0;
+      let textLimitReported = false;
+      // One ledger spans every stage in this fixpoint pass. It resets on the
+      // next pass, but deterministic ordering means each pass admits the same
+      // prefix; the typed diagnostic exposes that the tail is not ready.
+      const textMeasurementAdmission: TextMeasurementAdmission = {
+        get exhausted() {
+          return textLimitReported;
+        },
+        admit: (nodeId, encodedBytes) => {
+          if (
+            textLimitReported ||
+            admittedTextBytes + encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES
+          ) {
+            if (!textLimitReported) {
+              textLimitReported = true;
+              passDiagnostics.push({
+                kind: 'text-measurement-limit',
+                passes: pass,
+                stages: ['text-intrinsic'],
+                affectedIds: [nodeId],
+                maxBytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+                admittedBytes: admittedTextBytes,
+                firstRejectedNodeId: nodeId,
+                firstRejectedBytes: encodedBytes,
+              });
+            }
+            throw new TextLayoutMetricsError(
+              `the geometry pass admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte synchronous limit`,
+              'measurement-limit-exceeded',
+            );
+          }
+          admittedTextBytes += encodedBytes;
+        },
+      };
       const beforePass = patches;
       changingStages = [];
       for (const stage of this.stages) {
+        if (executedTaskCount + worklist.length > maxTasks) {
+          return {
+            patches: new Map(),
+            passes,
+            diagnostics: [
+              {
+                kind: 'budget-exceeded',
+                passes,
+                stages: [stage.name],
+                affectedIds: [...affectedIds].sort(compareIds),
+                executedTaskCount,
+                taskCap: maxTasks,
+              },
+            ],
+            stageDurations: collectStageDurations(stageMs),
+          };
+        }
+        executedTaskCount += worklist.length;
         const beforeStage = patches;
         const start = stageMs ? performance.now() : 0;
-        const desired = stage.project({
-          baseRead: read,
-          read: patchedGeometryRead(read, patches),
-          affectedIds,
-          previousContainerSizes,
-          environment: this.environment,
-          activeTextCreationProperties: options.activeTextCreationProperties,
-        });
+        let desired: SceneGeometryPlan;
+        try {
+          desired = stage.project({
+            baseRead: read,
+            read: patchedGeometryRead(read, patches),
+            affectedIds,
+            previousContainerSizes,
+            environment: this.environment,
+            textLayoutMetrics,
+            activeTextCreationProperties: options.activeTextCreationProperties,
+            textMeasurementAdmission,
+            reportDiagnostic: (diagnostic) => passDiagnostics.push(diagnostic),
+          });
+        } catch (error) {
+          if (error instanceof GeometryInvalidInputError) {
+            return {
+              patches: new Map(),
+              passes,
+              diagnostics: [
+                {
+                  kind: 'invalid-input',
+                  passes,
+                  stages: [stage.name],
+                  affectedIds: [...affectedIds].sort(compareIds),
+                  inputDiagnostics: [...error.diagnostics]
+                    .sort(
+                      (left, right) =>
+                        compareIds(left.path, right.path) ||
+                        compareIds(left.code, right.code),
+                    )
+                    .slice(0, 64),
+                },
+              ],
+              stageDurations: collectStageDurations(stageMs),
+            };
+          }
+          if (error instanceof GeometryMissingBoundsError) {
+            return {
+              patches: new Map(),
+              passes,
+              diagnostics: [
+                {
+                  kind: 'missing-bounds',
+                  passes,
+                  stages: [stage.name],
+                  affectedIds: [
+                    ...new Set([...affectedIds, error.nodeId]),
+                  ].sort(compareIds),
+                },
+              ],
+              stageDurations: collectStageDurations(stageMs),
+            };
+          }
+          if (!(error instanceof GeometryResourcePendingError)) throw error;
+          return {
+            patches: new Map(),
+            passes,
+            diagnostics: [
+              {
+                kind: 'resource-pending',
+                passes,
+                stages: [stage.name],
+                affectedIds: [...affectedIds].sort(compareIds),
+                resourceKeys: [error.resourceKey],
+              },
+            ],
+            stageDurations: collectStageDurations(stageMs),
+          };
+        }
+        if (
+          sourceRevision !== undefined &&
+          read.getRevision?.() !== sourceRevision
+        ) {
+          return {
+            patches: new Map(),
+            passes,
+            diagnostics: [
+              {
+                kind: 'stale-revision',
+                passes,
+                stages: [stage.name],
+                affectedIds: [...affectedIds].sort(compareIds),
+              },
+            ],
+            stageDurations: collectStageDurations(stageMs),
+          };
+        }
         patches = mergeDesiredGeometry(read, patches, desired);
         if (stageMs) {
           stageMs.set(
@@ -143,28 +644,78 @@ export class SceneGeometryProjection {
         return {
           patches,
           passes,
-          diagnostics: [],
+          diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
         };
       }
+      const fingerprint = geometryPlanFingerprint(patches, compareIds);
+      const repeatedAtPass = fingerprints.get(fingerprint);
+      if (repeatedAtPass !== undefined) {
+        const dependencyCycle = stableCyclePath(
+          dependencyGraph,
+          worklist,
+          compareIds,
+        );
+        return {
+          patches: new Map(),
+          passes,
+          diagnostics: [
+            {
+              kind: 'cycle',
+              passes,
+              stages: changingStages,
+              affectedIds: [...affectedIds].sort(compareIds),
+              period: passes - repeatedAtPass,
+              repeatedAtPass,
+              cyclePath:
+                dependencyCycle.length > 0
+                  ? dependencyCycle
+                  : changedTransformCyclePath(beforePass, patches, compareIds),
+            },
+          ],
+          stageDurations: collectStageDurations(stageMs),
+        };
+      }
+      fingerprints.set(fingerprint, pass);
     }
 
     return {
-      patches,
+      patches: new Map(),
       passes,
       diagnostics: [
+        ...passDiagnostics,
         {
           kind: 'non-convergence',
           passes,
           stages: changingStages,
-          affectedIds: [...affectedIds].sort(
-            this.environment?.compareCodeUnits,
-          ),
+          affectedIds: [...affectedIds].sort(compareIds),
         },
       ],
       stageDurations: collectStageDurations(stageMs),
     };
   }
+}
+
+/**
+ * Materialize one validated fixpoint plan inside an existing atomic semantic
+ * action. Destructive transitions such as removing layout call this before
+ * stripping the source semantics, keeping every derived write on this seam.
+ */
+export function materializeSceneGeometry(
+  graph: SceneGraphLike,
+  invalidatedIds: readonly string[],
+): GeometryProjectionResult {
+  const result = new SceneGeometryProjection().project(
+    graphGeometryRead(graph),
+    {
+      invalidatedIds,
+    },
+  );
+  if (result.diagnostics.length > 0) {
+    throw new Error('Scene geometry projection did not converge');
+  }
+  writeGeometryPlan(graph, result.patches);
+  return result;
 }
 
 /**
@@ -181,6 +732,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
   private version = -1;
+  private geometryDeferred = false;
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
@@ -213,11 +765,38 @@ export class SceneGeometrySystem implements EngineSystem {
   update(dirty?: DirtyFlags): void {
     const graph = this.context.state.getGraph();
     if (graph !== this.graph) this.rebind(graph);
+    if (this.context.state.canCommitDerivedGeometry?.() === false) {
+      // Remote checkpoints already contain canonical geometry. Remember their
+      // current sizes so resuming does not replay a stale parent resize.
+      this.previousContainerSizes = this.captureContainerSizes(graph);
+      this.version = graph.getVersion();
+      this.geometryDeferred = true;
+      return;
+    }
     const versionChanged = graph.getVersion() !== this.version;
     const hasGeometryDirty = !!dirty && (dirty.nodes.size > 0 || dirty.editing);
-    if (!versionChanged && !hasGeometryDirty) return;
+    if (!versionChanged && !hasGeometryDirty && !this.geometryDeferred) return;
 
-    const currentSizes = this.captureContainerSizes(graph);
+    const readGraph = this.geometryReadGraph(graph);
+    const currentSizes = this.captureContainerSizes(readGraph);
+    const rejectedInstanceId = instanceResolutionRejection(readGraph);
+    if (rejectedInstanceId !== undefined) {
+      this.diagnostics = [
+        {
+          kind: 'budget-exceeded',
+          passes: 1,
+          stages: ['instance-occurrence-projection'],
+          affectedIds: [rejectedInstanceId],
+        },
+      ];
+      this.frameStats = {
+        patches: 0,
+        passes: 1,
+        nonConvergence: 0,
+        stages: NO_STAGE_TIMINGS,
+      };
+      return;
+    }
     const previousSizes = new Map(this.previousContainerSizes);
     for (const [id, size] of currentSizes) {
       const token = committedConstraintSizeToken(graph, id, size);
@@ -226,11 +805,13 @@ export class SceneGeometrySystem implements EngineSystem {
         previousSizes.set(id, size);
       }
     }
-    const invalidatedIds =
-      !dirty || dirty.nodes.has(ALL_SENTINEL) ? undefined : [...dirty.nodes];
+    const invalidations =
+      this.version < 0 || this.geometryDeferred
+        ? undefined
+        : geometryInvalidationsForDirty(graph, dirty);
     const editingNodeId = this.context.state.getEditingState().nodeId;
-    const result = this.projection.project(graphGeometryRead(graph), {
-      invalidatedIds,
+    const result = this.projection.project(graphGeometryRead(readGraph), {
+      ...(invalidations === undefined ? {} : { invalidations }),
       previousContainerSizes: previousSizes,
       measureStages: this.measureStages,
       ...(editingNodeId
@@ -246,18 +827,26 @@ export class SceneGeometrySystem implements EngineSystem {
     this.frameStats = {
       patches: result.patches.size,
       passes: result.passes,
-      nonConvergence: result.diagnostics.length,
+      nonConvergence: result.diagnostics.filter(
+        ({ kind }) => kind === 'non-convergence' || kind === 'cycle',
+      ).length,
       stages: result.stageDurations,
     };
 
-    if (result.diagnostics.length === 0 && result.patches.size > 0) {
+    if (
+      result.patches.size > 0 &&
+      result.diagnostics.every(({ kind }) => kind === 'text-measurement-limit')
+    ) {
       this.context.state.commitEphemeral(() =>
         writeGeometryPlan(graph, result.patches),
       );
       this.refeed(dirty, result.patches);
     }
-    this.previousContainerSizes = this.captureContainerSizes(graph);
+    this.previousContainerSizes = this.captureContainerSizes(
+      this.geometryReadGraph(graph),
+    );
     this.version = graph.getVersion();
+    this.geometryDeferred = false;
   }
 
   getDiagnostics(): readonly GeometryProjectionDiagnostic[] {
@@ -290,13 +879,37 @@ export class SceneGeometrySystem implements EngineSystem {
     this.diagnostics = [];
     this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
     this.measureStages = false;
+    this.geometryDeferred = false;
   }
 
   private rebind(graph: SceneGraphLike): void {
     this.graph = graph;
-    this.previousContainerSizes = this.captureContainerSizes(graph);
+    this.previousContainerSizes = this.captureContainerSizes(
+      this.geometryReadGraph(graph),
+    );
     this.constraintTokens.clear();
     this.version = -1;
+    this.geometryDeferred = false;
+  }
+
+  /**
+   * Instance-root overrides can change the box an enclosing Flex container
+   * reserves without changing the instance's persisted transform. Geometry
+   * projection therefore reads the same effective root that rendering, hit
+   * testing, and selection expose, then writes only the enclosing physical
+   * placement/fill consequences back to the document graph.
+   *
+   * A few narrow unit-test contexts predate the full CanvasStateProvider and
+   * intentionally omit component resolution. Their raw-graph fallback keeps
+   * those tests about the stage they construct; production always supplies
+   * both methods through CanvasStateProvider.
+   */
+  private geometryReadGraph(graph: SceneGraphLike): SceneGraphLike {
+    const pageId = this.context.state.getActivePageId?.();
+    const components = this.context.state.getComponentIndex?.();
+    return pageId === undefined || components === undefined
+      ? graph
+      : resolvedInstanceGeometryGraph({ pageId, graph, components });
   }
 
   private captureContainerSizes(
@@ -422,7 +1035,16 @@ class LayoutLiveEditProjection implements LiveEditProjection<
       { invalidatedIds: source.affectedNodeIds },
     );
     if (geometry.diagnostics.length > 0) {
-      throw new Error('Scene geometry projection did not converge');
+      throw new Error(
+        `Scene geometry projection did not converge: ${geometry.diagnostics
+          .map((diagnostic) => {
+            const inputs = diagnostic.inputDiagnostics
+              ?.map(({ code, path }) => `${code}@${path}`)
+              .join('|');
+            return inputs ? `${diagnostic.kind}(${inputs})` : diagnostic.kind;
+          })
+          .join(', ')}`,
+      );
     }
     return {
       overrides: mergeGeometryPlans(source.patches, geometry.patches),
@@ -464,7 +1086,8 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     const affectedNodeIds = new Set<string>();
     for (const plan of result.plans) {
       if ('nodeId' in plan.write) affectedNodeIds.add(plan.write.nodeId);
-      if ('instanceId' in plan.write) affectedNodeIds.add(plan.write.instanceId);
+      if ('instanceId' in plan.write)
+        affectedNodeIds.add(plan.write.instanceId);
     }
     return {
       patches: projectPlannedEditIntents(result.plans),

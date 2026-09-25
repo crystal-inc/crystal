@@ -4,15 +4,26 @@ import type {
 } from '@repo/workspace/operations';
 import {
   setPropertySource,
+  setPropertySources,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
-import { compositePropertySourceTargetForToken, nodeAcceptsCompositePropertySource, narrowBindingTarget } from '@repo/engine/tokens';
+import {
+  compositePropertySourceTargetForToken,
+  defaultTargetsForToken,
+  isPropertySourceTarget,
+  nodeAcceptsCompositePropertySource,
+  narrowBindingTarget,
+} from '@repo/engine/tokens';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import { applyToken as opApplyToken } from './apply';
+import {
+  materializeTokenDrivenGeometry,
+  TOKEN_GEOMETRY_PROPAGATION,
+} from '@/features/editor/core/tokens/tokenGeometryPropagation';
 
 /**
  * Internal logic for applyToken — pure work, no atomic boundary.
@@ -85,12 +96,17 @@ async function _applyToken(
           },
         };
       }
-      const result = setPropertySource(doc, mutation, {
-        pageId,
-        sceneTarget: { kind: 'node', nodeId: input.nodeId },
-        bindingTarget: compositeTarget,
-        authoredSource: `{${input.tokenPath}}`,
-      });
+      const result = setPropertySource(
+        doc,
+        mutation,
+        {
+          pageId,
+          sceneTarget: { kind: 'node', nodeId: input.nodeId },
+          bindingTarget: compositeTarget,
+          authoredSource: `{${input.tokenPath}}`,
+        },
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
       return result.ok
         ? { ok: true }
         : {
@@ -118,6 +134,52 @@ async function _applyToken(
         };
       }
     }
+    const graph = requireGraph();
+    const node = graph.getNode(input.nodeId);
+    if (!node) {
+      return {
+        ok: false,
+        error: {
+          code: 'apply-token-failed',
+          message: 'No compatible binding target on this node',
+        },
+      };
+    }
+    const targets = target
+      ? [target]
+      : defaultTargetsForToken(node, token.type);
+    const pageId = resolveScenePageId(
+      doc,
+      graph,
+      useActivePageStore.getState().activePageId,
+    );
+    const sceneTarget = { kind: 'node', nodeId: input.nodeId } as const;
+    if (
+      pageId &&
+      targets.length > 0 &&
+      targets.every(isPropertySourceTarget)
+    ) {
+      const result = setPropertySources(
+        doc,
+        mutation,
+        {
+          pageId,
+          sceneTarget,
+          bindingTargets: targets,
+          authoredSource: `{${input.tokenPath}}`,
+        },
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            error: {
+              code: result.error.code,
+              message: result.error.message,
+            },
+          };
+    }
     const applied = opApplyToken(
       input.nodeId,
       { name: input.tokenPath, type: token.type },
@@ -133,6 +195,16 @@ async function _applyToken(
           message: 'No compatible binding target on this node',
         },
       };
+    if (pageId) {
+      materializeTokenDrivenGeometry(
+        mutation.scene(pageId),
+        targets.map((bindingTarget) => ({
+          pageId,
+          sceneTarget: { kind: 'node', nodeId: input.nodeId },
+          bindingTarget,
+        })),
+      );
+    }
     return { ok: true };
   } catch (e) {
     return {

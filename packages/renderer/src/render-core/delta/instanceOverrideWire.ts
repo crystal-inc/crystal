@@ -1,11 +1,11 @@
 import {
-  componentLayerPathsEqual,
-  materializeInstancePropertyOverrides,
+  resolveInstanceTreeResult,
+  materializePropertyOverrideOnNode,
   normalizedInstanceOverridesHash,
-  resolveInstanceLayer,
   type ComponentLayerPath,
   type SceneGraph,
 } from '@repo/engine/scene';
+import { hashCanonicalJsonValue } from '@repo/shared';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   INSTANCE_OVERRIDE_CORE_FLAGS,
@@ -16,7 +16,7 @@ import {
   KINDS_V2,
   SECTION_BITS,
 } from '../generated/deltaLayoutV2';
-import { flattenTextDoc } from '../readback/flattenTextDoc';
+import { flattenTextNode } from '../readback/flattenTextDoc';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { NodeSections } from './collectNodeSections';
 import { borderContourFor, cornerRadiusToWireTuple } from './geometryWire';
@@ -26,6 +26,10 @@ import { coreBlendMode } from './coreBlendWire';
 import { resolveInstanceWireDependency, variantRef } from './nodeWireIdentity';
 import { assertU16Count } from './encodeSections';
 import type { ComponentWireResolution } from './componentWireResolution';
+import {
+  projectInstanceLayoutNode,
+  type InstanceTextLayoutProjection,
+} from './instanceTextLayoutProjection';
 
 export type InstanceOverrideResolutionContext = ComponentWireResolution;
 
@@ -43,70 +47,37 @@ export interface FlatInstanceOverrideRecord {
   readonly cornerSmoothing: number;
   readonly width: number;
   readonly height: number;
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface FlatInstanceOverrides {
   readonly hashHigh: number;
   readonly hashLow: number;
   readonly records: readonly FlatInstanceOverrideRecord[];
+  /** Settled occurrence transform used by the outer instance CORE record. */
+  readonly rootTransform: BaseNode['components']['transform'];
 }
 
-function sourceForPath(
-  instance: BaseNode,
-  path: ComponentLayerPath,
-  graph: SceneGraph,
-  resolution: InstanceOverrideResolutionContext,
-): { readonly node: BaseNode; readonly sourcePageId: string } | undefined {
-  const component = instance.components.instance;
-  if (!component) return undefined;
-  const componentSet = resolution.components.resolveComponentSet({
-    pageId: resolution.pageId,
-    nodeId: component.componentSetId,
-  });
-  if (componentSet === undefined) return undefined;
-  if (path.length === 0) {
-    const variant = resolution.components.getVariant({
-      pageId: componentSet.address.pageId,
-      componentSetId: componentSet.address.nodeId,
-      variantId: component.variantId,
-    });
-    return variant === undefined
-      ? undefined
-      : { node: variant, sourcePageId: componentSet.address.pageId };
-  }
-  const node = resolveInstanceLayer({
-    pageId: resolution.pageId,
-    graph,
-    components: resolution.components,
-    instanceId: instance.id,
-    layerPath: path,
-  })?.sourceNode;
-  return node === undefined
-    ? undefined
-    : { node, sourcePageId: componentSet.address.pageId };
+function pathKey(path: ComponentLayerPath): string {
+  return JSON.stringify(path);
 }
 
-function scopeForPath(
-  instance: BaseNode,
-  path: ComponentLayerPath,
-  graph: SceneGraph,
-  registry: DeltaWireRegistry,
-  resolution: InstanceOverrideResolutionContext,
-): readonly number[] {
-  const scope: number[] = [];
-  for (let length = 1; length < path.length; length++) {
-    const resolved = resolveInstanceLayer({
-      pageId: resolution.pageId,
-      graph,
-      components: resolution.components,
-      instanceId: instance.id,
-      layerPath: path.slice(0, length),
-    });
-    if (resolved?.sourceNode.components.instance !== undefined) {
-      scope.push(registry.intern(resolved.sourceNode.id));
-    }
+function materializeDirectOverrides(
+  node: BaseNode,
+  overrides: readonly NonNullable<
+    BaseNode['components']['instanceOverrides']
+  >['properties'][number][],
+): BaseNode {
+  let effective = node;
+  for (const override of overrides) {
+    effective = materializePropertyOverrideOnNode(
+      effective,
+      override.property,
+      override.value,
+    );
   }
-  return scope;
+  return effective;
 }
 
 function coreMaskFor(
@@ -213,9 +184,8 @@ function overrideSections(
     sections.mask |= SECTION_BITS.image;
   }
   if (domains.has('text') && effective.components.text !== undefined) {
-    sections.text = flattenTextDoc(
-      effective.components.text,
-      (family, weight, italic) => registry.fontIdFor(family, weight, italic),
+    sections.text = flattenTextNode(effective, (family, weight, italic) =>
+      registry.fontIdFor(family, weight, italic),
     );
     sections.mask |= SECTION_BITS.text;
   }
@@ -239,41 +209,196 @@ export function collectInstanceOverrideWire(
   graph: SceneGraph,
   registry: DeltaWireRegistry,
   resolution: InstanceOverrideResolutionContext | undefined,
+  textProjection?: InstanceTextLayoutProjection,
 ): FlatInstanceOverrides | undefined {
   if (resolution?.blockedInstanceIds?.has(instance.id)) return undefined;
   const properties = instance.components.instanceOverrides?.properties ?? [];
-  if (properties.length === 0) return undefined;
   if (!resolution) {
+    if (properties.length === 0) return undefined;
     throw new Error(
       'Normalized instance overrides require a component index and page id',
     );
   }
 
-  const paths: ComponentLayerPath[] = [];
+  const occurrenceResult = resolveInstanceTreeResult({
+    pageId: resolution.pageId,
+    graph,
+    components: resolution.components,
+    instanceId: instance.id,
+    projectLayoutNode: (node, occurrenceKey, sourceNode) =>
+      projectInstanceLayoutNode(
+        textProjection,
+        instance.id,
+        node,
+        occurrenceKey,
+        sourceNode,
+      ),
+  });
+  if (occurrenceResult.status === 'rejected') {
+    throw new Error(
+      `Instance ${instance.id} occurrence encoding failed; refusing a partial section`,
+    );
+  }
+  if (occurrenceResult.status === 'unavailable') return undefined;
+  const occurrence = occurrenceResult.tree;
+  const component = instance.components.instance;
+  if (component === undefined) return undefined;
+  const componentSet = resolution.components.resolveComponentSet({
+    pageId: resolution.pageId,
+    nodeId: component.componentSetId,
+  });
+  if (componentSet === undefined) return undefined;
+  const rootSource = resolution.components.getVariant({
+    pageId: componentSet.address.pageId,
+    componentSetId: componentSet.address.nodeId,
+    variantId: component.variantId,
+  });
+  if (rootSource === undefined) return undefined;
+
+  const directByPath = new Map<string, Array<(typeof properties)[number]>>();
+  const requestedPathKeys: string[] = [];
   for (const override of properties) {
+    const key = pathKey(override.layerPath);
+    const direct = directByPath.get(key);
+    if (direct === undefined) {
+      directByPath.set(key, [override]);
+      requestedPathKeys.push(key);
+    } else direct.push(override);
+  }
+  interface OccurrenceWireEntry {
+    readonly source: BaseNode;
+    readonly effective: BaseNode;
+    readonly projected: BaseNode;
+    readonly direct: readonly (typeof properties)[number][];
+    readonly scope: PersistentScope | null;
+  }
+  interface PersistentScope {
+    readonly parent: PersistentScope | null;
+    readonly sourceId: number;
+    readonly length: number;
+  }
+  const rootDirect = directByPath.get('[]') ?? [];
+  const entriesByKey = new Map<number, OccurrenceWireEntry>([
+    [
+      0,
+      {
+        source: rootSource,
+        effective: materializeDirectOverrides(rootSource, rootDirect),
+        projected: occurrence.root.node,
+        direct: rootDirect,
+        scope: null,
+      },
+    ],
+  ]);
+  const occurrenceKeyByPath = new Map<string, number>([['[]', 0]]);
+  const derivedKeys = new Set<number>();
+  for (const layer of occurrence.layers) {
+    const parent = entriesByKey.get(layer.occurrenceParentKey);
+    if (parent === undefined) {
+      throw new Error('Instance occurrence parent metadata is incomplete');
+    }
+    const path = pathKey(layer.layerPath);
+    const direct = directByPath.get(path) ?? [];
+    const scope =
+      parent.source.components.instance === undefined
+        ? parent.scope
+        : {
+            parent: parent.scope,
+            sourceId: registry.intern(parent.source.id),
+            length: (parent.scope?.length ?? 0) + 1,
+          };
+    const effective = materializeDirectOverrides(layer.sourceNode, direct);
+    entriesByKey.set(layer.occurrenceKey, {
+      source: layer.sourceNode,
+      effective,
+      projected: layer.node,
+      direct,
+      scope,
+    });
+    occurrenceKeyByPath.set(path, layer.occurrenceKey);
+    const before = effective.components.transform;
+    const after = layer.node.components.transform;
     if (
-      !paths.some((path) => componentLayerPathsEqual(path, override.layerPath))
+      before.x !== after.x ||
+      before.y !== after.y ||
+      before.width !== after.width ||
+      before.height !== after.height
     ) {
-      paths.push(override.layerPath);
+      derivedKeys.add(layer.occurrenceKey);
     }
   }
+  const rootEffective = entriesByKey.get(0)!.effective;
+  const rootBefore = rootEffective.components.transform;
+  const rootAfter = occurrence.root.node.components.transform;
+  if (
+    rootBefore.x !== rootAfter.x ||
+    rootBefore.y !== rootAfter.y ||
+    rootBefore.width !== rootAfter.width ||
+    rootBefore.height !== rootAfter.height
+  ) {
+    derivedKeys.add(0);
+  }
+  const physicalRoot = instance.components.transform;
+  const rootGeometryChanged =
+    physicalRoot.x !== rootAfter.x ||
+    physicalRoot.y !== rootAfter.y ||
+    physicalRoot.width !== rootAfter.width ||
+    physicalRoot.height !== rootAfter.height;
+  if (
+    properties.length === 0 &&
+    derivedKeys.size === 0 &&
+    !rootGeometryChanged
+  ) {
+    return undefined;
+  }
+  const recordKeys: number[] = [];
+  const selected = new Set<number>();
+  for (const path of requestedPathKeys) {
+    const key = occurrenceKeyByPath.get(path);
+    if (key !== undefined && !selected.has(key)) {
+      selected.add(key);
+      recordKeys.push(key);
+    }
+  }
+  for (const key of derivedKeys) {
+    if (selected.has(key)) continue;
+    selected.add(key);
+    recordKeys.push(key);
+  }
   const records: FlatInstanceOverrideRecord[] = [];
-  for (const path of paths) {
-    const direct = properties.filter((override) =>
-      componentLayerPathsEqual(path, override.layerPath),
-    );
-    const resolvedSource = sourceForPath(instance, path, graph, resolution);
-    if (!resolvedSource) continue;
-    const source = resolvedSource.node;
-    const effective = materializeInstancePropertyOverrides(
-      source,
-      path,
-      properties,
-    );
+  for (const key of recordKeys) {
+    const entry = entriesByKey.get(key);
+    if (entry === undefined) continue;
+    const { source, effective, projected, direct } = entry;
+    const scope = new Array<number>(entry.scope?.length ?? 0);
+    let scopeEntry = entry.scope;
+    for (let index = scope.length - 1; index >= 0; index -= 1) {
+      scope[index] = scopeEntry!.sourceId;
+      scopeEntry = scopeEntry!.parent;
+    }
+    const authoredMask = coreMaskFor(direct);
+    const projectsPosition = key !== 0;
+    const projectsX =
+      projectsPosition &&
+      projected.components.transform.x !== effective.components.transform.x;
+    const projectsY =
+      projectsPosition &&
+      projected.components.transform.y !== effective.components.transform.y;
+    const projectsWidth =
+      projected.components.transform.width !==
+      effective.components.transform.width;
+    const projectsHeight =
+      projected.components.transform.height !==
+      effective.components.transform.height;
     records.push({
       sourceId: registry.intern(source.id),
-      scope: scopeForPath(instance, path, graph, registry, resolution),
-      coreMask: coreMaskFor(direct),
+      scope,
+      coreMask:
+        authoredMask |
+        (projectsX ? INSTANCE_OVERRIDE_CORE_FLAGS.X : 0) |
+        (projectsY ? INSTANCE_OVERRIDE_CORE_FLAGS.Y : 0) |
+        (projectsWidth ? INSTANCE_OVERRIDE_CORE_FLAGS.WIDTH : 0) |
+        (projectsHeight ? INSTANCE_OVERRIDE_CORE_FLAGS.HEIGHT : 0),
       sections: overrideSections(
         effective,
         direct,
@@ -295,7 +420,7 @@ export function collectInstanceOverrideWire(
           ? 0
           : (() => {
               const dependency = resolveInstanceWireDependency(
-                resolvedSource.sourcePageId,
+                componentSet.address.pageId,
                 resolution.components,
                 effective,
               );
@@ -310,18 +435,38 @@ export function collectInstanceOverrideWire(
       cornerRadius: cornerRadiusToWireTuple(effective.components.cornerRadius),
       cornerSmoothing:
         effective.components.cornerSmoothing?.cornerSmoothing ?? 0,
-      width: effective.components.transform.width,
-      height: effective.components.transform.height,
+      width: projected.components.transform.width,
+      height: projected.components.transform.height,
+      x: projected.components.transform.x,
+      y: projected.components.transform.y,
     });
   }
 
-  const hex = normalizedInstanceOverridesHash(properties).slice(
-    'sha256:'.length,
-  );
+  const hex = hashCanonicalJsonValue({
+    overrides: normalizedInstanceOverridesHash(properties),
+    rootGeometry: {
+      x: rootAfter.x,
+      y: rootAfter.y,
+      width: rootAfter.width,
+      height: rootAfter.height,
+    },
+    geometry: records.map(
+      ({ sourceId, scope, coreMask, x, y, width, height }) => ({
+        sourceId,
+        scope,
+        coreMask,
+        x,
+        y,
+        width,
+        height,
+      }),
+    ),
+  }).slice('sha256:'.length);
   return {
     hashHigh: Number.parseInt(hex.slice(0, 8), 16) >>> 0,
     hashLow: Number.parseInt(hex.slice(8, 16), 16) >>> 0,
     records,
+    rootTransform: rootAfter,
   };
 }
 
@@ -428,6 +573,8 @@ export function encodeInstanceOverrides(
       record.height,
       true,
     );
+    view.setFloat32(off + INSTANCE_OVERRIDE_RECORD_OFFSETS.x, record.x, true);
+    view.setFloat32(off + INSTANCE_OVERRIDE_RECORD_OFFSETS.y, record.y, true);
     off += INSTANCE_OVERRIDE_RECORD_SIZE;
     for (const sourceId of record.scope) {
       view.setUint32(off, sourceId, true);

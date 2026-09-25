@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createInstanceNode,
   hasComponent,
-  type BaseNode,
   type PathVertex,
 } from '@repo/engine/nodes';
 import { componentLayerId, type SceneTarget } from '@repo/engine/scene';
@@ -18,7 +17,9 @@ import {
   handleDelete,
   handleEnterEditing,
   handleFlatten,
-  pasteNodeIds,
+  captureInternalClipboard,
+  getInternalClipboard,
+  pasteInternalClipboard,
 } from '../../src/shortcuts/actions';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { selectedNodeIds } from '../../src/selection/projectSceneSelection';
@@ -27,8 +28,6 @@ import {
   nodeSelection,
   targetSelection,
 } from '../_sceneSelection';
-
-type StandaloneGraph = ReturnType<typeof createStandaloneSceneGraph>;
 
 function sceneWithUsedVariant() {
   const graph = createStandaloneSceneGraph();
@@ -170,6 +169,155 @@ function boxCornersOnContour(vertices: readonly PathVertex[]): number {
   ).length;
 }
 
+describe('pasteInternalClipboard', () => {
+  it('falls back to the root when the captured parent no longer accepts the node', () => {
+    const graph = createStandaloneSceneGraph();
+    const originalParent = createTestNode('frame');
+    graph.addNode(originalParent);
+    const source = createTestNode('rect');
+    graph.addNode(source, originalParent.id);
+
+    captureInternalClipboard(graph, [source.id]);
+    graph.removeNode(originalParent.id);
+    graph.addNode({
+      ...createTestNode('text'),
+      id: originalParent.id,
+    });
+
+    const [cloneId] = pasteInternalClipboard(
+      {
+        state: {
+          getGraph: () => graph,
+          addNode: (
+            node: Parameters<typeof graph.addNode>[0],
+            parentId?: string | null,
+          ) => graph.addNode(node, parentId ?? undefined),
+        },
+      } as unknown as SharedEngineContext,
+      getInternalClipboard(),
+    );
+
+    expect(cloneId).toBeDefined();
+    expect(graph.getNode(cloneId!)?.parentId).toBeNull();
+  });
+
+  it('preserves current nested semantics and settles the owning Hug island', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 70, height: 60, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 5 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    graph.addNode(outer);
+    const source = createTestNode('frame', {
+      transform: { x: 10, y: 10, width: 50, height: 40, rotation: 0 },
+      children: {
+        clipContent: true,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'vertical',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          alignment: { horizontal: 'center', vertical: 'end' },
+          distribution: { mode: 'packed', gap: 7 },
+          wrap: true,
+          counterAxis: { mode: 'space-between', gap: 13 },
+          stacking: 'first-on-top',
+          padding: { top: 3, right: 4, bottom: 5, left: 6 },
+          strokesIncludedInLayout: true,
+        },
+      },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+      strokes: {
+        strokes: [
+          {
+            paint: {
+              type: 'solid',
+              color: { r: 0.25, g: 0.5, b: 0.75, a: 1 },
+            },
+            weight: uniformValue(4),
+            opacity: 1,
+            position: 'inside',
+            visible: true,
+          },
+        ],
+      },
+    });
+    graph.addNode(source, outer.id);
+    const child = createTestNode('rect', {
+      transform: { x: 6, y: 3, width: 20, height: 10, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    graph.addNode(child, source.id);
+    const state = {
+      getGraph: () => graph,
+      addNode: (
+        node: Parameters<typeof graph.addNode>[0],
+        parentId?: string | null,
+      ) => graph.addNode(node, parentId ?? undefined),
+    };
+
+    const capturedFlexLayout = structuredClone(
+      source.components.children!.flexLayout,
+    );
+    captureInternalClipboard(graph, [source.id]);
+    graph.updateComponent(source.id, 'children', {
+      flexLayout: {
+        ...source.components.children!.flexLayout!,
+        distribution: { mode: 'packed', gap: 33 },
+      },
+    });
+
+    const [cloneId] = pasteInternalClipboard(
+      { state } as unknown as SharedEngineContext,
+      getInternalClipboard(),
+    );
+
+    expect(cloneId).toBeDefined();
+    expect(graph.getNode(outer.id)?.components.transform).toMatchObject({
+      width: 125,
+      height: 60,
+    });
+    const clone = graph.getNode(cloneId!)!;
+    expect(clone.parentId).toBe(outer.id);
+    expect(clone.components.children?.flexLayout).toEqual(capturedFlexLayout);
+    expect(clone.components.strokes).toEqual(source.components.strokes);
+    const [clonedChildId] = graph.getChildIds(clone.id);
+    expect(clonedChildId).toBeDefined();
+    expect(clonedChildId).not.toBe(child.id);
+
+    graph.updateComponent(clone.id, 'children', {
+      flexLayout: {
+        ...clone.components.children!.flexLayout!,
+        distribution: { mode: 'packed', gap: 99 },
+      },
+    });
+    expect(
+      graph.getNode(source.id)?.components.children?.flexLayout?.distribution,
+    ).toEqual({ mode: 'packed', gap: 33 });
+  });
+});
+
 describe('handleEnterEditing', () => {
   it('does not partially enter text editing in a mixed exact selection', () => {
     const graph = createStandaloneSceneGraph();
@@ -199,6 +347,56 @@ describe('handleEnterEditing', () => {
 });
 
 describe('handleDelete', () => {
+  it('settles a current Hug parent inside the Delete action', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 65, height: 30, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: 5 },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    graph.addNode(frame);
+    const first = createTestNode('rect', {
+      transform: { x: 10, y: 10, width: 20, height: 10, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    const second = createTestNode('rect', {
+      transform: { x: 35, y: 10, width: 20, height: 10, rotation: 0 },
+      layoutChild: {
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
+      },
+    });
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+    const fixture = deleteContext(graph, new Set([second.id]));
+
+    await handleDelete(fixture.context);
+
+    expect(fixture.commitLabels).toEqual(['Delete']);
+    expect(graph.getNode(frame.id)?.components.transform).toMatchObject({
+      width: 40,
+      height: 30,
+    });
+  });
+
   it('does not partially delete the concrete node in a mixed exact selection', async () => {
     const graph = createStandaloneSceneGraph();
     const node = createTestNode('rect');
@@ -446,303 +644,5 @@ describe('path replacement shortcuts', () => {
     expect(graph.getNode(second.id)).toBeDefined();
     expect(hasComponent(graph.getNode(instance.id)!, 'instance')).toBe(true);
     expect(selectedIds).toEqual(new Set([variant.id, second.id]));
-  });
-});
-
-/**
- * A paste context over one graph. `addNode` and `createInstance` are the two
- * state verbs the pre-forest paste reached for to place a copy itself; both are
- * recorded so a test can assert that paste no longer carries a placement policy
- * of its own.
- */
-function pasteContext(graph: StandaloneGraph) {
-  const createInstance = vi.fn(
-    (
-      componentSetId: string,
-      position: { x: number; y: number },
-      variantId?: string,
-    ): string | null => {
-      const set = graph.getNode(componentSetId);
-      const activeId =
-        variantId ?? set?.components.componentSet?.defaultVariantId;
-      const variant = activeId ? graph.getNode(activeId) : undefined;
-      if (!set || !variant) return null;
-      const node = createInstanceNode({
-        transform: {
-          x: position.x,
-          y: position.y,
-          width: variant.components.transform.width,
-          height: variant.components.transform.height,
-          rotation: 0,
-        },
-        componentSetId,
-        variantId: variant.id,
-      });
-      graph.addNode(node, set.parentId);
-      return node.id;
-    },
-  );
-  const addNode = vi.fn((node: BaseNode, parentId?: string | null) => {
-    graph.addNode(node, parentId ?? undefined);
-  });
-  const state = { getGraph: () => graph, addNode, createInstance };
-  return {
-    context: { state } as unknown as SharedEngineContext,
-    addNode,
-    createInstance,
-  };
-}
-
-/** Name a freshly built node so a copy of it can be found by name. */
-function named(node: BaseNode, name: string): BaseNode {
-  node.name = name;
-  return node;
-}
-
-/** The one descendant of `rootId` called `name`, or `undefined`. */
-function descendantNamed(
-  graph: StandaloneGraph,
-  rootId: string,
-  name: string,
-): BaseNode | undefined {
-  return graph.getDescendants(rootId).find((node) => node.name === name);
-}
-
-function requireDescendantNamed(
-  graph: StandaloneGraph,
-  rootId: string,
-  name: string,
-): BaseNode {
-  const node = descendantNamed(graph, rootId, name);
-  if (!node) throw new Error(`no descendant of ${rootId} named ${name}`);
-  return node;
-}
-
-/** A root-level ComponentSet whose only variant sits at (30, 40) inside it. */
-function setWithOffsetVariant() {
-  const graph = createStandaloneSceneGraph();
-  const set = createTestNode('frame', {
-    transform: { x: 0, y: 0, width: 200, height: 200 },
-    componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
-  });
-  graph.addNode(set);
-  const variant = createTestNode('frame', {
-    transform: { x: 30, y: 40, width: 100, height: 100 },
-    componentVariant: { coordinates: {} },
-  });
-  graph.addNode(variant, set.id);
-  graph.updateComponent(set.id, 'componentSet', {
-    defaultVariantId: variant.id,
-  });
-  return {
-    graph,
-    set: graph.getNode(set.id)!,
-    variant: graph.getNode(variant.id)!,
-  };
-}
-
-/**
- * An outer ComponentSet whose variant holds BOTH an inner ComponentSet and an
- * instance of that inner set — the reference a copy of the outer set has to
- * follow into its own copies rather than leaving pointed at the original.
- */
-function componentSetWithNestedInstance() {
-  const graph = createStandaloneSceneGraph();
-
-  const outerSet = named(
-    createTestNode('frame', {
-      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
-    }),
-    'Outer set',
-  );
-  graph.addNode(outerSet);
-  const outerVariant = named(
-    createTestNode('frame', { componentVariant: { coordinates: {} } }),
-    'Outer variant',
-  );
-  graph.addNode(outerVariant, outerSet.id);
-  graph.updateComponent(outerSet.id, 'componentSet', {
-    defaultVariantId: outerVariant.id,
-  });
-
-  const innerSet = named(
-    createTestNode('frame', {
-      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
-    }),
-    'Inner set',
-  );
-  graph.addNode(innerSet, outerVariant.id);
-  const innerVariant = named(
-    createTestNode('frame', { componentVariant: { coordinates: {} } }),
-    'Inner variant',
-  );
-  graph.addNode(innerVariant, innerSet.id);
-  graph.updateComponent(innerSet.id, 'componentSet', {
-    defaultVariantId: innerVariant.id,
-  });
-
-  const nested = named(
-    createInstanceNode({
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      componentSetId: innerSet.id,
-      variantId: innerVariant.id,
-    }),
-    'Nested instance',
-  );
-  graph.addNode(nested, outerVariant.id);
-
-  return {
-    graph,
-    outerSet: graph.getNode(outerSet.id)!,
-    innerSet: graph.getNode(innerSet.id)!,
-    innerVariant: graph.getNode(innerVariant.id)!,
-    nested: graph.getNode(nested.id)!,
-  };
-}
-
-/** A placed frame holding one empty (degenerate) text node and one real rect. */
-function frameWithDegenerateTextDescendant() {
-  const graph = createStandaloneSceneGraph();
-  const root = named(
-    createTestNode('frame', {
-      transform: { x: 100, y: 200, width: 300, height: 300 },
-    }),
-    'Frame',
-  );
-  graph.addNode(root);
-  graph.addNode(named(createTestNode('text'), 'Empty text'), root.id);
-  graph.addNode(named(createTestNode('rect'), 'Keeper'), root.id);
-  return { graph, root: graph.getNode(root.id)! };
-}
-
-describe('pasteNodeIds', () => {
-  it('pastes a direct variant as an instance and returns its id for selection', () => {
-    const { graph, set, variant } = setWithOffsetVariant();
-    const { context, addNode, createInstance } = pasteContext(graph);
-
-    const ids = pasteNodeIds(context, [variant.id]);
-
-    expect(ids).toHaveLength(1);
-    expect(graph.getNode(ids[0]!)?.components.instance).toMatchObject({
-      componentSetId: set.id,
-      variantId: variant.id,
-    });
-    // Paste no longer places anything itself: the forest writes the copies, so
-    // neither state verb the old branching reached for is called.
-    expect(createInstance).not.toHaveBeenCalled();
-    expect(addNode).not.toHaveBeenCalled();
-  });
-
-  it('offsets a pasted variant instance from the variant, not from its ComponentSet', () => {
-    const { graph, set, variant } = setWithOffsetVariant();
-    const { context } = pasteContext(graph);
-
-    const [copyId] = pasteNodeIds(context, [variant.id]);
-
-    const copy = graph.getNode(copyId!)!;
-    // The instance is a SIBLING of the set carrying the variant's own world
-    // placement, so +20/+20 is measured from the variant (30, 40) rather than
-    // from the set's box (0, 0).
-    expect(copy.parentId).toBe(set.parentId);
-    expect(copy.components.transform).toMatchObject({ x: 50, y: 60 });
-  });
-
-  it('pastes a whole ComponentSet with internal nested references remapped', () => {
-    const { graph, outerSet, innerSet, innerVariant, nested } =
-      componentSetWithNestedInstance();
-    const { context } = pasteContext(graph);
-
-    const [copiedOuterId] = pasteNodeIds(context, [outerSet.id]);
-
-    const copiedInner = requireDescendantNamed(
-      graph,
-      copiedOuterId!,
-      'Inner set',
-    );
-    const copiedNested = requireDescendantNamed(
-      graph,
-      copiedOuterId!,
-      'Nested instance',
-    );
-    expect(copiedInner.id).not.toBe(innerSet.id);
-    expect(copiedNested.components.instance?.componentSetId).toBe(
-      copiedInner.id,
-    );
-    // The original family is untouched.
-    expect(graph.getNode(nested.id)?.components.instance).toMatchObject({
-      componentSetId: innerSet.id,
-      variantId: innerVariant.id,
-    });
-  });
-
-  it('repoints a pasted instance at the pasted ComponentSet when both are pasted together', () => {
-    const { graph, set, variant, instance } = sceneWithUsedVariant();
-    const { context } = pasteContext(graph);
-
-    const ids = pasteNodeIds(context, [set.id, instance.id]);
-
-    expect(ids).toHaveLength(2);
-    const copiedSet = graph.getNode(ids[0]!)!;
-    const copiedInstance = graph.getNode(ids[1]!)!;
-    expect(copiedSet.id).not.toBe(set.id);
-    expect(copiedInstance.components.instance?.componentSetId).toBe(
-      copiedSet.id,
-    );
-    expect(copiedInstance.components.instance?.variantId).not.toBe(variant.id);
-  });
-
-  it('pastes the survivor after one of two copied nodes is deleted', () => {
-    const graph = createStandaloneSceneGraph();
-    const survivor = named(createTestNode('rect'), 'Survivor');
-    const doomed = named(
-      createTestNode('rect', { transform: { x: 300 } }),
-      'Doomed',
-    );
-    graph.addNode(survivor);
-    graph.addNode(doomed);
-    const { context } = pasteContext(graph);
-    // The clipboard is written on copy and pruned by nothing, so it still
-    // names a node the user has since deleted.
-    const clipboard = [survivor.id, doomed.id];
-    graph.removeNode(doomed.id);
-
-    const ids = pasteNodeIds(context, clipboard);
-
-    expect(ids).toHaveLength(1);
-    const copy = graph.getNode(ids[0]!)!;
-    expect(copy.name).toBe('Survivor');
-    expect(copy.id).not.toBe(survivor.id);
-    expect(copy.components.transform).toMatchObject({
-      x: survivor.components.transform.x + 20,
-      y: survivor.components.transform.y + 20,
-    });
-  });
-
-  it('pastes nothing when no clipboard id still resolves', () => {
-    const graph = createStandaloneSceneGraph();
-    const rect = createTestNode('rect');
-    graph.addNode(rect);
-    const { context } = pasteContext(graph);
-
-    const ids = pasteNodeIds(context, ['gone', 'also-gone']);
-
-    expect(ids).toEqual([]);
-    expect(graph.getAllNodes().size).toBe(1);
-  });
-
-  it('retains +20/+20 root placement and descendant cleanup', () => {
-    const { graph, root } = frameWithDegenerateTextDescendant();
-    const { context } = pasteContext(graph);
-
-    const [copyId] = pasteNodeIds(context, [root.id]);
-
-    expect(graph.getNode(copyId!)?.components.transform).toMatchObject({
-      x: root.components.transform.x + 20,
-      y: root.components.transform.y + 20,
-    });
-    expect(descendantNamed(graph, copyId!, 'Empty text')).toBeUndefined();
-    expect(descendantNamed(graph, copyId!, 'Keeper')).toBeDefined();
-    // The source's own degenerate descendant is left exactly as it was.
-    expect(descendantNamed(graph, root.id, 'Empty text')).toBeDefined();
   });
 });

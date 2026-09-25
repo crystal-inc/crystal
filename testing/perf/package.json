@@ -1,0 +1,33 @@
+{
+  "name": "@repo/perf",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "test": "vitest run",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "scenes:generate": "tsx cli/generateScenes.ts",
+    "perf": "tsx cli/main.ts"
+  },
+  "dependencies": {
+    "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
+    "@repo/product": "workspace:*",
+    "@repo/renderer": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "@repo/workspace": "workspace:*"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.12.0",
+    "eslint": "catalog:eslint-9",
+    "jsdom": "catalog:testing",
+    "tsx": "catalog:",
+    "typescript": "catalog:typescript-5",
+    "vite": "catalog:vite-8",
+    "vitest": "catalog:testing"
+  }
+}

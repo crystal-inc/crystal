@@ -124,7 +124,11 @@ function cloneNodeWithIdentity(
     components.cornerSmoothing = { ...c.cornerSmoothing };
   }
   if (c.children) {
-    components.children = { ...c.children };
+    // Container layout state contains nested physical-axis records (sizing,
+    // alignment, distribution, padding, counter-axis memory). Prepared clones
+    // may live outside Yjs before insertion, so a shallow copy would let edits
+    // to that detached snapshot mutate the source shadow.
+    components.children = cloneCanonicalJson(c.children);
   }
   if (c.text) {
     // A text component's `doc` is a Y.XmlFragment — it can't be structuredClone'd
@@ -267,10 +271,14 @@ function cloneNodeWithIdentity(
     };
   }
   if (c.layoutChild) {
-    // Flat per-child auto-layout config (sizing, primaryGrow, alignSelf, …) —
-    // shallow copy is a full clone, matching the other flat components above.
-    // Was previously omitted, so duplicating a fill child dropped its sizing.
-    components.layoutChild = { ...c.layoutChild };
+    components.layoutChild = {
+      ...c.layoutChild,
+      sizing: { ...c.layoutChild.sizing },
+      bounds: {
+        horizontal: { ...c.layoutChild.bounds.horizontal },
+        vertical: { ...c.layoutChild.bounds.vertical },
+      },
+    };
   }
   if (c.constraints) {
     // Flat two-axis constraint bag ({ horizontal, vertical }) — shallow copy is a

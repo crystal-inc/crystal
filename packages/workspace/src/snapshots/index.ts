@@ -1,10 +1,11 @@
 export {
   createWorkspaceFromPreparedCandidateSnapshot,
   createWorkspaceFromNativeSnapshot,
+  validateNativeSnapshotResourceClosure,
   type NativeSnapshotWorkspace,
-} from "./createWorkspaceFromNativeSnapshot";
+} from './createWorkspaceFromNativeSnapshot';
 export {
   identityKeyedTokenSet,
   resourceShapeFromTokenSet,
   resourceTokensFromSet,
-} from "./tokenSetResourceShape";
+} from './tokenSetResourceShape';

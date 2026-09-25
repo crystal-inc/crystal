@@ -1,4 +1,4 @@
-import type { SceneGraph } from '@repo/engine/scene';
+import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
 import {
@@ -20,6 +20,8 @@ import { cornerRadiusToWireTuple } from './geometryWire';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { encodeNodeSections, measureNodeSections } from './encodeNodeSections';
+import { projectWireAutoLayout } from './projectWireAutoLayout';
+import { createActiveInstanceTextLayoutProjection } from './instanceTextLayoutProjection';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -54,6 +56,11 @@ export interface EncodeContext {
   graph: SceneGraph;
   coreBlendMode: (kind: number, blendMode: BlendMode) => number;
   instanceResolution?: InstanceOverrideResolutionContext;
+  /** Merged committed + preview scene used by wire-only layout projection. */
+  effectiveScene?: Pick<
+    LocalScene,
+    'getEffectiveNode' | 'getEffectiveParentId' | 'getEffectiveChildEntries'
+  >;
 }
 
 /**
@@ -156,20 +163,46 @@ export function encodeRecords(
   headerFlags: number,
   ctx: EncodeContext,
 ): ArrayBuffer {
-  const plans: RecordPlan[] = records.map((record) => {
+  const instanceTextProjection = createActiveInstanceTextLayoutProjection();
+  const isActiveUpsert = (
+    record: RecordV2,
+  ): record is Extract<RecordV2, { op: typeof OPS.UPSERT }> =>
+    record.op === OPS.UPSERT &&
+    (record.sourcePageId === undefined ||
+      ctx.instanceResolution === undefined ||
+      record.sourcePageId === ctx.instanceResolution.pageId);
+  const projection = projectWireAutoLayout(
+    records.filter(isActiveUpsert).map((record) => record.node),
+    ctx.graph,
+    ctx.instanceResolution,
+    ctx.effectiveScene,
+    instanceTextProjection,
+  );
+  const effectiveRecords = records.map((record): RecordV2 => {
+    if (!isActiveUpsert(record)) return record;
+    const node = projection.nodes.get(record.node.id);
+    return node === undefined ? record : { ...record, node };
+  });
+
+  const plans: RecordPlan[] = effectiveRecords.map((record) => {
     if (record.op === OPS.UPSERT) {
+      const active = isActiveUpsert(record);
+      const baseResolution = active
+        ? projection.resolution
+        : ctx.instanceResolution;
       const instanceResolution =
-        ctx.instanceResolution === undefined
+        baseResolution === undefined
           ? undefined
           : {
-              ...ctx.instanceResolution,
-              pageId: record.sourcePageId ?? ctx.instanceResolution.pageId,
+              ...baseResolution,
+              pageId: record.sourcePageId ?? baseResolution.pageId,
             };
       const sections = sectionsOf(
         record.node,
-        ctx.graph,
+        active ? projection.graph : ctx.graph,
         ctx.registry,
         instanceResolution,
+        instanceTextProjection,
       );
       return {
         record,
@@ -211,11 +244,14 @@ export function encodeRecords(
         ctx,
         plan.record.sourcePageId,
       );
-      const end = encodeNodeSections(
-        view,
-        bodyOff + UPSERT_CORE_SIZE,
-        plan.sections,
-        ctx.registry,
+      const sections = plan.sections;
+      const end = ctx.registry.recordNodeAssets(plan.record.node.id, () =>
+        encodeNodeSections(
+          view,
+          bodyOff + UPSERT_CORE_SIZE,
+          sections,
+          ctx.registry,
+        ),
       );
       // Measure/write drift assertion (kept in production): a measure* twin
       // disagreeing with its encode* would silently desync every subsequent

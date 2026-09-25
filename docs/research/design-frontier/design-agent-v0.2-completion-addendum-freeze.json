@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "profileId": "GREENFIELD_NO_CONTEXT",
+  "approvedAt": "2026-09-01",
+  "addendum": {
+    "path": "docs/research/design-frontier/design-agent-v0.2-completion-addendum.md",
+    "sha256": "6deaba334a9c4a081bffd9a18020a4f571f00d1c851686190c38d115f42f7ade"
+  },
+  "sources": {
+    "dossierFreeze": {
+      "path": "docs/research/design-frontier/design-agent-v0.2-greenfield-no-context-freeze.json",
+      "sha256": "66ea02d54a0f9ea0c1c9a8e60fe965362bccc449ab8c16b9b26e666e00496cfa"
+    }
+  }
+}

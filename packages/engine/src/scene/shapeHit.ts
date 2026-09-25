@@ -168,6 +168,40 @@ export function nodeShapeDistance(
 }
 
 /**
+ * Whether `worldPoint` survives the hard clip made by `node`'s fill contour.
+ *
+ * A clip follows the shape the node paints — including rounded and smoothed
+ * corners — but never inherits the node's stroke or the caller's grab
+ * tolerance. Nodes without a contour keep the legacy local border-box clip.
+ */
+export function nodeClipContainsPoint(
+  node: BaseNode,
+  worldAffine: Affine2D,
+  worldPoint: Point,
+): boolean {
+  const localPoint = toLocalPoint(worldAffine, worldPoint);
+  if (localPoint === null) return false;
+
+  const contour = nodeHitContour(node);
+  if (contour === null) {
+    const { width, height } = node.components.transform;
+    return (
+      distanceToLocalBox(localPoint, {
+        minX: 0,
+        minY: 0,
+        maxX: width,
+        maxY: height,
+      }) === 0
+    );
+  }
+
+  const fillRule = hasComponent(node, 'path')
+    ? node.components.path.fillRule
+    : 'nonzero';
+  return distanceToSubPaths(contour.subPaths, localPoint, fillRule, 0) === 0;
+}
+
+/**
  * How far a world point is from the BOX a node occupies — the rule for a node
  * that draws no contour of its own, and the twin of {@link nodeShapeDistance}
  * for everything {@link nodeHitContour} answers `null` about. `0` means the
@@ -201,12 +235,9 @@ export function nodeBoxDistance(
  * How far a world point is from a rectangle given in the space `worldAffine`
  * maps FROM — `0` anywhere inside it, edges included.
  *
- * The bare measurement under {@link nodeBoxDistance}, for a rectangle that
- * belongs to no node and so has no stroke to credit: an ancestor's CLIP region
- * is the one caller today. Kept as its own export rather than folded in,
- * because "the region a node offers a pointer" and "the region an ancestor
- * permits" are different questions that happen to share arithmetic — one is
- * widened by what the node paints, the other never is.
+ * The bare measurement under {@link nodeBoxDistance}, exported for callers
+ * that need a placed rectangle which belongs to no node and therefore has no
+ * stroke to credit.
  *
  * `Infinity` for a singular placement.
  */

@@ -617,7 +617,7 @@ describe('selectionScopeBoxes', () => {
    * and the members are different sizes, so a hull would be a single box wider
    * than either of these and centred between them.
    */
-  it('gives a two-parent selection one box per scope, never a hull over both', () => {
+  it('publishes the same shared hull to both parent scopes', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f1', { x: 500, y: 300, width: 2000, height: 2000 });
     addFrame(graph, 'f2', { x: 1000, y: 700, width: 2000, height: 2000 });
@@ -628,8 +628,8 @@ describe('selectionScopeBoxes', () => {
     expect(result).toHaveLength(2);
     expect(result.map((s) => s.scope.parentId)).toEqual(['f1', 'f2']);
     expect(result.map((s) => ({ ...s.box }))).toEqual([
-      { x: 600, y: 400, width: 100, height: 100, rotation: 0, skew: 0 },
-      { x: 1150, y: 850, width: 200, height: 100, rotation: 0, skew: 0 },
+      { x: 600, y: 400, width: 750, height: 550, rotation: 0, skew: 0 },
+      { x: 600, y: 400, width: 750, height: 550, rotation: 0, skew: 0 },
     ]);
   });
 
@@ -654,9 +654,9 @@ describe('selectionScopeBoxes', () => {
       expect(box.skew).toBe(0);
     }
     // 100×100 at 30° bounds to ±(50cos30 + 50sin30) = 136.602540 on both axes.
-    expect(result[0]!.box.width).toBeCloseTo(136.602540, 4);
+    expect(result[0]!.box.width).toBeCloseTo(779.9038106, 4);
     // 200×100 at 30° bounds to ±(100cos30 + 50sin30) on x.
-    expect(result[1]!.box.width).toBeCloseTo(223.205081, 4);
+    expect(result[1]!.box).toEqual(result[0]!.box);
   });
 
   /**

@@ -64,7 +64,6 @@ export {
 // loaded render-core handle.
 export {
   RenderCoreCanvasEngine,
-  type RenderCoreHandle,
   type FrameMetricsSink,
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
@@ -119,10 +118,15 @@ export type {
   SceneRasterizerHostReadinessV1,
   SceneRasterizerHostSessionV1,
   SceneRasterizerOrderedRootExportV1,
+  SceneRasterizerPrepareGeometryInputV1,
   SceneRasterizerRegisterResourcesInputV1,
   SceneRasterizerRootBoundsV1,
   SceneRasterizerSettleRenderInputV1,
 } from './render-core/candidateRenderHost';
+export {
+  prepareCandidateRenderGeometryWithMetrics,
+  type CandidateRenderGeometryResultV1,
+} from './render-core/candidateRenderGeometry';
 export {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,
@@ -138,7 +142,7 @@ export {
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
-// via `RenderCoreHandle.rasterExport`.
+// via `RenderCoreHost.rasterExport`.
 export {
   createRenderCoreExportChannel,
   createStubExportChannel,
@@ -225,6 +229,7 @@ export {
   SceneGeometryProjection,
   SceneGeometrySystem,
   LayoutLiveEditSession,
+  materializeSceneGeometry,
   type GeometryProjectionDiagnostic,
   type GeometryProjectionOptions,
   type GeometryProjectionResult,
@@ -323,3 +328,5 @@ export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
  * inside the first `registerFont`, serializing the two steps.
  */
 export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';
+
+export type { RenderCorePresentedScene } from './render-core/RenderCoreHost';

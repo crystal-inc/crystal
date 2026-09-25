@@ -1,0 +1,203 @@
+import {
+  createStandaloneSceneGraph,
+  createTestNode as createNode,
+} from '@repo/engine/testing';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
+import { describe, expect, it } from 'vitest';
+import { geometryInvalidationsForDirty } from '../../src/systems/SceneGeometryProjection';
+import type { DirtyFlags } from '../../src/types';
+import {
+  buildGeometryDependencyGraph,
+  planGeometryWorklist,
+} from '../../src/systems/sceneGeometry/dependencyGraph';
+import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
+
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+describe('geometry quantity dependency graph', () => {
+  it('maps production dirty component facts to the minimal semantic frontier', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text');
+    text.id = 'text';
+    graph.addNode(text);
+    const dirty = {
+      nodes: new Set([text.id]),
+      nodeTouches: new Map([[text.id, new Set(['text' as const])]]),
+      editing: false,
+    } as unknown as DirtyFlags;
+
+    expect(geometryInvalidationsForDirty(graph, dirty)).toEqual([
+      { nodeId: text.id, quantity: 'baseline', reason: 'text-content' },
+      {
+        nodeId: text.id,
+        quantity: 'intrinsic-block',
+        reason: 'text-content',
+      },
+      {
+        nodeId: text.id,
+        quantity: 'intrinsic-inline',
+        reason: 'text-content',
+      },
+    ]);
+    const fillDirty = {
+      ...dirty,
+      nodeTouches: new Map([[text.id, new Set(['fills' as const])]]),
+    } as unknown as DirtyFlags;
+    expect(geometryInvalidationsForDirty(graph, fillDirty)).toEqual([]);
+  });
+
+  it('models the allocated-text back edge and closes only reachable semantic work', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+        },
+      },
+    });
+    frame.id = 'frame';
+    const text = createNode('text');
+    text.id = 'text';
+    const sibling = createNode('rect');
+    sibling.id = 'sibling';
+    const unrelated = createNode('rect');
+    unrelated.id = 'unrelated';
+    graph.addNode(frame);
+    graph.addNode(text, frame.id);
+    graph.addNode(sibling, frame.id);
+    graph.addNode(unrelated);
+
+    const dependencyGraph = buildGeometryDependencyGraph(
+      graphGeometryRead(graph),
+      compareCodeUnits,
+    );
+    expect(planGeometryWorklist(dependencyGraph, [], compareCodeUnits)).toEqual(
+      [],
+    );
+    const textBackEdge = dependencyGraph.edges.find(
+      ({ from, to }) =>
+        from.nodeId === text.id &&
+        from.quantity === 'allocated-inline' &&
+        to.nodeId === text.id &&
+        to.quantity === 'intrinsic-block',
+    );
+
+    expect(textBackEdge).toMatchObject({
+      reason: 'text-inline-measurement',
+      backEdge: true,
+    });
+    expect(
+      dependencyGraph.edges.find(
+        ({ from, to }) =>
+          from.nodeId === text.id &&
+          from.quantity === 'intrinsic-block' &&
+          to.nodeId === frame.id &&
+          to.quantity === 'intrinsic-block',
+      ),
+    ).toMatchObject({ reason: 'hug-intrinsic', backEdge: true });
+    expect(
+      dependencyGraph.edges.find(
+        ({ from, to }) =>
+          from.nodeId === text.id &&
+          from.quantity === 'baseline' &&
+          to.nodeId === frame.id &&
+          to.quantity === 'allocated-block',
+      ),
+    ).toMatchObject({ reason: 'baseline-measurement', backEdge: true });
+
+    const worklist = planGeometryWorklist(
+      dependencyGraph,
+      [
+        {
+          nodeId: text.id,
+          quantity: 'allocated-inline',
+          reason: 'container-size',
+        },
+      ],
+      compareCodeUnits,
+    );
+
+    expect(worklist.some(({ nodeId }) => nodeId === frame.id)).toBe(true);
+    expect(worklist.some(({ nodeId }) => nodeId === text.id)).toBe(true);
+    expect(worklist.some(({ nodeId }) => nodeId === sibling.id)).toBe(true);
+    expect(worklist.some(({ nodeId }) => nodeId === unrelated.id)).toBe(false);
+
+    const textContentWorklist = planGeometryWorklist(
+      dependencyGraph,
+      [
+        {
+          nodeId: text.id,
+          quantity: 'intrinsic-block',
+          reason: 'text-content',
+        },
+      ],
+      compareCodeUnits,
+    );
+    expect(
+      textContentWorklist.some(
+        ({ nodeId, quantity }) =>
+          nodeId === frame.id && quantity === 'intrinsic-block',
+      ),
+    ).toBe(true);
+    expect(
+      textContentWorklist.some(({ nodeId }) => nodeId === unrelated.id),
+    ).toBe(false);
+
+    const translationWorklist = planGeometryWorklist(
+      dependencyGraph,
+      [
+        {
+          nodeId: text.id,
+          quantity: 'final-transform',
+          reason: 'translation',
+        },
+      ],
+      compareCodeUnits,
+    );
+    expect(translationWorklist).toEqual([
+      { nodeId: text.id, quantity: 'final-transform' },
+    ]);
+  });
+
+  it('canonicalizes duplicate and permuted invalidation facts byte-for-byte', () => {
+    const graph = createStandaloneSceneGraph();
+    const parent = createNode('frame');
+    parent.id = 'parent';
+    const child = createNode('rect');
+    child.id = 'child';
+    graph.addNode(parent);
+    graph.addNode(child, parent.id);
+    const dependencyGraph = buildGeometryDependencyGraph(
+      graphGeometryRead(graph),
+      compareCodeUnits,
+    );
+    const facts = [
+      {
+        nodeId: child.id,
+        quantity: 'reservation-inline' as const,
+        reason: 'child-size' as const,
+      },
+      {
+        nodeId: parent.id,
+        quantity: 'allocated-block' as const,
+        reason: 'container-size' as const,
+      },
+    ];
+
+    const forward = planGeometryWorklist(
+      dependencyGraph,
+      facts,
+      compareCodeUnits,
+    );
+    const permuted = planGeometryWorklist(
+      dependencyGraph,
+      [facts[1]!, facts[0]!, facts[1]!, facts[0]!],
+      compareCodeUnits,
+    );
+
+    expect(JSON.stringify(permuted)).toBe(JSON.stringify(forward));
+  });
+});

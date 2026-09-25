@@ -9,22 +9,14 @@
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { screen, cleanup } from '@testing-library/react';
-import type { LayoutConfig } from '@repo/engine/layout';
 import { renderWithDoc } from '../../../_test-utils';
 import { PaddingShorthandInput } from '@/features/editor/ui/properties/inputs/PaddingShorthandInput';
 
-const BASE: LayoutConfig = {
-  mode: 'horizontal',
-  gap: 0,
+const BASE = {
   paddingTop: 16,
   paddingRight: 16,
   paddingBottom: 16,
   paddingLeft: 16,
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
 };
 
 describe('PaddingShorthandInput — commit / error UX', () => {
@@ -36,17 +28,19 @@ describe('PaddingShorthandInput — commit / error UX', () => {
       <PaddingShorthandInput layout={BASE} onCommit={onCommit} />,
     );
 
-    const input = screen.getByLabelText('Padding shorthand') as HTMLInputElement;
+    const input = screen.getByLabelText(
+      'Padding shorthand',
+    ) as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.keyboard('16 8');
     await user.keyboard('{Enter}');
 
     expect(onCommit).toHaveBeenCalledWith({
-      paddingTop: 16,
-      paddingRight: 8,
-      paddingBottom: 16,
-      paddingLeft: 8,
+      top: 16,
+      right: 8,
+      bottom: 16,
+      left: 8,
     });
     expect(input.getAttribute('aria-invalid')).toBeNull();
   });
@@ -57,7 +51,9 @@ describe('PaddingShorthandInput — commit / error UX', () => {
       <PaddingShorthandInput layout={BASE} onCommit={onCommit} />,
     );
 
-    const input = screen.getByLabelText('Padding shorthand') as HTMLInputElement;
+    const input = screen.getByLabelText(
+      'Padding shorthand',
+    ) as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.keyboard('abc');
@@ -69,7 +65,9 @@ describe('PaddingShorthandInput — commit / error UX', () => {
     expect(input.value).toBe('abc');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     // The tooltip carries the parse error message verbatim.
-    expect(input.getAttribute('title')).toMatch(/Invalid number|values must be|Expected/i);
+    expect(input.getAttribute('title')).toMatch(
+      /Invalid number|values must be|Expected/i,
+    );
   });
 
   it('typing after an error clears the invalid state (revalidates on next commit)', async () => {
@@ -78,7 +76,9 @@ describe('PaddingShorthandInput — commit / error UX', () => {
       <PaddingShorthandInput layout={BASE} onCommit={onCommit} />,
     );
 
-    const input = screen.getByLabelText('Padding shorthand') as HTMLInputElement;
+    const input = screen.getByLabelText(
+      'Padding shorthand',
+    ) as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.keyboard('abc');
@@ -93,10 +93,10 @@ describe('PaddingShorthandInput — commit / error UX', () => {
     await user.keyboard('{Enter}');
 
     expect(onCommit).toHaveBeenCalledWith({
-      paddingTop: 12,
-      paddingRight: 12,
-      paddingBottom: 12,
-      paddingLeft: 12,
+      top: 12,
+      right: 12,
+      bottom: 12,
+      left: 12,
     });
   });
 
@@ -106,7 +106,9 @@ describe('PaddingShorthandInput — commit / error UX', () => {
       <PaddingShorthandInput layout={BASE} onCommit={onCommit} />,
     );
 
-    const input = screen.getByLabelText('Padding shorthand') as HTMLInputElement;
+    const input = screen.getByLabelText(
+      'Padding shorthand',
+    ) as HTMLInputElement;
     await user.click(input);
     await user.clear(input);
     await user.keyboard('99');

@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { Component } from '@repo/ui-kit/icons';
 import type { NodeType } from '@repo/engine/nodes';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import { usePages, useSceneWithVersion } from '@/features/editor/core/hooks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
@@ -11,10 +10,15 @@ import { PROPERTY_TARGET } from '../propertyTargets';
 import { useEditSelection } from '../hooks/useEditSelection';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import { InstanceOptionsMenu } from '../instance-menu';
+import { useTransform } from '../hooks/useTransform';
+import { PropertyInput } from '../inputs';
+import { valueOrFallback } from '@/features/editor/core/utils/mixed';
+
+const COORDINATE_INPUT_CLASSNAME =
+  'h-5 w-14 gap-0.5 !px-0 hover:bg-surface-hover focus-within:bg-surface-hover [&_input]:!text-left [&_input]:text-caption [&_input]:font-[350] [&_input]:text-foreground-subtle hover:[&_input]:text-foreground-secondary focus-within:[&_input]:text-foreground-secondary';
 
 /** Selected-node header — a compact panel header with a leading 24×24 icon,
- *  name, subtitle, and trailing action. Subtitle → the node's location
- *  (page › ancestor frames); right slot → a create-component action. */
+ *  name, coordinates, and a trailing create-component action. */
 export function NodeNameInput({
   selection,
 }: {
@@ -23,31 +27,10 @@ export function NodeNameInput({
   const resolved = selection.targets[0];
   const nodeName = resolved?.node.name;
   const nodeType = resolved?.node.type;
-  const sceneNodeId =
-    resolved?.target.kind === 'node'
-      ? resolved.target.nodeId
-      : resolved?.target.instanceId;
   const edit = useEditSelection(selection.targets);
-  const { getAncestors, getNode } = useSceneWithVersion();
-
-  // Ancestor frames, top-down ("Hero › Card"). Returned as a string so the
-  // selector re-renders only when the path text actually changes.
-  const ancestorPath = sceneNodeId
-    ? (() => {
-        const ancestors = getAncestors(sceneNodeId)
-          .map((a) => a.name)
-          .reverse();
-        if (resolved?.target.kind === 'instance-layer') {
-          const rootName = getNode(sceneNodeId)?.name;
-          if (rootName) ancestors.push(rootName);
-        }
-        return ancestors.join(' › ');
-      })()
-    : '';
-  const { pages, activePageId } = usePages();
-  const pageName = pages.find((p) => p.id === activePageId)?.name ?? '';
-  const location = [pageName, ancestorPath].filter(Boolean).join(' › ');
-
+  const { x, y, setX, setY, positionReadOnly, exists } = useTransform(
+    selection.targets,
+  );
   const [isEditing, setIsEditing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -59,10 +42,10 @@ export function NodeNameInput({
   };
 
   return (
-    <div className='group flex shrink-0 items-center gap-3 px-3 py-2.5'>
+    <div className='flex shrink-0 items-center gap-3 px-3 py-2.5'>
       <ShapePreview type={nodeType} />
 
-      <div className='flex min-w-0 flex-1 flex-col'>
+      <div className='flex min-w-0 flex-1 flex-col gap-0.5'>
         <PropertyDecisionBoundary
           availability={selection.property(PROPERTY_TARGET.name)}
         >
@@ -82,16 +65,55 @@ export function NodeNameInput({
               type='button'
               aria-label='Rename selected layer'
               onClick={handleStartEdit}
-              className='max-w-full cursor-text truncate text-left text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+              className="relative w-full min-w-0 cursor-text truncate text-left text-section-label font-medium text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-foreground-muted/20 after:opacity-0 after:content-[''] hover:after:opacity-100 focus-visible:after:opacity-100"
             >
               {nodeName}
             </button>
           )}
         </PropertyDecisionBoundary>
-        {location && (
-          <span className='truncate text-caption font-[350] text-foreground-subtle'>
-            {location}
-          </span>
+        {exists && (
+          <div className='flex min-w-0 items-center gap-2'>
+            <PropertyDecisionBoundary
+              availability={selection.property(PROPERTY_TARGET.transform.x)}
+            >
+              <PropertyInput
+                nodeId={positionReadOnly ? undefined : selection.bindingNodeId}
+                sceneTarget={resolved?.target}
+                target={
+                  positionReadOnly
+                    ? undefined
+                    : { kind: 'transform', field: 'x' }
+                }
+                label='X'
+                showUnboundTokenPicker={false}
+                value={valueOrFallback<number>(x, 0)}
+                onChange={setX}
+                readOnly={positionReadOnly}
+                variant='inline'
+                className={COORDINATE_INPUT_CLASSNAME}
+              />
+            </PropertyDecisionBoundary>
+            <PropertyDecisionBoundary
+              availability={selection.property(PROPERTY_TARGET.transform.y)}
+            >
+              <PropertyInput
+                nodeId={positionReadOnly ? undefined : selection.bindingNodeId}
+                sceneTarget={resolved?.target}
+                target={
+                  positionReadOnly
+                    ? undefined
+                    : { kind: 'transform', field: 'y' }
+                }
+                label='Y'
+                showUnboundTokenPicker={false}
+                value={valueOrFallback<number>(y, 0)}
+                onChange={setY}
+                readOnly={positionReadOnly}
+                variant='inline'
+                className={COORDINATE_INPUT_CLASSNAME}
+              />
+            </PropertyDecisionBoundary>
+          </div>
         )}
       </div>
 

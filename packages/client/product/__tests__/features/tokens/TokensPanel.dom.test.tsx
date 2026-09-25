@@ -587,7 +587,7 @@ describe('Tokens panel — Token type catalog', () => {
 
     expect(seen.every((index) => index >= 0)).toBe(true);
     expect([...seen].sort((a, b) => a - b)).toEqual(seen);
-    expect(REGISTRY_LABELS).toHaveLength(17);
+    expect(REGISTRY_LABELS).toHaveLength(18);
   });
 
   it('gives every type group — empty ones included — a create action', async () => {

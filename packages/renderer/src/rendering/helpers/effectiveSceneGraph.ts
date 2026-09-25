@@ -5,16 +5,25 @@ import {
 } from '@repo/engine/nodes';
 import { noteInteractionOp } from '../../interactions/interactionCost';
 import {
+  createInstanceTreeWorkBudget,
   resolveEffectiveInstanceRoot,
+  resolveInstanceTreeResult,
   type ComponentIndexReader,
+  type InstanceTreeWorkBudget,
   type LocalSceneView,
   type SceneGraphLike,
 } from '@repo/engine/scene';
+import { projectedSceneGraph } from './projectedSceneGraph';
 
 export type EffectiveTransformPatches = ReadonlyMap<
   string,
   Partial<TransformComponent>
 >;
+
+export interface ResolvedInstanceGeometryGraph extends SceneGraphLike {
+  /** First instance whose occurrence projection exceeded the shared budget. */
+  readonly rejectedInstanceId: () => string | undefined;
+}
 
 const NO_TRANSFORM_PATCHES: EffectiveTransformPatches = new Map();
 
@@ -35,8 +44,9 @@ export function effectiveSceneGraph(
   // how often the projection HAPPENS, which is not the same as how often any
   // one caller meant to ask for it.
   noteInteractionOp('effectiveSceneGraph');
-  const getNode = (id: string): BaseNode | undefined => {
-    const node = localScene.getEffectiveNode(id);
+  const project = (node: BaseNode | undefined): BaseNode | undefined => {
+    if (!node) return undefined;
+    const id = node.id;
     const parentId = localScene.getEffectiveParent(id);
     if (!node || parentId === undefined) return undefined;
     const transform = transformPatches.get(id);
@@ -52,6 +62,8 @@ export function effectiveSceneGraph(
         : node.components,
     };
   };
+  const getNode = (id: string): BaseNode | undefined =>
+    project(localScene.getEffectiveNode(id));
   const getChildIds = (parentId: string | null): readonly string[] =>
     localScene.getEffectiveChildEntries(parentId).map(({ id }) => id);
   const getChildren = (parentId: string): BaseNode[] =>
@@ -96,6 +108,14 @@ export function effectiveSceneGraph(
     getAncestors,
     getDescendants,
     getRootIds: () => getChildIds(null),
+    getAllNodes: () => {
+      const nodes = new Map<string, BaseNode>();
+      for (const node of localScene.getEffectiveNodes()) {
+        const projected = project(node);
+        if (projected) nodes.set(projected.id, projected);
+      }
+      return nodes;
+    },
   });
 }
 
@@ -109,6 +129,7 @@ export function effectiveInstanceRootGraph(input: {
   readonly graph: SceneGraphLike;
   readonly components: ComponentIndexReader;
 }): SceneGraphLike {
+  const projected = new Map<string, BaseNode | undefined>();
   const project = (node: BaseNode | undefined): BaseNode | undefined =>
     node && hasComponent(node, 'instance')
       ? resolveEffectiveInstanceRoot({
@@ -117,8 +138,12 @@ export function effectiveInstanceRootGraph(input: {
           rootInstance: node,
         }).node
       : node;
-  const getNode = (id: string): BaseNode | undefined =>
-    project(input.graph.getNode(id));
+  const getNode = (id: string): BaseNode | undefined => {
+    if (projected.has(id)) return projected.get(id);
+    const node = project(input.graph.getNode(id));
+    projected.set(id, node);
+    return node;
+  };
   const getChildren = (parentId: string): BaseNode[] =>
     input.graph
       .getChildIds(parentId)
@@ -155,12 +180,53 @@ export function effectiveInstanceRootGraph(input: {
     getParent,
     getAncestors,
     getDescendants,
-    getAllNodes: () =>
-      new Map(
-        [...input.graph.getAllNodes()].flatMap(([id, node]) => {
-          const projected = project(node);
-          return projected ? [[id, projected] as const] : [];
-        }),
-      ),
+    getAllNodes: () => {
+      const nodes = new Map<string, BaseNode>();
+      for (const [id, node] of input.graph.getAllNodes()) {
+        const projected = project(node);
+        if (projected) nodes.set(id, projected);
+      }
+      return nodes;
+    },
+  });
+}
+
+/**
+ * Read-only graph whose concrete instance roots expose their fully settled
+ * occurrence geometry. Unlike {@link effectiveInstanceRootGraph}, this runs
+ * the source subtree's current layout projection, so an overridden padding or
+ * gap can change the root box an enclosing physical Auto Layout must reserve.
+ */
+export function resolvedInstanceGeometryGraph(input: {
+  readonly pageId: string;
+  readonly graph: SceneGraphLike;
+  readonly components: ComponentIndexReader;
+  /** Caller-owned aggregate guard for all instance roots projected by this view. */
+  readonly workBudget?: InstanceTreeWorkBudget;
+}): ResolvedInstanceGeometryGraph {
+  const projected = new Map<string, BaseNode | undefined>();
+  const workBudget = input.workBudget ?? createInstanceTreeWorkBudget();
+  let rejectedInstanceId: string | undefined;
+  const graph = projectedSceneGraph(input.graph, (id) => {
+    if (projected.has(id)) return projected.get(id);
+    const source = input.graph.getNode(id);
+    if (!source || !hasComponent(source, 'instance')) {
+      projected.set(id, source);
+      return source;
+    }
+    const result = resolveInstanceTreeResult({
+      pageId: input.pageId,
+      graph: input.graph,
+      components: input.components,
+      instanceId: id,
+      workBudget,
+    });
+    if (result.status === 'rejected') rejectedInstanceId ??= id;
+    const node = result.status === 'resolved' ? result.tree.root.node : source;
+    projected.set(id, node);
+    return node;
+  });
+  return Object.assign(graph, {
+    rejectedInstanceId: () => rejectedInstanceId,
   });
 }

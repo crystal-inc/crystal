@@ -96,7 +96,7 @@ describe('canAcceptChild — slice rules', () => {
 
   it('slice cannot be parented to a frame (root-only)', () => {
     const frame = makeNode(
-      { children: { clipContent: true, layout: null } },
+      { children: { clipContent: true, flexLayout: undefined } },
       'frame',
     );
     const slice = makeNode({}, 'slice');
@@ -113,7 +113,10 @@ describe('canAcceptChild — slice rules', () => {
 describe('canAcceptChild — frame happy paths', () => {
   function makeFrame(id = 'frame'): BaseNode {
     return {
-      ...makeNode({ children: { clipContent: true, layout: null } }, 'frame'),
+      ...makeNode(
+        { children: { clipContent: true, flexLayout: undefined } },
+        'frame',
+      ),
       id,
     };
   }
@@ -130,7 +133,10 @@ describe('canAcceptChild — frame happy paths', () => {
 describe('canAcceptChild — component/variant rules', () => {
   function makeFrame(id = 'frame'): BaseNode {
     return {
-      ...makeNode({ children: { clipContent: true, layout: null } }, 'frame'),
+      ...makeNode(
+        { children: { clipContent: true, flexLayout: undefined } },
+        'frame',
+      ),
       id,
     };
   }
@@ -139,7 +145,7 @@ describe('canAcceptChild — component/variant rules', () => {
     return {
       ...makeNode(
         {
-          children: { clipContent: true, layout: null },
+          children: { clipContent: true, flexLayout: undefined },
 
           componentSet: { defaultVariantId: 'v1', variantAxes: [] },
         },
@@ -153,7 +159,7 @@ describe('canAcceptChild — component/variant rules', () => {
     return {
       ...makeNode(
         {
-          children: { clipContent: true, layout: null },
+          children: { clipContent: true, flexLayout: undefined },
           componentVariant: { coordinates: {} },
         },
         'frame',
@@ -188,7 +194,10 @@ describe('canAcceptChild — component/variant rules', () => {
 describe('canAcceptChild — instance rules', () => {
   function makeFrame(id = 'frame'): BaseNode {
     return {
-      ...makeNode({ children: { clipContent: true, layout: null } }, 'frame'),
+      ...makeNode(
+        { children: { clipContent: true, flexLayout: undefined } },
+        'frame',
+      ),
       id,
     };
   }
@@ -220,7 +229,7 @@ describe('canAcceptChild — instance rules', () => {
     const set: BaseNode = {
       ...makeNode(
         {
-          children: { clipContent: true, layout: null },
+          children: { clipContent: true, flexLayout: undefined },
 
           componentSet: { defaultVariantId: 'v1', variantAxes: [] },
         },
@@ -238,7 +247,7 @@ describe('canAcceptChild — instance rules', () => {
     const set: BaseNode = {
       ...makeNode(
         {
-          children: { clipContent: true, layout: null },
+          children: { clipContent: true, flexLayout: undefined },
 
           componentSet: { defaultVariantId: 'v1', variantAxes: [] },
         },

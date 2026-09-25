@@ -517,7 +517,7 @@ describe('SelectionRotationSession', () => {
     expect(second.placements[0]!.pivot).toEqual(first.placements[0]!.pivot);
   });
 
-  it('multiple scopes retain distinct pivots', () => {
+  it('multiple scopes share the published world pivot', () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'f', 100);
     addFrame(graph, 'g', 800);
@@ -532,7 +532,7 @@ describe('SelectionRotationSession', () => {
     );
     expect(
       new Set(worldPivots.map(({ x, y }) => `${x},${y}`)).size,
-    ).toBe(2);
+    ).toBe(1);
     for (const [index, worldPivot] of worldPivots.entries()) {
       expectPointClose(worldPivot, affineBoxCenter(boxes[index]!.box));
     }

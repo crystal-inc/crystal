@@ -160,7 +160,10 @@ export {
   createToken,
   propagateValueSources,
   propagateAllValueSources,
+  captureValueSourceResolutions,
+  propagateChangedValueSources,
   setPropertySource,
+  setPropertySources,
   getNodeAwareResolutionSnapshot,
   renameTokenWithConsumers,
   renameTokensWithConsumersBatch,
@@ -170,8 +173,14 @@ export {
   type TokenConsumersBatchRenameInput,
   type TokenConsumersBatchRenameResult,
   type SetPropertySourceInput,
+  type SetPropertySourcesInput,
+  type PropertySourcesResult,
   type NodeAwareResolutionOptions,
+  type ValueSourcePropagationOptions,
+  type ValueSourceResolutionSnapshot,
 } from './operations/values';
 export * from './operations/tokenThemes';
 export * from './operations/tokenSets';
 export * from './operations/tokens';
+
+export { applyLiveDesignCheckpoint, liveDesignNodeId, type LiveDesignCheckpointInputV1 } from './operations/candidate/applyLiveDesignCheckpoint';

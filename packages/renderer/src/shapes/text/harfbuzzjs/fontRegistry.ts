@@ -81,6 +81,8 @@ export interface RegisteredFont {
    * their first subset, so that alone can't mark "don't fetch subsets".
    */
   bundled?: boolean;
+  /** This logical family is the app's single text fallback family. */
+  isFallback?: boolean;
 }
 
 export interface RegisterFontOptions {
@@ -115,6 +117,8 @@ export interface RegisterFontOptions {
    * see `RegisteredFont.bundled` / `isBundledFont`.
    */
   bundled?: boolean;
+  /** Mark this logical family as the app's single text fallback family. */
+  isFallback?: boolean;
 }
 
 // Module-level singleton, mirrors the loader's pattern. Process-wide; tests
@@ -303,7 +307,11 @@ export async function registerFont(
   const slotEntries = registry.get(mapKey);
   if (slotEntries) {
     for (const entry of slotEntries) {
-      if (entry.hash === hash && entry.subsetTag === subsetTag) {
+      if (
+        entry.hash === hash &&
+        entry.subsetTag === subsetTag &&
+        Boolean(entry.isFallback) === Boolean(options.isFallback)
+      ) {
         return entry.hash;
       }
     }
@@ -331,7 +339,10 @@ export async function registerFont(
         const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
         if (sameSubsetIdx >= 0) {
           const existing = current[sameSubsetIdx]!;
-          if (existing.hash === hash) return existing.hash;
+          if (
+            existing.hash === hash &&
+            Boolean(existing.isFallback) === Boolean(options.isFallback)
+          ) return existing.hash;
           teardown(existing);
           current.splice(sameSubsetIdx, 1);
         }
@@ -360,6 +371,7 @@ export async function registerFont(
         unicodeRanges,
         defaultAxes: options.axes,
         bundled: options.bundled,
+        ...(options.isFallback ? { isFallback: true } : {}),
       };
       const arr = registry.get(mapKey);
       if (arr) {
@@ -598,6 +610,26 @@ export function getAllRegistered(): readonly RegisteredFont[] {
     for (const entry of entries) out.push(entry);
   }
   return out;
+}
+
+/**
+ * Resolve the app's one registry-marked text fallback for a requested style.
+ * Exact weight/slant wins; the single regular-upright face is the only
+ * cross-style fallback. Family policy stays at registration time instead of
+ * being repeated by layout and render-core push consumers.
+ */
+export function getTextFallbackRegistered(
+  weight: number = DEFAULT_WEIGHT,
+  italic: boolean = DEFAULT_ITALIC,
+): RegisteredFont | null {
+  const fallbacks = getAllRegistered().filter(
+    (entry) => entry.isFallback === true && entry.subsetTag === undefined,
+  );
+  return (
+    fallbacks.find((entry) => entry.weight === weight && entry.italic === italic) ??
+    fallbacks.find((entry) => entry.weight === DEFAULT_WEIGHT && !entry.italic) ??
+    null
+  );
 }
 
 /**

@@ -1,3 +1,4 @@
+import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 
 /**
@@ -5,5 +6,9 @@ import { PrimaryPropertiesPanel } from './PropertiesPanel';
  * positioning, clipping, radius, background, and elevation.
  */
 export function InspectorContent() {
-  return <PrimaryPropertiesPanel />;
+  return (
+    <ReactProfilerBoundary id='inspector'>
+      <PrimaryPropertiesPanel />
+    </ReactProfilerBoundary>
+  );
 }

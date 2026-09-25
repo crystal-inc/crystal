@@ -10,6 +10,7 @@ import {
   type TextDocRun,
 } from '@repo/engine/nodes';
 import type { ViewportState } from '@repo/engine/geometry';
+import type { FlexLayout } from '@repo/engine/layout';
 import {
   componentLayerId,
   setInstancePropertyOverride,
@@ -59,6 +60,7 @@ export type E2EScenarioId =
   | 'text-properties'
   | 'component-instance-property-overrides'
   | 'selection-transforms'
+  | 'auto-layout-conformance'
   | 'tokens'
   | 'tokens-library';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
@@ -217,18 +219,17 @@ const COMPONENT_OVERRIDE_DENSITY_AXIS_ID = variantAxisId(
 const COMPONENT_OVERRIDE_GRAY = 128 / 255; // #808080
 
 const COMPONENT_OVERRIDE_CONTENT_LAYOUT = {
-  mode: 'horizontal',
-  gap: 8,
-  paddingTop: 10,
-  paddingRight: 12,
-  paddingBottom: 10,
-  paddingLeft: 12,
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
-} as const;
+  mode: 'flex',
+  direction: 'horizontal',
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  alignment: { horizontal: 'start', vertical: 'start' },
+  distribution: { mode: 'packed', gap: 8 },
+  wrap: false,
+  counterAxis: { mode: 'auto' },
+  stacking: 'last-on-top',
+  padding: { top: 10, right: 12, bottom: 10, left: 12 },
+  strokesIncludedInLayout: true,
+} as const satisfies FlexLayout;
 
 const COMPONENT_OVERRIDE_BASE_FILLS: readonly Fill[] = [
   {
@@ -859,7 +860,7 @@ function buildComponentInstancePropertyOverridesScenario(
   const set = {
     ...createNode('frame', {
       transform: { x: 60, y: 60, width: 280, height: 320, rotation: 0 },
-      children: { clipContent: false, layout: null },
+      children: { clipContent: false },
       componentSet: {
         defaultVariantId: COMPONENT_OVERRIDE_VARIANT_ID,
         variantAxes: [
@@ -921,7 +922,7 @@ function buildComponentInstancePropertyOverridesScenario(
         },
         children: {
           clipContent: false,
-          layout: COMPONENT_OVERRIDE_CONTENT_LAYOUT,
+          flexLayout: COMPONENT_OVERRIDE_CONTENT_LAYOUT,
         },
         fills: { fills: [] },
         componentLayer: { id: COMPONENT_OVERRIDE_CONTENT_LAYER_ID },
@@ -1114,6 +1115,375 @@ function buildSelectionTransformsScenario(
   }
 }
 
+const AUTO_LAYOUT_FIXED: FlexLayout = {
+  mode: 'flex',
+  direction: 'horizontal',
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  alignment: { horizontal: 'start', vertical: 'start' },
+  distribution: { mode: 'packed', gap: 10 },
+  wrap: false,
+  counterAxis: { mode: 'auto' },
+  stacking: 'last-on-top',
+  padding: { top: 10, right: 10, bottom: 10, left: 10 },
+  strokesIncludedInLayout: true,
+};
+
+const AUTO_LAYOUT_FLOW_ITEM = {
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  participation: 'flow',
+  bounds: { horizontal: {}, vertical: {} },
+} as const;
+
+/**
+ * One deterministic data-only corpus shared by the public Auto Layout flows.
+ * It intentionally prepares states, never transitions: creation, selection,
+ * reparenting, editing, clipboard, history and detach all belong to the specs.
+ */
+function buildAutoLayoutConformanceScenario(
+  context: E2EScenarioBuildContext,
+): void {
+  const graph = requirePage(context, MAIN_PAGE.key);
+  addGlobalSet(context.tokens);
+
+  const add = (
+    node: BaseNode,
+    id: string,
+    name: string,
+    parentId?: string,
+  ): BaseNode => {
+    const authored = { ...node, id, name, parentId: parentId ?? null };
+    if (parentId) {
+      const parent = graph.getNode(parentId);
+      if (!parent || !canAcceptChildInGraph(graph, parent, authored)) {
+        throw new Error(
+          `Auto Layout E2E fixture rejected ${JSON.stringify(name)} under ${JSON.stringify(parentId)}`,
+        );
+      }
+    }
+    graph.addNode(authored, parentId);
+    return authored;
+  };
+
+  add(
+    createNode('frame', {
+      transform: { x: 430, y: 20, width: 150, height: 100, rotation: 0 },
+    }),
+    'e2e-al-plain-frame',
+    'AL Plain Frame',
+  );
+
+  for (const [index, name] of [
+    'AL Loose One',
+    'AL Loose Two',
+    'AL Loose Three',
+  ].entries()) {
+    add(
+      createNode('rect', {
+        transform: {
+          x: 900 + index * 70,
+          y: 300,
+          width: 50,
+          height: 30,
+          rotation: 0,
+        },
+      }),
+      `e2e-al-loose-${index}`,
+      name,
+    );
+  }
+
+  const addLayoutFrame = (
+    id: string,
+    name: string,
+    transform: { x: number; y: number; width: number; height: number },
+    flexLayout: FlexLayout = AUTO_LAYOUT_FIXED,
+  ) =>
+    add(
+      createNode('frame', {
+        transform: { ...transform, rotation: 0 },
+        children: { clipContent: false, flexLayout },
+      }),
+      id,
+      name,
+    );
+
+  const addFlowRect = (
+    parentId: string,
+    id: string,
+    name: string,
+    transform: { x: number; y: number; width: number; height: number },
+  ) =>
+    add(
+      createNode('rect', {
+        transform: { ...transform, rotation: 0 },
+        layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+      }),
+      id,
+      name,
+      parentId,
+    );
+
+  addLayoutFrame('e2e-al-horizontal', 'AL Horizontal', {
+    x: 430,
+    y: 150,
+    width: 300,
+    height: 80,
+  });
+  for (const [index, name] of ['AL H A', 'AL H B', 'AL H C'].entries()) {
+    addFlowRect('e2e-al-horizontal', `e2e-al-h-${index}`, name, {
+      x: 10 + index * 70,
+      y: 10,
+      width: 60,
+      height: 60,
+    });
+  }
+
+  const verticalLayout = {
+    ...AUTO_LAYOUT_FIXED,
+    direction: 'vertical',
+    sizing: { horizontal: 'fixed', vertical: 'fixed' },
+    alignment: { horizontal: 'start', vertical: 'start' },
+  } as const;
+  addLayoutFrame(
+    'e2e-al-vertical',
+    'AL Vertical',
+    { x: 760, y: 20, width: 100, height: 240 },
+    verticalLayout,
+  );
+  for (const [index, name] of ['AL V A', 'AL V B', 'AL V C'].entries()) {
+    addFlowRect('e2e-al-vertical', `e2e-al-v-${index}`, name, {
+      x: 10,
+      y: 10 + index * 70,
+      width: 60,
+      height: 60,
+    });
+  }
+
+  const wrappedLayout = { ...AUTO_LAYOUT_FIXED, wrap: true } as const;
+  addLayoutFrame(
+    'e2e-al-wrapped',
+    'AL Wrapped',
+    { x: 430, y: 280, width: 160, height: 160 },
+    wrappedLayout,
+  );
+  for (const [index, name] of [
+    'AL W A',
+    'AL W B',
+    'AL W C',
+    'AL W D',
+  ].entries()) {
+    addFlowRect('e2e-al-wrapped', `e2e-al-w-${index}`, name, {
+      x: 10 + (index % 2) * 70,
+      y: 10 + Math.floor(index / 2) * 70,
+      width: 60,
+      height: 60,
+    });
+  }
+
+  const nestedHugLayout = {
+    ...wrappedLayout,
+    sizing: { horizontal: 'hug', vertical: 'hug' },
+  } as const;
+  addLayoutFrame(
+    'e2e-al-nested-outer',
+    'AL Nested Outer',
+    {
+      x: 620,
+      y: 290,
+      width: 200,
+      height: 80,
+    },
+    nestedHugLayout,
+  );
+  add(
+    createNode('frame', {
+      transform: { x: 10, y: 10, width: 180, height: 60, rotation: 0 },
+      children: { clipContent: false, flexLayout: nestedHugLayout },
+      layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+    }),
+    'e2e-al-nested-inner',
+    'AL Nested Inner',
+    'e2e-al-nested-outer',
+  );
+  addFlowRect('e2e-al-nested-inner', 'e2e-al-nested-a', 'AL Nested A', {
+    x: 10,
+    y: 10,
+    width: 50,
+    height: 40,
+  });
+  addFlowRect('e2e-al-nested-inner', 'e2e-al-nested-b', 'AL Nested B', {
+    x: 70,
+    y: 10,
+    width: 50,
+    height: 40,
+  });
+  add(
+    createNode('frame', {
+      transform: { x: 130, y: 10, width: 40, height: 40, rotation: 0 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...verticalLayout,
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+        },
+      },
+      layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+    }),
+    'e2e-al-nested-deep',
+    'AL Nested Deep',
+    'e2e-al-nested-inner',
+  );
+
+  const textLayout = {
+    ...verticalLayout,
+    sizing: { horizontal: 'fixed', vertical: 'hug' },
+  } as const;
+  addLayoutFrame(
+    'e2e-al-text-parent',
+    'AL Text Parent',
+    { x: 900, y: 470, width: 240, height: 185 },
+    textLayout,
+  );
+  const addFlowText = (
+    id: string,
+    name: string,
+    text: string,
+    autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both',
+    transform: { x: number; y: number; width: number; height: number },
+    textTruncation: 'none' | 'ending' = 'none',
+    maxLines: number | null = null,
+  ) => {
+    const base = createNode(
+      'text',
+      { transform: { ...transform, rotation: 0 } },
+      { creationProperties: BASELINE },
+    );
+    const textComponent = base.components.text;
+    if (!textComponent) throw new Error('Text fixture factory omitted text');
+    add(
+      {
+        ...base,
+        components: {
+          ...base.components,
+          layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+          text: {
+            ...textComponent,
+            autoResize,
+            textTruncation,
+            maxLines,
+            verticalAlign: BASELINE.verticalAlignment,
+            doc: buildTextDocFragment([paragraph(text, BASELINE)]),
+          },
+        },
+      },
+      id,
+      name,
+      'e2e-al-text-parent',
+    );
+  };
+  addFlowText(
+    'e2e-al-text-auto-width',
+    'AL Text Auto Width',
+    'Auto width',
+    'auto-width',
+    { x: 10, y: 10, width: 81, height: 20 },
+  );
+  addFlowText(
+    'e2e-al-text-auto-height',
+    'AL Text Auto Height',
+    'Auto height wraps across more than one line',
+    'auto-height',
+    { x: 10, y: 40, width: 100, height: 77 },
+  );
+  addFlowText(
+    'e2e-al-text-fixed',
+    'AL Text Fixed',
+    'Fixed text truncates after the authored box',
+    'fixed',
+    { x: 10, y: 127, width: 100, height: 48 },
+    'ending',
+    2,
+  );
+
+  addLayoutFrame('e2e-al-ordinary-parent', 'AL Ordinary Parent', {
+    x: 430,
+    y: 470,
+    width: 390,
+    height: 150,
+  });
+  const componentSet = add(
+    createNode('frame', {
+      transform: { x: 10, y: 10, width: 170, height: 120, rotation: 0 },
+      componentSet: {
+        defaultVariantId: 'e2e-al-component-main',
+        variantAxes: [],
+      },
+      layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+    }),
+    'e2e-al-component-child',
+    'AL Component Child',
+    'e2e-al-ordinary-parent',
+  );
+  add(
+    createNode('frame', {
+      transform: { x: 0, y: 0, width: 170, height: 120, rotation: 0 },
+      componentVariant: { coordinates: {} },
+      children: { clipContent: false, flexLayout: AUTO_LAYOUT_FIXED },
+    }),
+    'e2e-al-component-main',
+    'AL Component Main',
+    componentSet.id,
+  );
+  add(
+    createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 40, rotation: 0 },
+      layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+      componentLayer: { id: componentLayerId('e2e-al-component-label-layer') },
+    }),
+    'e2e-al-component-label',
+    'AL Component Label',
+    'e2e-al-component-main',
+  );
+  add(
+    createNode('frame', {
+      transform: { x: 70, y: 10, width: 80, height: 80, rotation: 0 },
+      children: { clipContent: false, flexLayout: AUTO_LAYOUT_FIXED },
+      layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+      componentLayer: { id: componentLayerId('e2e-al-component-nested-layer') },
+    }),
+    'e2e-al-component-nested',
+    'AL Component Nested',
+    'e2e-al-component-main',
+  );
+  addFlowRect(
+    'e2e-al-component-nested',
+    'e2e-al-component-nested-child',
+    'AL Component Nested Child',
+    { x: 10, y: 10, width: 40, height: 40 },
+  );
+
+  const instanceSeed = createInstanceNode({
+    transform: { x: 190, y: 10, width: 170, height: 120, rotation: 0 },
+    componentSetId: componentSet.id,
+    variantId: 'e2e-al-component-main',
+  });
+  add(
+    withInstanceNameOverride(
+      {
+        ...instanceSeed,
+        components: {
+          ...instanceSeed.components,
+          layoutChild: AUTO_LAYOUT_FLOW_ITEM,
+        },
+      },
+      'AL Instance Child',
+    ),
+    'e2e-al-instance-child',
+    'AL Instance Child',
+    'e2e-al-ordinary-parent',
+  );
+}
+
 /**
  * The four Token subjects, and the one property of each that makes it a
  * subject: a shape carrying paint, a container carrying auto-layout, a text
@@ -1133,7 +1503,9 @@ const TOKENS_FIXTURE_NAMES = {
   text: 'Text',
   componentSet: 'Token Component',
   componentVariant: 'Token Component Default',
+  componentVariantAlt: 'Token Component Alternate',
   componentLayer: 'Token Component Layer',
+  componentLayerAlt: 'Token Component Layer Alternate',
   instanceA: 'Token Instance A',
   instanceB: 'Token Instance B',
 } as const;
@@ -1184,17 +1556,16 @@ const TOKENS_SHADOW_EFFECTS: readonly Effect[] = [
 ];
 
 const TOKENS_AUTO_LAYOUT = {
-  mode: 'horizontal',
-  gap: 20,
-  paddingTop: 20,
-  paddingRight: 20,
-  paddingBottom: 20,
-  paddingLeft: 20,
-  primaryAxisAlign: 'min',
-  crossAxisAlign: 'min',
-  itemReverseZIndex: false,
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
+  mode: 'flex',
+  direction: 'horizontal',
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  alignment: { horizontal: 'start', vertical: 'start' },
+  distribution: { mode: 'packed', gap: 20 },
+  wrap: false,
+  counterAxis: { mode: 'auto' },
+  stacking: 'last-on-top',
+  padding: { top: 20, right: 20, bottom: 20, left: 20 },
+  strokesIncludedInLayout: true,
 } as const;
 
 const TOKENS_AUTO_ITEM_SIZE = 60;
@@ -1205,9 +1576,9 @@ const TOKENS_AUTO_ITEM_SIZE = 60;
  * that only positions them.
  */
 const TOKENS_AUTO_ITEM_LAYOUT_CHILD = {
-  sizingAlongPrimary: 'fixed',
-  sizingAlongCross: 'fixed',
-  isAbsolute: false,
+  sizing: { horizontal: 'fixed', vertical: 'fixed' },
+  participation: 'flow',
+  bounds: { horizontal: {}, vertical: {} },
 } as const;
 
 const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
@@ -1328,12 +1699,13 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
   graph.addNode({
     ...createNode('frame', {
       transform: { x: 430, y: 235, width: 250, height: 220, rotation: 0 },
-      children: { clipContent: false, layout: TOKENS_AUTO_LAYOUT },
+      children: { clipContent: false, flexLayout: TOKENS_AUTO_LAYOUT },
     }),
     id: autoFrameId,
     name: TOKENS_FIXTURE_NAMES.autoFrame,
   });
-  const itemStride = TOKENS_AUTO_ITEM_SIZE + TOKENS_AUTO_LAYOUT.gap;
+  const itemStride =
+    TOKENS_AUTO_ITEM_SIZE + TOKENS_AUTO_LAYOUT.distribution.gap;
   for (const [index, name] of [
     TOKENS_FIXTURE_NAMES.autoItemA,
     TOKENS_FIXTURE_NAMES.autoItemB,
@@ -1341,8 +1713,8 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
     const item = {
       ...createNode('rect', {
         transform: {
-          x: TOKENS_AUTO_LAYOUT.paddingLeft + index * itemStride,
-          y: TOKENS_AUTO_LAYOUT.paddingTop,
+          x: TOKENS_AUTO_LAYOUT.padding.left + index * itemStride,
+          y: TOKENS_AUTO_LAYOUT.padding.top,
           width: TOKENS_AUTO_ITEM_SIZE,
           height: TOKENS_AUTO_ITEM_SIZE,
           rotation: 0,
@@ -1386,7 +1758,7 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
   const tokenLayerId = componentLayerId('e2e-token-component-layer');
   const componentSet = {
     ...createNode('frame', {
-      transform: { x: 430, y: 480, width: 80, height: 60, rotation: 0 },
+      transform: { x: 420, y: 475, width: 140, height: 120, rotation: 0 },
       componentSet: {
         defaultVariantId: 'e2e-token-component-variant',
         variantAxes: [],
@@ -1402,8 +1774,16 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
   }
   const componentVariant = {
     ...createNode('frame', {
-      transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
+      transform: { x: 20, y: 20, width: 80, height: 60, rotation: 0 },
       componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...TOKENS_AUTO_LAYOUT,
+          distribution: { mode: 'packed', gap: 10 },
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+        },
+      },
     }),
     id: 'e2e-token-component-variant',
     name: TOKENS_FIXTURE_NAMES.componentVariant,
@@ -1421,6 +1801,7 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
     ...createNode('rect', {
       transform: { x: 10, y: 10, width: 60, height: 40, rotation: 0 },
       componentLayer: { id: tokenLayerId },
+      layoutChild: { ...TOKENS_AUTO_ITEM_LAYOUT_CHILD },
     }),
     id: 'e2e-token-component-layer',
     name: TOKENS_FIXTURE_NAMES.componentLayer,
@@ -1429,6 +1810,51 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
     throw new Error('Token E2E component variant rejected its layer');
   }
   graph.addNode(componentLayer, componentVariant.id);
+
+  const componentVariantAlt = {
+    ...createNode('frame', {
+      transform: { x: 20, y: 20, width: 100, height: 80, rotation: 0 },
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...TOKENS_AUTO_LAYOUT,
+          distribution: { mode: 'packed', gap: 14 },
+          padding: { top: 12, right: 20, bottom: 12, left: 20 },
+        },
+      },
+    }),
+    id: 'e2e-token-component-variant-alt',
+    name: TOKENS_FIXTURE_NAMES.componentVariantAlt,
+    parentId: componentSet.id,
+  };
+  if (!canAcceptChildInGraph(graph, storedComponentSet, componentVariantAlt)) {
+    throw new Error('Token E2E component set rejected its alternate variant');
+  }
+  graph.addNode(componentVariantAlt, componentSet.id);
+  const storedComponentVariantAlt = graph.getNode(componentVariantAlt.id);
+  if (!storedComponentVariantAlt) {
+    throw new Error('Token E2E alternate component variant was not stored');
+  }
+  const alternateComponentLayer = {
+    ...createNode('rect', {
+      transform: { x: 20, y: 12, width: 60, height: 56, rotation: 0 },
+      componentLayer: { id: tokenLayerId },
+      layoutChild: { ...TOKENS_AUTO_ITEM_LAYOUT_CHILD },
+    }),
+    id: 'e2e-token-component-layer-alt',
+    name: TOKENS_FIXTURE_NAMES.componentLayerAlt,
+  };
+  if (
+    !canAcceptChildInGraph(
+      graph,
+      storedComponentVariantAlt,
+      alternateComponentLayer,
+    )
+  ) {
+    throw new Error('Token E2E alternate variant rejected its layer');
+  }
+  graph.addNode(alternateComponentLayer, componentVariantAlt.id);
 
   for (const [id, name, x] of [
     ['e2e-token-instance-a', TOKENS_FIXTURE_NAMES.instanceA, 710],
@@ -1513,6 +1939,7 @@ const TOKENS_LIBRARY_SET_ORDER: readonly TokensLibrarySetKey[] = [
  */
 export type TokensLibraryResolved =
   | { readonly kind: 'number'; readonly value: number }
+  | { readonly kind: 'boolean'; readonly value: boolean }
   /**
    * Always eight-digit lowercase `#rrggbbaa`. A pixel probe compares the opaque
    * part, so it slices the first seven characters; the alpha is kept here
@@ -1574,7 +2001,14 @@ interface TokensLibrarySeed {
  * proves nothing when it is applied.
  */
 const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
-  // The seventeen types, one exemplar each, all in the enabled Set.
+  // One exemplar per registered type, all in the enabled Set.
+  {
+    type: 'boolean',
+    path: 'boolean.visible',
+    set: 'core',
+    source: 'false',
+    resolved: { kind: 'boolean', value: false },
+  },
   {
     type: 'color',
     path: 'color.primary.500',
@@ -1973,6 +2407,13 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 20, y: 20, scale: 0.6 },
     build: buildSelectionTransformsScenario,
+  },
+  'auto-layout-conformance': {
+    id: 'auto-layout-conformance',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildAutoLayoutConformanceScenario,
   },
   tokens: {
     id: 'tokens',

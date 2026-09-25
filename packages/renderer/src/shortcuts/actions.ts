@@ -1,7 +1,9 @@
 import {
+  canAcceptChildInGraph,
   cloneNode,
   createNode,
   hasComponent,
+  type BaseNode,
   isTextEditable,
   type SubPath,
 } from '@repo/engine/nodes';
@@ -14,23 +16,27 @@ import {
   computeSubPathsBounds,
   normalizeSubPaths,
 } from '@repo/engine/paths';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  deepCloneSubtree,
+  nodeSceneTarget,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
-  prepareDuplicateForest,
   removeNodesPreservingComponentInstances,
-  type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
+import { materializeSceneGeometry } from '../systems/SceneGeometryProjection';
 
 /**
  * In-memory clipboard for canvas-node copy. The system clipboard is
  * actively cleared on canvas copy (see `ClipboardHandler.onCopy`), so it
- * can't carry our node IDs — we keep them here. Paste falls back to this
- * buffer whenever the OS clipboard has no usable external content.
+ * can't carry our node snapshot — we keep an independent authored clone here.
+ * Paste falls back to this buffer whenever the OS clipboard has no usable
+ * external content.
  *
  * TODO(text-node): once canvas text nodes ship, copying one writes its
  * text content to the OS clipboard (text/plain) so external apps can
@@ -38,13 +44,62 @@ import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
  * future step. Until then, copying canvas elements means
  * "internal-only" — pasting into another app gets nothing useful.
  */
-let internalClipboard: string[] = [];
+export type InternalClipboardItem =
+  | {
+      readonly kind: 'subtree';
+      readonly destinationParentId: string | null;
+      readonly rootId: string;
+      readonly nodes: readonly BaseNode[];
+    }
+  | {
+      readonly kind: 'variant';
+      readonly componentSetId: string;
+      readonly variantId: string;
+    };
 
+let internalClipboard: InternalClipboardItem[] = [];
+
+/** Reset hook retained for workspace/test teardown. Non-empty copies use capture. */
 export function setInternalClipboard(ids: readonly string[]): void {
-  internalClipboard = [...ids];
+  if (ids.length > 0) {
+    throw new Error('Use captureInternalClipboard to copy scene nodes');
+  }
+  internalClipboard = [];
 }
 
-export function getInternalClipboard(): readonly string[] {
+export function captureInternalClipboard(
+  graph: Pick<SceneGraphLike, 'getNode' | 'getParent' | 'getDescendants'>,
+  ids: readonly string[],
+): void {
+  internalClipboard = ids.flatMap((id): InternalClipboardItem[] => {
+    const source = graph.getNode(id);
+    if (!source) return [];
+    if (hasComponent(source, 'componentVariant')) {
+      const parent = graph.getParent(source.id);
+      if (parent && hasComponent(parent, 'componentSet')) {
+        return [
+          {
+            kind: 'variant',
+            componentSetId: parent.id,
+            variantId: source.id,
+          },
+        ];
+      }
+    }
+    const nodes = deepCloneSubtree(graph, id, 'independent');
+    if (nodes.length === 0) return [];
+    return [
+      {
+        kind: 'subtree',
+        destinationParentId: source.parentId,
+        rootId: nodes[0]!.id,
+        nodes,
+      },
+    ];
+  });
+}
+
+export function getInternalClipboard(): readonly InternalClipboardItem[] {
   return internalClipboard;
 }
 
@@ -69,8 +124,12 @@ export async function handleDelete(
 
   const graph = context.state.getGraph();
   const deletionIds = [...selectedIds];
+  const affectedIds = new Set<string>();
   const locksToClear = new Set<string>();
   for (const id of deletionIds) {
+    for (const ancestor of graph.getAncestors(id)) {
+      affectedIds.add(ancestor.id);
+    }
     for (const desc of graph.getDescendants(id)) {
       locksToClear.add(desc.id);
     }
@@ -86,6 +145,10 @@ export async function handleDelete(
       components,
       nodeIds: deletionIds,
     });
+    materializeSceneGeometry(
+      graph,
+      [...affectedIds].filter((id) => graph.getNode(id) !== undefined),
+    );
   });
 
   for (const id of locksToClear) context.state.clearLock(id);
@@ -173,123 +236,102 @@ export async function handleBooleanOp(
 }
 
 /**
- * How far a pasted root sits from where the duplicate itself lands, in world
- * units on both axes — the visible nudge that keeps a paste from hiding
- * underneath what it was copied from.
- */
-const PASTE_OFFSET = 20;
-
-/** Paste places every root at the forest's own default destination. */
-const NO_PLACEMENT: DuplicateForestPlacement = new Map();
-
-/**
- * Place copies of the given source nodes in the graph — the "internal
+ * Place fresh clones of the captured source snapshots in the graph — the "internal
  * paste" half of Cmd+V (the other half is external content like SVG
  * markup / images, handled by `ClipboardHandler.onPaste`).
  *
- * WHAT a copy is belongs to `prepareDuplicateForest` and nowhere else: a direct
- * variant becomes an instance of its set placed as a sibling of it, anything
- * else — a whole ComponentSet, an existing instance, a plain shape — becomes an
- * independent deep clone whose references into the copied material follow the
- * copies while references outside it stay put. One forest carries the whole
- * paste, so an instance and the ComponentSet it points at, pasted together,
- * arrive pointing at each other's copies.
+ * Variant → instance, ComponentSet → deep clone, others → deep clone.
+ * Each clone is offset by (+20, +20) from its source. Returns the ids
+ * of the new top-level nodes so the caller can update selection.
  *
- * WHICH ids reach the forest is decided FIRST, and it is the one place paste
- * differs from every other duplicate consumer. The drag and the `Duplicate`
- * command read a live selection; paste reads a CLIPBOARD, and nothing prunes it
- * when a copied node is deleted or a copy is undone. Those two rules are about
- * different things and must not be conflated:
- *
- *  - all-or-nothing governs the FOREST. A valid request must never yield a
- *    partial copy, so one failing root fails the request. That is the engine's
- *    invariant and it is unchanged below.
- *  - stale bookkeeping is the CLIPBOARD's problem. Copying two rectangles,
- *    deleting one and pressing Cmd+V is a perfectly ordinary thing to do, and
- *    answering it with silence — no paste, no selection, no error — would be
- *    the clipboard's staleness charged to the user.
- *
- * So ids the graph no longer resolves are dropped HERE, before preparation, and
- * the forest is then all-or-nothing over what survives. An empty survivor set
- * pastes nothing, as it must.
- *
- * WHERE a copy lands is this function's own policy, and it is the same one
- * sentence for every kind of root: twenty world units right and down from where
- * the duplicate itself lands, measured in that root's own parent space. For an
- * ordinary node the duplicate lands exactly on its source, so this is the
- * familiar +20/+20 from the source. For a direct variant the duplicate is an
- * instance carrying the variant's own world placement out into the set's parent
- * space, so the copy appears beside the VARIANT that was copied — previously it
- * was offset from the SET's box instead, which put every variant of one set's
- * paste in the same spot.
- *
- * No placement is supplied to the forest, so paste chooses no destination and
- * runs no `canAcceptChildInGraph` check of its own. For a generic clone that is
- * exactly the case `DuplicateRootPlacement.parentId` calls always safe: the copy
- * lands under its source's own parent, which already accepts the source. A
- * direct VARIANT is not that case and the engine's sentence does not cover it —
- * its copy is an INSTANCE landing under the ComponentSet's parent, a different
- * kind of node at a destination validated for the set. No reachable document
- * makes that illegal today (a set cannot live under a read-only `instance`, and
- * a container that takes a frame-typed set takes an instance), so this is a
- * limit of the engine's default destination rather than a check paste is
- * skipping — it is stated here so nobody reads the first half as covering both.
- *
- * Returns the ids of the surviving copy roots so the caller can update the
- * selection.
+ * Lives here (not inline in `ClipboardHandler`) because it leans on
+ * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
+ * `createInstance`) that the interaction layer otherwise stays clear of.
  */
-export function pasteNodeIds(
+export function pasteInternalClipboard(
   context: SharedEngineContext,
-  nodeIds: readonly string[],
+  items: readonly InternalClipboardItem[],
 ): string[] {
-  if (nodeIds.length === 0) return [];
+  if (items.length === 0) return [];
   const graph = context.state.getGraph();
+  const newIds: string[] = [];
+  // Track every clone id created in this paste — roots AND descendants —
+  // so the cleanup pass at the end can sweep degenerate child clones too,
+  // not just the top-level roots. Without this, an empty text node nested
+  // inside a pasted frame would persist past the paste action.
+  const allCloneIds: string[] = [];
 
-  const liveIds = nodeIds.filter((id) => graph.getNode(id) !== undefined);
-  if (liveIds.length === 0) return [];
+  for (const item of items) {
+    if (item.kind === 'variant') {
+      const componentSet = graph.getNode(item.componentSetId);
+      if (componentSet && hasComponent(componentSet, 'componentSet')) {
+        const t = componentSet.components.transform;
+        context.state.createInstance(
+          componentSet.id,
+          { x: t.x + 20, y: t.y + 20 },
+          item.variantId,
+        );
+      }
+      continue;
+    }
 
-  const prepared = prepareDuplicateForest(graph, liveIds);
-  if (!prepared.ok) return [];
-  // Every id the forest is about to write, roots and descendants, parents
-  // before children — asked of the forest rather than re-derived from the graph
-  // afterwards. `getDescendants` would be the obvious way and it is the wrong
-  // one twice over: paste runs inside `doc.atomic`, where each child read scans
-  // the whole node map and sorts (the shadow index is not usable
-  // mid-transaction), so a 500-node paste into a large page would pay 500 such
-  // scans on the UI thread; and after absorption or a cleanup removal the graph
-  // no longer describes what this paste wrote, while this list still does.
-  const pastedIds = prepared.prepared.nodeIds;
-  const materialized = prepared.prepared.materialize(graph, NO_PLACEMENT);
-  if (!materialized.ok) return [];
-  const rootIds = materialized.rootIds;
+    const snapshotById = new Map(item.nodes.map((node) => [node.id, node]));
+    const clones = deepCloneSubtree(
+      {
+        getNode: (id) => snapshotById.get(id),
+        getDescendants: (rootId) =>
+          rootId === item.rootId ? item.nodes.slice(1) : [],
+      },
+      item.rootId,
+      'independent',
+    );
+    if (clones.length === 0) continue;
 
-  for (const rootId of rootIds) {
-    const transform = graph.getNode(rootId)?.components.transform;
-    if (!transform) continue;
-    graph.updateComponent(rootId, 'transform', {
-      x: transform.x + PASTE_OFFSET,
-      y: transform.y + PASTE_OFFSET,
-    });
+    clones[0]!.components.transform = {
+      ...clones[0]!.components.transform,
+      x: clones[0]!.components.transform.x + 20,
+      y: clones[0]!.components.transform.y + 20,
+    };
+
+    const destinationParent =
+      item.destinationParentId === null
+        ? undefined
+        : graph.getNode(item.destinationParentId);
+    const parentId =
+      destinationParent &&
+      canAcceptChildInGraph(graph, destinationParent, clones[0]!)
+        ? destinationParent.id
+        : null;
+    context.state.addNode(clones[0]!, parentId);
+    newIds.push(clones[0]!.id);
+    allCloneIds.push(clones[0]!.id);
+    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
+
+    for (let i = 1; i < clones.length; i++) {
+      context.state.addNode(clones[i]!, clones[i]!.parentId);
+      allCloneIds.push(clones[i]!.id);
+    }
   }
 
-  // Absorption runs once the whole forest is placed and offset, so a pasted
-  // section sweeps the siblings it visibly covers — including the other roots
-  // of the same paste, which the old add-then-absorb-per-root loop could only
-  // see if they happened to come earlier in the request.
-  for (const rootId of rootIds) {
-    maybeAbsorbAfterPlace(graph, rootId);
+  // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
+  // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
+  // no-ops on ids that have already disappeared (a removeNode call upstream
+  // is recursive), so the order here doesn't matter — the descendants-of-
+  // already-removed-parents case folds into a free no-op.
+  const updatedGraph = context.state.getGraph();
+  for (const id of allCloneIds) {
+    maybeCleanupNode(updatedGraph, id);
   }
-
-  // Cleanup any degenerate copy (empty text doc, zero-size shape) — applied
-  // across the FULL forest, not just its roots, and only across the forest, so
-  // a pre-existing sibling that a pasted section merely absorbed is never
-  // swept. `maybeCleanupNode` no-ops on ids that have already disappeared (a
-  // removeNode call upstream is recursive), so the order here doesn't matter —
-  // the descendants-of-already-removed-parents case folds into a free no-op.
-  for (const id of pastedIds) {
-    maybeCleanupNode(graph, id);
+  const survivingIds = newIds.filter(
+    (id) => updatedGraph.getNode(id) !== undefined,
+  );
+  if (survivingIds.length > 0) {
+    // ClipboardHandler invokes this inside its single Paste commit. Persist the
+    // current Flex fixpoint here so clone semantics and both nested/owning
+    // islands are one replayable receipt rather than a later render side effect.
+    materializeSceneGeometry(updatedGraph, survivingIds);
   }
-  return rootIds.filter((id) => graph.getNode(id) !== undefined);
+  return survivingIds;
 }
 
 /**

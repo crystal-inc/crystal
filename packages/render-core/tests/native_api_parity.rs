@@ -35,6 +35,10 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "render",
     "selection_rects_len",
     "text_layout_snapshot_len",
+    // The canonical text-metrics record is a FIXED-size buffer whose length the
+    // native reply's `Vec<u8>` already carries; only the browser, which can hand
+    // back nothing but a bare pointer, needs a separate length getter.
+    "text_layout_metrics_len",
     "sample_pixels_len",
     // One addressed take buffer is consumed immediately after each terminal
     // status; the native host publishes the corresponding explicit outcome.
@@ -67,6 +71,24 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "export_status",
     "export_take",
     "unregister_font",
+    // The MEASUREMENT-ONLY exports. Their absence from `Msg` is the point of
+    // them: they exist BECAUSE the native host cannot answer a measurement
+    // synchronously (Tauri v2 has no synchronous JS→Rust call), so the native
+    // shell loads this wasm module a second time and asks it in-process. A `Msg`
+    // twin would be the very round trip they exist to avoid. The painting core
+    // exposes its synchronous browser-side spelling separately.
+    "measure_register_font",
+    "measure_text_layout_metrics",
+    "measure_text_layout_metrics_len",
+    "text_layout_metrics",
+    // Payload snapshots share the same surfaceless measurement-store boundary.
+    // Web calls the live-core spelling; native's `textMeasurementCore` maps that
+    // shared transport to the `measure_*` exports because a synchronous `Msg`
+    // round trip is impossible. Neither spelling belongs on the render thread.
+    "measure_text_layout_snapshot",
+    "measure_text_layout_snapshot_len",
+    "text_layout_payload_snapshot",
+    "text_layout_payload_snapshot_len",
 ];
 
 /// Every top-level variant identifier of `pub(crate) enum Msg { … }` in
@@ -196,6 +218,9 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
             // have; the burst form is a debug-only test seam. See the variants'
             // doc comments in messages.rs.
             continue;
+        }
+        if variant == "ReadPresentationState" {
+            continue; // native drawable presentation receipt; wasm renders in-process
         }
         if variant == "WaitUntilFull" {
             // Native-only explicit-drive control: the wasm host renders inside

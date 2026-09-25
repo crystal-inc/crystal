@@ -16,7 +16,13 @@ import type { NodeId } from './ir/operation';
  */
 export interface DegradeDetail {
   /** Which nuance was lost. Extensible — a new producer adds a member. */
-  field: 'gradientShear' | 'strokeDash' | 'imageScaleMode' | 'textStructure' | 'perSideStrokeWidth';
+  field:
+    | 'gradientShear'
+    | 'strokeDash'
+    | 'imageScaleMode'
+    | 'textStructure'
+    | 'perSideStrokeWidth'
+    | 'layoutStrokeParticipation';
   /** Human-readable reason, same voice as {@link import('./errors').Unavailable}'s `reason`. */
   reason: string;
   /** The lossy neutral input that couldn't cross faithfully. */
@@ -40,7 +46,10 @@ export interface DegradeWarning extends DegradeDetail {
 export type DegradeSink = (warning: DegradeWarning) => void;
 
 /** Fan an array of warnings to a sink if one is registered. The ONE forward path every commit site shares. */
-export function emitDegrades(warnings: readonly DegradeWarning[], sink: DegradeSink | undefined): void {
+export function emitDegrades(
+  warnings: readonly DegradeWarning[],
+  sink: DegradeSink | undefined,
+): void {
   if (!sink) return;
   for (const warning of warnings) sink(warning);
 }

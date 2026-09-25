@@ -5,7 +5,12 @@ import type {
   SceneGraphLike,
 } from "@repo/engine/scene";
 import type { NodeComponentOverride } from "../../core/PresenceProvider";
-import type { GeometryReadView, SceneGeometryPlan } from "./types";
+import {
+  type GeometryReadView,
+  isCurrentFlexFractionalTransform,
+  markCurrentFlexFractionalTransform,
+  type SceneGeometryPlan,
+} from './types';
 
 function mergeComponents(
   components: BaseNode["components"],
@@ -39,16 +44,20 @@ export function patchedGeometryRead(
         ? { ...node, components: mergeComponents(node.components, patch) }
         : node;
     },
+    getParentId: (id) => base.getParentId(id),
     getChildIds: (parentId) => base.getChildIds(parentId),
     getRootIds: () => base.getRootIds(),
+    ...(base.getRevision ? { getRevision: () => base.getRevision!() } : {}),
   };
 }
 
 export function graphGeometryRead(graph: SceneGraphLike): GeometryReadView {
   return {
     getNode: (id) => graph.getNode(id),
+    getParentId: (id) => graph.getNode(id)?.parentId,
     getChildIds: (parentId) => graph.getChildIds(parentId),
     getRootIds: () => graph.getRootIds(),
+    getRevision: () => graph.getVersion(),
   };
 }
 
@@ -58,6 +67,8 @@ export function localGeometryRead(
 ): GeometryReadView {
   return {
     getNode: (id) => localScene.getEffectiveNodeExcluding(id, excludedOwner),
+    getParentId: (id) =>
+      localScene.getEffectiveParentExcluding(id, excludedOwner),
     getChildIds: (parentId) =>
       localScene.getEffectiveChildrenExcluding(parentId, excludedOwner),
     getRootIds: () =>
@@ -80,7 +91,12 @@ function mergeComponentPatch(
         ? { ...(current as object), ...(value as object) }
         : value;
   }
-  return merged as NodeComponentOverride;
+  const result = merged as NodeComponentOverride;
+  const preserve =
+    next.transform !== undefined
+      ? isCurrentFlexFractionalTransform(next)
+      : isCurrentFlexFractionalTransform(previous);
+  return preserve ? markCurrentFlexFractionalTransform(result) : result;
 }
 
 export function mergeGeometryPlans(
@@ -105,7 +121,15 @@ export function writeGeometryPlan(
     if (!graph.getNode(id)) continue;
     for (const key of Object.keys(patch) as (keyof NodeComponents)[]) {
       const value = patch[key];
-      if (value !== undefined) graph.updateComponent(id, key, value as never);
+      if (value !== undefined)
+        graph.updateComponent(
+          id,
+          key,
+          value as never,
+          key === 'transform' && isCurrentFlexFractionalTransform(patch)
+            ? { preserveFractionalTransform: true }
+            : undefined,
+        );
     }
   }
 }
@@ -135,14 +159,26 @@ export function mergeDesiredGeometry(
   for (const [id, desiredPatch] of desired) {
     const base = baseRead.getNode(id);
     if (!base) continue;
-    const nodePatch = { ...result.get(id) } as Record<string, unknown>;
+    const currentPatch = result.get(id);
+    const nodePatch = { ...currentPatch } as Record<string, unknown>;
     for (const [key, value] of Object.entries(desiredPatch)) {
       const baseValue = base.components[key as keyof NodeComponents];
       if (geometryValueEqual(value, baseValue)) delete nodePatch[key];
       else nodePatch[key] = value;
     }
     if (Object.keys(nodePatch).length === 0) result.delete(id);
-    else result.set(id, nodePatch as NodeComponentOverride);
+    else {
+      const patch = nodePatch as NodeComponentOverride;
+      const preserve =
+        desiredPatch.transform !== undefined
+          ? nodePatch.transform !== undefined &&
+            isCurrentFlexFractionalTransform(desiredPatch)
+          : isCurrentFlexFractionalTransform(currentPatch);
+      result.set(
+        id,
+        preserve ? markCurrentFlexFractionalTransform(patch) : patch,
+      );
+    }
   }
   return result;
 }
@@ -182,13 +218,12 @@ export function collectGeometryInvalidation(
   }
   for (const seed of [...new Set(invalidatedIds)].sort(compareIds)) {
     collectSubtree(read, seed, result);
-    const seedNode = read.getNode(seed);
-    let current = seedNode?.parentId
-      ? read.getNode(seedNode.parentId)
-      : undefined;
+    let parentId = read.getParentId(seed);
+    let current = parentId ? read.getNode(parentId) : undefined;
     while (current) {
       result.add(current.id);
-      current = current.parentId ? read.getNode(current.parentId) : undefined;
+      parentId = read.getParentId(current.id);
+      current = parentId ? read.getNode(parentId) : undefined;
     }
   }
   return result;
@@ -196,12 +231,12 @@ export function collectGeometryInvalidation(
 
 export function geometryDepth(read: GeometryReadView, id: string): number {
   let value = 0;
-  let current = read.getNode(id);
   const seen = new Set<string>();
-  while (current?.parentId && !seen.has(current.parentId)) {
-    seen.add(current.parentId);
+  let parentId = read.getParentId(id);
+  while (parentId && !seen.has(parentId)) {
+    seen.add(parentId);
     value += 1;
-    current = read.getNode(current.parentId);
+    parentId = read.getParentId(parentId);
   }
   return value;
 }

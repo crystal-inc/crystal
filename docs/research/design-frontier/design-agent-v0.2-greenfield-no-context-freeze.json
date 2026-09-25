@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "profileId": "GREENFIELD_NO_CONTEXT",
+  "approvedAt": "2026-08-30",
+  "codeBaseline": {
+    "superprojectCommit": "581032d6925d97578f235da7904d63c2b25e2920",
+    "serverCommit": "4857349855108f8d3b04fc0985ffac74f3fa8069",
+    "superprojectRecordedServerGitlink": "7621d5faba09f7d001c0048e2f43a9b3191d1d00"
+  },
+  "algorithmBaseline": {
+    "nodeCount": 1313,
+    "edgeCount": 3253,
+    "validatorTestCount": 514
+  },
+  "documents": [
+    {
+      "path": "docs/research/design-frontier/40-greenfield-no-context-implementation-design.md",
+      "sha256": "d7deb1dae4088c787a17f16b8750aa95040f3d7051cc6016545972039932b91d"
+    },
+    {
+      "path": "docs/research/design-frontier/36-algorithm-generation-streaming-flow.md",
+      "sha256": "63ca19d43226c34aa51bc040e908a79f805c35164f5eb8431c4b17435ff32d39"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-08-24-design-agent-algorithm-v0.2-design.md",
+      "sha256": "7938e1a84b3acd0ac85abec0ad0008d054e9fa1bfa4d879ac0535ff6c7613257"
+    },
+    {
+      "path": "docs/research/design-frontier/frontier-design-agent-executable-algorithm-v0.2.excalidraw",
+      "sha256": "e9893b965d1617a7eef897552a2855cf0b8fe75d59fcdd2a526765b85e36e364"
+    },
+    {
+      "path": "docs/research/design-frontier/algorithm-v0.2-graph-manifest.json",
+      "sha256": "49e1afed4eeded3cf573e238d4284674db6a887dc4b0adc8041c7ba1b0aef1e7"
+    },
+    {
+      "path": "docs/research/design-frontier/algorithm-v0.2-human-readable-node-catalog.md",
+      "sha256": "4ad144deaed4a6c562445f7745cb57e2cf6f4501430508c78610b2479d1fd6eb"
+    }
+  ]
+}

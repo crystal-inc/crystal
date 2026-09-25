@@ -286,6 +286,8 @@ impl<'a> PayloadSubject<'a> {
                     corner_smoothing: _,
                     width: _,
                     height: _,
+                    x: _,
+                    y: _,
                     fills,
                     strokes,
                     effects,

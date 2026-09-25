@@ -9,7 +9,7 @@
  * Whether the result actually lines up on screen needs a person to look at it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { createTestNode } from '@repo/engine/testing';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
@@ -44,7 +44,9 @@ afterEach(() => {
 /** The row's trailing disclosure slot, present only when it draws an arrow. */
 function disclosureSlot(name: string): Element | null {
   const row = screen.getByRole('treeitem', { name });
-  return row.ariaExpanded === null ? null : row.lastElementChild;
+  return row.ariaExpanded === null
+    ? null
+    : row.lastElementChild?.lastElementChild ?? null;
 }
 
 function drawsArrow(name: string): boolean {
@@ -103,10 +105,37 @@ async function renderMixedRoots() {
   graph.addNode(emptyFrame);
 
   rendered.rerender(<LayersHarness />);
-  return rendered;
+  return { ...rendered, graph };
 }
 
 describe('layer row alignment', () => {
+  it('exposes visibility as a public layer action without changing selection', async () => {
+    const { user, graph } = await renderMixedRoots();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Hide layer Root rect' }),
+    );
+
+    await waitFor(() => {
+      expect(
+        graph.getNode('root-rect')?.components.appearance.visible,
+      ).toBe(false);
+    });
+    expect(useSelectionStore.getState().selection.targets.size).toBe(0);
+    expect(
+      screen.getByRole('button', { name: 'Show layer Root rect' }),
+    ).toBeTruthy();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Show layer Root rect' }),
+    );
+    await waitFor(() => {
+      expect(
+        graph.getNode('root-rect')?.components.appearance.visible,
+      ).toBe(true);
+    });
+  });
+
   it('places a larger disclosure at the far edge only for parent rows', async () => {
     const { user } = await renderMixedRoots();
     await expandRow(user, 'Parent frame');
@@ -119,7 +148,7 @@ describe('layer row alignment', () => {
     expect(parent.children).toHaveLength(2);
     expect(parentContent?.className).toContain('gap-1.5');
     expect(parentContent?.children).toHaveLength(2);
-    expect(parentDisclosure).toBe(parent.lastElementChild);
+    expect(parentDisclosure).toBe(parent.lastElementChild?.lastElementChild);
     expect(parentDisclosure?.className).toContain('w-4');
     expect(parentDisclosure?.className).toContain('h-4');
     expect(parentDisclosure?.className).toContain('shrink-0');
@@ -127,11 +156,11 @@ describe('layer row alignment', () => {
       '12',
     );
 
-    // A leaf has only its grouped type icon and name. Reintroducing an inert
-    // trailing disclosure would reserve space for a control it cannot use.
+    // Every row owns a public visibility action; leaves still omit the inert
+    // disclosure control and its reserved space.
     for (const name of ['Root rect', 'Empty frame', 'Nested rect']) {
       const row = screen.getByRole('treeitem', { name });
-      expect(row.children).toHaveLength(1);
+      expect(row.children).toHaveLength(2);
       expect(disclosureSlot(name)).toBeNull();
       expect(row.firstElementChild?.querySelector('svg')).not.toBeNull();
     }

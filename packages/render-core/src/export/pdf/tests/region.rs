@@ -26,7 +26,6 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool};
-use crate::text::fonts::FontStore;
 
 use super::{base_shape, contains, is_pdf, media_box, solid_fill, BLUE, RED};
 
@@ -173,7 +172,6 @@ fn projected_region_keeps_instance_descendant_blends_at_authored_boundaries() {
         &modifiers,
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::scale((3.0, 3.0)),

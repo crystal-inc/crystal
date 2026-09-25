@@ -1,4 +1,5 @@
 import { componentFieldTarget } from '@repo/engine/nodes';
+import { AUTO_LAYOUT_PROPERTY_TARGETS } from '@/features/editor/core/operations/autoLayoutPropertyTargets';
 
 /**
  * Canonical Product-side property addresses shared by inspector metadata,
@@ -22,51 +23,13 @@ export const PROPERTY_TARGET = {
   },
   children: {
     clipContent: componentFieldTarget('children', ['clipContent']),
-    layout: {
-      mode: componentFieldTarget('children', ['layout', 'mode']),
-      primaryAxisAlign: componentFieldTarget('children', [
-        'layout',
-        'primaryAxisAlign',
-      ]),
-      crossAxisAlign: componentFieldTarget('children', [
-        'layout',
-        'crossAxisAlign',
-      ]),
-      paddingTop: componentFieldTarget('children', ['layout', 'paddingTop']),
-      paddingRight: componentFieldTarget('children', [
-        'layout',
-        'paddingRight',
-      ]),
-      paddingBottom: componentFieldTarget('children', [
-        'layout',
-        'paddingBottom',
-      ]),
-      paddingLeft: componentFieldTarget('children', ['layout', 'paddingLeft']),
-      gap: componentFieldTarget('children', ['layout', 'gap']),
-      itemReverseZIndex: componentFieldTarget('children', [
-        'layout',
-        'itemReverseZIndex',
-      ]),
-      widthSizing: componentFieldTarget('children', ['layout', 'widthSizing']),
-      heightSizing: componentFieldTarget('children', [
-        'layout',
-        'heightSizing',
-      ]),
-      wrap: componentFieldTarget('children', ['layout', 'wrap']),
-    },
+    flexLayout: AUTO_LAYOUT_PROPERTY_TARGETS.flexLayout,
+    flexLayoutLeaf: AUTO_LAYOUT_PROPERTY_TARGETS.flexLayoutLeaf,
   },
   layoutChild: {
-    sizingAlongPrimary: componentFieldTarget('layoutChild', [
-      'sizingAlongPrimary',
-    ]),
-    sizingAlongCross: componentFieldTarget('layoutChild', ['sizingAlongCross']),
-    isAbsolute: componentFieldTarget('layoutChild', ['isAbsolute']),
-    primaryGrow: componentFieldTarget('layoutChild', ['primaryGrow']),
-    alignSelf: componentFieldTarget('layoutChild', ['alignSelf']),
-    minWidth: componentFieldTarget('layoutChild', ['minWidth']),
-    maxWidth: componentFieldTarget('layoutChild', ['maxWidth']),
-    minHeight: componentFieldTarget('layoutChild', ['minHeight']),
-    maxHeight: componentFieldTarget('layoutChild', ['maxHeight']),
+    sizing: componentFieldTarget('layoutChild', ['sizing']),
+    participation: componentFieldTarget('layoutChild', ['participation']),
+    bounds: componentFieldTarget('layoutChild', ['bounds']),
   },
   layoutGrids: componentFieldTarget('layoutGrids', ['grids']),
   radialShape: {
@@ -91,11 +54,13 @@ export const PROPERTY_TARGET = {
     textDecoration: { kind: 'text-field', field: 'textDecoration' },
     verticalAlign: componentFieldTarget('text', ['verticalAlign']),
     autoResize: componentFieldTarget('text', ['autoResize']),
+    maxLines: componentFieldTarget('text', ['maxLines']),
     leadingTrim: componentFieldTarget('text', ['leadingTrim']),
     textTruncation: componentFieldTarget('text', ['textTruncation']),
   },
   effects: componentFieldTarget('effects', ['effects']),
   appearance: {
+    visible: componentFieldTarget('appearance', ['visible']),
     opacity: componentFieldTarget('appearance', ['opacity']),
     blendMode: componentFieldTarget('appearance', ['blendMode']),
   },

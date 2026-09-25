@@ -1,5 +1,11 @@
+import {
+  DesignRunVerificationSchema,
+  isDesignRunVerified,
+  type DesignRunVerificationV1,
+} from '../frontier-run/v2/verification';
 import { eventIterator, oc } from '@orpc/contract';
 import { z } from 'zod';
+import { CANVAS_WORK_MAX_RESULT_BYTES } from './transport.js';
 
 const SpecializedWorkInvocationIdSchema = z.string().trim().min(1).max(512);
 export const SpecializedWorkInvocationCapabilitySchema = z
@@ -91,14 +97,162 @@ const SpecializedWorkTerminalEnvelopeSchema = z.object({
   invocationId: SpecializedWorkInvocationIdSchema,
 });
 
-export const SpecializedWorkTerminalResultSchema = z.discriminatedUnion(
-  'kind',
-  [
+/** Persistence and artifact references do not establish coverage of the user's brief.
+ * A null missingRequirements means coverage was not supplied, never "nothing missing".
+ */
+const CanvasWorkReportFieldsSchema = z
+  .object({
+    completion: z.enum(['complete', 'unverified', 'partial']),
+    stopReason: z.string().min(1).max(128).optional(),
+    referencesTruncated: z.literal(true).optional(),
+    requirementCoverage: z.enum(['measured', 'unavailable']),
+    missingRequirements: z.array(z.string().min(1).max(80)).max(256).nullable(),
+    visualVerification: z.enum([
+      'inspected',
+      'partially-inspected',
+      'unavailable',
+    ]),
+    verification: DesignRunVerificationSchema.optional(),
+    resultIds: z.array(z.string().min(1)).max(10_000),
+    diagnosticIds: z.array(z.string().min(1)).max(10_000),
+    humanReviewRequirementIds: z.array(z.string().min(1)).max(10_000),
+  })
+  .strict();
+
+export const CanvasWorkReportSchema = CanvasWorkReportFieldsSchema.superRefine(
+  (report, ctx) => {
+    if (!report.verification) {
+      if (
+        report.completion === 'complete' ||
+        report.requirementCoverage !== 'unavailable' ||
+        report.missingRequirements !== null ||
+        report.visualVerification !== 'unavailable'
+      )
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Verification claims require measured evidence',
+        });
+      return;
+    }
+    const expected = canvasWorkVerificationReport(report.verification);
+    if (
+      (report.completion !== 'partial' &&
+        report.completion !== expected.completion) ||
+      report.requirementCoverage !== expected.requirementCoverage ||
+      JSON.stringify(report.missingRequirements) !==
+        JSON.stringify(expected.missingRequirements) ||
+      report.visualVerification !== expected.visualVerification
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Report must match verification evidence',
+      });
+  },
+);
+
+export type CanvasWorkReport = z.infer<typeof CanvasWorkReportFieldsSchema>;
+
+/** Both client delivery and durable server recovery project the same evidence. */
+export function canvasWorkVerificationReport(
+  verification: DesignRunVerificationV1,
+): Pick<
+  CanvasWorkReport,
+  | 'completion'
+  | 'requirementCoverage'
+  | 'missingRequirements'
+  | 'visualVerification'
+  | 'verification'
+> {
+  const v = DesignRunVerificationSchema.parse(verification);
+  return {
+    completion:
+      v.requirements.missing.length > 0 || v.requirements.measured === 0
+        ? 'partial'
+        : isDesignRunVerified(v)
+          ? 'complete'
+          : 'unverified',
+    requirementCoverage: 'measured',
+    missingRequirements:
+      v.requirements.unverified > 0 ? null : v.requirements.missing,
+    visualVerification:
+      v.visual.inspected === 0
+        ? 'unavailable'
+        : v.visual.inspected === v.visual.required
+          ? 'inspected'
+          : 'partially-inspected',
+    verification: v,
+  };
+}
+
+/** Keep proofs intact; bound optional reference lists before crossing the wire. */
+export function boundCanvasWorkReport(
+  report: CanvasWorkReport,
+): CanvasWorkReport {
+  let remaining = CANVAS_WORK_MAX_RESULT_BYTES / 2;
+  let truncated = report.referencesTruncated === true;
+  const bound = (ids: readonly string[]) =>
+    ids.filter((id) => {
+      const bytes = new TextEncoder().encode(JSON.stringify(id)).byteLength + 1;
+      if (bytes > remaining) {
+        truncated = true;
+        return false;
+      }
+      remaining -= bytes;
+      return true;
+    });
+  const resultIds = bound(report.resultIds);
+  const diagnosticIds = bound(report.diagnosticIds);
+  const humanReviewRequirementIds = bound(report.humanReviewRequirementIds);
+  return {
+    ...report,
+    resultIds,
+    diagnosticIds,
+    humanReviewRequirementIds,
+    ...(truncated ? { referencesTruncated: true as const } : {}),
+  };
+}
+
+/** Failure evidence remains separate from persistence or completion claims. */
+const CanvasWorkFailureSchema = z
+  .object({
+    // Admission can fail before a durable run exists. Do not invent a run ID.
+    runId: z.string().min(1).nullable(),
+    code: z.string().min(1).max(128),
+    canonicalChange: z.enum(['none', 'unknown']),
+    report: CanvasWorkReportSchema.refine(
+      (report) => report.completion !== 'complete',
+    ),
+  })
+  .strict();
+export type CanvasWorkFailure = z.infer<typeof CanvasWorkFailureSchema>;
+
+const CanvasWorkResultFields = {
+  runId: z.string().min(1),
+  report: CanvasWorkReportSchema,
+};
+
+export const SpecializedWorkTerminalResultSchema = z
+  .discriminatedUnion('kind', [
     SpecializedWorkTerminalEnvelopeSchema.extend({
-      kind: z.literal('completed'),
+      kind: z.literal('committed'),
+      ...CanvasWorkResultFields,
+      transactionId: z.string().min(1).optional(),
+      committedRevision: z.string().min(1).optional(),
+    }).strict(),
+    SpecializedWorkTerminalEnvelopeSchema.extend({
+      kind: z.literal('preview-ready'),
+      ...CanvasWorkResultFields,
+    }).strict(),
+    SpecializedWorkTerminalEnvelopeSchema.extend({
+      kind: z.literal('partial-valid'),
+      ...CanvasWorkResultFields,
+      report: CanvasWorkReportSchema.refine(
+        (report) => report.completion === 'partial',
+      ),
     }).strict(),
     SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('failed'),
+      failure: CanvasWorkFailureSchema.optional(),
     }).strict(),
     SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('cancelled'),
@@ -113,8 +267,28 @@ export const SpecializedWorkTerminalResultSchema = z.discriminatedUnion(
       kind: z.literal('refused'),
       reason: z.literal('active-conflict'),
     }).strict(),
-  ],
-);
+  ])
+  .refine(
+    (value) =>
+      new TextEncoder().encode(JSON.stringify({ json: value })).byteLength <=
+      CANVAS_WORK_MAX_RESULT_BYTES,
+    'Canvas work result exceeds the transport byte limit',
+  );
+
+/** An observation deadline is not an execution terminal. Retry the identical invocation. */
+export const SpecializedWorkInvocationResultSchema = z.union([
+  SpecializedWorkTerminalResultSchema,
+  z
+    .object({
+      kind: z.literal('pending'),
+      invocationId: SpecializedWorkInvocationIdSchema,
+      retryAfterMs: z.number().int().min(0).max(5_000),
+    })
+    .strict(),
+]);
+export type SpecializedWorkInvocationResult = z.infer<
+  typeof SpecializedWorkInvocationResultSchema
+>;
 
 export const SpecializedWorkScopeOpenedEventSchema = z
   .object({
@@ -138,7 +312,7 @@ export const specializedWorkContract = {
         request: SpecializedWorkInvocationRequestSchema,
       }).strict(),
     )
-    .output(SpecializedWorkTerminalResultSchema),
+    .output(SpecializedWorkInvocationResultSchema),
   observe: oc
     .input(SpecializedWorkExecutorCapabilityInputSchema)
     .output(eventIterator(SpecializedWorkExecutorEventSchema)),

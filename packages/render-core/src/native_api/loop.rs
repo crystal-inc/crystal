@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 
-use crate::export::pdf::{PdfExportError, PdfExportFailure};
 use crate::render::{Clock, FrameType, InstantClock, RenderState};
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 #[cfg(debug_assertions)]
@@ -28,8 +27,9 @@ use super::host::{
     control_state, RegistrationAckHook, RenderDrivePolicy, RenderHostControl, RenderSettleError,
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
-use super::messages::{Msg, PdfExportOutcome, Reply};
+use super::messages::{Msg, ReadDependency, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
+use super::presentation::PresentationTracker;
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -341,6 +341,59 @@ impl RenderTraceState {
         let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
     }
 
+    fn record_frame_diagnostics(
+        &mut self,
+        frame_id: u64,
+        duration_us: u32,
+        metrics: &crate::metrics::FrameMetrics,
+        text: &crate::diagnostics::TextDiagnosticsSnapshot,
+        present: &super::present_metrics::NativePresentMetrics,
+    ) {
+        use super::frame_diagnostics::{frame_diagnostic_samples, METRIC_COUNT, SCOPE_ID, SITE_ID};
+        // Stop can race the render. Never start a new detailed record set after it.
+        if !self.runtime.control().is_recording_active()
+            || frame_id > TRACE_V2_MAX_JSON_SAFE_INTEGER
+        {
+            return;
+        }
+        let samples = frame_diagnostic_samples(metrics, text, present, duration_us);
+        for (index, chunk) in samples
+            .chunks(crate::trace::generated_schema_v2::TRACE_V2_MAX_SUBJECT_SAMPLES)
+            .enumerate()
+        {
+            let mut record = TraceRecord::new(
+                TRACE_RECORD_KIND_CANVAS_EVENT,
+                TRACE_PRIORITY_PERFORMANCE,
+                SCOPE_ID,
+            );
+            record.site_id = SITE_ID;
+            record.action_id = TRACE_ACTION_PROCESS;
+            record.subject_id = TRACE_SUBJECT_FRAME;
+            record.reason_id = TRACE_REASON_MANUAL;
+            record.native_frame_id = frame_id;
+            record.count = (index + 1) as u32;
+            record.sample_count = chunk.len() as u8;
+            record.samples[..chunk.len()].copy_from_slice(chunk);
+            record.sample_total = METRIC_COUNT as u32;
+            record.cause_count = self.contributors.count;
+            record.cause_refs[..record.cause_count as usize]
+                .copy_from_slice(&self.contributors.refs[..record.cause_count as usize]);
+            if let Some(context) = self.context.as_ref() {
+                copy_scalar_context(&mut record, context);
+            }
+            let _ = self.runtime.record(record);
+        }
+        // Derive the bounded drain from this catalog, with the same four-record
+        // causal/loss allowance. A fixed 16-record budget strands the last shard
+        // once diagnostics grow, especially on frames without a new commit.
+        let records = METRIC_COUNT
+            .div_ceil(crate::trace::generated_schema_v2::TRACE_V2_MAX_SUBJECT_SAMPLES)
+            + 4;
+        let _ = self.runtime.drain_point(
+            TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES * records,
+        );
+    }
+
     fn presented(&mut self, native_frame_id: u64, duration_us: u32, frame_type: FrameType) {
         if !self.contributors.has_pending() {
             return;
@@ -571,6 +624,17 @@ trait FrameCycle {
 
     fn end_frame(&mut self) -> FramePresentOutcome;
 
+    /// End a FULL frame under observation: `presented` runs only once the
+    /// target has actually shown it. A target that cannot prove that drops the
+    /// callback uncalled and ends the frame as usual.
+    fn end_frame_observed(
+        &mut self,
+        presented: super::PresentedFrameCallback,
+    ) -> FramePresentOutcome {
+        drop(presented);
+        self.end_frame()
+    }
+
     fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
         super::gpu_metrics::GpuTimingDrain::default()
     }
@@ -603,6 +667,13 @@ impl FrameCycle for RenderFrameCycle<'_> {
         self.target.end_frame(self.ctx)
     }
 
+    fn end_frame_observed(
+        &mut self,
+        presented: super::PresentedFrameCallback,
+    ) -> FramePresentOutcome {
+        self.target.end_frame_observed(self.ctx, presented)
+    }
+
     fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
         self.target.drain_gpu_timing()
     }
@@ -616,8 +687,22 @@ fn drive_frame_cycle(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> PresentAttempt {
+    #[cfg(debug_assertions)]
+    let diagnostics_generation = trace
+        .as_ref()
+        .map_or(0, |trace| trace.runtime.control().recording_generation());
+    #[cfg(debug_assertions)]
+    let diagnostics_active = diagnostics_generation != 0;
+    #[cfg(debug_assertions)]
+    {
+        crate::diagnostics::set_enabled(diagnostics_active);
+        if diagnostics_active {
+            crate::diagnostics::reset();
+        }
+    }
     let started_ms = clock.now_ms();
     recorder.cycle_started(started_ms);
     gpu.set_supported(cycle.supports_gpu_timing());
@@ -629,7 +714,15 @@ fn drive_frame_cycle(
     recorder.drawable_acquired(clock.now_ms());
     let frame_type = cycle.render(budget_ms, clock);
     recorder.render_returned(clock.now_ms());
-    if cycle.end_frame() == FramePresentOutcome::Failed {
+    // A Full frame is the only one a presentation can be claimed for; a partial
+    // frame leaves the scene generation unproven however it is shown.
+    let outcome = match presentation {
+        Some(presentation) if frame_type == FrameType::Full => {
+            cycle.end_frame_observed(presentation.completion())
+        }
+        _ => cycle.end_frame(),
+    };
+    if outcome == FramePresentOutcome::Failed {
         if let Some(presentations) = presentations {
             presentations.failed();
         }
@@ -650,6 +743,17 @@ fn drive_frame_cycle(
     if let Some(trace) = trace {
         let duration_us =
             ((presented_ms - started_ms).max(0.0) * 1_000.0).min(u32::MAX as f64) as u32;
+        if diagnostics_active
+            && trace.runtime.control().recording_generation() == diagnostics_generation
+        {
+            trace.record_frame_diagnostics(
+                _frame_id.expect("runtime trace requires the shared presentation sequence"),
+                duration_us,
+                &crate::metrics::frame_metrics(),
+                &crate::diagnostics::snapshot(),
+                &recorder.snapshot(),
+            );
+        }
         trace.presented(
             _frame_id.expect("runtime trace requires the shared presentation sequence"),
             duration_us,
@@ -659,6 +763,7 @@ fn drive_frame_cycle(
     PresentAttempt::Presented(frame_type)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn present_one_frame(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,
@@ -668,6 +773,7 @@ fn present_one_frame(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> PresentAttempt {
     drive_frame_cycle(
@@ -677,11 +783,13 @@ fn present_one_frame(
         recorder,
         gpu,
         presentations,
+        presentation,
         #[cfg(debug_assertions)]
         trace,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run_thread(
     mut state: RenderState,
     mut ctx: DirectContext,
@@ -697,10 +805,13 @@ pub(crate) fn run_thread(
     let clock = InstantClock::new();
     let mut present = PresentRecorder::new();
     let mut gpu = GpuRecorder::new();
+    // Capability belongs to the target, even before its first render cycle.
+    gpu.set_supported(target.supports_gpu_timing());
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
     let mut presentations = PendingPresentations::default();
+    let mut presentation = PresentationTracker::new();
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
 
@@ -729,6 +840,22 @@ pub(crate) fn run_thread(
 
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::ReadPresentationState { reply }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let snapshot = presentation.snapshot();
+                // A drawable/command buffer may have been unavailable at the
+                // previous attempt. Re-arm painting; the read is never itself proof.
+                if state.has_background()
+                    && snapshot.scene_generation > 0
+                    && snapshot.presented_scene_generation != Some(snapshot.scene_generation)
+                {
+                    dirty = true;
+                }
+                let _ = reply.send(snapshot);
+            }
             Some(Msg::WaitUntilFull {
                 max_frames,
                 max_wall_time_ms,
@@ -750,6 +877,7 @@ pub(crate) fn run_thread(
                     &mut present,
                     &mut gpu,
                     Some(&mut presentations),
+                    Some(&presentation),
                     &control,
                     render_drive,
                     #[cfg(debug_assertions)]
@@ -762,6 +890,7 @@ pub(crate) fn run_thread(
                     drop(message);
                     continue;
                 };
+                let dependency = message.read_dependency();
                 let message = if state.has_background() {
                     message
                 } else {
@@ -770,8 +899,12 @@ pub(crate) fn run_thread(
                     };
                     message
                 };
+                let prepared = match dependency {
+                    ReadDependency::Text(id) => state.prepare_text_read(id),
+                    _ => false,
+                };
                 if render_drive == RenderDrivePolicy::Autonomous
-                    && message.is_readback()
+                    && dependency == ReadDependency::Surface
                     && dirty
                     && state.has_background()
                     && render_until_full_internal(
@@ -783,6 +916,7 @@ pub(crate) fn run_thread(
                         &mut present,
                         &mut gpu,
                         Some(&mut presentations),
+                        Some(&presentation),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     )
@@ -801,7 +935,8 @@ pub(crate) fn run_thread(
                     &mut presentations,
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
-                ) {
+                ) || prepared {
+                    presentation.advance();
                     dirty = true;
                 }
                 export_replies.publish_ready(&mut state);
@@ -818,6 +953,7 @@ pub(crate) fn run_thread(
                         &mut present,
                         &mut gpu,
                         Some(&mut presentations),
+                        Some(&presentation),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     ) {
@@ -847,6 +983,9 @@ pub(crate) fn run_thread(
     drop(ctx);
 }
 
+/// Answer the read-backs that CANNOT be answered before the host has a
+/// background (and therefore a paintable surface) with their documented empty
+/// value, and let everything else through to the state handler.
 pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
     match message {
         Msg::SavedLayerCount { reply } => {
@@ -855,27 +994,8 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
         Msg::ReadFrameMetrics { reply } => {
             let _ = reply.send(Vec::new());
         }
-        Msg::CaretRectFor { reply, .. } => {
-            let _ = reply.send([0.0; 3]);
-        }
-        Msg::SelectionRectsFor { reply, .. }
-        | Msg::TextLayoutSnapshot { reply, .. }
-        | Msg::SamplePixels { reply, .. } => {
+        Msg::SamplePixels { reply, .. } => {
             let _ = reply.send(Vec::new());
-        }
-        Msg::ExportNodePdf { reply, .. } => {
-            let _ = reply.send(PdfExportOutcome::Failed(PdfExportFailure::from(
-                PdfExportError::Serialization,
-            )));
-        }
-        Msg::PmPosAtPoint { reply, .. } => {
-            let _ = reply.send(0);
-        }
-        Msg::TextExtents { reply, .. } => {
-            let _ = reply.send([0.0; 2]);
-        }
-        Msg::MeasureLabel { reply, .. } => {
-            let _ = reply.send(0.0);
         }
         other => return Some(other),
     }
@@ -901,6 +1021,7 @@ pub(crate) fn render_until_full(
         recorder,
         gpu,
         None,
+        None,
         #[cfg(debug_assertions)]
         None,
     )
@@ -916,6 +1037,7 @@ fn render_until_full_internal(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     mut presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
 ) -> bool {
     loop {
@@ -928,6 +1050,7 @@ fn render_until_full_internal(
             recorder,
             gpu,
             presentations.as_deref_mut(),
+            presentation,
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -953,6 +1076,7 @@ fn handle(
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
+        Msg::ReadPresentationState { .. } => unreachable!("loop-owned presentation observation"),
         Msg::FrameCommit {
             buf,
             #[cfg(debug_assertions)]
@@ -1204,10 +1328,6 @@ fn handle(
             let _ = reply.send(state.text_layout_snapshot(id));
             false
         }
-        Msg::TextExtents { id, reply } => {
-            let _ = reply.send(state.text_extents(id));
-            false
-        }
         Msg::SamplePixels { x, y, w, h, reply } => {
             let _ = reply.send(state.sample_pixels(x, y, w, h));
             false
@@ -1308,6 +1428,7 @@ fn wait_explicit_until_full(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
     mut presentations: Option<&mut PendingPresentations>,
+    presentation: Option<&PresentationTracker>,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
@@ -1360,6 +1481,7 @@ fn wait_explicit_until_full(
             recorder,
             gpu,
             presentations.as_deref_mut(),
+            presentation,
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -1439,6 +1561,89 @@ mod trace_tests {
     }
 
     #[test]
+    fn active_recording_captures_details_for_frames_without_new_commits() {
+        let clock = InstantClock::new();
+        let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
+        let mut presentations = PendingPresentations::default();
+        let (mut trace, sink) = state();
+        trace.runtime.control().start_watchdog(1, 1000).unwrap();
+        let mut target = FakeFrameCycle {
+            drawable: true,
+            submit: FramePresentOutcome::Presented,
+            frame_type: FrameType::Full,
+        };
+        for _ in 0..2 {
+            drive_frame_cycle(
+                &mut target,
+                16.0,
+                &clock,
+                &mut recorder,
+                &mut gpu,
+                Some(&mut presentations),
+                None,
+                Some(&mut trace),
+            );
+        }
+        let records = drain(&sink);
+        for frame_id in 1..=2 {
+            let details: Vec<_> = records
+                .iter()
+                .filter(|r| r.site_id == 19 && r.native_frame_id == frame_id)
+                .collect();
+            assert_eq!(
+                details.len(),
+                super::super::frame_diagnostics::METRIC_COUNT.div_ceil(16),
+                "every presented frame needs all detail shards, even without a commit"
+            );
+            let samples: Vec<_> = details
+                .iter()
+                .flat_map(|r| &r.samples[..r.sample_count as usize])
+                .collect();
+            assert_eq!(samples.len(), super::super::frame_diagnostics::METRIC_COUNT);
+            let schema: serde_json::Value = serde_json::from_str(include_str!(
+                "../../schema/profiler-trace-v2.json"
+            ))
+            .unwrap();
+            let catalog = schema["diagnosticMetrics"]["rust.render.diagnostics"]
+                .as_array()
+                .unwrap();
+            for (value, metric) in samples.iter().zip(catalog) {
+                assert_eq!(Some(value.subject_id), metric["id"].as_u64());
+            }
+            for (i, record) in details.iter().enumerate() {
+                assert_eq!(record.count, (i + 1) as u32);
+                assert_eq!(record.sample_total as usize, samples.len());
+            }
+        }
+    }
+
+    #[test]
+    fn frame_details_are_absent_without_recording() {
+        let clock = InstantClock::new();
+        let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
+        let mut presentations = PendingPresentations::default();
+        let (mut trace, sink) = state();
+        let mut target = FakeFrameCycle {
+            drawable: true,
+            submit: FramePresentOutcome::Presented,
+            frame_type: FrameType::Full,
+        };
+        drive_frame_cycle(
+            &mut target,
+            16.0,
+            &clock,
+            &mut recorder,
+            &mut gpu,
+            Some(&mut presentations),
+            None,
+            Some(&mut trace),
+        );
+        assert!(!drain(&sink).iter().any(|r| r.site_id == 19));
+    }
+
+    #[test]
     fn pure_fake_target_success_uses_one_frame_id_for_reply_and_trace() {
         let clock = InstantClock::new();
         let mut recorder = PresentRecorder::new();
@@ -1464,6 +1669,7 @@ mod trace_tests {
                 &mut recorder,
                 &mut gpu,
                 Some(&mut presentations),
+                None,
                 Some(&mut trace),
             ),
             PresentAttempt::Presented(FrameType::Full),
@@ -1509,6 +1715,7 @@ mod trace_tests {
                 &mut gpu,
                 Some(&mut presentations),
                 None,
+                None,
             ),
             PresentAttempt::MissingDrawable,
         );
@@ -1543,6 +1750,7 @@ mod trace_tests {
                 &mut recorder,
                 &mut gpu,
                 Some(&mut presentations),
+                None,
                 Some(&mut trace),
             ),
             PresentAttempt::SubmitFailed,

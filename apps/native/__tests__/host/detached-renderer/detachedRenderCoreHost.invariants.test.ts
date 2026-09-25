@@ -214,6 +214,13 @@ function harness() {
       composers.push(composer);
       return composer;
     },
+    createTextMeasurementCore: () => ({
+      registerFont: vi.fn(),
+      textLayoutMetrics: vi.fn(() => null),
+      whenReady: vi.fn(async () => undefined),
+      teardown: vi.fn(),
+    }),
+    prepareCandidateGeometry: () => ({ ok: true }),
     now: () => 0,
   };
 
@@ -379,6 +386,7 @@ describe('detached native host state-machine properties', () => {
                 if (target) {
                   const work = Promise.resolve(
                     target.session.readiness.registerResources({
+                      graph: {} as SceneGraph,
                       requiredResources: [],
                       source: SOURCE,
                       signal: new AbortController().signal,
@@ -387,6 +395,7 @@ describe('detached native host state-machine properties', () => {
                   );
                   if (target.stage === 'created') {
                     await work;
+                    target.serializer = fakes.serializers.at(-1)!;
                     target.stage = 'resources';
                   } else {
                     await rejection(work);
@@ -395,9 +404,14 @@ describe('detached native host state-machine properties', () => {
                 break;
               case 'apply':
                 if (target) {
+                  if (target.stage === 'resources') {
+                    await target.session.readiness.prepareGeometry({
+                      signal: new AbortController().signal,
+                      remainingMs: 100,
+                    });
+                  }
                   const work = Promise.resolve(
                     target.session.readiness.applySnapshot({
-                      graph: {} as SceneGraph,
                       selection: { rootIds: ['root'] },
                       viewport: VIEWPORT,
                       signal: new AbortController().signal,
@@ -406,7 +420,6 @@ describe('detached native host state-machine properties', () => {
                   );
                   if (target.stage === 'resources') {
                     await work;
-                    target.serializer = fakes.serializers.at(-1)!;
                     target.stage = 'applied';
                   } else {
                     await rejection(work);

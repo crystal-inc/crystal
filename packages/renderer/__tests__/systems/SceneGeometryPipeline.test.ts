@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createNode,
   textSchema,
   type NodeComponents,
 } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
@@ -15,11 +15,18 @@ import {
   type GeometryStage,
   type SceneGeometryPlan,
 } from '../../src/systems/SceneGeometryProjection';
+import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
+import { GeometryResourcePendingError } from '../../src/geometry-projection';
+
+afterEach(() => {
+  setActiveTextLayoutMetricsProvider(null);
+});
 
 function readGraph(graph: SceneGraphLike): GeometryReadView {
   return {
     getNode: (id) => graph.getNode(id),
+    getParentId: (id) => graph.getNode(id)?.parentId,
     getChildIds: (id) => graph.getChildIds(id),
     getRootIds: () => graph.getRootIds(),
   };
@@ -111,25 +118,21 @@ describe('SceneGeometryProjection pipeline', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
       children: {
-        layout: {
-          ...DEFAULT_LAYOUT_CONFIG,
-          mode: 'horizontal',
-          widthSizing: 'fixed',
-          heightSizing: 'fixed',
-          paddingTop: 0,
-          paddingRight: 0,
-          paddingBottom: 0,
-          paddingLeft: 0,
-          gap: 0,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          distribution: { mode: 'packed', gap: 0 },
         },
       },
     });
     const group = createNode('group', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       layoutChild: {
-        sizingAlongPrimary: 'fill',
-        sizingAlongCross: 'fixed',
-        isAbsolute: false,
+        sizing: { horizontal: 'fill', vertical: 'fixed' },
+        participation: 'flow',
+        bounds: { horizontal: {}, vertical: {} },
       },
     });
     const first = createNode('rect', {
@@ -160,7 +163,12 @@ describe('SceneGeometryProjection pipeline', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       children: {
-        layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal', gap: 20 },
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          distribution: { mode: 'packed', gap: 20 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
       },
     });
     const first = createNode('rect', {
@@ -231,6 +239,23 @@ describe('SceneGeometryProjection pipeline', () => {
   });
 
   it('projects every text auto-resize mode from one canonical measurement route', () => {
+    // The route is the installed {@link TextLayoutMetricsProvider}, and it is
+    // the ONLY one: with none installed the stage writes nothing at all, so a
+    // mode taking a number it does not own would have to take it from here.
+    // The measurement is fractional on purpose — every axis a mode owns is
+    // ceiled (129.25 -> 130, 364.5 -> 365, 121.5 -> 122), restoring the
+    // lower-bound guarantee that a box must never be narrower than its own
+    // content (see `textIntrinsicSize.ts#ceilContentExtent`).
+    const measured = { width: 129.25, height: 364.5 };
+    setActiveTextLayoutMetricsProvider({
+      internFont: () => 0,
+      measureText: (request) => ({
+        revision: request.revision,
+        logicalSize: measured,
+        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+      }),
+    });
+
     const graph = createStandaloneSceneGraph();
     const both = createNode('text', {
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
@@ -260,16 +285,17 @@ describe('SceneGeometryProjection pipeline', () => {
     const result = new SceneGeometryProjection().project(readGraph(graph));
 
     expect(result.patches.get(both.id)?.transform).toMatchObject({
-      width: expect.any(Number),
-      height: expect.any(Number),
+      width: 130,
+      height: 365,
     });
-    expect(result.patches.get(both.id)!.transform!.width).toBeGreaterThan(1);
     expect(result.patches.get(height.id)?.transform).toMatchObject({
       width: 80,
+      height: 365,
     });
-    expect(result.patches.get(height.id)!.transform!.height).toBeGreaterThan(1);
-    expect(result.patches.get(width.id)!.transform!.width).toBeGreaterThan(1);
-    expect(result.patches.get(width.id)?.transform?.height).toBe(20);
+    expect(result.patches.get(width.id)?.transform).toMatchObject({
+      width: 130,
+      height: 122,
+    });
     expect(result.patches.has(fixed.id)).toBe(false);
   });
 
@@ -294,7 +320,7 @@ describe('SceneGeometryProjection pipeline', () => {
     expect(result.patches.has(child.id)).toBe(false);
   });
 
-  it('bounds a non-converging extension stage and reports the responsible stage', () => {
+  it('detects a periodic extension stage and reports the responsible stage', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
@@ -320,13 +346,74 @@ describe('SceneGeometryProjection pipeline', () => {
       maxPasses: 3,
     }).project(readGraph(graph), { invalidatedIds: [node.id] });
 
-    expect(result.passes).toBe(3);
+    expect(result.passes).toBe(2);
     expect(result.diagnostics).toEqual([
       expect.objectContaining({
-        kind: 'non-convergence',
+        kind: 'cycle',
         stages: ['oscillating-test-stage'],
+        period: 2,
       }),
     ]);
+  });
+
+  it('fails closed while a geometry resource is pending', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    graph.addNode(node);
+    const pending: GeometryStage = {
+      name: 'text-measurement',
+      project() {
+        throw new GeometryResourcePendingError('font:Inter:400:normal');
+      },
+    };
+
+    const result = new SceneGeometryProjection({ stages: [pending] }).project(
+      readGraph(graph),
+    );
+
+    expect(result.patches.size).toBe(0);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        kind: 'resource-pending',
+        stages: ['text-measurement'],
+        resourceKeys: ['font:Inter:400:normal'],
+      }),
+    ]);
+  });
+
+  it('[AL-E2E-NEST-003] rejects a measured nested plan when the source revision changes during a stage', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    graph.addNode(node);
+    const stale: GeometryStage = {
+      name: 'stale-measurement',
+      project({ read }) {
+        const current = read.getNode(node.id)!.components.transform;
+        graph.updateComponent(node.id, 'transform', { ...current, width: 30 });
+        return new Map([[node.id, { transform: { ...current, width: 20 } }]]);
+      },
+    };
+    const liveRead: GeometryReadView = {
+      ...readGraph(graph),
+      getRevision: () => graph.getVersion(),
+    };
+
+    const result = new SceneGeometryProjection({ stages: [stale] }).project(
+      liveRead,
+    );
+
+    expect(result.patches.size).toBe(0);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        kind: 'stale-revision',
+        stages: ['stale-measurement'],
+      }),
+    ]);
+    expect(graph.getNode(node.id)?.components.transform.width).toBe(30);
   });
 });
 
@@ -336,7 +423,12 @@ describe('SceneGeometrySystem ownership', () => {
     const frame = createNode('frame', {
       transform: { x: 0, y: 0, width: 100, height: 40, rotation: 0 },
       children: {
-        layout: { ...DEFAULT_LAYOUT_CONFIG, mode: 'horizontal', gap: 20 },
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          distribution: { mode: 'packed', gap: 20 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
       },
     });
     const first = createNode('rect', {
@@ -405,7 +497,7 @@ describe('SceneGeometrySystem ownership', () => {
     expect(commitEphemeral).not.toHaveBeenCalled();
     expect(graph.getNode(node.id)?.components.transform.width).toBe(10);
     expect(system.getDiagnostics()).toEqual([
-      expect.objectContaining({ kind: 'non-convergence' }),
+      expect.objectContaining({ kind: 'cycle', period: 2 }),
     ]);
   });
 });

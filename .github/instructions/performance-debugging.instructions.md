@@ -1,0 +1,1 @@
+../../.oneagent/rules/performance-debugging.md

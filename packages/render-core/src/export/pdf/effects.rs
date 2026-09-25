@@ -18,7 +18,7 @@ use crate::render::effects::{
 };
 use crate::render::instances::snapshot_base_matrix;
 use crate::render::text::{
-    effective_layout_box, override_text_data, text_extent_height, text_stroke, CachedText,
+    effective_layout_box, override_text_data, text_paint_extent, text_stroke, CachedText,
     OccurrenceTextLayoutKey, OccurrenceTextSource, TextLayoutProvider,
 };
 use crate::render::transform::local_matrix;
@@ -270,7 +270,7 @@ impl ProjectionBuildJob {
             let (box_w, box_h) =
                 effective_layout_box(text.auto_resize, (effective.w, effective.h), None);
             OccurrenceTextLayoutKey::new(
-                pool.scene_revision(),
+                text_source.revision(pool, job.source_id),
                 text_source,
                 box_w,
                 box_h,
@@ -925,7 +925,7 @@ impl ProjectionOverrides {
     }
 
     fn policy(&self) -> crate::render::paint::OverridePolicyView<'_> {
-        crate::render::paint::OverridePolicyView::new(&self.values, &[], 0)
+        crate::render::paint::OverridePolicyView::new(&self.values)
     }
 }
 
@@ -1392,19 +1392,21 @@ impl EffectSubtreeBoundsPlan {
             let eff = modifiers.effective_local(shape);
             let reach = body_painted_outset_per_side(shape);
             let [left, top, right, bottom] = reach;
-            let body_height = if matches!(shape.kind, crate::scene::shape::Kind::Text) {
-                text_extent_height(
-                    eff.h,
-                    text_layout.layout(nid).map(|layout| layout.total_height),
-                )
-            } else {
-                eff.h
-            };
+            // A text node's body is the region it PAINTS, in four directions —
+            // the same `text_paint_extent` the tile index and the cull cover, so
+            // an island planned here cannot be narrower than the region the
+            // renderer would have painted into it.
+            let [body_l, body_t, body_r, body_b] =
+                if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+                    text_paint_extent(shape.text.as_ref(), eff.w, eff.h, text_layout.layout(nid))
+                } else {
+                    [0.0, 0.0, eff.w, eff.h]
+                };
             let mut union = valid_aabb(Aabb {
-                x: -left,
-                y: -top,
-                w: eff.w + left + right,
-                h: body_height + top + bottom,
+                x: body_l - left,
+                y: body_t - top,
+                w: (body_r - body_l) + left + right,
+                h: (body_b - body_t) + top + bottom,
             });
             let descendant_clip = (matches!(shape.kind, crate::scene::shape::Kind::Frame)
                 && shape.clip_content)

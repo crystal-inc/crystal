@@ -1,3 +1,6 @@
+import { nodeSceneTarget } from '@repo/engine/scene';
+import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
+import { buildSelectionHitGeometry } from '../../../src/interactions/helpers/selectionHitGeometry';
 import { describe, it, expect } from 'vitest';
 import { collectSelectionChrome } from '../../../src/render-core/chrome/collectSelectionChrome';
 import {
@@ -102,6 +105,72 @@ function flatBoxCorners(box: FlatChromeBox): Point[] {
 const SELECTION_COLOR = 0x3b82f680;
 
 describe('collectSelectionChrome', () => {
+  it('checks the whole selection capability once regardless of its parent scope count', () => {
+    function reads(split: boolean): number {
+      const parent = makeNode('parent', {}, 'frame');
+      const a = makeNode('a');
+      const b = { ...makeNode('b'), parentId: split ? parent.id : null };
+      const graph = makeGraph({ parent, a, b });
+      let count = 0;
+      const targetContexts = [a, b].map(node => ({
+        target: nodeSceneTarget(node.id),
+        get node() { count++; return node; },
+      }));
+      collectSelectionChrome({
+        selectedIds: new Set(['a','b']), graph, presence: noPresence,
+        worldTransformCache: new WorldTransformCache(), selectionColor: SELECTION_COLOR,
+        dropTargetFrameId: null, targetContexts,
+      });
+      return count;
+    }
+    const together = reads(false);
+    expect(together).toBeGreaterThan(0);
+    expect(reads(true)).toBe(together);
+  });
+
+  it('publishes one shared transform box across parents and hover contours on members', () => {
+    const left = makeNode('left', { x: 100, y: 10 }, 'frame');
+    const right = makeNode('right', { x: 400, y: 30 }, 'frame');
+    const a = { ...makeNode('a', {}, 'ellipse'), parentId: 'left' };
+    const b = { ...makeNode('b', { x: 20, y: 20 }), parentId: 'right' };
+    const graph = makeGraph({ left, right, a, b });
+    const input = {
+      selectedIds: new Set(['a', 'b']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    };
+    const result = collectSelectionChrome(input);
+    expect(result.selection.filter((s) => s.isPrimary)).toHaveLength(1);
+    expect(result.sizeBadges).toHaveLength(1);
+    expect(result.selection.filter((s) => s.showHandles)).toHaveLength(1);
+    const outlines = result.selection.filter((s) => !s.isPrimary);
+    for (const [index, id] of ['a', 'b'].entries()) {
+      const hover = collectHoverChrome({
+        ...input,
+        hoveredId: id,
+        tool: 'move',
+      });
+      expect(outlines[index]).toMatchObject({
+        showHandles: false,
+        handleMask: 0,
+        contour: hover?.contour,
+      });
+    }
+    const geometry = buildSelectionHitGeometry({
+      ...input,
+      editingNodeId: null,
+      hoveredId: null,
+      viewport: { x: 0, y: 0, scale: 1 },
+    });
+    expect(geometry.handles).toHaveLength(8);
+    expect(geometry.corners).toHaveLength(4);
+    expect(geometry.scopes).toHaveLength(2);
+    expect(geometry.scopes[0]?.box).toEqual(geometry.scopes[1]?.box);
+  });
+
   it('returns null when nothing is selected', () => {
     const graph = makeGraph({ a: makeNode('a') });
     const result = collectSelectionChrome({
@@ -326,7 +395,7 @@ describe('collectSelectionChrome', () => {
    * The two frames are at different offsets and the members are different
    * sizes, so a hull would be a single box wider than either of these.
    */
-  it('draws one handle-bearing box and one badge per scope', () => {
+  it('draws one handle-bearing box and one badge across parent scopes', () => {
     const graph = makeGraph({
       f1: makeNode(
         'f1',
@@ -357,17 +426,13 @@ describe('collectSelectionChrome', () => {
     });
 
     const primary = result.selection.filter((s) => s.showHandles);
-    expect(primary).toHaveLength(2);
+    expect(primary).toHaveLength(1);
     expect(primary.map((s) => ({ ...s.bbox }))).toEqual([
-      { x: 600, y: 400, w: 100, h: 100, rotation: 0, skew: 0 },
-      { x: 1150, y: 850, w: 200, h: 100, rotation: 0, skew: 0 },
+      { x: 600, y: 400, w: 750, h: 550, rotation: 0, skew: 0 },
     ]);
     for (const box of primary) expect(box.handleMask).toBe(ALL_HANDLES_MASK);
     // One badge per box, each reporting its OWN size.
-    expect(result.sizeBadges.map((b) => b.text)).toEqual([
-      '100 × 100',
-      '200 × 100',
-    ]);
+    expect(result.sizeBadges.map((b) => b.text)).toEqual(['750 × 550']);
   });
 
   it('uses the component accent for a selected instance', () => {
@@ -453,7 +518,7 @@ describe('collectSelectionChrome', () => {
     );
   });
 
-  it('keeps every selection record blue when a component node is selected with an ordinary sibling', () => {
+  it('uses a blue shared box and preserves each member hover accent in a mixed selection', () => {
     const component = makeNode('component', {}, 'frame');
     component.components.componentVariant = { coordinates: {} };
     const ordinary = makeNode('ordinary', { x: 200 });
@@ -469,15 +534,22 @@ describe('collectSelectionChrome', () => {
 
     expect(result.selection).toHaveLength(3);
     expect(
-      result.selection.every((record) => !record.usesComponentAccent),
+      result.selection
+        .filter((record) => record.isPrimary)
+        .every((record) => !record.usesComponentAccent),
     ).toBe(true);
+    expect(result.selection.filter((record) => !record.isPrimary).map(
+      (record) => record.usesComponentAccent,
+    )).toEqual([true, false]);
+    expect(result.sizeBadges[0]?.color).toBe((SELECTION_COLOR | 0xff) >>> 0);
+
   });
 
   it.each([
     ['component scope first', ['component-child', 'ordinary-child']],
     ['ordinary scope first', ['ordinary-child', 'component-child']],
   ] as const)(
-    'resolves the component accent independently per parent: %s',
+    'preserves member hover accents inside the shared box: %s',
     (_order, selectedOrder) => {
       const componentParent = makeNode(
         'component-parent',
@@ -515,13 +587,15 @@ describe('collectSelectionChrome', () => {
       });
 
       const componentScopeRecords = result.selection.filter(
-        (record) => !record.isDropTarget && record.bbox.x < 500,
+        (record) =>
+          !record.isPrimary && !record.isDropTarget && record.bbox.x < 500,
       );
       const ordinaryScopeRecords = result.selection.filter(
-        (record) => !record.isDropTarget && record.bbox.x > 500,
+        (record) =>
+          !record.isPrimary && !record.isDropTarget && record.bbox.x > 500,
       );
-      expect(componentScopeRecords).toHaveLength(2);
-      expect(ordinaryScopeRecords).toHaveLength(2);
+      expect(componentScopeRecords).toHaveLength(1);
+      expect(ordinaryScopeRecords).toHaveLength(1);
       expect(
         componentScopeRecords.every((record) => record.usesComponentAccent),
       ).toBe(true);
@@ -703,6 +777,49 @@ describe('collectSelectionChrome', () => {
   });
 
   /**
+   * SPEC INVARIANT 11 — selection chrome is the LOGICAL box, and legal ink
+   * overhang stays visible outside it.
+   *
+   * A text node paints outside its own box: the measured Lobster reference at
+   * 100 px has a logical box of 583 × 125 with ink running from x = -1 out to
+   * x = 585.9 and down to y = 126. Render-core's tile index, tile cull and
+   * export framing all cover that ink so it is never clipped — and the
+   * selection frame must NOT follow it. A user dragging the handles is resizing
+   * the node, not the swash.
+   *
+   * The guard is structural as much as numeric: `collectSelectionChrome` takes
+   * no ink, extent or layout input of any kind, so there is nothing an ink
+   * measurement could reach it through. Making the box "fit the ink" would have
+   * to change this call site, which is why the exact logical numbers are pinned
+   * here.
+   */
+  it('reports the LOGICAL box for a text node whose ink overhangs it', () => {
+    const graph = makeGraph({
+      t: makeNode('t', { x: 40, y: 60, width: 583, height: 125 }, 'text'),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['t']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+
+    expect(result.selection).toHaveLength(1);
+    expect(result.selection[0]!.bbox).toEqual({
+      x: 40,
+      y: 60,
+      w: 583,
+      h: 125,
+      rotation: 0,
+      skew: 0,
+    });
+    // …and the badge reports the logical size, not the painted one.
+    expect(result.sizeBadges[0]!.text).toBe('583 × 125');
+  });
+
+  /**
    * A gesture profile that hides the outline hides EVERY outline this collector
    * draws for the selection — the handle-bearing box per scope AND the light
    * per-member outlines a multi-selection adds on top of it. The two are
@@ -731,6 +848,31 @@ describe('collectSelectionChrome', () => {
     });
     expect(hidden.selection).toEqual([]);
     expect(hidden.sizeBadges).toEqual([]);
+  });
+
+  it('keeps large multi-selections to their aggregate scope box', () => {
+    const nodes: Record<string, BaseNode> = {};
+    const selectedIds = new Set<string>();
+    for (let i = 0; i < 2_001; i += 1) {
+      const id = `node-${i}`;
+      nodes[id] = makeNode(id, { x: i * 2 });
+      selectedIds.add(id);
+    }
+
+    const result = collectSelectionChrome({
+      selectedIds,
+      dropTargetFrameId: null,
+      graph: makeGraph(nodes),
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+
+    expect(result.selection).toHaveLength(1);
+    expect(result.selection[0]).toMatchObject({
+      isPrimary: true,
+      showHandles: true,
+    });
   });
 
   /**

@@ -98,8 +98,10 @@ function applyPlannedEditIntent(
       return;
     }
     if (plan.intent.kind === 'set-binding-source') {
+      const source = write.sources[write.bindingKey];
+      if (source === undefined) return;
       writeValueSourceEntries(graph, write.nodeId, [
-        { target: plan.intent.binding, ...plan.intent.source },
+        { target: plan.intent.binding, ...source },
       ]);
       return;
     }

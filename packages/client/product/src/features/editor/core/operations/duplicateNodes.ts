@@ -7,6 +7,7 @@ import {
   type DuplicateForestFailure,
 } from '@repo/engine/operations';
 import { nodeSceneTargets } from '@repo/engine/scene';
+import { materializeSceneGeometry } from '@repo/renderer';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -19,9 +20,8 @@ export interface DuplicateNodesData {
 /**
  * Convert the engine's typed duplicate-forest failure into the operation's
  * `duplicate-failed` error, with enough detail to identify the offending
- * source id. This is the ONLY conversion this module performs — a
- * programming error (a thrown exception) is never caught here and never
- * laundered into an expected duplicate failure.
+ * source id. A throw inside the action (e.g. a failed geometry projection)
+ * is caught by `duplicateNodes` after the action has rolled back.
  */
 function duplicateFailure(
   error: DuplicateForestFailure,
@@ -93,19 +93,30 @@ export async function duplicateNodes(
   const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
   if (!prepared.ok) return duplicateFailure(prepared.error);
 
-  return runWorkspaceAction(
-    doc,
-    'Duplicate',
-    (): OperationResult<DuplicateNodesData> => {
-      const materialized = prepared.prepared.materialize(
-        requireGraph(),
-        new Map(),
-      );
-      if (!materialized.ok) return duplicateFailure(materialized.error);
-      useSelectionStore
-        .getState()
-        .setSelection(nodeSceneTargets(materialized.rootIds));
-      return { ok: true, data: { rootIds: [...materialized.rootIds] } };
-    },
-  );
+  try {
+    return await runWorkspaceAction(
+      doc,
+      'Duplicate',
+      (): OperationResult<DuplicateNodesData> => {
+        const graph = requireGraph();
+        const materialized = prepared.prepared.materialize(graph, new Map());
+        if (!materialized.ok) return duplicateFailure(materialized.error);
+        // A duplicate inserted into current Flex changes the owning island.
+        // Persist its one validated fixpoint in the same atomic action.
+        materializeSceneGeometry(graph, materialized.rootIds);
+        useSelectionStore
+          .getState()
+          .setSelection(nodeSceneTargets(materialized.rootIds));
+        return { ok: true, data: { rootIds: [...materialized.rootIds] } };
+      },
+    );
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'duplicate-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
 }

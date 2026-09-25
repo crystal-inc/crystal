@@ -15,12 +15,14 @@ describe('native platform resolution', () => {
     const tauriConfig = JSON.parse(
       readFileSync(join(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8'),
     ) as {
-      app: { security: { assetProtocol: { enable: boolean; scope: string[] } } };
+      app: {
+        security: { assetProtocol: { enable: boolean; scope: string[] } };
+      };
       build: { devUrl: string };
     };
 
     expect(nativeDevServer).toEqual({
-      host: '127.0.0.1',
+      host: 'localhost',
       port: 5172,
       strictPort: true,
     });
@@ -38,17 +40,35 @@ describe('native platform resolution', () => {
       join(process.cwd(), 'src-tauri/Cargo.toml'),
       'utf8',
     );
-    const tauriDependency = nativeManifest.match(/^tauri\s*=\s*\{[^}]*\}$/m)?.[0];
+    const tauriDependency = nativeManifest.match(
+      /^tauri\s*=\s*\{[^}]*\}$/m,
+    )?.[0];
 
     expect(tauriDependency).toContain('"protocol-asset"');
   });
 
   it('allows the 48px webview titlebar to start native window dragging', () => {
     const capability = JSON.parse(
-      readFileSync(join(process.cwd(), 'src-tauri/capabilities/default.json'), 'utf8'),
+      readFileSync(
+        join(process.cwd(), 'src-tauri/capabilities/default.json'),
+        'utf8',
+      ),
     ) as { permissions: string[] };
 
-    expect(capability.permissions).toContain('core:window:allow-start-dragging');
+    expect(capability.permissions).toContain(
+      'core:window:allow-start-dragging',
+    );
+  });
+
+  it('allows files selected by the native dialog to be read lazily', () => {
+    const capability = JSON.parse(
+      readFileSync(
+        join(process.cwd(), 'src-tauri/capabilities/default.json'),
+        'utf8',
+      ),
+    ) as { permissions: string[] };
+
+    expect(capability.permissions).toContain('fs:allow-read-file');
   });
 
   it('selects the target-specific probe from an extensionless platform import', () => {

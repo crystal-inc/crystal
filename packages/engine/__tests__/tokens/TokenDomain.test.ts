@@ -21,6 +21,7 @@ const EXPECTED_TYPES = [
   'fontWeight',
   'textCase',
   'textDecoration',
+  'boolean',
   'typography',
   'shadow',
   'stroke',
@@ -29,10 +30,22 @@ const EXPECTED_TYPES = [
 describe('TokenDomain', () => {
   it('exposes the complete concrete catalog once in stable product order', () => {
     expect(TOKEN_DOMAIN.types.map(({ type }) => type)).toEqual(EXPECTED_TYPES);
-    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(17);
+    expect(new Set(TOKEN_DOMAIN.types.map(({ type }) => type)).size).toBe(18);
     expect(TOKEN_DOMAIN.types.every(({ label }) => label.length > 0)).toBe(
       true,
     );
+  });
+
+  it('exposes boolean variables for effective visibility bindings', () => {
+    expect(TOKEN_DOMAIN.create('boolean')).toEqual({
+      type: 'boolean',
+      value: { type: 'boolean', source: 'false' },
+      complete: true,
+    });
+    expect(TOKEN_DOMAIN.forProperty('appearance.visible')).toMatchObject({
+      resolvedKind: 'boolean',
+      types: ['boolean'],
+    });
   });
 
   it('creates a complete draft from the registry default and prepares it', () => {
@@ -183,7 +196,9 @@ describe('TokenDomain', () => {
     // authorable — but no Token type applies to it since `string` left the
     // model, so the reference lane is empty rather than absent.
     expect(TOKEN_DOMAIN.forProperty('text.content')?.types).toEqual([]);
-    expect(TOKEN_DOMAIN.forProperty('appearance.visible')?.types).toEqual([]);
+    expect(TOKEN_DOMAIN.forProperty('appearance.visible')?.types).toEqual([
+      'boolean',
+    ]);
     expect(
       TOKEN_DOMAIN.forProperty('unknown.property' as TokenPropertyTarget),
     ).toBeNull();

@@ -13,6 +13,9 @@ export interface LayersDragRowProps {
   isDropTarget?: boolean;
   insertLineBefore?: boolean;
   insertLineAfter?: boolean;
+  /** Position in the whole tree — see `LayersRowProps`. Scalars, so memo holds. */
+  posInSet?: number;
+  setSize?: number;
 }
 
 /**
@@ -28,6 +31,8 @@ export const LayersDragRow = memo(function LayersDragRow({
   isDropTarget,
   insertLineBefore,
   insertLineAfter,
+  posInSet,
+  setSize,
 }: LayersDragRowProps) {
   return (
     <DraggableRow
@@ -43,6 +48,8 @@ export const LayersDragRow = memo(function LayersDragRow({
         depth={depth}
         hasChildren={hasChildren}
         isDropTarget={isDropTarget}
+        posInSet={posInSet}
+        setSize={setSize}
       />
     </DraggableRow>
   );

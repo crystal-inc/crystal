@@ -14,7 +14,7 @@ use crate::export::pdf::{
     PdfExportError, PdfExportFailure, PdfImageMemoryBudget, PdfImageResolution, PdfImageResolver,
     PdfTextLayouts, ProjectionBuildJob, ProjectionBuildStep, RasterIsland, SkiaTypefaceEmbedder,
 };
-use crate::render::engine::providers::{ExportAssets, RenderedInstances};
+use crate::render::engine::providers::{ExportAssets, RenderedInstances, TextLayouts};
 use crate::render::engine::raster::ensure_cpu_source;
 use crate::render::engine::resources::pinned_assets::AssetStore;
 use crate::render::engine::resources::pinned_fonts::{
@@ -908,7 +908,6 @@ impl RenderState {
         match bake_effect_island_target(
             &mut self.ctx,
             &job.assets,
-            &job.fonts,
             projection,
             job.island_bounds
                 .as_ref()
@@ -972,9 +971,15 @@ impl RenderState {
                 job.image_budget.remaining_bytes(),
             );
         }
-        let Some((origin_x, origin_y, w, h)) =
-            export_bounds(&shapes, &job.modifiers, job.node_id, job.contents_only)
-        else {
+        let Some((origin_x, origin_y, w, h)) = export_bounds(
+            &shapes,
+            &job.modifiers,
+            // The projection's OWN layouts, laid out for THIS export — so the page
+            // frames around where each text node's marks actually land.
+            &TextLayouts(&text_layouts, &override_text_layouts),
+            job.node_id,
+            job.contents_only,
+        ) else {
             return Err(match shapes.get(job.node_id) {
                 None => PdfExportError::UnknownNode,
                 Some(shape) if !shape.visible => PdfExportError::HiddenRoot,
@@ -1161,7 +1166,6 @@ impl RenderState {
         let effect_islands = Self::bake_effect_islands(
             &mut self.ctx,
             &self.assets,
-            &self.fonts,
             &projection,
             &mut image_budget,
             framing == ExportFraming::DocumentRegion,
@@ -1203,11 +1207,18 @@ impl RenderState {
             );
         }
 
-        // Page size + world→page base — REUSED from the raster export path so the
-        // two framings can never diverge.
-        let Some((origin_x, origin_y, w, h)) =
-            export_bounds(&self.pool, &export_modifiers, id, contents_only)
-        else {
+        // Page size + world→page base — the SAME `export_bounds` the raster export
+        // frames with, so the two framings cannot diverge in their rule. They can
+        // differ in one input: PDF asks with the layouts it owns (always complete),
+        // while the raster export asks before its own text is laid out and has only
+        // the frame's working set — see `node_export_start`.
+        let Some((origin_x, origin_y, w, h)) = export_bounds(
+            &self.pool,
+            &export_modifiers,
+            &TextLayouts(&text_layouts, &override_text_layouts),
+            id,
+            contents_only,
+        ) else {
             // Distinguish the hard errors the emitter would otherwise raise once a
             // page exists: no node, hidden root, or a degenerate box.
             return match self.pool.get(id) {
@@ -1251,8 +1262,7 @@ impl RenderState {
     fn bake_effect_islands(
         ctx: &mut skia_safe::gpu::DirectContext,
         assets: &crate::render::engine::AssetStore,
-        fonts: &crate::text::fonts::FontStore,
-        projection: &EffectSubtreeProjection<'_>,
+            projection: &EffectSubtreeProjection<'_>,
         budget: &mut PdfImageMemoryBudget,
         vectorize_instances: bool,
     ) -> Result<std::collections::HashMap<u32, RasterIsland>, PdfExportError> {
@@ -1310,7 +1320,6 @@ impl RenderState {
             if let Some(island) = bake_effect_island_target(
                 ctx,
                 assets,
-                fonts,
                 projection,
                 &bounds,
                 budget,
@@ -1329,7 +1338,6 @@ impl RenderState {
 fn bake_effect_island_target(
     ctx: &mut skia_safe::gpu::DirectContext,
     assets: &crate::render::engine::AssetStore,
-    fonts: &crate::text::fonts::FontStore,
     projection: &EffectSubtreeProjection<'_>,
     bounds: &EffectSubtreeBoundsPlan,
     budget: &mut PdfImageMemoryBudget,
@@ -1403,7 +1411,6 @@ fn bake_effect_island_target(
             &projected_modifiers,
             &images,
             &instances,
-            fonts,
             projection,
             projected_id,
             &geo.base,

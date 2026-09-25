@@ -95,7 +95,7 @@ pub fn selection_draw_plan(
             continue;
         }
         let is_secondary = !sel.is_primary && !sel.show_handles && !sel.is_drop_target;
-        if is_secondary {
+        if is_secondary && sel.contour.is_empty() {
             if secondary >= cap {
                 continue;
             }
@@ -141,8 +141,17 @@ mod selection_plan_tests {
         }
     }
 
+    #[test]
+    fn member_contours_are_not_dropped_by_the_legacy_box_cap() {
+        let mut item = sel(1.0, false);
+        item.contour = vec![crate::scene::chrome_state::ChromeContourVertex::default(); 4];
+        let selections = vec![item; 200];
+        assert_eq!(selection_draw_plan(&selections, &vp(), 0).len(), 200);
+    }
+
     fn sel(x: f32, primary: bool) -> ChromeSelection {
         ChromeSelection {
+            contour: Vec::new(),
             bbox: ChromeBox { x, y: 10.0, w: 50.0, h: 50.0, rotation: 0.0, skew: 0.0 },
             uses_component_accent: false,
             is_primary: primary,

@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   NativeInvokeQueue,
   type NativeInvokeCoalescedEvent,
+  type NativeInvokeTimingEvent,
 } from '../../src/host/render-core/NativeInvokeQueue';
 
 function deferred<T>() {
@@ -13,6 +14,10 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
+
+afterEach(() => vi.unstubAllEnvs());
+
+const recordingToken = Symbol();
 
 const ref = (producerSeq: number) => ({ producerId: 1, producerSeq });
 
@@ -229,5 +234,159 @@ describe('NativeInvokeQueue causal coalescing', () => {
     expect(events.mock.calls[0]![0].supersededDigest).toBe(
       4_555_521_106_228_552,
     );
+  });
+});
+
+describe('NativeInvokeQueue development timing', () => {
+  it('takes no clocks when replacing work retained from a stopped recording', async () => {
+    let token: symbol | null = recordingToken;
+    const now = vi.fn(() => 10);
+    const gate = deferred<unknown>();
+    const queue = new NativeInvokeQueue(
+      (command) => (command === 'barrier' ? gate.promise : Promise.resolve(0)),
+      (command) => (command === 'frame_commit' ? command : null),
+      undefined,
+      { recordingToken: () => token, now, onTiming: () => {} },
+    );
+    void queue.invoke('barrier');
+    const pending = queue.invoke('frame_commit', 1);
+    token = null;
+    now.mockClear();
+    expect(queue.invoke('frame_commit', 2)).toBe(pending);
+    gate.resolve(0);
+    await pending;
+    expect(now).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'takes no diagnostic clocks when production=%s or recording is off',
+    async (production) => {
+      if (production) vi.stubEnv('DEV', false);
+      const now = vi.fn(() => 10);
+      const onTiming = vi.fn();
+      const queue = new NativeInvokeQueue(
+        () => Promise.resolve('ok'),
+        () => null,
+        undefined,
+        {
+          recordingToken: () => (production ? recordingToken : null),
+          now,
+          onTiming,
+        },
+      );
+      await expect(queue.invoke('frame_commit')).resolves.toBe('ok');
+      expect(now).not.toHaveBeenCalled();
+      expect(onTiming).not.toHaveBeenCalled();
+    },
+  );
+
+  it('retains rejections and closed pending work without reporting a late acknowledgement twice', async () => {
+    let now = 0;
+    const gate = deferred<unknown>();
+    const events: NativeInvokeTimingEvent[] = [];
+    const queue = new NativeInvokeQueue(
+      () => gate.promise,
+      () => null,
+      undefined,
+      {
+        recordingToken: () => recordingToken,
+        now: () => now,
+        onTiming: (event) => events.push(event),
+      },
+    );
+    const active = queue.invoke('active');
+    const pending = queue.invoke('pending');
+    const activeOutcome = expect(active).rejects.toBe('closed');
+    const pendingOutcome = expect(pending).rejects.toBe('closed');
+    now = 15;
+    queue.close('closed');
+    await activeOutcome;
+    await pendingOutcome;
+    gate.resolve(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(events.map((event) => [event.command, event.phase])).toEqual([
+      ['active', 'dispatch'],
+      ['active', 'closed'],
+      ['pending', 'closed'],
+    ]);
+    expect(events.at(-1)).toMatchObject({ queueWaitMs: 15, totalMs: 15 });
+    expect(events.at(-1)).not.toHaveProperty('serviceMs');
+
+    const rejected = new NativeInvokeQueue(
+      () => Promise.reject('native failed'),
+      () => null,
+      undefined,
+      {
+        recordingToken: () => recordingToken,
+        now: () => now,
+        onTiming: (event) => events.push(event),
+      },
+    );
+    await expect(rejected.invoke('failed')).rejects.toBe('native failed');
+    expect(events.at(-1)?.phase).toBe('rejected');
+  });
+
+  it('keeps instrumentation failures out of queue dispatch and settlement', async () => {
+    const queue = new NativeInvokeQueue(
+      () => Promise.resolve('ok'),
+      () => null,
+      undefined,
+      {
+        recordingToken: () => recordingToken,
+        now: () => 0,
+        onTiming: () => {
+          throw new Error('observer');
+        },
+      },
+    );
+    await expect(queue.invoke('first')).resolves.toBe('ok');
+    await expect(queue.invoke('second')).resolves.toBe('ok');
+  });
+
+  it('separates original queue age, surviving wait, and acknowledgement service time', async () => {
+    let now = 0;
+    const gate = deferred<unknown>();
+    const acknowledgement = deferred<unknown>();
+    const events: NativeInvokeTimingEvent[] = [];
+    const queue = new NativeInvokeQueue(
+      (command) =>
+        command === 'barrier' ? gate.promise : acknowledgement.promise,
+      (command) => (command === 'frame_commit' ? command : null),
+      undefined,
+      {
+        recordingToken: () => recordingToken,
+        now: () => now,
+        onTiming: (event) => events.push(event),
+      },
+    );
+    void queue.invoke('barrier');
+    now = 10;
+    const original = queue.invoke('frame_commit', 1);
+    now = 30;
+    expect(queue.invoke('frame_commit', 2)).toBe(original);
+    now = 50;
+    gate.resolve(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(events.filter((event) => event.command === 'frame_commit')).toEqual([
+      expect.objectContaining({
+        phase: 'dispatch',
+        queueWaitMs: 40,
+        survivorWaitMs: 20,
+        backlogAtEnqueue: 1,
+        pendingAtDispatch: 0,
+        coalescedTotal: 1,
+      }),
+    ]);
+    expect(events.at(-1)).not.toHaveProperty('serviceMs');
+    now = 80;
+    acknowledgement.resolve('ok');
+    await expect(original).resolves.toBe('ok');
+    expect(events.at(-1)).toMatchObject({
+      phase: 'fulfilled',
+      queueWaitMs: 40,
+      survivorWaitMs: 20,
+      serviceMs: 30,
+      totalMs: 70,
+    });
   });
 });

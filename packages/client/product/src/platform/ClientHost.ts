@@ -10,6 +10,40 @@ import type {
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
+export interface FilePickerFilter {
+  readonly label: string;
+  /** Lower-case extensions without a leading dot. */
+  readonly extensions: readonly string[];
+  readonly mediaTypes?: readonly string[];
+}
+
+export interface PickFilesRequest {
+  readonly selection: 'single' | 'multiple';
+  readonly filters?: readonly FilePickerFilter[];
+}
+
+export interface PickedFile {
+  readonly name: string;
+  readonly size?: number;
+  readonly mediaType?: string;
+  /** Native-only reference for features that hand a local path to another process. */
+  readonly localReference?: LocalFileReference;
+  /** Materializes file bytes only when the consumer is ready to process them. */
+  toFile(): Promise<File>;
+}
+
+export type PickFilesResult =
+  | {
+      readonly status: 'selected';
+      readonly files: readonly [PickedFile, ...PickedFile[]];
+    }
+  | { readonly status: 'cancelled' }
+  | {
+      readonly status: 'failed';
+      readonly code: 'unavailable' | 'busy' | 'system';
+      readonly retryable: boolean;
+    };
+
 export interface LocalFileReference {
   readonly path: string;
   readonly name: string;
@@ -49,7 +83,8 @@ export interface FileHost {
     filename: string,
     mimeType: string,
   ): Promise<SaveResult>;
-  pickLocalFiles?(): Promise<readonly LocalFileReference[]>;
+  pickFiles(request: PickFilesRequest): Promise<PickFilesResult>;
+  readonly exposesLocalFileReferences?: true;
   subscribeLocalFileDrag?(
     listener: (event: LocalFileDragEvent) => void,
   ): Promise<() => void>;
@@ -69,7 +104,10 @@ export interface ToolbarGlassRect {
 export type ToolbarGlassMode = 'liquid' | 'vibrancy' | 'unavailable';
 
 export interface ToolbarGlassHost {
-  sync(rects: readonly ToolbarGlassRect[], viewportHeight: number): Promise<ToolbarGlassMode>;
+  sync(
+    rects: readonly ToolbarGlassRect[],
+    viewportHeight: number,
+  ): Promise<ToolbarGlassMode>;
   clear(): Promise<void>;
 }
 
@@ -205,6 +243,27 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
    */
   setCanvasActive(active: boolean): void;
   teardown(): void;
+  /**
+   * Resolves when this host's own asynchronous preparation is complete, or
+   * rejects when it cannot be. The mount awaits it before starting the engine.
+   *
+   * The web path has always had this shape — `load()` returns a promise and
+   * nothing is projected until it resolves — while the native host constructs
+   * synchronously and had nothing to wait for. It does now: it holds an
+   * in-webview render-core for text measurement, and Scene Geometry writes NO
+   * text box while there is no measurement authority. Starting the engine first
+   * would leave a text node created in that window at the size it was seeded
+   * with, which for a click-created node is `0 × 0`.
+   *
+   * A METHOD rather than a promise property, so a host whose preparation can
+   * fail only mints a rejectable promise once someone actually asks — a host
+   * constructed and discarded (a test double) never turns a failed preparation
+   * into an unhandled rejection.
+   *
+   * Optional, so a host with nothing to prepare (and every existing test
+   * double) needs no change.
+   */
+  whenReady?(): Promise<void>;
 }
 
 export interface WebRenderCoreLoadCallbacksV1 {

@@ -8,6 +8,8 @@ import {
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { getClientHost } from '@/platform';
+import { useTheme } from '@/features/editor/core/hooks/useTheme';
+import { resolveWorkSurfaceColor } from '@/shared/work-surface';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
@@ -19,11 +21,11 @@ const E2EBridge =
         })),
       )
     : null;
-const FrontierRenderE2EBridge =
+const CandidateRenderE2EBridge =
   import.meta.env.VITE_E2E === 'true'
     ? lazy(() =>
-        import('@/features/e2e-fixtures/frontier-render/FrontierRenderE2EBridge').then(
-          (module) => ({ default: module.FrontierRenderE2EBridge }),
+        import('@/features/e2e-fixtures/candidate-render/CandidateRenderE2EBridge').then(
+          (module) => ({ default: module.CandidateRenderE2EBridge }),
         ),
       )
     : null;
@@ -33,6 +35,7 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
   const { background } = useCanvasPreferences();
+  const { theme } = useTheme();
   const paintsDomBackground = getClientHost().renderer.kind === 'wasm';
   // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
@@ -59,24 +62,29 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
           <E2EBridge />
         </Suspense>
       ) : null}
-      {FrontierRenderE2EBridge ? (
+      {CandidateRenderE2EBridge ? (
         <Suspense fallback={null}>
-          <FrontierRenderE2EBridge />
+          <CandidateRenderE2EBridge />
         </Suspense>
       ) : null}
       <div
         ref={containerRef}
         className='absolute inset-0'
         style={
-          paintsDomBackground ? { backgroundColor: background.color } : undefined
+          paintsDomBackground
+            ? {
+                backgroundColor: resolveWorkSurfaceColor(
+                  background.color,
+                  theme,
+                ),
+              }
+            : undefined
         }
         onDragEnter={handlers.onDragEnter}
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}
       >
-        <ReactProfilerBoundary id='canvas'>
-          {children}
-        </ReactProfilerBoundary>
+        <ReactProfilerBoundary id='canvas'>{children}</ReactProfilerBoundary>
         {/* The render-core fatal state is NOT mounted here — this container sits
             inside the shell's `z-0` canvas layer, whose stacking context would
             pin the message under the chrome drawn over it. It belongs to the

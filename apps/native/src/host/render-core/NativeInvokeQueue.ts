@@ -1,4 +1,7 @@
-export type NativeInvoke = (command: string, args?: unknown) => Promise<unknown>;
+export type NativeInvoke = (
+  command: string,
+  args?: unknown,
+) => Promise<unknown>;
 
 interface PendingInvoke {
   command: string;
@@ -8,6 +11,7 @@ interface PendingInvoke {
   resolve(value: unknown): void;
   reject(reason: unknown): void;
   causal: PendingCausalAggregate | undefined;
+  timing?: PendingTiming;
 }
 
 interface PendingCausalAggregate {
@@ -33,6 +37,40 @@ export interface NativeInvokeCoalescedEvent {
 export type NativeInvokeCoalescedObserver = (
   event: NativeInvokeCoalescedEvent,
 ) => void;
+
+/** Development-only observations; no command arguments or result data are retained. */
+export interface NativeInvokeTimingEvent {
+  readonly command: string;
+  readonly invocationSeq: number;
+  readonly phase: 'dispatch' | 'fulfilled' | 'rejected' | 'closed';
+  readonly queueWaitMs: number;
+  readonly survivorWaitMs: number;
+  /** Dispatch-to-acknowledgement/closure time; absent while merely dispatched. */
+  readonly serviceMs?: number;
+  readonly totalMs: number;
+  readonly backlogAtEnqueue: number;
+  readonly pendingAtDispatch: number;
+  readonly coalescedTotal: number;
+  readonly cause?: NativeInvokeCausalMetadata;
+}
+
+export interface NativeInvokeDiagnostics {
+  recordingToken(): symbol | null;
+  now(): number;
+  onTiming(event: NativeInvokeTimingEvent): void;
+}
+
+interface PendingTiming {
+  recordingToken: symbol;
+  invocationSeq: number;
+  enqueuedAt: number;
+  survivorAt: number;
+  dispatchedAt?: number;
+  backlogAtEnqueue: number;
+  pendingAtDispatch: number;
+  coalescedTotal: number;
+  settled: boolean;
+}
 
 const MAX_SUPERSEDED_SAMPLE = 8;
 const MAX_SAFE_DIGEST = (1n << 53n) - 1n;
@@ -99,6 +137,51 @@ function supersedeSurvivor(aggregate: PendingCausalAggregate): void {
   );
 }
 
+function reportTiming(
+  next: PendingInvoke,
+  phase: NativeInvokeTimingEvent['phase'],
+  diagnostics: NativeInvokeDiagnostics | undefined,
+  pendingAtDispatch: number,
+): void {
+  if (!import.meta.env.DEV) return;
+  const timing = next.timing;
+  if (timing === undefined || timing.settled) return;
+  try {
+    if (timing.recordingToken !== diagnostics?.recordingToken()) {
+      next.timing = undefined;
+      return;
+    }
+    const now = diagnostics.now();
+    if (phase === 'dispatch') {
+      timing.dispatchedAt = now;
+      timing.pendingAtDispatch = pendingAtDispatch;
+    } else {
+      timing.settled = true;
+    }
+    const dispatch = timing.dispatchedAt ?? now;
+    diagnostics.onTiming({
+      command: next.command,
+      invocationSeq: timing.invocationSeq,
+      phase,
+      queueWaitMs: Math.max(0, dispatch - timing.enqueuedAt),
+      survivorWaitMs: Math.max(0, dispatch - timing.survivorAt),
+      ...(phase === 'dispatch' || timing.dispatchedAt === undefined
+        ? {}
+        : { serviceMs: Math.max(0, now - dispatch) }),
+      totalMs: Math.max(0, now - timing.enqueuedAt),
+      backlogAtEnqueue: timing.backlogAtEnqueue,
+      pendingAtDispatch: timing.pendingAtDispatch,
+      coalescedTotal: timing.coalescedTotal,
+      ...(next.causal?.surviving === undefined
+        ? {}
+        : { cause: next.causal.surviving }),
+    });
+  } catch {
+    next.timing = undefined;
+    // Clock/observer failures must never alter dispatch or promise settlement.
+  }
+}
+
 export class NativeInvokeQueue {
   private readonly invokeHost: NativeInvoke;
   private readonly keyFor: (command: string) => string | null;
@@ -109,14 +192,22 @@ export class NativeInvokeQueue {
   private closedReason: unknown = undefined;
   private readonly onCoalesced: NativeInvokeCoalescedObserver | undefined;
 
+  declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
+  declare private timingSequence: number;
+
   constructor(
     invokeHost: NativeInvoke,
     keyFor: (command: string) => string | null,
     onCoalesced?: NativeInvokeCoalescedObserver,
+    diagnostics?: NativeInvokeDiagnostics,
   ) {
     this.invokeHost = invokeHost;
     this.keyFor = keyFor;
     this.onCoalesced = onCoalesced;
+    if (import.meta.env.DEV) {
+      this.diagnostics = diagnostics;
+      this.timingSequence = 0;
+    }
   }
 
   invoke(
@@ -141,6 +232,21 @@ export class NativeInvokeQueue {
           } else if (normalizedMetadata !== undefined) {
             queued.causal = causalAggregate(normalizedMetadata);
           }
+          if (import.meta.env.DEV && queued.timing !== undefined) {
+            try {
+              if (
+                queued.timing.recordingToken !==
+                this.diagnostics!.recordingToken()
+              ) {
+                queued.timing = undefined;
+              } else {
+                queued.timing.survivorAt = this.diagnostics!.now();
+                queued.timing.coalescedTotal += 1;
+              }
+            } catch {
+              queued.timing = undefined;
+            }
+          }
           queued.args = args;
           return queued.promise;
         }
@@ -154,7 +260,7 @@ export class NativeInvokeQueue {
       resolve = resolvePromise;
       reject = rejectPromise;
     });
-    this.pending.push({
+    const pending: PendingInvoke = {
       command,
       args,
       key,
@@ -165,7 +271,28 @@ export class NativeInvokeQueue {
         normalizedMetadata === undefined
           ? undefined
           : causalAggregate(normalizedMetadata),
-    });
+    };
+    if (import.meta.env.DEV && this.diagnostics !== undefined) {
+      try {
+        const recordingToken = this.diagnostics.recordingToken();
+        if (recordingToken !== null) {
+          const now = this.diagnostics.now();
+          pending.timing = {
+            recordingToken,
+            invocationSeq: ++this.timingSequence,
+            enqueuedAt: now,
+            survivorAt: now,
+            backlogAtEnqueue: this.pending.length + Number(this.running),
+            pendingAtDispatch: 0,
+            coalescedTotal: 0,
+            settled: false,
+          };
+        }
+      } catch {
+        // Development instrumentation must never alter queue admission.
+      }
+    }
+    this.pending.push(pending);
     this.drain();
     return promise;
   }
@@ -176,8 +303,14 @@ export class NativeInvokeQueue {
     this.closedReason = reason;
     const active = this.active;
     this.active = null;
+    if (import.meta.env.DEV && active?.timing)
+      reportTiming(active, 'closed', this.diagnostics, this.pending.length);
     active?.reject(reason);
-    for (const pending of this.pending.splice(0)) pending.reject(reason);
+    for (const pending of this.pending.splice(0)) {
+      if (import.meta.env.DEV && pending.timing)
+        reportTiming(pending, 'closed', this.diagnostics, this.pending.length);
+      pending.reject(reason);
+    }
   }
 
   private drain(): void {
@@ -205,10 +338,37 @@ export class NativeInvokeQueue {
         // Development instrumentation must never alter queue dispatch.
       }
     }
-    const request = next.args === undefined
-      ? this.invokeHost(next.command)
-      : this.invokeHost(next.command, next.args);
-    request.then(next.resolve, next.reject).finally(() => {
+    if (import.meta.env.DEV && next.timing !== undefined) {
+      reportTiming(next, 'dispatch', this.diagnostics, this.pending.length);
+    }
+    const request =
+      next.args === undefined
+        ? this.invokeHost(next.command)
+        : this.invokeHost(next.command, next.args);
+    const settlement =
+      import.meta.env.DEV && next.timing !== undefined
+        ? request.then(
+            (value) => {
+              reportTiming(
+                next,
+                'fulfilled',
+                this.diagnostics,
+                this.pending.length,
+              );
+              next.resolve(value);
+            },
+            (reason) => {
+              reportTiming(
+                next,
+                'rejected',
+                this.diagnostics,
+                this.pending.length,
+              );
+              next.reject(reason);
+            },
+          )
+        : request.then(next.resolve, next.reject);
+    settlement.finally(() => {
       if (this.active === next) this.active = null;
       this.running = false;
       this.drain();

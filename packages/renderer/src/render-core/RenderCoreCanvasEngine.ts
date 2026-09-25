@@ -1,10 +1,17 @@
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
 import type { CanvasStateProvider } from '../types';
-import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
+import type {
+  SharedEngineContext,
+  EnginePlugin,
+  TextEditingShim,
+} from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { readCanvasBackgroundGesture } from '../core/canvasBackgroundGesture';
 import { cssToRgb24 } from '@repo/paint';
-import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
+import {
+  DirtyTracker,
+  ALL_SENTINEL as ALL_NODES_SENTINEL,
+} from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
@@ -35,6 +42,7 @@ import {
   type InputLatencySample,
   type InputVisualIdentity,
 } from './latency';
+import { notifyTextLayoutSnapshotGeneration } from './readback/activeTextLayoutSource';
 
 /** The empty GPU drain — shared so a host without a probe allocates nothing. */
 const NO_GPU_TIMINGS: readonly GpuFrameTiming[] = Object.freeze([]);
@@ -42,12 +50,18 @@ import {
   SCENE_GEOMETRY_SYSTEM_NAME,
   SceneGeometrySystem,
 } from '../systems/SceneGeometryProjection';
-import { installCanvasDensityWatcher, type CanvasDensityWatcher } from './canvasDensityWatcher';
+import {
+  installCanvasDensityWatcher,
+  type CanvasDensityWatcher,
+} from './canvasDensityWatcher';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
 import { RenderCoreViewportPublisher } from './engine/RenderCoreViewportPublisher';
 import { RenderCoreGraphBinding } from './engine/RenderCoreGraphBinding';
-import { RenderCoreFrameDriver, type RenderCoreFrameResult } from './engine/RenderCoreFrameDriver';
+import {
+  RenderCoreFrameDriver,
+  type RenderCoreFrameResult,
+} from './engine/RenderCoreFrameDriver';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
@@ -77,14 +91,6 @@ export {
 } from './readback/renderCoreFrameMetrics';
 
 /**
- * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,
- * `./RenderCoreHost`). This alias keeps existing imports (tests, setupEngine)
- * compiling. Prefer `RenderCoreHost` in new code — the host boundary is
- * transport-agnostic (WASM in-process OR Tauri IPC), no longer "a handle".
- */
-export type RenderCoreHandle = RenderCoreHost;
-
-/**
  * Surfaced via {@link RenderCoreCanvasEngine.setReloadRequiredSink} when the
  * render-core-audit P0 #19 recovery ladder determines the wasm binary and the
  * JS bundle disagree on the scene-delta wire format (a deployment skew — a
@@ -112,7 +118,12 @@ export type ReloadRequiredSink = (info: ReloadRequiredInfo) => void;
  */
 type TsFramePrelude = Pick<
   TsEngineTiming,
-  'graphBindMs' | 'pollMs' | 'flushMs' | 'systemsMs' | 'systems' | 'geometryStages'
+  | 'graphBindMs'
+  | 'pollMs'
+  | 'flushMs'
+  | 'systemsMs'
+  | 'systems'
+  | 'geometryStages'
 >;
 
 /** The prelude of a drive that ran no pre-push phases (`settleToFull`). */
@@ -172,6 +183,58 @@ export class RenderCoreCanvasEngine {
    */
   private densityWatcher: CanvasDensityWatcher | null = null;
   private destroyed = false;
+  private presentationEpoch = 0;
+  private presentationResetting = false;
+  private readonly presentationListeners = new Set<() => void>();
+
+  public subscribePresentationInvalidation(listener: () => void): () => void {
+    this.presentationListeners.add(listener);
+    return () => this.presentationListeners.delete(listener);
+  }
+
+  private invalidatePresentation(): void {
+    this.presentationEpoch += 1;
+    for (const listener of [...this.presentationListeners]) listener();
+  }
+
+  /** A stable live-graph capture, completed only by a native on-screen receipt. */
+  public async awaitPresentedScene(signal: AbortSignal): Promise<boolean> {
+    const epoch = this.presentationEpoch;
+    const core = this.core;
+    const graph = this.context?.state.getGraph();
+    const page = this.context?.state.getActivePageId();
+    let sceneChanged = false;
+    const localScene = this.context?.localScene;
+    const offScene = localScene?.subscribe(() => {
+      sceneChanged = true;
+    });
+    const graphVersion = graph?.getVersion();
+    const cleanup = () => {
+      offScene?.();
+      signal.removeEventListener('abort', cleanup);
+    };
+    signal.addEventListener('abort', cleanup, { once: true });
+    const current = () =>
+      !sceneChanged &&
+      graph?.getVersion() === graphVersion &&
+      !signal.aborted &&
+      !this.destroyed &&
+      !this.presentationResetting &&
+      epoch === this.presentationEpoch &&
+      core === this.core &&
+      graph === this.context?.state.getGraph() &&
+      page === this.context?.state.getActivePageId();
+    try {
+      if (!core?.awaitPresentedScene || !current()) return false;
+      if (!(await this.settleToFullApplied()) || !current()) return false;
+      await this.graphBinding.awaitPendingResourcePushes();
+      if (!(await this.settleToFullApplied()) || !current()) return false;
+      const receipt = await core.awaitPresentedScene(signal);
+      return receipt !== null && current();
+    } finally {
+      cleanup();
+    }
+  }
   /**
    * The ONE export channel this engine hands out (see `getExportChannel`).
    * render-core answers its export queue one request at a time, and the channel's
@@ -190,7 +253,7 @@ export class RenderCoreCanvasEngine {
   private wireTeardown: (() => void) | null = null;
 
   private canvas: HTMLCanvasElement | null = null;
-  private core: RenderCoreHandle | null = null;
+  private core: RenderCoreHost | null = null;
   /**
    * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
    * boundaries — a frame boundary says the renderer finished, which is a
@@ -237,8 +300,10 @@ export class RenderCoreCanvasEngine {
     // They share this single dep, so splitting them further is a change in
     // `RenderCoreGraphBinding`, not here.
     markDirty: () => this.markDirty('resource-push'),
+    markNodesDirty: (nodeIds) => this.markNodesDirty(nodeIds, 'fonts'),
     resetPushMemory: () => this.viewportPublisher.reset(),
-    signalReloadRequired: (code, reason) => this.signalReloadRequired(code, reason),
+    signalReloadRequired: (code, reason) =>
+      this.signalReloadRequired(code, reason),
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
@@ -278,12 +343,16 @@ export class RenderCoreCanvasEngine {
    * @param canvas the GL canvas render-core's WebGL surface is bound to. The host
    *               sizes it (device pixels) + runs `init_gl` before calling `init`.
    */
-  constructor(core: RenderCoreHandle, canvas: HTMLCanvasElement) {
+  constructor(core: RenderCoreHost, canvas: HTMLCanvasElement) {
     this.core = core;
     this.canvas = canvas;
   }
 
-  init(container: HTMLDivElement, stateProvider: CanvasStateProvider, presence: PresenceProvider): void {
+  init(
+    container: HTMLDivElement,
+    stateProvider: CanvasStateProvider,
+    presence: PresenceProvider,
+  ): void {
     if (this.destroyed) return;
     const canvas = this.canvas;
     const core = this.core;
@@ -340,9 +409,8 @@ export class RenderCoreCanvasEngine {
     // upscaling the whole frame: uniform blur on every node kind).
     this.densityWatcher = installCanvasDensityWatcher(container, applyDensity);
 
-    // The reporter routes every whole-scene resync — including `LodSystem`'s,
-    // which reaches the tracker directly from inside the systems pass and never
-    // touches `markDirty` — into the frame's wake attribution.
+    // Attribute every whole-scene resync, including direct tracker requests
+    // that do not pass through markDirty.
     this.dirtyTracker = new DirtyTracker(stateProvider, presence, (source) =>
       this.frameDriver.noteFullResync(source),
     );
@@ -373,6 +441,7 @@ export class RenderCoreCanvasEngine {
     // line — the shell keeps only its frame-loop driver.
     this.context = buildEngineContext({
       canvas,
+      interactionSurface: container,
       state: stateProvider,
       presence,
       dirtyTracker: this.dirtyTracker,
@@ -385,7 +454,10 @@ export class RenderCoreCanvasEngine {
     const ctx = this.context;
 
     // Bind the render-core scene pipeline to the active page's graph.
-    this.graphBinding.initialize(ctx, stateProvider.getGraph() as unknown as SceneGraph);
+    this.graphBinding.initialize(
+      ctx,
+      stateProvider.getGraph() as unknown as SceneGraph,
+    );
 
     // render-core paints from delta + chrome + presence. Systems and interactions
     // supply state and input behavior around that paint path.
@@ -489,7 +561,12 @@ export class RenderCoreCanvasEngine {
    * chrome → presence → background → `core.render`.
    */
   private renderCoreFrame(): RenderCoreFrameResult {
-    if (!this.dirtyTracker || !this.context || !this.core || !this.graphBinding.isReady()) {
+    if (
+      !this.dirtyTracker ||
+      !this.context ||
+      !this.core ||
+      !this.graphBinding.isReady()
+    ) {
       return { rendered: false, partial: false, visualIdentity: null };
     }
     const core = this.core;
@@ -530,7 +607,10 @@ export class RenderCoreCanvasEngine {
     const dirty = this.dirtyTracker.flush();
     const tFlushed = mark();
 
-    const shouldRun = this.frameDriver.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
+    const shouldRun = this.frameDriver.shouldRun(
+      dirty.isEmpty,
+      this.dirtyTracker.hasPending(),
+    );
     if (!shouldRun)
       return { rendered: false, partial: false, visualIdentity: null };
 
@@ -581,7 +661,12 @@ export class RenderCoreCanvasEngine {
         }
       : undefined;
     const visualIdentity = this.claimPixelFrameIdentity();
-    const result = this.pushAndRender(performance.now(), changedNodeIds, dirty, prelude);
+    const result = this.pushAndRender(
+      performance.now(),
+      changedNodeIds,
+      dirty,
+      prelude,
+    );
     const partial = result.code === RENDER_PARTIAL;
     if (partial) {
       this.pixelFrameInProgress = true;
@@ -612,10 +697,7 @@ export class RenderCoreCanvasEngine {
       return null;
     }
     const latest = this.latencyProbe.latestPendingIdentity();
-    if (
-      !latest ||
-      latest.inputSeq === this.lastCompletedPixelInputSeq
-    ) {
+    if (!latest || latest.inputSeq === this.lastCompletedPixelInputSeq) {
       return null;
     }
     return this.latencyProbe.claimLatestPendingIdentity();
@@ -643,7 +725,10 @@ export class RenderCoreCanvasEngine {
   } {
     const geometry = this.geometrySystem();
     if (!geometry) {
-      return { counters: ZERO_TS_ENGINE_COUNTERS, geometryStages: NO_STAGE_TIMINGS };
+      return {
+        counters: ZERO_TS_ENGINE_COUNTERS,
+        geometryStages: NO_STAGE_TIMINGS,
+      };
     }
     const stats = geometry.takeFrameStats();
     return {
@@ -668,11 +753,13 @@ export class RenderCoreCanvasEngine {
     // The latency probe follows the sink: it reads the drawing buffer, which is
     // real work, so it runs while somebody is watching and not otherwise.
     const core = this.core;
+    // Build policy belongs to the profiler owner, not to shared operation
+    // counters also imported by server-side geometry consumers.
+    setInteractionCostRecording(import.meta.env.DEV && sink !== null && core !== null);
     if (sink && core) {
       if (getInputLatencyHostPixelReadbackCapability(core) !== 'sync') {
         this.latencyProbe.setPixelSampler(null);
         this.latencyProbe.setEnabled(true);
-        setInteractionCostRecording(true);
         return;
       }
       // `samplePixel` may be async on an IPC host; the probe needs the answer
@@ -685,11 +772,9 @@ export class RenderCoreCanvasEngine {
         return pixel instanceof Promise ? null : pixel;
       });
       this.latencyProbe.setEnabled(true);
-      setInteractionCostRecording(true);
     } else {
       this.latencyProbe.setEnabled(false);
       this.latencyProbe.setPixelSampler(null);
-      setInteractionCostRecording(false);
     }
   }
 
@@ -784,10 +869,18 @@ export class RenderCoreCanvasEngine {
     // previews use, so the background previews live and commits once on release.
     const theme = this.context.state.getTheme();
     const bgOverride = readCanvasBackgroundGesture(this.context.presence);
-    const background = bgOverride ? cssToRgb24(bgOverride.color) : theme.background;
-    const backgroundPattern = bgOverride ? bgOverride.pattern : theme.backgroundPattern;
+    const background = bgOverride
+      ? cssToRgb24(bgOverride.color)
+      : theme.background;
+    const backgroundPattern = bgOverride
+      ? bgOverride.pattern
+      : theme.backgroundPattern;
     const pattern = backgroundPattern === 'plain' ? 1 : 0;
-    this.viewportPublisher.publishBackground(background, theme.dotColor, pattern);
+    this.viewportPublisher.publishBackground(
+      background,
+      theme.dotColor,
+      pattern,
+    );
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget
@@ -824,7 +917,14 @@ export class RenderCoreCanvasEngine {
     }
 
     // ── Render ───────────────────────────────────────────────────────────────
-    return { code: core.render(now, RENDER_BUDGET_MS), tsEngine };
+    const code = core.render(now, RENDER_BUDGET_MS);
+    if (
+      code >= 0 &&
+      core.textLayoutSnapshotAvailability !== 'async-cache'
+    ) {
+      notifyTextLayoutSnapshotGeneration();
+    }
+    return { code, tsEngine };
   }
 
   /**
@@ -896,7 +996,8 @@ export class RenderCoreCanvasEngine {
    *          (a scene that can't drain in `maxFrames` is itself a finding).
    */
   public settleToFull(maxFrames: number = SETTLE_MAX_FRAMES): boolean {
-    if (!this.core || !this.graphBinding.isReady() || !this.context) return false;
+    if (!this.core || !this.graphBinding.isReady() || !this.context)
+      return false;
     // A lost context can never paint — report not-drained without spinning.
     if (this.core.isContextLost()) return false;
 
@@ -917,7 +1018,9 @@ export class RenderCoreCanvasEngine {
    * drive once more so success means the acknowledged host state matches the
    * current scene rather than merely accepting the optimistic TS frame.
    */
-  public async settleToFullApplied(maxFrames: number = SETTLE_MAX_FRAMES): Promise<boolean> {
+  public async settleToFullApplied(
+    maxFrames: number = SETTLE_MAX_FRAMES,
+  ): Promise<boolean> {
     for (let pass = 0; pass < 3; pass += 1) {
       const drained = this.settleToFull(maxFrames);
       await this.graphBinding.awaitPendingDeltaApplications();
@@ -930,12 +1033,16 @@ export class RenderCoreCanvasEngine {
 
   /** Freeze input and wait for all interaction work started before reset. */
   public beginReset(): Promise<void> {
+    this.presentationResetting = true;
+    this.invalidatePresentation();
     return this.interactions.beginReset();
   }
 
   /** Re-enable input after the app-side reset transaction has settled. */
   public endReset(): void {
     this.interactions.endReset();
+    this.presentationResetting = false;
+    this.invalidatePresentation();
   }
 
   /** Push the camera into render-core from the current viewport + canvas size. */
@@ -999,9 +1106,15 @@ export class RenderCoreCanvasEngine {
     if (this.exportChannel) return this.exportChannel;
     const idResolver = (id: string) => this.graphBinding.resolvedExportNode(id);
     if (core.rasterExport) {
-      this.exportChannel = createRenderCoreExportChannel(core.rasterExport, idResolver);
+      this.exportChannel = createRenderCoreExportChannel(
+        core.rasterExport,
+        idResolver,
+      );
     } else if (core.exportTransport) {
-      this.exportChannel = createExportChannel(core.exportTransport, idResolver);
+      this.exportChannel = createExportChannel(
+        core.exportTransport,
+        idResolver,
+      );
     }
     return this.exportChannel;
   }
@@ -1035,12 +1148,23 @@ export class RenderCoreCanvasEngine {
     this.frameDriver.signalStateChange(source);
   }
 
+  /** Queue an exact node dependency set, preserving targeted geometry reflow. */
+  public markNodesDirty(
+    nodeIds: readonly string[],
+    source: WakeSource = 'unattributed',
+  ): void {
+    if (!this.dirtyTracker || nodeIds.length === 0) return;
+    for (const nodeId of nodeIds) this.dirtyTracker.markNode(nodeId);
+    this.frameDriver.signalStateChange(source);
+  }
+
   /**
    * Re-seed render-core after a context restore (the fresh `RenderState` has
    * empty pools). Arms a bulk on the next frame + wakes. The host's
    * `onContextRestored` calls this; the renderer never re-acquires GL itself.
    */
   public reapplyAfterRestore(): void {
+    this.invalidatePresentation();
     // `reinit_gl` installs a fresh request-id namespace. Retire every ticket
     // owned by the previous host generation before another request can reuse
     // the same numeric id, then lazily build a new transport on the next read.
@@ -1066,6 +1190,8 @@ export class RenderCoreCanvasEngine {
 
   destroy(): void {
     this.destroyed = true;
+    this.invalidatePresentation();
+    this.presentationListeners.clear();
 
     // Hand the latency seam back before anything else tears down: a pointer
     // event arriving mid-teardown must not reach a probe whose canvas is gone.

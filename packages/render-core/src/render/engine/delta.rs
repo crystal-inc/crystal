@@ -1,7 +1,7 @@
-use super::RenderState;
 use super::tile_space::clamped_bake_scale;
 use super::tiles::{invalidate_stale_textures, reindex_grid, update_subtree_tiles};
-use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
+use super::RenderState;
+use crate::scene::apply_delta_v2::{apply_delta_v2, AppliedDelta, DeltaError};
 use crate::scene::shapes_pool::ROOT_PARENT;
 use crate::tiles::grid::TileGrid;
 
@@ -26,114 +26,102 @@ pub(super) fn invalidate_variants_and_repaint_instances(
     dirty_variants: impl IntoIterator<Item = u32>,
 ) {
     for variant_id in dirty_variants {
+        #[cfg(test)]
+        {
+            state.variant_invalidation_counts_for_test.0 += 1;
+        }
         state.snapshot_pool.invalidate_variant(variant_id);
         for instance_id in state.pool.instances_of(variant_id) {
+            #[cfg(test)]
+            {
+                state.variant_invalidation_counts_for_test.1 += 1;
+            }
             update_subtree_tiles(state, instance_id);
         }
     }
 }
 
-/// Every variant whose drawn result this delta made stale.
-///
-/// `owning_variants_of` walks PARENTS, which finds the variant an edited node
-/// lives in. That is not the whole answer once components nest: a variant that
-/// contains an INSTANCE of another variant draws that other variant's content
-/// too. The inner variant is nowhere in the outer's ancestor chain — it is used
-/// BY it, not contained in it — so an edit to the inner one left the outer's
-/// instances alone: change an icon component and the button that uses it keeps
-/// showing the old icon.
-///
-/// So the parent walk is closed over the nesting graph — instances of a stale
-/// variant make THEIR owning variants stale, transitively. The worklist admits
-/// each variant once, so a cycle of components using each other terminates.
-pub(super) fn stale_variants(
+/// Close changed subtrees over reverse instance uses. A retained fact root is
+/// still a dependency even after its last external instance has been detached.
+/// Delta and font invalidation share this traversal; only their seeds differ.
+fn dependent_variant_roots(
     pool: &crate::scene::shapes_pool::ShapesPool,
-    applied: &AppliedDelta,
+    changed: impl IntoIterator<Item = u32>,
+    known_roots: impl IntoIterator<Item = u32>,
+    retained_root: impl Fn(u32) -> bool,
 ) -> std::collections::HashSet<u32> {
-    let mut stale: std::collections::HashSet<u32> =
-        applied.dirty_variants.iter().copied().collect();
-    for &id in &applied.upserted {
-        stale.extend(pool.owning_variants_of(id));
+    let mut stale: std::collections::HashSet<u32> = known_roots.into_iter().collect();
+    let mut pending: Vec<u32> = changed.into_iter().collect();
+    for &root in &stale {
+        pending.extend(pool.instances_of(root));
     }
-
-    let mut worklist: Vec<u32> = stale.iter().copied().collect();
-    while let Some(variant) = worklist.pop() {
-        for instance in pool.instances_of(variant) {
-            for owner in pool.owning_variants_of(instance) {
-                if stale.insert(owner) {
-                    worklist.push(owner);
-                }
+    while let Some(id) = pending.pop() {
+        let mut current = id;
+        for _ in 0..=10_000 {
+            if (pool.is_variant_key(current) || retained_root(current)) && stale.insert(current) {
+                pending.extend(pool.instances_of(current));
             }
+            let Some(shape) = pool.get(current) else {
+                break;
+            };
+            if shape.parent == ROOT_PARENT {
+                break;
+            }
+            current = shape.parent;
         }
     }
     stale
 }
 
-/// Everything one delta makes stale about the variants it touched: their cached
-/// subtree facts, their baked snapshots, and the tiles their instances sit in.
-///
-/// One staleness set, computed once. The facts (which props a variant subtree
-/// references, whether it reads the backdrop, which text it draws) are a summary
-/// of the same subtree the snapshot bakes, so anything that invalidates one
-/// invalidates the other — and dropping only the touched entries is what keeps a
-/// live edit from re-walking every component in the file on every frame.
-pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
-    evict_stale_variant_facts(state, applied);
-    // O(1) short-circuit: no instances in the scene → nothing DRAWS a variant, so
-    // no snapshot and no instance tiles are at stake. The facts above are, which
-    // is why they are dropped first: a component gets edited precisely while
-    // nothing uses it.
-    if state.pool.instance_count() == 0 {
-        return;
-    }
-    let dirty_variants = stale_variants(&state.pool, applied);
-    invalidate_variants_and_repaint_instances(state, dirty_variants);
+fn changed_variant_roots(
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    applied: &AppliedDelta,
+    retained_root: impl Fn(u32) -> bool,
+) -> std::collections::HashSet<u32> {
+    // These are already-captured identities, not subtree-walk starting points:
+    // walking each one's current ancestors would be quadratic in old depth and
+    // would substitute new ownership for the recorded pre-mutation chain.
+    let previous_roots = applied
+        .previous_ancestors
+        .iter()
+        .copied()
+        .filter(|&id| pool.is_variant_key(id) || retained_root(id));
+    dependent_variant_roots(
+        pool,
+        applied.upserted.iter().copied(),
+        applied.dirty_variants.iter().copied().chain(previous_roots),
+        &retained_root,
+    )
 }
 
-/// Drop the cached subtree facts this delta made stale.
-///
-/// NOT the same question as which snapshots to invalidate, and it took a bug to
-/// see why. A snapshot belongs to a variant something is an INSTANCE of, so
-/// `stale_variants` walks instance links to find it. The facts are a summary of
-/// a SUBTREE, and a subtree can be edited while nothing is an instance of it —
-/// delete the last instance of a component, give it a label, drag a fresh
-/// instance out, and the instance-link walk names nothing at either step. The
-/// summary then still describes the component as it was: its label never
-/// measured, a backdrop effect it gained never noticed, a property it now binds
-/// missing from the cache key, so every new instance hashes to the shared bake
-/// and none of them gets its own values.
-///
-/// So an UPSERT drops every cached ancestor of the touched node — which is
-/// exactly "a summary whose subtree changed" — and a REMOVE falls back to the
-/// blanket drop, because the parent chain that would attribute it is already
-/// gone by the time we are called. Removals are rare next to the per-frame edits
-/// this cache exists for, so the fallback costs nothing that matters.
-fn evict_stale_variant_facts(state: &mut RenderState, applied: &AppliedDelta) {
-    if applied.bulk {
-        return; // the bulk branch clears the whole map — a new id space
-    }
+/// Resolve dependencies against live graph roots and actual retained caches.
+/// Snapshot ownership survives some fact-cache invalidations, so neither cache
+/// alone is an authority for which dormant variant pixels still exist.
+pub(super) fn stale_variants(
+    state: &RenderState,
+    applied: &AppliedDelta,
+) -> std::collections::HashSet<u32> {
+    let snapshots: std::collections::HashSet<u32> =
+        state.snapshot_pool.retained_variant_ids().collect();
+    changed_variant_roots(&state.pool, applied, |id| {
+        state.variant_facts.contains_key(&id) || snapshots.contains(&id)
+    })
+}
+
+/// Invalidate one dependency closure for facts, snapshots and instance tiles.
+/// Compute it before eviction so dormant cached roots participate in the walk.
+pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
+    let dirty = stale_variants(state, applied);
     if !applied.removed.is_empty() {
+        // Removed parent chains are gone. Preserve the conservative fact reset.
         state.variant_facts.clear();
-        state.variant_refs_dirty = false;
-        return;
-    }
-    const MAX_HOPS: usize = 10_000;
-    for &id in &applied.upserted {
-        let mut current = id;
-        let mut hops = 0usize;
-        loop {
-            state.variant_facts.remove(&current);
-            let Some(shape) = state.pool.get(current) else { break };
-            if shape.parent == ROOT_PARENT || hops >= MAX_HOPS {
-                break;
-            }
-            current = shape.parent;
-            hops += 1;
+    } else {
+        for id in &dirty {
+            state.variant_facts.remove(id);
         }
     }
-    // The precise answer replaces the blanket one the apply raised in case it
-    // failed part-way; see `apply_deltas_inner`.
     state.variant_refs_dirty = false;
+    invalidate_variants_and_repaint_instances(state, dirty);
 }
 
 impl RenderState {
@@ -194,6 +182,8 @@ impl RenderState {
                 (0, changed)
             }
             Err(err) => {
+                self.text_layout.clear();
+                self.retained_text_layout.clear();
                 // A body-level rejection can occur after earlier records mutated
                 // the pool. Keep cache invalidation conservative, but never call
                 // the rejected frame identity-eligible.
@@ -221,6 +211,9 @@ impl RenderState {
     }
 
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
+        // Resolve modifier ancestry while the old graph is still intact. A delta
+        // can remove/reparent its seeds, including on partial body failure.
+        self.invalidate_pending_modifiers();
         // A scene mutation may change which component-property def-ids a variant
         // subtree references, whether one reads the backdrop, or what text it
         // draws, so the cached per-variant facts are stale — the passes that read
@@ -238,6 +231,7 @@ impl RenderState {
         let applied = apply_delta_v2(&mut self.pool, buf)?;
 
         if applied.bulk {
+            self.resource_needs = Default::default();
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
             // previous scene's dirty set).
@@ -246,6 +240,7 @@ impl RenderState {
             // these anyway (the pool's text versions reset), but clearing here
             // is the explicit new-scene reset.
             self.text_layout.clear();
+            self.retained_text_layout.clear();
             // A new id space: every cached fact describes a subtree that no
             // longer exists under that id.
             self.variant_facts.clear();
@@ -266,6 +261,7 @@ impl RenderState {
             self.textures.clear();
             self.bake_factors.clear();
             self.tile_content_versions.clear();
+            self.content_hash_cache.clear();
             // Drop any retained previous-generation snapshots too — they belong to the
             // OLD page; keeping them would let the settle under-layer ghost the previous
             // scene until the coverage-drain caught up.
@@ -280,6 +276,14 @@ impl RenderState {
             reindex_grid(self);
             self.baked_step = self.zoom_step;
             return Ok(true);
+        }
+
+        // Reclaim changed/deleted paragraphs immediately, including offscreen
+        // entries. Do this before tile extents read the new scene. Deletion also
+        // resets text versions, so reusing an id must never revive its old text.
+        for &id in applied.upserted.iter().chain(&applied.removed) {
+            self.text_layout.remove(&id);
+            self.retained_text_layout.take(id);
         }
 
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
@@ -332,7 +336,14 @@ mod tests {
     use crate::scene::shapes_pool::ShapesPool;
 
     fn node(id: u32, parent: u32) -> Shape {
-        Shape { id, parent, kind: Kind::Frame, w: 60.0, h: 60.0, ..Shape::default() }
+        Shape {
+            id,
+            parent,
+            kind: Kind::Frame,
+            w: 60.0,
+            h: 60.0,
+            ..Shape::default()
+        }
     }
 
     fn instance(id: u32, parent: u32, variant: u32) -> Shape {
@@ -343,7 +354,10 @@ mod tests {
     }
 
     fn upserted(ids: &[u32]) -> AppliedDelta {
-        AppliedDelta { upserted: ids.to_vec(), ..AppliedDelta::default() }
+        AppliedDelta {
+            upserted: ids.to_vec(),
+            ..AppliedDelta::default()
+        }
     }
 
     /// Outer variant 10 contains an instance of inner variant 20; both are
@@ -366,7 +380,7 @@ mod tests {
         // ancestor of the outer, it is used by it.
         let pool = nested_component_scene();
 
-        let stale = stale_variants(&pool, &upserted(&[21]));
+        let stale = changed_variant_roots(&pool, &upserted(&[21]), |_| false);
 
         assert!(stale.contains(&20), "the edited variant itself");
         assert!(
@@ -382,7 +396,7 @@ mod tests {
         let mut pool = nested_component_scene();
         pool.upsert(node(12, 10)); // more content in the OUTER variant
 
-        let stale = stale_variants(&pool, &upserted(&[12]));
+        let stale = changed_variant_roots(&pool, &upserted(&[12]), |_| false);
 
         assert!(stale.contains(&10));
         assert!(!stale.contains(&20), "the inner component did not change");
@@ -400,8 +414,35 @@ mod tests {
         pool.upsert(instance(30, 0, 10));
         pool.upsert(instance(31, 0, 20));
 
-        let stale = stale_variants(&pool, &upserted(&[11]));
+        let stale = changed_variant_roots(&pool, &upserted(&[11]), |_| false);
 
         assert!(stale.contains(&10) && stale.contains(&20));
+    }
+    #[test]
+    fn reparented_ancestor_identities_require_only_linear_membership_work() {
+        let mut pool = ShapesPool::new();
+        for id in 1..=512 {
+            pool.upsert(node(id, id - 1));
+        }
+        pool.upsert(instance(1000, 0, 1));
+        pool.upsert(node(2000, 0));
+        pool.upsert(node(513, 2000)); // moved out of the old 512-deep chain
+        let applied = AppliedDelta {
+            upserted: vec![513],
+            previous_ancestors: (1..=512).collect(),
+            dirty_variants: vec![1],
+            ..Default::default()
+        };
+        let probes = std::cell::Cell::new(0);
+        let roots = changed_variant_roots(&pool, &applied, |id| {
+            probes.set(probes.get() + 1);
+            id == 2 // dormant but retained subtree summary
+        });
+        assert_eq!(roots, [1, 2].into_iter().collect());
+        assert!(
+            probes.get() <= 520,
+            "captured ancestors must not each initiate another ancestor walk: {} probes",
+            probes.get()
+        );
     }
 }

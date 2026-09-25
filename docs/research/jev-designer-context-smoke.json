@@ -1,0 +1,321 @@
+{
+  "date": "2026-09-18",
+  "scope": "Synthetic direct adapter calls from uncommitted designer-context experiment; no private document data, no HTTP/native network path; not a benchmark.",
+  "notes": [
+    "First feedback case still suggested shadow on a new analogous card after a previous correction.",
+    "Feedback-refined used explicit ordered, scope-specific correction interpretation; same offered operations and display threshold.",
+    "Cache cold on each run; all-none ambiguous case skipped second provider call."
+  ],
+  "runs": [
+    {
+      "case": "cards",
+      "providerCalls": 2,
+      "decision": "composed",
+      "reason": null,
+      "elapsedMs": 1514,
+      "inputTokens": 24540,
+      "roleCache": "miss",
+      "activity": [
+        {
+          "label": "extend",
+          "probability": 0.58
+        },
+        {
+          "label": "harmonize",
+          "probability": 0.33
+        },
+        {
+          "label": "refine",
+          "probability": 0.03
+        },
+        {
+          "label": "unknown",
+          "probability": 0.02
+        },
+        {
+          "label": "other",
+          "probability": 0
+        }
+      ],
+      "selected": [
+        {
+          "questionId": "q0",
+          "optionId": "r0",
+          "probability": 0.88,
+          "suitability": 0.82,
+          "noneProbability": 0.02
+        },
+        {
+          "questionId": "q4",
+          "optionId": "r0",
+          "probability": 0.6,
+          "suitability": 0.79,
+          "noneProbability": 0.02
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q0_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "template",
+      "providerCalls": 2,
+      "decision": "composed",
+      "reason": null,
+      "elapsedMs": 1603,
+      "inputTokens": 20746,
+      "roleCache": "miss",
+      "activity": [
+        {
+          "label": "extend",
+          "probability": 0.58
+        },
+        {
+          "label": "complete",
+          "probability": 0.37
+        },
+        {
+          "label": "propagate",
+          "probability": 0.02
+        },
+        {
+          "label": "unknown",
+          "probability": 0.01
+        },
+        {
+          "label": "other",
+          "probability": 0
+        }
+      ],
+      "selected": [
+        {
+          "questionId": "q0",
+          "optionId": "r2",
+          "probability": 0.65,
+          "suitability": 0.17,
+          "noneProbability": 0.34
+        },
+        {
+          "questionId": "q6",
+          "optionId": "r0",
+          "probability": 0.77,
+          "suitability": 0.23,
+          "noneProbability": 0.21
+        },
+        {
+          "questionId": "q8",
+          "optionId": "r4_p1",
+          "probability": 0.87,
+          "suitability": 0.78,
+          "noneProbability": 0.07
+        },
+        {
+          "questionId": "q9",
+          "optionId": "r4_p8",
+          "probability": 0.48,
+          "suitability": 0.65,
+          "noneProbability": 0.11
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q8_r4_p1",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "insert",
+          "after": [
+            {
+              "name": "Morgan Chen",
+              "type": "text"
+            }
+          ],
+          "sources": [
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "feedback",
+      "providerCalls": 2,
+      "decision": "composed",
+      "reason": null,
+      "elapsedMs": 1684,
+      "inputTokens": 24340,
+      "roleCache": "miss",
+      "activity": [
+        {
+          "label": "harmonize",
+          "probability": 0.7
+        },
+        {
+          "label": "extend",
+          "probability": 0.17
+        },
+        {
+          "label": "propagate",
+          "probability": 0.06
+        },
+        {
+          "label": "unknown",
+          "probability": 0.01
+        },
+        {
+          "label": "other",
+          "probability": 0
+        }
+      ],
+      "selected": [
+        {
+          "questionId": "q0",
+          "optionId": "r0",
+          "probability": 0.98,
+          "suitability": 0.82,
+          "noneProbability": 0.02
+        },
+        {
+          "questionId": "q4",
+          "optionId": "r0",
+          "probability": 0.686868686868687,
+          "suitability": 0.79,
+          "noneProbability": 0.020202020202020204
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q0_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "style:effects",
+          "after": "[{\"type\":\"dropShadow\",\"visible\":true,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0.15},\"offset\":{\"x\":0,\"y\":4},\"radius\":12,\"spread\":0}]",
+          "sources": [
+            "orders"
+          ]
+        },
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    },
+    {
+      "case": "ambiguous",
+      "providerCalls": 1,
+      "decision": "composed",
+      "reason": null,
+      "elapsedMs": 792,
+      "inputTokens": 3178,
+      "roleCache": "miss",
+      "activity": [
+        {
+          "label": "unknown",
+          "probability": 0.67
+        },
+        {
+          "label": "refine",
+          "probability": 0.25
+        },
+        {
+          "label": "explore",
+          "probability": 0.07
+        },
+        {
+          "label": "other",
+          "probability": 0
+        }
+      ],
+      "selected": [],
+      "visible": []
+    },
+    {
+      "case": "feedback-refined",
+      "providerCalls": 2,
+      "decision": "composed",
+      "reason": null,
+      "elapsedMs": 1712,
+      "inputTokens": 25086,
+      "roleCache": "miss",
+      "activity": [
+        {
+          "label": "harmonize",
+          "probability": 0.72
+        },
+        {
+          "label": "extend",
+          "probability": 0.13
+        },
+        {
+          "label": "refine",
+          "probability": 0.07
+        },
+        {
+          "label": "unknown",
+          "probability": 0.01
+        },
+        {
+          "label": "other",
+          "probability": 0
+        }
+      ],
+      "selected": [
+        {
+          "questionId": "q0",
+          "optionId": "r0",
+          "probability": 0.7,
+          "suitability": 0.46,
+          "noneProbability": 0.3
+        },
+        {
+          "questionId": "q4",
+          "optionId": "r0",
+          "probability": 0.68,
+          "suitability": 0.64,
+          "noneProbability": 0.05
+        }
+      ],
+      "visible": [
+        {
+          "id": "compose_q4_r0",
+          "targetIds": [
+            "target"
+          ],
+          "operation": "cornerRadius",
+          "after": 16,
+          "sources": [
+            "orders"
+          ]
+        }
+      ]
+    }
+  ]
+}

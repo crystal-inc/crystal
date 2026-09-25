@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout } from '@repo/engine/layout';
+import { DEFAULT_FLEX_LAYOUT, hasAutoLayout } from '@repo/engine/layout';
 import {
   createInstanceNode,
   buildTextDocFragment,
@@ -37,6 +37,50 @@ function detach(graph: SceneGraphLike, instanceId: string) {
 }
 
 describe('detachInstanceInPlace', () => {
+  it('fails closed without mutating when occurrence layout cannot be projected', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          mode: 'flex',
+          direction: 'horizontal',
+          sizing: { horizontal: 'hug', vertical: 'hug' },
+          alignment: { horizontal: 'start', vertical: 'start' },
+          distribution: { mode: 'packed', gap: Number.NaN },
+          wrap: false,
+          counterAxis: { mode: 'auto' },
+          stacking: 'last-on-top',
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          strokesIncludedInLayout: true,
+        },
+      },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const child = createTestNode('rect');
+    graph.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    instance.id = 'instance';
+    graph.addNode(instance);
+
+    expect(detach(graph, instance.id)).toMatchObject({
+      code: 'detach-instance-failed',
+    });
+    expect(graph.getNode(instance.id)?.components.instance).toBeDefined();
+    expect(graph.getChildren(instance.id)).toEqual([]);
+  });
+
   it('preserves the effective source name and size when detaching an untouched instance', () => {
     const graph = createStandaloneSceneGraph();
     const set = createTestNode('frame', {
@@ -185,23 +229,18 @@ describe('detachInstanceInPlace', () => {
     graph.addNode(set);
 
     const layout = {
-      ...DEFAULT_LAYOUT_CONFIG,
-      mode: 'vertical' as const,
-      primaryAxisAlign: 'space-between' as const,
-      crossAxisAlign: 'max' as const,
-      paddingTop: 8,
-      paddingRight: 12,
-      paddingBottom: 16,
-      paddingLeft: 20,
-      gap: 24,
-      itemReverseZIndex: true,
-      widthSizing: 'hug' as const,
-      heightSizing: 'fixed' as const,
+      ...DEFAULT_FLEX_LAYOUT,
+      direction: 'vertical' as const,
+      sizing: { horizontal: 'hug' as const, vertical: 'fixed' as const },
+      alignment: { horizontal: 'end' as const, vertical: 'start' as const },
+      distribution: { mode: 'between' as const, gap: 24 },
+      padding: { top: 8, right: 12, bottom: 16, left: 20 },
+      stacking: 'first-on-top' as const,
       wrap: true,
     };
     const variant = createTestNode('frame', {
       componentVariant: { coordinates: {} },
-      children: { clipContent: true, layout },
+      children: { clipContent: true, flexLayout: layout },
     });
     graph.addNode(variant, set.id);
     graph.updateComponent(set.id, 'componentSet', {
@@ -224,7 +263,80 @@ describe('detachInstanceInPlace', () => {
     expect(hasAutoLayout(detached)).toBe(true);
     expect(detached.components.children).toEqual({
       clipContent: true,
-      layout,
+      flexLayout: layout,
+    });
+  });
+
+  it('materializes allowed occurrence layout overrides into detached geometry', () => {
+    const graph = createStandaloneSceneGraph();
+    const set = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    set.id = 'set';
+    graph.addNode(set);
+    const sourceLayout = {
+      ...DEFAULT_FLEX_LAYOUT,
+      distribution: { mode: 'packed' as const, gap: 10 },
+      padding: { top: 5, right: 5, bottom: 5, left: 5 },
+    };
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+      children: {
+        clipContent: false,
+        flexLayout: sourceLayout,
+      },
+    });
+    variant.id = 'variant';
+    graph.addNode(variant, set.id);
+    const layerId = componentLayerId('content');
+    const child = createTestNode('rect', {
+      componentLayer: { id: layerId },
+      transform: { x: 5, y: 5, width: 20, height: 10 },
+    });
+    graph.addNode(child, variant.id);
+    const instance = createInstanceNode({
+      transform: { x: 100, y: 50, width: 30, height: 20, rotation: 0 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    graph.addNode(instance);
+    const overriddenLayout = {
+      ...sourceLayout,
+      padding: { top: 10, right: 10, bottom: 10, left: 10 },
+      distribution: { mode: 'packed' as const, gap: 20 },
+    };
+    graph.updateComponent(instance.id, 'instanceOverrides', {
+      properties: [
+        {
+          layerPath: [],
+          property: {
+            kind: 'component-field',
+            component: 'children',
+            path: ['flexLayout'],
+          },
+          value: {
+            kind: 'value',
+            value: overriddenLayout,
+          },
+        },
+      ],
+    });
+
+    expect(detach(graph, instance.id)).toBeNull();
+
+    const detached = graph.getNode(instance.id)!;
+    expect(detached.components.transform).toMatchObject({
+      x: 100,
+      y: 50,
+      width: 40,
+      height: 30,
+    });
+    expect(detached.components.children?.flexLayout).toEqual(overriddenLayout);
+    expect(
+      graph.getChildren(instance.id)[0]?.components.transform,
+    ).toMatchObject({
+      x: 10,
+      y: 10,
     });
   });
 
@@ -251,7 +363,7 @@ describe('detachInstanceInPlace', () => {
     });
     graph.addNode(instance);
     graph.updateComponent(instance.id, 'children', {
-      layout: DEFAULT_LAYOUT_CONFIG,
+      flexLayout: DEFAULT_FLEX_LAYOUT,
     });
 
     expect(hasAutoLayout(graph.getNode(instance.id)!)).toBe(true);
@@ -261,7 +373,7 @@ describe('detachInstanceInPlace', () => {
     expect(hasAutoLayout(detached)).toBe(false);
     expect(detached.components.children).toEqual({
       clipContent: false,
-      layout: null,
+      flexLayout: undefined,
     });
   });
 

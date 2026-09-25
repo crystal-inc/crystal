@@ -76,11 +76,16 @@ import {
 // Local alias: the live renderer module still names its ladder LOD_LADDER —
 // the drift guard compares it against the generated (Rust-symmetric) ZOOM_LADDER.
 import { LOD_LADDER } from '../../../src/core/lod';
-import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../../../src/config';
+import {
+  LOD_SHADOWS,
+  LOD_SOLID_FILLS,
+  LOD_HIDE_TEXT,
+  LOD_MIN_LABEL,
+} from '../../../src/config';
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(9);
+    expect(DELTA_V2_VERSION).toBe(10);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader
@@ -130,9 +135,20 @@ describe('delta layout v2', () => {
     expect(STROKE_POSITIONS).toEqual({ center: 0, inside: 1, outside: 2 });
     expect(STROKE_CAPS).toEqual({ butt: 0, round: 1, square: 2 });
     expect(ARROWHEADS).toEqual({ none: 0, arrow: 1, circle: 2 });
-    expect(VERTEX_TYPES).toEqual({ straight: 0, mirrored: 1, asymmetric: 2, disconnected: 3 });
+    expect(VERTEX_TYPES).toEqual({
+      straight: 0,
+      mirrored: 1,
+      asymmetric: 2,
+      disconnected: 3,
+    });
     expect(FILL_RULES).toEqual({ nonzero: 0, evenodd: 1 });
-    expect(IMAGE_FITS).toEqual({ fill: 0, contain: 1, cover: 2, crop: 3, tile: 4 });
+    expect(IMAGE_FITS).toEqual({
+      fill: 0,
+      contain: 1,
+      cover: 2,
+      crop: 3,
+      tile: 4,
+    });
     expect(HANDLE_FLAG_IN).toBe(0b01);
     expect(HANDLE_FLAG_OUT).toBe(0b10);
   });

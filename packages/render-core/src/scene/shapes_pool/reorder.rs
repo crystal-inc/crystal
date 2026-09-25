@@ -63,6 +63,9 @@ impl ShapesPool {
         self.capture_children_before(change_revision, parent);
         if !ids.is_empty() {
             self.by_parent.insert(parent, ids.to_vec());
+            for (position, &id) in ids.iter().enumerate() {
+                self.child_orders.insert(id, (parent, position));
+            }
         }
         Some(moved)
     }

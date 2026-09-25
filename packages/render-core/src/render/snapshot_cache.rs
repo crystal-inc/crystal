@@ -168,6 +168,14 @@ impl SnapshotPool {
             .count()
     }
 
+    /// Actual retained variant ownership, including roots with no current instance
+    /// references. Multiple property groups may yield the same variant identity.
+    pub(crate) fn retained_variant_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.entries.keys().map(|key| match key {
+            SnapshotKey::ResolvedInstance { variant_id, .. } => *variant_id,
+        })
+    }
+
     /// Whether `key` has a LIVE snapshot valid at `(step, content_version)` — i.e.
     /// the next `get_or_bake` would HIT (no re-bake). The cache-hit predicate the
     /// effect-leaf test asserts: a second paint of the same tile at the same step

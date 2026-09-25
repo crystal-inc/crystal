@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 9;
+export const DELTA_V2_VERSION = 10;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -27,7 +27,7 @@ export const INSTANCE_OVERRIDE_HEADER_OFFSETS = {
   hashLow: 4,
   count: 8,
 } as const;
-export const INSTANCE_OVERRIDE_RECORD_SIZE = 52;
+export const INSTANCE_OVERRIDE_RECORD_SIZE = 60;
 export const INSTANCE_OVERRIDE_RECORD_OFFSETS = {
   sourceId: 0,
   coreMask: 4,
@@ -44,6 +44,8 @@ export const INSTANCE_OVERRIDE_RECORD_OFFSETS = {
   cornerSmoothing: 40,
   width: 44,
   height: 48,
+  x: 52,
+  y: 56,
 } as const;
 export const INSTANCE_OVERRIDE_CORE_FLAGS = {
   OPACITY: 0x01,
@@ -55,6 +57,8 @@ export const INSTANCE_OVERRIDE_CORE_FLAGS = {
   CORNER_SMOOTHING: 0x40,
   WIDTH: 0x80,
   HEIGHT: 0x100,
+  X: 0x200,
+  Y: 0x400,
 } as const;
 
 export const OPS = {
@@ -358,7 +362,7 @@ export const CHROME_SELECTION_OFFSETS = {
   skew: 20,
   flags: 24,
   handleMask: 25,
-  _pad: 26,
+  contourVertexCount: 26,
 } as const;
 
 export const CHROME_SNAP_LINE_OFFSETS = {

@@ -20,6 +20,7 @@ import type {
 import {
   buildTextDocFragment,
   createNode,
+  MAX_TEXT_LINES,
   textFragmentToPmJson,
 } from "@repo/engine/nodes";
 import {
@@ -32,7 +33,7 @@ import {
   type CollectionKey,
 } from "@repo/engine/scene";
 import { CORNER_KEYS, SIDE_KEYS } from "@repo/shared";
-import type { LayoutChildConfig } from "@repo/engine/layout";
+import type { FlexItemLayout } from "@repo/engine/layout";
 import { type BindingTarget, type Token, type TokenTheme, type PropertySourceTarget } from "@repo/engine/tokens";
 import type { PlaceCandidateRootOperation } from "./candidatePlacementContracts";
 type Fill = CollectionItem<"fills">;
@@ -106,11 +107,19 @@ type FullComponentPatch<Component extends string, Value> = {
   readonly value: Value;
 };
 
+type CandidateTransformPatch = FullComponentPatch<
+  "transform",
+  TransformComponent
+> & {
+  /** Preserve fractional geometry authored by the canonical Flex solver. */
+  readonly preserveFractionalTransform?: true;
+};
+
 export type CandidateComponentPatch =
-  | FullComponentPatch<"transform", TransformComponent>
+  | CandidateTransformPatch
   | FullComponentPatch<"appearance", AppearanceComponent>
   | FullComponentPatch<"children", ChildrenComponent>
-  | FullComponentPatch<"layoutChild", LayoutChildConfig>
+  | FullComponentPatch<"layoutChild", FlexItemLayout>
   | FullComponentPatch<"constraints", ConstraintsComponent>
   | FullComponentPatch<"layoutGrids", LayoutGridComponent>
   | FullComponentPatch<"cornerRadius", CornerRadiusComponent>
@@ -763,7 +772,6 @@ function parseComponentPatch(
   label: string,
 ): CandidateComponentPatch {
   const value = object(input, label);
-  exact(value, ["component", "value"], label);
   const component = enumeration(
     value.component,
     [
@@ -785,6 +793,25 @@ function parseComponentPatch(
     ],
     `${label}.component`,
   );
+  const preservesFractionalTransform = Object.hasOwn(
+    value,
+    "preserveFractionalTransform",
+  );
+  exact(
+    value,
+    preservesFractionalTransform
+      ? ["component", "value", "preserveFractionalTransform"]
+      : ["component", "value"],
+    label,
+  );
+  if (
+    preservesFractionalTransform &&
+    (component !== "transform" || value.preserveFractionalTransform !== true)
+  ) {
+    throw new Error(
+      `${label}.preserveFractionalTransform is only valid as true for transform patches`,
+    );
+  }
   if (component === "text") {
     return {
       component,
@@ -813,6 +840,13 @@ function parseComponentPatch(
     { [component]: parsed.nodes[0]!.components[component] },
     `${label}.value`,
   );
+  if (component === "transform" && preservesFractionalTransform) {
+    return {
+      component: "transform",
+      value: parsed.nodes[0]!.components.transform,
+      preserveFractionalTransform: true,
+    };
+  }
   return {
     component,
     value: parsed.nodes[0]!.components[component] as never,
@@ -838,7 +872,8 @@ function parseTextSettings(
     label,
   );
   const maxLines = value.maxLines;
-  if (maxLines !== null) integer(maxLines, `${label}.maxLines`, 1, 1_000_000);
+  if (maxLines !== null)
+    integer(maxLines, `${label}.maxLines`, 1, MAX_TEXT_LINES);
   return {
     autoResize: enumeration(
       value.autoResize,
@@ -1298,7 +1333,7 @@ function parseBindingTarget(
         kind,
         field: enumeration(
           value.field,
-          ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap"],
+          ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "counterAxisSpacing"],
           `${label}.field`,
         ),
       };
@@ -1427,18 +1462,26 @@ function validateCandidateComponentBounds(
       `${label}.effects.effects[${index}]`,
     ),
   );
-  const layout = components.children?.layout;
+  const layout = components.children?.flexLayout;
   if (layout) {
-    for (const field of [
-      "paddingTop",
-      "paddingRight",
-      "paddingBottom",
-      "paddingLeft",
-      "gap",
-    ] as const) {
+    bounded(
+      layout.distribution.gap,
+      `${label}.children.flexLayout.distribution.gap`,
+      -MAX_GEOMETRY_VALUE,
+      MAX_GEOMETRY_VALUE,
+    );
+    if (layout.counterAxis.gap !== undefined) {
       bounded(
-        layout[field],
-        `${label}.children.layout.${field}`,
+        layout.counterAxis.gap,
+        `${label}.children.flexLayout.counterAxis.gap`,
+        -MAX_GEOMETRY_VALUE,
+        MAX_GEOMETRY_VALUE,
+      );
+    }
+    for (const field of ["top", "right", "bottom", "left"] as const) {
+      bounded(
+        layout.padding[field],
+        `${label}.children.flexLayout.padding.${field}`,
         0,
         MAX_GEOMETRY_VALUE,
       );
@@ -1446,44 +1489,31 @@ function validateCandidateComponentBounds(
   }
   const layoutChild = components.layoutChild;
   if (layoutChild) {
-    if (layoutChild.primaryGrow !== undefined) {
-      bounded(
-        layoutChild.primaryGrow,
-        `${label}.layoutChild.primaryGrow`,
-        0,
-        MAX_GEOMETRY_VALUE,
-      );
-    }
-    for (const field of [
-      "minWidth",
-      "maxWidth",
-      "minHeight",
-      "maxHeight",
-    ] as const) {
-      if (layoutChild[field] !== undefined) {
+    for (const axis of ["horizontal", "vertical"] as const) {
+      const bounds = layoutChild.bounds[axis];
+      if (bounds.min !== undefined)
         bounded(
-          layoutChild[field],
-          `${label}.layoutChild.${field}`,
+          bounds.min,
+          `${label}.layoutChild.bounds.${axis}.min`,
           0,
           MAX_GEOMETRY_VALUE,
         );
+      if (bounds.max !== undefined)
+        bounded(
+          bounds.max,
+          `${label}.layoutChild.bounds.${axis}.max`,
+          0,
+          MAX_GEOMETRY_VALUE,
+        );
+      if (
+        bounds.min !== undefined &&
+        bounds.max !== undefined &&
+        bounds.min > bounds.max
+      ) {
+        throw new Error(
+          `${label}.layoutChild.bounds.${axis} min must not exceed max`,
+        );
       }
-    }
-    if (
-      layoutChild.minWidth !== undefined &&
-      layoutChild.maxWidth !== undefined &&
-      layoutChild.minWidth > layoutChild.maxWidth
-    ) {
-      throw new Error(`${label}.layoutChild minWidth must not exceed maxWidth`);
-    }
-    if (
-      layoutChild.minHeight !== undefined &&
-      layoutChild.maxHeight !== undefined &&
-      layoutChild.minHeight > layoutChild.maxHeight
-    ) {
-      throw new Error(
-        `${label}.layoutChild minHeight must not exceed maxHeight`,
-      );
     }
   }
   components.layoutGrids?.grids.forEach((grid, index) => {

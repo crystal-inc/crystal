@@ -3,9 +3,10 @@
 // heuristic mis-flags them — the same documented exception `Dialog` /
 // `ContextMenu` carry. Disable it for this file.
 /* eslint-disable react-hooks/refs */
-import { useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX, type ReactNode } from 'react';
 import { Check, ChevronDown } from '../../icons';
 import { cn } from '../../utils/cn';
+import { FloatingContainer } from '../../containers/FloatingContainer';
 import {
   useFloating,
   useInteractions,
@@ -31,6 +32,12 @@ interface SelectBaseProps {
   className?: string;
   /** Visual treatment for the trigger. The menu surface stays unchanged. */
   appearance?: 'surface' | 'plain';
+  /** Use the same opaque inverted surface as editor floating menus. */
+  menuSurface?: 'panel' | 'floating';
+  /** Menu width may exceed the trigger, while remaining inside the viewport. */
+  menuMinWidth?: number;
+  /** Optional icon before the current selection. */
+  leadingIcon?: ReactNode;
   /** Inline z-index for the portaled menu when nested inside another overlay. */
   menuZIndex?: number;
   /** Shown on the trigger when nothing is selected. */
@@ -107,6 +114,9 @@ export function Select(props: SelectProps): JSX.Element {
     options,
     className,
     appearance = 'surface',
+    menuSurface = 'panel',
+    menuMinWidth = 0,
+    leadingIcon,
     disabled = false,
     menuZIndex,
     placeholder = '',
@@ -139,14 +149,14 @@ export function Select(props: SelectProps): JSX.Element {
     placement: 'bottom-start',
     whileElementsMounted: autoUpdate,
     middleware: [
-      offset(4),
+      offset(menuSurface === 'floating' ? 6 : 4),
       flip({ padding: OVERLAY_VIEWPORT_PADDING }),
       shift({ padding: OVERLAY_VIEWPORT_PADDING }),
       size({
         padding: OVERLAY_VIEWPORT_PADDING,
-        apply({ rects, availableHeight, elements }) {
-          // Keep the menu as compact as its control and cap it to the viewport.
-          elements.floating.style.width = `${rects.reference.width}px`;
+        apply({ rects, availableHeight, availableWidth, elements }) {
+          // Long option labels can have more room than the compact trigger.
+          elements.floating.style.width = `${Math.min(Math.max(rects.reference.width, menuMinWidth), Math.max(0, availableWidth))}px`;
           elements.floating.style.maxHeight = `${Math.max(0, availableHeight)}px`;
         },
       }),
@@ -210,6 +220,80 @@ export function Select(props: SelectProps): JSX.Element {
     setOpen(false);
   };
 
+  const menuItems =
+    open && !disabled
+      ? items.map((item) => {
+          if (item.kind === 'group') {
+            return (
+              <div
+                key={item.key}
+                style={{
+                  paddingLeft:
+                    (menuSurface === 'floating' ? 10 : INDENT_BASE) +
+                    item.depth * INDENT_STEP,
+                }}
+                className={cn(
+                  'pr-3 py-1 text-caption font-semibold uppercase tracking-wide select-none',
+                  menuSurface === 'floating'
+                    ? 'text-app-inverted-foreground/50'
+                    : 'text-foreground-muted',
+                )}
+              >
+                {item.label}
+              </div>
+            );
+          }
+          const isSelected = selected.has(item.value);
+          const active = activeIndex === item.navIndex;
+          return (
+            <button
+              key={item.key}
+              type='button'
+              role='option'
+              aria-selected={isSelected}
+              ref={(node) => {
+                listRef.current[item.navIndex] = node;
+              }}
+              tabIndex={active ? 0 : -1}
+              {...getItemProps({ onClick: () => choose(item.value) })}
+              style={{
+                paddingLeft:
+                  (menuSurface === 'floating' ? 10 : INDENT_BASE) +
+                  item.depth * INDENT_STEP,
+              }}
+              className={cn(
+                'flex w-full items-center gap-1.5 pr-2 text-left outline-none transition-colors',
+                menuSurface === 'floating'
+                  ? 'min-h-8 rounded-lg py-1.5 text-section-label font-medium text-app-inverted-foreground hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30'
+                  : 'h-7 rounded-[5px] text-label',
+                menuSurface === 'floating'
+                  ? isSelected || active
+                    ? 'bg-app-inverted-foreground/10'
+                    : undefined
+                  : isSelected
+                    ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
+                    : active
+                      ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
+                      : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
+              )}
+            >
+              <span className='w-3 shrink-0 flex items-center justify-center'>
+                {isSelected && <Check size={12} />}
+              </span>
+              <span
+                className={
+                  menuSurface === 'floating'
+                    ? 'min-w-0 flex-1 break-words'
+                    : 'truncate'
+                }
+              >
+                {item.label}
+              </span>
+            </button>
+          );
+        })
+      : null;
+
   return (
     <>
       <button
@@ -239,6 +323,9 @@ export function Select(props: SelectProps): JSX.Element {
             appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
         }}
       >
+        {leadingIcon ? (
+          <span className='mr-1 flex shrink-0 items-center'>{leadingIcon}</span>
+        ) : null}
         <span className='truncate'>{selectedLabel ?? placeholder}</span>
         <ChevronDown
           size={10}
@@ -260,59 +347,32 @@ export function Select(props: SelectProps): JSX.Element {
               aria-multiselectable={props.multiple ? true : undefined}
               style={{
                 ...floatingStyles,
-                background: 'var(--panel-bg)',
-                border: '0.5px solid var(--panel-border)',
-                boxShadow: 'var(--panel-shadow)',
+                ...(menuSurface === 'panel'
+                  ? {
+                      background: 'var(--panel-bg)',
+                      border: '0.5px solid var(--panel-border)',
+                      boxShadow: 'var(--panel-shadow)',
+                    }
+                  : {}),
                 zIndex: menuZIndex,
+                minWidth: menuMinWidth,
               }}
-              className='z-50 rounded-md p-1 outline-none'
+              className={cn(
+                'z-50 outline-none',
+                menuSurface === 'panel' && 'rounded-md p-1',
+              )}
             >
-              {items.map((item) => {
-                if (item.kind === 'group') {
-                  return (
-                    <div
-                      key={item.key}
-                      style={{
-                        paddingLeft: INDENT_BASE + item.depth * INDENT_STEP,
-                      }}
-                      className='pr-3 py-1 text-caption font-semibold uppercase tracking-wide text-[var(--foreground-muted)] select-none'
-                    >
-                      {item.label}
-                    </div>
-                  );
-                }
-                const isSelected = selected.has(item.value);
-                const active = activeIndex === item.navIndex;
-                return (
-                  <button
-                    key={item.key}
-                    type='button'
-                    role='option'
-                    aria-selected={isSelected}
-                    ref={(node) => {
-                      listRef.current[item.navIndex] = node;
-                    }}
-                    tabIndex={active ? 0 : -1}
-                    {...getItemProps({ onClick: () => choose(item.value) })}
-                    style={{
-                      paddingLeft: INDENT_BASE + item.depth * INDENT_STEP,
-                    }}
-                    className={cn(
-                      'flex h-7 w-full items-center gap-1.5 rounded-[5px] pr-2 text-left text-label outline-none transition-colors',
-                      isSelected
-                        ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                        : active
-                          ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
-                          : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
-                    )}
-                  >
-                    <span className='w-3 shrink-0 flex items-center justify-center'>
-                      {isSelected && <Check size={12} />}
-                    </span>
-                    <span className='truncate'>{item.label}</span>
-                  </button>
-                );
-              })}
+              {menuSurface === 'floating' ? (
+                <FloatingContainer
+                  tone='inverted'
+                  className='overflow-y-auto p-1.5'
+                  style={{ maxHeight: 'inherit' }}
+                >
+                  {menuItems}
+                </FloatingContainer>
+              ) : (
+                menuItems
+              )}
             </div>
           </FloatingFocusManager>
         </FloatingPortal>

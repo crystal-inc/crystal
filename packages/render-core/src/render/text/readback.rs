@@ -64,15 +64,6 @@ fn locate_pm_pos(cached: &CachedText, pm_pos: u32) -> Option<(usize, usize)> {
 /// pos (node-level PM code unit) → caret rect `(x, y, height)` in node-local
 /// PAINT coords (the space `paint_text` draws in; the caller adds `v_offset`).
 ///
-/// The laid-out extents of a text node — `(content_width, total_height)` — read
-/// straight off the cache (no layout). Backs the C.2 `text_extents` read-back
-/// that the flip-time `TextAutoResize` consumes to size auto-width / auto-height
-/// boxes. `content_width` is the max intrinsic (unwrapped) width across
-/// paragraphs; `total_height` the stacked block height.
-pub fn text_extents(cached: &CachedText) -> (f32, f32) {
-    (cached.content_width, cached.total_height)
-}
-
 /// Mirrors the spike's `caret_rect_for_pos` generalized to the production
 /// multi-paragraph cache: locate the paragraph + painted offset, query the
 /// leading edge of the glyph at `offset` (`offset..offset+1`, left edge), and on
@@ -88,8 +79,11 @@ pub fn caret_rect_for(cached: &CachedText, pm_pos: u32) -> (f32, f32, f32) {
     let dx = cached.x_origins[slot];
     let dy = cached.block_offsets[slot];
 
-    let leading =
-        paragraph.get_rects_for_range(offset..offset + 1, RectHeightStyle::Max, RectWidthStyle::Tight);
+    let leading = paragraph.get_rects_for_range(
+        offset..offset + 1,
+        RectHeightStyle::Max,
+        RectWidthStyle::Tight,
+    );
     if let Some(tb) = leading.first() {
         let r = tb.rect;
         return (r.left + dx, r.top + dy, r.height());
@@ -145,10 +139,9 @@ pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32,
             None => (sel_lo - para_start) as usize,
         };
         let mut off_hi = match &range.source_to_painted {
-            Some(map) => {
-                *map.get((sel_hi - para_start) as usize)
-                    .unwrap_or(&range.code_unit_len) as usize
-            }
+            Some(map) => *map
+                .get((sel_hi - para_start) as usize)
+                .unwrap_or(&range.code_unit_len) as usize,
             None => (sel_hi - para_start) as usize,
         };
         // 9b.8 truncated-tail clamp: an ellipsized paragraph's painted text stops
