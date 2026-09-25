@@ -12,11 +12,14 @@ import type {
   LargeUpdateReceipt,
 } from './documentSync/documentSyncRuntime';
 import {
+  CanonicalDocumentIntegrityError,
   CanonicalUpdateHttpError,
+  DOCUMENT_UPDATE_INTEGRITY,
   CanonicalUpdateLaggingError,
   CanonicalUpdateTransportError,
   documentHttpOrigin,
   readCanonicalUpdates,
+  readDocumentErrorCode,
   transport,
   type CanonicalUpdate,
 } from './documentSync/readCanonicalUpdates';
@@ -1058,7 +1061,9 @@ export function createWorkspaceRealtimeClient(
         }
         reconcileTarget = null;
         holdOutgoingUntilReconciled = false;
-        if (
+        if (error instanceof CanonicalDocumentIntegrityError) {
+          stopForDocumentIntegrity();
+        } else if (
           error instanceof CanonicalUpdateHttpError &&
           (error.status === 401 || error.status === 403)
         ) {
@@ -1504,6 +1509,13 @@ export function createWorkspaceRealtimeClient(
       );
       if (!isCurrent()) return;
       if (!response.ok) {
+        if (
+          response.status === 500 &&
+          (await readDocumentErrorCode(response)) === DOCUMENT_UPDATE_INTEGRITY
+        ) {
+          if (isCurrent()) stopForDocumentIntegrity();
+          return;
+        }
         if (response.status === 409) {
           // The head moved past the pointer: nothing from it is applied, and
           // the fresh handshake waits out the backoff like any other retry.
