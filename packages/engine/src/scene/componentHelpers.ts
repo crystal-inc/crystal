@@ -103,18 +103,9 @@ export interface SubtreeCloneGraph {
 }
 
 /**
- * Snapshot one subtree under fresh node ids, WITHOUT following any reference.
- *
- * Each returned clone still holds the SOURCE ids in its parent link and its
- * component references — pairing them with their sources is the whole point,
- * because the caller decides what the copy of this subtree is allowed to point
- * at. Feed the pairs to `collectDuplicateIdentityMaps` and then every node to
- * `rewriteDuplicateNodeReferences`; a caller copying several subtrees together
- * collects across all of them first, which is what lets one copy reference
- * another.
- *
- * `identity` is supplied rather than created so that a set of subtrees copied
- * together agrees on what each logical layer became.
+ * Snapshot one subtree under fresh node ids; references still hold SOURCE ids.
+ * Rewrite them with `collectDuplicateIdentityMaps` (across every subtree copied
+ * together) then `rewriteDuplicateNodeReferences`.
  */
 export function cloneSubtreeWithIdentity(
   graph: SubtreeCloneGraph,
@@ -136,28 +127,9 @@ export function cloneSubtreeWithIdentity(
 }
 
 /**
- * Copy one subtree, complete and self-contained: fresh node ids, and every
- * typed component reference INTO the subtree following the copy.
- *
- * A reference to something OUTSIDE the subtree is left exactly as it is, which
- * is what keeps a duplicated instance an instance of the same component.
- *
- * The page clone (`clonePageInto`, in `@repo/workspace`) states a WEAKER
- * version of the same rule, and the gap is worth knowing before treating the
- * two as one. It re-points four keys — the parent link, a ComponentSet's
- * default variant, and an instance's set and variant — directly on the Y.Map.
- * It does NOT regenerate logical layer ids, and therefore does not re-address
- * `instanceOverrides` layer paths; nor does it touch an override's
- * reference-valued payload, an instanceSwap def's `defaultValue` /
- * `preferredValues`, or a resolved `componentProperties.values`. This function
- * handles all of those through `rewriteDuplicateNodeReferences`.
- *
- * The returned root is DETACHED (`parentId: null`); the caller places it. Nodes
- * follow parents-before-children, and every node is freshly owned, so a caller
- * may mutate what it gets back.
- *
- * Copying several subtrees that reference EACH OTHER needs one shared identity
- * pass instead — see `cloneSubtreeWithIdentity`.
+ * Copy one subtree: references INTO it follow the copy, references outside stay
+ * put (a duplicated instance keeps its component). The root comes back detached
+ * (`parentId: null`), parents before children.
  */
 export function deepCloneSubtree(
   graph: SubtreeCloneGraph,

@@ -673,17 +673,9 @@ export class TransformInteraction implements CanvasInteraction {
     const shift = e.shiftKey;
     const alt = e.altKey;
     // Ctrl (Cmd on macOS) temporarily disables snapping for this frame — the
-    // resize math runs un-snapped and the guides are cleared.
-    //
-    // THIS NO LONGER MATCHES THE MOVE GESTURE, and the difference is real
-    // rather than a wording slip. `CanvasNodeDragSession` reads
-    // `sample.modifiers.snapBypass`, which `normalizeCanvasModifiers` maps from
-    // PHYSICAL Control on every platform; `hasMod` is the platform PRIMARY, so
-    // on macOS Cmd bypasses snapping during a resize but not during a move,
-    // while Control does the opposite. Harmonizing the two is a product
-    // decision that wants its own measurement, and was deliberately left out of
-    // the duplication work — recorded here so the next reader does not assume
-    // the two paths agree.
+    // resize math runs un-snapped and the guides are cleared. Note: a move
+    // bypasses on PHYSICAL Control (`modifiers.snapBypass`), so on macOS the two
+    // gestures use different keys.
     const snapBypass = hasMod(e);
 
     const delta: Point = {

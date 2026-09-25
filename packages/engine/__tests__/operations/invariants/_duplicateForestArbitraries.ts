@@ -19,15 +19,9 @@ interface OrdinaryTreePlan {
 }
 
 /**
- * One component family. `swapsFamilyAt` names another family by index — the
- * instance-swap default and preferred value of this set's one component
- * property — so a forest can contain a definition-level reference from one
- * copied family into another.
- *
- * `embedsFamilyAt` makes this family's DEEPEST logical layer an INSTANCE of
- * another family, which is what gives an override path a second segment to
- * have. Honoured only for a STRICTLY LOWER index, so no family can end up
- * embedding itself through a chain.
+ * One component family. `swapsFamilyAt` names another family as its swap
+ * default; `embedsFamilyAt` makes its deepest layer an instance of a family at a
+ * STRICTLY LOWER index (so no embedding chain closes on itself).
  */
 interface FamilyPlan {
   readonly variantCount: number;
@@ -37,13 +31,9 @@ interface FamilyPlan {
 }
 
 /**
- * One instance at the document root, of the family at `familyAt`.
- *
- * `deepOverride` asks for a SECOND override addressed two segments deep —
- * through this family's embedding layer and into the family it embeds. It is
- * the only shape that reaches the unscoped-union fallback in
- * `rewriteLayerPath`; every single-segment path is answered by the instance's
- * own family and never touches it.
+ * One root instance of the family at `familyAt`. `deepOverride` adds a
+ * two-segment override — the only shape reaching `rewriteLayerPath`'s
+ * unscoped-union fallback.
  */
 interface InstancePlan {
   readonly familyAt: number;
@@ -69,8 +59,7 @@ const SWAP_DEF_ID = 'swap';
 const TEXT_DEF_ID = 'text';
 
 /**
- * Layer ids are deliberately SHARED across families — `layer-0` names a
- * different logical layer in every family, which is exactly the collision the
+ * Layer ids are deliberately SHARED across families — the collision the
  * per-family identity scope exists to keep apart.
  */
 function layerIdAt(index: number) {
@@ -120,12 +109,9 @@ function addFrame(
 }
 
 /**
- * Materialize one plan into a live scene.
- *
- * Deliberately NOT folded into the arbitrary with `.map`: a counterexample is
- * printed by fast-check, and a `SceneGraph` is a self-referential Y.Doc that
- * blows the string limit on the way to the report. The arbitrary yields the
- * small plan; the property builds the scene from it.
+ * Materialize one plan into a live scene. Not folded into the arbitrary: a
+ * printed counterexample `SceneGraph` (a self-referential Y.Doc) blows the
+ * string limit.
  */
 export function buildDuplicateForestScene(
   plan: ForestScenePlan,
@@ -157,9 +143,7 @@ export function buildDuplicateForestScene(
     return set.id;
   });
 
-  // Imperative rather than `.map` so a family can read the variants of a family
-  // built BEFORE it — which is what `embedsFamilyAt` needs to point an instance
-  // at a concrete variant.
+  // Imperative so `embedsFamilyAt` can read variants of an earlier family.
   const variantIdsBySet: string[][] = [];
   plan.families.forEach((family, familyIndex) => {
     const setId = setIds[familyIndex]!;
@@ -210,9 +194,8 @@ export function buildDuplicateForestScene(
     });
     const swapTarget =
       family.swapsFamilyAt === null ? undefined : setIds[family.swapsFamilyAt];
-    // Every family declares a TEXT property, and only some declare an
-    // instance-swap one — so a family that declares no swap def still has an
-    // instance carrying a `swap` VALUE, which must then be left alone.
+    // Only some families declare a swap def, so an instance may carry a
+    // `swap` VALUE with no def behind it — which must be left alone.
     graph.updateComponent(setId, 'componentPropertyDefs', {
       definitions: [
         { id: TEXT_DEF_ID, name: 'Label', type: 'text', defaultValue: 'label' },
@@ -254,9 +237,8 @@ export function buildDuplicateForestScene(
         value: { kind: 'value', value: 0.5 },
       });
     }
-    // Two segments: through this family's embedding layer (the deepest one) and
-    // into the family it renders there. Only possible when both families have a
-    // layer to name.
+    // Through this family's embedding layer into the family it renders; needs
+    // a layer on both sides.
     const embeddedAt =
       family.embedsFamilyAt !== null &&
       family.embedsFamilyAt < instance.familyAt &&
@@ -282,10 +264,8 @@ export function buildDuplicateForestScene(
         ? undefined
         : setIds[instance.swapsFamilyAt];
     if (swapTarget !== undefined) {
-      // The TEXT value is deliberately the very same string as the swap value —
-      // a ComponentSet's node id. Node ids are `"1"`, `"2"`, `"12"`, so this is
-      // an ordinary thing for a text property to say, and only the def's type
-      // distinguishes the two entries.
+      // The TEXT value deliberately equals the swap value (a node id); only the
+      // def's type distinguishes the two entries.
       graph.updateComponent(node.id, 'componentProperties', {
         values: { [TEXT_DEF_ID]: swapTarget, [SWAP_DEF_ID]: swapTarget },
       });
@@ -336,10 +316,8 @@ function subtreeOf(graph: SceneGraphLike, rootId: string): readonly BaseNode[] {
 }
 
 /**
- * Pair every structurally cloned node with its source by TREE SHAPE — an
- * independent derivation from the id maps the implementation builds, so the
- * checks below compare against the copy's actual structure rather than against
- * the algorithm that produced it.
+ * Pair every structurally cloned node with its source by TREE SHAPE, independent
+ * of the id maps the implementation builds.
  */
 function pairSourcesWithCopies(
   graph: SceneGraphLike,
@@ -397,33 +375,9 @@ function layerNodeUnder(
 }
 
 /**
- * What an override path may say after the copy — and the two claims are
- * deliberately different strengths, because the rewrite's two rules are.
- *
- * SEGMENT 0 is EXACT. It names a layer of the component the instance renders,
- * and that family is known outright — it is the instance's own
- * `componentSetId` — so the segment must name a layer that really exists
- * there, whether the rewrite moved it or left it.
- *
- * A LATER SEGMENT IS A HEURISTIC, and this asserts only that it is not
- * invented: it is either untouched, or an id that some node in this copy
- * actually carries. It names a layer inside whatever component the previous
- * segment instantiates — a family no pure function over the copied nodes can
- * name — so `rewriteLayerPath` falls back to the ids exactly one copied family
- * regenerated. That fallback has TWO failure modes, both of which the property
- * therefore has to tolerate:
- *
- *  - two copied families claim the same persisted id, so it is left alone (the
- *    deliberate case, pinned exactly by `duplicateNodes.test.ts`'s "leaves a
- *    DEEP override segment alone when two copied families claim its id");
- *  - exactly one copied family claims it but the segment addresses a DIFFERENT,
- *    UNCOPIED family that happens to use the same persisted id — and the
- *    fallback then re-addresses it onto the copy, breaking a path that used to
- *    resolve. That is a real defect in the fallback rather than a property of
- *    this helper; segment 0 cannot suffer it because its family is named
- *    exactly. Closing it needs the component tree, which is why the rule is
- *    stated as a fallback in the first place. See the note on
- *    `DuplicateIdentityMaps.unscopedComponentLayerIds`.
+ * Segment 0 is EXACT: it must name a layer that exists in the instance's own
+ * family. Later segments go through a heuristic fallback (see
+ * `DuplicateIdentityMaps.unscopedComponentLayerIds`), so only "not invented".
  */
 function assertOverridePath(
   graph: SceneGraphLike,
@@ -455,10 +409,9 @@ function layerIdsAmongCopies(
 }
 
 /**
- * Every typed component reference in the copy follows the copy of its target
- * when that target was cloned in the same forest, and is left alone when it was
- * not — plus every override still addresses a logical layer sensibly, in the two
- * different strengths {@link assertOverridePath} spells out.
+ * Every typed component reference follows its target's copy when that target
+ * was cloned in this forest, and is left alone otherwise; override paths are
+ * checked by {@link assertOverridePath}.
  */
 export function assertDuplicateReferencesResolve(
   graph: SceneGraphLike,
@@ -527,13 +480,9 @@ export function assertDuplicateReferencesResolve(
     const sourceValues = source.components.componentProperties?.values;
     const copyValues = copy.components.componentProperties?.values;
     if (sourceValues !== undefined && copyValues !== undefined) {
-      // Read the def's TYPE from the set the source instance points at — the
-      // only thing that says whether a string here is a component reference or
-      // user text. A `text` value must survive verbatim however node-id-shaped
-      // it is. So must a value whose def is not knowably a swap: the def table
-      // travels with the DECLARING SET, so a set left outside the copy takes
-      // its types with it and the value is left alone (documented on
-      // `DuplicateIdentityMaps.componentPropertyTypes`).
+      // Only the def's TYPE says whether a string is a reference or user text;
+      // a value whose def is not knowably a swap (e.g. its set was not copied)
+      // survives verbatim.
       const declaringSetId = sourceInstance?.componentSetId;
       const declared = declaredPropertyTypes(graph, declaringSetId);
       const typesAreKnown =

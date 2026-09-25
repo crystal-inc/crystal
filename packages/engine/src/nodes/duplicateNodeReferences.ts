@@ -21,14 +21,8 @@ import type {
 } from './types';
 
 /**
- * One source node and the copy that was made of it.
- *
- * "Structural" is the operative word: this is a node that was actually CLONED,
- * so it is a legitimate target for a reference that used to name the source. A
- * duplicate whose semantic RESULT is a different kind of thing — a variant
- * dragged out of its set becomes an instance of it — produces no entry here,
- * because nothing may point at an instance as if it were a component
- * definition.
+ * One source node and its structural copy. A variant that becomes an instance
+ * gets no entry: nothing may point at an instance as a component definition.
  */
 export interface ClonedNode {
   readonly sourceId: string;
@@ -36,84 +30,37 @@ export interface ClonedNode {
 }
 
 /**
- * Everything one duplicate operation renamed, in the four vocabularies its
- * references are written in.
- *
- * A rewrite is a lookup in exactly one of these, chosen by the TYPE of the
- * slot being rewritten — never a string replacement over serialized data. An
- * id that is in none of them names something outside the copy and is left
- * exactly as it is, which is what keeps a duplicated instance an instance of
- * the same component.
+ * Everything one duplicate renamed. Each slot is rewritten by a lookup in the
+ * map matching its type; an id found in none names something outside the copy.
  */
 export interface DuplicateIdentityMaps {
   /** Source node id → the id of its copy, for every node structurally cloned. */
   readonly structuralNodeIds: ReadonlyMap<string, string>;
   /**
-   * The subset of {@link structuralNodeIds} whose source carries a
-   * `componentSet` component.
-   *
-   * Needed because two reference slots are plain `string`s that may equally
-   * hold user content: a component property's value and an instance-swap
-   * default are `string | boolean`. Only a value naming a copied COMPONENT SET
-   * can be a component reference, so this — and never the general node map —
-   * answers them.
-   *
-   * It narrows the target; it does not establish that the slot holds a
-   * reference AT ALL. That is {@link componentPropertyTypes}'s job, and both
-   * are required: node ids are `"1"`, `"2"`, `"12"` (see `generateId`), so a
-   * text property reading `"12"` — a count, a step number, a price — is
-   * string-equal to an ordinary ComponentSet id.
+   * Copied ComponentSets only. Paired with {@link componentPropertyTypes}
+   * because node ids are short numerals a text value like `"12"` can equal.
    */
   readonly componentSetIds: ReadonlyMap<string, string>;
   /**
-   * Source ComponentSet id → (its own def id → that def's declared type).
-   *
-   * The only thing that says whether a `componentProperties.values` entry is a
-   * component reference or user text, and it does not live on the instance
-   * holding the value — it lives on the def, over on the ComponentSet. Keyed
-   * by the owning set for the same reason layer ids are: a def id is unique
-   * inside its own set and nowhere else.
-   *
-   * A def MISSING from here is never rewritten. That covers both ways a def
-   * can be unknown — its set is outside the forest, or the value is reached
-   * through an override addressing a nested instance whose set this pure
-   * function cannot resolve — and in both cases the conservative answer is
-   * also the correct one: a def whose set was not copied cannot have had its
-   * swap target copied either.
+   * Source ComponentSet id → (def id → declared type). A def missing here
+   * (set not copied, or nested-instance override) is never rewritten.
    */
   readonly componentPropertyTypes: ReadonlyMap<
     string,
     ReadonlyMap<string, ComponentPropertyType>
   >;
   /**
-   * Source ComponentSet id → (source layer id → regenerated layer id).
-   *
-   * Keyed by family because a persisted logical layer id is unique only inside
-   * its own ComponentSet.
+   * Source ComponentSet id → (source layer id → regenerated layer id);
+   * layer ids are only unique within a family.
    */
   readonly componentLayerIds: ReadonlyMap<
     ComponentLayerIdentityScope,
     ReadonlyMap<ComponentLayerId, ComponentLayerId>
   >;
   /**
-   * Source layer id → regenerated id, for the ids exactly ONE copied family
-   * claims.
-   *
-   * The fallback for a path segment whose family cannot be named without
-   * resolving the component tree — every segment after the first, which
-   * addresses a layer inside whatever component the previous segment
-   * instantiates. An id two copied families both regenerated is absent here
-   * and left alone rather than guessed at.
-   *
-   * KNOWN GAP, and it is the price of answering without the tree. Exactly one
-   * copied family claiming an id does not establish that the SEGMENT addresses
-   * that family: a persisted layer id is unique only inside its own family, so
-   * a segment naming a layer of an UNCOPIED family is re-addressed onto the
-   * copy of an unrelated one that happens to use the same id, breaking a path
-   * that used to resolve. Segment 0 cannot suffer this — its family is named
-   * outright by the instance's `componentSetId`, which is exactly why it does
-   * NOT use this map. Closing the gap means resolving the component tree, so it
-   * belongs to a caller that has a graph rather than to this pure function.
+   * Layer ids exactly one copied family regenerated, for path segments past the
+   * first. Known gap: a segment in an UNCOPIED family sharing the id is wrongly
+   * re-addressed; fixing it needs the component tree.
    */
   readonly unscopedComponentLayerIds: ReadonlyMap<
     ComponentLayerId,
@@ -122,13 +69,8 @@ export interface DuplicateIdentityMaps {
 }
 
 /**
- * Collect what one duplicate operation renamed, from the nodes it cloned and
- * the identity context it cloned them through.
- *
- * Pass every cloned node of the WHOLE operation — one subtree or a forest of
- * them. A reference is followed only when its target is in this collection, so
- * feeding it one subtree at a time is what makes a sibling's reference into
- * another copied root stay pointed at the original.
+ * Collect the identity maps. Pass every clone of the WHOLE operation: a
+ * reference is only followed when its target is in this collection.
  */
 export function collectDuplicateIdentityMaps(
   cloned: Iterable<ClonedNode>,
@@ -195,26 +137,9 @@ export function collectDuplicateIdentityMaps(
 }
 
 /**
- * Point one clone's component references at the copies, not the originals.
- *
- * A node's parent link is far from its only reference to another node. A
- * ComponentSet names its default variant; an instance names its set and its
- * variant; an instance's overrides address logical layers by path and can
- * carry a swapped component as their VALUE; a set's instance-swap property
- * definitions name their default and preferred components; and an instance
- * resolves those properties to concrete component ids. Copying a component
- * while leaving any of these pointed at the source produces a duplicate that
- * silently renders — and follows every edit to — the ORIGINAL, which looks
- * like a copy that ignores every change made to it.
- *
- * A reference to something OUTSIDE the copy stays exactly as it is: duplicating
- * a lone instance must keep it an instance of the same component.
- *
- * Returns `node` itself when nothing referenced a copied thing, and otherwise a
- * new node sharing every component the rewrite did not touch. Nothing is
- * deep-copied here — the input is expected to be a fresh clone that already
- * owns its contents (a text component's `Y.XmlFragment` above all, which must
- * not be duplicated a second time).
+ * Point one clone's component references (parent, set, variant, overrides,
+ * swap defs and values) at the copies; outside references stay put. Returns
+ * `node` itself when nothing changed; never deep-copies.
  */
 export function rewriteDuplicateNodeReferences(
   node: BaseNode,
@@ -309,9 +234,7 @@ function rewriteInstanceOverrides(
   maps: DuplicateIdentityMaps,
 ): InstanceOverridesComponent | undefined {
   if (overrides === undefined) return overrides;
-  // The family the FIRST path segment is written in: the component this
-  // instance renders. Read from the pre-rewrite instance, because the map is
-  // keyed by source ids.
+  // Pre-rewrite set id: the layer maps are keyed by source ids.
   const rootScope = instance?.componentSetId;
   let changed = false;
   const properties = overrides.properties.map((override) => {
@@ -332,41 +255,13 @@ function rewriteOverride(
   if (layerPath === override.layerPath && value === override.value) {
     return override;
   }
-  // The `property` is untouched, so `value` still belongs to exactly the
-  // `SerializedPropertyValue` of this override's own property — a correlation
-  // the distributive union cannot state once the member is erased.
+  // `property` is unchanged, so `value` still matches it; the union can't say.
   return { ...override, layerPath, value } as InstancePropertyOverride;
 }
 
 /**
- * Re-address a logical layer path onto the copied families.
- *
- * The first segment names a layer of the component this instance renders, and
- * that family is known EXACTLY — it is the instance's own `componentSetId`. So
- * the first segment is answered by that family alone, and by nothing else: a
- * fallback there would let an unrelated copied family that happens to use the
- * same persisted id capture the path, re-addressing an override on a component
- * that was not even copied.
- *
- * Every later segment names a layer inside whatever component the previous
- * segment instantiates — a family that cannot be named without resolving the
- * component tree. Those fall back to the union of what the copy regenerated,
- * and the rule there is exactly this: a segment is re-addressed when the id it
- * names was regenerated by EXACTLY ONE copied family, and is left alone
- * otherwise.
- *
- * "Otherwise" is a real case, not a formality. `generateComponentLayerId` draws
- * from the same restarting counter as `generateId`, so two families genuinely
- * can persist the same layer id — which is why
- * {@link collectDuplicateIdentityMaps} tracks an `ambiguous` set and DELETES
- * such an id from the union rather than picking a winner. Leaving the segment
- * alone keeps it pointing at whatever it pointed at before; capturing it for
- * the wrong family would silently re-address an override onto a different
- * component's layer.
- *
- * The union is still a GUESS about WHICH family, and it can be wrong in the one
- * direction ambiguity does not cover — see the known gap on
- * {@link DuplicateIdentityMaps.unscopedComponentLayerIds}.
+ * Segment 0 uses the instance's own family only. Later segments use the
+ * unscoped union and are left alone when the id is ambiguous across families.
  */
 function rewriteLayerPath(
   layerPath: ComponentLayerPath,
@@ -392,10 +287,7 @@ function rewriteOverrideValue(
 ): InstancePropertyOverride['value'] {
   const value = override.value;
   if (value.kind !== 'value') return value;
-  // An override at the ROOT path sets a property of the instance itself, whose
-  // defs belong to the set it renders. A deeper path sets one on a NESTED
-  // instance, whose set cannot be named without resolving the component tree —
-  // so its def type is unknown and its value is left alone.
+  // Only a root-path override's def owner is known; nested ones are left alone.
   const propertyOwnerSetId =
     override.layerPath.length === 0 ? rootScope : undefined;
   const referenced = rewrittenReference(
@@ -444,10 +336,7 @@ function referenceMapFor(
         ? maps.structuralNodeIds
         : null;
     case 'componentProperties': {
-      // `values[defId]` is `string | boolean`, and the def's own declared type
-      // is the only thing that says which — see `componentPropertyTypes`. The
-      // whole-record target `['values']` carries no def id and no string, so it
-      // is not a reference slot at all.
+      // Only an instanceSwap def's value is a reference; `['values']` is not.
       const defId = property.path[1];
       return defId !== undefined &&
         isInstanceSwapDef(maps, propertyOwnerSetId, defId)
@@ -477,8 +366,7 @@ function rewriteComponentPropertyDef(
   definition: ComponentPropertyDef,
   maps: DuplicateIdentityMaps,
 ): ComponentPropertyDef {
-  // Only an instanceSwap def's value vocabulary is component ids; a text def's
-  // default is arbitrary user content and must never be re-pointed.
+  // A text def's default is user content and must never be re-pointed.
   if (definition.type !== 'instanceSwap') return definition;
   const defaultValue =
     typeof definition.defaultValue === 'string'
@@ -502,13 +390,8 @@ function rewriteComponentPropertyDef(
 }
 
 /**
- * Re-point the instance-swap entries of one instance's resolved component
- * properties, and nothing else.
- *
- * `ownerSetId` is the instance's own `componentSetId` — the set that declares
- * every def these values are keyed by, and so the only place their types can be
- * read. A `text` entry is user content and is never touched, however
- * node-id-shaped it looks.
+ * Re-point instance-swap values only; `ownerSetId` declares the defs. Text
+ * values are never touched, however id-shaped.
  */
 function rewriteComponentProperties(
   properties: ComponentPropertiesComponent | undefined,
@@ -530,11 +413,8 @@ function rewriteComponentProperties(
 }
 
 /**
- * Whether `defId`, as declared by the ComponentSet `ownerSetId`, is the one
- * property type whose value is a component reference.
- *
- * `false` whenever the owning set is unknown or was not copied — see
- * {@link DuplicateIdentityMaps.componentPropertyTypes}.
+ * Whether `defId` on `ownerSetId` is an instanceSwap def; `false` when the set
+ * is unknown or was not copied.
  */
 function isInstanceSwapDef(
   maps: DuplicateIdentityMaps,

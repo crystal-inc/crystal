@@ -100,12 +100,7 @@ function setup() {
 
 const RECT = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
 
-/**
- * Arm the gesture the way the product now arms it: with an origin
- * `SelectionHandler` already resolved. The drag module no longer hit-tests or
- * drills inside its own `onPointerDown` — that was a second pointing adapter
- * beside the handler — so these axis-lock cases name the element directly.
- */
+/** Arm the gesture with an origin `SelectionHandler` would have resolved. */
 function press(drag: NodeDragInteraction, primaryId: string, x: number, y: number): boolean {
   return drag.beginDragFor({
     primaryId,
@@ -170,10 +165,8 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
 });
 
 /**
- * The same rule at the seam the events feed. A modifier pressed or released
- * mid-gesture is nothing but ANOTHER SAMPLE at the pointer's current position —
- * which is why the lock can engage without the pointer moving, and why the
- * adapter above owns no arithmetic of its own.
+ * A modifier change mid-gesture is just another sample at the current pointer
+ * position, so the lock can engage without the pointer moving.
  */
 const LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
 const sample = (x: number, y: number, locked = false): DragSample => ({

@@ -225,16 +225,8 @@ interface Setup {
 }
 
 /**
- * Zoom is a parameter because two of the fixture's thresholds are measured in
- * different units and only diverge when it is not 1: the drag threshold is a
- * WORLD unit, while snapping's is screen pixels converted DOWN by the scale. At
- * 100% the snap band swallows the whole sub-threshold band, so a nudge shorter
- * than a drag is always pulled back onto the child it coincides with and no
- * gesture there can be both sub-threshold and a real write. Zoomed in, the two
- * separate and that combination becomes ordinary.
- *
- * Client coordinates are derived from world ones through {@link pressAt}, so a
- * zoomed fixture presses on the same elements.
+ * Zoom separates the drag threshold (world units) from the snap band (screen
+ * px), so a sub-threshold nudge can be a real write. See {@link pressAt}.
  */
 function setup(initialSelection: string[] = [], scale = 1): Setup {
   const graph = createStandaloneSceneGraph();
@@ -409,11 +401,7 @@ interface Keys {
   ctrlKey?: boolean;
 }
 
-/**
- * The DEEP-SELECT modifier as this platform spells it — Cmd on Apple, Ctrl
- * elsewhere. Derived from the same predicate the handler reads, so the suite
- * asks for the meaning rather than pinning one platform's key.
- */
+/** The deep-select modifier: Cmd on Apple, Ctrl elsewhere. */
 function primaryModifierEvent(): Keys {
   return isApplePlatformUA(navigator.userAgent)
     ? { metaKey: true }
@@ -437,11 +425,7 @@ function pointerEvent(
   });
 }
 
-/**
- * The client point that lands on a world point at a given zoom. `PRESS` names
- * WORLD positions, and the fixture's viewport sits at the origin, so the two
- * coincide at 100% and scale apart from there.
- */
+/** The client point over a world `PRESS` point, with the viewport at the origin. */
 function pressAt(
   point: { readonly x: number; readonly y: number },
   scale: number,
@@ -461,11 +445,8 @@ async function click(
 }
 
 /**
- * Press, travel well past MIN_DRAG_THRESHOLD, release — a completed DRAG.
- *
- * A short lead-in move comes first, as a real pointer emits: a duplicate drag
- * creates its copy at the move that CROSSES the threshold and re-anchors there,
- * so a single jump would stage a copy and set it down on top of its source.
+ * Press, travel well past MIN_DRAG_THRESHOLD, release — a completed DRAG, with
+ * a short lead-in move first, as a real pointer emits.
  */
 async function drag(
   s: Setup,
@@ -541,17 +522,9 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
   });
 
   it('enters the child when the second press nudged too little to be a drag', async () => {
-    // A guarded pair owes its child a COMPLETED second click, and completed
-    // means the pointer never TRAVELLED — not that the gesture wrote nothing.
-    // `MIN_DRAG_THRESHOLD` has no dead zone beneath it: a nudge shorter than a
-    // drag still moves the frame and still commits a Move, while remaining the
-    // click the pair was waiting for.
-    //
-    // Zoomed to 2000%, half a world unit is ten screen pixels — an ordinary
-    // hand tremor, and past the snap band (six screen pixels, which is 0.3
-    // world units here) that would otherwise pull the frame back onto the child
-    // it coincides with. Reading "it committed" as "it was a drag" costs the
-    // user the second click and leaves the child unreachable.
+    // At 2000%, a 10px nudge is half a world unit: under the drag threshold
+    // but past the 0.3-unit snap band, so it commits a Move yet is still the
+    // second click the guarded pair was waiting for.
     const s = setup([], 20);
 
     await click(s, pressAt(PRESS.full, 20));
@@ -572,10 +545,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
       s.canvas,
     );
 
-    // The frame moved — and by a WHOLE unit, because pixel snapping rounds the
-    // half-unit nudge up once the coincident child is out of snapping range. So
-    // this release is on the COMMITTED path, the one a kind-only gate reads as
-    // "not a click"…
+    // Pixel snapping rounds the half-unit nudge up to a whole unit…
     expect(transformOf(s, 'frame').x).toBe(1);
     // …and it still entered the child.
     expect(s.selectedIds).toEqual(new Set(['full']));
@@ -600,9 +570,7 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
 
 describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   it('Option-click follows the ordinary guarded click result', async () => {
-    // Option no longer drills ANYWHERE. It is the duplicate modifier, and a
-    // press that never travels far enough to become a drag is just a click, so
-    // it has to land exactly where an unmodified click lands — on the parent.
+    // A press that never becomes a drag is a plain click: it lands on the parent.
     const s = setup();
 
     await click(s, PRESS.full, { altKey: true });
@@ -620,9 +588,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   });
 
   it('Cmd/Ctrl-click selects the deepest raw target', async () => {
-    // The drill escape hatch moved onto the platform PRIMARY modifier, which is
-    // the only thing about it that changed: it still bypasses the guard and
-    // takes whatever the pointer is literally on.
+    // The primary modifier bypasses the guard and takes the literal hit.
     const s = setup();
 
     await click(s, PRESS.full, primaryModifierEvent());
@@ -632,10 +598,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   });
 
   it('Cmd/Ctrl drag without Option moves the deeply resolved target', async () => {
-    // The modifier decides WHICH element the gesture is on, and it decides it
-    // once — at the press. Selecting the child on a click but dragging the
-    // parent on a drag would make one press mean two things depending on how
-    // far the pointer happened to travel afterwards.
+    // The modifier picks the element once, at the press, for click and drag alike.
     const s = setup();
 
     await drag(s, PRESS.full, { x: 40, y: 40 }, primaryModifierEvent());
@@ -645,9 +608,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
   });
 
   it('Cmd/Ctrl+Option drag duplicates the deeply resolved target', async () => {
-    // The two modifiers compose: primary says WHICH element the gesture is on,
-    // Option says the gesture is a Duplicate rather than a Move. The parent the
-    // guard would otherwise have handed the press must not be the one copied.
+    // Primary picks the child, Option makes it a Duplicate; the parent is not copied.
     const s = setup();
     const before = nodeIds(s);
 
@@ -664,8 +625,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     const added = idsAddedSince(s, before);
     expect(added).toHaveLength(1);
     expect(s.graph.getNode(added[0]!)?.type).toBe('rect');
-    // The source pair is untouched: the child stayed, the parent was neither
-    // moved nor copied.
+    // The source pair is untouched.
     expect(transformOf(s, 'full')).toMatchObject({ x: 0, y: 0 });
     expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
   });
@@ -858,10 +818,8 @@ describe('SelectionHandler — a guarded press that never completes as a click',
   });
 
   it('a selected parent grab ignores a hovered descendant', async () => {
-    // The parent already holds the selection, so its box owns the press even
-    // though the pointer is literally over the child. The gesture is the
-    // parent's, and the child rides along inside it rather than being resolved
-    // out from under it.
+    // The selected parent's box owns the press even over the child, which
+    // rides along inside it.
     const s = setup(['frame']);
 
     await drag(s, PRESS.full, { x: 40, y: 40 });

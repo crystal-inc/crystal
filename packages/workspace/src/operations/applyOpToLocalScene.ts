@@ -517,24 +517,9 @@ export function applyOpToLocalScene(
     }
 
     case 'duplicateNodes': {
-      // The preview shows exactly what the committed op would write: the same
-      // duplicate forest, prepared from the same sources, with each root at the
-      // forest's own default destination (its source's parent, or — for a
-      // direct variant — a sibling of the ComponentSet the resulting instance
-      // points at). No placement is supplied, so the preview chooses no
-      // destination and owes no `canAcceptChildInGraph` check. For a generic
-      // clone that is the case `DuplicateRootPlacement.parentId` calls always
-      // safe — the copy lands under its source's own parent, which already
-      // accepts the source. A direct VARIANT is not that case: an INSTANCE
-      // lands under the SET's parent, a different kind of node at a destination
-      // validated for the set. Nothing reachable makes that illegal today, and
-      // a ghost is not a document node in any event; noted so the first half is
-      // not read as covering both.
-      //
-      // Preparation is all-or-nothing, and so is this preview: a typed failure
-      // (a source that vanished, an empty request, a variant with no finite
-      // placement) draws NOTHING rather than a partial forest that the commit
-      // would refuse to match.
+      // Previews the same forest the committed op writes, each root at its
+      // default destination. Preparation is all-or-nothing, so a typed failure
+      // draws nothing rather than a partial forest.
       const prepared = prepareDuplicateForest(mainScene, op.input.nodeIds);
       if (!prepared.ok) return;
       prepared.prepared.project(localScene, NO_PLACEMENT, {

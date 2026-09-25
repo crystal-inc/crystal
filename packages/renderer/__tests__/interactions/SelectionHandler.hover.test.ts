@@ -516,11 +516,8 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
   });
 
   /**
-   * ...and so does the handler's OWN grab, which the drill escape hatch settles
-   * on before any interaction is offered the press. The primary modifier means
-   * "select the thing I am pointing at, not the unit it belongs to", so it is
-   * the one press whose answer nothing downstream can stand in for: the drill
-   * would give the group where the modifier gives the child.
+   * ...and so does the handler's OWN grab: the primary modifier selects the
+   * child under the pointer, where the drill would give the group.
    */
   it('lets the primary modifier reach inside a dragged GROUP, where the group is drawn', () => {
     const graph = createStandaloneSceneGraph();
@@ -546,9 +543,7 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     h.setPresence(dragPresence(graph, 'g', 300, 0));
 
     // The child is drawn at 350..450; its committed place is 50..150. A plain
-    // press there would take the group, which is the atomic unit; the primary
-    // modifier asks for the child instead, and only the handler's own grab can
-    // answer it.
+    // press there would take the group; the primary modifier asks for the child.
     handler.onPointerDown(primaryDown(400, 100), canvas);
 
     expect(h.selection.selectedIds).toEqual(new Set(['c']));

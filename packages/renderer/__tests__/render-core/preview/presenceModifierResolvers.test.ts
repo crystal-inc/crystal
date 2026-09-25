@@ -1,21 +1,7 @@
 /**
- * The seam between a live Option-drag and the pixels that should show its copy.
- *
- * Every stage UPSTREAM of this seam has its own passing suite: the duplicate
- * forest, the `LocalScene` ghosts it projects, the presence frame that carries
- * them, and the merged entries the delta layer serializes. All of it was
- * correct while the copy was invisible for the whole gesture, because the one
- * thing nothing asserted was that the presence override reaches render-core as
- * a MODIFIER — and it did not: the resolvers `RenderCoreGraphBinding` installs
- * read the COMMITTED graph, where a ghost does not exist, so the bridge emitted
- * no modifier at all for the copy and render-core painted it at the position it
- * was serialized at, which is exactly on top of the source it was cloned from.
- *
- * So these tests drive the real gesture and assert the last translation in the
- * chain, through the real `createPresenceModifierResolvers` and the real
- * `createPresenceModifierBridge`. Restating the resolvers in a fixture — which
- * is what `TransformInteraction.previewShear` does, reasonably, for a question
- * that is about the bridge's arithmetic — is precisely what let this survive.
+ * A live Option-drag's ghost copy must reach render-core as a modifier. Drives
+ * the real gesture through the real resolvers and bridge, since a ghost exists
+ * only in the overlay, never in the committed graph.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -36,13 +22,8 @@ import { testCanvasStateProvider } from '../../interactions/_testCanvasStateProv
 import { nodeSelection } from '../../_sceneSelection';
 
 /**
- * Option AND physical Control: Duplicate, with snapping off.
- *
- * Snap is not the subject here and it is not neutral — it would silently
- * correct the target, so the expected translation below would be measuring the
- * snap rather than the gesture. Control is the one modifier that means "off the
- * grid", which is the same reason the E2E spec instead picks a landing with no
- * target within threshold.
+ * Option AND physical Control: Duplicate with snapping off, so the expected
+ * translations measure the gesture rather than a snap correction.
  */
 const DUPLICATE_NO_SNAP = normalizeCanvasModifiers({
   ...EMPTY_MODIFIERS,
@@ -210,9 +191,8 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
 
     f.applyPresence();
 
-    // The whole claim: the ghost is TOLD to move. The delta is local off the
-    // box the serializer mirrored — (10, 10) at the root — so it is the full
-    // 100 on each axis.
+    // The ghost is told to move: local off its mirrored (10, 10) at the root,
+    // so the full 100 on each axis.
     expect(f.modifiers).toEqual([
       { id: f.internedId(ghostId), tx: 100, ty: 100 },
     ]);
@@ -240,11 +220,8 @@ describe('presence modifier resolvers — an Option-drag copy is carried, not le
 
     f.applyPresence();
 
-    // `set_modifier` speaks the LOCAL frame of the parent render-core mirrors
-    // the ghost under — the frame — so the world target has the frame's own
-    // (200, 300) taken back out before the ghost's local (10, 10) is
-    // subtracted. Reading the root offset here instead would send 300/410 and
-    // fling the copy a frame-offset away.
+    // `set_modifier` is in the parent frame's LOCAL space: the frame's
+    // (200, 300) and the ghost's local (10, 10) both come back out.
     expect(f.modifiers).toEqual([
       { id: f.internedId(ghostId), tx: 100, ty: 100 },
     ]);

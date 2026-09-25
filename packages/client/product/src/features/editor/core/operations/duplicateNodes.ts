@@ -17,12 +17,7 @@ export interface DuplicateNodesData {
   rootIds: string[];
 }
 
-/**
- * Convert the engine's typed duplicate-forest failure into the operation's
- * `duplicate-failed` error, with enough detail to identify the offending
- * source id. Anything thrown (no active graph, a failed geometry projection)
- * is caught by `duplicateNodes` — after rollback when inside the action.
- */
+/** Map the engine's typed duplicate-forest failure to a `duplicate-failed` error. */
 function duplicateFailure(
   error: DuplicateForestFailure,
 ): OperationResult<DuplicateNodesData> {
@@ -48,9 +43,7 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
     case 'stale-source':
       return `Duplicate failed: source "${error.sourceId}" changed before the duplicate could be applied.`;
     case 'already-materialized':
-      // Unreachable through this command — it prepares a fresh forest per call
-      // and materializes it once. Stated rather than folded into the default so
-      // the union stays exhaustively answered.
+      // Unreachable here: each call prepares a fresh forest and materializes it once.
       return 'Duplicate failed: this duplicate was already applied.';
     default: {
       const exhaustive: never = error;
@@ -62,22 +55,9 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
 }
 
 /**
- * Canonical duplicateNodes — the strict duplicate forest end to end.
- *
- * Preparation runs BEFORE `runWorkspaceAction` opens the mutation: a
- * preparation failure (missing source, empty selection, an unreconstructable
- * variant placement) never opens an undo entry at all. Materialization runs
- * INSIDE the action so the whole forest lands as exactly one `Duplicate`
- * step, or — on a concurrently-stale source caught by the forest's own
- * preflight — nothing at all (no graph write means no undo entry, matching
- * every other all-or-nothing surface op in this file).
- *
- * Every root's placement is omitted (`new Map()`), so each copy lands under
- * its own source's parent — a destination `canAcceptChild` already accepted
- * for the source, and therefore legal for the copy by construction. See
- * `DuplicateRootPlacement.parentId`'s documented precondition: an EXPLICIT
- * placement would owe its own `canAcceptChildInGraph` check, but "no
- * placement" carries none to owe.
+ * Canonical duplicateNodes: prepare outside the action, materialize inside it as
+ * one `Duplicate` undo step. Every failure, thrown or typed, resolves to
+ * `{ ok: false }`; no placement is passed, so copies land under their source's parent.
  */
 export async function duplicateNodes(
   input: DuplicateNodesInput,

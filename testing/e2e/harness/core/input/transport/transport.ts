@@ -66,10 +66,8 @@ function isProgramInputAdapterKey(
 }
 
 /**
- * `held` marks a program whose depressed pointer buttons and keys are the
- * TRANSPORT's to release, so it is complete by a different rule — see
- * {@link isNativeEmbeddedInputProgram}. Only the caller beginning the gesture
- * knows; the program itself cannot say.
+ * `held` marks a program whose still-depressed buttons and keys the TRANSPORT
+ * releases — see {@link isNativeEmbeddedInputProgram}.
  */
 export function createInputProgramTransport(
   target: Readonly<E2ETarget>,

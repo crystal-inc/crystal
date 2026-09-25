@@ -71,9 +71,8 @@ test("canvas root waits through a transient empty accessibility snapshot", async
 });
 
 test("waitForNodeCount resolves only when the accessible name count matches", async () => {
-  // What the mirror publishes on each successive poll. A duplicate is not one
-  // observation: the copy appears a frame after the gesture commits, so the
-  // count has to be REOBSERVED rather than read once.
+  // What the mirror publishes on each successive poll; the copy appears a
+  // frame after the gesture commits, so the count must be reobserved.
   const publications = [
     ["Copy Me", "Other"],
     ["Copy Me", "Other"],
@@ -116,8 +115,7 @@ test("waitForNodeCount resolves only when the accessible name count matches", as
 
   await canvas.waitForNodeCount("Copy Me", 2);
 
-  // Three polls, not one: the two publications showing a single copy had to be
-  // rejected before the third satisfied the wait.
+  // The first two polls (one node) were rejected before the third satisfied it.
   assert.equal(polls, 3);
 });
 

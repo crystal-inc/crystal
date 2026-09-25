@@ -29,23 +29,9 @@ export function useScenePageId() {
 }
 
 /**
- * Resolve arbitrary exact targets against one coherent reactive scene snapshot.
- *
- * The snapshot is the scene as it is DRAWN, not as it was last committed: the
- * authored-gesture projection below already layers a live drag's transforms on
- * top, and this adds the other half of the same picture — the `LocalScene`
- * overlay. An Option-drag's copy exists only there, and the surfaces built on
- * this hook (the properties panel and its sections) are the ones that describe
- * what a gesture is currently CARRYING. Layers and the accessibility mirror
- * read the committed graph instead, so a ghost stays out of both.
- *
- * The overlay is consulted ONLY when it carries a target the committed graph
- * does not have. That is not an optimisation: a panel scrub previews itself
- * onto the overlay as an OVERRIDE on a real node, and reading those back would
- * feed a field its own preview. So the projection answers the one question the
- * committed graph cannot — "where did this id come from?" — and for every
- * ordinary selection the graph is returned verbatim, which makes the
- * unchanged-for-committed-nodes claim structural rather than a thing to test.
+ * Resolve targets against one reactive scene snapshot. The overlay is read only for
+ * targets the committed graph lacks (an Option-drag ghost); reading a scrub's own
+ * override back would feed a field its own preview.
  */
 export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
   const doc = useWorkspaceDoc();

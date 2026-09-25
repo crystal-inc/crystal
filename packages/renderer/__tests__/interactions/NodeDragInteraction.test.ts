@@ -190,12 +190,8 @@ interface Setup {
   rec: Recording;
   canvasRect: DOMRect;
   /**
-   * Deliver a real modifier keydown/keyup to whatever the gesture subscribed.
-   *
-   * The window is the only thing that tells a held Option apart from a moved
-   * pointer, so a test that can only send `pointermove` cannot ask whether the
-   * KEY alone changes the mode — it would always be answering with a movement
-   * the user did not make.
+   * Deliver a real modifier keydown/keyup to whatever the gesture subscribed,
+   * so a test can change the mode by the key alone, without a pointer move.
    */
   fireKeydown: (e: Partial<KeyboardEvent>) => void;
   fireKeyup: (e: Partial<KeyboardEvent>) => void;
@@ -231,9 +227,8 @@ function setup(
   const graph = createStandaloneSceneGraph();
 
   if (opts.componentSet) {
-    // A ComponentSet `cs` at the page root holding one variant `v1`. The set
-    // sits at a non-zero origin so a copy that forgot to carry the variant out
-    // of the set's local space would land somewhere visibly wrong.
+    // A ComponentSet `cs` at the page root holding one variant `v1`, at a
+    // non-zero origin so a copy left in the set's local space lands visibly wrong.
     graph.addNode({
       ...createNode('frame', {
         transform: { x: 100, y: 50, width: 200, height: 200, rotation: 0 },
@@ -253,8 +248,7 @@ function setup(
     );
     graph.updateComponent('v1', 'componentVariant', { coordinates: {} });
     graph.updateComponent('cs', 'componentSet', { defaultVariantId: 'v1' });
-    // One child INSIDE the variant, so "deep clone of the variant subtree"
-    // would be observably different from "an instance of it".
+    // One child INSIDE the variant, so a deep clone differs observably from an instance.
     graph.addNode(
       {
         ...createNode('rect', {
@@ -265,11 +259,8 @@ function setup(
       'v1',
     );
   } else if (opts.insideInstance) {
-    // A read-only `instance` that nonetheless HAS a concrete child in the
-    // graph. `SceneGraph.addNode` writes the parent link it is handed and
-    // checks no placement rule, so this document is constructible — which is
-    // exactly why the duplicate terminal has to check before it writes a
-    // second one.
+    // A read-only `instance` with a concrete child: constructible because
+    // `SceneGraph.addNode` checks no placement rule.
     graph.addNode({
       ...createNode('frame', {
         transform: { x: 0, y: 0, width: 300, height: 300, rotation: 0 },
@@ -433,18 +424,8 @@ function setup(
 }
 
 /**
- * Arm the gesture the way the product now arms it.
- *
- * WHICH element a press is on, and what it selects, is `SelectionHandler`'s
- * single answer — this module no longer hit-tests or drills inside its own
- * `onPointerDown`, because two pointing adapters agreed only until one of them
- * changed. These tests are about what the gesture DOES once armed, so they
- * state the resolved origin directly rather than re-deriving it from a
- * pointer position.
- *
- * `rootIds` defaults to the primary alone; a multi-selection drag names the
- * whole set, exactly as the handler snapshots it after applying its selection
- * rule.
+ * Arm the gesture with the origin `SelectionHandler` would resolve. `rootIds`
+ * defaults to the primary alone; a multi-selection drag names the whole set.
  */
 function press(
   drag: NodeDragInteraction,
@@ -881,10 +862,8 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
       autoLayout: true,
       select: ['c1', 'c2'],
     });
-    // The state one Undo has to get back to. Recorded here rather than assumed,
-    // because the whole claim of the commit below is that it is ONE step away
-    // from this. (Undo itself is `doc.atomic`'s, and is asserted against a real
-    // undo stack in the product's `surfaceOps` suite — this layer has no doc.)
+    // The state one Undo has to get back to (Undo itself is asserted in the
+    // product's `surfaceOps` suite).
     const childrenBefore = [...graph.getChildIds('al')];
     expect(childrenBefore).toEqual(['c1', 'c2', 'c3']);
 
@@ -916,13 +895,11 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 
     expect(graph.getChildIds('al')).toEqual(previewOrder);
     expect(rec.commits).toEqual([{ label: 'Duplicate' }]);
-    // The originals kept their identity, their order and their membership —
-    // the duplicate ADDED to the flow, it did not rearrange what was there.
+    // The originals kept identity, order and membership; the duplicate was added.
     expect(
       graph.getChildIds('al').filter((id) => childrenBefore.includes(id)),
     ).toEqual(childrenBefore);
-    // ONE labeled entry for the whole thing. That single atomic is what makes
-    // the product-level Undo below a single step.
+    // ONE labeled entry for the whole gesture.
     expect(rec.commits).toHaveLength(1);
   });
 
@@ -1104,11 +1081,7 @@ describe('NodeDragInteraction — alt-duplicate', () => {
   });
 
   it('discards an Alt-drag copy returned to the point it was grabbed at without a commit', async () => {
-    // The copy now travels the SAME distance a Move would, measured from the
-    // press, so "back where it started" is the press point rather than
-    // wherever the threshold happened to be crossed. Landing a copy exactly on
-    // top of its source writes nothing, for the same reason a Move that ends
-    // where it began writes nothing: the document would not change.
+    // A copy returned to the press point lands on its source, which writes nothing.
     const { drag, graph, localScene, presence, selectedIds, rec, canvasRect } =
       setup({ select: ['r1'] });
     const before = new Map(
@@ -1177,10 +1150,8 @@ describe('NodeDragInteraction — alt-duplicate', () => {
 
     expect(rec.commits).toEqual([{ label: 'Duplicate' }]);
     expect(graph.getRootIds().length).toBe(before + 1);
-    // NO THRESHOLD LAG. The copy lands where a Move of the same gesture would
-    // have put the source: grabbed at (50,50) with the node at (10,10), a
-    // pointer at (90,90) carries it to (50,50). The pre-Task-6 duplicator
-    // re-anchored at the threshold crossing and landed on (40,40) instead.
+    // Grabbed at (50,50) with the node at (10,10), a pointer at (90,90) carries
+    // the copy to (50,50), exactly where a Move would put the source.
     expect(graph.getNode(copyId)?.components.transform).toMatchObject({
       x: 50,
       y: 50,
@@ -1208,14 +1179,8 @@ describe('NodeDragInteraction — snap feeds presence', () => {
 });
 
 /**
- * The gesture as a SESSION, driven by full samples rather than by DOM events.
- *
- * `NodeDragInteraction` is the adapter that turns pointer and key events into
- * these samples; everything the gesture actually decides — threshold, axis
- * lock, snapping, dwell, auto-layout reorder, sibling reflow, the terminal
- * placement and the single labeled commit — lives behind this interface. These
- * cases state the Move contract at that seam, so a later change to the event
- * plumbing cannot quietly move a rule with it.
+ * The gesture as a SESSION, driven by full samples rather than DOM events —
+ * the seam where threshold, lock, snap, dwell, reorder and commit are decided.
  */
 const MOVE_MODIFIERS = normalizeCanvasModifiers(EMPTY_MODIFIERS);
 const AXIS_LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
@@ -1282,14 +1247,9 @@ describe('CanvasNodeDragSession — Move', () => {
   });
 
   it('commits a sub-threshold nudge and still reports it as a click', async () => {
-    // THE TRANSLATION HAS NO DEAD ZONE. `MIN_DRAG_THRESHOLD` decides whether the
-    // gesture COUNTS as a drag; it does not hold the element still until it is
-    // crossed. So a pointer nudged half a world unit moves the element, commits
-    // a Move — and is still a click as far as the selection is concerned, which
-    // is the pair of facts `travelled` exists to keep apart.
-    //
-    // Half a world unit is a fractional screen pixel at 100% zoom and two whole
-    // ones at 400%, where this band is the width of an ordinary hand tremor.
+    // `MIN_DRAG_THRESHOLD` decides whether the gesture counts as a drag, not
+    // whether the element moves: a half-unit nudge commits a Move yet is not
+    // `travelled`.
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1303,9 +1263,7 @@ describe('CanvasNodeDragSession — Move', () => {
       travelled: false,
     });
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-    // And the write is a WHOLE unit, not half of one: snapping rounds the
-    // nudged position onto the pixel grid, so the element the user meant to
-    // click has visibly moved.
+    // Snapping rounds the half-unit nudge onto the pixel grid.
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
       x: 11,
       y: 11,
@@ -1313,9 +1271,8 @@ describe('CanvasNodeDragSession — Move', () => {
   });
 
   it('is NOT a click once the pointer travelled, even back to where it began', async () => {
-    // The deferred selection-box click is owed to a press that never MOVED, not
-    // to one that happened to write nothing — a drag out and back changes no
-    // transform, and must still not re-decide the selection on release.
+    // A drag out and back writes nothing but still travelled, so the release
+    // must not re-decide the selection.
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1420,13 +1377,6 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
   });
 
-  // The session used to take a `cause: 'pointer-up' | 'escape'` it never read,
-  // and a test here asserted that `'escape'` still committed — an input nothing
-  // in production produced. Escape LANDS the visible gesture for real, and it
-  // does so by the ordinary release path (`SelectionHandler.onEscape` dispatches
-  // `onPointerUp`), which is where the behaviour is pinned: see the Option-drag
-  // + Escape case in `SelectionHandler.test.ts`.
-
   it.each([
     { name: 'pointer cancellation', cause: 'pointer-cancel' as const },
     { name: 'a window blur', cause: 'window-blur' as const },
@@ -1512,14 +1462,9 @@ describe('CanvasNodeDragSession — Move', () => {
 });
 
 /**
- * OPTION IS A MODE, NOT AN ARMING. It can go down and come up as often as the
- * user likes inside one press, and what the release writes is whichever of the
- * two modes was VISIBLE when the pointer lifted.
- *
- * Everything below states that as one contract: the two modes measure from the
- * SAME press, so switching between them never moves the thing under the cursor;
- * the copies are prepared ONCE and reused; the document learns nothing until
- * the terminal; and the mode that is visible owns the selection while it is.
+ * Option is a MODE that can toggle any number of times within one press; the
+ * release writes whichever mode is visible. Both modes measure from the same
+ * press, and the copies are prepared once.
  */
 const DUPLICATE_KEYS = { ...EMPTY_MODIFIERS, altKey: true };
 const DUPLICATE_MODIFIERS = normalizeCanvasModifiers(DUPLICATE_KEYS);
@@ -1557,9 +1502,8 @@ function snapshotGraph(s: Setup): Map<string, unknown> {
 
 describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mode', () => {
   /**
-   * One pointer position per step. They differ on purpose: a mode switch that
-   * re-anchored the gesture would show up as a target that no longer matches
-   * the pointer, and a switch at the SAME position could not tell the two apart.
+   * One pointer position per step, all distinct, so a re-anchored mode switch
+   * would show up as a target off the pointer.
    */
   const POSITIONS = [
     { x: 90, y: 90 },
@@ -1608,10 +1552,8 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
         expect(ghostIdsOf(s)).toEqual([]);
       }
 
-      // NO JUMP AND NO LAG. Whichever mode is live, the carried element sits
-      // exactly where a plain Move from the SAME press would have put it —
-      // grabbed at (50,50) with the element at (10,10), so the target trails
-      // the pointer by exactly 40 on each axis, forever.
+      // Grabbed at (50,50) with the element at (10,10): in either mode the target
+      // trails the pointer by exactly 40 on each axis.
       expect(
         s.presence.current!.overrides.get(carried[0]!)!.transform,
       ).toMatchObject({ x: point.x - 40, y: point.y - 40 });
@@ -1628,9 +1570,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       expect(s.selectedIds).toEqual(new Set(carried));
     });
 
-    // ONE PREPARATION, REUSED. A second one would mint fresh ids, so identical
-    // result ids across two separate Duplicate frames is the observable proof
-    // that the forest was prepared once and cached across the toggle.
+    // Identical result ids across Duplicate frames: the forest was prepared once.
     for (const frame of duplicateFrames.slice(1)) {
       expect(frame).toEqual(duplicateFrames[0]);
     }
@@ -1673,28 +1613,15 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   });
 
   /**
-   * THE KEY ON ITS OWN.
-   *
-   * The `it.each` above moves the pointer at every mode change, deliberately —
-   * a switch at one position could not tell a correct rebuild from a
-   * re-anchored one. That leaves the other half of the same rule unstated: that
-   * the MODE follows the key even when nothing else happens. A user who has
-   * dragged to where they want the copy and only then reaches for Option is
-   * making exactly that gesture, and a build that sampled only on `pointermove`
-   * would leave them holding a Move until they jiggled the mouse.
-   *
-   * So this one goes through `NodeDragInteraction` rather than the session:
-   * the adapter is what subscribes to the window and re-samples `pointerWorld`
-   * unchanged, and the claim is about that subscription existing. Every
-   * assertion is pinned to the SAME pointer position the drag was already at,
-   * which is what makes "no jump" mean something here.
+   * The mode follows the key with no pointer move. Goes through
+   * `NodeDragInteraction`, whose window subscription re-samples the unchanged
+   * pointer position.
    */
   it('flips mode from the key alone, with no pointer movement and no jump', async () => {
     const s = setup({ select: ['r1'] });
     // Grab r1 (at 10,10) at (50,50) — the carried element trails by 40 forever.
     press(s.drag, 'r1', 50, 50);
-    // One move, well past the threshold. This is the LAST pointer event the
-    // gesture sees; everything below is keyboard only.
+    // The last pointer event; everything below is keyboard only.
     s.drag.onPointerMove(pmove(140, 140), { x: 140, y: 140 }, s.canvasRect);
 
     expect(ghostIdsOf(s)).toEqual([]);
@@ -1730,8 +1657,8 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       y: 10,
     });
 
-    // Option UP — again with no pointermove. Note `altKey` is already false on
-    // a keyUP, which is why the adapter keys on the physical KEY.
+    // Option UP, no pointermove. `altKey` is already false on a keyup, so the
+    // adapter keys on the physical KEY.
     s.fireKeyup({
       key: 'Alt',
       altKey: false,
@@ -1757,8 +1684,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       ctrlKey: false,
     });
     const secondCopyId = ghostIdsOf(s)[0]!;
-    // ONE preparation, reused across both presses — a second would mint a
-    // fresh id.
+    // One preparation reused across both presses — a second would mint a fresh id.
     expect(secondCopyId).toBe(copyId);
 
     await s.drag.finish(pup());
@@ -1776,8 +1702,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   });
 
   it('does not duplicate until the pointer has crossed the drag threshold', async () => {
-    // An Option CLICK leaves no copy. The threshold is what tells a press apart
-    // from a drag, and the mode cannot appear before the gesture is one.
+    // An Option CLICK leaves no copy: the mode needs the gesture to be a drag.
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1793,8 +1718,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   });
 
   it('a plain Move never writes the selection', () => {
-    // The plan is the authority for what is selected in BOTH modes, which is
-    // only worth having if the mode that changes nothing writes nothing.
+    // The mode that changes nothing writes nothing.
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1817,8 +1741,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   });
 
   it('keeps snapping active while Option is held', () => {
-    // THE HEADLINE. Option turns a Move into a Duplicate and does nothing else:
-    // the copy runs through the very same `DragSnapHelper` the source would.
+    // Option runs the copy through the same `DragSnapHelper` the source would use.
     const s = setup({ second: true, select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1831,12 +1754,8 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   });
 
   it('snaps the copy to its OWN SOURCE', () => {
-    // THE WHOLE POINT OF THE MODE. A copy is carried away from an original
-    // that stays exactly where it was, so the original is the first thing a
-    // designer lines it up against — "Option-drag a card, then butt the copy
-    // against it" is how a row gets built. The source is an anchor (its
-    // siblings are the other candidates) but it is NOT excluded: nothing is,
-    // because what is carried is a ghost the committed graph cannot name.
+    // A Duplicate snaps to its own source: the source is an anchor and nothing
+    // is excluded, since the carried ghost is not in the committed graph.
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1851,9 +1770,8 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   });
 
   it('does NOT snap a Move to the node it is moving', () => {
-    // The dual, and the reason the two roles have to stay separate: for a Move
-    // the carried element IS the anchor, so it must go on excluding itself or
-    // the drag would stick to the position it started from.
+    // For a Move the carried element IS the anchor, so it must exclude itself or
+    // stick to its starting position.
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
@@ -1899,13 +1817,9 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     });
     expect(s.graph.getAllNodes().size).toBe(4);
     const [first, second] = (outcome as { rootIds: readonly string[] }).rootIds;
-    // The pointer travelled (+40,+40) from a grab at (50,50), which would put
-    // the copies at 50 and 240 — and then the snap moves BOTH by the same +5,
-    // because a Duplicate now sees its own sources: the carried box spans
-    // 50…340, whose centre at 195 sits 5 from r2's left edge at 200. The pair
-    // stays exactly 190 apart, which is the source pair's own spacing, so each
-    // root is still carried as its own copy — one correction, applied once to
-    // the selection, is what snapping has always done to a multi-drag.
+    // (+40,+40) would put the copies at 50 and 240; the carried box 50…340 has its
+    // centre 5 from r2's left edge at 200, so one +5 snap moves both, keeping
+    // the 190 spacing.
     expect(s.graph.getNode(first!)!.components.transform).toMatchObject({
       x: 55,
       y: 50,
@@ -1966,9 +1880,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
   ])(
     'does not offer $name a container the element may not enter',
     ({ mode }) => {
-      // A section may only live inside another section. Before Task 6 the copy's
-      // id was not in the graph, so `findDropTargetContainer` had no child to run
-      // `canAcceptChild` against and offered the frame anyway.
+      // A section may only live inside another section.
       vi.useFakeTimers();
       try {
         const s = setup({
@@ -1991,13 +1903,8 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
 });
 
 /**
- * WHAT a copy is, and WHERE it may land — asked through the gesture.
- *
- * Both facts are decided by `prepareDuplicateForest` and by `canAcceptChild`,
- * and both are thoroughly covered where they are decided. What these two cases
- * add is that the DRAG actually asks: a gesture that quietly deep-cloned, or
- * quietly wrote a parent link nobody checked, would leave every engine test
- * green.
+ * WHAT a copy is and WHERE it may land, asked through the gesture: proves the
+ * drag consults `prepareDuplicateForest` and `canAcceptChild`.
  */
 describe('CanvasNodeDragSession — Duplicate semantics and placement legality', () => {
   it('Option-drags a direct variant out as an INSTANCE of that exact set and variant', async () => {
@@ -2021,12 +1928,10 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
       componentSetId: 'cs',
       variantId: 'v1',
     });
-    // NOT a second main component: no variant marker, so nothing downstream
-    // can mistake the copy for something instances may point at.
+    // NOT a second main component: no variant marker.
     expect(copy.components.componentVariant).toBeUndefined();
     expect(copy.components.componentSet).toBeUndefined();
-    // NOT a deep clone: the variant's child was not copied. An instance
-    // RENDERS the component's content; it does not own a structural copy.
+    // NOT a deep clone: the variant's child was not copied.
     expect(s.graph.getChildIds(copyId)).toEqual([]);
     // It lands as a SIBLING of the set, never inside it.
     expect(copy.parentId).toBeNull();
@@ -2041,25 +1946,14 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
   });
 
   /**
-   * A NORMAL INSTANCE NEVER GAINS A DUPLICATED CHILD — twice over, because two
-   * different things stop it and only one of them is the guard.
-   *
-   * Figma prohibits adding a layer to a normal instance, and Crystal states
-   * that as `COMPONENT_CONFIG.instance.acceptsChildren === 'none'`. But
-   * `canAcceptChild` is ADVISORY: `SceneGraph.addNode` writes whatever parent
-   * link it is handed and checks nothing, so "the rule exists" and "the gesture
-   * obeys it" are two claims and only the first is covered by the engine.
-   *
-   * Both cases below drag a source that ALREADY sits under an `instance`. That
-   * document is constructible for the same reason the guard is needed — nothing
-   * below the caller refuses the parent link — and it is the sharpest way to
-   * aim a duplicate at a destination that must be refused, because a copy
-   * defaults to its source's own parent.
+   * A normal instance never gains a duplicated child. The source already sits
+   * under an `instance` (constructible, since `canAcceptChild` is advisory), so
+   * the copy defaults to a parent that must refuse it.
    */
   it('lands a copy beside a read-only instance rather than inside it', async () => {
     const s = setup({ insideInstance: true, select: ['r1'] });
-    // The whole gesture stays INSIDE the instance's 300×300 box, so nothing
-    // but the rule can be what keeps the copy out of it.
+    // The gesture stays inside the instance's 300×300 box, so only the rule keeps
+    // the copy out.
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(inMode('Duplicate', 90, 90));
@@ -2071,29 +1965,18 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
     });
     const copyId = (outcome as { rootIds: readonly string[] }).rootIds[0]!;
 
-    // THE POINT. The instance's children are exactly what they were — the copy
-    // is not one of them.
+    // The instance's children are unchanged.
     expect(s.graph.getChildIds('inst')).toEqual(['r1', 'r2']);
-    // It went to the nearest destination that WILL accept it. The dwell
-    // machinery's `findDropTargetContainer` runs `canAcceptChild` too, so the
-    // instance is never offered as a drop target in the first place and the
-    // gesture falls out to the page root.
+    // `findDropTargetContainer` never offers the instance, so the copy falls out
+    // to the page root.
     expect(s.graph.getNode(copyId)!.parentId).toBeNull();
     expect(s.graph.getRootIds()).toEqual(['inst', copyId]);
   });
 
   /**
-   * …and the terminal guard itself, which the ordinary path above never
-   * reaches.
-   *
-   * Only the PRIMARY root's destination comes from the dwell machinery. Every
-   * OTHER carried root lands under the parent the forest measured — its
-   * source's own parent — with no drop-target resolution in front of it. So a
-   * MULTI-root Option-drag out of that same instance aims a copy straight at a
-   * parent that refuses it, and `preflight`'s `canAcceptChildInGraph` is the
-   * only thing left. It must refuse the WHOLE gesture: a duplicate is
-   * all-or-nothing, so the legal root does not land while the illegal one is
-   * dropped.
+   * …and the terminal guard itself. Non-primary roots land under their source's
+   * parent with no drop-target resolution, so `preflight` must refuse the whole
+   * all-or-nothing gesture.
    */
   it('refuses the whole multi-root Duplicate when one copy would land inside a read-only instance', async () => {
     const s = setup({ insideInstance: true, select: ['r1', 'r2'] });
@@ -2101,8 +1984,7 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
     const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
 
     session.sample(inMode('Duplicate', 90, 90));
-    // The PREVIEW is allowed — a ghost is not a document node, and the user is
-    // entitled to see what they are asking for before it is refused.
+    // The preview is allowed — a ghost is not a document node.
     expect(ghostIdsOf(s)).toHaveLength(2);
 
     const outcome = await session.finish();
@@ -2226,9 +2108,8 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     expect(elsewhere.getAllNodes().size).toBe(0);
     expect(s.localScene.isEmpty()).toBe(true);
     expect(s.presence.current).toBeNull();
-    // The copies are gone, so the sources are what is selected — read out of
-    // the document the gesture STARTED on, which is the one the user is still
-    // looking at whatever `getGraph` now answers.
+    // The copies are gone, so the sources are selected — read from the document
+    // the gesture started on, whatever `getGraph` now answers.
     expect(s.selectedIds).toEqual(new Set(['r1']));
   });
 
