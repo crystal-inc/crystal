@@ -1104,6 +1104,45 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await client.dispose();
   });
 
+  it.each(['kicked', 'disposed'] as const)(
+    'ignores a snapshot 500 whose body is read after the socket ended: %s',
+    async (ending) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { client, head, schedule, sockets, started } =
+        await snapshotBootstrap(async () => ({
+          ok: false,
+          status: 500,
+          headers: new Headers(),
+          json: async () => {
+            await gate;
+            throw new DOMException('aborted', 'AbortError');
+          },
+        }) as unknown as Response);
+      await Promise.resolve();
+      await Promise.resolve();
+      if (ending === 'kicked')
+        sockets[0]!.message({
+          kind: 'kicked',
+          documentId,
+          generation: 3,
+          reason: 'forbidden',
+        });
+      else await client.dispose();
+      release();
+      await started;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(head.store.getSnapshot().connectivity).toBe(
+        ending === 'kicked' ? 'revoked' : 'offline',
+      );
+      expect(schedule).not.toHaveBeenCalled();
+      expect(sockets).toHaveLength(1);
+      await client.dispose();
+    },
+  );
+
   it('fails closed on a snapshot download that fails deterministically', async () => {
     const { client, head, schedule, started } = await snapshotBootstrap(() =>
       Promise.resolve(new Response(null, { status: 404 })),
