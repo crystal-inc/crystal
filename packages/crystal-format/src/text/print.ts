@@ -1,0 +1,69 @@
+import { ATTR_SPECS } from '../model/attrs';
+import { childrenOf, parentKey } from '../model/document';
+import { tagForNode } from '../model/tags';
+import type { CrystalDocument, CrystalNode } from '../model/types';
+import { printRichText } from './richText';
+import { printThemes, printTokenSets } from './tokensSection';
+import { printAttrValue } from './values';
+
+export interface PrintOptions {
+  /** Print this node as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
+  readonly collapse?: (node: CrystalNode) => boolean;
+  /** Restrict to these pages (default: all, in document order). */
+  readonly pageIds?: readonly string[];
+}
+
+const ATTR_ORDER: ReadonlyMap<string, number> = new Map(ATTR_SPECS.map((spec, index) => [spec.attr, index]));
+
+function orderedAttrKeys(node: CrystalNode): string[] {
+  const keys = Object.keys(node.attrs).filter((key) => key !== 'name');
+  const known = keys.filter((key) => ATTR_ORDER.has(key)).sort((a, b) => ATTR_ORDER.get(a)! - ATTR_ORDER.get(b)!);
+  const unknown = keys.filter((key) => !ATTR_ORDER.has(key)).sort();
+  return [...known, ...unknown];
+}
+
+/** `<Tag id="…" name="…" x={…} …` — no closing `>`; attribute order is `ATTR_SPECS` order. */
+export function printOpenTag(node: CrystalNode): string {
+  const parts = [`<${tagForNode(node)} id=${printAttrValue(node.id)}`];
+  if (node.attrs.name !== undefined) parts.push(`name=${printAttrValue(node.attrs.name)}`);
+  for (const key of orderedAttrKeys(node)) parts.push(`${key}=${printAttrValue(node.attrs[key]!)}`);
+  return parts.join(' ');
+}
+
+/** One node's subtree at `indent`. Exported for the window builder and the projection cache. */
+export function printSubtree(doc: CrystalDocument, id: string, indent: string, options: PrintOptions = {}): string {
+  const node = doc.nodes.get(id);
+  if (!node) return '';
+  const open = `${indent}${printOpenTag(node)}`;
+  const tag = tagForNode(node);
+  if (node.type === 'text') {
+    return `${open}>${node.text ? printRichText(node.text) : ''}</${tag}>\n`;
+  }
+  const children = childrenOf(doc, parentKey(node.pageId, node.id));
+  if (children.length === 0) return `${open} />\n`;
+  if (options.collapse?.(node)) return `${open} />{/* ${children.length} children */}\n`;
+  let out = `${open}>\n`;
+  for (const child of children) out += printSubtree(doc, child, `${indent}  `, options);
+  out += `${indent}</${tag}>\n`;
+  return out;
+}
+
+export function print(doc: CrystalDocument, options: PrintOptions = {}): string {
+  let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
+  out += printTokenSets(doc.tokenSets, '  ');
+  out += printThemes(doc.themeGroups, '  ');
+  const pages = options.pageIds ? doc.pages.filter((page) => options.pageIds!.includes(page.id)) : doc.pages;
+  for (const page of pages) {
+    const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;
+    const roots = childrenOf(doc, parentKey(page.id, null));
+    if (roots.length === 0) {
+      out += `${head} />\n`;
+      continue;
+    }
+    out += `${head}>\n`;
+    for (const root of roots) out += printSubtree(doc, root, '    ', options);
+    out += '  </Page>\n';
+  }
+  out += '</Crystal>\n';
+  return out;
+}

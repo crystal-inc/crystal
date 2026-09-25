@@ -149,7 +149,13 @@ function printBlock(block: Block, inList: boolean): string {
       const parts: string[] = [];
       if (item.attrs.listStyle !== null) parts.push(`style=${printAttrValue(item.attrs.listStyle)}`);
       if (item.attrs.listSpacing !== 0) parts.push(`spacing=${printAttrValue(item.attrs.listSpacing)}`);
-      return `<li${parts.length ? ` ${parts.join(' ')}` : ''}>${item.content.map((b) => printBlock(b, true)).join('')}</li>`;
+      // The unwrapped (no `<p>`) paragraph shorthand is only unambiguous when it is the
+      // SOLE block in the list item — parsing recovers at most one implicit leading
+      // paragraph from raw `<li>` text, so a second sibling block (even an empty
+      // default-attrs paragraph) must always be explicitly wrapped or it is lost on parse.
+      const only = item.content.length === 1 ? item.content[0]! : null;
+      const inner = only ? printBlock(only, true) : item.content.map((b) => printBlock(b, false)).join('');
+      return `<li${parts.length ? ` ${parts.join(' ')}` : ''}>${inner}</li>`;
     })
     .join('');
   return block.type === 'bullet_list'
