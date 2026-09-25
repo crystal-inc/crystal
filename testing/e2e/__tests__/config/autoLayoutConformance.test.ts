@@ -70,7 +70,9 @@ test('the product owner is exactly ten independently prepared executable flows',
     declared,
     AUTO_LAYOUT_FLOWS.map(({ id }) => id),
   );
-  assert.equal((source.match(/await prepare\(\)/g) ?? []).length, 9);
+  // A skipped case prepares its own scenario but is not a registered flow.
+  const skipped = (source.match(/\bit\.skip\(/g) ?? []).length;
+  assert.equal((source.match(/await prepare\(\)/g) ?? []).length, 9 + skipped);
   assert.equal(
     (source.match(/await prepareTokensLibrary\(harness\)/g) ?? []).length,
     1,

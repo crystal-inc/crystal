@@ -1,11 +1,6 @@
 /**
- * TransformInteraction — Ctrl/Cmd resize snap-bypass.
- *
- * A resize that lands within the snap threshold normally snaps and shows a
- * guide. Holding Ctrl (Cmd on macOS) DISABLES snapping for that frame: the
- * resize math runs un-snapped and the guides are cleared in the shared
- * snap-guide store consumed by the chrome feed. Mirrors the
- * drag path's `!hasMod(e)` bypass in NodeDragInteraction.
+ * A resize within the snap threshold snaps and shows a guide. Physical Control
+ * disables snapping for that frame, as in a move; Cmd and Shift do not.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -89,12 +84,12 @@ const RECT = { left: 0, top: 0 } as DOMRect;
 
 /** A pointer event with the given modifier flags, at a world cursor. */
 function ptr(
-  opts: { metaKey?: boolean; ctrlKey?: boolean } = {},
+  opts: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean } = {},
 ): PointerEvent {
   return {
     clientX: 200,
     clientY: 90,
-    shiftKey: false,
+    shiftKey: opts.shiftKey ?? false,
     altKey: false,
     metaKey: opts.metaKey ?? false,
     ctrlKey: opts.ctrlKey ?? false,
@@ -141,11 +136,17 @@ describe('TransformInteraction resize snap-bypass', () => {
     expect(clearGuides).toHaveBeenCalled();
   });
 
-  it('bypasses snap and clears guides when Cmd is held', () => {
-    const { graph, ctx, setGuides, clearGuides } = setup();
-    dragRightEdge(graph, ctx, ptr({ metaKey: true }));
+  it.each([
+    ['Cmd', { metaKey: true }],
+    ['Shift', { shiftKey: true }],
+  ] as const)('keeps snapping when %s is held', (_label, mods) => {
+    const { graph, ctx, setGuides } = setup();
+    dragRightEdge(graph, ctx, ptr(mods));
 
-    expect(setGuides).not.toHaveBeenCalled();
-    expect(clearGuides).toHaveBeenCalled();
+    const lastSet = setGuides.mock.calls.at(-1)![0] as Array<{
+      axis: string;
+      value: number;
+    }>;
+    expect(lastSet).toContainEqual({ axis: 'x', value: 203, sourceId: 's1' });
   });
 });
