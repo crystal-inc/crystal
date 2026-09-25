@@ -283,7 +283,7 @@ export class NodeDragInteraction implements CanvasInteraction {
 
   /**
    * Whether this gesture has become a DRAG — the pointer travelled past
-   * `MIN_DRAG_THRESHOLD` at some point since the press. Sticky for the lifetime
+   * `exceedsDragThreshold` at some point since the press. Sticky for the lifetime
    * of the gesture, and false again once it ends.
    *
    * Published because a caller that armed the drag has to distinguish a drag
@@ -312,8 +312,12 @@ export class NodeDragInteraction implements CanvasInteraction {
       if (this.altDuplicate.isPending) return;
     }
 
-    const drag = this.cursor.update(worldPoint);
-    if (!drag) return;
+    const drag = this.cursor.update(
+      worldPoint,
+      this.context.state.getViewport().scale,
+    );
+    // Below the threshold the press is still a click: nothing moves.
+    if (!drag?.pastThreshold) return;
 
     this.moveState.lastWorldPoint = worldPoint;
     this.moveState.shiftHeld = e.shiftKey;

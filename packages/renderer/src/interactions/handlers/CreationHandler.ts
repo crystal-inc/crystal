@@ -294,7 +294,10 @@ export class CreationHandler extends BaseInputHandler {
 
     this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
-    const drag = this.tracker.update(worldPoint);
+    const drag = this.tracker.update(
+      worldPoint,
+      this.context.state.getViewport().scale,
+    );
     if (!drag?.pastThreshold) {
       if (this.pointerMoveCount === 1) {
         devTrace('creation.pointer-move-before-threshold', () => ({
