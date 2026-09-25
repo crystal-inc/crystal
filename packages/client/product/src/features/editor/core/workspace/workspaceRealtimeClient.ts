@@ -1812,6 +1812,12 @@ export function createWorkspaceRealtimeClient(
           );
           // Any valid frame proves the server processed `hello`.
           clearHandshakeTimer();
+          // A terminal stop jumps the queue: the server closes right after it,
+          // and a close seen first would be retried as a transient loss.
+          if (parsed.kind === 'kicked' || parsed.kind === 'rejected') {
+            void handleFrame(parsed);
+            return;
+          }
           const process = () => {
             if (disposed || socket !== nextSocket || epoch !== socketEpoch)
               return;
