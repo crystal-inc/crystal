@@ -55,6 +55,7 @@ import {
   captureCreationPropertySession,
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
+import type { InputGesture } from '../../render-core/latency';
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
@@ -197,6 +198,10 @@ export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
   readonly priority = 75;
 
+  latencyGesture(): InputGesture {
+    return 'creation';
+  }
+
   private readonly tracker = new DragTracker();
   private config: ElementConfig | null = null;
   private startX = 0;
@@ -276,7 +281,10 @@ export class CreationHandler extends BaseInputHandler {
     this.tracker.begin(worldPoint);
   }
 
-  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
+  onPointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     if (!this.config || !this.tracker.isActive) return;
 
     this.pointerMoveCount += 1;
@@ -301,7 +309,13 @@ export class CreationHandler extends BaseInputHandler {
         pointerMoveCount: this.pointerMoveCount,
         world: worldPoint,
       }));
-      this.beginAuthoredCreation(worldPoint);
+      const insertion = this.beginAuthoredCreation(worldPoint);
+      if (insertion) {
+        this.previewAuthoredGeometry(worldPoint);
+        // The first visible effect of this input is the committed node, so the
+        // input's settlement is the insertion's, not this synchronous return.
+        return insertion.then(() => undefined);
+      }
     }
 
     if (this.authoredCreation !== null) {
@@ -428,9 +442,11 @@ export class CreationHandler extends BaseInputHandler {
    * insertion is the gesture's sole tracked action; later movement is projected
    * by NodeLiveEditSession and final geometry lands through the live channel.
    */
-  private beginAuthoredCreation(worldPoint: Point): void {
+  private beginAuthoredCreation(
+    worldPoint: Point,
+  ): Promise<CanvasHistoryReceipt> | null {
     const config = this.config;
-    if (!config) return;
+    if (!config) return null;
 
     const state = this.context.state;
     const graph = state.getGraph();
@@ -529,6 +545,7 @@ export class CreationHandler extends BaseInputHandler {
       if (this.authoredCreation === lifecycle) this.reset();
       console.error('[CreationHandler] authored insertion failed', error);
     });
+    return task;
   }
 
   private previewAuthoredGeometry(worldPoint: Point): void {

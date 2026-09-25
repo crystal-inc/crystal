@@ -21,16 +21,16 @@ import {
 /**
  * The gestures input→paint is measured for.
  *
- * Three, because three is what a user named: dragging something, moving the
- * camera, and selecting. They are kept apart rather than averaged because they
- * exercise different halves of the frame — a drag writes presence and a camera
- * move writes the viewport, and one being slow says nothing about the other.
+ * These are kept apart rather than averaged because they exercise different
+ * paths through the frame: a drag writes presence, a camera move writes the
+ * viewport, selection changes chrome, and creation authors then previews a new
+ * node. One being slow says nothing about the others.
  *
  * A handler that performs none of these is simply not measured (see
  * `InputHandler.latencyGesture`): an unclassified sample would land in whichever
  * bucket happened to be nearest, which is worse than a gap.
  */
-export type InputGesture = 'drag' | 'camera' | 'selection';
+export type InputGesture = 'drag' | 'camera' | 'selection' | 'creation';
 
 /** Identity of the visual state produced by one input. */
 export interface InputVisualIdentity {
@@ -119,6 +119,7 @@ export const INPUT_GESTURES: readonly InputGesture[] = Object.freeze([
   'drag',
   'camera',
   'selection',
+  'creation',
 ] as const);
 
 /**
