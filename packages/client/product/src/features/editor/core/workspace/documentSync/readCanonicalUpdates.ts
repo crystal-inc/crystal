@@ -6,6 +6,9 @@ const MAX_PAGE_ITEMS = 64;
 const MAX_PAGE_INLINE_BYTES = 4 * 1024 * 1024;
 const MAX_UPDATE_BYTES = 128 * 1024 * 1024;
 
+/** Server body code for a stored row or snapshot that failed its integrity check. */
+export const DOCUMENT_UPDATE_INTEGRITY = 'DOCUMENT_UPDATE_INTEGRITY';
+
 const digestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 const sequenceSchema = z.number().int().nonnegative().safe();
 
@@ -122,6 +125,28 @@ export class CanonicalUpdateIntegrityError extends Error {
   }
 }
 
+/** The server refused to serve its own stored document because it failed an integrity check. */
+export class CanonicalDocumentIntegrityError extends CanonicalUpdateIntegrityError {
+  constructor() {
+    super(DOCUMENT_UPDATE_INTEGRITY);
+    this.name = 'CanonicalDocumentIntegrityError';
+  }
+}
+
+/** The error code a refused document read names in its JSON body, if any. */
+export async function readDocumentErrorCode(
+  response: Response,
+): Promise<string | null> {
+  try {
+    const body = (await response.json()) as unknown;
+    if (body && typeof body === 'object' && 'error' in body)
+      return typeof body.error === 'string' ? body.error : null;
+  } catch {
+    // An unreadable body names no code.
+  }
+  return null;
+}
+
 /** The page's head is still behind the advertised target; retry later. */
 export class CanonicalUpdateLaggingError extends Error {
   constructor() {
@@ -166,17 +191,10 @@ async function request(
     response.headers.get('retry-after'),
     (input.now ?? Date.now)(),
   );
-  let code: string | null = null;
-  try {
-    const body = (await response.json()) as unknown;
-    if (body && typeof body === 'object' && 'error' in body)
-      code = typeof body.error === 'string' ? body.error : null;
-  } catch {
-    code = null;
-  }
+  const code = await readDocumentErrorCode(response);
   // The server found its own stored row corrupt; retrying cannot help.
-  if (code === 'DOCUMENT_UPDATE_INTEGRITY')
-    throw new CanonicalUpdateIntegrityError(code);
+  if (code === DOCUMENT_UPDATE_INTEGRITY)
+    throw new CanonicalDocumentIntegrityError();
   throw new CanonicalUpdateHttpError(response.status, code, retryAfterMs);
 }
 

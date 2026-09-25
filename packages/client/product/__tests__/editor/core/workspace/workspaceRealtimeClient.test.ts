@@ -1082,6 +1082,28 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     },
   );
 
+  it('stops for document integrity when the snapshot read reports it', async () => {
+    const { client, head, schedule, sockets, started } =
+      await snapshotBootstrap(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }), {
+            status: 500,
+          }),
+        ),
+      );
+    expect(await started).toHaveProperty(
+      'message',
+      'DOCUMENT_INTEGRITY_FAILED',
+    );
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: 'document-integrity',
+    });
+    expect(schedule).not.toHaveBeenCalled();
+    expect(sockets).toHaveLength(1);
+    await client.dispose();
+  });
+
   it('fails closed on a snapshot download that fails deterministically', async () => {
     const { client, head, schedule, started } = await snapshotBootstrap(() =>
       Promise.resolve(new Response(null, { status: 404 })),
@@ -3035,26 +3057,64 @@ describe('canonical head reconciliation', () => {
     },
   );
 
-  it('fails closed on a server-reported row integrity failure without retrying', async () => {
+  it.each(['row', 'page'] as const)(
+    'stops for document integrity on a server-reported %s integrity failure without retrying',
+    async (scope) => {
+      const doc = await openDoc();
+      const rows = replayRows(
+        twoEdits(doc).map((row) => ({ bytes: row.bytes, inline: false })),
+      );
+      const healthy = replayServer(rows);
+      const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
+        scope === 'page' ||
+        /\/updates\/\d+/.test(new URL(input).pathname)
+          ? new Response(
+              JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }),
+              { status: 500 },
+            )
+          : healthy(input, init),
+      );
+      const replay = backoffScheduler();
+      const reconnect = backoffScheduler();
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          connectivity: 'failed',
+          syncFailure: 'document-integrity',
+        }),
+      );
+      expect(replay.pending()).toBe(0);
+      expect(reconnect.pending()).toBe(0);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      await client.dispose();
+    },
+  );
+
+  it('fails closed without naming document integrity when replayed bytes fail client verification', async () => {
     const doc = await openDoc();
-    const rows = replayRows(
-      twoEdits(doc).map((row) => ({ bytes: row.bytes, inline: false })),
-    );
+    const rows = twoEdits(doc);
     const healthy = replayServer(rows);
-    const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
-      /\/updates\/\d+/.test(new URL(input).pathname)
-        ? new Response(JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }), {
-            status: 500,
-          })
-        : healthy(input, init),
-    );
-    const replay = backoffScheduler();
-    const reconnect = backoffScheduler();
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
+      const response = await healthy(input, init);
+      const page = (await response.json()) as { items: Array<{ updateHash: string }> };
+      page.items[0]!.updateHash = digest('f');
+      return new Response(JSON.stringify(page));
+    });
     const { client, head, socket } = await startConnected({
       doc,
       fetch: fetchPage as unknown as typeof fetch,
-      scheduleReconnect: reconnect.schedule,
-      replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
     });
     socket.message({
       kind: 'headAdvanced',
@@ -3064,11 +3124,11 @@ describe('canonical head reconciliation', () => {
       stateHash: rows[1]!.stateHash,
     });
     await vi.waitFor(() =>
-      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: null,
+      }),
     );
-    expect(replay.pending()).toBe(0);
-    expect(reconnect.pending()).toBe(0);
-    expect(head.store.getSnapshot().serverSequence).toBe(5);
     await client.dispose();
   });
 
