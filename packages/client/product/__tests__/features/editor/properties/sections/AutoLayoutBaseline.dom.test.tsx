@@ -60,7 +60,7 @@ describe('AutoLayout advanced alignment', () => {
     expect(
       screen.queryByRole('checkbox', { name: 'Text baseline alignment' }),
     ).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Distribution' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Spacing' })).toBeTruthy();
     expect(
       screen.queryByRole('combobox', { name: 'Inside stroke' }),
     ).toBeNull();

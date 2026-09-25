@@ -48,10 +48,9 @@ const MODE_BUTTONS: {
 /** Primary-axis distribution options. Labels follow CSS/Figma terminology,
  * while values stay in the renderer's compact current Flex vocabulary. */
 const DISTRIBUTION_OPTIONS: SelectOption[] = [
-  { value: 'packed', label: 'Packed' },
-  { value: 'between', label: 'Space between' },
-  { value: 'around', label: 'Space around' },
-  { value: 'evenly', label: 'Space evenly' },
+  { value: 'between', label: 'Between' },
+  { value: 'around', label: 'Around' },
+  { value: 'evenly', label: 'Evenly' },
 ];
 
 export function AutoLayoutModeSelector({
@@ -160,9 +159,13 @@ export function AutoLayoutDetails({
 
   if (!hasAutoLayout) return null;
 
+  // A numeric Gap has no active auto-spacing mode. Show Between as the default
+  // suggestion without marking it selected until the user chooses a mode.
   const distribution: string = isMixed(layout!.distribution)
     ? '__mixed__'
-    : layout!.distribution;
+    : layout!.distribution === 'packed'
+      ? ''
+      : layout!.distribution;
   const gapInput = (
     <InputRow
       className={
@@ -196,22 +199,6 @@ export function AutoLayoutDetails({
           />
         </div>
       </PropertyDecisionBoundary>
-      <PropertyDecisionBoundary
-        availability={selection.property(
-          PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
-        )}
-      >
-        <Select
-          aria-label='Distribution'
-          appearance='plain'
-          className={`${hasConstraintsGutter ? 'w-6' : 'w-4'} shrink-0 [&>span]:sr-only`}
-          menuMinWidth={128}
-          value={distribution}
-          placeholder={isMixed(layout!.distribution) ? 'Mixed' : undefined}
-          options={DISTRIBUTION_OPTIONS}
-          onChange={(value) => setDistribution(value as FlexDistribution)}
-        />
-      </PropertyDecisionBoundary>
     </InputRow>
   );
 
@@ -236,7 +223,28 @@ export function AutoLayoutDetails({
           </Properties.Stack>
           <Properties.Stack gap='1' className='min-w-0 pl-2'>
             <Properties.Label>Gap</Properties.Label>
-            {gapInput}
+            <Properties.Stack gap='1.5'>
+              {gapInput}
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
+                )}
+              >
+                <Select
+                  aria-label='Spacing'
+                  className='w-full min-w-0'
+                  menuMinWidth={128}
+                  value={distribution}
+                  placeholder={
+                    isMixed(layout!.distribution) ? 'Mixed' : 'Between'
+                  }
+                  options={DISTRIBUTION_OPTIONS}
+                  onChange={(value) =>
+                    setDistribution(value as FlexDistribution)
+                  }
+                />
+              </PropertyDecisionBoundary>
+            </Properties.Stack>
           </Properties.Stack>
         </div>
       </Properties.Field>

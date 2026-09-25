@@ -187,7 +187,7 @@ describe('PropertiesPanel — instance descendant', () => {
       }),
     ).toBeNull();
     expect(
-      isDisabled(await screen.findByRole('combobox', { name: 'Distribution' })),
+      isDisabled(await screen.findByRole('combobox', { name: 'Spacing' })),
     ).toBe(true);
     expect(
       isDisabled(await screen.findByRole('button', { name: 'Wrap' })),

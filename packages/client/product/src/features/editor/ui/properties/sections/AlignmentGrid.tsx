@@ -19,7 +19,7 @@ export function AlignmentGrid({
   onChange: (horizontal: FlexAlignment, vertical: FlexAlignment) => void;
 }) {
   const mixedDirection = isMixed(direction);
-  // Two h-7 property inputs with the standard gap-1.5 between them.
+  // Match the Gap input and Spacing select: two h-7 controls plus gap-1.5.
   return (
     <div
       role='group'
