@@ -89,6 +89,13 @@ export interface RenderCoreModule {
   /** DEV-TOOLS: toggle the phantom-pixel correctness probe (`on != 0`). */
   _set_phantom_check: (on: number) => void;
   _set_modifier: (id: number, tx: number, ty: number) => void;
+  _set_modifier_group: (
+    ptr: number,
+    len: number,
+    tx: number,
+    ty: number,
+  ) => void;
+  _update_modifier_group: (tx: number, ty: number) => void;
   _set_modifier_box: (
     id: number,
     x: number,
@@ -781,6 +788,18 @@ export async function loadRenderCore(
     },
     setModifier: (internedId, tx, ty) =>
       module._set_modifier(internedId, tx, ty),
+    setModifierGroup: (internedIds, tx, ty) => {
+      const bytes = new Uint8Array(
+        internedIds.buffer,
+        internedIds.byteOffset,
+        internedIds.byteLength,
+      );
+      const ptr = module._malloc(bytes.length);
+      module.HEAPU8.set(bytes, ptr);
+      module._set_modifier_group(ptr, internedIds.length, tx, ty);
+      module._free(ptr);
+    },
+    updateModifierGroup: (tx, ty) => module._update_modifier_group(tx, ty),
     setModifierBox: (internedId, x, y, w, h, rotation, skew, flipHorizontal) =>
       module._set_modifier_box(
         internedId,

@@ -46,6 +46,7 @@ pub(crate) enum Pass {
 
 thread_local! {
     static ENABLED: Cell<bool> = const { Cell::new(false) };
+    static RECORDING_GENERATION: Cell<u64> = const { Cell::new(0) };
     static ACTIVE_PASS: Cell<Option<Pass>> = const { Cell::new(None) };
     static SAMPLE: RefCell<TextDiagnosticsSnapshot> = RefCell::new(TextDiagnosticsSnapshot::default());
 }
@@ -53,6 +54,16 @@ thread_local! {
 /// Call on the render thread: collection is thread-local, as are frame metrics.
 pub fn set_enabled(enabled: bool) {
     ENABLED.set(enabled);
+}
+/// Synchronize collection with the trace recorder. A generation change is a
+/// recording boundary: discard any sample that cannot belong to the new
+/// capture, then collect continuously until the next presented frame drains it.
+pub fn sync_recording_generation(generation: u64) {
+    let changed = RECORDING_GENERATION.replace(generation) != generation;
+    set_enabled(generation != 0);
+    if changed {
+        reset();
+    }
 }
 /// Begin a fresh sample without changing the recording switch.
 pub fn reset() {
@@ -62,6 +73,13 @@ pub fn reset() {
 pub fn snapshot() -> TextDiagnosticsSnapshot {
     let mut out = SAMPLE.with(|sample| *sample.borrow());
     out.functions = functions::snapshot();
+    out
+}
+/// Drain exactly one presented frame's continuous sample. This includes work
+/// performed after the previous presentation and before `render()` begins.
+pub fn take_snapshot() -> TextDiagnosticsSnapshot {
+    let out = snapshot();
+    reset();
     out
 }
 
@@ -193,5 +211,32 @@ mod tests {
         );
         drop(timer);
         assert_eq!(snapshot(), TextDiagnosticsSnapshot::default());
+    }
+
+    #[test]
+    fn recording_generation_keeps_pre_frame_work_and_drains_it_once() {
+        sync_recording_generation(7);
+        drop(functions::Scope::enter(functions::Function::FrameCommit));
+
+        // Polling the same generation must not erase work collected while the
+        // render loop was handling the commit.
+        sync_recording_generation(7);
+        drop(functions::Scope::enter(functions::Function::Compose));
+        let first = take_snapshot();
+        assert_eq!(
+            first.functions.functions[functions::Function::FrameCommit as usize].calls,
+            1
+        );
+        assert_eq!(
+            first.functions.functions[functions::Function::Compose as usize].calls,
+            1
+        );
+        assert_eq!(take_snapshot(), TextDiagnosticsSnapshot::default());
+
+        // A new capture cannot inherit unfinished work from the old one.
+        drop(functions::Scope::enter(functions::Function::FrameCommit));
+        sync_recording_generation(8);
+        assert_eq!(take_snapshot(), TextDiagnosticsSnapshot::default());
+        sync_recording_generation(0);
     }
 }

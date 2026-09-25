@@ -62,6 +62,7 @@ interface HostCountsSnapshot {
   chromeBytes: number;
   renderCalls: number;
   modifierPushes: number;
+  modifierIds: number;
 }
 
 function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
@@ -74,6 +75,7 @@ function snapshotHostCounts(booted: BootedEditor): HostCountsSnapshot {
     chromeBytes: c.chromeBytes,
     renderCalls: c.renderCalls,
     modifierPushes: c.modifierPushes,
+    modifierIds: c.modifierIds,
   };
 }
 
@@ -161,6 +163,7 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
     totals.hostBulkCount += after.bulkCalls - before.bulkCalls;
     totals.hostRenderCalls += after.renderCalls - before.renderCalls;
     totals.hostModifierPushes += after.modifierPushes - before.modifierPushes;
+    totals.hostModifierIds += after.modifierIds - before.modifierIds;
     // framesRendered and hostRenderCalls read the same delta here: this host renders
     // exactly when a tick's `rendered` is true, though the two stay distinct fields.
     totals.framesRendered += after.renderCalls - before.renderCalls;

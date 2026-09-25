@@ -114,6 +114,10 @@ or rendering, or claiming a performance improvement, read
 `.oneagent/rules/performance-debugging.md`. These rules govern
 measurement and completion even when a generic skill suggests a different loop.
 
+Before adding or changing a TypeScript in-memory cache, read and follow
+`.oneagent/rules/cache-lifecycle.md`; use its shared cache scope for every cache
+covered by that rule.
+
 ## Planning documents stay local
 
 Only `docs/superpowers/` is gitignored. Design docs, implementation plans and

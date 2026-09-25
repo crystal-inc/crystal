@@ -6,7 +6,21 @@
  * just clicked?". Compose as a field, never extend.
  */
 import type { Point } from '@repo/engine/geometry';
-import { MIN_DRAG_THRESHOLD } from '../../config';
+import { MIN_DRAG_SCREEN_PX, MIN_DRAG_THRESHOLD } from '../../config';
+
+/**
+ * Has a press travelled far enough to be a drag? World deltas in; the screen
+ * floor makes the answer zoom-independent, the per-axis world floor stays.
+ */
+export function exceedsDragThreshold(
+  dx: number,
+  dy: number,
+  viewportScale: number,
+): boolean {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < MIN_DRAG_THRESHOLD) return false;
+  if (!(viewportScale > 0) || !Number.isFinite(viewportScale)) return true;
+  return Math.hypot(dx, dy) * viewportScale >= MIN_DRAG_SCREEN_PX;
+}
 
 export interface DragInfo {
   startPoint: Point;
@@ -14,29 +28,25 @@ export interface DragInfo {
   dx: number;
   dy: number;
   distance: number;
-  /** True once |dx| or |dy| exceeds the threshold. Sticky for the lifetime of the drag. */
+  /** True once `exceedsDragThreshold` held. Sticky for the lifetime of the drag. */
   pastThreshold: boolean;
 }
 
 export class DragTracker {
   private startPoint: Point | null = null;
   private crossedThreshold = false;
-  private readonly threshold: number;
-
-  constructor(threshold: number = MIN_DRAG_THRESHOLD) {
-    this.threshold = threshold;
-  }
 
   begin(point: Point): void {
     this.startPoint = { x: point.x, y: point.y };
     this.crossedThreshold = false;
   }
 
-  update(point: Point): DragInfo | null {
+  /** `point` in world units; `viewportScale` converts the travel to screen px. */
+  update(point: Point, viewportScale: number): DragInfo | null {
     if (!this.startPoint) return null;
     const dx = point.x - this.startPoint.x;
     const dy = point.y - this.startPoint.y;
-    if (!this.crossedThreshold && (Math.abs(dx) >= this.threshold || Math.abs(dy) >= this.threshold)) {
+    if (!this.crossedThreshold && exceedsDragThreshold(dx, dy, viewportScale)) {
       this.crossedThreshold = true;
     }
     return {

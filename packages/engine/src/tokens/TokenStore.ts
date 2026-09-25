@@ -14,6 +14,7 @@
  */
 
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 import type {
   ResolvedValue,
   TokenSetStatus,
@@ -54,10 +55,7 @@ import type {
   TokenSetReorderResult,
   TokenSetUpdateResult,
 } from './conflicts';
-import type {
-  ResolutionResult,
-  TokenResolutionContext,
-} from './resolution';
+import type { ResolutionResult, TokenResolutionContext } from './resolution';
 import { sortedEntriesBySysIndex } from '../crdt/FractionalIndex';
 import { DEFAULT_BASE_FONT_SIZE } from './narrowing';
 import { createTokenId } from './identity';
@@ -168,14 +166,23 @@ export class TokenStore {
   private readonly unsubscribePreviews: () => void;
 
   private readonly setStates = new Map<string, TokenSetState>();
-  private setSnapshots = emptyPersistentOrderedMap<string, MaterializedTokenSet>();
+  private setSnapshots = emptyPersistentOrderedMap<
+    string,
+    MaterializedTokenSet
+  >();
   private tokenThemeShadow = emptyPersistentOrderedMap<string, TokenTheme>();
-  private tokenThemeGroupShadow = emptyPersistentOrderedMap<string, TokenThemeGroup>();
+  private tokenThemeGroupShadow = emptyPersistentOrderedMap<
+    string,
+    TokenThemeGroup
+  >();
   private activeTokenThemesShadow = emptyPersistentOrderedMap<string, string>();
   private readonly ownershipIndex: NameOwnershipIndex;
   private readonly resolutionCache: ResolutionCache;
 
-  private setOrderCache: readonly string[] | null = null;
+  private readonly cacheScope = createCacheScope();
+  private readonly setOrderCache = this.cacheScope.slot<
+    readonly string[] | null
+  >(null);
 
   private baseFontSize = DEFAULT_BASE_FONT_SIZE;
   private versionCounter = 0;
@@ -186,10 +193,18 @@ export class TokenStore {
   private readonly listeners = new Set<Listener>();
   private readonly dependencyIndex = new TokenDependencyIndex();
 
-  private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
-  private readonly tokenThemesObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
-  private readonly tokenThemeGroupsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
-  private readonly activeTokenThemesObserver: (event: Y.YMapEvent<string>) => void;
+  private readonly setsObserver: (
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
+  ) => void;
+  private readonly tokenThemesObserver: (
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
+  ) => void;
+  private readonly tokenThemeGroupsObserver: (
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
+  ) => void;
+  private readonly activeTokenThemesObserver: (
+    event: Y.YMapEvent<string>,
+  ) => void;
   private readonly setStatusesObserver: (event: Y.YMapEvent<string>) => void;
 
   /** Facade context handed to every extracted op + observer. Built once below. */
@@ -227,14 +242,19 @@ export class TokenStore {
         getTokenAtPath: (setId, path) => this.getTokenAtPath(setId, path),
         getActiveModes: () => this.activeTokenThemesShadow,
         forEachActiveMode: (cb) =>
-          this.yActiveTokenThemes.forEach((themeId, themeGroupId) => cb(themeId, themeGroupId)),
+          this.yActiveTokenThemes.forEach((themeId, themeGroupId) =>
+            cb(themeId, themeGroupId),
+          ),
         getMode: (themeId) => this.tokenThemeShadow.get(themeId),
-        getCollection: (themeGroupId) => this.tokenThemeGroupShadow.get(themeGroupId),
+        getCollection: (themeGroupId) =>
+          this.tokenThemeGroupShadow.get(themeGroupId),
       },
       this.previewStore,
     );
 
-    this.ownershipIndex = new NameOwnershipIndex(options.onOwnershipIndexRebuild);
+    this.ownershipIndex = new NameOwnershipIndex(
+      options.onOwnershipIndexRebuild,
+    );
     const shadows = hydrateTokenStoreState({
       ySets: this.ySets,
       yTokenThemes: this.yTokenThemes,
@@ -270,10 +290,12 @@ export class TokenStore {
       getTokenThemeShadow: () => this.tokenThemeShadow,
       setTokenThemeShadow: (next) => void (this.tokenThemeShadow = next),
       getTokenThemeGroupShadow: () => this.tokenThemeGroupShadow,
-      setTokenThemeGroupShadow: (next) => void (this.tokenThemeGroupShadow = next),
+      setTokenThemeGroupShadow: (next) =>
+        void (this.tokenThemeGroupShadow = next),
       getActiveTokenThemesShadow: () => this.activeTokenThemesShadow,
-      setActiveModesShadow: (next) => void (this.activeTokenThemesShadow = next),
-      clearSetOrderCache: () => void (this.setOrderCache = null),
+      setActiveModesShadow: (next) =>
+        void (this.activeTokenThemesShadow = next),
+      clearSetOrderCache: () => void (this.setOrderCache.current = null),
       getBaseFontSizeValue: () => this.baseFontSize,
       setBaseFontSizeValue: (value) => void (this.baseFontSize = value),
       bumpAndNotify: (input) => this.bumpAndNotify(input),
@@ -285,10 +307,14 @@ export class TokenStore {
     );
 
     this.setsObserver = (events) => onSetsChanged(this.internals, events);
-    this.tokenThemesObserver = (events) => onModesChanged(this.internals, events);
-    this.tokenThemeGroupsObserver = (events) => onTokenThemeGroupsChanged(this.internals, events);
-    this.activeTokenThemesObserver = (event) => onActiveTokenThemesChanged(this.internals, event);
-    this.setStatusesObserver = (event) => onSetStatusesChanged(this.internals, event);
+    this.tokenThemesObserver = (events) =>
+      onModesChanged(this.internals, events);
+    this.tokenThemeGroupsObserver = (events) =>
+      onTokenThemeGroupsChanged(this.internals, events);
+    this.activeTokenThemesObserver = (event) =>
+      onActiveTokenThemesChanged(this.internals, event);
+    this.setStatusesObserver = (event) =>
+      onSetStatusesChanged(this.internals, event);
 
     this.ySets.observeDeep(this.setsObserver);
     this.yTokenThemes.observeDeep(this.tokenThemesObserver);
@@ -304,6 +330,8 @@ export class TokenStore {
     this.yActiveTokenThemes.unobserve(this.activeTokenThemesObserver);
     this.ySetStatuses.unobserve(this.setStatusesObserver);
     this.unsubscribePreviews();
+    this.resolutionCache.dispose();
+    this.cacheScope.dispose();
   }
 
   // --- Version / subscribe ---
@@ -336,10 +364,12 @@ export class TokenStore {
   }
 
   getSetOrder(): readonly string[] {
-    if (!this.setOrderCache) {
-      this.setOrderCache = Object.freeze(sortedEntriesBySysIndex(this.ySets).map(([id]) => id));
+    if (!this.setOrderCache.current) {
+      this.setOrderCache.current = Object.freeze(
+        sortedEntriesBySysIndex(this.ySets).map(([id]) => id),
+      );
     }
-    return this.setOrderCache;
+    return this.setOrderCache.current;
   }
 
   addSet(set: TokenSet, options?: AddSetOptions): TokenSetCreateResult {
@@ -356,7 +386,10 @@ export class TokenStore {
     commitImportPlan(this.internals, plan, true);
   }
 
-  updateSet(id: string, partial: Partial<Omit<TokenSet, 'id'>>): TokenSetUpdateResult {
+  updateSet(
+    id: string,
+    partial: Partial<Omit<TokenSet, 'id'>>,
+  ): TokenSetUpdateResult {
     return updateSet(this.internals, id, partial);
   }
 
@@ -420,7 +453,10 @@ export class TokenStore {
     return getTokenLocationIndex(this.internals);
   }
 
-  getTokenPathIndex(): ReadonlyMap<string, ReadonlyMap<string, readonly TokenId[]>> {
+  getTokenPathIndex(): ReadonlyMap<
+    string,
+    ReadonlyMap<string, readonly TokenId[]>
+  > {
     return getTokenPathIndex(this.internals);
   }
 
@@ -448,7 +484,9 @@ export class TokenStore {
     return removeToken(this.internals, tokenId);
   }
 
-  removeTokensBatch(inputs: readonly TokenBatchRemoveInput[]): TokenBatchRemoveResult {
+  removeTokensBatch(
+    inputs: readonly TokenBatchRemoveInput[],
+  ): TokenBatchRemoveResult {
     return removeTokensBatch(this.internals, inputs);
   }
 
@@ -551,7 +589,9 @@ export class TokenStore {
     return this.tokenThemeGroupShadow;
   }
 
-  addTokenThemeGroup(collection: TokenThemeGroup): TokenThemeGroupRecordCreateResult {
+  addTokenThemeGroup(
+    collection: TokenThemeGroup,
+  ): TokenThemeGroupRecordCreateResult {
     return addTokenThemeGroup(this.internals, collection);
   }
 
@@ -651,7 +691,10 @@ export class TokenStore {
     flatContext: ReadonlyMap<string, Token>;
     enabledPaths: ReadonlySet<string>;
   } {
-    return this.resolutionCache.getContextWithOverrides(overrides, excludePreviewOwner);
+    return this.resolutionCache.getContextWithOverrides(
+      overrides,
+      excludePreviewOwner,
+    );
   }
 
   // --- Base font size ---
@@ -674,7 +717,10 @@ export class TokenStore {
     this.enqueueChange(input, false);
   }
 
-  private enqueueChange(input: TokenStoreChangeInput, canonical: boolean): void {
+  private enqueueChange(
+    input: TokenStoreChangeInput,
+    canonical: boolean,
+  ): void {
     const pending = this.pendingChange ?? createMutableTokenStoreChange();
     pending.canonicalChanged ||= canonical;
     mergeTokenStoreChange(pending, input);

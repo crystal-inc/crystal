@@ -22,6 +22,8 @@ export const FRAME_RECORD = {
   SET_MODIFIER_BOX: 6,
   SET_MODIFIER_CORNER: 7,
   CLEAN_MODIFIERS: 8,
+  SET_MODIFIER_GROUP: 9,
+  UPDATE_MODIFIER_GROUP: 10,
 } as const;
 
 export const FRAME_ERROR = {
@@ -45,17 +47,26 @@ export interface EncodedNativeFrame {
   readonly commitRef: TraceRefV2 | null;
 }
 
+interface DecodedNativeFrame {
+  readonly version: number;
+  readonly context: Uint8Array;
+  readonly records: readonly NativeFrameRecord[];
+}
+
 export type FrameCommitOutcome =
   | 'status-only'
   | 'presented'
   | 'superseded'
   | 'unpainted'
-  | 'unsupported';
+  | 'unsupported'
+  | 'pending';
 
 export interface DecodedFrameCommitReply {
   readonly status: number;
   readonly outcome: FrameCommitOutcome;
   readonly presented?: PresentedVisualIdentity;
+  /** On `pending`: the ticket `frame_presentation` resolves to the final reply. */
+  readonly ticket?: number;
 }
 
 const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
@@ -64,6 +75,7 @@ const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
   'superseded',
   'unpainted',
   'unsupported',
+  'pending',
 ];
 
 /** Decode the native acknowledgement emitted only after `end_frame` returns. */
@@ -81,6 +93,11 @@ export function decodeFrameCommitReply(
   const outcome = REPLY_OUTCOMES[view.getUint8(6)];
   if (outcome === undefined) return null;
   const status = view.getInt32(8, true);
+  if (outcome === 'pending') {
+    const ticket = Number(view.getBigUint64(12, true));
+    if (!Number.isSafeInteger(ticket) || ticket < 1) return null;
+    return { status, outcome, ticket };
+  }
   if (outcome !== 'presented') return { status, outcome };
   const values = [12, 20, 28, 36].map((offset) =>
     Number(view.getBigUint64(offset, true)),
@@ -212,4 +229,248 @@ export function encodeFrame(
     offset += FRAME_RECORD_TAG_SIZE + record.body.length;
   }
   return { bytes: out, commitRef: context?.commitRef ?? null };
+}
+
+const STATE_RECORD_TAGS = new Set<number>([
+  FRAME_RECORD.SET_VIEWPORT,
+  FRAME_RECORD.SET_CHROME,
+  FRAME_RECORD.SET_BACKGROUND,
+  FRAME_RECORD.SET_MODIFIER,
+  FRAME_RECORD.SET_MODIFIER_BOX,
+  FRAME_RECORD.SET_MODIFIER_CORNER,
+  FRAME_RECORD.CLEAN_MODIFIERS,
+  FRAME_RECORD.SET_MODIFIER_GROUP,
+  FRAME_RECORD.UPDATE_MODIFIER_GROUP,
+]);
+
+function decodeOwnedFrame(bytes: Uint8Array): DecodedNativeFrame {
+  if (bytes.byteLength < FRAME_HEADER_SIZE) {
+    throw new RangeError('encoded frame header is truncated');
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== FRAME_MAGIC) {
+    throw new RangeError('encoded frame magic is invalid');
+  }
+  const version = view.getUint16(4, true);
+  if (version !== FRAME_VERSION_V1 && version !== FRAME_VERSION) {
+    throw new RangeError('encoded frame version is invalid');
+  }
+  const recordCount = view.getUint16(6, true);
+  const contextLength = view.getUint32(8, true);
+  let offset = FRAME_HEADER_SIZE + contextLength;
+  if (offset > bytes.byteLength) {
+    throw new RangeError('encoded frame context is truncated');
+  }
+  const context = bytes.subarray(FRAME_HEADER_SIZE, offset);
+  const records: NativeFrameRecord[] = [];
+  for (let index = 0; index < recordCount; index++) {
+    if (offset + FRAME_RECORD_TAG_SIZE > bytes.byteLength) {
+      throw new RangeError('encoded frame record header is truncated');
+    }
+    const tag = view.getUint8(offset);
+    const bodyLength = view.getUint32(offset + 4, true);
+    const bodyStart = offset + FRAME_RECORD_TAG_SIZE;
+    const bodyEnd = bodyStart + bodyLength;
+    if (bodyEnd > bytes.byteLength) {
+      throw new RangeError('encoded frame record body is truncated');
+    }
+    records.push({ tag, body: bytes.subarray(bodyStart, bodyEnd) });
+    offset = bodyEnd;
+  }
+  if (offset !== bytes.byteLength) {
+    throw new RangeError('encoded frame has trailing bytes');
+  }
+  return { version, context, records };
+}
+
+function encodeOwnedFrame(frame: DecodedNativeFrame): Uint8Array {
+  const total = frame.records.reduce(
+    (size, record) => size + FRAME_RECORD_TAG_SIZE + record.body.byteLength,
+    FRAME_HEADER_SIZE + frame.context.byteLength,
+  );
+  const bytes = new Uint8Array(total);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, FRAME_MAGIC, true);
+  view.setUint16(4, frame.version, true);
+  view.setUint16(6, frame.records.length, true);
+  view.setUint32(8, frame.context.byteLength, true);
+  bytes.set(frame.context, FRAME_HEADER_SIZE);
+  let offset = FRAME_HEADER_SIZE + frame.context.byteLength;
+  for (const record of frame.records) {
+    view.setUint8(offset, record.tag);
+    view.setUint32(offset + 4, record.body.byteLength, true);
+    bytes.set(record.body, offset + FRAME_RECORD_TAG_SIZE);
+    offset += FRAME_RECORD_TAG_SIZE + record.body.byteLength;
+  }
+  return bytes;
+}
+
+function modifierKey(record: NativeFrameRecord): number {
+  if (
+    record.tag === FRAME_RECORD.SET_MODIFIER_GROUP ||
+    record.tag === FRAME_RECORD.UPDATE_MODIFIER_GROUP
+  ) {
+    return record.tag * 0x1_0000_0000;
+  }
+  if (record.body.byteLength < 4) {
+    throw new RangeError('modifier record is missing its id');
+  }
+  const id = new DataView(
+    record.body.buffer,
+    record.body.byteOffset,
+    record.body.byteLength,
+  ).getUint32(0, true);
+  return record.tag * 0x1_0000_0000 + id;
+}
+
+function sameStateSlots(
+  queued: readonly NativeFrameRecord[],
+  incoming: readonly NativeFrameRecord[],
+): boolean {
+  if (queued.length !== incoming.length) return false;
+  for (let index = 0; index < queued.length; index++) {
+    const previous = queued[index]!;
+    const next = incoming[index]!;
+    if (previous.tag !== next.tag) return false;
+    if (
+      previous.tag === FRAME_RECORD.SET_MODIFIER ||
+      previous.tag === FRAME_RECORD.SET_MODIFIER_BOX ||
+      previous.tag === FRAME_RECORD.SET_MODIFIER_CORNER
+    ) {
+      if (modifierKey(previous) !== modifierKey(next)) return false;
+    }
+  }
+  return true;
+}
+
+function sameStateWireLayout(
+  queuedBytes: Uint8Array,
+  incomingBytes: Uint8Array,
+): boolean {
+  const views = [queuedBytes, incomingBytes].map((bytes) => {
+    if (bytes.byteLength < FRAME_HEADER_SIZE) {
+      throw new RangeError('encoded frame header is truncated');
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (view.getUint32(0, true) !== FRAME_MAGIC) {
+      throw new RangeError('encoded frame magic is invalid');
+    }
+    const version = view.getUint16(4, true);
+    if (version !== FRAME_VERSION_V1 && version !== FRAME_VERSION) {
+      throw new RangeError('encoded frame version is invalid');
+    }
+    const offset = FRAME_HEADER_SIZE + view.getUint32(8, true);
+    if (offset > bytes.byteLength) {
+      throw new RangeError('encoded frame context is truncated');
+    }
+    return { bytes, view, count: view.getUint16(6, true), offset };
+  });
+  const [queued, incoming] = views as [
+    (typeof views)[number],
+    (typeof views)[number],
+  ];
+  if (queued.count !== incoming.count) return false;
+
+  for (let index = 0; index < queued.count; index++) {
+    const entries = [queued, incoming].map((frame) => {
+      if (frame.offset + FRAME_RECORD_TAG_SIZE > frame.bytes.byteLength) {
+        throw new RangeError('encoded frame record header is truncated');
+      }
+      const tag = frame.view.getUint8(frame.offset);
+      if (!STATE_RECORD_TAGS.has(tag)) {
+        throw new RangeError('only state frame commits can be merged');
+      }
+      const bodyLength = frame.view.getUint32(frame.offset + 4, true);
+      const bodyStart = frame.offset + FRAME_RECORD_TAG_SIZE;
+      const bodyEnd = bodyStart + bodyLength;
+      if (bodyEnd > frame.bytes.byteLength) {
+        throw new RangeError('encoded frame record body is truncated');
+      }
+      frame.offset = bodyEnd;
+      const modifier =
+        tag === FRAME_RECORD.SET_MODIFIER ||
+        tag === FRAME_RECORD.SET_MODIFIER_BOX ||
+        tag === FRAME_RECORD.SET_MODIFIER_CORNER;
+      if (modifier && bodyLength < 4) {
+        throw new RangeError('modifier record is missing its id');
+      }
+      return {
+        tag,
+        id: modifier ? frame.view.getUint32(bodyStart, true) : 0,
+      };
+    });
+    if (entries[0]!.tag !== entries[1]!.tag) return false;
+    if (entries[0]!.id !== entries[1]!.id) return false;
+  }
+  if (
+    queued.offset !== queued.bytes.byteLength ||
+    incoming.offset !== incoming.bytes.byteLength
+  ) {
+    throw new RangeError('encoded frame has trailing bytes');
+  }
+  return true;
+}
+
+/**
+ * Compose two queued state-only frame logs into the one log with the same final
+ * state. Incremental scene deltas are deliberately rejected: they are ordering
+ * barriers and must be delivered verbatim.
+ */
+export function mergeStateFrameCommits(
+  queuedBytes: Uint8Array,
+  incomingBytes: Uint8Array,
+): Uint8Array {
+  if (sameStateWireLayout(queuedBytes, incomingBytes)) return incomingBytes;
+  const queued = decodeOwnedFrame(queuedBytes);
+  const incoming = decodeOwnedFrame(incomingBytes);
+  if (
+    [...queued.records, ...incoming.records].some(
+      (record) => !STATE_RECORD_TAGS.has(record.tag),
+    )
+  ) {
+    throw new RangeError('only state frame commits can be merged');
+  }
+  // This is also useful after a non-canonical producer order caused the wire
+  // fast path above to fall back to the semantic representation.
+  if (sameStateSlots(queued.records, incoming.records)) return incomingBytes;
+  const globals = new Map<number, NativeFrameRecord>();
+  const modifiers = new Map<number, NativeFrameRecord>();
+  let clean: NativeFrameRecord | null = null;
+
+  for (const record of [...queued.records, ...incoming.records]) {
+    switch (record.tag) {
+      case FRAME_RECORD.SET_VIEWPORT:
+      case FRAME_RECORD.SET_CHROME:
+      case FRAME_RECORD.SET_BACKGROUND:
+        globals.set(record.tag, record);
+        break;
+      case FRAME_RECORD.CLEAN_MODIFIERS:
+        clean = record;
+        modifiers.clear();
+        break;
+      case FRAME_RECORD.SET_MODIFIER_GROUP:
+        modifiers.delete(FRAME_RECORD.UPDATE_MODIFIER_GROUP * 0x1_0000_0000);
+        modifiers.set(modifierKey(record), record);
+        break;
+      default:
+        modifiers.set(modifierKey(record), record);
+    }
+  }
+
+  const records: NativeFrameRecord[] = [];
+  for (const tag of [
+    FRAME_RECORD.SET_VIEWPORT,
+    FRAME_RECORD.SET_CHROME,
+    FRAME_RECORD.SET_BACKGROUND,
+  ]) {
+    const record = globals.get(tag);
+    if (record) records.push(record);
+  }
+  if (clean) records.push(clean);
+  records.push(...modifiers.values());
+  return encodeOwnedFrame({
+    version: incoming.version,
+    context: incoming.context,
+    records,
+  });
 }

@@ -4,10 +4,7 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../../../src/render-core/RenderCoreHost';
 import { createAssetPushChannel } from '../../../src/render-core/channels/assetPushChannel';
-import {
-  clearAssetRegistry,
-  registerAsset,
-} from '../../../src/render-core/channels/assetRegistry';
+import { AssetRegistry } from '../../../src/render-core/channels/assetRegistry';
 import {
   decodeToRgba,
   isOffThreadDecodeAvailable,
@@ -29,13 +26,28 @@ const pixels: DecodedRgba = {
 const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function unexpectedHostCall(): never {
-  throw new Error('Asset push channel called an unrelated render host operation');
+  throw new Error(
+    'Asset push channel called an unrelated render host operation',
+  );
 }
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  const first = new DeltaSerializerV2(graph, new LocalScene(graph));
-  const second = new DeltaSerializerV2(graph, new LocalScene(graph));
+  const assets = new AssetRegistry();
+  const first = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+    undefined,
+    undefined,
+    assets,
+  );
+  const second = new DeltaSerializerV2(
+    graph,
+    new LocalScene(graph),
+    undefined,
+    undefined,
+    assets,
+  );
   let serializer = first;
   let destroyed = false;
   let active = 0;
@@ -83,6 +95,7 @@ function setup() {
     teardown: unexpectedHostCall,
   };
   const channel = createAssetPushChannel({
+    assets,
     getCore: () => core,
     getSerializer: () => serializer,
     isDestroyed: () => destroyed,
@@ -93,13 +106,14 @@ function setup() {
     uninstall();
     first.dispose();
     second.dispose();
+    assets.dispose();
     graph.destroy();
   });
   let nextAsset = 0;
   const add = (count: number) => {
     for (let i = 0; i < count; i += 1) {
       const id = nextAsset++;
-      registerAsset(`asset:${id}`, new Uint8Array([id]));
+      assets.register(`asset:${id}`, new Uint8Array([id]));
     }
   };
   const drain = async () => {
@@ -134,7 +148,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanups.splice(0).forEach((cleanup) => cleanup());
-  clearAssetRegistry();
 });
 
 describe('asset push decode permit lifecycle', () => {

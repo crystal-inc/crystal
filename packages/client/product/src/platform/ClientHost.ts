@@ -220,6 +220,26 @@ export interface ProfileRecordingHost {
   stopTrace?(sessionId: string): Promise<void>;
 }
 
+/** Development-only timing for one command crossing the native IPC queue. */
+export interface NativeInvokeTimingSample {
+  readonly command: string;
+  readonly invocationSeq: number;
+  readonly phase: 'dispatch' | 'fulfilled' | 'rejected' | 'closed';
+  readonly queueWaitMs: number;
+  readonly survivorWaitMs: number;
+  readonly serviceMs?: number;
+  readonly totalMs: number;
+  readonly backlogAtEnqueue: number;
+  readonly pendingAtDispatch: number;
+  readonly coalescedTotal: number;
+}
+
+export interface PerformanceDiagnosticsHost {
+  subscribeNativeInvokeTiming(
+    listener: (sample: NativeInvokeTimingSample) => void,
+  ): () => void;
+}
+
 export interface ProfileTraceSessionContext {
   advertisedHeartbeatIntervalMs: number;
 }
@@ -347,4 +367,6 @@ export interface ClientHost {
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */
   profileRecording?: ProfileRecordingHost;
+  /** Present only in development hosts that expose native IPC timings. */
+  performanceDiagnostics?: PerformanceDiagnosticsHost;
 }

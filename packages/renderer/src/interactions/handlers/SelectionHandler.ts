@@ -48,9 +48,9 @@ import {
 import {
   DOUBLE_CLICK_THRESHOLD,
   GRAB_HIT_PADDING,
-  MIN_DRAG_THRESHOLD,
   SLICE_OUTLINE_HIT_PX,
 } from '../../config';
+import { exceedsDragThreshold } from '../helpers/DragTracker';
 import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
   instanceEffectiveHitBox,
@@ -426,7 +426,7 @@ export class SelectionHandler extends BaseInputHandler {
     }
 
     // Shift-click on a hit node → defer toggle until pointerup. If the pointer
-    // moves past MIN_DRAG_THRESHOLD before that, we hand off to the marquee
+    // moves past the drag threshold before that, we hand off to the marquee
     // interaction with the current selection as previousSelection (shift-drag
     // marquee-extend) and the toggle is cancelled.
     //
@@ -692,7 +692,9 @@ export class SelectionHandler extends BaseInputHandler {
     ) {
       const dx = worldPoint.x - this.pendingShiftStartPoint.x;
       const dy = worldPoint.y - this.pendingShiftStartPoint.y;
-      if (Math.hypot(dx, dy) > MIN_DRAG_THRESHOLD) {
+      if (
+        exceedsDragThreshold(dx, dy, this.context.state.getViewport().scale)
+      ) {
         const startPoint = this.pendingShiftStartPoint;
         const dragTargetId = this.pendingShiftDragTargetId;
         this.clearPendingShiftState();

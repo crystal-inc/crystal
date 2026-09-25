@@ -67,8 +67,7 @@ const OBSERVED_STORES: readonly StoreApi<unknown>[] = [
  * What is deliberately NOT here, having been measured and found not to carry
  * into a run:
  *
- * - `setAssetByteResolver` (a `@repo/renderer` global) — `createRenderCoreEngine`
- *   re-installs it on every boot, before any frame runs.
+ * - image bytes — each render engine owns and disposes its own registry.
  * - `useSceneStore.graph` pointing at a destroyed graph — `attachSceneGraph`
  *   replaces `graph`, `version` and `structuralVersion` wholesale on the next
  *   boot. (It is reset here anyway, since the store is reset as a whole.)

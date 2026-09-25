@@ -69,6 +69,7 @@ function setup(graph: Graph) {
     getGraph: () => graph,
     getActivePageId: () => 'page',
     getComponentIndex: () => components,
+    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getSelection: () => ({
       ...selection,

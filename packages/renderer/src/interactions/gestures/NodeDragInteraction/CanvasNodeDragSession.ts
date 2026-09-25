@@ -19,10 +19,7 @@ import {
   type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
-import {
-  canAcceptChildInGraph,
-  hasComponent,
-} from '@repo/engine/nodes';
+import { canAcceptChildInGraph, hasComponent } from '@repo/engine/nodes';
 import {
   applyPreparedSiblingReparent,
   maybeAbsorbAfterPlace,
@@ -53,7 +50,7 @@ import type { NodeDragOrigin } from './NodeDragOrigin';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
 import { MultiSelectDrag } from './MultiSelectDrag';
-import { DragSnapHelper } from './DragSnapHelper';
+import { DragSnapHelper, type DragSnapSession } from './DragSnapHelper';
 import { resolveAutoLayoutInsertionIndex } from './autoLayoutInsertion';
 import {
   buildDragPlacementPlan,
@@ -77,9 +74,8 @@ export type DragFailureReason =
   | 'illegal-destination';
 
 /**
- * What a release meant. `travelled` is independent of `kind`: a sub-threshold
- * nudge still commits a Move yet settles the selection as a click. Read that
- * question through {@link releasedAsClick}.
+ * What a release meant. Nothing moves below the drag threshold, so only a
+ * `click` still owes the selection a click's answer — see {@link releasedAsClick}.
  */
 export type NodeDragOutcome =
   | { readonly kind: 'click' }
@@ -88,27 +84,13 @@ export type NodeDragOutcome =
       readonly kind: 'committed';
       readonly operation: DragMode;
       readonly rootIds: readonly string[];
-      /** Whether the pointer ever crossed `MIN_DRAG_THRESHOLD`. */
-      readonly travelled: boolean;
     }
   | { readonly kind: 'cancelled'; readonly reason: DragCancelCause }
   | { readonly kind: 'failed'; readonly reason: DragFailureReason };
 
-/**
- * Whether this release still owes the selection what a plain click would pick:
- * the pointer never travelled and the gesture was neither cancelled nor failed.
- */
+/** Whether this release still owes the selection what a plain click would pick. */
 export function releasedAsClick(outcome: NodeDragOutcome): boolean {
-  switch (outcome.kind) {
-    case 'click':
-      return true;
-    case 'committed':
-      return !outcome.travelled;
-    case 'no-change':
-    case 'cancelled':
-    case 'failed':
-      return false;
-  }
+  return outcome.kind === 'click';
 }
 
 /**
@@ -222,6 +204,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly dwell: FrameEnterDwell;
   private readonly multiSelect = new MultiSelectDrag();
   private readonly snap: DragSnapHelper;
+  /** Snap targets prepared once per gesture and mode (Duplicate excludes nothing). */
+  private readonly snapSessions = new Map<DragMode, DragSnapSession>();
   private readonly cursor = new DragTracker();
   /** The document and page this gesture is allowed to land in. */
   private readonly beginGraph: SceneGraphLike;
@@ -260,12 +244,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (this.ended) return;
     if (!this.active) return;
 
-    const info = this.cursor.update(sample.pointerWorld);
-    if (!info) return;
+    const info = this.cursor.update(
+      sample.pointerWorld,
+      this.context.state.getViewport().scale,
+    );
+    // Below the threshold the press is still a click: nothing moves.
+    if (!info?.pastThreshold) return;
 
-    // Option means Duplicate only past the threshold, so an Option click copies nothing.
-    const wanted: DragMode =
-      sample.modifiers.duplicate && info.pastThreshold ? 'Duplicate' : 'Move';
+    const wanted: DragMode = sample.modifiers.duplicate ? 'Duplicate' : 'Move';
     // A switch applies this sample itself (or aborts the gesture on failure).
     if (this.switchMode(wanted, sample)) return;
 
@@ -372,22 +358,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       // The finalize replaces the primitive's default override write, inside its
       // single atomic.
       await active.gesture.commit(plan.mode, (graph) => {
-        applyDragPlacementPlan(graph, {
-          plan,
-          state,
-          nodeId,
-          originalParentId: active.originalParentId,
-          materializeDuplicates: frame
-            ? (target) => {
-                const result = frame.forest.materialize(
-                  target,
-                  plan.rootPlacements,
-                );
-                forestResult.failure = result.ok ? null : result.error;
-                return result.ok;
-              }
-            : null,
-        });
+        graph.batchUpdate(() =>
+          applyDragPlacementPlan(graph, {
+            plan,
+            state,
+            nodeId,
+            originalParentId: active.originalParentId,
+            materializeDuplicates: frame
+              ? (target) => {
+                  const result = frame.forest.materialize(
+                    target,
+                    plan.rootPlacements,
+                  );
+                  forestResult.failure = result.ok ? null : result.error;
+                  return result.ok;
+                }
+              : null,
+          }),
+        );
       });
       if (plan.mode === 'Duplicate' && forestResult.failure === null) {
         this.duplicateCommitted = true;
@@ -398,7 +386,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     }
     const failure = forestResult.failure;
     if (failure !== null) return { kind: 'failed', reason: failure.kind };
-    return { kind: 'committed', operation: plan.mode, rootIds, travelled };
+    return { kind: 'committed', operation: plan.mode, rootIds };
   }
 
   /**
@@ -446,6 +434,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   /** The roots this gesture carries — the copies, else the dragged set. */
   private carriedRootIds(): readonly string[] {
     return this.subject().rootIds;
+  }
+
+  /** This gesture's snap targets for the mode on screen, prepared on first use. */
+  private snapSession(graph: SceneGraphLike): DragSnapSession {
+    const mode: DragMode = this.duplicateVisible ? 'Duplicate' : 'Move';
+    let session = this.snapSessions.get(mode);
+    if (!session) {
+      // Anchored on the SOURCES (ghosts are not in the graph); a Duplicate
+      // excludes nothing, so a copy can snap against its original.
+      const anchorIds = this.multiSelect.getAllDraggedIds();
+      session = this.snap.prepare(
+        anchorIds,
+        graph,
+        mode === 'Duplicate' ? NO_SNAP_EXCLUSIONS : anchorIds,
+      );
+      this.snapSessions.set(mode, session);
+    }
+    return session;
   }
 
   /** The element the gesture LEADS with — the one whose reparent is previewed. */
@@ -603,17 +609,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // Snap in both modes, anchored on the SOURCES (ghosts are not in the graph).
     // A Duplicate excludes nothing, so a copy can snap against its original.
     if (!sample.modifiers.snapBypass) {
-      const combinedBounds = this.multiSelect.computeCombinedBounds(
-        { x: nodeStartWorldX, y: nodeStartWorldY },
-        lockedCursor,
-        effectiveGraph,
-      );
-      const anchorIds = this.multiSelect.getAllDraggedIds();
-      const snapDelta = this.snap.computeSnap(
+      const combinedBounds =
+        this.multiSelect.computeCombinedBounds(lockedCursor);
+      const snapDelta = this.snapSession(graph).computeSnap(
         combinedBounds,
-        anchorIds,
         graph,
-        this.duplicateVisible ? NO_SNAP_EXCLUSIONS : anchorIds,
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;
@@ -661,10 +661,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.reorderIntent = null;
       active.siblingReflow.clear();
     }
-    candidateParentId ??= this.findDropTarget(
-      draggedBounds,
-      active.excludeIds,
-    );
+    candidateParentId ??= this.findDropTarget(draggedBounds, active.excludeIds);
 
     // Dwell: entering a frame waits FRAME_ENTER_DELAY, leaving to root is instant.
     const current = active.previewParentId;
@@ -831,14 +828,15 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const graph = this.effectiveGraph();
     const plan = this.buildPlan(active, { terminal: false, graph });
     this.applySelection(plan.selection);
-    for (const [id, target] of plan.worldTargets) {
+    const intents = [...plan.worldTargets].flatMap(([id, target]) => {
       const node = graph.getNode(id);
-      if (!node) continue;
+      if (!node) return [];
       const patch: NodeComponentOverride = {
         transform: { ...node.components.transform, x: target.x, y: target.y },
       };
-      active.gesture.preview({ kind: 'node', id, patch });
-    }
+      return [{ kind: 'node' as const, id, patch }];
+    });
+    active.gesture.previewBatch(intents);
   }
 
   /** Select the plan's selection, only when it changes. */
@@ -1031,6 +1029,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.duplicateVisible = false;
     this.dropHighlight.set(null);
     this.snap.clearGuides();
+    this.snapSessions.clear();
     this.multiSelect.clear();
     this.cursor.end();
     this.active = null;
@@ -1049,15 +1048,12 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const worldPos = committed
       ? this.context.worldTransformCache.get(graph, nodeId)
       : getWorldTransform(effectiveGraph, nodeId);
-    const descendantIds = (committed ? graph : effectiveGraph)
-      .getDescendants(nodeId)
-      .map((descendant) => descendant.id);
-
     this.multiSelect.init(
       nodeId,
       worldPoint,
       this.context.state,
       effectiveGraph,
+      worldPos,
     );
 
     const owner = Symbol('node-drag');
@@ -1074,7 +1070,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       sourceRootIds: [...origin.rootIds],
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
-      excludeIds: new Set([nodeId, ...descendantIds]),
+      excludeIds: new Set(this.multiSelect.getExcludedIds()),
       lastTargetX: worldPos.x,
       lastTargetY: worldPos.y,
       previewParentId: parentId,

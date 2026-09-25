@@ -12,7 +12,7 @@
  * one of those inputs moves.
  */
 
-import { deepFreeze } from '@repo/shared';
+import { createCacheScope, deepFreeze } from '@repo/shared';
 import { compareCodeUnits } from './conflicts';
 import type {
   MaterializedToken,
@@ -93,9 +93,14 @@ export interface ResolutionSource {
 }
 
 export class ResolutionCache {
-  private flatContext: PersistentOrderedMap<string, Token> | null = null;
-  private enabledPaths: PersistentOrderedSet<string> | null = null;
-  private readonly resolutionSnapshots = new Map<
+  private readonly cacheScope = createCacheScope();
+  private readonly flatContext = this.cacheScope.slot<PersistentOrderedMap<
+    string,
+    Token
+  > | null>(null);
+  private readonly enabledPaths =
+    this.cacheScope.slot<PersistentOrderedSet<string> | null>(null);
+  private readonly resolutionSnapshots = this.cacheScope.map<
     TokenPreviewOwner | null,
     Map<string, TokenResolutionSnapshot>
   >();
@@ -109,13 +114,13 @@ export class ResolutionCache {
   }
 
   getFlatContext(): ReadonlyMap<string, Token> {
-    if (!this.flatContext) this.rebuildCaches();
-    return this.flatContext!;
+    if (!this.flatContext.current) this.rebuildCaches();
+    return this.flatContext.current!;
   }
 
   getEnabledPaths(): ReadonlySet<string> {
-    if (!this.enabledPaths) this.rebuildCaches();
-    return this.enabledPaths!;
+    if (!this.enabledPaths.current) this.rebuildCaches();
+    return this.enabledPaths.current!;
   }
 
   resolve(path: string): ResolutionResult<ResolvedValue> {
@@ -124,7 +129,8 @@ export class ResolutionCache {
 
   getResolutionContext(): TokenResolutionContext {
     return Object.freeze({
-      lookup: (path: string): TokenResolutionLookup => this.lookupActivePath(path),
+      lookup: (path: string): TokenResolutionLookup =>
+        this.lookupActivePath(path),
       baseFontSize: this.source.getBaseFontSize(),
     });
   }
@@ -156,10 +162,14 @@ export class ResolutionCache {
   getResolutionSnapshot(
     options: TokenResolutionSnapshotOptions = {},
   ): TokenResolutionSnapshot {
-    const scope = options.themeOverrides || options.tokenThemeProjection ? 'scoped' : 'global';
+    const scope =
+      options.themeOverrides || options.tokenThemeProjection
+        ? 'scoped'
+        : 'global';
     const effectiveModeMap = new Map(this.source.getActiveModes());
     if (options.tokenThemeProjection) {
-      for (const [themeGroupId, themeId] of options.tokenThemeProjection.activeModes) {
+      for (const [themeGroupId, themeId] of options.tokenThemeProjection
+        .activeModes) {
         effectiveModeMap.set(themeGroupId, themeId);
       }
     }
@@ -182,33 +192,40 @@ export class ResolutionCache {
     const key = `${this.source.getStoreVersion()}:${projectionContext}:${scope}:${effectiveModes}`;
     const ownerKey = options.excludePreviewOwner ?? null;
     let ownerSnapshots = this.resolutionSnapshots.get(ownerKey);
-    const cached = options.tokenThemeProjection ? undefined : ownerSnapshots?.get(key);
+    const cached = options.tokenThemeProjection
+      ? undefined
+      : ownerSnapshots?.get(key);
     if (cached) return cached;
 
     const values = options.tokenThemeProjection
       ? this.getContextForEffectiveModes(
           effectiveModeMap,
-          (themeId) => options.tokenThemeProjection!.modes.get(themeId) ?? this.source.getMode(themeId),
+          (themeId) =>
+            options.tokenThemeProjection!.modes.get(themeId) ??
+            this.source.getMode(themeId),
           (groupId) =>
-            options.tokenThemeProjection!.collections.get(groupId) ?? this.source.getCollection(groupId),
+            options.tokenThemeProjection!.collections.get(groupId) ??
+            this.source.getCollection(groupId),
           options.excludePreviewOwner,
           options.tokenThemeProjection.additionalSetIds,
         )
       : options.themeOverrides
-      ? this.getContextWithOverrides(
-          { ...options.themeOverrides },
-          options.excludePreviewOwner,
-        )
-      : options.excludePreviewOwner
-        ? this.buildResolutionValues(
-            (setId) => this.source.getTokenSetStatus(setId),
+        ? this.getContextWithOverrides(
+            { ...options.themeOverrides },
             options.excludePreviewOwner,
           )
-        : {
-            flatContext: this.getFlatContext(),
-            enabledPaths: this.getEnabledPaths(),
-            setStatuses: this.buildSetStatuses((setId) => this.source.getTokenSetStatus(setId)),
-          };
+        : options.excludePreviewOwner
+          ? this.buildResolutionValues(
+              (setId) => this.source.getTokenSetStatus(setId),
+              options.excludePreviewOwner,
+            )
+          : {
+              flatContext: this.getFlatContext(),
+              enabledPaths: this.getEnabledPaths(),
+              setStatuses: this.buildSetStatuses((setId) =>
+                this.source.getTokenSetStatus(setId),
+              ),
+            };
     const snapshot = Object.freeze({
       ...values,
       revision: Object.freeze({
@@ -279,7 +296,8 @@ export class ResolutionCache {
       getGroup,
     );
     return this.buildResolutionValues(
-      (setId) => effectiveStatuses?.get(setId) ?? this.source.getTokenSetStatus(setId),
+      (setId) =>
+        effectiveStatuses?.get(setId) ?? this.source.getTokenSetStatus(setId),
       excludePreviewOwner,
       additionalSetIds,
     );
@@ -287,9 +305,11 @@ export class ResolutionCache {
 
   /** Drop the flat caches + every snapshot (any canonical / mode / status edit). */
   invalidate(): void {
-    this.flatContext = null;
-    this.enabledPaths = null;
-    this.resolutionSnapshots.clear();
+    this.cacheScope.clear();
+  }
+
+  dispose(): void {
+    this.cacheScope.dispose();
   }
 
   /**
@@ -298,8 +318,8 @@ export class ResolutionCache {
    * have seen its change); otherwise clear all snapshots.
    */
   invalidatePreviews(affectedOwners: readonly TokenPreviewOwner[]): void {
-    this.flatContext = null;
-    this.enabledPaths = null;
+    this.flatContext.current = null;
+    this.enabledPaths.current = null;
     if (affectedOwners.length !== 1) {
       this.resolutionSnapshots.clear();
       return;
@@ -315,11 +335,11 @@ export class ResolutionCache {
       this.invalidate();
       return 0;
     }
-    if (!this.flatContext || !this.enabledPaths) return 0;
+    if (!this.flatContext.current || !this.enabledPaths.current) return 0;
     let tokensVisited = 0;
     for (const path of paths) {
-      this.flatContext = this.flatContext.without(path);
-      this.enabledPaths = this.enabledPaths.without(path);
+      this.flatContext.current = this.flatContext.current.without(path);
+      this.enabledPaths.current = this.enabledPaths.current.without(path);
       for (const setId of this.source.getSetOrder()) {
         const status = this.source.getTokenSetStatus(setId);
         if (status === 'disabled') continue;
@@ -333,11 +353,14 @@ export class ResolutionCache {
           ? this.previewStore.getEffective(canonical)
           : undefined;
         if (!token || !this.isTokenResolvable(token)) continue;
-        this.flatContext = this.flatContext.withEntry(path, token);
-        this.enabledPaths =
+        this.flatContext.current = this.flatContext.current.withEntry(
+          path,
+          token,
+        );
+        this.enabledPaths.current =
           status === 'enabled'
-            ? this.enabledPaths.withValue(path)
-            : this.enabledPaths.without(path);
+            ? this.enabledPaths.current.withValue(path)
+            : this.enabledPaths.current.without(path);
       }
     }
     return tokensVisited;
@@ -350,14 +373,15 @@ export class ResolutionCache {
     const values = this.buildResolutionValues((setId) =>
       this.source.getTokenSetStatus(setId),
     );
-    this.flatContext = values.flatContext as PersistentOrderedMap<
+    this.flatContext.current = values.flatContext as PersistentOrderedMap<
       string,
       Token
     >;
-    this.enabledPaths = values.enabledPaths as PersistentOrderedSet<string>;
+    this.enabledPaths.current =
+      values.enabledPaths as PersistentOrderedSet<string>;
     return {
-      flatContext: this.flatContext,
-      enabledPaths: this.enabledPaths,
+      flatContext: this.flatContext.current,
+      enabledPaths: this.enabledPaths.current,
     };
   }
 
@@ -370,9 +394,7 @@ export class ResolutionCache {
         result = {
           kind: 'Conflict',
           path,
-          conflictingIds: Object.freeze(
-            candidates.map((token) => token.id),
-          ),
+          conflictingIds: Object.freeze(candidates.map((token) => token.id)),
         };
         continue;
       }
@@ -383,7 +405,11 @@ export class ResolutionCache {
   }
 
   private isTokenResolvable(token: Token): boolean {
-    if (token.id === undefined || token.setId === undefined || token.path === undefined) {
+    if (
+      token.id === undefined ||
+      token.setId === undefined ||
+      token.path === undefined
+    ) {
       return false;
     }
     const location = this.source.getTokenLocation(token.id);
@@ -431,7 +457,11 @@ export class ResolutionCache {
         setStatuses = setStatuses.withEntry(setId, statusForSet(setId));
       }
     }
-    return deepFreeze({ flatContext: context, enabledPaths: enabled, setStatuses });
+    return deepFreeze({
+      flatContext: context,
+      enabledPaths: enabled,
+      setStatuses,
+    });
   }
 
   private buildSetStatuses(statusForSet: (setId: string) => TokenSetStatus) {
