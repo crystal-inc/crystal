@@ -185,13 +185,13 @@ function WorkspaceRealtimeDocumentProvider({
             ? (signal) => sync.waitForPendingUpdates(documentId, signal)
             : undefined,
         });
-        const connection = Object.freeze({
+        const connection = {
           retry: () => {
             void client.retryConnection().catch((error: unknown) => {
               onError?.(error);
             });
           },
-        });
+        };
         return Object.freeze({
           document,
           head,

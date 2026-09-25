@@ -389,7 +389,7 @@ export function createReconnectBackoff(
   const random = input.random ?? Math.random;
   const setTimer = input.setTimer ?? defaultSetTimer;
   let attempt = 0;
-  return Object.freeze({
+  return {
     schedule(reconnect: () => void, minDelayMs = 0) {
       const ceiling = Math.min(
         RECONNECT_MAX_DELAY_MS,
@@ -403,7 +403,7 @@ export function createReconnectBackoff(
     reset() {
       attempt = 0;
     },
-  });
+  };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -940,14 +940,11 @@ export function createWorkspaceRealtimeClient(
     }
     Y.applyUpdate(options.document.ydoc, row.update, REMOTE_WORKSPACE_ORIGIN);
     if (row.updateId !== null) {
-      seenUpdates.set(
-        row.updateId,
-        Object.freeze({
-          serverSequence: row.serverSeq,
-          updateHash: row.updateHash,
-          stateHash: row.stateHash,
-        }),
-      );
+      seenUpdates.set(row.updateId, {
+        serverSequence: row.serverSeq,
+        updateHash: row.updateHash,
+        stateHash: row.stateHash,
+      });
       if (local) settleLocalUpdate(row.updateId);
     }
     publishApplied(row.generation, row.serverSeq, row.stateHash);
@@ -1020,7 +1017,7 @@ export function createWorkspaceRealtimeClient(
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     if (reconcileTarget === null || serverSeq > reconcileTarget.serverSeq)
-      reconcileTarget = Object.freeze({ serverSeq, stateHash });
+      reconcileTarget = { serverSeq, stateHash };
     if (reconciliation !== null) return;
     if (cancelStallTimer === null) armStallTimer();
     const controller = new AbortController();
@@ -1441,10 +1438,10 @@ export function createWorkspaceRealtimeClient(
       });
       return;
     }
-    const target: ReconcileTarget = Object.freeze({
+    const target: ReconcileTarget = {
       serverSeq: frame.serverSeq,
       stateHash: frame.stateHash,
-    });
+    };
     if (
       frame.update === undefined &&
       frame.serverSeq === head.serverSequence + 1 &&
@@ -1704,11 +1701,11 @@ export function createWorkspaceRealtimeClient(
       (cachedStateAtAttach !== null && cachedPendingUpdateId === null)
     )
       return null;
-    return Object.freeze({
+    return {
       generation: head.generation,
       serverSeq: head.serverSequence,
       stateHash: head.stateHash,
-    });
+    };
   };
 
   const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
