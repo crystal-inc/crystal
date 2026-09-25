@@ -1,23 +1,37 @@
 import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { emptyDocument, withNode } from '../model/document';
+import { emptyDocument, parentKey } from '../model/document';
 import type { CrystalDocument } from '../model/types';
 import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
-/** Appends one page's nodes to `into`, parents before children, siblings in `getChildIds` order. */
+/**
+ * Appends one page's nodes to `into`, parents before children, siblings in
+ * `getChildIds` order. Builds the page in one pass over local mutable copies
+ * of `nodes` / `childOrder` (one copy each, not one per node — `withNode`'s
+ * per-call copy would be O(n^2) over a page's node count) and assembles the
+ * result once. `into` itself is never mutated.
+ */
 export function fromSceneGraph(graph: SceneGraph, pageId: string, into: CrystalDocument): CrystalDocument {
-  let doc = into;
+  const nodes = new Map(into.nodes);
+  const childOrder = new Map(into.childOrder);
   const visit = (parentId: string | null): void => {
-    for (const id of graph.getChildIds(parentId)) {
+    const ids = graph.getChildIds(parentId);
+    if (ids.length === 0) return;
+    const key = parentKey(pageId, parentId);
+    const order = [...(childOrder.get(key) ?? [])];
+    for (const id of ids) {
+      if (nodes.has(id)) continue;
       const node = graph.getNode(id);
       if (!node) continue;
-      doc = withNode(doc, crystalNodeFromBaseNode(node, pageId));
+      nodes.set(id, crystalNodeFromBaseNode(node, pageId));
+      order.push(id);
       visit(id);
     }
+    childOrder.set(key, order);
   };
   visit(null);
-  return doc;
+  return { ...into, nodes, childOrder };
 }
 
 export function fromWorkspace(workspace: WorkspaceDoc): CrystalDocument {
