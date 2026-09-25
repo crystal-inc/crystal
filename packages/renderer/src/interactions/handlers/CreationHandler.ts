@@ -9,6 +9,7 @@ import {
   nodeHitDistance,
   nodeSceneTarget,
   type SceneGraphLike,
+  type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import {
@@ -103,6 +104,10 @@ interface AuthoredCreationLifecycle {
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
   readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
+  /** Persists the settled node's creation defaults, as a transform commit does. */
+  readonly creationPropertyCapture:
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   latestPatch: AuthoredGeometryPatch;
 }
 
@@ -490,6 +495,7 @@ export class CreationHandler extends BaseInputHandler {
       insertion: null,
       gestureReady: false,
       containedSiblingCaptureActivation,
+      creationPropertyCapture: state.createCreationPropertyCapture?.() ?? null,
       latestPatch: initialPatch,
     };
     this.authoredCreation = lifecycle;
@@ -647,6 +653,11 @@ export class CreationHandler extends BaseInputHandler {
           }
         },
       });
+      // Selection captured the threshold geometry; the settled size is the
+      // one the user drew.
+      if (graph.getNode(nodeId)) {
+        lifecycle.creationPropertyCapture?.([nodeSceneTarget(nodeId)]);
+      }
     } finally {
       gesture.cancel();
     }
