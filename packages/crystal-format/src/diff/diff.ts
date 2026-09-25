@@ -69,7 +69,6 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // ── nodes ──
   const typeChanged = (id: string): boolean => a.nodes.has(id) && b.nodes.has(id) && a.nodes.get(id)!.type !== b.nodes.get(id)!.type;
   const aParentOf = (id: string): string | null => a.nodes.get(id)?.parentId ?? null;
-  const bParentOf = (id: string): string | null => b.nodes.get(id)?.parentId ?? null;
 
   // A "re-added top" is a node whose OWN type changed — remove+add of its whole original
   // subtree. When one re-added top sits inside another (nested type changes), only the
@@ -90,23 +89,23 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
   // Step 4: removes of re-added tops.
   for (const id of reAddedTopIds) ops.push({ op: 'remove', id });
 
-  // `reAdded(id)`: must `id` be recreated fresh (an `add`) rather than moved? True when its
-  // OWN type changed; when it stays under a re-added node in `b` (the WHOLE subtree re-adds,
-  // per the type's own definition); or when its ORIGINAL (`a`-side) ancestor chain passes
-  // through a re-added top — such a node escaped to a different parent in `b`, but its old
-  // copy was unconditionally destroyed by the outer node's step-4 cascade before anything
-  // could move it, so it can only be reached by a fresh `add`.
+  // `reAdded(id)`: must `id` be recreated fresh (an `add`) rather than moved? True only when
+  // its OWN type changed (it IS a re-added top), or when its ORIGINAL (`a`-side) ancestor
+  // chain passes through a re-added top. The second case covers BOTH a descendant that stays
+  // under the re-typed node (its `a`-side parent IS that top) and one that escapes it in `b`
+  // (its `a`-side parent still was) — either way its old copy was unconditionally destroyed
+  // by the outer node's step-4 cascade before anything could move it, so it can only be
+  // reached by a fresh `add`.
+  //
+  // This is deliberately NOT "the node's `b`-side parent is re-added": a node from OUTSIDE
+  // any re-added subtree in `a` that gets moved to become a child of a re-added node in `b`
+  // survives step 4 untouched — its old copy is never destroyed — so it needs a plain `move`,
+  // not an `add` racing a stale id that `applyPatchToModel`'s `add` silently no-ops against.
   const reAddedMemo = new Map<string, boolean>();
   const reAdded = (id: string): boolean => {
     const cached = reAddedMemo.get(id);
     if (cached !== undefined) return cached;
-    let value = false;
-    if (reAddedTopIds.has(id)) value = true;
-    else if (b.nodes.has(id)) {
-      const bParent = bParentOf(id);
-      value = bParent !== null && reAdded(bParent);
-    }
-    if (!value && a.nodes.has(id) && underIdSet(id, reAddedTopIds, aParentOf)) value = true;
+    const value = reAddedTopIds.has(id) || (a.nodes.has(id) && underIdSet(id, reAddedTopIds, aParentOf));
     reAddedMemo.set(id, value);
     return value;
   };
@@ -150,8 +149,8 @@ export function diff(a: CrystalDocument, b: CrystalDocument): CrystalPatch {
     if (b.nodes.has(node.id)) continue;
     if (underGoneTop(node.id)) continue;
     const pageGone = node.parentId === null && !bPages.has(node.pageId);
-    if (pageGone) continue; // deferred to the page-remove cascade (last)
-    goneTopIds.add(node.id);
+    goneTopIds.add(node.id); // covers descendants via `underGoneTop`, whether or not an op is pushed below
+    if (pageGone) continue; // deferred to the page-remove cascade (last) — no separate op
     ops.push({ op: 'remove', id: node.id });
   }
 

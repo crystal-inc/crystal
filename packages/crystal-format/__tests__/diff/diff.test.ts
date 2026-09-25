@@ -248,3 +248,100 @@ describe('finding 6: pinned regressions from the two-document property invariant
     expect(documentEquals(applyPatchToModel(a, diff(a, b)), b)).toBe(true);
   });
 });
+
+// Critical 1 (re-review): a node from OUTSIDE a re-added subtree that gets moved to become a
+// child of a re-added node in `b` must get a plain `move`, never an `add` — its old copy in
+// `a` was never touched by the re-added top's cascade, so an `add` would race a stale id that
+// `applyPatchToModel` silently no-ops against.
+describe('critical: an outside node moved under a re-added node', () => {
+  const rect = (id: string, pageId: string, parentId: string | null): CrystalNode => ({
+    id, type: 'rect', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 10, h: 10 }, text: null,
+  });
+
+  it('probe A: a plain root node moved under a re-typed root gets a move, not a dropped add', () => {
+    const a: CrystalDocument = {
+      ...emptyDocument(),
+      pages: [{ id: 'p1', name: 'Home' }],
+      nodes: new Map<string, CrystalNode>([
+        ['t', { ...rect('t', 'p1', null), type: 'frame' }],
+        ['x', rect('x', 'p1', null)],
+      ]),
+      childOrder: new Map([['page:p1', ['t', 'x']]]),
+    };
+    const b: CrystalDocument = {
+      ...emptyDocument(),
+      pages: [{ id: 'p1', name: 'Home' }],
+      nodes: new Map<string, CrystalNode>([
+        ['t', { ...rect('t', 'p1', null), type: 'star' }],
+        ['x', rect('x', 'p1', 't')],
+      ]),
+      childOrder: new Map([
+        ['page:p1', ['t']],
+        ['node:t', ['x']],
+      ]),
+    };
+    const patch = diff(a, b);
+    expect(patch.some((op) => op.op === 'move' && op.id === 'x')).toBe(true);
+    expect(patch.some((op) => op.op === 'add' && op.node.id === 'x')).toBe(false);
+    expect(documentEquals(applyPatchToModel(a, patch), b)).toBe(true);
+  });
+
+  it('probe C: an outside node moved under a node that escaped a re-typed ancestor', () => {
+    const a: CrystalDocument = {
+      ...emptyDocument(),
+      pages: [{ id: 'p1', name: 'Home' }],
+      nodes: new Map<string, CrystalNode>([
+        ['t', { ...rect('t', 'p1', null), type: 'frame' }],
+        ['e', rect('e', 'p1', 't')],
+        ['x', rect('x', 'p1', null)],
+      ]),
+      childOrder: new Map([
+        ['page:p1', ['t', 'x']],
+        ['node:t', ['e']],
+      ]),
+    };
+    const b: CrystalDocument = {
+      ...emptyDocument(),
+      pages: [{ id: 'p1', name: 'Home' }],
+      nodes: new Map<string, CrystalNode>([
+        ['t', { ...rect('t', 'p1', null), type: 'star' }],
+        ['e', rect('e', 'p1', null)], // escaped from under t
+        ['x', rect('x', 'p1', 'e')], // outside node, now placed under the escapee
+      ]),
+      childOrder: new Map([
+        ['page:p1', ['t', 'e']],
+        ['node:e', ['x']],
+      ]),
+    };
+    const patch = diff(a, b);
+    expect(patch.some((op) => op.op === 'move' && op.id === 'x')).toBe(true);
+    expect(patch.some((op) => op.op === 'add' && op.node.id === 'x')).toBe(false);
+    expect(documentEquals(applyPatchToModel(a, patch), b)).toBe(true);
+  });
+});
+
+// Minor 2 (re-review): a node under a root whose whole PAGE is gone must not get its own
+// redundant `remove` — the page-remove cascade already destroys it.
+describe('minor: a node under a page-gone root is not redundantly removed', () => {
+  it('emits exactly the page remove, no separate node removes', () => {
+    const a: CrystalDocument = {
+      ...emptyDocument(),
+      pages: [
+        { id: 'p0', name: 'Home' },
+        { id: 'p1', name: 'Gone' },
+      ],
+      nodes: new Map<string, CrystalNode>([
+        ['r', { id: 'r', type: 'frame', pageId: 'p1', parentId: null, attrs: { name: 'r', x: 0, y: 0, w: 10, h: 10 }, text: null }],
+        ['c', { id: 'c', type: 'rect', pageId: 'p1', parentId: 'r', attrs: { name: 'c', x: 0, y: 0, w: 10, h: 10 }, text: null }],
+      ]),
+      childOrder: new Map([
+        ['page:p1', ['r']],
+        ['node:r', ['c']],
+      ]),
+    };
+    const b: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p0', name: 'Home' }] };
+    const patch = diff(a, b);
+    expect(patch).toEqual([{ op: 'page', action: 'remove', id: 'p1' }]);
+    expect(documentEquals(applyPatchToModel(a, patch), b)).toBe(true);
+  });
+});
