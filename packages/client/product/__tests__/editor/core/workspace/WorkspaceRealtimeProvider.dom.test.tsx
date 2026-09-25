@@ -117,9 +117,7 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     await waitFor(() => expect(createClient).toHaveBeenCalledOnce());
     act(() => head.setConnectivity('failed'));
     const user = userEvent.setup();
-    await user.click(
-      await screen.findByRole('button', { name: 'Retry sync' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Retry sync' }));
     expect(retryConnection).toHaveBeenCalledOnce();
     await waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
   });
@@ -382,6 +380,20 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     session.invalidate();
   });
 
+  it('leaves an ended session to the sign-in flow instead of reporting denied access', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.setConnectivity('revoked', 'session-ended');
+    });
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'Opening workspace…',
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    session.invalidate();
+  });
+
   it('says it is offline while it keeps waiting for authority, and offers a retry', async () => {
     const retryConnection = vi.fn(async () => undefined);
     let head!: WorkspaceHeadController;
@@ -389,22 +401,17 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       head = options.head;
       options.head.setConnectivity('offline');
     }, retryConnection);
-    expect(
-      await screen.findByText(
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
         "Can't reach the server. Still trying to open this workspace…",
       ),
-    ).toBeTruthy();
+    );
     expect(screen.queryByRole('alert')).toBeNull();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Retry connection' }));
     expect(retryConnection).toHaveBeenCalledOnce();
     act(() => head.setConnectivity('reconnecting'));
-    expect(await screen.findByText('Opening workspace…')).toBeTruthy();
-    expect(
-      screen.queryByText(
-        "Can't reach the server. Still trying to open this workspace…",
-      ),
-    ).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Opening workspace…');
     session.invalidate();
   });
 

@@ -1587,6 +1587,33 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await client.dispose();
   });
 
+  it.each([
+    ['a kick', 'kicked', 'unauthenticated', 'session-ended'],
+    ['a kick', 'kicked', 'forbidden', null],
+    ['a rejection', 'rejected', 'unauthenticated', 'session-ended'],
+    ['a rejection', 'rejected', 'forbidden', null],
+    ['close 4401', 4401, null, 'session-ended'],
+    ['close 4403', 4403, null, null],
+  ] as const)(
+    'names an ended session only for an unauthenticated revocation: %s (%s)',
+    async (_label, signal, reason, expected) => {
+      const doc = await openDoc();
+      const { client, head, socket } = await startConnected({ doc });
+      if (typeof signal === 'number') socket.serverClose(signal);
+      else
+        socket.message(
+          signal === 'kicked'
+            ? { kind: signal, documentId, generation: 3, reason }
+            : { kind: signal, reason },
+        );
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'revoked',
+        syncFailure: expected,
+      });
+      await client.dispose();
+    },
+  );
+
   it('does not erase a valid browser session when only document access is forbidden', async () => {
     const doc = await openDoc();
     const onAuthenticationRevoked = vi.fn();

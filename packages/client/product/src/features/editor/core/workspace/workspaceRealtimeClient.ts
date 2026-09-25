@@ -1645,7 +1645,10 @@ export function createWorkspaceRealtimeClient(
           stopForDocumentIntegrity();
           return;
         }
-        options.head.setConnectivity('revoked');
+        options.head.setConnectivity(
+          'revoked',
+          frame.reason === 'unauthenticated' ? 'session-ended' : undefined,
+        );
         if (frame.reason === 'unauthenticated') {
           options.onAuthenticationRevoked?.();
         }
@@ -1664,10 +1667,9 @@ export function createWorkspaceRealtimeClient(
           stopForDocumentIntegrity();
           return;
         }
-        if (
-          frame.reason === 'unauthenticated' ||
-          frame.reason === 'forbidden'
-        ) {
+        if (frame.reason === 'unauthenticated') {
+          options.head.setConnectivity('revoked', 'session-ended');
+        } else if (frame.reason === 'forbidden') {
           options.head.setConnectivity('revoked');
         } else {
           options.head.setConnectivity('failed');
@@ -1882,7 +1884,10 @@ export function createWorkspaceRealtimeClient(
           );
           const revoke = (): void => {
             if (disposed || epoch !== socketEpoch) return;
-            options.head.setConnectivity('revoked');
+            options.head.setConnectivity(
+              'revoked',
+              code === 4401 ? 'session-ended' : undefined,
+            );
             if (code === 4401) options.onAuthenticationRevoked?.();
           };
           if (
