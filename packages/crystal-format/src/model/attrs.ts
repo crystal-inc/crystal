@@ -40,6 +40,15 @@ export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents>
   readonly component: K;
   /** Printed even when equal to the type default. */
   readonly alwaysPrint?: boolean;
+  /**
+   * Attrs that share a group (e.g. `stroke`/`strokeWidth`/`strokeAlign`, or
+   * `layout` and its companions) are a single printing decision: if ANY member
+   * differs from its type default, the WHOLE group prints — including members
+   * that individually happen to equal their default — because a companion is
+   * meaningless (and fails to parse) without its primary. Defaults to `attr`
+   * (a singleton group), so ungrouped specs keep their independent decision.
+   */
+  readonly group?: string;
   /** `undefined` = nothing to print for this attribute. */
   read(components: NodeComponents): CrystalAttrValue | undefined;
   /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
@@ -173,6 +182,18 @@ function hexOf(color: { r: number; g: number; b: number; a: number }): string {
   return color.a === 1 ? rgbaToHex(color) : rgbaToHex8(color);
 }
 
+/**
+ * `rgbaToHex`/`rgbaToHex8` quantize each channel to 8 bits, so a color whose
+ * component isn't an exact multiple of `1/255` (e.g. `a: 0.5` → 127.5) comes
+ * back slightly different after `hexToRgba(hexOf(color))`. The hex shorthand
+ * is only sound when that round trip is exact — otherwise printing it would
+ * silently change the node's actual color on the next parse.
+ */
+function hexRoundTrips(color: { r: number; g: number; b: number; a: number }): boolean {
+  const back = hexToRgba(hexOf(color));
+  return back.r === color.r && back.g === color.g && back.b === color.b && back.a === color.a;
+}
+
 const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 const fillSpec: AttrSpec<'fills'> = {
@@ -182,7 +203,7 @@ const fillSpec: AttrSpec<'fills'> = {
     const fills = components.fills?.fills;
     if (fills === undefined) return undefined;
     const only = fills.length === 1 ? fills[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainSolid(only)) return hexOf(only.paint.color);
+    if (only && only.paint.type === 'solid' && isPlainSolid(only) && hexRoundTrips(only.paint.color)) return hexOf(only.paint.color);
     return fills as unknown as CrystalAttrValue;
   },
   write(value, draft) {
@@ -213,11 +234,12 @@ function isPlainStroke(stroke: Stroke): boolean {
 const strokeSpec: AttrSpec<'strokes'> = {
   attr: 'stroke',
   component: 'strokes',
+  group: 'stroke',
   read(components) {
     const strokes = components.strokes?.strokes;
     if (strokes === undefined) return undefined;
     const only = strokes.length === 1 ? strokes[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainStroke(only)) return hexOf(only.paint.color);
+    if (only && only.paint.type === 'solid' && isPlainStroke(only) && hexRoundTrips(only.paint.color)) return hexOf(only.paint.color);
     return strokes as unknown as CrystalAttrValue;
   },
   write(value, draft, attrs) {
@@ -244,10 +266,11 @@ function strokeCompanion(attr: 'strokeWidth' | 'strokeAlign', pick: (s: Stroke) 
   return {
     attr,
     component: 'strokes',
+    group: 'stroke',
     read(components) {
       const strokes = components.strokes?.strokes;
       const only = strokes?.length === 1 ? strokes[0]! : null;
-      if (!only || !isPlainStroke(only)) return undefined;
+      if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(only.paint.color)) return undefined;
       const value = pick(only);
       return value === defaultValue ? undefined : value;
     },
@@ -307,6 +330,7 @@ function crossOf(direction: FlexDirection): FlexDirection {
 const layoutSpec: AttrSpec<'children'> = {
   attr: 'layout',
   component: 'children',
+  group: 'layout',
   read(components) {
     const layout = components.children?.flexLayout;
     if (!layout) return undefined;
@@ -373,6 +397,7 @@ function layoutCompanion(attr: string, pick: (layout: FlexLayout) => CrystalAttr
   return {
     attr,
     component: 'children',
+    group: 'layout',
     read(components) {
       const layout = components.children?.flexLayout;
       return layout ? pick(layout) : undefined;
@@ -616,13 +641,33 @@ function typeDefaults(type: NodeType): ReadonlyMap<string, string> {
 export function attrsFromComponents(type: NodeType, name: string, components: NodeComponents): CrystalAttrs {
   const defaults = typeDefaults(type);
   const out: Record<string, CrystalAttrValue> = { name };
+
+  // Pass 1: read every spec once (in table order) and note whether each one's
+  // value equals the type default on its own.
+  const entries: { spec: AttrSpec; value: CrystalAttrValue; nonDefault: boolean }[] = [];
   for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
     const raw = spec.read(components);
     if (raw === undefined) continue;
     const value = canonicalizeValue(raw);
-    if (!spec.alwaysPrint && defaults.get(spec.attr) === canonicalJsonStringify(value)) continue;
-    out[spec.attr] = value;
+    const nonDefault = !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalJsonStringify(value);
+    entries.push({ spec, value, nonDefault });
   }
+
+  // Pass 2: a spec's own group (attrs sharing `group`, defaulting to its own
+  // `attr` name) prints as a unit — if ANY member is non-default, every
+  // present member of that group prints, even one that individually equals
+  // its default. A companion (e.g. `strokeWidth`) is meaningless — and fails
+  // to parse — without its primary (`stroke`) alongside it.
+  const groupPrints = new Map<string, boolean>();
+  for (const { spec, nonDefault } of entries) {
+    const key = spec.group ?? spec.attr;
+    if (nonDefault) groupPrints.set(key, true);
+  }
+  for (const { spec, value } of entries) {
+    const key = spec.group ?? spec.attr;
+    if (groupPrints.get(key)) out[spec.attr] = value;
+  }
+
   return out;
 }
 
