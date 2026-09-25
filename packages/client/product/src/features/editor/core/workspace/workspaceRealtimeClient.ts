@@ -1505,9 +1505,9 @@ export function createWorkspaceRealtimeClient(
       if (!isCurrent()) return;
       if (!response.ok) {
         if (response.status === 409) {
-          // Supersede the stale pointer, carrying the caller's pending start
-          // through the fresh handshake. Nothing from the old head is applied.
-          retryFromServer();
+          // The head moved past the pointer: nothing from it is applied, and
+          // the fresh handshake waits out the backoff like any other retry.
+          retryHandshake();
           return;
         }
         if (response.status === 401 || response.status === 403) {

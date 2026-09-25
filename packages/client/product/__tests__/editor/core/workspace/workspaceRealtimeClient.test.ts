@@ -1059,8 +1059,12 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     ],
     ['a 500', () => Promise.resolve(new Response(null, { status: 500 }))],
     ['a body TypeError', () => Promise.resolve(brokenBody())],
+    [
+      'a 409 (the head moved)',
+      () => Promise.resolve(new Response(null, { status: 409 })),
+    ],
   ] as const)(
-    're-handshakes a snapshot download that fails transiently: %s',
+    're-handshakes after the reconnect backoff when a snapshot download fails transiently: %s',
     async (_label, respond) => {
       const { client, head, schedule, sockets, started } =
         await snapshotBootstrap(respond);
@@ -1072,6 +1076,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       expect(sockets[0]!.closeCalls).toEqual([
         [1000, 'workspace snapshot retry'],
       ]);
+      expect(sockets).toHaveLength(1);
       await started;
       await client.dispose();
     },
