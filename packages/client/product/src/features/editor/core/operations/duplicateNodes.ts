@@ -20,8 +20,8 @@ export interface DuplicateNodesData {
 /**
  * Convert the engine's typed duplicate-forest failure into the operation's
  * `duplicate-failed` error, with enough detail to identify the offending
- * source id. A throw inside the action (e.g. a failed geometry projection)
- * is caught by `duplicateNodes` after the action has rolled back.
+ * source id. Anything thrown (no active graph, a failed geometry projection)
+ * is caught by `duplicateNodes` — after rollback when inside the action.
  */
 function duplicateFailure(
   error: DuplicateForestFailure,
@@ -90,10 +90,9 @@ export async function duplicateNodes(
     };
   }
 
-  const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
-  if (!prepared.ok) return duplicateFailure(prepared.error);
-
   try {
+    const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
+    if (!prepared.ok) return duplicateFailure(prepared.error);
     return await runWorkspaceAction(
       doc,
       'Duplicate',

@@ -122,8 +122,7 @@ src/
 │   │                            (roots / nodeIds / project / materialize): one
 │   │                            all-or-nothing forest of copies, prepared once and
 │   │                            then previewed or written (variant → instance,
-│   │                            else deep clone). Also the DEPRECATED per-id
-│   │                            `duplicateNodes` wrapper — one private-repo consumer
+│   │                            else deep clone)
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
@@ -1197,10 +1196,6 @@ keyed by RESULT id, since a gesture places the copy, not the source — and the
 caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
 path does. Omitting a placement is always safe: the copy then lands under the
 source's own parent.
-
-`duplicateNodes(graph, nodeIds)` is a DEPRECATED per-id wrapper over the two
-calls above, kept only for one consumer in the private `crystal-ai` repository.
-New code uses the forest.
 
 ## Layout (`@repo/engine/layout`)
 
