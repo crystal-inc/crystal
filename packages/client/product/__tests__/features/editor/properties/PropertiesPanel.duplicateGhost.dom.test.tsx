@@ -188,4 +188,36 @@ describe('PropertiesPanel — the copy an Option-drag is carrying', () => {
     act(() => setCurrentLocalScene(null));
     await waitFor(() => expect(inputValue('X')).toBe('11'));
   });
+
+  it('keeps reading the committed node while the overlay overrides it', async () => {
+    // An overridden real node is merged into a fresh object on every overlay
+    // read; reading it back would loop the panel's external-store snapshot.
+    let overlay!: ReturnType<LocalScene['forOwner']>;
+    await renderWithDoc(<PrimaryPropertiesPanel />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0]!;
+        page.sceneGraph.addNode({
+          ...createTestNode('rect', {
+            transform: { x: 11, y: 22, width: 100, height: 80 },
+          }),
+          id: 'committed',
+        });
+        attachSceneGraph(page.sceneGraph);
+        useActivePageStore.setState({ activePageId: page.id });
+        const localScene = new LocalScene(page.sceneGraph);
+        setCurrentLocalScene(localScene);
+        overlay = localScene.forOwner(DUPLICATE_OWNER);
+        useSelectionStore
+          .getState()
+          .setSelection([nodeSceneTarget('committed')]);
+      },
+    });
+    await waitFor(() => expect(inputValue('X')).toBe('11'));
+
+    act(() => {
+      overlay.overrideNode('committed', { transform: { x: 300 } });
+    });
+
+    await waitFor(() => expect(inputValue('X')).toBe('11'));
+  });
 });

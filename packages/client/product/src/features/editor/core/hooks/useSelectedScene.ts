@@ -12,7 +12,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import { useAuthoredEditProjection } from './useAuthoredEditProjection';
-import { useEffectiveSceneNodes } from './useEffectiveScene';
+import { useOverlayOnlySceneNodes } from './useEffectiveScene';
 import { useSceneSelection } from './useSelection';
 
 /** Active scene graph behind the editor's domain-hook boundary. */
@@ -64,18 +64,13 @@ export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- targetKey is the stable proxy for the targets array
     [targetKey],
   );
-  const effectiveNodes = useEffectiveSceneNodes(nodeIds);
+  const overlayOnlyNodes = useOverlayOnlySceneNodes(nodeIds);
   const graph = useMemo<SceneGraphLike | null>(() => {
     if (!committedGraph) return null;
     const localScene = getCurrentLocalScene();
-    if (!localScene) return committedGraph;
-    const carriesOverlayOnlyTarget = effectiveNodes.some(
-      ({ id }) => committedGraph.getNode(id) === undefined,
-    );
-    return carriesOverlayOnlyTarget
-      ? effectiveSceneGraph(committedGraph, localScene)
-      : committedGraph;
-  }, [committedGraph, effectiveNodes]);
+    if (!localScene || overlayOnlyNodes.length === 0) return committedGraph;
+    return effectiveSceneGraph(committedGraph, localScene);
+  }, [committedGraph, overlayOnlyNodes]);
   const canonicalTargets = useMemo(() => {
     if (!graph) return [];
     return resolveSceneTargets({
