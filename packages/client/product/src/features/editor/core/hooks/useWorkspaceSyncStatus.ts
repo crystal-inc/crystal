@@ -38,7 +38,11 @@ function syncStatusOf(
     case 'offline':
       return { kind: 'offline', retry };
     case 'failed':
-      return { kind: 'failed', reason: head.syncFailure, retry };
+      return {
+        kind: 'failed',
+        reason: head.syncFailure === 'session-ended' ? null : head.syncFailure,
+        retry,
+      };
     default: {
       const unreachable: never = connectivity;
       return unreachable;

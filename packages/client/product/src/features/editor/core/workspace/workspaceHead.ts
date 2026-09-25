@@ -15,6 +15,9 @@ export type WorkspaceConnectivityV1 =
 /** Why sync stopped, when the server named a reason worth telling the user. */
 export type WorkspaceSyncFailureV1 = 'document-integrity' | 'protocol-retired';
 
+/** Why sync stopped (`failed`) or was refused (`revoked`). */
+export type WorkspaceSyncReasonV1 = WorkspaceSyncFailureV1 | 'session-ended';
+
 export type AuthoritativeWorkspaceHeadV1 = Readonly<{
   serverSequence: number;
   stateHash: string;
@@ -26,8 +29,8 @@ export type WorkspaceHeadSnapshotV1 = Readonly<{
   serverSequence: number | null;
   stateHash: string | null;
   connectivity: WorkspaceConnectivityV1;
-  /** Set only while `connectivity` is `failed`. */
-  syncFailure: WorkspaceSyncFailureV1 | null;
+  /** Set only while `connectivity` is `failed` or `revoked`. */
+  syncFailure: WorkspaceSyncReasonV1 | null;
   lastDesignAgentReceipt: DesignAgentCommitReceiptV1 | null;
 }>;
 
@@ -59,7 +62,7 @@ export interface WorkspaceHeadController {
   publishApplied(authority: AppliedWorkspaceAuthorityV1): void;
   setConnectivity(
     connectivity: WorkspaceConnectivityV1,
-    failure?: WorkspaceSyncFailureV1,
+    failure?: WorkspaceSyncReasonV1,
   ): void;
 }
 
@@ -222,9 +225,12 @@ export function createWorkspaceHeadController(
     },
     setConnectivity(
       connectivity: WorkspaceConnectivityV1,
-      failure?: WorkspaceSyncFailureV1,
+      failure?: WorkspaceSyncReasonV1,
     ) {
-      const syncFailure = connectivity === 'failed' ? (failure ?? null) : null;
+      const syncFailure =
+        connectivity === 'failed' || connectivity === 'revoked'
+          ? (failure ?? null)
+          : null;
       if (
         snapshot.connectivity === connectivity &&
         snapshot.syncFailure === syncFailure

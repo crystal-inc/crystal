@@ -55,7 +55,11 @@ export function hydrateFromAuthority(
       );
       return;
     }
-    if (snapshot.connectivity === 'revoked') {
+    // An ended session is driven to sign-in; keep waiting rather than deny.
+    if (
+      snapshot.connectivity === 'revoked' &&
+      snapshot.syncFailure !== 'session-ended'
+    ) {
       stop();
       onFailure(new WorkspaceAccessDeniedError());
       return;

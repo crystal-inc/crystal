@@ -87,6 +87,18 @@ describe('workspace authoritative head store', () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it('records an ended session while revoked', () => {
+    const { store, setConnectivity } =
+      createWorkspaceHeadController('document-1');
+    setConnectivity('revoked', 'session-ended');
+    expect(store.getSnapshot()).toMatchObject({
+      connectivity: 'revoked',
+      syncFailure: 'session-ended',
+    });
+    setConnectivity('revoked');
+    expect(store.getSnapshot().syncFailure).toBeNull();
+  });
+
   it('records why sync stopped only while failed', () => {
     const { store, setConnectivity, publishApplied } =
       createWorkspaceHeadController('document-1');
