@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createNode, readPlainText } from '@repo/engine/nodes';
-import { solidFill } from '@repo/paint';
+import { createDefaultStroke, solidFill } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { attrsFromComponents, componentsFromAttrs } from '../../src/model/attrs';
 import { nodeTypeForTag, tagForNode } from '../../src/model/tags';
@@ -22,10 +22,19 @@ describe('attrsFromComponents', () => {
     });
     expect(attrsFromComponents('rect', 'R', solid.components).fill).toBe('#ff0000');
 
+    // 0.8 * 255 = 204 exactly, so the hex8 shorthand round-trips losslessly.
     const translucent = createNode('rect', {
+      fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 0.8 })] },
+    });
+    expect(attrsFromComponents('rect', 'R', translucent.components).fill).toBe('#ff0000cc');
+
+    // 0.5 * 255 = 127.5 — no 8-bit hex byte maps back to exactly 0.5, so the
+    // shorthand would silently change the node's color on the next parse.
+    // Falls back to the full JSON representation instead of losing precision.
+    const imprecise = createNode('rect', {
       fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 0.5 })] },
     });
-    expect(attrsFromComponents('rect', 'R', translucent.components).fill).toBe('#ff000080');
+    expect(Array.isArray(attrsFromComponents('rect', 'R', imprecise.components).fill)).toBe(true);
 
     const two = createNode('rect', {
       fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }), solidFill({ r: 0, g: 0, b: 1, a: 1 })] },
@@ -100,6 +109,9 @@ describe('attrsFromComponents', () => {
 
 describe('componentsFromAttrs', () => {
   it('round-trips through attrsFromComponents for a decorated rect', () => {
+    // g: 0.5 does not survive the 8-bit hex shorthand exactly (0.5 * 255 =
+    // 127.5), so this also exercises the JSON-array fallback — comparing
+    // COMPONENTS (not attrs-to-attrs) is what catches a lossy round trip.
     const source = createNode('rect', {
       transform: { x: 1.5, y: 2, width: 30, height: 40, rotation: 15 },
       appearance: { opacity: 0.5 },
@@ -110,7 +122,21 @@ describe('componentsFromAttrs', () => {
     const { components, name, diagnostics } = componentsFromAttrs('rect', attrs, null);
     expect(diagnostics).toEqual([]);
     expect(name).toBe('Box');
-    expect(attrsFromComponents('rect', name, components)).toEqual(attrs);
+    expect(components).toEqual(source.components);
+  });
+
+  it('keeps stroke color, width, and alignment together across a full round trip', () => {
+    // The stroke's color is left at the type default (black); only weight and
+    // position differ. `stroke` must still print alongside its companions —
+    // otherwise strokeWidth/strokeAlign parse back with no primary to attach to.
+    const source = createNode('line', {
+      strokes: { strokes: [{ ...createDefaultStroke(), weight: uniformValue(3), position: 'inside' }] },
+    });
+    const attrs = attrsFromComponents('line', 'L', source.components);
+    expect(attrs).toMatchObject({ stroke: '#000000', strokeWidth: 3, strokeAlign: 'inside' });
+    const { components, diagnostics } = componentsFromAttrs('line', attrs, null);
+    expect(diagnostics).toEqual([]);
+    expect(components.strokes).toEqual(source.components.strokes);
   });
 
   it('builds a solid stroke from stroke / strokeWidth / strokeAlign', () => {
