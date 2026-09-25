@@ -471,7 +471,7 @@ export function createTauriRenderCoreHost(
     visualIdentity: InputVisualIdentity,
     probe: InputLatencyProbe | null,
   ): void {
-    invoke('frame_presentation', { ticket }).then(
+    void invoke('frame_presentation', { ticket }).then(
       (raw) => {
         const receiptAtMs = performance.now();
         if (!isHostAlive()) return;
