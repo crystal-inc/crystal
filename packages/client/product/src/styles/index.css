@@ -98,6 +98,30 @@
   --panel-gutter: 20px;
 }
 
+/* Coordinate fields shrink to their value, with equal padding on both sides.
+   Older WebKit keeps a compact fallback width instead of its wide default input. */
+.coordinate-input {
+  width: 56px;
+}
+
+@supports (field-sizing: content) {
+  .coordinate-input {
+    width: fit-content;
+  }
+
+  .coordinate-input > div.relative {
+    flex: none;
+    min-width: 0;
+  }
+
+  .coordinate-input input {
+    flex: none;
+    width: auto;
+    min-width: 1ch;
+    field-sizing: content;
+  }
+}
+
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
 [data-native-toolbar-glass='selection'] {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
