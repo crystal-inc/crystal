@@ -108,3 +108,53 @@ describe('parse (lenient)', () => {
     expect(() => parse('<<<>>> {/* unterminated <Rect', { mode: 'lenient', fragment: { pageId: 'p', parentId: null } })).not.toThrow();
   });
 });
+
+describe('parse (structure diagnostics)', () => {
+  it('matches a closing tag by tag name, not just frame kind, and reports every frame it force-closes along the way', () => {
+    const text = `<Crystal version="1"><Page id="p"><Frame id="f"><Rect id="r"></Frame><Rect id="s"/></Page></Crystal>`;
+    const { doc, diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    // </Frame> must close the <Frame>, not the innermost open <Rect> it happens to sit
+    // nearest to — so "s" lands as a page root, not a child of "f".
+    expect(childrenOf(doc, 'page:p')).toEqual(['f', 's']);
+    expect(diagnostics).toEqual([expect.objectContaining({ code: 'structure', message: 'unclosed <Rect>', nodeId: 'r' })]);
+  });
+
+  it('never pops a fragment anchor: a stray closing tag inside a fragment is reported and ignored', () => {
+    const { doc, diagnostics, ok } = parse('</Frame><Rect id="a" x={1} y={2} w={3} h={4} />', {
+      mode: 'lenient',
+      fragment: { pageId: 'p1', parentId: 'hero' },
+    });
+    expect(ok).toBe(true);
+    expect(childrenOf(doc, 'node:hero')).toEqual(['a']);
+    expect(diagnostics).toEqual([expect.objectContaining({ code: 'structure', message: 'unexpected </Frame>' })]);
+  });
+
+  it("does not leak a rejected node's subtree into the document under a placeholder id", () => {
+    const text = `<Crystal version="1"><Page id="p"><Frame id="a"></Frame><Frame id="a"><Rect id="c" x={0} y={0} w={1} h={1} /></Frame></Page></Crystal>`;
+    const { doc, diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    expect(doc.nodes.has('c')).toBe(false);
+    expect([...doc.childOrder.keys()].some((key) => key.startsWith('node:__rejected'))).toBe(false);
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ code: 'duplicate-id', nodeId: 'a' }),
+      expect.objectContaining({ code: 'structure', message: expect.stringContaining('<Rect>') }),
+    ]);
+  });
+
+  it('reports a misnested <Page> (not directly under <Crystal>) instead of silently accepting it', () => {
+    const text = `<Frame id="f"><Page id="q"><Rect id="r"/></Page></Frame>`;
+    const { diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    expect(diagnostics.some((d) => d.code === 'structure' && d.message.includes('<Page>'))).toBe(true);
+  });
+
+  it('an open node tag with no <Page> and no fragment never throws, and is reported rather than silently dropped', () => {
+    const result = () => parse('<Rect id="x" x={0} y={0} w={1} h={1}>', { mode: 'lenient' });
+    expect(result).not.toThrow();
+    const { doc, diagnostics, ok } = result();
+    expect(doc.nodes.size).toBe(0);
+    expect(ok).toBe(false);
+    expect(diagnostics.some((d) => d.code === 'structure')).toBe(true);
+  });
+});
