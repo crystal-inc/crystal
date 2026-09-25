@@ -3301,8 +3301,7 @@ describe('realtime reconnect backoff', () => {
     await client.dispose();
   });
 
-  it('times out a handshake that receives no frame within 20 s', async () => {
-    const doc = await openDoc();
+  function handshakeClient(doc: WorkspaceDoc) {
     const socket = new FakeSocket();
     const head = createWorkspaceHeadController(doc.id);
     const reconnect = backoffScheduler();
@@ -3317,9 +3316,35 @@ describe('realtime reconnect backoff', () => {
       setTimer: timer.setTimer,
     });
     const started = client.start().catch((error: unknown) => error);
-    socket.open();
+    return { client, head, reconnect, socket, started, timer };
+  }
+
+  it('times out a socket that does not open within 20 s', async () => {
+    const doc = await openDoc();
+    const { client, head, reconnect, socket, started, timer } =
+      handshakeClient(doc);
     expect(timer.live(20_000)).toHaveLength(1);
+    expect(timer.live(120_000)).toHaveLength(0);
     timer.live(20_000)[0]!.fire();
+    expect(socket.closeCalls).toEqual([[4408, 'workspace connect timeout']]);
+    expect(head.store.getSnapshot().connectivity).toBe('offline');
+    expect(reconnect.pending()).toBe(1);
+    expect(await started).toBeInstanceOf(WorkspaceRealtimeProtocolError);
+    expect(socket.listenerCount('open')).toBe(0);
+    await client.dispose();
+  });
+
+  it('gives an opened socket 120 s, not 20 s, for its first frame', async () => {
+    const doc = await openDoc();
+    const { client, head, reconnect, socket, started, timer } =
+      handshakeClient(doc);
+    const connectTimer = timer.live(20_000)[0]!;
+    socket.open();
+    expect(connectTimer.cancelled).toBe(true);
+    expect(timer.live(20_000)).toHaveLength(0);
+    expect(timer.live(120_000)).toHaveLength(1);
+    expect(socket.closeCalls).toEqual([]);
+    timer.live(120_000)[0]!.fire();
     expect(socket.closeCalls).toEqual([[4408, 'workspace handshake timeout']]);
     expect(head.store.getSnapshot().connectivity).toBe('offline');
     expect(reconnect.pending()).toBe(1);
@@ -3346,7 +3371,7 @@ describe('realtime reconnect backoff', () => {
     });
     void client.start().catch(() => undefined);
     socket.open();
-    const handshake = timer.live(20_000)[0]!;
+    const handshake = timer.live(120_000)[0]!;
     socket.message({
       kind: 'snapshotPointer',
       documentId,

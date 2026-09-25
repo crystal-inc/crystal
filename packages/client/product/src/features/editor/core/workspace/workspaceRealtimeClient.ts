@@ -347,8 +347,12 @@ const REPLAY_DEGRADED_AFTER_MS = 10_000;
 // A reconnect costs a bootstrap, so only a connection that stayed settled
 // this long counts as accepted and resets the reconnect backoff.
 const SETTLED_DWELL_MS = 10_000;
-// gRPC MIN_CONNECT_TIMEOUT: socket creation to the first valid server frame.
-const HANDSHAKE_TIMEOUT_MS = 20_000;
+// gRPC MIN_CONNECT_TIMEOUT: socket creation to the WebSocket `open` event,
+// which no browser bounds on its own (WHATWG WebSockets defines no timeout).
+const CONNECT_TIMEOUT_MS = 20_000;
+// `open` to the first valid frame. The server loads a cold document before
+// answering `hello`, so a large one must not be cut off and retried forever.
+const FIRST_FRAME_TIMEOUT_MS = 120_000;
 // Server close code: this workspace protocol version is retired.
 const PROTOCOL_RETIRED_CLOSE_CODE = 4426;
 
@@ -1766,21 +1770,26 @@ export function createWorkspaceRealtimeClient(
       }
       const nextSocket = createSocket(options.endpoint, protocols);
       socket = nextSocket;
-      clearHandshakeTimer();
-      const handshakeTimer = setTimer(() => {
-        if (cancelHandshakeTimer !== handshakeTimer) return;
-        cancelHandshakeTimer = null;
-        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-        socket = null;
-        clearSocketListeners();
-        releaseSocketInFlight();
-        nextSocket.close(4408, 'workspace handshake timeout');
-        scheduleReconnectAfterLoss();
-      }, HANDSHAKE_TIMEOUT_MS);
-      cancelHandshakeTimer = handshakeTimer;
+      const armHandshakeTimer = (delayMs: number, reason: string): void => {
+        clearHandshakeTimer();
+        const handshakeTimer = setTimer(() => {
+          if (cancelHandshakeTimer !== handshakeTimer) return;
+          cancelHandshakeTimer = null;
+          if (disposed || socket !== nextSocket || epoch !== socketEpoch)
+            return;
+          socket = null;
+          clearSocketListeners();
+          releaseSocketInFlight();
+          nextSocket.close(4408, reason);
+          scheduleReconnectAfterLoss();
+        }, delayMs);
+        cancelHandshakeTimer = handshakeTimer;
+      };
+      armHandshakeTimer(CONNECT_TIMEOUT_MS, 'workspace connect timeout');
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        armHandshakeTimer(FIRST_FRAME_TIMEOUT_MS, 'workspace handshake timeout');
         if (!outgoingReady) bootstrapWhileWaiting = true;
         nextSocket.send(
           JSON.stringify({
