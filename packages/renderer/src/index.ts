@@ -37,6 +37,10 @@ export {
   getEffectiveWorldCorners,
   projectAuthoredEditNode,
 } from './core/effectiveTransform';
+// The ONE read-only projection of committed graph + LocalScene overlay. The
+// product's properties panel resolves its targets through it so the surface
+// that describes a held gesture reads the same effective scene the canvas draws.
+export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';
 export type {
   InputHandler,
   InteractionCancelReason,
