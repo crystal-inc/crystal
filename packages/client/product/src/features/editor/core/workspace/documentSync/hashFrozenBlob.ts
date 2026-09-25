@@ -1,13 +1,11 @@
-import { hexDigest } from './hexDigest';
+import { sha256Async } from '@repo/shared';
 
 /** Blob handles cross the worker boundary without cloning a full document. */
 export async function hashFrozenBlob(blob: Blob): Promise<string> {
   if (typeof Worker === 'undefined') {
     // Node callers have no UI thread. Never silently fall back in a WebView.
     if (typeof process !== 'undefined' && process.release?.name === 'node') {
-      return hexDigest(
-        await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()),
-      );
+      return sha256Async(await blob.arrayBuffer());
     }
     throw new Error('Background document hashing is unavailable.');
   }
