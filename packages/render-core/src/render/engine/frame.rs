@@ -1,18 +1,27 @@
-use crate::render::{Clock, FrameType, Viewport, next_lod_flags, run_frame};
-use crate::render::paint::reset_save_layer_count;
-use crate::tiles::grid::Tile;
-use crate::tiles::pending::PendingTiles;
-use super::{FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME, RenderState, SETTLE_FRAMES};
-use super::assets::{decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets, CPU_ASSET_BUDGET_BYTES};
+use super::assets::{
+    decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets,
+    CPU_ASSET_BUDGET_BYTES,
+};
 use super::compose::{paint_one_tile, time_compose_passes};
 use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
+use super::resource_needs::layout_resource_text;
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
-use super::resource_needs::layout_resource_text;
-use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
+use super::tile_space::{
+    bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen,
+    viewport_center_tile, visible_interest_rects,
+};
 use super::tiles::{drop_tile, start_settle_retile};
+use super::{
+    RenderState, FAST_MODE_IDLE_FRAMES, MAX_SAVE_LAYERS_PER_FRAME, MAX_TILE_BAKES_PER_FRAME,
+    SETTLE_FRAMES,
+};
+use crate::render::paint::reset_save_layer_count;
+use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
+use crate::tiles::grid::Tile;
+use crate::tiles::pending::PendingTiles;
 
 /// S1 UNIFIED PER-FRAME DEADLINE. Fraction of the frame budget the decode/upload
 /// pre-pass may consume before it yields, so a heavy upload batch can't eat the
@@ -23,7 +32,6 @@ use super::tiles::{drop_tile, start_settle_retile};
 /// so a single in-flight (atomic, non-divisible) GPU upload can overshoot by at
 /// most one upload — far below the old whole-batch 90ms.
 const DECODE_BUDGET_FRACTION: f64 = 0.5;
-
 
 /// S1 UNIFIED PER-FRAME DEADLINE. The remaining wall-clock budget for the rest of
 /// this frame: the total `budget_ms` minus the time already elapsed since the
@@ -40,13 +48,11 @@ pub(super) fn remaining_budget_ms(budget_ms: f64, frame_start_ms: f64, now_ms: f
     (budget_ms - (now_ms - frame_start_ms)).max(0.0)
 }
 
-
 /// Relative epsilon for "the zoom scale didn't change this frame". Compared as
 /// `(new / last).ln().abs()` so the threshold is scale-invariant (a 0.5% step
 /// counts as stable at scale 0.1 and at scale 4 alike). A continuous zoom sweep
 /// moves the scale far more than this each frame, so `render_settle_frames` stays 0.
 const SCALE_STABLE_EPS: f32 = 0.005;
-
 
 /// Max blit UPSCALE before a re-tile is forced MID-SWEEP (not waiting for the zoom
 /// to stop). The stale-scale blit upscales tiles baked at `bake_scale` to the live
@@ -59,7 +65,6 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// blobs until the settle re-bake restores them sharp.
 const MAX_BLIT_STRETCH: f32 = 2.0;
 
-
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
 /// Partial) — the SAME 0/1 encoding the wasm `render` export already marshals
 /// across the FFI boundary.
@@ -70,7 +75,6 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
     }
 }
 
-
 /// INTERACTION FAST-MODE viewport SUSTAIN window (B1 flicker fix / hysteresis).
 /// How many CONSECUTIVE significant-viewport-motion frames must occur before
 /// viewport fast-mode engages. Requiring >1 means a single jittery frame of
@@ -79,7 +83,6 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 /// zoom still drops effects and stays smooth. Presence gestures bypass this (a
 /// transform is unambiguous intent — see `fast_presence_this_frame`).
 const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
-
 
 /// Update every held LOD flag, but invalidate scene tiles only when their
 /// content inputs changed. Labels are composed in screen space; the text flag
@@ -94,12 +97,8 @@ fn update_lod_flags(state: &mut RenderState) {
 
     // Keep visible pixels until their detail is refreshed in place. Offscreen
     // tiles with obsolete shadow/path detail can be dropped immediately.
-    let vp = state.viewport;
-    let cached: Vec<(Tile, f32)> = state
-        .bake_factors
-        .iter()
-        .map(|(&t, &bf)| (t, bf))
-        .collect();
+    let vp = state.content_viewport();
+    let cached: Vec<(Tile, f32)> = state.bake_factors.iter().map(|(&t, &bf)| (t, bf)).collect();
     for (tile, bf) in cached {
         if tile_on_screen(tile, bf, &vp) {
             // `tile` is BAKE-space (keyed off `bake_factors`) — convert to canonical
@@ -116,8 +115,19 @@ fn update_lod_flags(state: &mut RenderState) {
     // over-eviction — an extra re-bake storm on the next far-zoom frame).
 }
 
-
 impl RenderState {
+    /// Live viewport for committed content pixels. A compositor translation is
+    /// equivalent to extra world pan for tile visibility/culling, while the real
+    /// viewport remains unchanged for the canvas background and screen-space chrome.
+    pub(super) fn content_viewport(&self) -> Viewport {
+        let mut viewport = self.viewport;
+        if let Some((tx, ty)) = self.compositor_translation {
+            viewport.tx += tx;
+            viewport.ty += ty;
+        }
+        viewport
+    }
+
     /// The TILE-SPACE viewport: the live viewport with its `scale` REPLACED by the
     /// stable `bake_scale` (the scale the grid is indexed at + tiles are baked at).
     /// Every tile-space query — the visible/interest schedule, the eviction center,
@@ -130,7 +140,10 @@ impl RenderState {
     /// the COMPOSE blit uses the live `self.viewport` (it stretches baked tiles to
     /// the continuous scale). Keeping these two apart is the high-zoom culling fix.
     pub(super) fn bake_viewport(&self) -> Viewport {
-        bake_space_viewport(&self.viewport, self.bake_scale)
+        // Scheduling looks through the inverse screen projection and requests the
+        // committed source tiles that will land in view:
+        // screen = (committed_world + gesture + pan) * factor.
+        bake_space_viewport(&self.content_viewport(), self.bake_scale)
     }
 
     /// Run one timesliced frame: schedule dirty/visible-uncached tiles, paint as
@@ -172,7 +185,7 @@ impl RenderState {
 
         // All modifier setters share one reverse-use closure before providers and
         // tile scheduling can consume cached variant pixels.
-        state.invalidate_pending_modifiers();
+        state.prepare_pending_modifiers_for_frame();
 
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
         // snapshot pre-passes below fill it with ids the bake budget pushed past this
@@ -204,8 +217,7 @@ impl RenderState {
         state.fast_viewport_motion_this_frame = false;
         // Sustain / hysteresis on the VIEWPORT channel only.
         if viewport_motion {
-            state.fast_viewport_motion_frames =
-                state.fast_viewport_motion_frames.saturating_add(1);
+            state.fast_viewport_motion_frames = state.fast_viewport_motion_frames.saturating_add(1);
         } else {
             state.fast_viewport_motion_frames = 0;
         }
@@ -251,7 +263,8 @@ impl RenderState {
         // RENDER-frame counter instead, so a settled-but-stale view re-tiles with no
         // further viewport events. The loop is kept awake to RUN these frames by the
         // `retile_owed` Partial below.
-        let scale_stable_vs_render = if state.last_render_scale > 0.0 && state.viewport.scale > 0.0 {
+        let scale_stable_vs_render = if state.last_render_scale > 0.0 && state.viewport.scale > 0.0
+        {
             (state.viewport.scale / state.last_render_scale).ln().abs() < SCALE_STABLE_EPS
         } else {
             (state.viewport.scale - state.last_render_scale).abs() < SCALE_STABLE_EPS
@@ -410,7 +423,9 @@ impl RenderState {
         // Nothing double-paints: a tile baked earlier in the drain left the
         // queue, is cached at the current factor, and isn't grid-dirty.
         #[cfg(debug_assertions)]
-        let _schedule_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileSchedule);
+        let _schedule_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::TileSchedule,
+        );
         let carried: Vec<Tile> = match state.pending.take() {
             Some(p) => p.collect(),
             None => Vec::new(),
@@ -425,8 +440,7 @@ impl RenderState {
                 // re-bakes the right tiles (the schedule paints in bake space). The
                 // map is over-inclusive but bounded — off-screen over-dirty is
                 // dropped below (with its stale texture, see the out-of-range drop).
-                let mut dirty: std::collections::HashSet<Tile> =
-                    std::collections::HashSet::new();
+                let mut dirty: std::collections::HashSet<Tile> = std::collections::HashSet::new();
                 dirty.extend(carried);
                 for ctile in state.grid.take_dirty() {
                     let wrect = crate::tiles::grid::tile_baked_world_rect(
@@ -531,14 +545,21 @@ impl RenderState {
         // whole `run_frame` (scheduling iterator pull + per-tile Skia raster).
         let tile_paint_start = crate::metrics::now();
         #[cfg(debug_assertions)]
-        let _tile_phase_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TilePhase);
+        let _tile_phase_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::TilePhase,
+        );
 
+        let live_vp = state.content_viewport();
+        let base_modifiers = state
+            .compositor_translation
+            .is_some()
+            .then(crate::scene::modifiers::Modifiers::new);
         let frame_type = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
             let pool = &state.pool;
             let grid = &state.grid;
-            let modifiers = &state.modifiers;
+            let modifiers = base_modifiers.as_ref().unwrap_or(&state.modifiers);
             // Paint each tile in BAKE space — same scale the grid indexed it at, so
             // the tile-local transform lands the content exactly where the bucket
             // says it lives. The compose blit re-projects to the live viewport.
@@ -555,7 +576,6 @@ impl RenderState {
             // LIVE viewport (Copy) for the at-rest correctness diff after `run_frame`.
             let phantom_temp = &mut state.phantom_temp;
             let phantom_check = state.phantom_check;
-            let live_vp = state.viewport;
             // Read-only decoded-asset provider for this frame (the pre-pass
             // already decoded everything referenced).
             let images = DecodedAssets(&state.assets);
@@ -583,39 +603,71 @@ impl RenderState {
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
-            let frame_type_result = run_frame(&mut pending, paint_budget_ms, clock, MAX_TILE_BAKES_PER_FRAME, MAX_SAVE_LAYERS_PER_FRAME, crate::render::paint::save_layer_count, |tile| {
-                #[cfg(debug_assertions)]
-                let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileWork);
-
-                paint_one_tile(
-                    ctx, textures, pool, grid, modifiers, viewport, &images, &instances,
-                    &text_layouts, bleed_scratches, lod, fast_mode, tile,
-                );
-                // METRICS (8a.1): one tile painted this frame (`run_frame`'s
-                // painted count — it has no return-count, so we tally per call).
-                crate::metrics::with_metrics(|m| {
-                    m.tiles_painted = m.tiles_painted.saturating_add(1)
-                });
-                // Record (or refresh) the factor this tile was baked at, so the
-                // stale-scale blit knows its world→device mapping. If the bake
-                // skipped (GPU alloc failure → tile still uncached) we still stamp
-                // it; the blit guards on `textures.get_mut` so an absent surface is
-                // simply not drawn and the stale stamp is pruned next frame.
-                bake_factors.insert(tile, bake_factor);
-                // CONTENT-STALENESS: stamp the content fingerprint painted into this
-                // tile so the blit can detect if it later goes stale (a node moved
-                // away but the tile wasn't re-baked → a trail).
-                tile_content_versions
-                    .insert(tile, content_hash_cache.record(tile, content_epoch, grid, pool, modifiers, bake_factor));
-                // Execute deferred Skia preparation before run_frame checks its
-                // deadline. Backend flushes may submit internally; final compose
-                // still performs the existing flush-and-submit.
-                {
+            let frame_type_result = run_frame(
+                &mut pending,
+                paint_budget_ms,
+                clock,
+                MAX_TILE_BAKES_PER_FRAME,
+                MAX_SAVE_LAYERS_PER_FRAME,
+                crate::render::paint::save_layer_count,
+                |tile| {
                     #[cfg(debug_assertions)]
-                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileFlush);
-                    let _ = ctx.flush(None);
-                }
-            });
+                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+                        crate::diagnostics::functions::Function::TileWork,
+                    );
+
+                    paint_one_tile(
+                        ctx,
+                        textures,
+                        pool,
+                        grid,
+                        modifiers,
+                        viewport,
+                        &images,
+                        &instances,
+                        &text_layouts,
+                        bleed_scratches,
+                        lod,
+                        fast_mode,
+                        tile,
+                    );
+                    // METRICS (8a.1): one tile painted this frame (`run_frame`'s
+                    // painted count — it has no return-count, so we tally per call).
+                    crate::metrics::with_metrics(|m| {
+                        m.tiles_painted = m.tiles_painted.saturating_add(1)
+                    });
+                    // Record (or refresh) the factor this tile was baked at, so the
+                    // stale-scale blit knows its world→device mapping. If the bake
+                    // skipped (GPU alloc failure → tile still uncached) we still stamp
+                    // it; the blit guards on `textures.get_mut` so an absent surface is
+                    // simply not drawn and the stale stamp is pruned next frame.
+                    bake_factors.insert(tile, bake_factor);
+                    // CONTENT-STALENESS: stamp the content fingerprint painted into this
+                    // tile so the blit can detect if it later goes stale (a node moved
+                    // away but the tile wasn't re-baked → a trail).
+                    tile_content_versions.insert(
+                        tile,
+                        content_hash_cache.record(
+                            tile,
+                            content_epoch,
+                            grid,
+                            pool,
+                            modifiers,
+                            bake_factor,
+                        ),
+                    );
+                    // Execute deferred Skia preparation before run_frame checks its
+                    // deadline. Backend flushes may submit internally; final compose
+                    // still performs the existing flush-and-submit.
+                    {
+                        #[cfg(debug_assertions)]
+                        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+                            crate::diagnostics::functions::Function::TileFlush,
+                        );
+                        let _ = ctx.flush(None);
+                    }
+                },
+            );
             #[cfg(debug_assertions)]
             drop(_tile_phase_scope);
             // Stamp the tile-paint cost NOW — `run_frame` (the actual tile
@@ -703,7 +755,11 @@ impl RenderState {
         // next need); RGBA-path rasters are never touched (the only pixel source —
         // see `enforce_cpu_asset_budget`'s policy comment). Cheap when under
         // budget: one O(assets) sum, no allocation.
-        enforce_cpu_asset_budget(&mut state.assets, state.frame_counter, CPU_ASSET_BUDGET_BYTES);
+        enforce_cpu_asset_budget(
+            &mut state.assets,
+            state.frame_counter,
+            CPU_ASSET_BUDGET_BYTES,
+        );
 
         // Prune `bake_factors` to the pool's live keys: the LRU may have evicted
         // textures during this frame's bakes, leaving stale stamps. Keep the two
@@ -718,7 +774,9 @@ impl RenderState {
             } = state;
             bake_factors.retain(|tile, _| {
                 let live = textures.contains(*tile);
-                if !live { content_hash_cache.remove(*tile); }
+                if !live {
+                    content_hash_cache.remove(*tile);
+                }
                 live
             });
             tile_content_versions.retain(|tile, _| textures.contains(*tile));
@@ -759,7 +817,7 @@ impl RenderState {
         // before this), so a retained tile can't ghost stale content.
         {
             let cf = state.bake_scale * state.viewport.dpr;
-            let live = state.viewport;
+            let live = state.content_viewport();
             let drop_retained: Vec<Tile> = state
                 .retained_prev
                 .iter()
@@ -840,8 +898,7 @@ impl RenderState {
         // needing a further viewport event — the fix for "zoom stays blurry until
         // you pan". Converges: once re-tiled, `bake_scale == live scale` →
         // `retile_needed` false → sleep.
-        let retile_owed =
-            retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
+        let retile_owed = retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
         // The automatic motion detector settles on render ticks. A Full reply
         // lets both hosts sleep, so keep them awake until the falling edge above
         // has scheduled full-fidelity tiles. An explicit override is owned by
@@ -928,7 +985,6 @@ impl RenderState {
     //
     // All returned geometry is in NODE-LOCAL PAINT coords — the space `paint_text`
     // draws in — WITH the vertical-align shift (`v_offset`) folded in.
-
 }
 
 #[cfg(test)]

@@ -27,20 +27,16 @@
  *   - `set_modifier_box(id, x, y, w, h, rotation, skew, flipHorizontal)` replaces
  *     the LOCAL box WHOLE — the exact output of the shared hybrid decoder.
  *
- * PER-FRAME DISCIPLINE (P0 #20, render-core audit
- * `docs/render-core-audit/02-modifiers-presence.md`): `apply()` DIFFS the
- * resolved call it's about to send against the one it sent last frame, and only
- * touches the sink for what's new, changed, or gone — a frame that republishes
- * byte-identical overrides (no pointer movement, or only some of several
- * dragged nodes actually moved) costs ZERO FFI calls. Every `set_modifier*` on
- * the Rust side unconditionally re-indexes the shape's subtree tiles
- * (`update_subtree_tiles`), so re-sending an unchanged value used to re-dirty
- * and re-bake tiles at the COMMITTED position every single gesture frame —
- * Penpot's `clean_modifiers` has an explicit guard against exactly this
- * ping-pong; this is our equivalent.
+ * PER-FRAME DISCIPLINE: `apply()` resolves the calls it would send and compares
+ * them with the previous frame. An unchanged snapshot costs zero FFI calls. A
+ * homogeneous drag starts one shared translation group (membership crosses the
+ * boundary once), then sends only `{tx, ty}` while that membership stays fixed.
+ * Heterogeneous transforms and sinks without the group API retain the exact
+ * per-node diff path. Rust chooses at the frame boundary whether a translation
+ * can stay in compose or needs the live-raster fallback.
  *
- * render-core has no PER-ID clean export — only the global `cleanModifiers()`
- * (`clean_modifiers` in Rust), which wipes every overlay. So a full
+ * render-core has no PER-ID clean export — only the global `cleanModifiers()`,
+ * which wipes every overlay. So a full
  * `cleanModifiers()` + reapply-everything-current pass is reserved for the two
  * cases that actually need it:
  *   - the FIRST `apply()` call this bridge instance ever makes (`previous ===
@@ -130,6 +126,8 @@ const ROOT_OFFSET: ParentOffset = { x: 0, y: 0 };
  */
 export interface ModifierSink {
   setModifier(internedId: number, tx: number, ty: number): void;
+  setModifierGroup?(internedIds: Uint32Array, tx: number, ty: number): void;
+  updateModifierGroup?(tx: number, ty: number): void;
   setModifierBox(
     internedId: number,
     x: number,
@@ -231,6 +229,8 @@ export function createPresenceModifierBridge(
   // maps (the old clean-every-frame code was immune). A gestureId change
   // therefore forces the full clean+reapply path, same as a shrink.
   let previousGestureId: string | null = null;
+  let previousWasGroup = false;
+  let previousGroupTranslation: { tx: number; ty: number } | null = null;
   return {
     apply(presence: GesturePresence | null): void {
       if (!presence) {
@@ -245,6 +245,8 @@ export function createPresenceModifierBridge(
         sink.cleanModifiers(); // gesture end.
         previous = new Map();
         previousGestureId = null;
+        previousWasGroup = false;
+        previousGroupTranslation = null;
         return;
       }
 
@@ -283,12 +285,44 @@ export function createPresenceModifierBridge(
         }
       }
 
-      if (unknownBaseline || shrank || gestureSwitched) {
+      const group = homogeneousTranslationGroup(current);
+      const canGroup =
+        group !== null &&
+        sink.setModifierGroup !== undefined &&
+        sink.updateModifierGroup !== undefined;
+
+      if (canGroup) {
+        const sameMembership =
+          previousWasGroup &&
+          !unknownBaseline &&
+          !shrank &&
+          !gestureSwitched &&
+          previous!.size === current.size &&
+          [...current.keys()].every((id) => previous!.has(id));
+        if (!sameMembership) {
+          sink.cleanModifiers();
+          sink.setModifierGroup!(group.ids, group.tx, group.ty);
+        } else if (
+          previousGroupTranslation?.tx !== group.tx ||
+          previousGroupTranslation.ty !== group.ty
+        ) {
+          sink.updateModifierGroup!(group.tx, group.ty);
+        }
+        previousWasGroup = true;
+        previousGroupTranslation = { tx: group.tx, ty: group.ty };
+      } else if (
+        unknownBaseline ||
+        shrank ||
+        gestureSwitched ||
+        previousWasGroup
+      ) {
         // No per-id clean export exists (render-core audit P0 #20) — fall back
         // to the full clean+reapply, reserved for exactly these cases (unknown
         // baseline / shrink / back-to-back gesture switch with no null frame).
         sink.cleanModifiers();
         for (const call of current.values()) dispatch(sink, call);
+        previousWasGroup = false;
+        previousGroupTranslation = null;
       } else {
         for (const [id, call] of current) {
           const prevCall = previous!.get(id);
@@ -300,6 +334,24 @@ export function createPresenceModifierBridge(
       previousGestureId = presence.gestureId;
     },
   };
+}
+
+function homogeneousTranslationGroup(
+  calls: ReadonlyMap<string, ResolvedCall>,
+): { ids: Uint32Array; tx: number; ty: number } | null {
+  if (calls.size === 0) return null;
+  let tx: number | undefined;
+  let ty: number | undefined;
+  const ids = new Uint32Array(calls.size);
+  let index = 0;
+  for (const call of calls.values()) {
+    if (call.kind !== 'modifier') return null;
+    tx ??= call.tx;
+    ty ??= call.ty;
+    if (call.tx !== tx || call.ty !== ty) return null;
+    ids[index++] = call.internedId;
+  }
+  return { ids, tx: tx!, ty: ty! };
 }
 
 /**

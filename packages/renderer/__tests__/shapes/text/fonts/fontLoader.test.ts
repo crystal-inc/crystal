@@ -57,8 +57,13 @@ describe('FontLoader', () => {
   it('ensureFontLoaded coalesces concurrent requests for the same (family, weight, italic)', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
     await Promise.all([
       loader.ensureFontLoaded('Inter', 400, false),
@@ -74,8 +79,13 @@ describe('FontLoader', () => {
   it('variable-font: any weight request triggers ONE fetch covering the whole family', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([4, 5, 6]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([4, 5, 6]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
     await Promise.all([
       loader.ensureFontLoaded('Inter', 400, false),
@@ -93,8 +103,13 @@ describe('FontLoader', () => {
   it('variable-font with italic: upright + italic are separate binaries', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
     await Promise.all([
       loader.ensureFontLoaded('Inter', 400, false),
@@ -110,8 +125,13 @@ describe('FontLoader', () => {
   it('italic requested but family has no italic face → no-op', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
     // Roboto in the sample manifest has hasItalic=false.
     await loader.ensureFontLoaded('Roboto', 400, true);
@@ -123,8 +143,13 @@ describe('FontLoader', () => {
   it('static-font: per-(weight, style) fetch — Georgia 400 vs 700 italic are two fetches', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async (_url: string) => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async (_url: string) => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
     await Promise.all([
       loader.ensureFontLoaded('Georgia', 400, false),
@@ -134,15 +159,24 @@ describe('FontLoader', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     // URL substitution must have happened: one upright, one italic.
     const urls = fetcher.mock.calls.map((c) => c[0]);
-    expect(urls).toContain('https://fonts.example.invalid/georgia/400-normal.woff2');
-    expect(urls).toContain('https://fonts.example.invalid/georgia/700-italic.woff2');
+    expect(urls).toContain(
+      'https://fonts.example.invalid/georgia/400-normal.woff2',
+    );
+    expect(urls).toContain(
+      'https://fonts.example.invalid/georgia/700-italic.woff2',
+    );
   });
 
   it('unknown family → resolves as no-op (caller falls back to bundled)', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
     await loader.ensureFontLoaded('SomeUnknownFont', 400, false);
     expect(fetcher).not.toHaveBeenCalled();
@@ -155,17 +189,27 @@ describe('FontLoader', () => {
     const fetcher = vi.fn(async () => {
       throw new Error('boom');
     });
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
 
-    await expect(loader.ensureFontLoaded('Inter', 400, false)).rejects.toThrow('boom');
+    await expect(loader.ensureFontLoaded('Inter', 400, false)).rejects.toThrow(
+      'boom',
+    );
     expect(loader.getLoadState('Inter', 400, false)).toBe('failed');
   });
 
   it('onFontLoaded fires when a font finishes loading', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
     const onLoad = vi.fn();
     loader.onFontLoaded(onLoad);
 
@@ -191,7 +235,9 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async (_url: string) => new Uint8Array([9, 9, 9]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async (_url: string) => new Uint8Array([9, 9, 9]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(
       async (_url: string) =>
         `@font-face { font-family: 'Montserrat'; src: url(https://fonts.gstatic.com/s/montserrat/v25/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2) format('woff2'); }`,
@@ -222,7 +268,8 @@ describe('FontLoader', () => {
           hasItalic: false,
           variable: false,
           urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400&display=swap',
+          urlTemplate:
+            'https://fonts.googleapis.com/css2?family=Lato:ital,wght@0,400&display=swap',
           approxBytes: 50_000,
         },
       ],
@@ -245,14 +292,18 @@ describe('FontLoader', () => {
         unicode-range: U+0000-00FF, U+2000-206F;
       }
     `;
-    const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () => css);
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
     await loader.ensureFontLoaded('Lato', 400, false);
 
     // The basic-Latin URL wins — its unicode-range starts at U+0000.
-    expect(fetcher).toHaveBeenCalledWith('https://fonts.gstatic.com/latin.woff2');
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://fonts.gstatic.com/latin.woff2',
+    );
   });
 
   it('css-then-binary urlType: single-block CSS with no unicode-range falls through to that url', async () => {
@@ -266,7 +317,8 @@ describe('FontLoader', () => {
           hasItalic: false,
           variable: true,
           urlType: 'css-then-binary' as const,
-          urlTemplate: 'https://fonts.googleapis.com/css2?family=VariableFont:wght@400&display=swap',
+          urlTemplate:
+            'https://fonts.googleapis.com/css2?family=VariableFont:wght@400&display=swap',
           approxBytes: 100_000,
         },
       ],
@@ -279,13 +331,17 @@ describe('FontLoader', () => {
         src: url(https://fonts.gstatic.com/variable.woff2) format('woff2');
       }
     `;
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () => css);
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
     await loader.ensureFontLoaded('VariableFont', 400, false);
 
-    expect(fetcher).toHaveBeenCalledWith('https://fonts.gstatic.com/variable.woff2');
+    expect(fetcher).toHaveBeenCalledWith(
+      'https://fonts.gstatic.com/variable.woff2',
+    );
   });
 
   it('css-then-binary urlType: ignores commented-out @font-face blocks', async () => {
@@ -315,13 +371,17 @@ describe('FontLoader', () => {
         unicode-range: U+0000-00FF;
       }
     `;
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () => css);
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
     await loader.ensureFontLoaded('Foo', 400, false);
     expect(fetcher).toHaveBeenCalledWith('https://real.example.com/foo.woff2');
-    expect(fetcher).not.toHaveBeenCalledWith('https://commented-out.example.com/never.woff2');
+    expect(fetcher).not.toHaveBeenCalledWith(
+      'https://commented-out.example.com/never.woff2',
+    );
   });
 
   it('css-then-binary urlType: handles single, double, and unquoted url(...) forms', async () => {
@@ -343,7 +403,9 @@ describe('FontLoader', () => {
     // Single-quoted url() — must extract the full URL, not truncate at any
     // character inside the quoted string.
     const cssSingle = `@font-face { src: url('https://x/single.woff2'); }`;
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const loaderSingle = createFontLoader({
       manifest,
       fetcher,
@@ -369,13 +431,17 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const textFetcher = vi.fn(async () => '/* empty CSS, no url declarations */');
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const textFetcher = vi.fn(
+      async () => '/* empty CSS, no url declarations */',
+    );
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
-    await expect(loader.ensureFontLoaded('BrokenFont', 400, false)).rejects.toThrow(
-      /contained no @font-face blocks/,
-    );
+    await expect(
+      loader.ensureFontLoaded('BrokenFont', 400, false),
+    ).rejects.toThrow(/contained no @font-face blocks/);
     expect(fetcher).not.toHaveBeenCalled();
     expect(loader.getLoadState('BrokenFont', 400, false)).toBe('failed');
   });
@@ -408,14 +474,18 @@ describe('FontLoader', () => {
         unicode-range: U+0000-00FF;
       }
     `;
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () => css);
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
     await loader.ensureFontLoaded('Inter', 400, false);
 
     // BOTH eager subsets fetched in parallel (latin canonical + latin-ext as subset).
-    const urls = fetcher.mock.calls.map((c) => (c as readonly unknown[])[0] as string);
+    const urls = fetcher.mock.calls.map(
+      (c) => (c as readonly unknown[])[0] as string,
+    );
     expect(urls).toContain('https://cdn/inter-latin.woff2');
     expect(urls).toContain('https://cdn/inter-latin-ext.woff2');
     expect(textFetcher).toHaveBeenCalledTimes(1);
@@ -438,7 +508,9 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async () => new Uint8Array([9]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([9]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(
       async () =>
         `@font-face { src: url(https://fonts.gstatic.com/x.woff2) format('woff2'); }`,
@@ -475,18 +547,20 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () =>
       JSON.stringify({
         // Mix of eager (latin, latin-ext, cyrillic, vietnamese) and non-eager
         // (arabic) subsets — exercises both the fan-out AND the deferral.
         subsets: ['latin', 'latin-ext', 'cyrillic', 'vietnamese', 'arabic'],
         unicodeRange: {
-          'latin': 'U+0000-00FF, U+0131',
+          latin: 'U+0000-00FF, U+0131',
           'latin-ext': 'U+0100-024F, U+1E00-1EFF',
-          'cyrillic': 'U+0400-045F',
-          'vietnamese': 'U+0102-0103, U+0110-0111, U+1EA0-1EF9',
-          'arabic': 'U+0600-06FF',
+          cyrillic: 'U+0400-045F',
+          vietnamese: 'U+0102-0103, U+0110-0111, U+1EA0-1EF9',
+          arabic: 'U+0600-06FF',
         },
       }),
     );
@@ -494,10 +568,14 @@ describe('FontLoader', () => {
     await loader.ensureFontLoaded('Roboto', 400, false);
 
     // Metadata fetched once.
-    expect(textFetcher).toHaveBeenCalledWith('https://api.fontsource.org/v1/fonts/roboto');
+    expect(textFetcher).toHaveBeenCalledWith(
+      'https://api.fontsource.org/v1/fonts/roboto',
+    );
     // Eager subsets fetched: latin (canonical) + latin-ext + cyrillic +
     // vietnamese (all part of EAGER_SUBSETS).
-    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
+    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map(
+      (c) => c[0],
+    );
     expect(urlsFetched).toContain(
       'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-400-normal.ttf',
     );
@@ -535,15 +613,17 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () =>
       JSON.stringify({
         // Use arabic — it's NOT in EAGER_SUBSETS, so it stays deferred
         // until a codepoint encounter triggers ensureSubsetForCodepoint.
         subsets: ['latin', 'arabic'],
         unicodeRange: {
-          'latin': 'U+0000-00FF',
-          'arabic': 'U+0600-06FF',
+          latin: 'U+0000-00FF',
+          arabic: 'U+0600-06FF',
         },
       }),
     );
@@ -580,12 +660,14 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () =>
       JSON.stringify({
         subsets: ['latin', 'latin-ext'],
         unicodeRange: {
-          'latin': 'U+0000-00FF',
+          latin: 'U+0000-00FF',
           'latin-ext': 'U+0100-024F',
         },
       }),
@@ -595,9 +677,13 @@ describe('FontLoader', () => {
     // having registered the canonical font behind our back.
     await loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x17c);
     // Metadata fetched on demand.
-    expect(textFetcher).toHaveBeenCalledWith('https://api.fontsource.org/v1/fonts/roboto');
+    expect(textFetcher).toHaveBeenCalledWith(
+      'https://api.fontsource.org/v1/fonts/roboto',
+    );
     // latin-ext fetched + registered.
-    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map((c) => c[0]);
+    const urlsFetched = (fetcher.mock.calls as unknown as Array<[string]>).map(
+      (c) => c[0],
+    );
     expect(urlsFetched).toContain(
       'https://cdn.jsdelivr.net/fontsource/fonts/roboto@latest/latin-ext-400-normal.ttf',
     );
@@ -627,11 +713,13 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
     const textFetcher = vi.fn(async () =>
       JSON.stringify({
         subsets: ['latin', 'latin-ext'],
-        unicodeRange: { 'latin': 'U+0000-00FF', 'latin-ext': 'U+0100-024F' },
+        unicodeRange: { latin: 'U+0000-00FF', 'latin-ext': 'U+0100-024F' },
       }),
     );
     const loader = createFontLoader({ manifest, fetcher, textFetcher });
@@ -639,7 +727,7 @@ describe('FontLoader', () => {
     // before the first metadata fetch resolves.
     await Promise.all([
       loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x17c), // ż
-      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0xf3),  // ó (latin BMP — covered by canonical's range)
+      loader.ensureSubsetForCodepoint('Roboto', 400, false, 0xf3), // ó (latin BMP — covered by canonical's range)
       loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x142), // ł
       loader.ensureSubsetForCodepoint('Roboto', 400, false, 0x107), // ć
     ]);
@@ -663,8 +751,14 @@ describe('FontLoader', () => {
         },
       ],
     };
-    const textFetcher = vi.fn(async () => JSON.stringify({ subsets: ['latin'] }));
-    const loader = createFontLoader({ manifest, fetcher: vi.fn(), textFetcher });
+    const textFetcher = vi.fn(async () =>
+      JSON.stringify({ subsets: ['latin'] }),
+    );
+    const loader = createFontLoader({
+      manifest,
+      fetcher: vi.fn(),
+      textFetcher,
+    });
     await expect(loader.ensureFontLoaded('Roboto', 400, false)).rejects.toThrow(
       /subsetUrlTemplate/,
     );
@@ -765,7 +859,11 @@ describe('FontLoader', () => {
     // Build a labeled block whose body is > 1000 chars by stuffing a long
     // unicode-range list. Then immediately follow with a DIFFERENT bare
     // block at a fresh URL — must NOT be deduped, must appear in output.
-    const longRange = Array.from({ length: 200 }, (_, i) => `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`).join(', ');
+    const longRange = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `U+${(0x100 + i * 16).toString(16).padStart(4, '0')}-${(0x100 + i * 16 + 15).toString(16).padStart(4, '0')}`,
+    ).join(', ');
     expect(longRange.length).toBeGreaterThan(1000);
     const css =
       `/* japanese */\n@font-face { src: url(https://cdn/japanese.woff2); unicode-range: ${longRange}; }\n` +
@@ -805,8 +903,8 @@ describe('FontLoader', () => {
     // Comma list
     const ranges = parseUnicodeRange('U+0100-017F, U+1E00-1EFF');
     expect(ranges).toHaveLength(2);
-    expect(rangesCover(ranges, 0x0150)).toBe(true);  // Ő (Polish/Hungarian)
-    expect(rangesCover(ranges, 0x1E00)).toBe(true);
+    expect(rangesCover(ranges, 0x0150)).toBe(true); // Ő (Polish/Hungarian)
+    expect(rangesCover(ranges, 0x1e00)).toBe(true);
     expect(rangesCover(ranges, 0x0050)).toBe(false); // P (in basic Latin, not these ranges)
   });
 
@@ -814,21 +912,26 @@ describe('FontLoader', () => {
     const { parseUnicodeRange } = await importLoader();
     // latin-ext range from real Google Fonts CSS (Roboto)
     const ranges = parseUnicodeRange('U+0100-02BA, U+02BD-02C5, U+1D00-1DBF');
-    expect(rangesCover(ranges, 0x0105)).toBe(true);  // ą
-    expect(rangesCover(ranges, 0x0119)).toBe(true);  // ę
-    expect(rangesCover(ranges, 0x0142)).toBe(true);  // ł
-    expect(rangesCover(ranges, 0x015B)).toBe(true);  // ś
-    expect(rangesCover(ranges, 0x0107)).toBe(true);  // ć
-    expect(rangesCover(ranges, 0x0144)).toBe(true);  // ń
-    expect(rangesCover(ranges, 0x017A)).toBe(true);  // ź
-    expect(rangesCover(ranges, 0x017C)).toBe(true);  // ż
+    expect(rangesCover(ranges, 0x0105)).toBe(true); // ą
+    expect(rangesCover(ranges, 0x0119)).toBe(true); // ę
+    expect(rangesCover(ranges, 0x0142)).toBe(true); // ł
+    expect(rangesCover(ranges, 0x015b)).toBe(true); // ś
+    expect(rangesCover(ranges, 0x0107)).toBe(true); // ć
+    expect(rangesCover(ranges, 0x0144)).toBe(true); // ń
+    expect(rangesCover(ranges, 0x017a)).toBe(true); // ź
+    expect(rangesCover(ranges, 0x017c)).toBe(true); // ż
   });
 
   it('destroy clears listeners (no further notifications)', async () => {
     const { createFontLoader } = await importLoader();
     const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-    const fetcher = vi.fn(async () => new Uint8Array([1]).buffer as ArrayBuffer);
-    const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+    const fetcher = vi.fn(
+      async () => new Uint8Array([1]).buffer as ArrayBuffer,
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
     const onLoad = vi.fn();
     loader.onFontLoaded(onLoad);
 
@@ -838,6 +941,30 @@ describe('FontLoader', () => {
     expect(onLoad).not.toHaveBeenCalled();
   });
 
+  it('destroy releases state and rejects a late in-flight cache write', async () => {
+    const { createFontLoader } = await importLoader();
+    const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
+    let release!: (bytes: ArrayBuffer) => void;
+    const fetcher = vi.fn(
+      () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loader = createFontLoader({
+      manifest: BUILTIN_SAMPLE_MANIFEST,
+      fetcher,
+    });
+    const pending = loader.ensureFontLoaded('Inter', 400, false);
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
+
+    loader.destroy();
+    release(new Uint8Array([1]).buffer);
+    await pending;
+
+    expect(loader.getLoadState('Inter', 400, false)).toBe('idle');
+  });
+
   describe('IndexedDB cache integration', () => {
     it('cache hit on canonical slot → skips network fetch, registers from cache + touches LRU', async () => {
       const cachedBuffer = new Uint8Array([99, 99, 99]).buffer as ArrayBuffer;
@@ -845,7 +972,9 @@ describe('FontLoader', () => {
 
       const { createFontLoader } = await importLoader();
       const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
-      const fetcher = vi.fn(async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer);
+      const fetcher = vi.fn(
+        async () => new Uint8Array([1, 2, 3]).buffer as ArrayBuffer,
+      );
       const textFetcher = vi.fn(async () => '@font-face { src: url(x); }');
       const loader = createFontLoader({
         manifest: BUILTIN_SAMPLE_MANIFEST,
@@ -859,13 +988,20 @@ describe('FontLoader', () => {
       expect(fetcher).not.toHaveBeenCalled();
       expect(textFetcher).not.toHaveBeenCalled();
       // The cached buffer landed in the registry.
-      const { getRegistered } = await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
+      const { getRegistered } =
+        await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
       const entry = getRegistered('Inter', 400, false);
       expect(entry).not.toBeNull();
       expect(entry!.buffer).toBe(cachedBuffer);
       // LRU touched so the cached font stays hot. Inter is a single-binary
       // entry (no urlType), so the lookup carries no subsetTag.
-      expect(touchFontMock).toHaveBeenCalledWith('Inter', 400, false, 'google', undefined);
+      expect(touchFontMock).toHaveBeenCalledWith(
+        'Inter',
+        400,
+        false,
+        'google',
+        undefined,
+      );
       // No write — we already had it cached.
       expect(persistFontMock).not.toHaveBeenCalled();
       expect(loader.getLoadState('Inter', 400, false)).toBe('loaded');
@@ -878,7 +1014,10 @@ describe('FontLoader', () => {
       const { createFontLoader } = await importLoader();
       const { BUILTIN_SAMPLE_MANIFEST } = await importManifest();
       const fetcher = vi.fn(async () => freshBuffer);
-      const loader = createFontLoader({ manifest: BUILTIN_SAMPLE_MANIFEST, fetcher });
+      const loader = createFontLoader({
+        manifest: BUILTIN_SAMPLE_MANIFEST,
+        fetcher,
+      });
 
       // Inter in the sample manifest is a direct binary URL (not
       // css-then-binary), so we hit the simple persist-then-register branch.
@@ -900,7 +1039,8 @@ describe('FontLoader', () => {
       expect(persistedEntry.ttf).toBe(freshBuffer);
       expect(persistedEntry.source).toBe('google');
       // The same buffer reaches the registry.
-      const { getRegistered } = await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
+      const { getRegistered } =
+        await import('../../../../src/shapes/text/harfbuzzjs/fontRegistry');
       const entry = getRegistered('Inter', 400, false);
       expect(entry).not.toBeNull();
       expect(entry!.buffer).toBe(freshBuffer);
@@ -981,7 +1121,9 @@ describe('FontLoader', () => {
         ],
       };
 
-      const fetcher = vi.fn(async () => new Uint8Array([0]).buffer as ArrayBuffer);
+      const fetcher = vi.fn(
+        async () => new Uint8Array([0]).buffer as ArrayBuffer,
+      );
       const textFetcher = vi.fn(async () => '');
       const loader = createFontLoader({ manifest, fetcher, textFetcher });
 
@@ -996,7 +1138,13 @@ describe('FontLoader', () => {
         'google',
         'latin',
       );
-      expect(touchFontMock).toHaveBeenCalledWith('Lato', 400, false, 'google', 'latin');
+      expect(touchFontMock).toHaveBeenCalledWith(
+        'Lato',
+        400,
+        false,
+        'google',
+        'latin',
+      );
     });
   });
 });

@@ -1,0 +1,38 @@
+{
+  "id": "drag-all",
+  "scene": "mixed-15006",
+  "steps": [
+    {
+      "kind": "camera",
+      "phase": "setup",
+      "x": 0,
+      "y": 0,
+      "scale": 0.02,
+      "frames": 5
+    },
+    {
+      "kind": "pointer",
+      "phase": "setup",
+      "from": [1190, 790],
+      "to": [-10, -10],
+      "steps": 1
+    },
+    {
+      "kind": "pointer",
+      "phase": "cold",
+      "from": [57, 57],
+      "to": [87, 87],
+      "steps": 20
+    },
+    { "kind": "settle", "phase": "cold-settle", "maxFrames": 600 },
+    {
+      "kind": "pointer",
+      "phase": "warm",
+      "from": [87, 87],
+      "to": [57, 57],
+      "steps": 20
+    },
+    { "kind": "settle", "phase": "warm-settle", "maxFrames": 600 },
+    { "kind": "idle", "phase": "idle", "frames": 30 }
+  ]
+}

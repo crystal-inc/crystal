@@ -1,10 +1,18 @@
-import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import { createCacheScope } from '@repo/shared';
+import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { WorldTransform } from './types';
 import { getWorldTransform } from './worldTransform';
 
 export class WorldTransformCache {
-  private cache = new Map<string, WorldTransform>();
+  private readonly cacheScope = createCacheScope();
+  private readonly cache = this.cacheScope.map<string, WorldTransform>();
   private cachedVersion = -1;
+
+  constructor() {
+    this.cacheScope.own(() => {
+      this.cachedVersion = -1;
+    });
+  }
 
   get(graph: SceneGraphLike, id: string): WorldTransform {
     const v = graph.getVersion();
@@ -22,7 +30,10 @@ export class WorldTransformCache {
   }
 
   clear(): void {
-    this.cache.clear();
-    this.cachedVersion = -1;
+    this.cacheScope.clear();
+  }
+
+  dispose(): void {
+    this.cacheScope.dispose();
   }
 }

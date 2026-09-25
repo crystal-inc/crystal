@@ -80,6 +80,52 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     expect(start).toHaveBeenCalledOnce();
   });
 
+  it('delegates an opening failure to the route-owned failure screen without losing retry', async () => {
+    const first = await createDoc('failed-document');
+    const second = await createDoc('failed-document');
+    const prepareDocument = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Document is too large'))
+      .mockResolvedValue(undefined);
+    const failed = vi.fn((error: Error, retry: () => void) => (
+      <button type='button' onClick={retry}>
+        Leave or retry: {error.message}
+      </button>
+    ));
+
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='failed-document'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        openDocument={vi
+          .fn()
+          .mockResolvedValueOnce(first)
+          .mockResolvedValueOnce(second)}
+        prepareDocument={prepareDocument}
+        createClient={vi.fn(() => ({
+          start: vi.fn(async () => undefined),
+          dispose: vi.fn(async () => undefined),
+          retryConnection: vi.fn(async () => undefined),
+        }))}
+        failed={failed}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+
+    const retry = await screen.findByRole('button', {
+      name: 'Leave or retry: Document is too large',
+    });
+    await act(async () => retry.click());
+
+    expect(await screen.findByTestId('doc')).toBeTruthy();
+    expect(failed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Document is too large' }),
+      expect.any(Function),
+    );
+  });
+
   it('renders the IndexedDB-backed cache while authoritative reconciliation is pending', async () => {
     const doc = await createDoc('document-1');
     const start = vi.fn(() => new Promise<void>(() => undefined));

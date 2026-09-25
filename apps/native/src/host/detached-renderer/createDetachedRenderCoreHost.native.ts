@@ -42,7 +42,7 @@ import {
   createNativeTextMeasurementCore,
   type NativeTextMeasurementCore,
 } from '../render-core/textMeasurementCore';
-import { sha256Bytes } from '@repo/shared';
+import { createCacheScope, sha256Bytes } from '@repo/shared';
 import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
@@ -422,11 +422,12 @@ export function createDetachedRenderCoreHostNative(
       let registeredGraph: SceneGraph | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
-      const retainedGeometry = new Map<
+      const cacheScope = createCacheScope();
+      const retainedGeometry = cacheScope.map<
         string,
         Exclude<ReturnType<typeof parseDetachedGeometryResponse>, null>
       >();
-      const exportFacts = new Map<
+      const exportFacts = cacheScope.map<
         string,
         Readonly<{ digest: string; report: ExportReport }>
       >();
@@ -444,8 +445,7 @@ export function createDetachedRenderCoreHostNative(
         ownedSerializer.dispose();
       };
       const clearOwnedFacts = (): void => {
-        retainedGeometry.clear();
-        exportFacts.clear();
+        cacheScope.dispose();
         selectedRootIds = Object.freeze([]);
         appliedViewport = null;
         resources = null;

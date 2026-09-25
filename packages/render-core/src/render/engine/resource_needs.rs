@@ -11,6 +11,7 @@ use super::tile_space::visible_interest_rects;
 use super::RenderState;
 use crate::render::paint::EffectiveOccurrenceResources;
 use crate::render::Clock;
+use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::ImageFit;
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
@@ -87,7 +88,8 @@ impl ResourceNeeds {
     /// modifiers change geometry, not image identities; source changes reset
     /// these observations before discovery. Historical users are not proof.
     pub(super) fn current_image_assets(&self) -> impl Iterator<Item = u32> + '_ {
-        self.roots.iter()
+        self.roots
+            .iter()
             .filter_map(|root| self.observed_images.get(root))
             .flat_map(|assets| assets.iter().copied())
     }
@@ -128,10 +130,22 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     );
     let vp = state.bake_viewport();
     let (visible, interest) = visible_interest_rects(&vp);
+    let compositor_only = state.compositor_translation.is_some();
+    let committed_modifiers = Modifiers::new();
+    // A compositor-only translation changes where already-rasterized pixels land,
+    // not which images, text, variants, or styles those pixels need. The translated
+    // source viewport above still rebuilds this plan when a new tile range enters;
+    // the two scalar pointer coordinates must not invalidate the resource graph on
+    // every frame.
+    let raster_modifier_revision = if compositor_only {
+        0
+    } else {
+        state.modifiers.revision()
+    };
     let key = Key {
         grid: state.grid.membership_revision(),
         scene: state.pool.scene_revision(),
-        modifiers: state.modifiers.revision(),
+        modifiers: raster_modifier_revision,
         visible,
         interest,
         factor: vp.factor(),
@@ -139,15 +153,22 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     let mut needs = std::mem::take(&mut state.resource_needs);
     if needs.key.as_ref() != Some(&key) {
         needs.text_candidates = None;
-        needs.text.restart(
-            &state.pool,
-            &state.modifiers,
-            &mut state.text_override_layout,
-            needs
-                .key
-                .as_ref()
-                .is_none_or(|old| old.scene != key.scene || old.modifiers != key.modifiers),
-        );
+        {
+            let raster_modifiers = if compositor_only {
+                &committed_modifiers
+            } else {
+                &state.modifiers
+            };
+            needs.text.restart(
+                &state.pool,
+                raster_modifiers,
+                &mut state.text_override_layout,
+                needs
+                    .key
+                    .as_ref()
+                    .is_none_or(|old| old.scene != key.scene || old.modifiers != key.modifiers),
+            );
+        }
         #[cfg(debug_assertions)]
         let _rebuild_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceRebuild,
@@ -171,16 +192,14 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         let visibility_scope = crate::diagnostics::functions::Scope::enter(
             crate::diagnostics::functions::Function::ResourceVisibility,
         );
-        needs
-            .candidates
-            .retain(|id| {
-                state.pool.get(*id).is_some_and(|shape| {
-                    shape.text.is_some()
-                        || matches!(shape.kind, Kind::Instance)
-                        || shape.instance_variant.is_some()
-                        || shape.visible_image_refs().next().is_some()
-                }) && ancestors_visible(&state.pool, *id)
-            });
+        needs.candidates.retain(|id| {
+            state.pool.get(*id).is_some_and(|shape| {
+                shape.text.is_some()
+                    || matches!(shape.kind, Kind::Instance)
+                    || shape.instance_variant.is_some()
+                    || shape.visible_image_refs().next().is_some()
+            }) && ancestors_visible(&state.pool, *id)
+        });
         needs.roots = needs
             .candidates
             .iter()
@@ -202,6 +221,11 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 }
             }
         }
+        let raster_modifiers = if compositor_only {
+            &committed_modifiers
+        } else {
+            &state.modifiers
+        };
         needs.visible_roots = needs
             .roots
             .iter()
@@ -209,7 +233,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             .filter(|id| {
                 node_overlaps_range(
                     &state.pool,
-                    &state.modifiers,
+                    raster_modifiers,
                     *id,
                     visible,
                     vp.scale,
@@ -234,6 +258,11 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         needs.failed = false;
         needs.key = Some(key);
     }
+    let raster_modifiers = if compositor_only {
+        &committed_modifiers
+    } else {
+        &state.modifiers
+    };
     // Both override resolution and fill inspection yield. Make bounded progress
     // even when earlier frame work has consumed the entire deadline.
     #[cfg(debug_assertions)]
@@ -286,7 +315,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                         pending.root,
                         &cursor,
                         &state.pool,
-                        &state.modifiers,
+                        raster_modifiers,
                         &state.text_override_layout,
                     ) {
                         continue;
@@ -301,7 +330,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                             &cursor,
                             bytes,
                             &state.pool,
-                            &state.modifiers,
+                            raster_modifiers,
                             &state.text_override_layout,
                         );
                     }
@@ -324,7 +353,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         let Some(walk) = needs.walk.as_mut() else {
             break;
         };
-        match walk.advance_with_modifiers(&state.pool, &needs.roots, Some(&state.modifiers)) {
+        match walk.advance_with_modifiers(&state.pool, &needs.roots, Some(raster_modifiers)) {
             Ok(EffectiveOccurrenceResourceStep::Inspected) => {}
             Ok(EffectiveOccurrenceResourceStep::Node(node)) => {
                 if let Some(variant) = node.occurrence.variant {
@@ -352,7 +381,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 {
                     if node.occurrence.resources.uses_base_text_layout(
                         &state.pool,
-                        &state.modifiers,
+                        raster_modifiers,
                         node.source_id,
                         node.occurrence.text_source,
                     ) {
@@ -647,8 +676,6 @@ mod tests {
             );
         }
     }
-
-
 }
 
 /// Drain only the current plan's effective text. A single paragraph layout is

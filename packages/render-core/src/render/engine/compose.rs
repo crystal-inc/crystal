@@ -1,5 +1,5 @@
-use skia_safe::{gpu, sampling_options::FilterMode, Color, Paint, SamplingOptions, Surface};
-use crate::render::{LodFlags, Viewport, paint_tile};
+use super::tile_space::tile_device_rect;
+use super::{alloc_render_target, BleedScratches, RenderState};
 use crate::render::background::{paint_background, paint_pixel_grid_overlay};
 use crate::render::bleed::{bake_tile_with_bleed, bleed_bucket_for};
 use crate::render::chrome::paint_chrome_with_strokes;
@@ -7,13 +7,13 @@ use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::paint::relevant_ids_for_tile;
 use crate::render::text::TextLayoutProvider;
+use crate::render::{paint_tile, LodFlags, Viewport};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::ShapesPool;
-use crate::tiles::grid::{TILE_SIZE, Tile, TileGrid};
+use crate::tiles::grid::{Tile, TileGrid, TILE_SIZE};
 use crate::tiles::pool::TexturePool;
-use super::{BleedScratches, RenderState, alloc_render_target};
-use super::tile_space::tile_device_rect;
+use skia_safe::{gpu, sampling_options::FilterMode, Color, Paint, SamplingOptions, Surface};
 
 /// Acquire (or reuse) the tile's GPU Surface and rasterize the scene into it.
 /// A freshly-acquired Surface is an offscreen 512² render target on the GL ctx.
@@ -41,7 +41,9 @@ pub(super) fn paint_one_tile(
     tile: Tile,
 ) {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TilePaint);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TilePaint,
+    );
     // METRICS (8a.1): classify this scheduled tile BEFORE the (re)bake. A tile
     // with a resident texture is a cache HIT (scheduled because it's dirty → a
     // re-bake of cached pixels); an absent texture is a cache MISS (a fresh
@@ -61,7 +63,9 @@ pub(super) fn paint_one_tile(
     // build the surface up-front only when absent.
     if !textures.contains(tile) {
         #[cfg(debug_assertions)]
-        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileSurfaceAcquire);
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::TileSurfaceAcquire,
+        );
         // RECYCLE the evicted tile's GPU surface instead of allocating a new render
         // target per new tile. Allocating a render target (FBO) at render time is an
         // implicit `glFinish` pipeline stall (Ganesh's `glCheckFramebufferStatus`),
@@ -92,10 +96,15 @@ pub(super) fn paint_one_tile(
     // instead of a same-space tile key. Empty when no shape overlaps — then
     // `paint_tile` paints nothing for this tile.
     let region = query_paint_region(
-        grid, pool, crate::tiles::grid::tile_baked_world_rect(tile, viewport.factor()), viewport.factor(),
+        grid,
+        pool,
+        crate::tiles::grid::tile_baked_world_rect(tile, viewport.factor()),
+        viewport.factor(),
     );
     let bucket = region.bucket;
-    let relevant = region.relevant.unwrap_or_else(|| relevant_ids_for_tile(&region.candidates, pool));
+    let relevant = region
+        .relevant
+        .unwrap_or_else(|| relevant_ids_for_tile(&region.candidates, pool));
 
     // Paint into the (now-present) tile surface.
     if let Some(surface) = textures.get_mut(tile) {
@@ -149,13 +158,17 @@ pub(super) fn query_paint_region(
     factor: f32,
 ) -> PaintRegion {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::RegionQuery);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::RegionQuery,
+    );
     let mut candidates = grid.ids_in_world(&world);
     // Resource discovery only needs candidates. Ancestors are needed for the
     // raster walk, or to resolve effects that expand the sampled region.
-    let mut relevant = (pool.effect_node_count() > 0)
-        .then(|| relevant_ids_for_tile(&candidates, pool));
-    let bucket = relevant.as_ref().map_or(0, |ids| tile_bleed_bucket(pool, ids, factor));
+    let mut relevant =
+        (pool.effect_node_count() > 0).then(|| relevant_ids_for_tile(&candidates, pool));
+    let bucket = relevant
+        .as_ref()
+        .map_or(0, |ids| tile_bleed_bucket(pool, ids, factor));
     if bucket > 0 {
         let pad = bucket as f32 / factor;
         world.x -= pad;
@@ -165,7 +178,11 @@ pub(super) fn query_paint_region(
         candidates = grid.ids_in_world(&world);
         relevant = None;
     }
-    PaintRegion { candidates, relevant, bucket }
+    PaintRegion {
+        candidates,
+        relevant,
+        bucket,
+    }
 }
 
 /// The bleed bucket a tile's bake needs: the smallest bucket covering the
@@ -185,7 +202,9 @@ pub(crate) fn tile_bleed_bucket(
     factor: f32,
 ) -> i32 {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::BleedBucket);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::BleedBucket,
+    );
     let mut need: f32 = 0.0;
     for &id in relevant {
         let Some(s) = pool.get(id) else { continue };
@@ -215,7 +234,6 @@ fn margin_claimed_by(shape: &Shape) -> f32 {
     need
 }
 
-
 /// 7a.3: draw the editor CHROME (selection + handles, snap lines, marquee, hover,
 /// container labels, remote cursors) as a SCREEN-SPACE pass over the already-blit
 /// content. Uses the SAME `state.viewport` the blit used, so the chrome is
@@ -234,7 +252,7 @@ fn margin_claimed_by(shape: &Shape) -> f32 {
 /// "incomplete copies in random places" report.
 fn draw_tile_debug_overlay(state: &mut RenderState) {
     use skia_safe::{Paint, PaintStyle, Rect};
-    let vp = state.viewport;
+    let vp = state.content_viewport();
     // CURRENT BAKE factor — for the green/orange classification. A tile baked at
     // the current `bake_scale` is correct even when STRETCHED to a clamped/unsettled
     // live zoom (so it's "green"); only a tile from an OLD `bake_scale` is a ghost
@@ -266,10 +284,11 @@ fn draw_tile_debug_overlay(state: &mut RenderState) {
     }
 }
 
-
 pub(super) fn time_compose_passes(state: &mut RenderState) {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::Compose);
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::Compose,
+    );
 
     let t = crate::metrics::now();
     blit_visible(state);
@@ -295,12 +314,13 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
     let t = crate::metrics::now();
     {
         #[cfg(debug_assertions)]
-        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeSubmit);
+        let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ComposeSubmit,
+        );
         state.ctx.flush_and_submit();
     }
     crate::metrics::with_metrics(|m| m.flush_submit_us = crate::metrics::elapsed_us(t));
 }
-
 
 /// The fine pixel-grid PRECISION OVERLAY (see `paint_pixel_grid_overlay`), drawn
 /// OVER the composited content and UNDER chrome so at high zoom the grid
@@ -313,19 +333,26 @@ fn blit_pixel_grid_overlay(state: &mut RenderState) {
     paint_pixel_grid_overlay(state.screen.canvas(), background, &state.viewport);
 }
 
-
 fn blit_chrome(state: &mut RenderState) {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeChrome);
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::ComposeChrome,
+    );
 
     let size = (state.screen.width(), state.screen.height());
     paint_chrome_with_strokes(
-        state.screen.canvas(), &state.chrome, &state.viewport, &state.fonts,
+        state.screen.canvas(),
+        &state.chrome,
+        &state.viewport,
+        &state.fonts,
         state.lod_flags.show_labels,
-        |canvas, batches| state.coverage.draw(&mut state.ctx, canvas, size, state.budget, batches),
+        |canvas, batches| {
+            state
+                .coverage
+                .draw(&mut state.ctx, canvas, size, state.budget, batches)
+        },
     );
 }
-
 
 /// STALE-SCALE BLIT (Chrome-cc model). Compose every CACHED tile onto the screen
 /// by mapping its baked WORLD region to the CURRENT device rect — so a texture
@@ -361,7 +388,9 @@ fn blit_chrome(state: &mut RenderState) {
 /// rect, which is what the stale-scale stretch needs.)
 fn blit_visible(state: &mut RenderState) {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ComposeVisible);
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::ComposeVisible,
+    );
 
     // The stale-blit composes ALL cached tiles (any bake factor), culled to the
     // screen rect below — a "visible tiles" range in the CURRENT space wouldn't
@@ -375,6 +404,13 @@ fn blit_visible(state: &mut RenderState) {
     // Pan offset in DEVICE pixels: world pan × current factor.
     let screen_w = vp.surface_w;
     let screen_h = vp.surface_h;
+    let (gesture_tx, gesture_ty) = state.compositor_translation.unwrap_or((0.0, 0.0));
+    let gesture_dx = gesture_tx * current_factor;
+    let gesture_dy = gesture_ty * current_factor;
+    let translated = |mut rect: skia_safe::Rect| {
+        rect.offset((gesture_dx, gesture_dy));
+        rect
+    };
 
     // Linear sampling so a stretched stale tile is smoothly interpolated rather
     // than blocky during the (brief) window before the crisp re-bake lands.
@@ -447,8 +483,9 @@ fn blit_visible(state: &mut RenderState) {
         {
             continue;
         }
-        let dest = tile_device_rect(*tile, rt.factor, &vp);
-        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h {
+        let dest = translated(tile_device_rect(*tile, rt.factor, &vp));
+        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h
+        {
             continue;
         }
         // SHARPENING-FRONTIER GUARD (same flash, second half): while the drain is
@@ -467,11 +504,17 @@ fn blit_visible(state: &mut RenderState) {
                     .get(&t)
                     .is_some_and(|&bf| (bf - current_bake_factor).abs() <= 1e-3);
             if covered {
-                let cover_dest = tile_device_rect(t, current_bake_factor, &vp);
+                let cover_dest = translated(tile_device_rect(t, current_bake_factor, &vp));
                 canvas.clip_rect(cover_dest, skia_safe::ClipOp::Difference, false);
             }
         }
-        canvas.draw_image_rect_with_sampling_options(&rt.image, None, dest, sampling, &Paint::default());
+        canvas.draw_image_rect_with_sampling_options(
+            &rt.image,
+            None,
+            dest,
+            sampling,
+            &Paint::default(),
+        );
         canvas.restore();
     }
 
@@ -483,10 +526,11 @@ fn blit_visible(state: &mut RenderState) {
             continue; // evicted between prune and now (shouldn't happen) — skip.
         };
         // The tile's baked WORLD rect projected to the CURRENT device rect.
-        let dest = tile_device_rect(tile, bf, &vp);
+        let dest = translated(tile_device_rect(tile, bf, &vp));
 
         // Cull tiles fully off-screen (cheap; the dest rect is in device px).
-        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h {
+        if dest.right <= 0.0 || dest.bottom <= 0.0 || dest.left >= screen_w || dest.top >= screen_h
+        {
             continue;
         }
         blitted_count += 1;
@@ -499,7 +543,13 @@ fn blit_visible(state: &mut RenderState) {
         // is long gone). `draw_image_rect_with_sampling_options` stretches the tile
         // image into the dest rect with linear sampling.
         let image = surface.image_snapshot();
-        canvas.draw_image_rect_with_sampling_options(&image, None, dest, sampling, &Paint::default());
+        canvas.draw_image_rect_with_sampling_options(
+            &image,
+            None,
+            dest,
+            sampling,
+            &Paint::default(),
+        );
     }
 
     crate::metrics::with_metrics(|m| {
