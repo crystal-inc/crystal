@@ -256,6 +256,7 @@ function connectedSync(): DocumentSyncRuntime {
 describe('WorkspaceRealtimeProvider fresh hydration', () => {
   async function renderJoiningClient(
     start: (options: WorkspaceRealtimeClientOptions) => Promise<void>,
+    retryConnection: () => Promise<void> = vi.fn(async () => undefined),
   ) {
     const session = await authenticatedSession();
     const localOrigins: unknown[] = [];
@@ -273,7 +274,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       (options) => ({
         start: () => start(options),
         dispose: vi.fn(async () => undefined),
-        retryConnection: vi.fn(async () => undefined),
+        retryConnection,
       }),
     );
     render(
@@ -366,6 +367,44 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
       screen.queryByRole('button', { name: 'Retry connection' }),
     ).toBeNull();
     expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('reports denied access when the server refuses the document before authority arrives', async () => {
+    const { session } = await renderJoiningClient(async (options) => {
+      options.head.setConnectivity('revoked');
+    });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      "You don't have access to this workspace.",
+    );
+    expect(screen.queryByText('Opening workspace…')).toBeNull();
+    expect(screen.queryByTestId('doc')).toBeNull();
+    session.invalidate();
+  });
+
+  it('says it is offline while it keeps waiting for authority, and offers a retry', async () => {
+    const retryConnection = vi.fn(async () => undefined);
+    let head!: WorkspaceHeadController;
+    const { session } = await renderJoiningClient(async (options) => {
+      head = options.head;
+      options.head.setConnectivity('offline');
+    }, retryConnection);
+    expect(
+      await screen.findByText(
+        "Can't reach the server. Still trying to open this workspace…",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Retry connection' }));
+    expect(retryConnection).toHaveBeenCalledOnce();
+    act(() => head.setConnectivity('reconnecting'));
+    expect(await screen.findByText('Opening workspace…')).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Can't reach the server. Still trying to open this workspace…",
+      ),
+    ).toBeNull();
     session.invalidate();
   });
 
