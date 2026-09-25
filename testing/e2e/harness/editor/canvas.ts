@@ -83,12 +83,8 @@ function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
 }
 
 /**
- * A rectangle a colour can be read out of.
- *
- * Both sampling paths divide by the rect — the screenshot crop and the native
- * renderer's `origin + size * at` — so a degenerate one is not a near miss, it
- * is a read with no place to read from. Caught here, where the caller's own
- * arithmetic is still recognizable, rather than as a crop error two layers down.
+ * Both sampling paths divide by the rect, so a degenerate one is rejected here
+ * rather than surfacing as a crop error two layers down.
  */
 function assertSampleableRect(rect: Rect): void {
   if (
@@ -264,13 +260,8 @@ export async function resolveCanvasNode(
 }
 
 /**
- * EVERY scene node answering to this accessible name, as the mirror publishes
- * them right now.
- *
- * A name is deliberately NOT assumed unique here. Duplication gives a copy its
- * source's name, so "how many carry this name" is a real question about the
- * document — {@link waitForCanvasNodeCount} asks it — and the uniqueness rule
- * belongs to the single-node lookup above it, not to the query.
+ * EVERY scene node answering to this accessible name. Names are NOT assumed
+ * unique: a duplicate keeps its source's name.
  */
 async function queryCanvasNodes(
   target: Readonly<E2ETarget>,
@@ -303,16 +294,8 @@ async function queryCanvasNodes(
 }
 
 /**
- * Wait until exactly `expected` scene nodes answer to `name`.
- *
- * The count is an OBSERVATION, not a command: it says nothing about how the
- * document reached that shape, which is what lets a spec assert "one gesture
- * produced a second copy, and one Undo took it away" without the harness ever
- * learning the word duplicate.
- *
- * It polls for the same reason every other harness observation does — the
- * mirror is rebuilt from the document a frame after the write lands, so asking
- * once is asking early.
+ * Wait until exactly `expected` scene nodes answer to `name`. Polls, because
+ * the mirror is rebuilt a frame after the document write lands.
  */
 export async function waitForCanvasNodeCount(
   target: Readonly<E2ETarget>,
@@ -330,8 +313,7 @@ export async function waitForCanvasNodeCount(
           (await queryCanvasNodes(target, automationProfile, name)).length,
         );
       } catch (error: unknown) {
-        // A reference can go stale between the tree query and its name read
-        // while the mirror is being rebuilt — that is the wait working.
+        // A reference can go stale while the mirror is being rebuilt.
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
         }
@@ -370,12 +352,8 @@ async function queryCanvasNode(
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   /**
-   * Wait until exactly `expected` scene nodes carry this accessible name.
-   *
-   * The one observation that survives a name being shared. Every other node
-   * lookup here insists a name identifies ONE node, which is right for reaching
-   * a node and useless for the question "is there a second one now" — a copy
-   * keeps its source's name, so counting is the only way to ask it.
+   * Wait until exactly `expected` scene nodes carry this accessible name — the
+   * one lookup that tolerates a shared name, since a copy keeps its source's.
    */
   waitForNodeCount(name: string, expected: number): Promise<void>;
   matchVisual(tag: string): Promise<void>;
@@ -443,29 +421,13 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
    */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
   /**
-   * The colour the renderer produced inside one SCREEN-SPACE rectangle.
-   *
-   * `nodePixel`'s sibling for a place that has no node to name. The accessibility
-   * mirror describes the DOCUMENT, so anything a gesture is currently only
-   * PREVIEWING — an Option-drag's copy, which lives as a `LocalScene` ghost until
-   * the pointer lifts — has no entry to look up and cannot be sampled by name.
-   * A copy also inherits its source's name, so even once it commits the name
-   * identifies two nodes and every by-name lookup is ambiguous.
-   *
-   * The caller therefore says WHERE, in the same screen coordinates the pointer
-   * gestures use, and the profile split is `nodePixel`'s exactly: a screenshot
-   * crop on web, a native renderer sample on `macos-embedded`. `at` is honoured
-   * on both.
+   * The colour inside one SCREEN-SPACE rectangle, for content with no node to
+   * name (e.g. a preview ghost mid-gesture). Same profile split as `nodePixel`.
    */
   rectPixel(screenRect: Rect, at?: CanvasSamplePoint): Promise<CanvasPixel>;
   /**
-   * The colour the renderer SETTLES on inside one screen-space rectangle —
-   * {@link rectPixel} sampled until it agrees, then returned.
-   *
-   * The same wait, and for the same reason, as `waitForNodePixel`: a model that
-   * has changed and a frame that has been painted are two events, and sampling
-   * once catches the compositor mid-transition. It matters more here, not less,
-   * because a preview's every frame is mid-gesture by definition.
+   * {@link rectPixel} sampled until it matches `expected`, as `waitForNodePixel`
+   * does: a single sample can catch the compositor mid-transition.
    */
   waitForRectPixel(
     screenRect: Rect,

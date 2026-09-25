@@ -308,10 +308,8 @@ export function createInput(
     program: InputProgram,
   ): Promise<HeldPointerGesture> => {
     try {
-      // `held`: this program ENDS with its pointer button — and any modifier it
-      // is holding — still down, by design. Selecting a transport without
-      // saying so measures it against the complete-program rule, which it can
-      // only fail.
+      // `held`: this program ENDS with its button and modifiers still down, so
+      // it would fail the complete-program rule.
       const transport = createInputProgramTransport(
         target,
         automationProfile,

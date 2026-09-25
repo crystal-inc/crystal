@@ -11,9 +11,8 @@
  *     preserving selection and applying the dominant-axis lock.
  *   - shift-click + pointercancel (instead of pointerup) clears the pending
  *     state without firing the toggle.
- *   - Option-click on a hit node behaves as an ordinary click: Option is the
- *     DUPLICATE modifier and never drills, and a press that does not travel
- *     leaves no copy behind.
+ *   - Option-click on a hit node behaves as an ordinary click and leaves no
+ *     copy behind.
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -577,11 +576,8 @@ async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
 }
 
 /**
- * The drag module's arming entry, reached the way `SelectionHandler` reaches
- * it: with an already-resolved origin. The cases below drive the gesture
- * directly because they are about its TERMINAL behaviour — what Escape commits,
- * what one undo entry contains — and not about which element a press picks,
- * which is the handler's own question and is covered by its other suites.
+ * The drag module's arming entry, driven directly with a resolved origin: these
+ * cases are about the gesture's terminal behaviour, not what a press picks.
  */
 interface DirectNodeDrag {
   beginDragFor(origin: NodeDragOrigin): boolean;
@@ -601,10 +597,8 @@ function seizeNodeDrag(handler: SelectionHandler): DirectNodeDrag {
 }
 
 /**
- * A resolved press, as `SelectionHandler` hands one to the drag.
- *
- * It carries NO modifier state: what the keys mean is read per sample, so a
- * test that wants Option held says so on the pointer events it then feeds in.
+ * A resolved press, as `SelectionHandler` hands one to the drag. Modifiers are
+ * read per sample, so Option is set on the pointer events fed in afterwards.
  */
 function dragOrigin(
   primaryId: string,
@@ -1229,11 +1223,8 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
   });
 
   it('Option-click on a hit node selects it exactly as a plain click would', async () => {
-    // Option is the DUPLICATE modifier, not a selection modifier: it changes
-    // what a drag DOES and says nothing about what a press picks. A press that
-    // never travels is therefore an ordinary click — and, critically, it is a
-    // press that reached a gesture, which is what makes the drag it might have
-    // become possible at all.
+    // Option changes what a drag does, not what a press picks, so a press
+    // that never travels is an ordinary click.
     const { graph, handler, state, canvas, selectedIds } = setup(['b']);
     const before = new Set(graph.getAllNodes().keys());
 
@@ -1252,8 +1243,7 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
       canvas,
     );
 
-    // A zero-distance Option press leaves nothing behind: the copy is created
-    // by crossing the drag threshold, and this press never did.
+    // The copy is created by crossing the drag threshold; this press never did.
     expect(state.toggleSelect).not.toHaveBeenCalled();
     expect(new Set(graph.getAllNodes().keys())).toEqual(before);
   });
@@ -1737,12 +1727,8 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       const preview = vi
         .mocked(presence.setLocalPresence)
         .mock.calls.at(-1)?.[0];
-      // The copy travels exactly the pointer's own distance from the PRESS —
-      // grabbed at (450,390) and released at (650,650), so +200/+260 from the
-      // frame's (400,400). It used to land on (580,640), twenty short on each
-      // axis: the copy was created by the move that crossed the drag threshold
-      // and the gesture re-anchored there, spending that first (20,20) on
-      // making the copy rather than on carrying it.
+      // Pressed at (450,390), released at (650,650): the copy travels
+      // +200/+260 from the frame's (400,400), measured from the press.
       expect(preview?.overrides.get(stagedCopyId)?.transform).toMatchObject({
         x: 600,
         y: 660,
@@ -2211,15 +2197,8 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
 });
 
 /**
- * THE ONLY ROUTE A NON-POINTER CANCELLATION TAKES.
- *
- * A window blur, a page hide, a page or document swap and an interaction reset
- * all reach a handler through `onCancel` and never through a pointer event, so
- * this is the one path by which a live Option drag — a presence frame, two
- * owner-scoped LocalScene claims, and a whole projected duplicate forest — gets
- * released. The suites elsewhere drive `session.cancel(cause)` directly and
- * prove what the SESSION does with a cause; these two prove that the cause
- * reaches it at all.
+ * Non-pointer cancellations (blur, page hide, document swap, reset) reach a
+ * handler only through `onCancel`; these prove the cause reaches the drag.
  */
 describe('SelectionHandler — the layer abandons a drag with the cause it named', () => {
   interface CancellableDrag {
@@ -2255,9 +2234,7 @@ describe('SelectionHandler — the layer abandons a drag with the cause it named
       harness.canvas,
     );
 
-    // The gesture really is in Duplicate mode before anything abandons it: a
-    // copy is selected, it is not in the document, and the overlay is holding
-    // the projection.
+    // Precondition: the drag is in Duplicate mode — a preview-only copy is selected.
     const copyIds = [...harness.selectedIds];
     expect(copyIds).toHaveLength(1);
     expect(copyIds[0]).not.toBe('a');
@@ -2292,10 +2269,8 @@ describe('SelectionHandler — the layer abandons a drag with the cause it named
       // Exactly what `InteractionLayer.handleWindowBlur` does.
       layer.cancelActive('window-blur');
 
-      // THE CAUSE SURVIVES THE TRIP. The inherited `onCancel` synthesizes a
-      // pointercancel and routes it back through `onPointerUp`, which would
-      // tell the gesture it was abandoned by the POINTER — one answer for
-      // seven different questions.
+      // The cause survives, rather than collapsing into a synthesized
+      // pointercancel.
       expect(cancelSpy).toHaveBeenCalledWith('window-blur');
       expectAbandoned(harness, before);
     } finally {
@@ -2305,11 +2280,8 @@ describe('SelectionHandler — the layer abandons a drag with the cause it named
   });
 
   it('releases the drag even when there is nothing to synthesize a release from', () => {
-    // The inherited `onCancel` can only act by MANUFACTURING a pointercancel,
-    // so it returns without doing anything at all when it has no event or no
-    // canvas to manufacture one against — and a drag told nothing keeps its
-    // presence frame, its overlay claims and its whole projected forest alive
-    // with no gesture left to release them.
+    // No event and no canvas: a synthesized pointercancel is impossible here,
+    // yet the drag must still release its presence and overlay.
     const { harness, layer, before } = optionDragInProgress();
 
     try {

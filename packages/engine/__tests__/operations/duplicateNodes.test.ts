@@ -107,14 +107,6 @@ function maxCornerDistance(
   );
 }
 
-// The legacy per-id `duplicateNodes` wrapper (a thin pass-through onto
-// `prepareDuplicateForest` + `materialize`) was removed once the product
-// command migrated onto the forest directly. These tests exercise the exact
-// same underlying clone/rewrite machinery through `materializeOrThrow` below
-// — a one-shot prepare-then-materialize helper — so the content and geometry
-// coverage they pin (text docs, transform basis, variant placement under
-// rotated/skewed ancestors, deep clone parent links) survives the wrapper's
-// removal unchanged.
 describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
   it('prepares an independent current Flex and local-stroke snapshot', () => {
     const graph = createStandaloneSceneGraph();
@@ -154,8 +146,7 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     });
     graph.addNode(source);
 
-    // A projected ghost is the one place a prepared copy leaves the forest as a
-    // plain object; mutating it must not reach the source.
+    // A projected ghost is a plain object; mutating it must not reach the source.
     const { overlay } = overlayOver(graph);
     let clone: BaseNode | undefined;
     const projected = prepareOrThrow(graph, [source.id]).project(
@@ -668,15 +659,6 @@ describe('prepareDuplicateForest + materialize — clone content and geometry', 
     expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
   });
 
-  // "duplicates nothing at all when any requested source is missing" and
-  // "reports null for a requested id that normalized away under a requested
-  // ancestor" moved to the `prepareDuplicateForest` describe below — the
-  // forest's all-or-nothing failure and root-normalization are now pinned
-  // directly against `prepareDuplicateForest`, not through this convenience
-  // wrapper (see "returns one failure and prepares no nodes when any
-  // requested source is missing" and "normalizes an ancestor and descendant
-  // to one result root").
-
   it('deep-clone preserves child→parent relationships under new ids', () => {
     const graph = createStandaloneSceneGraph();
     const root = createNode('frame', {
@@ -776,20 +758,9 @@ const INNER_CAPTION_LAYER = componentLayerId('inner-caption');
 const SWAP_DEF_ID = 'swap-def';
 
 /**
- * Two component families where the outer one embeds an instance of the inner
- * one, plus an instance of the outer family sitting outside it. Every typed
- * component reference the duplicate has to follow appears exactly once:
- *
- *   Inner set ── Inner variant ── Caption            (componentLayer id)
- *   Outer set ── Outer variant ── Slot               (componentLayer id +
- *      │                             instance of Inner set
- *      │                             + instanceOverrides into Inner's layers
- *      │                             + componentPropertyRefs.mainComponent)
- *      └─ componentPropertyDefs: one instanceSwap def whose defaultValue and
- *         preferredValues both name Inner set
- *   Outer instance                                    (instance of Outer set
- *         + componentProperties.values[swap] = Inner set
- *         + instanceOverrides swapping the Slot layer's componentSetId)
+ * An outer component family embedding an instance of an inner one, plus an
+ * outer instance outside both — every typed component reference a duplicate
+ * must follow (instance, overrides, swap def and values) appears exactly once.
  */
 function nestedComponentFamilies() {
   const graph = createStandaloneSceneGraph();
@@ -884,13 +855,9 @@ function nestedComponentFamilies() {
 const TEXT_DEF_ID = 'badge';
 
 /**
- * One frame holding a ComponentSet and an instance of it, where the instance's
- * TEXT component property says the ComponentSet's own node id.
- *
- * That is an ordinary thing for a text property to say: `generateId` hands out
- * `"1"`, `"2"`, `"12"`, so a badge showing a count, a step number or a price is
- * string-equal to some node's id. Both properties are given the SAME value, so
- * only the def's declared type can tell the reference from the content.
+ * A ComponentSet plus an instance whose TEXT property equals the set's node id
+ * (ids like `"12"` are ordinary text). A swap property carries the same value,
+ * so only the def's declared type separates reference from content.
  */
 function componentSetWithSelfNamingTextProperty() {
   const graph = createStandaloneSceneGraph();
@@ -958,10 +925,8 @@ function componentSetWithSelfNamingTextProperty() {
 const SHARED_LAYER = componentLayerId('shared-layer');
 
 /**
- * Two unrelated component families whose layers carry the SAME persisted
- * logical id, plus an instance of the second one overriding that layer. A
- * persisted layer id is unique only inside its own family, so this is the
- * collision every layer-path rewrite has to keep apart.
+ * Two unrelated families whose layers share one persisted logical id, plus an
+ * instance of the second overriding it: layer ids are unique only per family.
  */
 function familiesSharingALayerId() {
   const graph = createStandaloneSceneGraph();
@@ -1004,24 +969,9 @@ const DEEP_SLOT_LAYER = componentLayerId('deep-slot');
 const DEEP_CAPTION_LAYER = componentLayerId('deep-caption');
 
 /**
- * An override addressed TWO segments deep — the only shape that reaches the
- * unscoped-union fallback, which every other fixture here leaves untouched.
- *
- *   Inner set ── Inner variant ── Caption          (DEEP_CAPTION_LAYER)
- *   Outer set ── Outer variant ── Slot             (DEEP_SLOT_LAYER,
- *                                                   instance of Inner set)
- *   Outer instance ── override on [Slot, Caption]
- *
- * Segment 0 names a layer of the component the instance renders, so the
- * instance's own `componentSetId` answers it exactly. Segment 1 names a layer
- * inside whatever component segment 0 instantiates — a family that cannot be
- * named without resolving the component tree — so it falls back to the union of
- * what the copy regenerated.
- *
- * `decoy` adds a THIRD, unrelated family whose layer carries the very same
- * persisted `DEEP_CAPTION_LAYER`. Copied alongside the inner family it makes
- * that id genuinely ambiguous, which is the case the union deletes rather than
- * guesses at.
+ * An override on [Slot, Caption], two segments deep — the only shape reaching
+ * the unscoped-union fallback for segment 1. `decoy` adds a third family reusing
+ * `DEEP_CAPTION_LAYER`, making that id ambiguous across the copied families.
  */
 function familiesWithDeepOverridePath({ decoy }: { decoy: boolean }) {
   const graph = createStandaloneSceneGraph();
@@ -1102,13 +1052,8 @@ function prepareOrThrow(
 }
 
 /**
- * Prepare and materialize `sourceIds` in one step, throwing on either
- * failure. Convenience for the content/geometry assertions above, where
- * preparation and materialization always succeed by construction — the
- * failure paths themselves are covered by the `prepareDuplicateForest` /
- * `PreparedDuplicateForest.materialize` describes below. Mirrors the
- * removed legacy `duplicateNodes(graph, sourceIds)` call shape so those
- * tests needed no assertion-level changes, only this call site.
+ * Prepare and materialize `sourceIds` in one step, throwing on either failure.
+ * The failure paths are covered by the forest describes below.
  */
 function materializeOrThrow(
   graph: SceneGraphLike,
@@ -1141,11 +1086,8 @@ describe('prepareDuplicateForest', () => {
       frame.id,
     ]);
 
-    // Materializing writes exactly the one normalized root: the descendant is
-    // carried inside the frame's copy, not written as a second root of its
-    // own. Restores the narrower guarantee the removed legacy-wrapper test
-    // "reports null for a requested id that normalized away under a
-    // requested ancestor" used to pin at the materialize level.
+    // The descendant is carried inside the frame's copy, not written as a
+    // second root of its own.
     const materialized = result.prepared.materialize(graph, new Map());
     expect(materialized.ok).toBe(true);
     if (!materialized.ok) return;
@@ -1200,8 +1142,7 @@ describe('prepareDuplicateForest', () => {
     expect(materialized.ok).toBe(true);
     if (!materialized.ok) return;
 
-    // Exactly the ids that appeared — nothing claimed that was not written,
-    // nothing written that was not claimed.
+    // Exactly the ids that were written, no more and no fewer.
     const written = [...graph.getAllNodes().keys()].filter(
       (id) => !before.has(id),
     );
@@ -1238,8 +1179,7 @@ describe('prepareDuplicateForest', () => {
     expect(materialized.ok).toBe(true);
     graph.removeNode(rootId);
 
-    // The list says what the forest WROTE, not what is still there — a
-    // consumer asking about survival asks the graph, one id at a time.
+    // The list says what the forest WROTE, not what is still there.
     expect(prepared.nodeIds).toEqual(before);
     expect(graph.getNode(rootId)).toBeUndefined();
   });
@@ -1288,9 +1228,8 @@ describe('prepareDuplicateForest', () => {
   });
 
   it('classifies an unreconstructable variant placement as singular-placement', () => {
-    // No legal document reaches this: every node transform the graph accepts
-    // composes to an invertible affine. The proxy stands in for a degenerate
-    // ancestor so the classification of the defensive branch stays pinned.
+    // No legal document reaches this; the proxy fakes a degenerate ancestor so
+    // the defensive branch's classification stays pinned.
     const graph = createStandaloneSceneGraph();
     const outer = addFrame(graph, 'outer');
     const { variant } = addComponentSetWithVariant(graph, outer.id);
@@ -1417,10 +1356,8 @@ describe('PreparedDuplicateForest.project', () => {
   });
 
   it('projects while another owner holds a reparent claim on a source', () => {
-    // The live drag flow: a Move drag dwelling over frame B claims the rect for
-    // B, and the user then holds Option. A claim is a PREVIEW of a move nobody
-    // has made, so reading the merged parent would refuse the whole projection
-    // with no visible cause. Staleness is a fact about the canonical graph.
+    // A Move drag over frame B claims the rect, then Option is held. The claim
+    // is only a preview, so staleness must be judged on the canonical graph.
     const graph = createStandaloneSceneGraph();
     const frameA = addFrame(graph, 'A');
     const frameB = addFrame(graph, 'B');
@@ -1439,8 +1376,7 @@ describe('PreparedDuplicateForest.project', () => {
   });
 
   it('projects a root the caller placed itself even after its source moved', () => {
-    // Where the copy lands is the placement's business, so the source's parent
-    // link no longer constrains anything — only its existence does.
+    // With a placement, only the source's existence is checked, not its parent.
     const graph = createStandaloneSceneGraph();
     const home = addFrame(graph, 'home');
     const elsewhere = addFrame(graph, 'elsewhere');
@@ -1461,9 +1397,8 @@ describe('PreparedDuplicateForest.project', () => {
   });
 
   it('projects a placed variant root whose ComponentSet moved', () => {
-    // The other side of the same split: the SET's parent is only where the
-    // instance would have landed by default, so a placement does replace it.
-    // The variant is still inside that set, which is what the copy assumes.
+    // The SET's parent is only the default landing spot, so a placement
+    // replaces it; the variant is still inside that set.
     const graph = createStandaloneSceneGraph();
     const host = addFrame(graph, 'host');
     const { set, variant } = addComponentSetWithVariant(graph);
@@ -1585,8 +1520,7 @@ describe('PreparedDuplicateForest.materialize', () => {
   });
 
   it('writes nothing when the ComponentSet behind a variant duplicate moved', () => {
-    // The instance is placed as a sibling of the SET, so the set's parent link
-    // is part of what the preparation measured.
+    // The instance lands beside the SET, so the set's parent link is measured.
     const graph = createStandaloneSceneGraph();
     const host = addFrame(graph, 'host');
     const { set, variant } = addComponentSetWithVariant(graph);
@@ -1603,10 +1537,8 @@ describe('PreparedDuplicateForest.materialize', () => {
   });
 
   it('still refuses a placed variant root whose variant joined another ComponentSet', () => {
-    // A placement says where the copy LANDS. It cannot excuse the variant's own
-    // parent link, which is whether the variant still belongs to the set whose
-    // id is already baked into the prepared instance — otherwise the copy would
-    // point at a component its source has left.
+    // A placement cannot excuse the variant's own parent link: the prepared
+    // instance already names that set, which the variant may have left.
     const graph = createStandaloneSceneGraph();
     const host = addFrame(graph, 'host');
     const first = addComponentSetWithVariant(graph);
@@ -1628,8 +1560,7 @@ describe('PreparedDuplicateForest.materialize', () => {
 
   it('still refuses a placed root whose source was deleted', () => {
     // Placing a root relaxes the parent-link half of its fingerprint, never the
-    // existence half: a copy of a deleted node is meaningless, and a variant's
-    // instance names its source by id.
+    // existence half.
     const graph = createStandaloneSceneGraph();
     const rect = addRect(graph, 'rect');
     const frame = addFrame(graph, 'frame');
@@ -1841,8 +1772,7 @@ describe('duplicate forest component references', () => {
       preferredValues: [copiedInnerSet.id],
     });
 
-    // Def ids are scoped to their own set and travel with the copy unchanged,
-    // so every ref keeps naming the def it always named.
+    // Def ids are scoped to their own set and travel with the copy unchanged.
     expect(copiedSlot.components.componentPropertyRefs).toEqual({
       mainComponent: SWAP_DEF_ID,
     });
@@ -1912,9 +1842,8 @@ describe('duplicate forest component references', () => {
     );
     const copiedInstance = graph.getNode(result.prepared.roots[2]!.resultId)!;
 
-    // The path is addressed through the instance's OWN component family, so
-    // the copy in the other family — which regenerated the same persisted id
-    // to something else — cannot capture it.
+    // Resolved through the instance's OWN family, so the other family's copy of
+    // the same persisted id cannot capture it.
     expect(
       copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
     ).toEqual([copiedSecondLayer.components.componentLayer!.id]);
@@ -1923,10 +1852,8 @@ describe('duplicate forest component references', () => {
   it('leaves an override path alone when only an unrelated family sharing the id is copied', () => {
     const { graph, first, second, instance } = familiesSharingALayerId();
 
-    // The instance's own family (`second`) is NOT copied, so its override still
-    // addresses the original component and must keep the original id — the
-    // copy of `first`, which regenerated the very same persisted id, is a
-    // different component and has no claim on this path.
+    // The instance's own family (`second`) is NOT copied, so its override keeps
+    // the original id; the copy of `first` has no claim on this path.
     const result = prepareDuplicateForest(graph, [first.set.id, instance.id]);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -2004,8 +1931,7 @@ describe('duplicate forest component references', () => {
     const copiedInstance = graph.getNode(result.prepared.roots[3]!.resultId)!;
 
     // Segment 0 is still exact — its family is named by the instance itself.
-    // Segment 1 is left EXACTLY as it was rather than captured by whichever of
-    // the two copied families happened to be collected first.
+    // Segment 1 is left EXACTLY as it was rather than guessed between families.
     expect(
       copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
     ).toEqual([copiedSlot.components.componentLayer!.id, DEEP_CAPTION_LAYER]);
@@ -2029,13 +1955,11 @@ describe('duplicate forest component references', () => {
     expect(copiedSet.id).not.toBe(originalSetId);
 
     const values = copiedInstance.components.componentProperties!.values;
-    // The def's declared type is the ONLY thing separating these two entries —
-    // both say the same string, and the copy must move exactly one of them.
+    // Only the def's declared type separates these two same-string entries.
     expect(values[SWAP_DEF_ID]).toBe(copiedSet.id);
     expect(values[TEXT_DEF_ID]).toBe(originalSetId);
 
-    // The same rule at the override payload: an override that RESOLVES a
-    // component property carries the same string in the same two vocabularies.
+    // The same rule applies to the override payload.
     const overrides = copiedInstance.components.instanceOverrides!.properties;
     const overrideFor = (defId: string) =>
       overrides.find(

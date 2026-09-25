@@ -1,14 +1,6 @@
 /**
- * An Option/Alt-drag's copy is a `LocalScene` ghost, and the gesture SELECTS
- * it. The properties panel is the one surface that describes what the gesture
- * is currently CARRYING, so it resolves its targets against the effective
- * scene — committed graph merged with the overlay — and shows the copy with
- * its live position, exactly as an ordinary Move already does.
- *
- * The boundary the ghost keeps is asserted here too: Layers reads the
- * committed graph and must still show ONE entry while the copy is held. A
- * ghost that leaked into the layer tree would be the regression these tests
- * exist to catch.
+ * The properties panel describes a held Option-drag ghost with its live
+ * position, while Layers (committed graph) must still show ONE entry.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';

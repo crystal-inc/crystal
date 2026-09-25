@@ -646,12 +646,8 @@ test('fails unsupported and unregistered capabilities before driver access', () 
 });
 
 test('embedded routes a HELD modifier drag through the native pointer, not the mixed-input error', async () => {
-  // An Option-drag that is still being held: the pointer button and the key
-  // are both down when the program ends, which is the point of it. Judged as a
-  // COMPLETE program it can only fail, and the failure is not "held drags are
-  // unsupported" — it is a per-capability split that reports pointer and
-  // keyboard as two adapters, so the caller is told the native pointer cannot
-  // do a thing its own runtime validates and releases.
+  // A held Option-drag ends with button and key still down; judged as COMPLETE
+  // it would be split into pointer and keyboard adapters and wrongly refused.
   const program = beginDragGesture(
     viewportPoint(10, 20),
     viewportPoint(130, 60),
@@ -692,9 +688,8 @@ test('embedded routes a HELD modifier drag through the native pointer, not the m
 });
 
 test('embedded still rejects a COMPLETE modifier drag that fails its own encoding', () => {
-  // The `held` flag must not become a blanket exemption: a program claiming to
-  // be complete is still held to the complete rule, so an unterminated one is
-  // refused exactly as before.
+  // `held` is not a blanket exemption: an unterminated program claiming to be
+  // complete is still refused.
   const program = beginDragGesture(
     viewportPoint(10, 20),
     viewportPoint(130, 60),

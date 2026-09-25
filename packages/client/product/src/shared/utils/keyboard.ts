@@ -26,14 +26,7 @@ export interface KeyCombo {
   modifiers?: ModifierKey[];
 }
 
-/**
- * Whether THIS session speaks Apple's shortcut vocabulary (⌘/⌥).
- *
- * The predicate itself lives in `@repo/shared`, because the canvas modifier
- * vocabulary asks the same question — which key is "primary" — and two answers
- * to it would be two platforms. This module is one consumer of that answer, not
- * its owner, so it imports rather than re-exports (see import hygiene).
- */
+/** Whether THIS session speaks Apple's shortcut vocabulary (⌘/⌥). */
 export const isApplePlatform = isApplePlatformUA(navigator.userAgent);
 
 /** Symbol for the "primary" modifier — Cmd on Apple, Ctrl elsewhere. */

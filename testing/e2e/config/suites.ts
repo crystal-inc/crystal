@@ -261,12 +261,8 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   'specs/auth/sign-up-journey.e2e.ts': {
     platforms: ['web'],
   },
-  // An Option-drag aimed at a node's own geometry, asserted against the
-  // document's own coordinates, the copy's count in the scene mirror, and the
-  // pixels under the held pointer. All three want a profile that observes the
-  // document: the macOS accessibility bridge does not always report a web
-  // control's own geometry, and the mid-drag sample is measured off exactly
-  // that geometry.
+  // Aims at and samples a node's own geometry mid-drag, which the macOS
+  // accessibility bridge does not always report correctly.
   'specs/editor/transforms/option-drag-duplication.e2e.ts': {
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },

@@ -15,13 +15,8 @@ export type CloneMode = 'variant' | 'independent';
 export type ComponentLayerIdentityScope = string;
 
 /**
- * One logical layer identity this context REGENERATED, tagged with the
- * component family it was regenerated in.
- *
- * The scope is load-bearing rather than bookkeeping: a persisted layer id is
- * unique only inside its own family, so the same string can name two unrelated
- * layers in two families being copied together. Anything rewriting a reference
- * TO a layer has to answer "which family?" the same way this context did.
+ * One layer id this context regenerated. The scope matters: a layer id is only
+ * unique within its family, so a reference rewrite must match on both.
  */
 export interface RegeneratedComponentLayerId {
   readonly scope: ComponentLayerIdentityScope;
@@ -35,13 +30,8 @@ export interface CloneIdentityContext {
     sourceId: ComponentLayerId,
   ) => ComponentLayerId;
   /**
-   * Every regeneration this context has performed so far, in no particular
-   * order. Empty in `variant` mode, which preserves logical identity by
-   * definition, and empty before the first clone.
-   *
-   * Read it AFTER the clones are built: a context accumulates as it is used,
-   * which is exactly what lets one context span a whole forest of separately
-   * cloned subtrees and still report one consistent identity map.
+   * Every regeneration so far, unordered; always empty in `variant` mode.
+   * It accumulates, so read it after all clones sharing the context are built.
    */
   readonly regeneratedComponentLayerIds: () => readonly RegeneratedComponentLayerId[];
 }

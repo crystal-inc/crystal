@@ -26,24 +26,8 @@ import {
 } from '../geometry';
 
 /**
- * Why a duplicate could not be prepared, projected or materialized.
- *
- * Every one of these is terminal for the WHOLE request: a duplicate forest is
- * all-or-nothing, so nothing is prepared, nothing is projected and nothing is
- * written when any single root fails.
- *
- *  - `missing-source`   — a requested id is not in the graph.
- *  - `invalid-root-set` — the request itself cannot describe a forest (it is
- *                         empty), or a placement names something that is not
- *                         one of this forest's result roots.
- *  - `singular-placement` — a direct variant's instance has no finite placement
- *                         in the space it would be created in.
- *  - `stale-source`     — the document moved under a forest prepared earlier:
- *                         a source disappeared or was reparented, or a
- *                         placement's destination no longer resolves.
- *  - `already-materialized` — this forest has already been written. It names no
- *                         source, because nothing about the DOCUMENT is wrong:
- *                         the caller asked one forest to become two.
+ * Why a duplicate could not be prepared, projected or materialized. Every kind
+ * fails the WHOLE request: a forest is all-or-nothing.
  */
 export type DuplicateForestFailure =
   | { readonly kind: 'missing-source'; readonly sourceId: string }
@@ -59,49 +43,21 @@ export interface DuplicateForestRoot {
 }
 
 /**
- * Where one result root goes, overriding what the preparation measured.
- *
- * `transform` overrides the root's `x`/`y` ONLY, in the placement parent's local
- * space — a drag carries a copy to a new position, it does not resize or turn
- * it. `index` is a numeric sibling position for {@link
- * PreparedDuplicateForest.materialize}; {@link PreparedDuplicateForest.project}
- * ignores it, because an overlay orders its ghosts by fractional key and the
- * base for that key belongs to the caller (see
- * {@link DuplicateForestProjectionOptions.lastSiblingIndex}).
+ * Where one result root goes. `transform` overrides `x`/`y` only, in the
+ * parent's local space; `index` is used by `materialize`, not by `project`.
  */
 export interface DuplicateRootPlacement {
   /**
-   * PRECONDITION THE CALLER OWES: this parent must already have been accepted
-   * for this root by `canAcceptChildInGraph(graph, parent, child)` (from
-   * `@repo/engine/nodes`). The forest WRITES this parent link and checks only
-   * that the parent still resolves — the scene graph does not enforce placement
-   * rules either, so a destination nobody checked produces an illegal document
-   * silently: a child inside a read-only `instance`, or a `section` under a
-   * plain frame, both of which `canAcceptChild` refuses.
-   *
-   * The forest cannot run the check itself, for two reasons. It EXECUTES a
-   * placement rather than choosing one — the code that resolved this
-   * destination (`findDropTargetContainer`, the paste target, the layer-drag
-   * controller) is the code that knows what the user aimed at and can offer an
-   * alternative when the answer is no. And its child is a DETACHED node that is
-   * not in any graph, so `getDescendants(child.id)` comes back empty and the
-   * relational validators — instance-cycle prevention above all — would return
-   * a pass they have not actually established. A check that silently
-   * under-checks is worse than an absent one.
-   *
-   * Omitting a placement for a root is always safe: the copy then lands under
-   * the source's own parent, which already accepts the source.
+   * The caller must already have accepted this parent with
+   * `canAcceptChildInGraph`: the forest writes it unchecked (its detached roots
+   * are in no graph to check against). Omitting a placement is always safe.
    */
   readonly parentId: string | null;
   readonly index?: number;
   readonly transform?: Readonly<{ x: number; y: number }>;
 }
 
-/**
- * Per-root placement, keyed by RESULT id — the id of the copy, not of the
- * source. A gesture decides where the thing it is dragging lands, and the thing
- * it is dragging is the copy.
- */
+/** Per-root placement, keyed by RESULT id: a gesture places the copy. */
 export type DuplicateForestPlacement = ReadonlyMap<
   string,
   DuplicateRootPlacement
@@ -118,57 +74,28 @@ export type DuplicateForestApplyResult =
 
 export interface DuplicateForestProjectionOptions {
   /**
-   * The fractional index of the LAST existing sibling under `parentId`, or
-   * `null` when there is none. Every ghost the forest places under that parent
-   * chains `indexAfter` from it, so the copies stack above what is already
-   * there in the order the forest holds them.
-   *
-   * Ownership of "what is already there" stays with the caller on purpose: the
-   * forest holds an `OwnedLocalScene`, which is a WRITE capability over one
-   * owner's projection and cannot read the merged child order — only the
-   * LocalScene root can, and only the renderer holds that. Omit it and ghosts
-   * are added with no index, which is what a preview that does not care about
-   * sibling order wants.
+   * Fractional index of the last existing sibling under each ghost's parent;
+   * ghosts chain `indexAfter` from it. The caller supplies it because an
+   * `OwnedLocalScene` cannot read merged child order. Omit to add unindexed.
    */
   readonly lastSiblingIndex?: (parentId: string | null) => string | null;
   /**
-   * Last chance to shape each node before it becomes a ghost — the workspace
-   * preview's `opacity: 0.5` is the reason this exists. It runs on EVERY node
-   * of the forest, roots and descendants alike, and must preserve each node's
-   * `id`; the parent link is supplied to `addGhost` separately, so changing it
-   * here has no effect.
+   * Shapes each node (roots and descendants) before it becomes a ghost. Must
+   * keep `id`; changing the parent link here has no effect.
    */
   readonly mapNode?: (node: BaseNode) => BaseNode;
 }
 
 /**
- * Reads a node's parent link — `undefined` when the node is not there at all,
- * `null` when it is at the root.
- *
- * Used ONLY to resolve a placement DESTINATION, in whichever world the terminal
- * act is about to write into: the graph for `materialize`, the merged effective
- * scene for `project`, where a ghost parent is a legal destination. The
- * staleness half of the preflight never goes through this — see
- * {@link RootFingerprint}.
+ * A node's parent link (`undefined` = absent, `null` = root), read from the
+ * world being written into. Used only for placement destinations.
  */
 type ParentLookup = (id: string) => string | null | undefined;
 
 /**
- * Why a root recorded one parent link — which decides whether a placement can
- * make it irrelevant.
- *
- *  - `destination` — the link is ONLY where this copy lands when the caller
- *    supplies no placement of its own. A generic clone's source parent, and a
- *    variant instance's ComponentSet parent (the instance is created as a
- *    SIBLING of the set), are both this. An explicit placement replaces the
- *    fact outright, so it stops being checked for that root.
- *  - `identity` — the link is part of what the prepared node MEANS, and no
- *    placement can replace it. A direct variant's own parent is this: it is
- *    whether the variant is still a child of the very ComponentSet whose id is
- *    already baked into the prepared instance's `componentSetId`. Move the
- *    variant into a different set and the copy would point at a component its
- *    source no longer belongs to — so this is checked however the copy is
- *    placed.
+ * `destination`: where the copy lands by default; an explicit placement excuses
+ * it. `identity`: part of what the prepared node means (a variant's own set
+ * parent), checked however the copy is placed.
  */
 type FingerprintRole = 'destination' | 'identity';
 
@@ -180,27 +107,9 @@ interface FingerprintRead {
 }
 
 /**
- * What the preparation READ for one root, so a terminal act can prove it is
- * still true.
- *
- * `reads` holds existence plus the parent link of every node whose derivation
- * depended on it: the source root and, for a direct variant, its ComponentSet
- * as well. Nothing else is fingerprinted — the prepared nodes are snapshots, so
- * a source EDITED afterwards yields an out-of-date copy, not an invalid one,
- * and re-fingerprinting content would make a forest go stale on every
- * keystroke.
- *
- * These are always checked against the CANONICAL graph the forest was prepared
- * from, never against a merged overlay. An overlay's effective parent folds in
- * every owner's reparent claims, and a claim is a PREVIEW of a move nobody has
- * made — a Move drag dwelling over a frame holds one on the very node the user
- * then Option-drags. Reading it as if the document had moved would refuse the
- * whole projection with no visible cause.
- *
- * EXISTENCE is required for every entry, always: a copy of a deleted node is
- * meaningless, and a variant's instance names its source by id. The PARENT LINK
- * is required per entry according to its {@link FingerprintRole} — a placement
- * excuses this root's `destination` link and nothing else.
+ * What preparation read for one root, so a terminal act can prove it still
+ * holds. Always checked against the CANONICAL graph, never an overlay: another
+ * owner's preview reparent claim is not a document move.
  */
 interface RootFingerprint {
   readonly sourceId: string;
@@ -215,12 +124,8 @@ interface PreparedRootNodes {
   /** The root followed by its descendants, parents before children. */
   readonly nodes: readonly BaseNode[];
   /**
-   * The nodes this root STRUCTURALLY cloned, paired with their sources.
-   *
-   * Empty for a direct variant: its result is an INSTANCE of the component, a
-   * different kind of thing from the variant it came from, so no reference to
-   * that variant may be re-pointed at it. Keeping the semantic result out of
-   * this list is what rules that out by construction.
+   * The nodes this root structurally cloned. Empty for a direct variant: its
+   * instance must never be the target of a re-pointed reference.
    */
   readonly cloned: readonly ClonedNode[];
   /** The parent links this preparation measured, each with its role. */
@@ -232,25 +137,14 @@ type PrepareRootResult =
   | { readonly ok: false; readonly error: DuplicateForestFailure };
 
 /**
- * A complete, immutable set of copies waiting for one terminal act.
- *
- * Preparation happens once and touches nothing; the forest is then either
- * PROJECTED as a preview or MATERIALIZED into the document, as many times and
- * as late as the caller likes. Both terminals preflight the whole request —
- * every source fingerprint and every placement — before writing their first
- * node, so a forest never lands half-applied.
- *
- * The detached nodes, their insertion order and the fingerprints stay private:
- * a caller that could reach them could place one copy without its siblings,
- * which is the exact partial state this class exists to rule out.
+ * An immutable set of copies awaiting one terminal act: `project` or
+ * `materialize`. Both preflight everything before writing, and the nodes stay
+ * private so no caller can place one copy without its siblings.
  */
 export class PreparedDuplicateForest {
   /**
-   * The graph the forest was prepared from — the one authority on whether its
-   * sources are still what was measured. Held for the life of the forest, which
-   * is one gesture or one command; a gesture that outlives its page cancels
-   * rather than materializing, and a forest carried to another graph fails its
-   * own staleness check because its sources do not resolve there.
+   * The graph the forest was prepared from, the authority on staleness. A
+   * forest carried to another graph fails its staleness check there.
    */
   private readonly sourceGraph: SceneGraphLike;
   private readonly forestRoots: readonly DuplicateForestRoot[];
@@ -259,18 +153,8 @@ export class PreparedDuplicateForest {
   private readonly resultRootIds: ReadonlySet<string>;
   private readonly resultNodeIds: readonly string[];
   /**
-   * Whether {@link materialize} has already written this forest.
-   *
-   * A forest holds ONE set of node ids, so writing it twice asks the graph for
-   * two nodes with the same id — which `SceneGraph.addNode` refuses by THROWING
-   * in development, out of a method whose signature promises a `Result`. The
-   * flag turns that into the answer the signature already advertises, and it
-   * cannot be recovered from the graph: the copies a caller deleted afterwards
-   * are gone, so their absence says nothing about whether they were written.
-   *
-   * Only a SUCCESSFUL write consumes the forest. A refused preflight left the
-   * document untouched, so the caller is free to fix its placement and ask
-   * again — which is the whole point of preflighting before writing.
+   * Set after a SUCCESSFUL write: a second write would hit `addNode`'s
+   * duplicate-id throw. A refused preflight does not consume the forest.
    */
   private materialized = false;
 
@@ -287,16 +171,10 @@ export class PreparedDuplicateForest {
       resultId,
     }));
     this.resultRootIds = new Set(fingerprints.map((root) => root.resultId));
-    // Derived once: `nodes` is immutable and a placement changes only WHERE a
-    // root lands, never which nodes the forest holds.
     this.resultNodeIds = nodes.map((node) => node.id);
   }
 
-  /**
-   * The one way to build a forest — see {@link prepareDuplicateForest}, which
-   * is the exported spelling. The constructor is private so no caller can
-   * assemble a forest whose fingerprints do not describe its nodes.
-   */
+  /** Private construction keeps fingerprints and nodes in agreement. */
   static prepare(
     graph: SceneGraphLike,
     sourceIds: readonly string[],
@@ -304,11 +182,8 @@ export class PreparedDuplicateForest {
     const sources = normalizeDuplicateRoots(graph, sourceIds);
     if ('kind' in sources) return { ok: false, error: sources };
 
-    // ONE identity context for the whole forest. Two roots cloned through two
-    // contexts would each regenerate the logical layers of the family they
-    // contain with no way to agree, so a reference from one copy into the other
-    // could not be followed. The per-node family scope inside the context still
-    // keeps two families' identical persisted ids apart.
+    // One identity context for the whole forest, so references between copied
+    // roots can follow the copies.
     const identity = createCloneIdentityContext('independent');
     const fingerprints: RootFingerprint[] = [];
     const prepared: PreparedRootNodes[] = [];
@@ -340,45 +215,17 @@ export class PreparedDuplicateForest {
   }
 
   /**
-   * The id of EVERY node a terminal act writes — the result roots and all their
-   * descendants — in the exact order `project` and `materialize` insert them:
-   * root by root in {@link roots} order, and within each root parents before
-   * children.
-   *
-   * IDS ONLY, deliberately. The prepared nodes stay private, because a caller
-   * holding one could place a copy without its siblings — the partial state
-   * this class exists to rule out. An id list carries no such power: it says
-   * what the forest wrote, which is a question every consumer of a terminal act
-   * has to answer afterwards.
-   *
-   * It exists because the graph is a bad place to ask. Paste's cleanup sweep
-   * needs the whole node set, and re-deriving it with `getDescendants` inside
-   * the paste's own transaction costs a full `yNodes` scan and a sort PER NODE
-   * (mid-transaction child reads cannot use the shadow index) — so pasting a
-   * 500-node frame into a 20k-node page paid 500 scans on the UI thread for a
-   * list the forest already had. It is also the more honest answer: after
-   * absorption or a cleanup removal the graph no longer describes what was
-   * written, while this list still does.
-   *
-   * The ids are what the forest PREPARED. A placement can move a root, and a
-   * caller can delete a copy afterwards; neither changes this list, so a
-   * consumer that needs to know what SURVIVED still asks the graph about each
-   * id.
+   * Every node id a terminal act writes, in insertion order. What the forest
+   * PREPARED, not what survived; saves callers a per-node `getDescendants`
+   * scan inside their transaction.
    */
   get nodeIds(): readonly string[] {
     return this.resultNodeIds;
   }
 
   /**
-   * Add the whole forest to `overlay` as ghosts. The document graph is never
-   * touched — this is what a live preview draws.
-   *
-   * A placement's `parentId` is a destination the CALLER has already accepted
-   * with `canAcceptChildInGraph`; see {@link DuplicateRootPlacement.parentId}.
-   * A ghost is not a document node, so a preview drawn into a destination the
-   * document would refuse simply shows the user a move that the terminal
-   * `materialize` will then reject — which is why the precondition is owed
-   * here too, not only on the write.
+   * Add the whole forest to `overlay` as ghosts; the graph is untouched. Each
+   * placement's parent must already be accepted by `canAcceptChildInGraph`.
    */
   project(
     overlay: OwnedLocalScene,
@@ -409,29 +256,8 @@ export class PreparedDuplicateForest {
   }
 
   /**
-   * Write the whole forest into `graph` as one batch. A failed preflight writes
-   * nothing at all.
-   *
-   * `graph` must be the graph the forest was prepared from; a foreign graph is
-   * a caller bug rather than a supported mode, and only its coarsest form (the
-   * roots' destination parents missing there) is detected.
-   *
-   * PRECONDITION THE CALLER OWES: every placement's `parentId` must already
-   * have been accepted for its root by `canAcceptChildInGraph`. This method
-   * writes the parent link it is given and validates only that the parent still
-   * resolves — `SceneGraph.addNode` does not check placement rules either, so
-   * nothing between here and the document will catch an illegal destination.
-   * See {@link DuplicateRootPlacement.parentId} for why the check belongs to
-   * whoever chose the destination.
-   *
-   * Does NOT open an atomic transaction — the caller groups this with whatever
-   * else its action does into a single undo entry.
-   *
-   * ONE-SHOT: a second successful call would write this forest's ids a second
-   * time, so it is refused with `already-materialized` rather than reaching
-   * `SceneGraph.addNode`'s duplicate-id throw — which would leave a method
-   * typed to return a `Result` throwing instead. {@link project} carries no
-   * such limit; a preview may be redrawn as often as it likes.
+   * Write the whole forest into the graph it was prepared from as one batch, or
+   * nothing. Placement parents must be pre-accepted. Opens no atomic; one-shot.
    */
   materialize(
     graph: SceneGraphLike,
@@ -461,13 +287,8 @@ export class PreparedDuplicateForest {
   }
 
   /**
-   * Prove the whole request can be honoured before any of it is.
-   *
-   * Three questions, and the first is asked of a different world than the other
-   * two. Whether the SOURCES are still what was measured is a fact about the
-   * canonical graph and is read there ({@link RootFingerprint}); whether every
-   * placement names a root of THIS forest and a DESTINATION that resolves is a
-   * fact about the world being written into, and is read through `parentOf`.
+   * Prove the whole request can be honoured before any of it is. Sources are
+   * checked against the canonical graph; destinations through `parentOf`.
    */
   private preflight(
     placement: DuplicateForestPlacement,
@@ -480,9 +301,7 @@ export class PreparedDuplicateForest {
         if (current === undefined) {
           return { kind: 'stale-source', sourceId: read.nodeId };
         }
-        // A placement replaces where this copy LANDS, and nothing else. Every
-        // other link the root recorded is a precondition of the prepared node
-        // itself and stays checked however the copy is placed.
+        // A placement excuses only this root's `destination` link.
         if (placed && read.role === 'destination') continue;
         if (current !== read.parentId) {
           return { kind: 'stale-source', sourceId: read.nodeId };
@@ -529,21 +348,9 @@ export class PreparedDuplicateForest {
 }
 
 /**
- * Snapshot a duplicate of every requested source, without touching the graph.
- *
- * The request is normalized to its ANCESTOR-MINIMAL roots first: asking for a
- * frame and something inside it asks for one copy, not two, because the second
- * is already inside the first. Order follows the request.
- *
- * Per root:
- *  - a variant sitting directly inside its ComponentSet becomes an INSTANCE of
- *    that set and variant, placed as a sibling of the set (dragging a variant
- *    out of a set makes an instance, not a second variant);
- *  - anything else — including a whole ComponentSet, and an existing instance —
- *    becomes an independent deep clone with fresh ids, whose references to the
- *    copied subtree follow the copies while references outside it stay put.
- *
- * All-or-nothing: one failing root fails the request and prepares nothing.
+ * Snapshot a duplicate of each ancestor-minimal source without touching the
+ * graph. A variant directly in its ComponentSet becomes an instance beside the
+ * set; anything else is an independent deep clone. All-or-nothing.
  */
 export function prepareDuplicateForest(
   graph: SceneGraphLike,
@@ -588,19 +395,8 @@ function prepareRoot(
 }
 
 /**
- * Point every copy's component references at the copies, across the WHOLE
- * forest — one instance at a copied ComponentSet's own copy, an override's
- * layer path at the regenerated logical layers, an instance-swap value at the
- * copied component it swaps in.
- *
- * The identity maps are collected from every root FIRST and only then applied,
- * which is what makes a reference from one separately selected root into
- * another follow the copy rather than the original.
- *
- * Only STRUCTURALLY cloned nodes and regenerated logical layers go in. The
- * forest's semantic results — a variant root's instance above all — never do:
- * an instance is not a component definition, so nothing may be re-pointed at
- * one.
+ * Re-point references across the WHOLE forest, collecting maps from every root
+ * first so one copied root can reference another's copy.
  */
 function rewriteForestReferences(
   prepared: readonly PreparedRootNodes[],
@@ -654,12 +450,10 @@ function prepareVariantAsInstance(
     ok: true,
     prepared: {
       nodes: [{ ...instance, parentId: targetParentId }],
-      // A fresh instance, not a clone of the variant: nothing here is a copy
-      // of a node, so nothing in this forest may be re-pointed at it.
+      // A fresh instance, not a clone: nothing may be re-pointed at it.
       cloned: [],
       reads: [
-        // Whether the variant still belongs to the very set whose id is baked
-        // into the instance above — not a fact about where the copy lands.
+        // The variant must still belong to the set baked into the instance.
         { nodeId: variant.id, parentId: variant.parentId, role: 'identity' },
         // Where the instance lands as a sibling of that set, by default.
         { nodeId: setId, parentId: targetParentId, role: 'destination' },
@@ -680,18 +474,13 @@ function prepareGeneric(
       error: { kind: 'missing-source', sourceId: source.id },
     };
   }
-  // Every clone still carries SOURCE ids in its links and references; the whole
-  // forest is re-pointed in one pass once every root has been prepared. The
-  // root keeps its source's parent, which is where the copy lands by default —
-  // a root's parent is never itself in the forest, since a root with a
-  // requested ancestor normalized away.
+  // References still hold SOURCE ids; `rewriteForestReferences` fixes the
+  // whole forest once every root is prepared.
   return {
     ok: true,
     prepared: {
       nodes: cloned.map(({ clone }) => clone),
       cloned,
-      // The clone is a self-contained snapshot; the source's parent is only
-      // where the copy lands by default.
       reads: [
         { nodeId: source.id, parentId: source.parentId, role: 'destination' },
       ],

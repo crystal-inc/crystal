@@ -1,21 +1,6 @@
 /**
- * The canvas drag as the input layer sees it: a `CanvasInteraction` that turns
- * pointer and key events into {@link DragSample}s and hands them to one
- * {@link CanvasNodeDragSession}.
- *
- * EVERYTHING THE GESTURE DECIDES IS BEHIND THAT SESSION — the drag threshold,
- * the axis lock, snapping, the dwell that reparents into a frame, auto-layout
- * reorder and its sibling reflow, the terminal placement, and the single
- * labeled commit. What is left here is the translation, and translation only:
- * which DOM event carries which reading, where the pointer last was so a
- * modifier pressed without moving it can be re-read from the same place, and
- * the arming gate that asks whether this selection may be moved at all.
- *
- * The split is what lets the gesture be stated as VALUES. A sample is a
- * complete reading rather than a delta, so "Shift pressed mid-drag" is the next
- * sample at the unchanged position instead of a second code path; and the
- * release answers with a {@link NodeDragOutcome} rather than leaving the caller
- * to re-measure the pointer and decide for itself whether that was a click.
+ * Translates pointer and key events into {@link DragSample}s for one
+ * {@link CanvasNodeDragSession}; every gesture decision lives in that session.
  */
 import type { Point } from '@repo/engine/geometry';
 import { componentFieldTarget, resolveEditDecision } from '@repo/engine/nodes';
@@ -47,11 +32,7 @@ function sampleAt(pointerWorld: Point, event: ModifierState): DragSample {
 export class NodeDragInteraction implements CanvasInteraction {
   private readonly context: SharedEngineContext;
   private session: CanvasNodeDragSession | null = null;
-  /**
-   * Where the pointer last was. A modifier press or release moves nothing, so
-   * the sample it produces has to be read from here — that is what makes the
-   * axis lock engage the instant the key goes down.
-   */
+  /** Last pointer position, re-sampled when only a modifier changes. */
   private pointerWorld: Point = { x: 0, y: 0 };
   private unsubKeyDown?: () => void;
   private unsubKeyUp?: () => void;
@@ -60,13 +41,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.context = context;
   }
 
-  /**
-   * THIS GESTURE NO LONGER CLAIMS PRESSES. Which element a press is on, and
-   * what it selects, is `SelectionHandler`'s single answer; this module is
-   * armed with the result through {@link beginDragFor}. It stays a
-   * `CanvasInteraction` because the layer still routes moves, releases and
-   * teardown through it — it simply has nothing to say about a pointerdown.
-   */
+  /** Presses belong to `SelectionHandler`, which arms this via {@link beginDragFor}. */
   onPointerDown(
     _e: PointerEvent,
     _worldPoint: Point,
@@ -76,13 +51,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   /**
-   * Arm a move gesture from a resolved {@link NodeDragOrigin}. The single entry
-   * point every grab surface funnels through — the body hit, the selection
-   * box's interior, a pending Shift press that became a gesture, and surfaces
-   * painted OUTSIDE the node body (so they can't be hit-tested) such as a
-   * container's name LABEL sitting above the frame. A release with no movement
-   * stays a pure select: the session answers `{ kind: 'click' }` and writes
-   * nothing.
+   * Arm a move gesture; the single entry point for every grab surface (body,
+   * selection box, container label). A release without movement is a click.
    */
   beginDragFor(origin: NodeDragOrigin): boolean {
     if (!this.canMoveSelection()) return false;
@@ -131,14 +101,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.session.sample(sampleAt(this.pointerWorld, e));
   };
 
-  /**
-   * End the gesture and say what the release MEANT.
-   *
-   * The answer belongs here because the session is the only thing that knows
-   * whether the pointer ever travelled; a caller measuring that for itself
-   * would be a second answer to the same question, agreeing with this one only
-   * until someone retunes the threshold.
-   */
+  /** End the gesture and say what the release meant (click, drop, cancel). */
   async finish(e: PointerEvent): Promise<NodeDragOutcome> {
     const session = this.session;
     if (!session) {
@@ -146,8 +109,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       return { kind: 'click' };
     }
     try {
-      // pointercancel — clear overlays, no commit. Nothing lands in the undo
-      // stack; the scene was never touched, so it snaps back automatically.
+      // No commit: the scene was never touched, so nothing needs undoing.
       if (e.type === 'pointercancel') {
         session.cancel('pointer-cancel');
         return { kind: 'cancelled', reason: 'pointer-cancel' };
@@ -164,18 +126,8 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   /**
-   * Abandon the gesture, naming the cause the input layer gave.
-   *
-   * The cause is not decoration: a drag holds a live preview and, under Option,
-   * a whole projected duplicate forest, and `SelectionHandler` reports which of
-   * the layer's cancellations ended it so the reason survives into the outcome
-   * instead of being flattened into a synthetic pointercancel.
-   *
-   * A gesture whose TERMINAL is already in flight is left alone: `cancel`
-   * refuses a session that has taken its terminal, so nothing here can null the
-   * presence frame or drop the overlay claims out from under a commit that is
-   * still awaiting. The commit's own `finally` releases all of it a moment
-   * later, on the same path a normal release takes.
+   * Abandon the gesture with the input layer's cause. A session whose commit is
+   * already in flight ignores this; the commit's own `finally` cleans up.
    */
   cancel(cause: DragCancelCause): void {
     this.session?.cancel(cause);

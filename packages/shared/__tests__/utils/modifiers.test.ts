@@ -1,17 +1,6 @@
 /**
- * The canvas modifier vocabulary.
- *
- * A raw pointer or keyboard event carries KEYS; a canvas gesture cares about
- * MEANINGS — which one deep-selects, which one duplicates, which one lets a
- * drag off the snap grid, which one locks an axis. Naming the meanings once is
- * what keeps "Option duplicates" from being restated as `event.altKey` at every
- * call site, each free to drift.
- *
- * Two of those meanings ride on the same physical key on one platform and on
- * different keys on the other, which is the whole reason the platform is an
- * argument rather than a global: `primary` is Cmd on Apple and Ctrl elsewhere,
- * while `snapBypass` is PHYSICAL Control everywhere. On Windows the two
- * coincide; on macOS they must not.
+ * The canvas modifier vocabulary. `primary` is Cmd on Apple and Ctrl elsewhere,
+ * while `snapBypass` is physical Control everywhere: on macOS they must differ.
  */
 import { describe, it, expect } from 'vitest';
 import {
@@ -101,11 +90,8 @@ describe('normalizeCanvasModifiers', () => {
   });
 
   it('accepts a pointer event as readily as a keyboard one', () => {
-    // The parameter is structural on purpose: the same vocabulary has to be
-    // readable off a PointerEvent (a press) and a KeyboardEvent (a modifier
-    // pressed mid-gesture) without either being converted first. Typing these
-    // two adapters is the assertion — the compiler rejects the file if the
-    // parameter narrows to one event kind.
+    // Typing both adapters is the assertion: the compiler rejects the file if
+    // the parameter narrows to one event kind.
     const fromPointer = (event: PointerEvent): CanvasModifiers =>
       normalizeCanvasModifiers(event, APPLE_UA);
     const fromKeyboard = (event: KeyboardEvent): CanvasModifiers =>

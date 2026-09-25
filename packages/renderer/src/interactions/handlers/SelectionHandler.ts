@@ -105,23 +105,17 @@ interface InstanceBodyHit {
  * a multi-selection collapse the selection and drag that member alone —
  * destroying the far commoner gesture to serve the rarer one.
  *
- * THIS IS THE ONLY POINTING ADAPTER. Which element a press is on, what it
- * selects, and what a drag out of it will carry are one answer, resolved here
- * and handed to `NodeDragInteraction` as a `NodeDragOrigin`. The drag module
- * used to hit-test and drill again inside its own `onPointerDown`, which made
- * it a second adapter that agreed with this one only until either changed —
- * a press this handler resolved to a guarded parent was re-resolved there
- * straight back into the child the guard exists to keep behind a double click.
+ * The ONLY pointing adapter: which element a press is on, what it selects and
+ * what a drag carries are resolved here once and handed to `NodeDragInteraction`
+ * as a `NodeDragOrigin`.
  *
  * Modifier state machine for hit-node interactions:
  * - primary-click (Cmd on Apple, Ctrl elsewhere)
  *               → select(rawHitId), drill past component-set wrappers
  *                 (single-step, identical to double-click but on a single
  *                 click with the modifier held), and arm the move on it
- * - Option/Alt  → NOT a selection modifier at all. It says the gesture is a
- *                 DUPLICATE rather than a Move, so a press carrying it selects
- *                 and grabs exactly what an unmodified press would, and a click
- *                 that never travels is an ordinary click
+ * - Option/Alt  → not a selection modifier: it turns the Move into a
+ *                 Duplicate; the press selects and grabs as an unmodified one
  * - shift-click → defer toggle to pointerup
  * - shift-drag on an already-selected node → drag that node with Shift
  *                                             modifier semantics
@@ -302,9 +296,6 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasX = event.clientX - canvasRect.left;
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
-    // What the held keys MEAN, read once for this press and passed on to the
-    // gesture it arms. Every modifier question below is asked of this record
-    // rather than of a raw key, so "Option duplicates" is stated in one place.
     const modifiers = normalizeCanvasModifiers(event);
 
     const textEditing = this.context.textEditing;
@@ -419,16 +410,9 @@ export class SelectionHandler extends BaseInputHandler {
     this.lastPointerDownTime = now;
     this.lastPointerDownTargetKey = hitKey;
 
-    // The PRIMARY modifier (Cmd on Apple, Ctrl elsewhere) bypasses the drill
-    // gate: it selects whatever the raw hit was, including containers with
-    // children. This is the explicit "select the thing I am pointing at"
-    // escape hatch (also reachable via the label).
-    //
-    // It ARMS THE MOVE on that deep target too, which the Alt branch this
-    // replaced never did — and that omission was the bug. A press that returns
-    // without arming a gesture cannot become a drag at all, so holding the
-    // modifier turned every drag into a click. The drill decides WHICH element
-    // the gesture is on; it does not decide that there is no gesture.
+    // The primary modifier bypasses the drill gate and selects the raw hit. It
+    // must also arm the move on it, or holding the modifier turns every drag
+    // into a click.
     if (modifiers.primary && rawHitId && this.clickCount === 1) {
       const deepTarget = instanceHit?.raw.target ?? nodeSceneTarget(rawHitId);
       this.context.state.select([deepTarget]);
@@ -572,10 +556,8 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   /**
-   * Arm the move gesture on an ALREADY-RESOLVED node, from the press that
-   * resolved it. The roots are read here, after every selection write this
-   * press was going to make, so what the gesture carries is the selection the
-   * user is looking at rather than the one held a moment earlier.
+   * Arm the move on an already-resolved node. Roots are read after this press's
+   * selection writes, so the gesture carries the selection the user sees.
    */
   private armDrag(primaryId: string, anchorWorld: Point): boolean {
     const origin: NodeDragOrigin = {
@@ -589,13 +571,8 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   /**
-   * The element under the pointer, resolved to what a press on it GRABS, then
-   * selected and armed. Returns false when the press resolved to nothing, and
-   * the marquee takes it.
-   *
-   * This is the rule the drag module used to state for itself. It reuses the
-   * ONE hit already taken at the top of `onPointerDown`, so the press and the
-   * gesture it starts cannot disagree about which element they are on.
+   * Resolve the hit to what a press GRABS, then select and arm it. Returns false
+   * when it resolved to nothing, so the marquee takes the press.
    */
   private tryGrabBody(
     rawHitId: string | null,
@@ -611,12 +588,8 @@ export class SelectionHandler extends BaseInputHandler {
     const { graph } = this.pointingScene();
     const selectedIds = selectedNodeIds(state.getSelection());
 
-    // An already-selected node is grabbed as ITSELF rather than drilled into —
-    // no press on a selected element resolves to something else. The interior of
-    // a selected element is normally claimed before this by the selection-box
-    // grab; what still arrives here is the reach OUTSIDE the drawn shape that
-    // `hitTestGrab` forgives — the grab allowance, and the band a visible stroke
-    // paints past the transform box.
+    // A selected node is grabbed as itself, not drilled into. Its interior was
+    // claimed by the selection-box grab; what arrives here is the forgiven reach.
     const nodeId = selectedIds.has(rawHitId)
       ? rawHitId
       : findClickTarget(graph, rawHitId, selectedIds);
@@ -872,16 +845,8 @@ export class SelectionHandler extends BaseInputHandler {
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
 
-    // WHETHER THIS RELEASE WAS A CLICK IS THE GESTURE'S ANSWER, not a second
-    // measurement taken here. The drag knows whether the pointer ever
-    // travelled; this handler used to read a flag off it moments before its
-    // terminal path erased the tracker that answered, which made the ordering
-    // of two lines the whole difference between a click and a drag.
-    //
-    // It is NOT the same question as "did the gesture write anything". A nudge
-    // shorter than the drag threshold still moves the element and still commits
-    // a Move, and it is still a click as far as the selection is concerned —
-    // see `releasedAsClick`.
+    // Whether a drag release was a click is the gesture's own answer (see
+    // `releasedAsClick`); a sub-threshold nudge still commits a Move yet is a click.
     if (interaction === this.nodeDrag) {
       return this.trackTerminalTask(
         this.settleNodeDragRelease(event, canvas, deferred, guardedEntry),
@@ -900,14 +865,8 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   /**
-   * Land the drag, then settle what the release owed the selection.
-   *
-   * ORDER IS THE POINT. The gesture is released FIRST — `finish` resolves only
-   * once its commit has landed and its presence and overlay claims are gone —
-   * so the selection it was measured against changes only when nothing is
-   * reading it any more. That was true when the settlement ran synchronously
-   * beside a fire-and-forget commit, and it has to stay true now that the
-   * settlement waits for the outcome.
+   * Land the drag, THEN settle the selection: `finish` resolves once the commit
+   * has landed and its claims are gone, so nothing still reads the selection.
    */
   private async settleNodeDragRelease(
     event: PointerEvent,
@@ -1056,20 +1015,9 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   /**
-   * Abandon what is in flight, keeping the CAUSE the layer named.
-   *
-   * The base class turns every cancellation into a synthetic pointercancel and
-   * routes it back through `onPointerUp`. That is right for a gesture whose
-   * only two endings are "released" and "not released", and it loses two things
-   * a drag needs: which of the layer's seven causes ended it, and — when the
-   * layer has no pointer event to synthesize from, as a window blur or a reset
-   * does not — the cancellation itself, because the base returns without doing
-   * anything at all. A drag holds a live preview and, under Option, a whole
-   * projected duplicate forest, so being left holding both is not an option.
-   *
-   * An abandoned stream settles nothing, so the deferred box click and the
-   * guarded entry are dropped rather than applied — exactly what
-   * `settleClick(false, …)` would have done on the base's path.
+   * Cancel a drag directly with the layer's cause: the base path drops the cause
+   * and does nothing without a pointer event, leaving a preview (and duplicate
+   * ghosts) behind. Pending click settlements are dropped, not applied.
    */
   onCancel(
     reason: InteractionCancelReason,

@@ -1,16 +1,7 @@
 /**
- * Reads of the nodes that exist ONLY on the live `LocalScene` overlay — an
- * Option-drag's copy — for surfaces that must describe what a gesture is
- * currently carrying rather than what the document last committed.
- *
- * The committed-only companions live in `core/stores/scene` (`useSceneNode` /
- * `useSceneNodes`, and the store's own `graph` the layer tree walks) and stay
- * the default: Layers and the canvas accessibility mirror describe the
- * DOCUMENT, and a preview ghost has no place in either.
- *
- * Invalidation goes through `subscribeEffectiveSceneNode`, which already spans
- * the overlay, the overlay's own rebinds and a graph swap — so a caller never
- * combines a graph subscription with an overlay subscription itself.
+ * Reads of nodes that exist ONLY on the live `LocalScene` overlay (e.g. an
+ * Option-drag copy). Layers and the accessibility mirror stay on the committed
+ * graph, where a preview ghost has no place.
  */
 
 import { useCallback, useRef, useSyncExternalStore } from 'react';
@@ -25,13 +16,8 @@ const NOOP_UNSUB = () => {};
 const EMPTY_NODES: readonly BaseNode[] = Object.freeze([]);
 
 /**
- * The ghosts among `ids`, in the order asked for: ids the committed graph
- * already has are skipped, and so are ids nothing draws.
- *
- * Committed ids are skipped rather than read through the overlay because an
- * overridden real node is merged into a FRESH object on every read, which no
- * `useSyncExternalStore` snapshot can be stable over. A ghost is replaced
- * wholesale on every overlay write, so element-wise `Object.is` is exact.
+ * The ghosts among `ids`, in order. Committed ids are skipped: an overridden real
+ * node merges into a fresh object per read, which no snapshot can be stable over.
  */
 export function useOverlayOnlySceneNodes(
   ids: readonly string[],

@@ -315,14 +315,9 @@ async function click(
 }
 
 /**
- * Press, move well past the drag threshold, release — a DRAG.
- *
- * TWO moves, not one. A pointer emits a stream, and a gesture that reads only
- * its last event is a gesture nobody has tested against one. The short lead-in
- * is deliberately the move that crosses the drag threshold, so a duplicate drag
- * has its copy prepared on one sample and carried by the next — which is
- * exactly the sequence that used to leave the copy trailing the pointer by the
- * lead-in, and no longer does.
+ * Press, move well past the drag threshold, release — a DRAG. The 2-unit
+ * lead-in crosses the threshold, so the gesture is driven by a stream of
+ * samples rather than one.
  */
 async function drag(
   s: Setup,
@@ -496,15 +491,8 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
     });
 
     it('a nudge too short to be a drag still selects what is under the cursor', async () => {
-      // THE THRESHOLD DECIDES WHETHER THIS WAS A DRAG. IT DOES NOT HOLD THE
-      // ELEMENT STILL. A pointer that travels less than `MIN_DRAG_THRESHOLD`
-      // moves the selection and commits a Move — and is still a click, so the
-      // box owes the release the same answer a motionless press would get.
-      //
-      // The threshold is a WORLD unit, so this band is a fraction of a screen
-      // pixel at 100% zoom and three whole ones at 400% — a hand tremor on a
-      // trackpad. Reading "the gesture committed" as "the gesture was a drag"
-      // silently costs the user the click they made.
+      // Travel under `MIN_DRAG_THRESHOLD` still commits a Move but is a click,
+      // so the release gets the same answer a motionless press would.
       const s = setup(['a', 'b']);
       const nudged = { x: EMPTY_INSIDE_BOX.x + 0.5, y: EMPTY_INSIDE_BOX.y };
 
@@ -524,11 +512,9 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
         s.canvas,
       );
 
-      // The Move landed — this release is on the committed path, not the
-      // no-op one, which is the case the flag-based gate got wrong.
+      // The Move landed — this release is on the committed path.
       expect(s.rec.commits).toEqual([{ label: 'Move' }]);
-      // …and the deferred box click settled anyway: the press was over empty
-      // space inside the box, so it clears, exactly as a motionless one does.
+      // …and the box click still settled: empty space inside the box clears.
       expect(s.selectedIds).toEqual(new Set());
     });
 
@@ -626,13 +612,8 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
 
   describe('the modifier paths keep their own semantics', () => {
     /**
-     * THE BUG THIS TASK EXISTS FOR. Option-dragging an ordinary selected
-     * element left nothing behind, because the press never reached a gesture at
-     * all: the handler's Alt branch claimed it as a deep-select and returned.
-     *
-     * The box is not offered to Shift — that is a selection operation — but it
-     * IS offered to Option, because Option changes what the drag DOES rather
-     * than what the press selects.
+     * The box is offered to Option (unlike Shift), because Option changes what
+     * the drag does rather than what the press selects.
      */
     it('Option-dragging from inside the box duplicates the selection', async () => {
       const s = setup(['a']);
@@ -646,15 +627,8 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       expect(added).toHaveLength(1);
       // The source stays exactly where it was; the copy is what travelled.
       expect(worldXY(s.graph, 'a')).toEqual({ x: A.x, y: A.y });
-      // 50, EXACTLY — the same distance a Move of the same gesture would have
-      // travelled. It used to be 48: the copy was created by the move that
-      // CROSSED the drag threshold and `swapDragTarget` re-anchored the gesture
-      // there, so the 2-unit lead-in this suite's `drag` emits was spent
-      // creating the copy rather than carrying it, and the copy trailed the
-      // pointer by that lead-in forever after. Option is now a MODE over one
-      // unmoving anchor: nothing re-anchors, so nothing lags. Pinned exactly
-      // rather than as "it moved", because a re-anchor anywhere would still
-      // pass a looser assertion.
+      // Exactly 50, as a Move would travel: the copy keeps the press anchor,
+      // so the 2-unit lead-in is not lost to re-anchoring.
       expect(worldXY(s.graph, added[0]!)).toEqual({
         x: A.x + 50,
         y: A.y + 50,
