@@ -1,3 +1,4 @@
+import { WORKSPACE_SUBPROTOCOLS } from '@repo/api-contracts';
 import type { ProductAuthService, ProductServices } from '@/composition';
 import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
@@ -34,7 +35,7 @@ const signedInSession: BrowserAuthSession = Object.freeze({
   requireRequestAuthorization: () => testAuthorization,
   reauthorize: async () => null,
   requireRealtimeProtocols: async () =>
-    ['crystal-workspace-v1', 'test-csrf-proof'] as const,
+    [WORKSPACE_SUBPROTOCOLS.cookie.current, 'test-csrf-proof'] as const,
   reauthorizeRealtimeProtocols: async () => null,
   invalidate: () => undefined,
 });

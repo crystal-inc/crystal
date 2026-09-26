@@ -13,6 +13,7 @@ export * from './plugin-network/contract';
 export * from './ai/contract';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
+export * from './workspace-realtime/protocol';
 
 /**
  * The namespaced registry of every backend feature's contract — the ONE shape the server mounts

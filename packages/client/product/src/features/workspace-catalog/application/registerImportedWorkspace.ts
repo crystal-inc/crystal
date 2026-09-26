@@ -1,14 +1,10 @@
-import { generateId as defaultGenerateId } from '@repo/shared';
 import type {
   WorkspaceCatalog,
   WorkspaceDoc,
-  WorkspaceId,
   WorkspaceLocation,
 } from '@repo/workspace';
-import {
-  createImportedWorkspace,
-  type CreateImportedWorkspaceResult,
-} from '@repo/workspace/operations';
+import type { CreateImportedWorkspaceResult } from '@repo/workspace/operations';
+import { materializeWorkspace } from './materializeWorkspace';
 
 export interface RegisterImportedWorkspaceOptions {
   catalog: WorkspaceCatalog;
@@ -23,32 +19,9 @@ export interface RegisterImportedWorkspaceOptions {
   now?: () => number;
 }
 
-export async function registerImportedWorkspace({
-  catalog,
-  workspaceName,
-  location,
-  populate,
-  generateId = defaultGenerateId,
-  now = Date.now,
-}: RegisterImportedWorkspaceOptions): Promise<CreateImportedWorkspaceResult> {
-  const identity = await catalog.getLocalIdentity();
-  const workspaceId = generateId() as WorkspaceId;
-  const at = now();
-
-  return createImportedWorkspace(
-    {
-      workspaceId,
-      workspaceName,
-      register: async () => {
-        await catalog.createWorkspace({
-          id: workspaceId,
-          name: workspaceName,
-          location,
-          actorId: identity.userId,
-          at,
-        });
-      },
-    },
-    populate,
-  );
+export async function registerImportedWorkspace(
+  options: RegisterImportedWorkspaceOptions,
+): Promise<CreateImportedWorkspaceResult> {
+  const { handoff } = await materializeWorkspace(options);
+  return handoff;
 }

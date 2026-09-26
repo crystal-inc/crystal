@@ -4,11 +4,34 @@ import {
   type DesignAgentCommitReceiptV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import { sha256 } from '@repo/shared';
+import { WORKSPACE_REALTIME_CLOSE_CODE } from '@repo/api-contracts';
+import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
+import { sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
 import type {
+  LargeUpdateInput,
+  LargeUpdateReceipt,
+} from './documentSync/documentSyncRuntime';
+import {
+  CanonicalDocumentIntegrityError,
+  CanonicalUpdateHttpError,
+  DOCUMENT_UPDATE_INTEGRITY,
+  CanonicalUpdateLaggingError,
+  CanonicalUpdateTransportError,
+  documentHttpOrigin,
+  readCanonicalUpdates,
+  readDocumentErrorCode,
+  transport,
+  type CanonicalUpdate,
+} from './documentSync/readCanonicalUpdates';
+import {
+  MAX_RETRY_AFTER_MS,
+  parseRetryAfter,
+} from './documentSync/retryAfter';
+import type {
   AppliedWorkspaceAuthorityV1,
+  WorkspaceConnectivityV1,
   WorkspaceHeadController,
 } from './workspaceHead';
 
@@ -17,6 +40,8 @@ const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 // carry the complete snapshot. Match the server snapshot store's 128 MiB budget.
 const MAX_DOCUMENT_FRAME_BYTES = 128 * 1024 * 1024;
 const MAX_STATE_VECTOR_BYTES = 2_000_000;
+const MAX_WEBSOCKET_UPDATE_CHARACTERS = 2_000_000;
+const MAX_INLINE_HEAD_UPDATE_BYTES = 1_000_000;
 const REMOTE_WORKSPACE_ORIGIN = Object.freeze({
   kind: 'workspace-realtime-remote',
 });
@@ -38,6 +63,7 @@ const rejectionReasonSchema = z.enum([
   'document-not-found',
   'room-full',
   'rate-limited',
+  'document-integrity',
 ]);
 
 const authoritativeUpdateSchema = z
@@ -52,6 +78,21 @@ const authoritativeUpdateSchema = z
   .strict();
 
 const serverFrameSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('snapshotPointer'),
+      documentId: idSchema,
+      access: accessSchema,
+      generation: sequenceSchema,
+      currentServerSeq: sequenceSchema,
+      stateHash: digestSchema,
+      snapshotUpdateDigest: digestSchema,
+      stateVector: stateVectorSchema,
+      digest: digestSchema,
+      byteLength: z.number().int().positive().max(MAX_DOCUMENT_FRAME_BYTES),
+      url: z.string().max(4096),
+    })
+    .strict(),
   z
     .object({
       kind: z.literal('accepted'),
@@ -81,6 +122,7 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('missingUpdates'),
       documentId: idSchema,
+      access: accessSchema,
       generation: sequenceSchema,
       currentServerSeq: sequenceSchema,
       stateHash: digestSchema,
@@ -93,8 +135,19 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
       reason: rejectionReasonSchema,
     })
     .strict(),
-  authoritativeUpdateSchema
-    .extend({ kind: z.literal('remoteUpdate') })
+  z
+    .object({
+      kind: z.literal('headAdvanced'),
+      documentId: idSchema,
+      generation: sequenceSchema,
+      serverSeq: sequenceSchema,
+      stateHash: digestSchema,
+      updateId: idSchema.optional(),
+      update: z
+        .string()
+        .max(4 * Math.ceil(MAX_INLINE_HEAD_UPDATE_BYTES / 3))
+        .optional(),
+    })
     .strict(),
   z
     .object({
@@ -161,13 +214,13 @@ export type WorkspaceRealtimeClientUpdateFrameV1 = Readonly<{
 
 export type WorkspaceRealtimeServerUpdateFrameV1 =
   | Readonly<{
-      kind: 'remoteUpdate';
+      kind: 'headAdvanced';
       documentId: string;
       generation: number;
-      updateId: string;
-      update: string;
       serverSeq: number;
       stateHash: string;
+      updateId?: string;
+      update?: string;
     }>
   | Readonly<{
       kind: 'updateAccepted';
@@ -207,6 +260,15 @@ export interface WorkspaceRealtimeClientOptions {
   ) => WorkspaceRealtimeSocket;
   readonly createUpdateId?: () => string;
   readonly scheduleReconnect?: (reconnect: () => void) => () => void;
+  /** Delay policy when `scheduleReconnect` is not supplied. */
+  readonly reconnectBackoff?: ReconnectBackoff;
+  /** Delay policy for retrying a transiently failed replay on the same socket. */
+  readonly replayRetryBackoff?: ReconnectBackoff;
+  readonly enqueueLargeUpdate?: (
+    input: LargeUpdateInput,
+  ) => Promise<LargeUpdateReceipt>;
+  /** Receive while application-owned operations settle before diffing cached state. */
+  readonly waitForPendingUpdates?: (signal: AbortSignal) => Promise<void>;
   /**
    * The server refused the credential in `rejected` as unauthenticated. Resolves to the
    * protocols to reconnect with, or `null` when the session is over — it has then already
@@ -219,6 +281,10 @@ export interface WorkspaceRealtimeClientOptions {
   readonly readLatestReceipt?: (
     document: WorkspaceDoc,
   ) => DesignAgentCommitReceiptV1 | null;
+  /** Document reads (snapshot, replay); the host passes its session's authorized fetch. */
+  readonly fetch?: AuthorizedFetch;
+  /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
+  readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
 }
 
 export class WorkspaceRealtimeProtocolError extends Error {
@@ -233,6 +299,18 @@ export class WorkspaceRealtimeProtocolError extends Error {
 type PendingUpdate = Readonly<{
   updateId: string;
   update: Uint8Array;
+}>;
+
+type ReconcileTarget = Readonly<{
+  serverSeq: number;
+  stateHash: string;
+}>;
+
+/** The head this client claims on reconnect; the server verifies it before relying on it. */
+type ResumeCursor = Readonly<{
+  generation: number;
+  serverSeq: number;
+  stateHash: string;
 }>;
 
 type SeenUpdate = Readonly<{
@@ -250,9 +328,88 @@ function defaultSocketFactory(
   ]) as unknown as WorkspaceRealtimeSocket;
 }
 
-function defaultScheduleReconnect(reconnect: () => void): () => void {
-  const timeout = setTimeout(reconnect, 250);
+// Statuses a repeated request may resolve (RFC 9110 §15, RFC 6585, RFC 8470).
+const TRANSIENT_REPLAY_HTTP_STATUSES: ReadonlySet<number> = new Set([
+  408, 425, 429, 500, 502, 503, 504,
+]);
+
+function isTransientReplayFailure(error: unknown): boolean {
+  if (
+    error instanceof CanonicalUpdateTransportError ||
+    error instanceof CanonicalUpdateLaggingError
+  )
+    return true;
+  return (
+    error instanceof CanonicalUpdateHttpError &&
+    TRANSIENT_REPLAY_HTTP_STATUSES.has(error.status)
+  );
+}
+
+function retryAfterMsOf(error: unknown): number {
+  return error instanceof CanonicalUpdateHttpError
+    ? (error.retryAfterMs ?? 0)
+    : 0;
+}
+
+const RECONNECT_BASE_DELAY_MS = 250;
+const RECONNECT_MAX_DELAY_MS = 30_000;
+// 2 x the 5 s head-reconcile cadence without an applied row.
+const REPLAY_DEGRADED_AFTER_MS = 10_000;
+// A reconnect costs a bootstrap, so only a connection that stayed settled
+// this long counts as accepted and resets the reconnect backoff.
+const SETTLED_DWELL_MS = 10_000;
+// gRPC MIN_CONNECT_TIMEOUT: socket creation to the WebSocket `open` event,
+// which no browser bounds on its own (WHATWG WebSockets defines no timeout).
+const CONNECT_TIMEOUT_MS = 20_000;
+// `open` to the first valid frame. The server loads a cold document before
+// answering `hello`, so a large one must not be cut off and retried forever.
+const FIRST_FRAME_TIMEOUT_MS = 120_000;
+// Neither a retired protocol nor a frame this build sent in violation of it can
+// be helped by reconnecting: the same build would be refused again.
+const CLOSE = WORKSPACE_REALTIME_CLOSE_CODE;
+
+function defaultSetTimer(callback: () => void, delay: number): () => void {
+  const timeout = setTimeout(callback, delay);
   return () => clearTimeout(timeout);
+}
+
+/** Connected states in which local edits keep flowing. */
+function isLive(connectivity: WorkspaceConnectivityV1): boolean {
+  return connectivity === 'online' || connectivity === 'degraded';
+}
+
+export type ReconnectBackoff = Readonly<{
+  /** `minDelayMs` (e.g. Retry-After) is added to the jittered delay, never replacing it. */
+  schedule: (reconnect: () => void, minDelayMs?: number) => () => void;
+  /** Call after a completed handshake, never merely on socket open. */
+  reset: () => void;
+}>;
+
+/** Exponential reconnect delay with full jitter, so outages do not herd clients. */
+export function createReconnectBackoff(
+  input: Readonly<{
+    random?: () => number;
+    setTimer?: (callback: () => void, delay: number) => () => void;
+  }> = {},
+): ReconnectBackoff {
+  const random = input.random ?? Math.random;
+  const setTimer = input.setTimer ?? defaultSetTimer;
+  let attempt = 0;
+  return {
+    schedule(reconnect: () => void, minDelayMs = 0) {
+      const ceiling = Math.min(
+        RECONNECT_MAX_DELAY_MS,
+        RECONNECT_BASE_DELAY_MS * 2 ** Math.min(attempt, 16),
+      );
+      attempt += 1;
+      // Additive rather than max(): a shared Retry-After must not re-herd clients.
+      const floor = Math.min(Math.max(0, minDelayMs), MAX_RETRY_AFTER_MS);
+      return setTimer(reconnect, floor + Math.floor(random() * ceiling));
+    },
+    reset() {
+      attempt = 0;
+    },
+  };
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -290,8 +447,13 @@ function hashUpdate(update: Uint8Array): string {
   return `sha256:${sha256(update)}`;
 }
 
+/** The op-log state chain; twin of the server's `advanceDocumentStateHash`. */
+export function chainStateHash(previous: string, updateHash: string): string {
+  return `sha256:${sha256(`${previous}\0${updateHash}`)}`;
+}
+
 function advanceStateHash(previous: string, update: Uint8Array): string {
-  return `sha256:${sha256(`${previous}\0${hashUpdate(update)}`)}`;
+  return chainStateHash(previous, hashUpdate(update));
 }
 
 function hasUpdateContent(update: Uint8Array): boolean {
@@ -414,18 +576,18 @@ function assertDocumentFence(
   }
 }
 
-function freezeAppliedAuthority(
+function appliedAuthority(
   generation: number,
   serverSequence: number,
   stateHash: string,
   receipt: DesignAgentCommitReceiptV1 | null,
 ): AppliedWorkspaceAuthorityV1 {
-  return Object.freeze({
+  return {
     generation,
     serverSequence,
     stateHash,
     lastDesignAgentReceipt: receipt,
-  });
+  };
 }
 
 export function createWorkspaceRealtimeClient(
@@ -445,13 +607,35 @@ export function createWorkspaceRealtimeClient(
     );
   }
   const createSocket = options.webSocketFactory ?? defaultSocketFactory;
-  const scheduleReconnect =
-    options.scheduleReconnect ?? defaultScheduleReconnect;
+  const defaultBackoff = options.scheduleReconnect
+    ? null
+    : (options.reconnectBackoff ?? createReconnectBackoff());
+  const scheduleReconnect: ReconnectBackoff['schedule'] =
+    options.scheduleReconnect
+      ? (reconnect) => options.scheduleReconnect!(reconnect)
+      : defaultBackoff!.schedule;
+  const replayRetryBackoff =
+    options.replayRetryBackoff ?? createReconnectBackoff();
   const createUpdateId = options.createUpdateId ?? (() => crypto.randomUUID());
   const readLatestReceipt =
     options.readLatestReceipt ?? defaultReadLatestReceipt;
+  const setTimer = options.setTimer ?? defaultSetTimer;
+  const fetchDocument: AuthorizedFetch =
+    options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const pending: PendingUpdate[] = [];
+  // Pending items are frozen, so each large local update is hashed once.
+  const pendingHashes = new WeakMap<PendingUpdate, string>();
+  const hashOfPending = (item: PendingUpdate): string => {
+    let hash = pendingHashes.get(item);
+    if (hash === undefined) {
+      hash = hashUpdate(item.update);
+      pendingHashes.set(item, hash);
+    }
+    return hash;
+  };
   const seenUpdates = new Map<string, SeenUpdate>();
+  const stagedUpdates = new Set<string>();
+  const stagedReceipts = new Map<string, LargeUpdateReceipt>();
   let socket: WorkspaceRealtimeSocket | null = null;
   /** The protocols the current socket was opened with — the credential the server judges. */
   let socketProtocols: readonly [string, ...string[]] | null = null;
@@ -467,8 +651,80 @@ export function createWorkspaceRealtimeClient(
   let rejectConnection: ((error: unknown) => void) | null = null;
   let cachedStateAtAttach: Uint8Array | null = null;
   let cachedPendingUpdateId: string | null = null;
+  let outgoingReady = options.waitForPendingUpdates === undefined;
+  const outgoingReadinessController = new AbortController();
+  let readinessPending = false;
+  let bootstrapWhileWaiting = false;
+  let reconcileTarget: ReconcileTarget | null = null;
+  let reconciliation: AbortController | null = null;
+  let cancelReplayRetry: (() => void) | null = null;
+  let holdOutgoingUntilReconciled = false;
+  let snapshotDownload: AbortController | null = null;
+  let cancelStallTimer: (() => void) | null = null;
+  let cancelSettledDwell: (() => void) | null = null;
+  let cancelHandshakeTimer: (() => void) | null = null;
+  let ownRowTarget: ReconcileTarget | null = null;
 
+  // Returns the head a superseded wait for this client's own staged row targeted.
+  const stopWaitingForOwnRow = (): ReconcileTarget | null => {
+    const target = ownRowTarget;
+    ownRowTarget = null;
+    return target;
+  };
+
+  const clearHandshakeTimer = (): void => {
+    cancelHandshakeTimer?.();
+    cancelHandshakeTimer = null;
+  };
+
+  const clearStallTimer = (): void => {
+    cancelStallTimer?.();
+    cancelStallTimer = null;
+  };
+
+  // Measures time without an applied row, across in-place retries and hangs.
+  const armStallTimer = (): void => {
+    clearStallTimer();
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const cancel = setTimer(() => {
+      if (cancelStallTimer !== cancel) return;
+      cancelStallTimer = null;
+      if (disposed || epoch !== socketEpoch || socket !== activeSocket) return;
+      // The receipt for the own staged row never came: replay the row instead.
+      if (ownRowTarget !== null) {
+        if (options.head.store.getSnapshot().connectivity === 'online')
+          options.head.setConnectivity('degraded');
+        resumeAfterOwnRow();
+        return;
+      }
+      if (reconcileTarget === null) return;
+      if (options.head.store.getSnapshot().connectivity === 'online')
+        options.head.setConnectivity('degraded');
+    }, REPLAY_DEGRADED_AFTER_MS);
+    cancelStallTimer = cancel;
+  };
+
+  const abortReconciliation = (): void => {
+    stopWaitingForOwnRow();
+    clearStallTimer();
+    reconcileTarget = null;
+    holdOutgoingUntilReconciled = false;
+    cancelReplayRetry?.();
+    cancelReplayRetry = null;
+    const active = reconciliation;
+    reconciliation = null;
+    active?.abort();
+  };
+
+  // Every path that drops a socket passes here, so no replay outlives it.
   const clearSocketListeners = (): void => {
+    abortReconciliation();
+    snapshotDownload?.abort();
+    snapshotDownload = null;
+    cancelSettledDwell?.();
+    cancelSettledDwell = null;
+    clearHandshakeTimer();
     const detach = detachSocketListeners;
     detachSocketListeners = null;
     detach?.();
@@ -479,6 +735,29 @@ export function createWorkspaceRealtimeClient(
     resolveConnection = null;
     rejectConnection = null;
     connectionPromise = null;
+  };
+
+  // A lost socket cannot deliver its ACK, so its exact queued ID is resent;
+  // application-owned staged commits continue independently of the socket.
+  const releaseSocketInFlight = (): void => {
+    if (inFlightUpdateId !== null && !stagedUpdates.has(inFlightUpdateId))
+      inFlightUpdateId = null;
+  };
+
+  // Settled = handshake done and nothing left to reconcile. The replay retry
+  // resets now; the reconnect backoff only once the settle outlives the dwell.
+  const markConnectionSettled = (): void => {
+    replayRetryBackoff.reset();
+    if (!defaultBackoff || cancelSettledDwell) return;
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const cancel = setTimer(() => {
+      if (cancelSettledDwell !== cancel) return;
+      cancelSettledDwell = null;
+      if (!disposed && epoch === socketEpoch && socket === activeSocket)
+        defaultBackoff.reset();
+    }, SETTLED_DWELL_MS);
+    cancelSettledDwell = cancel;
   };
 
   const resolveHandshake = (): void => {
@@ -501,7 +780,7 @@ export function createWorkspaceRealtimeClient(
     socket = null;
     socketProtocols = null;
     clearSocketListeners();
-    failedSocket?.close(4400, 'workspace protocol violation');
+    failedSocket?.close(CLOSE.protocolViolation, 'workspace protocol violation');
   };
 
   const currentGeneration = (): number | null =>
@@ -514,7 +793,7 @@ export function createWorkspaceRealtimeClient(
   ): void => {
     const receipt = readLatestReceipt(options.document);
     options.head.publishApplied(
-      freezeAppliedAuthority(generation, serverSequence, stateHash, receipt),
+      appliedAuthority(generation, serverSequence, stateHash, receipt),
     );
   };
 
@@ -541,6 +820,7 @@ export function createWorkspaceRealtimeClient(
     const protection = inspectRawWorkspaceUpdateProtection(
       options.document,
       update,
+      MAX_DOCUMENT_FRAME_BYTES,
     );
     if (!protection.ok) {
       throw new WorkspaceRealtimeProtocolError(
@@ -557,7 +837,7 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
     }
-    const item = Object.freeze({ updateId, update: update.slice() });
+    const item = { updateId, update: update.slice() };
     if (placement === 'front') pending.unshift(item);
     else pending.push(item);
     return updateId;
@@ -566,6 +846,10 @@ export function createWorkspaceRealtimeClient(
   const queueCachedStateMissingFromServer = (
     serverStateVector: Uint8Array,
   ): void => {
+    if (!outgoingReady) {
+      bootstrapWhileWaiting = true;
+      return;
+    }
     if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
     const cachedDocument = new Y.Doc();
     try {
@@ -581,39 +865,300 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
-  const applyAuthoritativeUpdate = (frame: AuthoritativeUpdateFrame): void => {
+  const applyAuthoritativeUpdate = (
+    frame: AuthoritativeUpdateFrame,
+  ): 'applied' | 'duplicate' | 'gap' => {
     const head = options.head.store.getSnapshot();
     assertDocumentFence(frame, documentId, head.generation);
     const update = base64ToBytes(frame.update);
-    if (assertUpdateIdentity(frame, update) === 'duplicate') return;
+    if (assertUpdateIdentity(frame, update) === 'duplicate') return 'duplicate';
     if (head.serverSequence === null || head.stateHash === null) {
       throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
     }
-    if (frame.serverSeq !== head.serverSequence + 1) {
-      throw new WorkspaceRealtimeProtocolError('DOCUMENT_SEQUENCE_GAP');
-    }
+    if (frame.serverSeq !== head.serverSequence + 1) return 'gap';
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
     seenUpdates.set(
       frame.updateId,
-      Object.freeze({
+      {
         serverSequence: frame.serverSeq,
         updateHash: hashUpdate(update),
         stateHash: frame.stateHash,
-      }),
+      },
     );
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    return 'applied';
   };
+
+  const settleLocalUpdate = (updateId: string): void => {
+    const index = pending.findIndex((item) => item.updateId === updateId);
+    if (index >= 0) pending.splice(index, 1);
+    stagedReceipts.delete(updateId);
+    stagedUpdates.delete(updateId);
+    if (cachedPendingUpdateId === updateId) {
+      cachedPendingUpdateId = null;
+      cachedStateAtAttach = null;
+    }
+    if (inFlightUpdateId === updateId) inFlightUpdateId = null;
+  };
+
+  // Replayed rows advance strictly by serverSeq; a row carrying one of our
+  // pending update IDs is that edit's acceptance.
+  const applyReplayedUpdate = (row: CanonicalUpdate): void => {
+    const head = options.head.store.getSnapshot();
+    if (
+      head.serverSequence === null ||
+      head.stateHash === null ||
+      head.generation === null
+    ) {
+      throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
+    }
+    if (row.generation !== head.generation) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_GENERATION_MISMATCH');
+    }
+    if (row.serverSeq <= head.serverSequence) {
+      if (
+        row.serverSeq === head.serverSequence &&
+        row.stateHash !== head.stateHash
+      ) {
+        throw new WorkspaceRealtimeProtocolError(
+          'DOCUMENT_STATE_HASH_MISMATCH',
+        );
+      }
+      return;
+    }
+    if (row.serverSeq !== head.serverSequence + 1) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_REPLAY_SEQUENCE_GAP');
+    }
+    // `readCanonicalUpdates` verified `updateHash` against these exact bytes.
+    if (chainStateHash(head.stateHash, row.updateHash) !== row.stateHash) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
+    }
+    const local =
+      row.updateId === null
+        ? undefined
+        : pending.find((item) => item.updateId === row.updateId);
+    if (
+      row.updateId !== null &&
+      (seenUpdates.has(row.updateId) ||
+        (local !== undefined && hashOfPending(local) !== row.updateHash))
+    ) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
+    }
+    Y.applyUpdate(options.document.ydoc, row.update, REMOTE_WORKSPACE_ORIGIN);
+    if (row.updateId !== null) {
+      seenUpdates.set(row.updateId, {
+        serverSequence: row.serverSeq,
+        updateHash: row.updateHash,
+        stateHash: row.stateHash,
+      });
+      if (local) settleLocalUpdate(row.updateId);
+    }
+    publishApplied(row.generation, row.serverSeq, row.stateHash);
+  };
+
+  const runReconciliation = async (
+    signal: AbortSignal,
+    isCurrent: () => boolean,
+  ): Promise<void> => {
+    for (;;) {
+      const target = reconcileTarget;
+      const head = options.head.store.getSnapshot();
+      if (
+        target === null ||
+        head.serverSequence === null ||
+        head.stateHash === null ||
+        head.generation === null
+      )
+        return;
+      if (target.serverSeq <= head.serverSequence) {
+        if (
+          target.serverSeq === head.serverSequence &&
+          target.stateHash !== head.stateHash
+        ) {
+          throw new WorkspaceRealtimeProtocolError(
+            'DOCUMENT_STATE_HASH_MISMATCH',
+          );
+        }
+        if (reconcileTarget === target) {
+          reconcileTarget = null;
+          return;
+        }
+        continue;
+      }
+      for await (const row of readCanonicalUpdates({
+        endpoint: options.endpoint,
+        documentId,
+        generation: head.generation,
+        afterSeq: head.serverSequence,
+        targetSeq: target.serverSeq,
+        fetch: fetchDocument,
+        signal,
+      })) {
+        if (!isCurrent()) return;
+        try {
+          applyReplayedUpdate(row);
+          armStallTimer();
+        } catch (error) {
+          // Verified bytes that cannot be applied are an integrity failure.
+          throw error instanceof WorkspaceRealtimeProtocolError
+            ? error
+            : new WorkspaceRealtimeProtocolError(
+                error instanceof Error ? error.message : 'REPLAY_APPLY_FAILED',
+              );
+        }
+      }
+      if (!isCurrent()) return;
+    }
+  };
+
+  /** The one repair path: replay the canonical log up to an advertised head. */
+  function reconcileToHead(serverSeq: number, stateHash: string): void {
+    // A replay supersedes a wait for the own staged row; both targets merge.
+    const waited = stopWaitingForOwnRow();
+    if (waited !== null) reconcileToHead(waited.serverSeq, waited.stateHash);
+    if (
+      reconcileTarget?.serverSeq === serverSeq &&
+      reconcileTarget.stateHash !== stateHash
+    ) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
+    }
+    if (reconcileTarget === null || serverSeq > reconcileTarget.serverSeq)
+      reconcileTarget = { serverSeq, stateHash };
+    if (reconciliation !== null) return;
+    if (cancelStallTimer === null) armStallTimer();
+    const controller = new AbortController();
+    reconciliation = controller;
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const isCurrent = (): boolean =>
+      !disposed &&
+      !controller.signal.aborted &&
+      epoch === socketEpoch &&
+      socket === activeSocket;
+    void runReconciliation(controller.signal, isCurrent)
+      .then(() => {
+        if (reconciliation === controller) reconciliation = null;
+        if (!isCurrent()) return;
+        // A hint merged after the loop's last check must still be served.
+        const next = reconcileTarget;
+        if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
+        else {
+          clearStallTimer();
+          holdOutgoingUntilReconciled = false;
+          markConnectionSettled();
+        }
+        pump();
+      })
+      .catch((error: unknown) => {
+        if (reconciliation === controller) reconciliation = null;
+        if (!isCurrent()) return;
+        if (isTransientReplayFailure(error)) {
+          // Same socket, same target: retry in place so a transient failure never
+          // costs a re-handshake (which may resend the whole document).
+          reconciliation = controller;
+          cancelReplayRetry = replayRetryBackoff.schedule(() => {
+            cancelReplayRetry = null;
+            if (reconciliation !== controller || !isCurrent()) return;
+            reconciliation = null;
+            const next = reconcileTarget;
+            if (next !== null) reconcileToHead(next.serverSeq, next.stateHash);
+          }, retryAfterMsOf(error));
+          return;
+        }
+        reconcileTarget = null;
+        holdOutgoingUntilReconciled = false;
+        if (error instanceof CanonicalDocumentIntegrityError) {
+          stopForDocumentIntegrity();
+        } else if (
+          error instanceof CanonicalUpdateHttpError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          void handleFrame({
+            kind: 'rejected',
+            reason: error.status === 401 ? 'unauthenticated' : 'forbidden',
+          });
+        } else if (
+          error instanceof CanonicalUpdateHttpError &&
+          (error.status === 409 || error.status === 410)
+        ) {
+          // The head moved or history is gone: re-handshake after the
+          // reconnect backoff so the server re-bootstraps the head.
+          const lost = socket;
+          socket = null;
+          socketProtocols = null;
+          clearSocketListeners();
+          releaseSocketInFlight();
+          lost?.close(1000, 'workspace replay retry');
+          scheduleReconnectAfterLoss();
+        } else {
+          // Integrity, protocol, any other status or an unclassified error:
+          // retrying cannot help, so stop visibly instead of looping.
+          failProtocol(error);
+        }
+      });
+  }
+
+  /** Whether `target` is provably the row of this client's unacknowledged staged upload. */
+  const isOwnStagedRow = (
+    headStateHash: string,
+    target: ReconcileTarget,
+  ): boolean => {
+    if (
+      inFlightUpdateId === null ||
+      !stagedUpdates.has(inFlightUpdateId) ||
+      stagedReceipts.has(inFlightUpdateId)
+    )
+      return false;
+    const item = pending.find((entry) => entry.updateId === inFlightUpdateId);
+    // The server commits a staged row only when its digest matches these bytes.
+    return (
+      item !== undefined &&
+      chainStateHash(headStateHash, hashOfPending(item)) === target.stateHash
+    );
+  };
+
+  function resumeAfterOwnRow(): void {
+    const waited = stopWaitingForOwnRow();
+    if (waited === null) return;
+    try {
+      reconcileToHead(waited.serverSeq, waited.stateHash);
+    } catch (error) {
+      failProtocol(error);
+    }
+  }
+
+  // A staged commit hints its head before its receipt arrives, and the receipt
+  // proves the row from bytes held here. The stall timer is the fallback.
+  const waitForOwnRow = (target: ReconcileTarget): void => {
+    ownRowTarget = target;
+    if (cancelStallTimer === null) armStallTimer();
+  };
+
+  function scheduleReconnectAfterLoss(minDelayMs = 0): void {
+    options.head.setConnectivity(
+      options.head.store.getSnapshot().serverSequence === null
+        ? 'offline'
+        : 'reconnecting',
+    );
+    rejectHandshake(new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'));
+    cancelReconnect?.();
+    cancelReconnect = scheduleReconnect(() => {
+      cancelReconnect = null;
+      void connect().catch(() => undefined);
+    }, minDelayMs);
+  }
 
   const pump = (): void => {
     const head = options.head.store.getSnapshot();
     if (
+      !outgoingReady ||
+      holdOutgoingUntilReconciled ||
       socket?.readyState !== 1 ||
-      head.connectivity !== 'online' ||
+      !isLive(head.connectivity) ||
       head.generation === null ||
-      inFlightUpdateId !== null ||
       pending.length === 0
     ) {
       return;
@@ -625,19 +1170,40 @@ export function createWorkspaceRealtimeClient(
       return;
     }
     const next = pending[0]!;
-    const frame: WorkspaceRealtimeClientUpdateFrameV1 = Object.freeze({
+    const receipt = stagedReceipts.get(next.updateId);
+    if (receipt) {
+      handleAcceptedUpdate(
+        { kind: 'updateAccepted', documentId, ...receipt },
+        true,
+      );
+      return;
+    }
+    if (inFlightUpdateId !== null) return;
+    if (stagedUpdates.has(next.updateId)) {
+      inFlightUpdateId = next.updateId;
+      return;
+    }
+    if (
+      4 * Math.ceil(next.update.byteLength / 3) >
+      MAX_WEBSOCKET_UPDATE_CHARACTERS
+    ) {
+      stageUpdate(next, head.generation);
+      return;
+    }
+    const frame: WorkspaceRealtimeClientUpdateFrameV1 = {
       kind: 'update',
       documentId,
       generation: head.generation,
       updateId: next.updateId,
       update: bytesToBase64(next.update),
-    });
+    };
     inFlightUpdateId = next.updateId;
     socket.send(JSON.stringify(frame));
   };
 
   const handleAcceptedUpdate = (
     frame: Extract<ServerFrame, { kind: 'updateAccepted' }>,
+    durableReceipt = false,
   ): void => {
     const head = options.head.store.getSnapshot();
     assertDocumentFence(frame, documentId, head.generation);
@@ -655,30 +1221,103 @@ export function createWorkspaceRealtimeClient(
     if (head.serverSequence === null || head.stateHash === null) {
       throw new WorkspaceRealtimeProtocolError('AUTHORITATIVE_HEAD_REQUIRED');
     }
-    if (frame.serverSeq !== head.serverSequence + 1) {
-      throw new WorkspaceRealtimeProtocolError('DOCUMENT_SEQUENCE_GAP');
+    const prior = seenUpdates.get(frame.updateId);
+    if (
+      prior &&
+      (prior.serverSequence !== frame.serverSeq ||
+        prior.stateHash !== frame.stateHash ||
+        prior.updateHash !== hashOfPending(update))
+    ) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    if (advanceStateHash(head.stateHash, update.update) !== frame.stateHash) {
+    if (frame.serverSeq <= head.serverSequence && !prior && !durableReceipt) {
+      // A snapshot proves the head, not this operation's identity. Recommit
+      // the frozen bytes/ID so the durable op-log checks their digest before
+      // accepting an old receipt; never infer acceptance from sequence alone.
+      stageUpdate(update, frame.generation, frame);
+      return;
+    }
+    if (frame.serverSeq > head.serverSequence + 1) {
+      reconcileToHead(frame.serverSeq, frame.stateHash);
+      return;
+    }
+    if (
+      (frame.serverSeq === head.serverSequence + 1 &&
+        chainStateHash(head.stateHash, hashOfPending(update)) !==
+          frame.stateHash) ||
+      (frame.serverSeq === head.serverSequence &&
+        frame.stateHash !== head.stateHash)
+    ) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
     seenUpdates.set(
       frame.updateId,
-      Object.freeze({
+      {
         serverSequence: frame.serverSeq,
-        updateHash: hashUpdate(update.update),
+        updateHash: hashOfPending(update),
         stateHash: frame.stateHash,
-      }),
+      },
     );
-    const index = pending.findIndex((item) => item.updateId === frame.updateId);
-    pending.splice(index, 1);
-    if (cachedPendingUpdateId === frame.updateId) {
-      cachedPendingUpdateId = null;
-      cachedStateAtAttach = null;
-    }
+    settleLocalUpdate(frame.updateId);
     inFlightUpdateId = null;
-    publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
+    if (frame.serverSeq > head.serverSequence)
+      publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     pump();
   };
+
+  // HTTP work runs outside the incoming frame chain so remote edits remain live.
+  function stageUpdate(
+    update: PendingUpdate,
+    generation: number,
+    expected?: LargeUpdateReceipt,
+  ): void {
+    if (stagedUpdates.has(update.updateId)) return;
+    if (!options.enqueueLargeUpdate)
+      throw new WorkspaceRealtimeProtocolError(
+        'DURABLE_UPDATE_TRANSPORT_REQUIRED',
+      );
+    inFlightUpdateId = update.updateId;
+    stagedUpdates.add(update.updateId);
+    void options
+      .enqueueLargeUpdate({
+        workspaceId: documentId,
+        generation,
+        updateId: update.updateId,
+        bytes: update.update.slice(),
+      })
+      .then((receipt) => {
+        if (
+          disposed ||
+          !pending.some((item) => item.updateId === update.updateId)
+        )
+          return;
+        if (
+          receipt.generation !== generation ||
+          receipt.updateId !== update.updateId ||
+          !sequenceSchema.safeParse(receipt.serverSeq).success ||
+          !digestSchema.safeParse(receipt.stateHash).success ||
+          (expected &&
+            (expected.serverSeq !== receipt.serverSeq ||
+              expected.stateHash !== receipt.stateHash))
+        ) {
+          throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
+        }
+        stagedReceipts.set(update.updateId, receipt);
+        if (isLive(options.head.store.getSnapshot().connectivity)) {
+          handleAcceptedUpdate(
+            { kind: 'updateAccepted', documentId, ...receipt },
+            true,
+          );
+          resumeAfterOwnRow();
+        }
+      })
+      .catch((error: unknown) => {
+        stagedUpdates.delete(update.updateId);
+        stagedReceipts.delete(update.updateId);
+        if (inFlightUpdateId === update.updateId) inFlightUpdateId = null;
+        if (!disposed) failProtocol(error);
+      });
+  }
 
   const handleBootstrap = (
     frame: Extract<
@@ -687,8 +1326,9 @@ export function createWorkspaceRealtimeClient(
     >,
   ): void => {
     const existing = options.head.store.getSnapshot();
+    if (!outgoingReady) bootstrapWhileWaiting = true;
     assertDocumentFence(frame, documentId, existing.generation);
-    access = frame.kind === 'accepted' ? frame.access : access;
+    if (frame.kind !== 'needsFullSnapshot') access = frame.access;
     if (frame.kind === 'accepted') {
       const sync = base64ToBytes(frame.sync);
       const stateVector = base64ToBytes(
@@ -730,17 +1370,99 @@ export function createWorkspaceRealtimeClient(
           'MISSING_UPDATES_WITHOUT_AUTHORITY',
         );
       }
-      for (const update of frame.updates) applyAuthoritativeUpdate(update);
+      for (const update of frame.updates) {
+        if (applyAuthoritativeUpdate(update) === 'gap') break;
+      }
       const applied = options.head.store.getSnapshot();
       if (
-        applied.serverSequence !== frame.currentServerSeq ||
-        applied.stateHash !== frame.stateHash
+        applied.serverSequence! > frame.currentServerSeq ||
+        (applied.serverSequence === frame.currentServerSeq &&
+          applied.stateHash !== frame.stateHash)
       ) {
         throw new WorkspaceRealtimeProtocolError('RECONNECT_HEAD_MISMATCH');
       }
+      if (applied.serverSequence! < frame.currentServerSeq) {
+        resolveHandshake();
+        // Reconcile first, then retry pending local updates on the new head.
+        holdOutgoingUntilReconciled = true;
+        reconcileToHead(frame.currentServerSeq, frame.stateHash);
+        return;
+      }
+      // Already at the verified head: nothing to replay, so the socket is live.
+      publishApplied(
+        applied.generation!,
+        applied.serverSequence!,
+        applied.stateHash!,
+      );
     }
     resolveHandshake();
+    markConnectionSettled();
     pump();
+  };
+
+  const handleHeadAdvanced = (
+    frame: Extract<ServerFrame, { kind: 'headAdvanced' }>,
+  ): void => {
+    const head = options.head.store.getSnapshot();
+    if (frame.documentId !== documentId) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_IDENTITY_MISMATCH');
+    }
+    if ((frame.update === undefined) !== (frame.updateId === undefined)) {
+      throw new WorkspaceRealtimeProtocolError('HEAD_UPDATE_IDENTITY_INVALID');
+    }
+    if (head.generation !== null && frame.generation !== head.generation) {
+      retryFromServer();
+      return;
+    }
+    // Before bootstrap the handshake itself establishes the head.
+    if (head.serverSequence === null || head.stateHash === null) return;
+    if (frame.serverSeq <= head.serverSequence) {
+      if (
+        frame.serverSeq === head.serverSequence &&
+        frame.stateHash !== head.stateHash
+      ) {
+        throw new WorkspaceRealtimeProtocolError(
+          'DOCUMENT_STATE_HASH_MISMATCH',
+        );
+      }
+      if (frame.update !== undefined && frame.updateId !== undefined)
+        assertUpdateIdentity(
+          { ...frame, updateId: frame.updateId, update: frame.update },
+          base64ToBytes(frame.update),
+        );
+      return;
+    }
+    if (
+      frame.update !== undefined &&
+      frame.updateId !== undefined &&
+      frame.serverSeq === head.serverSequence + 1 &&
+      reconciliation === null
+    ) {
+      applyAuthoritativeUpdate({
+        documentId: frame.documentId,
+        generation: frame.generation,
+        updateId: frame.updateId,
+        update: frame.update,
+        serverSeq: frame.serverSeq,
+        stateHash: frame.stateHash,
+      });
+      return;
+    }
+    const target: ReconcileTarget = {
+      serverSeq: frame.serverSeq,
+      stateHash: frame.stateHash,
+    };
+    if (
+      frame.update === undefined &&
+      frame.serverSeq === head.serverSequence + 1 &&
+      reconciliation === null &&
+      reconcileTarget === null &&
+      isOwnStagedRow(head.stateHash, target)
+    ) {
+      waitForOwnRow(target);
+      return;
+    }
+    reconcileToHead(frame.serverSeq, frame.stateHash);
   };
 
   /**
@@ -755,7 +1477,7 @@ export function createWorkspaceRealtimeClient(
     const reauthorize = options.reauthorizeWebSocketProtocols;
     const revoked = (): void => {
       if (!disposed && epoch === socketEpoch)
-        options.head.setConnectivity('revoked');
+        options.head.setConnectivity('revoked', 'session-ended');
     };
     if (!reauthorize || rejected === null) {
       revoked();
@@ -778,19 +1500,160 @@ export function createWorkspaceRealtimeClient(
   };
 
   const retryFromServer = (): void => {
+    // Supersede even a still-pending bootstrap: it may describe the head from
+    // before an application-owned update committed. Preserve the start caller.
+    const resolve = resolveConnection;
+    const reject = rejectConnection;
+    connectionPromise = null;
+    resolveConnection = null;
+    rejectConnection = null;
     options.head.setConnectivity('reconnecting');
-    void connect().catch(() => undefined);
+    void connect().then(resolve ?? undefined, reject ?? (() => undefined));
   };
 
-  const handleFrame = (frame: ServerFrame): void => {
+  const handleSnapshotPointer = async (
+    frame: Extract<ServerFrame, { kind: 'snapshotPointer' }>,
+  ): Promise<void> => {
+    assertDocumentFence(frame, documentId, currentGeneration());
+    const epoch = socketEpoch;
+    const activeSocket = socket;
+    const endpoint = documentHttpOrigin(options.endpoint);
+    const url = new URL(frame.url, endpoint);
+    if (
+      url.origin !== endpoint.origin ||
+      url.pathname !==
+        '/rpc/documents/' + encodeURIComponent(documentId) + '/snapshot' ||
+      url.username ||
+      url.password ||
+      url.hash
+    ) {
+      throw new WorkspaceRealtimeProtocolError('DOCUMENT_SNAPSHOT_URL_INVALID');
+    }
+    const isCurrent = (): boolean =>
+      !disposed && epoch === socketEpoch && socket === activeSocket;
+    // A transient download failure costs a fresh handshake, never `failed`.
+    const retryHandshake = (minDelayMs = 0): void => {
+      socket = null;
+      socketProtocols = null;
+      clearSocketListeners();
+      releaseSocketInFlight();
+      activeSocket?.close(1000, 'workspace snapshot retry');
+      scheduleReconnectAfterLoss(minDelayMs);
+    };
+    const download = new AbortController();
+    snapshotDownload = download;
+    let buffer: ArrayBuffer;
+    try {
+      const response = await transport(download.signal, 'request', () =>
+        fetchDocument(url.toString(), {
+          cache: 'no-store',
+          redirect: 'error',
+          signal: download.signal,
+        }),
+      );
+      if (!isCurrent()) return;
+      if (!response.ok) {
+        const code =
+          response.status === 500 ? await readDocumentErrorCode(response) : null;
+        // A stop or dispose during the body read aborted it; nothing may retry.
+        if (!isCurrent()) return;
+        if (code === DOCUMENT_UPDATE_INTEGRITY) {
+          stopForDocumentIntegrity();
+          return;
+        }
+        if (response.status === 409) {
+          // The head moved past the pointer: nothing from it is applied, and
+          // the fresh handshake waits out the backoff like any other retry.
+          retryHandshake();
+          return;
+        }
+        if (response.status === 401 || response.status === 403) {
+          handleFrame({
+            kind: 'rejected',
+            reason: response.status === 401 ? 'unauthenticated' : 'forbidden',
+          });
+          return;
+        }
+        if (TRANSIENT_REPLAY_HTTP_STATUSES.has(response.status)) {
+          retryHandshake(
+            parseRetryAfter(response.headers.get('retry-after'), Date.now()) ??
+              0,
+          );
+          return;
+        }
+        throw new WorkspaceRealtimeProtocolError(
+          'DOCUMENT_SNAPSHOT_DOWNLOAD_FAILED',
+        );
+      }
+      buffer = await transport(download.signal, 'body', () =>
+        response.arrayBuffer(),
+      );
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (error instanceof CanonicalUpdateTransportError) {
+        retryHandshake();
+        return;
+      }
+      throw error;
+    } finally {
+      if (snapshotDownload === download) snapshotDownload = null;
+    }
+    if (!isCurrent()) return;
+    const bytes = new Uint8Array(buffer);
+    const matches =
+      bytes.byteLength === frame.byteLength &&
+      frame.digest === frame.snapshotUpdateDigest &&
+      `sha256:${await sha256Async(bytes)}` === frame.digest;
+    if (!isCurrent()) return;
+    if (!matches) {
+      throw new WorkspaceRealtimeProtocolError(
+        'DOCUMENT_SNAPSHOT_DIGEST_MISMATCH',
+      );
+    }
+    const stateVector = base64ToBytes(
+      frame.stateVector,
+      MAX_STATE_VECTOR_BYTES,
+    );
+    assertBootstrapUpdateCoversServerStateVector(
+      options.document,
+      bytes,
+      stateVector,
+    );
+    Y.applyUpdate(options.document.ydoc, bytes, REMOTE_WORKSPACE_ORIGIN);
+    access = frame.access;
+    queueCachedStateMissingFromServer(stateVector);
+    publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
+    resolveHandshake();
+    markConnectionSettled();
+    pump();
+  };
+
+  // The server quarantined the stored document. Terminal: local edits stay in
+  // IndexedDB, and only a user retry rejoins once the room has been reloaded.
+  const stopForDocumentIntegrity = (): void => {
+    options.head.setConnectivity('failed', 'document-integrity');
+    rejectHandshake(
+      new WorkspaceRealtimeProtocolError('DOCUMENT_INTEGRITY_FAILED'),
+    );
+    const stoppedSocket = socket;
+    socket = null;
+    socketProtocols = null;
+    clearSocketListeners();
+    releaseSocketInFlight();
+    stoppedSocket?.close(1000, 'document integrity');
+  };
+
+  const handleFrame = (frame: ServerFrame): void | Promise<void> => {
     switch (frame.kind) {
+      case 'snapshotPointer':
+        return handleSnapshotPointer(frame);
       case 'accepted':
       case 'needsFullSnapshot':
       case 'missingUpdates':
         handleBootstrap(frame);
         return;
-      case 'remoteUpdate':
-        applyAuthoritativeUpdate(frame);
+      case 'headAdvanced':
+        handleHeadAdvanced(frame);
         return;
       case 'updateAccepted':
         handleAcceptedUpdate(frame);
@@ -820,6 +1683,10 @@ export function createWorkspaceRealtimeClient(
         return;
       case 'kicked':
         assertDocumentFence(frame, documentId, currentGeneration());
+        if (frame.reason === 'document-integrity') {
+          stopForDocumentIntegrity();
+          return;
+        }
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`SESSION_REVOKED:${frame.reason}`),
         );
@@ -829,13 +1696,17 @@ export function createWorkspaceRealtimeClient(
           socket = null;
           socketProtocols = null;
           clearSocketListeners();
-          rejectedSocket?.close(4401, 'session revoked');
+          rejectedSocket?.close(CLOSE.unauthenticated, 'session revoked');
           if (frame.reason === 'unauthenticated')
             credentialRejected(rejectedProtocols);
           else options.head.setConnectivity('revoked');
         }
         return;
       case 'rejected':
+        if (frame.reason === 'document-integrity') {
+          stopForDocumentIntegrity();
+          return;
+        }
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`HELLO_REJECTED:${frame.reason}`),
         );
@@ -845,7 +1716,7 @@ export function createWorkspaceRealtimeClient(
           socket = null;
           socketProtocols = null;
           clearSocketListeners();
-          rejectedSocket?.close(4401, 'hello rejected');
+          rejectedSocket?.close(CLOSE.unauthenticated, 'hello rejected');
           if (frame.reason === 'unauthenticated')
             credentialRejected(rejectedProtocols);
           else
@@ -856,8 +1727,31 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
+  // Only claimed once nothing is owed from the cached-state diff, which only a
+  // state-vector bootstrap computes (queueCachedStateMissingFromServer).
+  const resumeCursor = (): ResumeCursor | null => {
+    const head = options.head.store.getSnapshot();
+    if (
+      head.generation === null ||
+      head.serverSequence === null ||
+      head.stateHash === null
+    )
+      return null;
+    if (
+      !outgoingReady ||
+      (cachedStateAtAttach !== null && cachedPendingUpdateId === null)
+    )
+      return null;
+    return {
+      generation: head.generation,
+      serverSeq: head.serverSequence,
+      stateHash: head.stateHash,
+    };
+  };
+
   const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (origin === REMOTE_WORKSPACE_ORIGIN || disposed) return;
+    if (origin === REMOTE_WORKSPACE_ORIGIN || disposed || !outgoingReady)
+      return;
     try {
       enqueueLocalUpdate(update);
       pump();
@@ -868,7 +1762,9 @@ export function createWorkspaceRealtimeClient(
 
   const attachDocument = (): void => {
     if (attached) return;
-    cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+    cachedStateAtAttach = outgoingReady
+      ? Y.encodeStateAsUpdate(options.document.ydoc)
+      : null;
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
   };
@@ -889,12 +1785,30 @@ export function createWorkspaceRealtimeClient(
     cancelReconnect?.();
     cancelReconnect = null;
     attachDocument();
+    if (!outgoingReady && !readinessPending && options.waitForPendingUpdates) {
+      readinessPending = true;
+      void options
+        .waitForPendingUpdates(outgoingReadinessController.signal)
+        .then(() => {
+          if (disposed) return;
+          outgoingReady = true;
+          // Include edits made during the wait, then ask for the server's vector
+          // after its original durable operation; never re-upload the old diff.
+          cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
+          if (bootstrapWhileWaiting) retryFromServer();
+        })
+        .catch((error: unknown) => {
+          readinessPending = false;
+          if (!disposed) failProtocol(error);
+        });
+    }
     const prior = options.head.store.getSnapshot();
     options.head.setConnectivity(
       prior.serverSequence === null ? 'connecting' : 'reconnecting',
     );
     const previous = socket;
     socket = null;
+    releaseSocketInFlight();
     socketProtocols = null;
     clearSocketListeners();
     previous?.close(1000, 'workspace reconnect');
@@ -913,11 +1827,29 @@ export function createWorkspaceRealtimeClient(
       }
       const nextSocket = createSocket(options.endpoint, protocols);
       socket = nextSocket;
+      const armHandshakeTimer = (delayMs: number, reason: string): void => {
+        clearHandshakeTimer();
+        const handshakeTimer = setTimer(() => {
+          if (cancelHandshakeTimer !== handshakeTimer) return;
+          cancelHandshakeTimer = null;
+          if (disposed || socket !== nextSocket || epoch !== socketEpoch)
+            return;
+          socket = null;
+          socketProtocols = null;
+          clearSocketListeners();
+          releaseSocketInFlight();
+          nextSocket.close(4408, reason);
+          scheduleReconnectAfterLoss();
+        }, delayMs);
+        cancelHandshakeTimer = handshakeTimer;
+      };
+      armHandshakeTimer(CONNECT_TIMEOUT_MS, 'workspace connect timeout');
       socketProtocols = protocols;
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-        const head = options.head.store.getSnapshot();
+        armHandshakeTimer(FIRST_FRAME_TIMEOUT_MS, 'workspace handshake timeout');
+        if (!outgoingReady) bootstrapWhileWaiting = true;
         nextSocket.send(
           JSON.stringify({
             kind: 'hello',
@@ -926,17 +1858,41 @@ export function createWorkspaceRealtimeClient(
             stateVector: bytesToBase64(
               Y.encodeStateVector(options.document.ydoc),
             ),
-            lastSeenServerSeq: head.serverSequence ?? 0,
+            cursor: resumeCursor(),
           }),
         );
       };
+      let pendingFrame: Promise<void> | null = null;
       const onMessage = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         try {
           const parsed = serverFrameSchema.parse(
             JSON.parse(socketMessageData(event)) as unknown,
           );
-          handleFrame(parsed);
+          // Any valid frame proves the server processed `hello`.
+          clearHandshakeTimer();
+          // A terminal stop jumps the queue: the server closes right after it,
+          // and a close seen first would be retried as a transient loss.
+          if (parsed.kind === 'kicked' || parsed.kind === 'rejected') {
+            void handleFrame(parsed);
+            return;
+          }
+          const process = () => {
+            if (disposed || socket !== nextSocket || epoch !== socketEpoch)
+              return;
+            return handleFrame(parsed);
+          };
+          const result = pendingFrame ? pendingFrame.then(process) : process();
+          if (result) {
+            const settled = result.catch((error: unknown) => {
+              if (!disposed && socket === nextSocket && epoch === socketEpoch)
+                failProtocol(error);
+            });
+            pendingFrame = settled;
+            void settled.then(() => {
+              if (pendingFrame === settled) pendingFrame = null;
+            });
+          }
         } catch (error) {
           failProtocol(error);
         }
@@ -946,30 +1902,35 @@ export function createWorkspaceRealtimeClient(
         socket = null;
         socketProtocols = null;
         clearSocketListeners();
-        inFlightUpdateId = null;
+        releaseSocketInFlight();
         const code = socketCloseCode(event);
-        if (code === 4401 || code === 4403) {
+        if (code === CLOSE.protocolRetired) {
+          options.head.setConnectivity('failed', 'protocol-retired');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('WORKSPACE_PROTOCOL_RETIRED'),
+          );
+          return;
+        }
+        if (code === CLOSE.protocolViolation) {
+          options.head.setConnectivity('failed');
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError(
+              'SERVER_REPORTED_PROTOCOL_VIOLATION',
+            ),
+          );
+          return;
+        }
+        if (code === CLOSE.unauthenticated || code === CLOSE.forbidden) {
           rejectHandshake(
             new WorkspaceRealtimeProtocolError('SESSION_REVOKED'),
           );
           // The server rechecks the socket's ORIGINAL credential, which a rotation or an expiry
           // invalidates without the session being over — so a 4401 is the session's to judge.
-          if (code === 4401) credentialRejected(protocols);
+          if (code === CLOSE.unauthenticated) credentialRejected(protocols);
           else options.head.setConnectivity('revoked');
           return;
         }
-        options.head.setConnectivity(
-          options.head.store.getSnapshot().serverSequence === null
-            ? 'offline'
-            : 'reconnecting',
-        );
-        rejectHandshake(
-          new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'),
-        );
-        cancelReconnect = scheduleReconnect(() => {
-          cancelReconnect = null;
-          void connect().catch(() => undefined);
-        });
+        scheduleReconnectAfterLoss();
       };
       nextSocket.addEventListener('open', onOpen);
       nextSocket.addEventListener('message', onMessage);
@@ -1002,12 +1963,13 @@ export function createWorkspaceRealtimeClient(
     return pending;
   }
 
-  return Object.freeze({
+  return {
     start: connect,
     retryConnection: connect,
     async dispose() {
       if (disposed) return;
       disposed = true;
+      outgoingReadinessController.abort();
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
@@ -1022,5 +1984,5 @@ export function createWorkspaceRealtimeClient(
       );
       options.head.setConnectivity('offline');
     },
-  });
+  };
 }

@@ -1,6 +1,6 @@
 import * as hb from 'harfbuzzjs';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
-import { createCacheScope } from '@repo/shared';
+import { createCacheScope, sha256Async } from '@repo/shared';
 import { loadHarfBuzz } from './loader';
 import { isCodepointCoveredByFont } from './coverageCheck';
 import { parseCssUnicodeRange } from './unicodeRange';
@@ -311,7 +311,7 @@ export async function registerFont(
   const italic = options.italic ?? DEFAULT_ITALIC;
   const subsetTag = options.subsetTag;
   const unicodeRange = options.unicodeRange;
-  const hash = await sha256Hex(buffer);
+  const hash = await sha256Async(buffer);
   // A workspace teardown while hashing retires this registration before it
   // owns browser/HarfBuzz resources.
   if (!fontCacheScope.isCurrent(generation)) return hash;
@@ -802,20 +802,3 @@ function makeStubFontFace(family: string): FontFace {
   return { family } as unknown as FontFace;
 }
 
-async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
-  const subtle = (globalThis as { crypto?: { subtle?: SubtleCrypto } }).crypto
-    ?.subtle;
-  if (!subtle) {
-    throw new Error(
-      'Web Crypto SubtleCrypto.digest is not available in this environment',
-    );
-  }
-  const digest = await subtle.digest('SHA-256', buffer);
-  const bytes = new Uint8Array(digest);
-  let hex = '';
-  for (let i = 0; i < bytes.length; i++) {
-    const byte = bytes[i] ?? 0;
-    hex += byte.toString(16).padStart(2, '0');
-  }
-  return hex;
-}

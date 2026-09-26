@@ -3,7 +3,7 @@ import {
   type CandidateResourceDigestV1,
   type CandidateResourceManifestV1,
 } from '@repo/engine/serialization';
-import { sha256Bytes } from '@repo/shared';
+import { sha256Async, sha256Bytes } from '@repo/shared';
 
 /** Opaque, run-scoped owner of verified physical candidate resource bodies. */
 declare const preparedCandidateResourceStoreBrand: unique symbol;
@@ -116,10 +116,7 @@ export function adoptPreparedCandidateResourceBody(
 async function webCryptoDigest(
   body: ArrayBuffer,
 ): Promise<CandidateResourceDigestV1> {
-  const digest = await crypto.subtle.digest('SHA-256', body);
-  return `sha256:${[...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')}`;
+  return `sha256:${await sha256Async(body)}`;
 }
 
 function waitForVerification(

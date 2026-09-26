@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  createAuthenticatedRpcLink,
-  RpcAuthenticationUnavailableError,
-} from '@/shared/api/rpcLink';
+import { createAuthenticatedRpcLink } from '@/shared/api/rpcLink';
+import { RequestAuthenticationUnavailableError } from '@/features/auth/authorizedFetch';
 import {
   createBrowserAuthSession,
   type RequestAuthorization,
@@ -206,7 +204,7 @@ describe('authenticated product RPC link', () => {
       url: 'https://api.crystal.test/rpc',
       session: withCookieRecovery({
         async getRequestAuthorization() {
-          throw new RpcAuthenticationUnavailableError();
+          throw new RequestAuthenticationUnavailableError();
         },
         invalidate: vi.fn(),
       }),
@@ -215,7 +213,7 @@ describe('authenticated product RPC link', () => {
 
     await expect(
       link.call(['frontierRun', 'start'], {}, { context: {} }),
-    ).rejects.toBeInstanceOf(RpcAuthenticationUnavailableError);
+    ).rejects.toBeInstanceOf(RequestAuthenticationUnavailableError);
     expect(fetch).not.toHaveBeenCalled();
   });
 

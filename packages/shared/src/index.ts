@@ -92,6 +92,7 @@ export {
   sha256,
   sha256Bytes,
 } from './canonicalJson';
+export { bytesToHex, sha256Async } from './utils/digest';
 export {
   EMPTY_MODIFIERS,
   hasMod,
