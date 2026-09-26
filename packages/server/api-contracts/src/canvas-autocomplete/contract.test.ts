@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CanvasAutocompleteCompleteRequestSchema,
+  CanvasAutocompleteCompleteResponseSchema,
+  CanvasAutocompleteReportRequestSchema,
   CanvasAutocompleteRequestSchema,
-  CanvasAutocompleteDecisionSchema,
+  CanvasAutocompleteLegacyDecisionSchema,
+  MAX_COMPLETE_REQUEST_BYTES,
   canvasAutocompleteContract,
 } from './contract';
 
@@ -226,17 +230,21 @@ it('accepts complete composition choices including none and rejects invalid prob
     inputTokens: 200,
     elapsedMs: 100,
   };
-  expect(CanvasAutocompleteDecisionSchema.parse(decision)).toEqual(decision);
+  expect(CanvasAutocompleteLegacyDecisionSchema.parse(decision)).toEqual(
+    decision,
+  );
   const { suitability: _legacyScore, ...directChoice } = choice;
   expect(
-    CanvasAutocompleteDecisionSchema.parse({
+    CanvasAutocompleteLegacyDecisionSchema.parse({
       ...decision,
       choices: [directChoice],
     }),
   ).toEqual({ ...decision, choices: [directChoice] });
   expect(
-    CanvasAutocompleteDecisionSchema.safeParse({ ...decision, choices: [] })
-      .success,
+    CanvasAutocompleteLegacyDecisionSchema.safeParse({
+      ...decision,
+      choices: [],
+    }).success,
   ).toBe(false);
   for (const key of [
     'probability',
@@ -245,7 +253,7 @@ it('accepts complete composition choices including none and rejects invalid prob
     'noneProbability',
   ]) {
     expect(
-      CanvasAutocompleteDecisionSchema.safeParse({
+      CanvasAutocompleteLegacyDecisionSchema.safeParse({
         ...decision,
         choices: [{ ...choice, [key]: 1.01 }],
       }).success,
@@ -284,7 +292,9 @@ it('accepts optional uncertain understanding and bounds its roles, hypotheses an
     elapsedMs: 10,
     understanding,
   };
-  expect(CanvasAutocompleteDecisionSchema.parse(decision)).toEqual(decision);
+  expect(CanvasAutocompleteLegacyDecisionSchema.parse(decision)).toEqual(
+    decision,
+  );
   for (const changed of [
     {
       ...understanding,
@@ -301,9 +311,118 @@ it('accepts optional uncertain understanding and bounds its roles, hypotheses an
     { ...understanding, roleCache: 'stale' },
   ])
     expect(
-      CanvasAutocompleteDecisionSchema.safeParse({
+      CanvasAutocompleteLegacyDecisionSchema.safeParse({
         ...decision,
         understanding: changed,
       }).success,
     ).toBe(false);
+});
+
+const completeRequest = {
+  workspaceId: 'workspace-1',
+  requestId: 'request-1',
+  shape: 'insert' as const,
+  prompt:
+    '<Crystal version="1">\n  <Page id="p1" name="Home">\n    <Rect id="a" x={0} y={0} w={10} h={10} />\n',
+  suffix: '  </Page>\n</Crystal>\n',
+  k: 3,
+};
+
+describe('canvas autocomplete completion contract', () => {
+  it('publishes complete and report next to the legacy select procedure', () => {
+    expect(canvasAutocompleteContract).toHaveProperty('complete');
+    expect(canvasAutocompleteContract).toHaveProperty('report');
+    expect(canvasAutocompleteContract).toHaveProperty('select');
+  });
+
+  it('accepts a bounded insert request and rejects a region on it', () => {
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.parse(completeRequest),
+    ).toEqual(completeRequest);
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.safeParse({
+        ...completeRequest,
+        region: 'x',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('requires a region for an edit request and caps k at 3 and editHistory at 8', () => {
+    const edit = {
+      ...completeRequest,
+      shape: 'edit' as const,
+      suffix: undefined,
+      region: '<Rect id="a" x={0} y={0} w={10} h={10} /><|cursor|>',
+      editHistory: ['--- a\n+++ b'],
+      k: 1,
+    };
+    expect(CanvasAutocompleteCompleteRequestSchema.parse(edit)).toEqual(edit);
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.safeParse({
+        ...edit,
+        region: undefined,
+      }).success,
+    ).toBe(false);
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.safeParse({
+        ...completeRequest,
+        k: 4,
+      }).success,
+    ).toBe(false);
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.safeParse({
+        ...edit,
+        editHistory: Array.from({ length: 9 }, () => 'd'),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects a request whose text exceeds the byte ceiling', () => {
+    const big = {
+      ...completeRequest,
+      prompt: 'x'.repeat(MAX_COMPLETE_REQUEST_BYTES + 1),
+    };
+    expect(CanvasAutocompleteCompleteRequestSchema.safeParse(big).success).toBe(
+      false,
+    );
+  });
+
+  it('bounds the response to k completions with a closed finish reason', () => {
+    const response = {
+      completions: [
+        {
+          text: '<Rect id="b" x={20} y={0} w={10} h={10} />\n',
+          finishReason: 'stop',
+          latencyMs: 210,
+        },
+      ],
+      timings: { totalMs: 230, providerMs: 210 },
+    };
+    expect(CanvasAutocompleteCompleteResponseSchema.parse(response)).toEqual(
+      response,
+    );
+    expect(
+      CanvasAutocompleteCompleteResponseSchema.safeParse({
+        ...response,
+        completions: [{ ...response.completions[0], finishReason: 'other' }],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a decision report and rejects an unknown decision', () => {
+    expect(
+      CanvasAutocompleteReportRequestSchema.parse({
+        workspaceId: 'w',
+        requestId: 'r',
+        decision: 'accepted',
+      }),
+    ).toEqual({ workspaceId: 'w', requestId: 'r', decision: 'accepted' });
+    expect(
+      CanvasAutocompleteReportRequestSchema.safeParse({
+        workspaceId: 'w',
+        requestId: 'r',
+        decision: 'liked',
+      }).success,
+    ).toBe(false);
+  });
 });

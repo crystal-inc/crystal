@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
-  CanvasAutocompleteDecision,
+  CanvasAutocompleteLegacyDecision,
   CanvasAutocompleteRequest,
 } from '@repo/api-contracts';
 import type { CanvasComposition } from '@/features/canvas-autocomplete/actionSpace';
@@ -23,7 +23,7 @@ const candidate: CanvasContinuation = {
   label: 'Set opacity to 0.5 on 1 matching element',
   context: 'Two matching opacity edits.',
 };
-const selected: CanvasAutocompleteDecision = {
+const selected: CanvasAutocompleteLegacyDecision = {
   kind: 'selected',
   candidateId: 'repeat_property',
   probability: 0.95,
@@ -90,7 +90,7 @@ describe('canvas autocomplete controller', () => {
     expect(controller.getSnapshot().suggestions).toEqual([first, second]);
   });
   it('cancels a pending follow-up without reviving it when Jev responds late', async () => {
-    const response = deferred<CanvasAutocompleteDecision>();
+    const response = deferred<CanvasAutocompleteLegacyDecision>();
     const next = { ...candidate, id: 'next', revision: 'revision-b' };
     const select = vi
       .fn()
@@ -183,7 +183,7 @@ describe('canvas autocomplete controller', () => {
   it.each(['invalidate', 'dismiss', 'off', 'clear', 'dispose'] as const)(
     'does not restore a suggestion after %s cancels a pending request',
     async (action) => {
-      const response = deferred<CanvasAutocompleteDecision>();
+      const response = deferred<CanvasAutocompleteLegacyDecision>();
       const { controller } = fixture({ select: () => response.promise });
       controller.setMode('jev');
       controller.offer(candidate);
@@ -314,7 +314,7 @@ describe('canvas autocomplete controller', () => {
   });
 
   it('stops waiting after the deadline without retrying or accepting a late result', async () => {
-    const response = deferred<CanvasAutocompleteDecision>();
+    const response = deferred<CanvasAutocompleteLegacyDecision>();
     const signals: AbortSignal[] = [];
     const { controller } = fixture({
       select: (_request, signal) => {
@@ -338,8 +338,8 @@ describe('canvas autocomplete controller', () => {
   });
 
   it('publishes only the latest response even when a cancelled transport still resolves', async () => {
-    const first = deferred<CanvasAutocompleteDecision>();
-    const second = deferred<CanvasAutocompleteDecision>();
+    const first = deferred<CanvasAutocompleteLegacyDecision>();
+    const second = deferred<CanvasAutocompleteLegacyDecision>();
     const signals: AbortSignal[] = [];
     const { controller } = fixture({
       select: (_request, signal) => {
@@ -386,7 +386,7 @@ describe('canvas autocomplete controller', () => {
   });
 });
 
-const composed: CanvasAutocompleteDecision = {
+const composed: CanvasAutocompleteLegacyDecision = {
   kind: 'composed',
   model: 'jev-1.13.0',
   inputTokens: 120,
@@ -497,7 +497,7 @@ it('compiles composed choices in catalogue order, not by cross-question probabil
 });
 
 it('never compiles a composition response after the editor invalidates it', async () => {
-  const response = deferred<CanvasAutocompleteDecision>();
+  const response = deferred<CanvasAutocompleteLegacyDecision>();
   const composition = compositionFixture();
   const { controller } = fixture({ select: () => response.promise });
   controller.setMode('jev');
@@ -511,7 +511,7 @@ it('never compiles a composition response after the editor invalidates it', asyn
 });
 
 it('allows the composition deadline but still cancels late responses', async () => {
-  const response = deferred<CanvasAutocompleteDecision>();
+  const response = deferred<CanvasAutocompleteLegacyDecision>();
   let requestSignal: AbortSignal | undefined;
   const composition = compositionFixture();
   const { controller } = fixture({

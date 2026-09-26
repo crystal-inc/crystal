@@ -249,18 +249,139 @@ const CanvasAutocompleteComposedDecisionSchema = z
   })
   .strict();
 
-export const CanvasAutocompleteDecisionSchema = z.discriminatedUnion('kind', [
-  CanvasAutocompleteSelectedDecisionSchema,
-  CanvasAutocompleteNoneDecisionSchema,
-  CanvasAutocompleteComposedDecisionSchema,
-]);
+export const CanvasAutocompleteLegacyDecisionSchema = z.discriminatedUnion(
+  'kind',
+  [
+    CanvasAutocompleteSelectedDecisionSchema,
+    CanvasAutocompleteNoneDecisionSchema,
+    CanvasAutocompleteComposedDecisionSchema,
+  ],
+);
 
+export type CanvasAutocompleteLegacyDecision = z.infer<
+  typeof CanvasAutocompleteLegacyDecisionSchema
+>;
+
+export const MAX_COMPLETE_REQUEST_BYTES = 64 * 1024;
+const MAX_EDIT_HISTORY_ENTRIES = 8;
+const encoder = new TextEncoder();
+
+export const CanvasAutocompleteShapeSchema = z.enum(['insert', 'edit']);
+export type CanvasAutocompleteShape = z.infer<
+  typeof CanvasAutocompleteShapeSchema
+>;
+
+export const CanvasAutocompleteCompleteRequestSchema = z
+  .object({
+    workspaceId: z.string().min(1).max(200),
+    requestId: z.string().min(1).max(80),
+    shape: CanvasAutocompleteShapeSchema,
+    /** FIM prefix, or for `edit` the whole window as current file content. */
+    prompt: z.string().min(1),
+    /** FIM suffix (insert only). */
+    suffix: z.string().optional(),
+    /** Editable region including the `<|cursor|>` marker (edit only). */
+    region: z.string().min(1).optional(),
+    /** Unified diffs, oldest first, newest last (edit only). */
+    editHistory: z
+      .array(z.string().min(1).max(8_000))
+      .max(MAX_EDIT_HISTORY_ENTRIES)
+      .optional(),
+    k: z.number().int().min(1).max(3),
+    maxTokens: z.number().int().min(1).max(2048).optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.shape === 'insert' && value.region !== undefined)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'an insert request has no region',
+      });
+    if (value.shape === 'edit' && value.region === undefined)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'an edit request needs a region',
+      });
+    if (value.shape === 'edit' && value.suffix !== undefined)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'an edit request has no suffix',
+      });
+    const bytes =
+      encoder.encode(value.prompt).byteLength +
+      encoder.encode(value.suffix ?? '').byteLength +
+      encoder.encode(value.region ?? '').byteLength +
+      (value.editHistory ?? []).reduce(
+        (sum, entry) => sum + encoder.encode(entry).byteLength,
+        0,
+      );
+    if (bytes > MAX_COMPLETE_REQUEST_BYTES)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `request text exceeds ${MAX_COMPLETE_REQUEST_BYTES} bytes`,
+      });
+  });
+export type CanvasAutocompleteCompleteRequest = z.infer<
+  typeof CanvasAutocompleteCompleteRequestSchema
+>;
+
+export const CanvasAutocompleteCompletionSchema = z
+  .object({
+    text: z.string(),
+    finishReason: z.enum(['stop', 'length', 'error']),
+    latencyMs: z.number().int().min(0),
+  })
+  .strict();
+export type CanvasAutocompleteCompletion = z.infer<
+  typeof CanvasAutocompleteCompletionSchema
+>;
+
+export const CanvasAutocompleteCompleteResponseSchema = z
+  .object({
+    completions: z.array(CanvasAutocompleteCompletionSchema).max(3),
+    timings: z
+      .object({
+        totalMs: z.number().int().min(0),
+        providerMs: z.number().int().min(0),
+      })
+      .strict(),
+  })
+  .strict();
+export type CanvasAutocompleteCompleteResponse = z.infer<
+  typeof CanvasAutocompleteCompleteResponseSchema
+>;
+
+export const CanvasAutocompleteDecisionSchema = z.enum([
+  'accepted',
+  'dismissed',
+  'ignored',
+  'superseded',
+  'rejected',
+]);
 export type CanvasAutocompleteDecision = z.infer<
   typeof CanvasAutocompleteDecisionSchema
+>;
+
+export const CanvasAutocompleteReportRequestSchema = z
+  .object({
+    workspaceId: z.string().min(1).max(200),
+    requestId: z.string().min(1).max(80),
+    decision: CanvasAutocompleteDecisionSchema,
+    rejection: z.string().max(80).optional(),
+  })
+  .strict();
+export type CanvasAutocompleteReportRequest = z.infer<
+  typeof CanvasAutocompleteReportRequestSchema
 >;
 
 export const canvasAutocompleteContract = {
   select: oc
     .input(CanvasAutocompleteRequestSchema)
-    .output(CanvasAutocompleteDecisionSchema),
+    .output(CanvasAutocompleteLegacyDecisionSchema),
+  complete: oc
+    .input(CanvasAutocompleteCompleteRequestSchema)
+    .output(CanvasAutocompleteCompleteResponseSchema),
+  report: oc
+    .input(CanvasAutocompleteReportRequestSchema)
+    .output(z.object({}).strict()),
 };
