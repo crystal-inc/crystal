@@ -219,13 +219,20 @@ from `@repo/api-contracts`; the product does not forward shared contract types.
 
 ## File exchange
 
-`features/crystal-file` moves a design in and out as a `.crystal` file, and
-every step of it is `@repo/crystal-format`'s. Export (`Export .crystal` in the
-editor's workspace menu and on a dashboard card) is `fromWorkspace` → `print`
-→ `collectAssets` → `pack` → `saveFile`. Import (`Import .crystal` on the
-dashboard, or a web drop on the workspace list) runs `unpack` and a strict
-`parse` first, so a refused file creates no workspace; it then populates a
-NEW workspace with `restoreAssets` and one
+`features/crystal-file` moves a design in and out as a `.crystal` file. Every
+FORMAT step is `@repo/crystal-format`'s; saving the file (`saveFile`) and
+registering the new workspace (`registerImportedWorkspace`) are this
+package's. Export (`Export .crystal` in the editor's workspace menu and on a
+dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` →
+`saveFile`. A dashboard export borrows the document without seeding it, so a
+workspace this device has never opened — one with no local copy — is refused
+(`CrystalExportError` `not-local`, shown as "Open this workspace once before
+exporting it.") rather than exported as an empty seed that would later merge
+into the server's document. Import (`Import .crystal` on the dashboard, or a
+web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
+before reading it, then runs `unpack` and a strict `parse`, and refuses a
+design with no pages, so a refused file creates no workspace; it then
+populates a NEW workspace with `restoreAssets` and one
 `applyPatch(diff(fromWorkspace(doc), parsed))`. What the workspace could not
 take is reported, not thrown: each `ApplyRejection` becomes an `Import`
 warning, and a rounding report counts the fractional `x y w h` values the
@@ -237,8 +244,7 @@ Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
 loads fonts by family from its cache / CDN and the product never calls
 `addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
 supported — the native host has no read-by-path capability, so the Tauri app
-imports through the button only. A dashboard export of a workspace never
-opened on this machine seeds and saves an empty `Page 1`.
+imports through the button only.
 
 ## The three layers, and the rule that keeps them apart
 
