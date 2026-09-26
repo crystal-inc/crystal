@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   classifyAutoLayoutLines,
   resolveAutoLayoutInsertionIndex,
+  resolveAutoLayoutInsertionSlot,
   resolveAutoLayoutStructuralIndex,
 } from '../../src/interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
 
@@ -31,6 +32,15 @@ describe('wrapped Auto Layout insertion policy', () => {
     expect(
       resolveAutoLayoutInsertionIndex(wrapped, 140, 70, 'horizontal', true),
     ).toBe(4);
+  });
+
+  it('names the chosen line so a row end differs from the next row start', () => {
+    expect(
+      resolveAutoLayoutInsertionSlot(wrapped, 140, 20, 'horizontal', true),
+    ).toEqual({ index: 2, line: 0 });
+    expect(
+      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true),
+    ).toEqual({ index: 2, line: 1 });
   });
 
   it('chooses the nearest line above, between, and below line bands', () => {

@@ -17,7 +17,6 @@ import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
   getCreationDefinitionByType,
-  getParentingConfigByType,
   isTextEditable,
   type BaseNode,
   type CreateNodeInit,
@@ -260,19 +259,8 @@ export class CreationHandler extends BaseInputHandler {
     // Defer authored insertion until the pointer crosses the drag threshold.
     // A plain click keeps its discrete-placement behavior.
     this.tracker.begin(worldPoint);
-    const parenting = getParentingConfigByType(config.type);
-    const candidateId = parenting.rootOnly
-      ? null
-      : findCanvasInsertionTarget(this.context, worldPoint);
-    const candidate = candidateId
-      ? this.context.state.getGraph().getNode(candidateId)
-      : null;
-    const parentId =
-      candidate &&
-      (parenting.allowedParentTypes === null ||
-        parenting.allowedParentTypes.includes(candidate.type))
-        ? candidateId
-        : null;
+    // The preview asks the commit's own placement rule about the would-be node.
+    const parentId = this.resolveParent(() => this.buildCreationNode());
     this.insertionPreview = parentId
       ? chooseAutoLayoutInsertion(this.context, parentId, worldPoint)
       : null;
@@ -755,9 +743,10 @@ export class CreationHandler extends BaseInputHandler {
 
   /**
    * The frame the drag started inside, when the guard rules allow this child
-   * type there (e.g. slice must live at root). `null` = document root.
+   * type there (e.g. slice must live at root). `null` = document root. A lazy
+   * child is built only when a candidate parent exists.
    */
-  private resolveParent(node: BaseNode): string | null {
+  private resolveParent(child: BaseNode | (() => BaseNode)): string | null {
     const graph = this.context.state.getGraph();
     const candidateParentId = findCanvasInsertionTarget(this.context, {
       x: this.startX,
@@ -767,7 +756,11 @@ export class CreationHandler extends BaseInputHandler {
       ? graph.getNode(candidateParentId)
       : null;
     return candidateParent &&
-      canAcceptChildInGraph(graph, candidateParent, node)
+      canAcceptChildInGraph(
+        graph,
+        candidateParent,
+        typeof child === 'function' ? child() : child,
+      )
       ? candidateParentId
       : null;
   }

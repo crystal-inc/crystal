@@ -746,6 +746,51 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
     expect(producer.build().autoLayoutMarks).toEqual([]);
   });
 
+  it('chooses a Wrap row end segment after that row, not at the next row start', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { width: 140, height: 120 },
+      children: {
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          wrap: true,
+          padding: { top: 10, right: 10, bottom: 10, left: 10 },
+          distribution: { mode: 'packed', gap: 20 },
+          counterAxis: { mode: 'auto', gap: 30 },
+        },
+      },
+    });
+    graph.addNode(frame);
+    for (const [x, y] of [
+      [10, 10],
+      [70, 10],
+      [10, 60],
+      [70, 60],
+    ] as const) {
+      graph.addNode(
+        createTestNode('rect', { transform: { x, y, width: 40, height: 20 } }),
+        frame.id,
+      );
+    }
+    const context = makeContext({}, { graph, activeTool: 'shapes' });
+    const rowEnd = chooseAutoLayoutInsertion(context, frame.id, {
+      x: 125,
+      y: 20,
+    });
+    expect(rowEnd).toMatchObject({ flowSlot: 2, structuralIndex: 2 });
+    expect(rowEnd?.segment).toEqual([
+      { x: 110, y: 10 },
+      { x: 110, y: 30 },
+    ]);
+    expect(
+      chooseAutoLayoutInsertion(context, frame.id, { x: 15, y: 70 })?.segment,
+    ).toEqual([
+      { x: 10, y: 60 },
+      { x: 10, y: 80 },
+    ]);
+  });
+
   it('emits no transient chrome when no gesture is active', () => {
     const chrome = new ChromeProducer(makeContext()).build();
     expect(chrome.marquee).toBeNull();

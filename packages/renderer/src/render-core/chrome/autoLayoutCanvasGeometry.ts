@@ -11,6 +11,7 @@ import type { BaseNode } from '@repo/engine/nodes';
 import {
   classifyAutoLayoutLines,
   type AutoLayoutInsertionItem,
+  type AutoLayoutInsertionSlot,
 } from '../../interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
 
 export type AutoLayoutCanvasSegment = readonly [Point, Point];
@@ -75,6 +76,8 @@ export interface AutoLayoutCanvasGeometry {
   /** Index by flow slot. Shared seams are the very same segments as gap handles.
    * At a Wrap boundary the canonical slot is the start of the following row. */
   readonly insertionSegments: readonly AutoLayoutCanvasSegment[];
+  /** [line][offset 0..items]: a Wrap row's own end slot, after its last item. */
+  readonly lineInsertionSegments: readonly (readonly AutoLayoutCanvasSegment[])[];
 }
 
 /** Project existing layout geometry only; this never runs a second flex solver. */
@@ -185,6 +188,7 @@ export function projectAutoLayoutCanvas(
   const gapBands: AutoLayoutGapBand[] = [];
   const gapHandles: AutoLayoutGapHandle[] = [];
   const insertionSegments: AutoLayoutCanvasSegment[] = [];
+  const lineInsertionSegments: AutoLayoutCanvasSegment[][] = [];
 
   const gap = (
     axis: AutoLayoutGapAxis,
@@ -226,14 +230,11 @@ export function projectAutoLayoutCanvas(
 
   for (const [row, line] of lines.entries()) {
     const first = line.items[0]!;
-    insertionSegments[line.start] = mainSegment(
-      mainStart(first),
-      line.crossStart,
-      line.crossEnd,
-    );
+    const own: AutoLayoutCanvasSegment[] = [];
+    own.push(mainSegment(mainStart(first), line.crossStart, line.crossEnd));
     for (let index = 1; index < line.items.length; index++) {
       const slot = line.start + index;
-      insertionSegments[slot] = gap(
+      own[index] = gap(
         'main',
         row,
         slot,
@@ -246,11 +247,13 @@ export function projectAutoLayoutCanvas(
           : 'Auto',
       );
     }
-    insertionSegments[line.start + line.items.length] = mainSegment(
-      mainEnd(line.items.at(-1)!),
-      line.crossStart,
-      line.crossEnd,
+    own.push(
+      mainSegment(mainEnd(line.items.at(-1)!), line.crossStart, line.crossEnd),
     );
+    lineInsertionSegments.push(own);
+    // Later rows overwrite this row's end slot with their own start slot.
+    for (const [offset, seam] of own.entries())
+      insertionSegments[line.start + offset] = seam;
   }
   for (let row = 0; row < lines.length - 1; row++) {
     const before = lines[row]!;
@@ -269,11 +272,11 @@ export function projectAutoLayoutCanvas(
     );
   }
   if (items.length === 0) {
-    insertionSegments.push(
-      horizontal
-        ? segment(left, top, left, bottom)
-        : segment(left, top, right, top),
-    );
+    const empty = horizontal
+      ? segment(left, top, left, bottom)
+      : segment(left, top, right, top);
+    insertionSegments.push(empty);
+    lineInsertionSegments.push([empty]);
   }
   return {
     contentQuad: quad(left, top, right, bottom),
@@ -282,20 +285,32 @@ export function projectAutoLayoutCanvas(
     gapBands,
     gapHandles,
     insertionSegments,
+    lineInsertionSegments,
   };
 }
 
-/** Project the slot selected by resolveAutoLayoutInsertionIndex, without a
- * second insertion policy. Callers retaining a projection can index its array. */
+/** Project a resolved slot without a second insertion policy. A bare index takes
+ * the canonical seam; a line-keyed slot keeps a Wrap row's end on that row. */
 export function insertionSegment(
   input: AutoLayoutCanvasInput,
-  slot: number,
+  slot: number | AutoLayoutInsertionSlot,
 ): AutoLayoutCanvasSegment | null {
   const geometry = projectAutoLayoutCanvas(input);
   if (!geometry) return null;
-  return (
-    geometry.insertionSegments[
-      Math.max(0, Math.min(Math.trunc(slot), input.items.length))
-    ] ?? null
+  const index = Math.max(
+    0,
+    Math.min(
+      Math.trunc(typeof slot === 'number' ? slot : slot.index),
+      input.items.length,
+    ),
   );
+  if (typeof slot !== 'number') {
+    const own = geometry.lineInsertionSegments[slot.line];
+    const start = geometry.lineInsertionSegments
+      .slice(0, slot.line)
+      .reduce((sum, line) => sum + line.length - 1, 0);
+    const seam = own?.[index - start];
+    if (seam) return seam;
+  }
+  return geometry.insertionSegments[index] ?? null;
 }

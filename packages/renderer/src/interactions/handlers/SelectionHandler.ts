@@ -7,6 +7,7 @@ import {
   resolveAutoLayoutCanvasState,
   type AutoLayoutPointer,
   type AutoLayoutCanvasHit,
+  type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
 import {
   screenDistanceToWorld,
@@ -483,6 +484,27 @@ export class SelectionHandler extends BaseInputHandler {
     };
   }
 
+  /** The spacing knob a press here would pick, with the arbitration it wins or loses. */
+  private spacingPressAt(
+    worldPoint: Point,
+    canvasPoint: Point,
+    bodyId?: string | null,
+    scene?: ReturnType<SelectionHandler['pointingScene']>,
+  ): { state: AutoLayoutCanvasState; winner: AutoLayoutCompetitor } | null {
+    const state = resolveAutoLayoutCanvasState(this.context, worldPoint);
+    if (!state?.editHit) return null;
+    return {
+      state,
+      winner: this.resolveSpacingWinner(
+        state.editHit,
+        worldPoint,
+        canvasPoint,
+        bodyId,
+        scene,
+      ),
+    };
+  }
+
   private resolveSpacingWinner(
     spacingHit: AutoLayoutCanvasHit,
     worldPoint: Point,
@@ -606,20 +628,17 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Arbitrate only when a visible AL control overlaps the press. Other
     // selections retain the established control/label dispatch untouched.
-    const spacingHit = resolveAutoLayoutCanvasState(
-      this.context,
+    const spacingPress = this.spacingPressAt(
       worldPoint,
-    )?.editHit;
+      { x: canvasX, y: canvasY },
+      rawHitId,
+      { graph, unindexed },
+    );
+    const spacingHit = spacingPress?.state.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
     const pressedLabelId = labelHitId;
-    if (spacingHit) {
-      spacingWinner = this.resolveSpacingWinner(
-        spacingHit,
-        worldPoint,
-        { x: canvasX, y: canvasY },
-        rawHitId,
-        { graph, unindexed },
-      );
+    if (spacingPress && spacingHit) {
+      spacingWinner = spacingPress.winner;
       if (spacingWinner !== 'label') labelHitId = null;
       const interaction =
         spacingWinner === 'spacing'
@@ -1008,6 +1027,17 @@ export class SelectionHandler extends BaseInputHandler {
       this.activeInteraction.onPointerMove(event, worldPoint, canvasRect);
       return;
     }
+    // The cursor promises what a press here does, so it asks the press's own
+    // arbitration; a winning knob keeps the controls beneath it silent. Knobs
+    // exist only past the cheap relevance gate, so an idle move pays nothing.
+    const spacingPress = this.autoLayoutPointerRelevant
+      ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY })
+      : null;
+    const spacingWins = spacingPress?.winner === 'spacing';
+    this.spacingInteraction.updateHoverCursor(
+      spacingWins ? spacingPress.state : null,
+    );
+    if (spacingWins) return;
     for (const interaction of this.interactions) {
       interaction.onHover?.(event, canvasRect);
     }
@@ -1131,6 +1161,13 @@ export class SelectionHandler extends BaseInputHandler {
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
     const task = interaction?.onPointerUp(event);
+    if (interaction === this.spacingInteraction) {
+      const canvasRect = canvas.getBoundingClientRect();
+      this.resumeAutoLayoutReveal({
+        x: event.clientX - canvasRect.left,
+        y: event.clientY - canvasRect.top,
+      });
+    }
 
     // Both settlements below are owed to a press that turned out to be a plain
     // CLICK — it never travelled and was not cancelled. The gesture is released
@@ -1162,6 +1199,17 @@ export class SelectionHandler extends BaseInputHandler {
     // resolved now would read geometry the release has not finished moving.
     if (completedClick) this.refreshHoverInPlace(event, canvas);
     return this.trackTerminalTask(task);
+  }
+
+  /**
+   * A finished spacing edit re-arms the band reveal where the pointer rests;
+   * the unchanged point would otherwise short-circuit the pointer update.
+   */
+  private resumeAutoLayoutReveal(
+    point: Point | null = this.autoLayoutCanvasPoint,
+  ): void {
+    if (point && !this.spacingInteraction.activeHit)
+      this.updateAutoLayoutPointer(point, true);
   }
 
   /** Re-derive hover for a pointer that has not moved, at its current position. */
@@ -1229,6 +1277,7 @@ export class SelectionHandler extends BaseInputHandler {
     this.activeInteraction = null;
     if (!interaction && this.spacingInteraction.activeHit) {
       this.spacingInteraction.cancel();
+      this.resumeAutoLayoutReveal();
       return { handled: true, releasePointer: false };
     }
     if (!interaction) return { handled: false, releasePointer: false };
@@ -1247,11 +1296,11 @@ export class SelectionHandler extends BaseInputHandler {
       button: pointerEvent.button,
       buttons: 0,
     });
-    return {
-      handled: true,
-      releasePointer: true,
-      task: this.trackTerminalTask(interaction.onPointerUp(cancellationEvent)),
-    };
+    const task = this.trackTerminalTask(
+      interaction.onPointerUp(cancellationEvent),
+    );
+    if (interaction === this.spacingInteraction) this.resumeAutoLayoutReveal();
+    return { handled: true, releasePointer: true, task };
   }
 
   private clearPendingShiftState(): void {
