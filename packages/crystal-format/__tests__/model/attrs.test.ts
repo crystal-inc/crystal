@@ -45,6 +45,23 @@ describe('attrsFromComponents', () => {
     expect(attrsFromComponents('rect', 'R', none.components).fill).toEqual([]);
   });
 
+  it('decides the hex shorthand from the canonicalized color, not the raw one, so the read is a fixed point', () => {
+    // 0.2 + Number.EPSILON is a few ulps off 0.2 — canonicalized to 4 decimals it IS
+    // exactly 0.2, which round-trips through 8-bit hex (0.2 * 255 = 51 exactly), but the
+    // RAW value does not survive that same round trip (51 / 255 !== 0.2 + Number.EPSILON).
+    // Deciding from the raw color would print an array here and only collapse to hex on a
+    // later read of the (by-then-canonicalized) value — a spurious diff on every sync.
+    const perturbed = createNode('rect', {
+      fills: { fills: [solidFill({ r: 0.2 + Number.EPSILON, g: 0.4, b: 0.6, a: 1 })] },
+    });
+    const attrs1 = attrsFromComponents('rect', 'R', perturbed.components);
+    expect(attrs1.fill).toBe('#336699');
+
+    const { components } = componentsFromAttrs('rect', attrs1, null);
+    const attrs2 = attrsFromComponents('rect', 'R', components);
+    expect(attrs2).toEqual(attrs1);
+  });
+
   it('prints corner radius as a number or a 4-tuple', () => {
     const uniform = createNode('rect', { cornerRadius: { cornerRadius: uniformValue(8) } });
     expect(attrsFromComponents('rect', 'R', uniform.components).radius).toBe(8);

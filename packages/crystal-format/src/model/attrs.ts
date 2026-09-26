@@ -23,7 +23,7 @@ import {
   type Stroke,
 } from '@repo/paint';
 import { canonicalJsonStringify, perCornerValue, uniformValue } from '@repo/shared';
-import { canonicalizeValue } from './numbers';
+import { canonicalNumber, canonicalizeValue } from './numbers';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
 export interface AttrDiagnostic {
@@ -183,14 +183,36 @@ function hexOf(color: { r: number; g: number; b: number; a: number }): string {
 }
 
 /**
- * `rgbaToHex`/`rgbaToHex8` quantize each channel to 8 bits, so a color whose
- * component isn't an exact multiple of `1/255` (e.g. `a: 0.5` → 127.5) comes
- * back slightly different after `hexToRgba(hexOf(color))`. The hex shorthand
- * is only sound when that round trip is exact — otherwise printing it would
- * silently change the node's actual color on the next parse.
+ * `attrsFromComponents` canonicalizes every printed number to 4 decimals
+ * (`canonicalNumber`) AFTER every `AttrSpec.read` runs — including whichever
+ * branch `fillSpec`/`strokeSpec` took — so the shorthand decision below has
+ * to be judged against THAT canonicalized color: whatever `attrsFromComponents`
+ * is about to print IS what the round-trip check must run on, or the decision
+ * and the printed value can disagree.
+ */
+function canonicalColor(color: { r: number; g: number; b: number; a: number }): { r: number; g: number; b: number; a: number } {
+  return { r: canonicalNumber(color.r), g: canonicalNumber(color.g), b: canonicalNumber(color.b), a: canonicalNumber(color.a) };
+}
+
+/**
+ * `rgbaToHex`/`rgbaToHex8` quantize each channel to 8 bits, so the hex
+ * shorthand is only sound when encoding then decoding a color reproduces it
+ * exactly — otherwise printing it would silently change the node's actual
+ * color on the next parse. `color` here is already the CANONICAL (4-decimal)
+ * value the caller is about to print, and the decoded `back` value is
+ * canonicalized the SAME way before comparing: `hexToRgba('#0b1020')` is
+ * `{ r: 11/255, g: 16/255, b: 32/255 }`, none of which sits on the 4-decimal
+ * grid, so comparing it directly against its own rounded self (`0.0431` vs
+ * `0.043137254901960784`) would always fail and wrongly print this ordinary,
+ * already-hex-exact color as an array. Canonicalizing `back` too restores the
+ * question to "does encoding then decoding this canonical color reproduce the
+ * SAME canonical color" — which an ordinary hex-native color (`#0b1020`) and
+ * a color a few ulps off a clean fraction (`0.2 + Number.EPSILON`, canonical
+ * `0.2`) both answer yes to immediately, while a genuinely lossy value
+ * (`a: 0.5` — `127.5` has no exact byte) still correctly answers no.
  */
 function hexRoundTrips(color: { r: number; g: number; b: number; a: number }): boolean {
-  const back = hexToRgba(hexOf(color));
+  const back = canonicalColor(hexToRgba(hexOf(color)));
   return back.r === color.r && back.g === color.g && back.b === color.b && back.a === color.a;
 }
 
@@ -203,7 +225,10 @@ const fillSpec: AttrSpec<'fills'> = {
     const fills = components.fills?.fills;
     if (fills === undefined) return undefined;
     const only = fills.length === 1 ? fills[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainSolid(only) && hexRoundTrips(only.paint.color)) return hexOf(only.paint.color);
+    if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
+      const canonical = canonicalColor(only.paint.color);
+      if (hexRoundTrips(canonical)) return hexOf(canonical);
+    }
     return fills as unknown as CrystalAttrValue;
   },
   write(value, draft) {
@@ -239,7 +264,10 @@ const strokeSpec: AttrSpec<'strokes'> = {
     const strokes = components.strokes?.strokes;
     if (strokes === undefined) return undefined;
     const only = strokes.length === 1 ? strokes[0]! : null;
-    if (only && only.paint.type === 'solid' && isPlainStroke(only) && hexRoundTrips(only.paint.color)) return hexOf(only.paint.color);
+    if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
+      const canonical = canonicalColor(only.paint.color);
+      if (hexRoundTrips(canonical)) return hexOf(canonical);
+    }
     return strokes as unknown as CrystalAttrValue;
   },
   write(value, draft, attrs) {
@@ -270,7 +298,7 @@ function strokeCompanion(attr: 'strokeWidth' | 'strokeAlign', pick: (s: Stroke) 
     read(components) {
       const strokes = components.strokes?.strokes;
       const only = strokes?.length === 1 ? strokes[0]! : null;
-      if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(only.paint.color)) return undefined;
+      if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(canonicalColor(only.paint.color))) return undefined;
       const value = pick(only);
       return value === defaultValue ? undefined : value;
     },

@@ -1,17 +1,18 @@
 import {
   canAcceptChildInGraph,
+  cloneTextDocFragment,
   createStandaloneTextFragment,
   type BaseNode,
   type NodeComponents,
   type OptionalComponentKey,
 } from '@repo/engine/nodes';
 import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
-import type { TokenId } from '@repo/engine/tokens';
+import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import { canonicalJsonStringify } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalPatch, CrystalPatchOp } from '../diff/patch';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
-import type { CrystalAttrs, CrystalNode, CrystalThemeGroup } from '../model/types';
+import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
 export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly ownedRoots: ReadonlySet<string> };
@@ -52,10 +53,40 @@ function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, 
   return container?.[key] ?? [];
 }
 
+/**
+ * A lossless copy of a live engine node for a cross-page move: every field as
+ * the source graph already holds it, reparented, with the ONE live Y-type a
+ * `BaseNode` shadow carries — `components.text.doc`, a `Y.XmlFragment` still
+ * attached to the SOURCE `Y.Doc` — replaced by a fresh detached clone. A
+ * `Y.XmlFragment` can have exactly one parent, so handing the source's own
+ * fragment to `target.addNode` would be wrong regardless of whether the
+ * target's text-write path happens to tolerate it today. Every other
+ * component is already a plain, structurally-shared POJO (`scene/shadow.ts`),
+ * so it needs no cloning to be written into a different `Y.Doc`.
+ */
+function cloneNodeForMove(node: BaseNode, parentId: string | null): BaseNode {
+  return {
+    ...node,
+    parentId,
+    components: node.components.text
+      ? { ...node.components, text: { ...node.components.text, doc: cloneTextDocFragment(node.components.text.doc) } }
+      : node.components,
+  };
+}
+
 class Writer {
   readonly rejected: ApplyRejection[] = [];
   readonly createdRoots: string[] = [];
-  readonly rejectedIds = new Set<string>();
+  /**
+   * Ids whose own `add` op in THIS patch was rejected — never created, so a
+   * later `add` naming one as `parentId` is genuinely missing its parent.
+   * Deliberately narrower than "every rejected id": a `set`/`move`/`text`/…
+   * rejection on an EXISTING node leaves that node exactly as it was, so it
+   * remains a perfectly valid parent for a later `add` and must not land
+   * here — and neither should a token's composite `setId/path` key, which
+   * lives in a different namespace entirely.
+   */
+  readonly notCreated = new Set<string>();
   applied = 0;
 
   constructor(
@@ -65,7 +96,6 @@ class Writer {
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
     this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
-    if (id !== undefined) this.rejectedIds.add(id);
   }
 
   graphOf(pageId: string): SceneGraph | undefined {
@@ -99,19 +129,25 @@ class Writer {
 
   add(op: Extract<CrystalPatchOp, { op: 'add' }>): void {
     const { node } = op;
+    const rejectAdd = (reason: ApplyRejection['reason'], message: string): void => {
+      this.notCreated.add(node.id);
+      this.reject(op, reason, message, node.id);
+    };
     const graph = this.graphOf(node.pageId);
-    if (!graph) return this.reject(op, 'missing-page', `page "${node.pageId}" does not exist`, node.id);
+    if (!graph) return rejectAdd('missing-page', `page "${node.pageId}" does not exist`);
+    // An id already live in SOME graph is a genuine collision — the node it names exists,
+    // so it is NOT "not created" and stays a valid parent for anything that references it.
     if (graph.getNode(node.id) || this.locate(node.id)) return this.reject(op, 'id-collision', `node "${node.id}" already exists`, node.id);
     const parent = node.parentId === null ? null : graph.getNode(node.parentId);
-    if (node.parentId !== null && (!parent || this.rejectedIds.has(node.parentId))) return this.reject(op, 'missing-parent', `parent "${node.parentId}" is missing`, node.id);
-    if (!this.owned(graph, node.parentId)) return this.reject(op, 'not-owned', `parent "${node.parentId}" is outside the agent's frames`, node.id);
+    if (node.parentId !== null && (!parent || this.notCreated.has(node.parentId))) return rejectAdd('missing-parent', `parent "${node.parentId}" is missing`);
+    if (!this.owned(graph, node.parentId)) return rejectAdd('not-owned', `parent "${node.parentId}" is outside the agent's frames`);
     const built = baseNodeFromCrystalNode(node);
-    if (built.diagnostics.length) return this.reject(op, 'invalid-attrs', built.diagnostics.map((d) => d.message).join('; '), node.id);
-    if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`, node.id);
+    if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
+    if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
     try {
-      graph.addNode(built.node, node.parentId, op.index);
+      graph.addNode(built.node, node.parentId, Math.max(0, op.index));
     } catch (error) {
-      return this.reject(op, 'engine-error', String(error), node.id);
+      return rejectAdd('engine-error', String(error));
     }
     if (node.parentId === null) this.createdRoots.push(node.id);
     this.applied += 1;
@@ -181,28 +217,34 @@ class Writer {
     }
     if (!this.owned(found.graph, op.id) || !this.owned(target, op.parentId)) return this.reject(op, 'not-owned', `"${op.id}" or its destination is outside the agent's frames`, op.id);
     if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
-    try {
-      if (target === found.graph) {
-        found.graph.moveNode(op.id, op.parentId, Math.max(0, Math.min(op.index, found.graph.getChildIds(op.parentId).length)));
-      } else {
-        // Cross-page: re-create the subtree in the target graph, parents first, then remove it from the source.
-        const subtree: CrystalNode[] = [];
-        const visit = (id: string): void => {
-          const current = found.graph.getNode(id);
-          if (!current) return;
-          subtree.push(crystalNodeFromBaseNode(current, op.pageId));
-          for (const child of found.graph.getChildIds(id)) visit(child);
-        };
-        visit(op.id);
-        found.graph.removeNode(op.id);
-        subtree.forEach((subtreeNode, i) => {
-          const built = baseNodeFromCrystalNode(i === 0 ? { ...subtreeNode, parentId: op.parentId } : subtreeNode);
-          target.addNode(built.node, i === 0 ? op.parentId : subtreeNode.parentId, i === 0 ? op.index : undefined);
-        });
+    const index = Math.max(0, op.index);
+    if (target === found.graph) {
+      found.graph.moveNode(op.id, op.parentId, Math.min(index, found.graph.getChildIds(op.parentId).length));
+    } else {
+      // Cross-page: clone the whole subtree losslessly (the engine's own BaseNode shadow,
+      // never a round trip through the Crystal attrs model — see `cloneNodeForMove`), add
+      // every node into the target graph PARENTS-FIRST, and remove the source subtree only
+      // once every add has landed. A failed add rolls back whatever already reached the
+      // target (the subtree root's `removeNode` cascades to its own new children there) and
+      // leaves the source completely untouched — the atomic never commits a half-moved
+      // subtree, whether it ultimately rolls the whole action back or not.
+      const subtree: BaseNode[] = [];
+      const visit = (id: string, parentId: string | null): void => {
+        const current = found.graph.getNode(id);
+        if (!current) return;
+        subtree.push(cloneNodeForMove(current, parentId));
+        for (const child of found.graph.getChildIds(id)) visit(child, id);
+      };
+      visit(op.id, op.parentId);
+      try {
+        subtree.forEach((n, i) => target.addNode(n, n.parentId, i === 0 ? index : undefined));
+      } catch (error) {
+        target.removeNode(subtree[0]!.id);
+        return this.reject(op, 'engine-error', String(error), op.id);
       }
-    } catch (error) {
-      return this.reject(op, 'engine-error', String(error), op.id);
+      found.graph.removeNode(op.id);
     }
+    if (op.parentId === null) this.createdRoots.push(op.id);
     this.applied += 1;
   }
 
@@ -237,6 +279,53 @@ class Writer {
     this.applied += 1;
   }
 
+  /**
+   * A patch that swaps two Token Set names emits two independent `tokenSet
+   * update` ops, each naming the OTHER set's CURRENT name — applying them in
+   * patch order would have the first collide with a name the second set
+   * still holds (`store.addSet`/`updateSet` reject a name already owned by a
+   * different set). Renaming every set that IS about to be renamed to a
+   * temporary, per-id-unique name up front frees every target name before
+   * any of the real renames run, so the FINAL names still land in patch
+   * order once the main loop reaches each op. Best-effort: if a temp rename
+   * itself fails for some other reason, the real rename below will fail the
+   * same way and be reported through the normal `engine-error` path.
+   */
+  prepareTokenSetRenames(patch: CrystalPatch): void {
+    const store = this.workspace.tokenStore;
+    for (const op of patch) {
+      if (op.op === 'tokenSet' && op.action === 'update' && op.name !== undefined && store.getSet(op.id)) {
+        store.updateSet(op.id, { name: `crystal-tmp-${op.id}` });
+      }
+    }
+  }
+
+  /**
+   * `store.setTokenSetStatus` is the MANUAL-OVERRIDE verb (see its own doc
+   * comment on `TokenStore`): asserting one set's override clears every
+   * active Token Theme AND rewrites every OTHER set's persisted status to
+   * whatever its Theme-derived EFFECTIVE status happened to be at that
+   * instant — silently freezing a Theme's override as a manual fallback for
+   * sets nobody asked to touch. There is no lower-level API that writes the
+   * persisted status alone (`ops/setOps.ts`'s `setTokenSetStatus` is the only
+   * writer of `ySetStatuses`), so this captures every set's manual fallback
+   * and the active Theme selections before the write, then restores both
+   * after. Restoring an unrelated set through the SAME verb is safe once the
+   * write below has cleared active Themes: with no Theme left to derive from,
+   * that set's "effective" status already equals its own persisted value, so
+   * re-asserting it is a same-value write regardless of iteration order.
+   */
+  setManualTokenSetStatus(id: string, status: TokenSetStatus): void {
+    const store = this.workspace.tokenStore;
+    const activeThemes = store.getActiveTokenThemes();
+    const manualStatuses = new Map(store.getSetOrder().map((setId) => [setId, store.getManualTokenSetStatus(setId)] as const));
+    store.setTokenSetStatus(id, status);
+    for (const [setId, manual] of manualStatuses) {
+      if (setId !== id) store.setTokenSetStatus(setId, manual);
+    }
+    for (const [groupId, themeId] of activeThemes) store.setActiveTokenTheme(groupId, themeId);
+  }
+
   tokenSet(op: Extract<CrystalPatchOp, { op: 'tokenSet' }>): void {
     const store = this.workspace.tokenStore;
     if (op.action === 'add') {
@@ -246,8 +335,11 @@ class Writer {
     } else if (op.action === 'remove') {
       store.removeSet(op.id);
     } else if (op.action === 'update') {
-      if (op.name !== undefined) store.updateSet(op.id, { name: op.name });
-      if (op.status !== undefined) store.setTokenSetStatus(op.id, op.status);
+      if (op.name !== undefined) {
+        const result = store.updateSet(op.id, { name: op.name });
+        if (!result.ok) return this.reject(op, 'engine-error', `token set "${op.id}": ${JSON.stringify(result)}`, op.id);
+      }
+      if (op.status !== undefined) this.setManualTokenSetStatus(op.id, op.status);
     } else {
       const result = store.reorderSets(op.order);
       if (!result.ok) return this.reject(op, 'engine-error', `token set reorder: ${JSON.stringify(result)}`);
@@ -288,12 +380,16 @@ class Writer {
     }
     for (const group of op.groups) {
       const themeIds = group.themes.map((t) => t.id);
-      if (store.getTokenThemeGroup(group.id)) store.updateTokenThemeGroup(group.id, { name: group.name, themeIds });
-      else store.addTokenThemeGroup({ id: group.id, name: group.name, themeIds });
+      const groupResult = store.getTokenThemeGroup(group.id)
+        ? store.updateTokenThemeGroup(group.id, { name: group.name, themeIds })
+        : store.addTokenThemeGroup({ id: group.id, name: group.name, themeIds });
+      if (!groupResult.ok) return this.reject(op, 'engine-error', `theme group "${group.id}": ${JSON.stringify(groupResult)}`, group.id);
       for (const theme of group.themes) {
         const sets = Object.entries(theme.sets).map(([setId, status]) => ({ setId, status }));
-        if (store.getTokenTheme(theme.id)) store.updateTokenTheme(theme.id, { name: theme.name, groupId: group.id, sets });
-        else store.addTokenTheme({ id: theme.id, name: theme.name, groupId: group.id, sets });
+        const themeResult = store.getTokenTheme(theme.id)
+          ? store.updateTokenTheme(theme.id, { name: theme.name, groupId: group.id, sets })
+          : store.addTokenTheme({ id: theme.id, name: theme.name, groupId: group.id, sets });
+        if (!themeResult.ok) return this.reject(op, 'engine-error', `theme "${theme.id}": ${JSON.stringify(themeResult)}`, theme.id);
       }
       if (group.activeThemeId === null) store.clearActiveTokenTheme(group.id);
       else store.setActiveTokenTheme(group.id, group.activeThemeId);
@@ -305,6 +401,7 @@ class Writer {
 export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
   const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
   await workspace.atomic(options.label, () => {
+    writer.prepareTokenSetRenames(patch);
     for (const op of patch) {
       switch (op.op) {
         case 'baseFontSize':

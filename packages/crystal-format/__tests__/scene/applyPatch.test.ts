@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { diff } from '../../src/diff/diff';
@@ -192,5 +192,133 @@ describe('applyPatch', () => {
     const bad = await applyPatch(doc, [{ op: 'tokenSet', action: 'reorder', order: ['b'] }], { label: 'bad reorder' });
     expect(bad.rejected).toHaveLength(1);
     expect(bad.rejected[0]!.reason).toBe('engine-error');
+  });
+
+  it('rolls back a failed cross-page move, leaving the source subtree intact and the target untouched', async () => {
+    const { page, model } = await open('ap-11');
+    let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
+    target = withNode(target, node('f', page, null, 'frame'));
+    target = withNode(target, node('a', page, 'f'));
+    target = withNode(target, node('b', page, 'f'));
+    await applyPatch(doc, diff(model, target), { label: 'seed' });
+    const before = fromWorkspace(doc);
+
+    const targetGraph = doc.getPage('two')!.sceneGraph;
+    const originalAddNode = targetGraph.addNode.bind(targetGraph);
+    let calls = 0;
+    const spy = vi.spyOn(targetGraph, 'addNode').mockImplementation((...args: Parameters<typeof originalAddNode>) => {
+      calls += 1;
+      if (calls === 2) throw new Error('boom');
+      return originalAddNode(...args);
+    });
+    try {
+      const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
+      expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['f', 'engine-error']]);
+    } finally {
+      spy.mockRestore();
+    }
+    // Nothing landed on the target and nothing left the source: the atomic never commits
+    // a half-moved subtree.
+    expect(documentEquals(fromWorkspace(doc), before)).toBe(true);
+  });
+
+  it('does not misreport an add under a node whose own `set` was rejected as missing-parent', async () => {
+    const { page, model } = await open('ap-12');
+    const seeded = withNode(model, node('user', page, null, 'frame'));
+    await applyPatch(doc, diff(model, seeded), { label: 'seed' });
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'set', id: 'user', attrs: { w: -1 }, unset: [] }, // rejected — 'user' still exists afterward
+        { op: 'add', node: node('child', page, 'user'), index: 0 }, // 'user' is a real, existing parent
+      ],
+      { label: 'mixed' },
+    );
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['user', 'invalid-attrs']]);
+    const after = fromWorkspace(doc);
+    expect(childrenOf(after, 'node:user')).toEqual(['child']);
+  });
+
+  it('swaps two token set names without any rejection', async () => {
+    const { model } = await open('ap-13');
+    void model;
+    await applyPatch(
+      doc,
+      [
+        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 0 },
+        { op: 'tokenSet', action: 'add', set: { id: 'b', name: 'B', status: 'enabled', tokens: [] }, index: 1 },
+      ],
+      { label: 'seed' },
+    );
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'tokenSet', action: 'update', id: 'a', name: 'B' },
+        { op: 'tokenSet', action: 'update', id: 'b', name: 'A' },
+      ],
+      { label: 'swap' },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(doc.tokenStore.getSet('a')?.name).toBe('B');
+    expect(doc.tokenStore.getSet('b')?.name).toBe('A');
+  });
+
+  it("updates one token set's status without clearing the active theme or disturbing another set's status", async () => {
+    const { model } = await open('ap-14');
+    const seeded: CrystalDocument = {
+      ...model,
+      tokenSets: [
+        { id: 'core', name: 'Core', status: 'enabled', tokens: [] },
+        { id: 'brand', name: 'Brand', status: 'disabled', tokens: [] },
+      ],
+      themeGroups: [
+        {
+          id: 'g',
+          name: 'G',
+          activeThemeId: 'light',
+          themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled', brand: 'disabled' } }],
+        },
+      ],
+    };
+    await applyPatch(doc, diff(model, seeded), { label: 'seed' });
+    const base = fromWorkspace(doc);
+    const target: CrystalDocument = { ...base, tokenSets: base.tokenSets.map((s) => (s.id === 'core' ? { ...s, status: 'reference-only' } : s)) };
+    const result = await applyPatch(doc, diff(base, target), { label: 'status' });
+    expect(result.rejected).toEqual([]);
+    expect(documentEquals(fromWorkspace(doc), target)).toBe(true);
+  });
+
+  it('clamps a negative index to zero for add and for a cross-page move', async () => {
+    const { page, model } = await open('ap-15');
+    let target: CrystalDocument = { ...model, pages: [...model.pages, { id: 'two', name: 'Two' }] };
+    target = withNode(target, node('x', page, null));
+    target = withNode(target, node('y', 'two', null));
+    await applyPatch(doc, diff(model, target), { label: 'seed' });
+
+    const addResult = await applyPatch(doc, [{ op: 'add', node: node('neg', page, null), index: -5 }], { label: 'neg-add' });
+    expect(addResult.rejected).toEqual([]);
+    expect(childrenOf(fromWorkspace(doc), `page:${page}`)).toEqual(['neg', 'x']);
+
+    const moveResult = await applyPatch(doc, [{ op: 'move', id: 'x', pageId: 'two', parentId: null, index: -9 }], { label: 'neg-move' });
+    expect(moveResult.rejected).toEqual([]);
+    expect(childrenOf(fromWorkspace(doc), 'page:two')).toEqual(['x', 'y']);
+  });
+
+  it('lets an agent keep owning a node it moves to become a new page root', async () => {
+    const { page, model } = await open('ap-16');
+    let seeded = withNode(model, node('mine', page, null, 'frame'));
+    seeded = withNode(seeded, node('child', page, 'mine', 'frame'));
+    await applyPatch(doc, diff(model, seeded), { label: 'seed' });
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'move', id: 'child', pageId: page, parentId: null, index: 0 },
+        { op: 'add', node: node('grandchild', page, 'child'), index: 0 },
+      ],
+      { label: 'agent', authority: { kind: 'agent', ownedRoots: new Set(['mine']) } },
+    );
+    expect(result.rejected).toEqual([]);
+    const after = fromWorkspace(doc);
+    expect(childrenOf(after, 'node:child')).toEqual(['grandchild']);
   });
 });

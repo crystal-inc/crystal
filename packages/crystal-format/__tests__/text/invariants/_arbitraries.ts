@@ -9,24 +9,7 @@ import { canonicalizeTextDoc } from '../../../src/text/richText';
 
 const finite = (min: number, max: number) => fc.double({ min, max, noNaN: true, noDefaultInfinity: true });
 const hex = fc.integer({ min: 0, max: 0xffffff }).map((n) => `#${n.toString(16).padStart(6, '0')}`);
-/**
- * A color channel already sitting on `canonicalNumber`'s own 4-decimal grid
- * (`model/numbers.ts`, `PRECISION = 1e4`). A raw `finite(0, 1)` channel can
- * land on a subnormal double (`5e-324` was one observed counterexample):
- * `fillSpec.read` decides NOT to hex-collapse a fill by round-tripping that
- * RAW, uncanonicalized color through 8-bit hex, correctly finds the subnormal
- * doesn't survive it, and returns the fills array — but `attrsFromComponents`
- * then canonicalizes every printed number, rounding that same subnormal to
- * exactly `0`. The array this arbitrary hands `applyPatch` therefore encodes
- * a color `fromWorkspace` could never itself produce: writing `{ r: 0, g: 0,
- * b: 0 }` back through the engine and reading it again passes `hexRoundTrips`
- * and collapses to `"#000000"`, so the round trip the invariant checks fails
- * on a value neither side of `applyPatch` would ever generate. Generating
- * channels pre-snapped to the grid `attrsFromComponents` normalizes to makes
- * the collapse decision and the canonicalized output agree unconditionally.
- */
-const colorChannel = fc.integer({ min: 0, max: 10000 }).map((n) => n / 10000);
-const rgba = fc.record({ r: colorChannel, g: colorChannel, b: colorChannel, a: fc.constantFrom(1, 0.5, 0.25) });
+const rgba = fc.record({ r: finite(0, 1), g: finite(0, 1), b: finite(0, 1), a: fc.constantFrom(1, 0.5, 0.25) });
 const idArb = fc.stringMatching(/^[a-z][a-z0-9]{0,6}$/);
 const nameArb = fc.string({ maxLength: 12 });
 /**
