@@ -125,6 +125,11 @@ test('every registry row names one concrete oracle and primary owner', () => {
     const [ownerPath, anchor] = entry.owner.split('#', 2);
     assert.ok(ownerPath);
     assert.ok(anchor, `${entry.id} owner has no test-case anchor`);
+    // Open probes and scope decisions cite local research notes, not a
+    // tracked test file, so there is nothing in the checkout to open.
+    if (entry.layer === 'external-probe' || entry.layer === 'out-of-scope') {
+      continue;
+    }
     const ownerUrl = new URL(`../../../../${ownerPath}`, import.meta.url);
     assert.equal(
       existsSync(ownerUrl),
