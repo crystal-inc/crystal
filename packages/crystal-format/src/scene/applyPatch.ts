@@ -9,7 +9,7 @@ import {
 import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
-import type { CrystalPatch, CrystalPatchOp } from '../diff/patch';
+import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
 import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
 import { sameCanonical as same } from '../model/canonical';
@@ -46,6 +46,8 @@ export interface ApplyOptions {
 }
 
 const COLLECTION_KEYS = new Set<keyof NodeComponents>(['fills', 'strokes', 'effects']);
+/** Components that change `canAcceptChild`'s answer for a node as a parent or as a child. */
+const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>(['instance', 'componentSet', 'componentVariant']);
 
 /** Reads `components[key][key]` — every collection component nests its array under its own key. */
 function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, key: K): readonly CollectionItem<K>[] {
@@ -138,6 +140,35 @@ class Writer {
     return this.authority.ownedRoots.has(root) || this.createdRoots.includes(root);
   }
 
+  dispatch(op: CrystalPatchOp): void {
+    switch (op.op) {
+      case 'baseFontSize':
+        this.workspace.tokenStore.setBaseFontSize(op.value);
+        this.applied += 1;
+        return;
+      case 'page':
+        return this.page(op);
+      case 'add':
+        return this.add(op);
+      case 'remove':
+        return this.remove(op);
+      case 'set':
+        return this.set(op);
+      case 'text':
+        return this.text(op);
+      case 'move':
+        return this.move(op);
+      case 'reorder':
+        return this.reorder(op);
+      case 'tokenSet':
+        return this.tokenSet(op);
+      case 'token':
+        return this.token(op);
+      case 'themes':
+        return this.themes(op);
+    }
+  }
+
   add(op: Extract<CrystalPatchOp, { op: 'add' }>): void {
     const { node } = op;
     const rejectAdd = (reason: ApplyRejection['reason'], message: string): void => {
@@ -188,6 +219,17 @@ class Writer {
       const a = before.attrs[spec.attr];
       const b = after[spec.attr];
       if ((a === undefined) !== (b === undefined) || (a !== undefined && !same(a, b))) dirty.add(spec.component);
+    }
+    // A component-system marker decides where the node may sit and what it may hold, so
+    // changing one re-runs placement against the parent and every existing child.
+    if ([...dirty].some((key) => PLACEMENT_COMPONENTS.has(key))) {
+      const candidate: BaseNode = { ...node, name: built.name, components: built.components };
+      const parent = graph.getParent(op.id);
+      if (parent && !canAcceptChildInGraph(graph, parent, candidate)) {
+        return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}" after this change`, op.id);
+      }
+      const child = graph.getChildren(op.id).find((c) => !canAcceptChildInGraph(graph, candidate, c));
+      if (child) return this.reject(op, 'cannot-accept-child', `"${op.id}" cannot contain its child "${child.id}" after this change`, op.id);
     }
     if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
     for (const key of dirty) {
@@ -291,7 +333,11 @@ class Writer {
   page(op: Extract<CrystalPatchOp, { op: 'page' }>): void {
     if (op.action === 'add') {
       if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
+      const others = this.workspace.getPages().map((page) => page.id);
       this.workspace.addPage(op.name, { id: op.id });
+      // `addPage` always appends; an earlier index is a reorder of the visible page list.
+      const at = Math.max(0, Math.min(op.index, others.length));
+      if (at < others.length) this.workspace.reorderPages([...others.slice(0, at), op.id, ...others.slice(at)]);
     } else if (op.action === 'rename') {
       if (!this.workspace.getPage(op.id)) return this.reject(op, 'missing-page', `page "${op.id}" does not exist`, op.id);
       this.workspace.renamePage(op.id, op.name);
@@ -498,7 +544,11 @@ class Writer {
         }
       }
       if (group.activeThemeId === null) store.clearActiveTokenTheme(group.id);
-      else if (!failedThemeIds.has(group.activeThemeId)) store.setActiveTokenTheme(group.id, group.activeThemeId);
+      else if (!group.themes.some((theme) => theme.id === group.activeThemeId)) {
+        // `setActiveTokenTheme` THROWS for a theme outside the group; validate first.
+        this.reject(op, 'engine-error', `theme group "${group.id}": active theme "${group.activeThemeId}" is not one of its themes`, group.id);
+        ok = false;
+      } else if (!failedThemeIds.has(group.activeThemeId)) store.setActiveTokenTheme(group.id, group.activeThemeId);
     }
     if (ok) this.applied += 1;
   }
@@ -509,41 +559,14 @@ export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, o
   await workspace.atomic(options.label, () => {
     writer.prepareTokenSetRenames(patch);
     for (const op of patch) {
-      switch (op.op) {
-        case 'baseFontSize':
-          workspace.tokenStore.setBaseFontSize(op.value);
-          writer.applied += 1;
-          break;
-        case 'page':
-          writer.page(op);
-          break;
-        case 'add':
-          writer.add(op);
-          break;
-        case 'remove':
-          writer.remove(op);
-          break;
-        case 'set':
-          writer.set(op);
-          break;
-        case 'text':
-          writer.text(op);
-          break;
-        case 'move':
-          writer.move(op);
-          break;
-        case 'reorder':
-          writer.reorder(op);
-          break;
-        case 'tokenSet':
-          writer.tokenSet(op);
-          break;
-        case 'token':
-          writer.token(op);
-          break;
-        case 'themes':
-          writer.themes(op);
-          break;
+      // One op's unexpected engine throw is that op's rejection, never the whole patch's:
+      // an escaping error would roll the entire atomic back. (A throw part-way through an
+      // op can leave that op's earlier writes in place — Yjs has no nested rollback — so
+      // each op validates before it writes, and this guard is the backstop.)
+      try {
+        writer.dispatch(op);
+      } catch (error) {
+        writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
       }
     }
   });
