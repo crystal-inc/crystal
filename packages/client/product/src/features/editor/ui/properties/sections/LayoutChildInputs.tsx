@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { useAutoLayoutCanvasPreview } from '../hooks/useAutoLayoutCanvasPreview';
 import { Anchor, Ruler } from '@repo/ui-kit/icons';
-import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useLayoutChild } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import type { FlexItemSizing } from '@repo/engine/layout';
 import type { ValueSource } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/tokens';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
@@ -20,12 +18,6 @@ import {
   valueOrFallback,
   type WithMixed,
 } from '@/features/editor/core/utils/mixed';
-
-const SIZING_OPTIONS: { value: FlexItemSizing; label: string }[] = [
-  { value: 'fixed', label: 'Fixed' },
-  { value: 'hug', label: 'Hug' },
-  { value: 'fill', label: 'Fill' },
-];
 
 const MIN_WIDTH_TARGET: BindingTarget = {
   kind: 'transform',
@@ -52,10 +44,6 @@ export function LayoutChildInputs({
   const {
     isInsideAutoLayout,
     values,
-    setWidthSizing,
-    setHeightSizing,
-    widthFillUnavailable,
-    heightFillUnavailable,
     setIsAbsolute,
     setMinWidth,
     setMaxWidth,
@@ -121,44 +109,6 @@ export function LayoutChildInputs({
         </div>
       }
     >
-      <Properties.Field>
-        <Properties.Grid>
-          <LabeledSelect
-            label='W'
-            ariaLabel='Layout child width sizing'
-            value={values!.widthSizing}
-            onChange={setWidthSizing}
-            onOptionActivity={(value) =>
-              value === null
-                ? preview.clear()
-                : preview.show({
-                    kind: 'child-sizing',
-                    axis: 'horizontal',
-                    value: value as FlexItemSizing,
-                  })
-            }
-            options={SIZING_OPTIONS}
-            disabled={widthFillUnavailable}
-          />
-          <LabeledSelect
-            label='H'
-            ariaLabel='Layout child height sizing'
-            value={values!.heightSizing}
-            onChange={setHeightSizing}
-            onOptionActivity={(value) =>
-              value === null
-                ? preview.clear()
-                : preview.show({
-                    kind: 'child-sizing',
-                    axis: 'vertical',
-                    value: value as FlexItemSizing,
-                  })
-            }
-            options={SIZING_OPTIONS}
-            disabled={heightFillUnavailable}
-          />
-        </Properties.Grid>
-      </Properties.Field>
       {limitsOpen && (
         <Properties.Field>
           <Properties.Grid>
@@ -303,42 +253,5 @@ function SizeLimitInput({
         )}
       </InputRow>
     </div>
-  );
-}
-
-interface LabeledSelectProps<T extends string> {
-  label: string;
-  ariaLabel: string;
-  value: WithMixed<T>;
-  onChange: (next: T) => void;
-  options: readonly { value: T; label: string }[];
-  disabled?: boolean;
-  onOptionActivity?: (value: string | null) => void;
-}
-
-/** Label + the shared `Select`, laid out on a `Properties.Row` — same prefix
- *  pattern as the numeric property inputs, no bespoke `<select>` styling. */
-function LabeledSelect<T extends string>({
-  label,
-  ariaLabel,
-  value,
-  onChange,
-  options,
-  disabled,
-  onOptionActivity,
-}: LabeledSelectProps<T>) {
-  return (
-    <Properties.Row label={label}>
-      <Select
-        aria-label={ariaLabel}
-        value={isMixed(value) ? '__mixed__' : value}
-        placeholder={isMixed(value) ? 'Mixed' : undefined}
-        onChange={(v) => onChange(v as T)}
-        options={[...options]}
-        onOptionActivity={onOptionActivity}
-        disabled={disabled}
-        className='ml-2 flex-1'
-      />
-    </Properties.Row>
   );
 }

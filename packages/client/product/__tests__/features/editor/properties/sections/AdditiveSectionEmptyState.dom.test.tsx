@@ -44,9 +44,7 @@ async function renderForRect(section: ReactElement, radius?: number) {
 function AppearanceCornerHarness() {
   const targets = useResolvedNodeTargets(['rect']);
   const selection = createPropertyPanelSelection(targets);
-  return (
-    <CornerRadiusInputs selection={selection} />
-  );
+  return <CornerRadiusInputs selection={selection} />;
 }
 
 async function expectLocked(
@@ -94,7 +92,6 @@ describe('additive property sections — empty state', () => {
     ).toBeNull();
     expect(screen.getByLabelText('Corner radius')).toBeTruthy();
   });
-
 
   it('offers only the expand control until the corners are expanded', async () => {
     await renderForRect(<AppearanceCornerHarness />, 12);
@@ -166,7 +163,6 @@ describe('additive property sections — empty state', () => {
     await user.click(smoothing);
     expect(smoothing.getAttribute('aria-pressed')).toBe('true');
   });
-
 
   it('keeps Effects closed until an effect is chosen from the header picker', async () => {
     const { user } = await renderForRect(

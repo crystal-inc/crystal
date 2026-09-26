@@ -59,6 +59,12 @@ export function Value(props: ValueProps) {
       el.select();
     }
   }, []);
+  // Leaving editing (Enter/Escape) swaps the same <input> to the read-only
+  // display while it still holds focus; release it so canvas shortcuts such as
+  // Cmd+Z reach the editor instead of an input that can no longer be typed in.
+  const releaseDisplayFocus = useCallback((el: HTMLInputElement | null) => {
+    if (el && el === el.ownerDocument.activeElement) el.blur();
+  }, []);
   // Mirror the draft + commit fn into refs SYNCHRONOUSLY (in render), so the
   // unmount-only cleanup below reads the CURRENT draft. This must be a render
   // write, not an effect: an effect lags one render, so an input that unmounts
@@ -206,6 +212,7 @@ export function Value(props: ValueProps) {
   return (
     <input
       {...props}
+      ref={releaseDisplayFocus}
       type='text'
       readOnly
       value={state.displayValue}

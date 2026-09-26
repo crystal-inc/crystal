@@ -18,6 +18,8 @@ export interface AutoLayoutSelectionValues {
   readonly horizontalAlignment: WithMixed<FlexAlignment>;
   readonly verticalAlignment: WithMixed<FlexAlignment>;
   readonly distribution: WithMixed<FlexDistribution>;
+  /** `auto` when the frame spaces by distribution, whichever mode it uses. */
+  readonly gapMode: WithMixed<FlexGapMode>;
   readonly paddingTop: WithMixed<number>;
   readonly paddingRight: WithMixed<number>;
   readonly paddingBottom: WithMixed<number>;
@@ -33,6 +35,8 @@ export interface AutoLayoutSelectionValues {
   readonly counterAxisLinkedGap: WithMixed<number>;
   readonly counterAxisMode: WithMixed<FlexCounterAxisMode>;
 }
+
+export type FlexGapMode = 'fixed' | 'auto';
 
 export interface AutoLayoutSelectionState {
   readonly hasAutoLayout: boolean;
@@ -72,6 +76,12 @@ export function reduceAutoLayoutSelection(
         complete.map((value) => value.alignment.vertical),
       ),
       distribution: common(complete.map((value) => value.distribution.mode)),
+      gapMode: common(
+        complete.map(
+          (value): FlexGapMode =>
+            value.distribution.mode === 'packed' ? 'fixed' : 'auto',
+        ),
+      ),
       paddingTop: common(complete.map((value) => value.padding.top)),
       paddingRight: common(complete.map((value) => value.padding.right)),
       paddingBottom: common(complete.map((value) => value.padding.bottom)),

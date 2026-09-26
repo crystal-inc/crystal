@@ -3,6 +3,7 @@ import type { SharedEngineContext } from '@repo/renderer';
 import { LocalScene } from '@repo/engine/scene';
 import { publishCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode, createTestComponentIndex } from '@repo/engine/testing';
 import {
@@ -33,6 +34,16 @@ interface ChildPatch {
   readonly maxWidth?: number;
 }
 
+/** The W/H sizing chevrons plus the child limits, as the panel stacks them. */
+function SizingAndChildInputs(props: ComponentProps<typeof LayoutChildInputs>) {
+  return (
+    <>
+      <TransformInputs {...props} />
+      <LayoutChildInputs {...props} />
+    </>
+  );
+}
+
 afterEach(() => {
   cleanup();
   publishCurrentCanvasEngine(null);
@@ -41,7 +52,7 @@ afterEach(() => {
 
 async function renderFixture(
   selectedId: 'parent' | 'child',
-  component: typeof LayoutChildInputs | typeof TransformInputs,
+  component: typeof LayoutChildInputs,
   childSizing: 'fixed' | 'fill',
   parentLayout: FlexLayout = hugLayout,
   childPatch: ChildPatch = {},
@@ -136,7 +147,7 @@ describe('auto-layout sizing transitions', () => {
   it('publishes hover/focus previews and clears them on dismissal and unmount without history', async () => {
     const { user, doc, undoBefore, graph, unmount } = await renderFixture(
       'child',
-      LayoutChildInputs,
+      SizingAndChildInputs,
       'fixed',
       hugLayout,
       { maxWidth: 400 },
@@ -151,9 +162,7 @@ describe('auto-layout sizing transitions', () => {
       settleApplied: async () => true,
       autoLayoutPreview: { setPreview, clearPreview },
     });
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     await user.hover(screen.getByRole('option', { name: 'Fill' }));
     expect(setPreview).toHaveBeenLastCalledWith({
       target: { kind: 'node', nodeId: 'child' },
@@ -165,15 +174,13 @@ describe('auto-layout sizing transitions', () => {
     expect(doc.undo.undoStackLength).toBe(undoBefore);
     await user.keyboard('{Escape}');
     expect(clearPreview).toHaveBeenCalled();
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('option', { name: 'Fixed' }),
       ),
     );
-    await user.keyboard('{ArrowDown}{ArrowDown}');
+    await user.keyboard('{ArrowDown}');
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('option', { name: 'Fill' }),
@@ -212,7 +219,7 @@ describe('auto-layout sizing transitions', () => {
   it('shows the same resulting width on canvas hover and the committed panel edit', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      LayoutChildInputs,
+      TransformInputs,
       'fixed',
     );
     const pageId = doc.getPages()[0]!.id;
@@ -236,9 +243,7 @@ describe('auto-layout sizing transitions', () => {
       settleApplied: async () => true,
       autoLayoutPreview: store,
     });
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     await user.hover(screen.getByRole('option', { name: 'Fill' }));
     const preview = store.resolve()[0]!;
     expect(preview.label).toBe('200');
@@ -290,13 +295,14 @@ describe('auto-layout sizing transitions', () => {
       settleApplied: async () => true,
       autoLayoutPreview: store,
     });
-    const toggle = screen.getByRole('button', { name: /Height sizing: Fixed/ });
-    await user.hover(toggle);
+    await user.click(screen.getByRole('combobox', { name: 'Height sizing' }));
+    const hug = screen.getByRole('option', { name: 'Hug' });
+    await user.hover(hug);
     const preview = store.resolve()[0];
     expect(preview).toBeDefined();
     const previewHeight = preview!.points[2].y - preview!.points[1].y;
     expect(graph.getNode('parent')?.components.transform.height).toBe(40);
-    await user.click(toggle);
+    await user.click(hug);
     await waitFor(() =>
       expect(
         graph.getNode('parent')?.components.children?.flexLayout?.sizing
@@ -314,13 +320,11 @@ describe('auto-layout sizing transitions', () => {
   it('makes a child Fill edit win over parent Hug and reflows in the same receipt', async () => {
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      LayoutChildInputs,
+      TransformInputs,
       'fixed',
     );
 
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     await user.click(screen.getByRole('option', { name: 'Fill' }));
 
     await waitFor(() => {
@@ -371,9 +375,8 @@ describe('auto-layout sizing transitions', () => {
       fixedParent,
     );
 
-    await user.click(
-      screen.getByRole('button', { name: /Width sizing: Fixed/i }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
+    await user.click(screen.getByRole('option', { name: 'Hug' }));
 
     await waitFor(() => {
       expect(
@@ -516,16 +519,14 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph } = await renderFixture(
       'child',
-      LayoutChildInputs,
+      TransformInputs,
       'fixed',
       crossHugParent,
       { verticalSizing: 'fixed' },
       { verticalSizing: 'fixed' },
     );
 
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child height sizing' }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Height sizing' }));
     await user.click(screen.getByRole('option', { name: 'Fill' }));
 
     await waitFor(() => {
@@ -546,16 +547,14 @@ describe('auto-layout sizing transitions', () => {
     };
     const { user, graph, doc, undoBefore } = await renderFixture(
       'child',
-      LayoutChildInputs,
+      TransformInputs,
       'fixed',
       crossHugParent,
       { verticalSizing: 'fixed' },
       { verticalSizing: 'fill' },
     );
 
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child height sizing' }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Height sizing' }));
     await user.click(screen.getByRole('option', { name: 'Fill' }));
 
     await waitFor(() => {
@@ -604,9 +603,8 @@ describe('auto-layout sizing transitions', () => {
       { verticalSizing: 'fill' },
     );
 
-    await user.click(
-      screen.getByRole('button', { name: /Height sizing: Fixed/i }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Height sizing' }));
+    await user.click(screen.getByRole('option', { name: 'Hug' }));
 
     await waitFor(() => {
       expect(

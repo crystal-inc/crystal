@@ -185,7 +185,13 @@ describe('current Flex basic authoring', () => {
       ).toBe(8);
     });
 
-    await user.click(screen.getByTitle(/Width sizing: Hug contents/i));
+    const widthSizing = screen.getByRole('combobox', { name: 'Width sizing' });
+    expect(widthSizing.textContent).toContain('Hug');
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+      'Hug',
+    );
+    await user.click(widthSizing);
+    await user.click(screen.getByRole('option', { name: 'Fixed' }));
     await waitFor(() => {
       expect(
         graph.getNode('frame')?.components.children?.flexLayout?.sizing,
@@ -201,7 +207,10 @@ describe('current Flex basic authoring', () => {
     });
     graph.updateComponent('first', 'appearance', { visible: false });
     await user.click(screen.getByRole('button', { name: 'Wrap' }));
-    expect(screen.queryByLabelText('Row gap')).toBeNull();
+    // An unset row gap shows the column gap it follows.
+    expect(screen.getByLabelText<HTMLInputElement>('Row gap').value).toBe(
+      screen.getByLabelText<HTMLInputElement>('Gap').value,
+    );
     expect(
       graph.getNode('first')?.components.layoutChild?.sizing.vertical,
     ).toBe('fixed');

@@ -197,6 +197,7 @@ export function PropertyInput({
         mixed={mixed}
         mixedDetails={mixedDetails}
         displayValueOverride={displayValueOverride}
+        onSpecialTextCommit={onSpecialTextCommit}
       >
         <Input.Root variant={variant} className={className}>
           {label && (

@@ -44,8 +44,9 @@ function invalidateThemeCache(): void {
 
 // Vite replaces the text of a <style> element on CSS HMR. The theme memo must
 // be dropped then, rather than reading computed CSS on every canvas frame.
+// `?.`: the headless perf CLI imports this under plain tsx, where Vite's env is absent.
 if (
-  import.meta.env.DEV &&
+  import.meta.env?.DEV &&
   typeof document !== 'undefined' &&
   typeof MutationObserver !== 'undefined'
 ) {

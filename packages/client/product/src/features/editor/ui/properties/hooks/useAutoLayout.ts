@@ -208,6 +208,10 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
     setGap: (gap: number) =>
       write(editLabelFor('gap'), { distribution: { gap } }),
     gapEdit: liveEdit.binding('gap', (gap) => ({ distribution: { gap } })),
+    counterAxisGapEdit: counterAxisLiveEdit.binding(
+      'counterAxisSpacing',
+      (gap) => ({ counterAxis: { gap } }),
+    ),
     setWrap: (wrap: boolean) => write(editLabelFor('wrap'), { wrap }),
     setCounterAxisSpacing: (gap: number | undefined) =>
       counterAxisLiveEdit.write(editLabelFor('counterAxisSpacing'), {
