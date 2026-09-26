@@ -1,7 +1,9 @@
 import {
   CanvasAutocompleteRejectionReasonSchema,
+  MAX_COMPLETE_REQUEST_BYTES,
   type CanvasAutocompleteCompleteRequest,
   type CanvasAutocompleteDecision,
+  type CanvasAutocompleteRejectionReason,
 } from '@repo/api-contracts';
 import type { CrystalProjection } from '@repo/crystal-format';
 import { devTrace, generateId } from '@repo/shared';
@@ -10,7 +12,7 @@ import { acceptSuggestions, type AcceptOutcome } from '../accept/acceptSuggestio
 import type { Dismissals } from '../accept/dismissals';
 import type { EditHistoryBuffer } from '../editHistory/editHistoryBuffer';
 import type { PatchPreview } from '../preview/patchPreview';
-import type { AutocompleteShape, CompletionVerdict, RejectionReason, Suggestion } from '../types';
+import type { AutocompleteShape, CompletionVerdict, RejectedCompletion, RejectionReason, Suggestion } from '../types';
 import { validateCompletion } from '../validation/validateCompletion';
 import { selectWinner } from '../voting/selectWinner';
 import { windowMaxChars } from '../window/budget';
@@ -65,15 +67,25 @@ const K: Record<AutocompleteShape, number> = { insert: 3, edit: 1 };
 const DEFAULT_DEBOUNCE_MS = 150;
 
 /**
- * An apply rejection is reported only when its reason is one the contract's CLOSED set names
- * (`cannot-accept-child`, `invalid-attrs`); anything else is a bare `rejected`.
+ * A rejection is reported only when its reason is one the contract's CLOSED set names; anything
+ * else — an apply reason the set does not carry, the client-only `provider-error` — is a bare
+ * `rejected`.
  */
-function reportableRejection(reason: string | undefined): RejectionReason | undefined {
+function reportableRejection(reason: string | undefined): CanvasAutocompleteRejectionReason | undefined {
   const parsed = CanvasAutocompleteRejectionReasonSchema.safeParse(reason);
   return parsed.success ? parsed.data : undefined;
 }
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const encoder = new TextEncoder();
+
+/** The UTF-8 size of the text fields the contract bounds together — the same sum the server checks. */
+function requestTextBytes(request: InsertRequest | EditRequest): number {
+  const fields =
+    request.shape === 'insert' ? [request.prompt, request.suffix] : [request.prompt, request.region, ...request.editHistory];
+  return fields.reduce((sum, field) => sum + encoder.encode(field).byteLength, 0);
+}
 
 /**
  * One suggestion at a time for one document: debounce a trigger, ask the model, validate and vote
@@ -98,9 +110,8 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
 
   const report = (requestId: string, decision: CanvasAutocompleteDecision, rejection?: RejectionReason): void => {
     const input = { workspaceId: deps.doc.id, requestId, decision };
-    void deps.transport
-      .report(decision === 'rejected' && rejection !== undefined ? { ...input, rejection } : input)
-      .catch(() => undefined);
+    const reason = decision === 'rejected' ? reportableRejection(rejection) : undefined;
+    void deps.transport.report(reason !== undefined ? { ...input, rejection: reason } : input).catch(() => undefined);
   };
 
   const abortInflight = (): void => {
@@ -119,9 +130,8 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     if (current || snapshot.status !== 'idle') emit({ status: 'idle', suggestion: null });
   };
 
-  const buildRequest = (pageId: string, focusIds: readonly string[]): InsertRequest | EditRequest | null => {
+  const pickRequest = (pageId: string, focusIds: readonly string[], maxChars: number): InsertRequest | EditRequest | null => {
     const doc = deps.projection.current();
-    const maxChars = windowMaxChars();
     const recent = deps.editHistory.recent(now()).filter((entry) => entry.pageId === pageId);
     const last = recent[recent.length - 1];
     if (deps.propagationEnabled() && last) {
@@ -135,6 +145,30 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
       if (edit) return edit;
     }
     return buildInsertRequest(doc, { pageId, focusIds, maxChars });
+  };
+
+  /**
+   * The window always expands the focus subtree in full, so a large artboard can print past the
+   * token budget — or past the contract's byte ceiling, which the server would refuse. Neither is
+   * worth asking: the request is skipped here, where the size is known, rather than failing there.
+   */
+  const buildRequest = (pageId: string, focusIds: readonly string[]): InsertRequest | EditRequest | null => {
+    const maxChars = windowMaxChars();
+    const request = pickRequest(pageId, focusIds, maxChars);
+    if (!request) return null;
+    const windowChars = request.window.text.length;
+    const bytes = requestTextBytes(request);
+    if (windowChars > maxChars || bytes > MAX_COMPLETE_REQUEST_BYTES) {
+      devTrace('autocomplete.window-too-large', () => ({
+        shape: request.shape,
+        windowChars,
+        maxChars,
+        bytes,
+        maxBytes: MAX_COMPLETE_REQUEST_BYTES,
+      }));
+      return null;
+    }
+    return request;
   };
 
   const wireRequest = (request: InsertRequest | EditRequest, requestId: string): CanvasAutocompleteCompleteRequest => {
@@ -151,7 +185,7 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     authored: ReadonlySet<string>,
   ): CompletionVerdict[] =>
     completions.map((completion): CompletionVerdict => {
-      if (completion.finishReason === 'error') return { kind: 'rejected', reason: 'unparseable', detail: 'provider error' };
+      if (completion.finishReason === 'error') return { kind: 'rejected', reason: 'provider-error' };
       return request.shape === 'insert'
         ? validateCompletion({
             shape: 'insert',
@@ -209,7 +243,9 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
         winner: 'votes' in winner ? winner.votes : winner.reason,
       }));
       if (!('votes' in winner)) {
-        const firstRejection = verdicts.find((v) => v.kind === 'rejected');
+        // The model's own failure explains the outcome better than a slot the provider never filled.
+        const rejections = verdicts.filter((v): v is RejectedCompletion => v.kind === 'rejected');
+        const firstRejection = rejections.find((v) => v.reason !== 'provider-error') ?? rejections[0];
         const reason: RejectionReason =
           winner.reason === 'no-consensus' ? 'no-consensus' : (firstRejection?.reason ?? 'unparseable');
         report(requestId, 'rejected', reason);

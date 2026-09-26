@@ -7,7 +7,8 @@ import type { CanvasAutocompleteCompleteResponse } from '@repo/api-contracts';
 import insertFixture from './__fixtures__/inception/insert-sibling.json';
 import { renderWithDoc } from '../../_test-utils';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
-import { setAutocompleteTransport } from '@/features/canvas-autocomplete/runtime/transport';
+import { setAutocompleteTransport, type AutocompleteTransport } from '@/features/canvas-autocomplete/runtime/transport';
+import { CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { createSceneSelection, sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -15,20 +16,25 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 afterEach(() => {
   cleanup();
   setAutocompleteTransport(null);
   setCurrentLocalScene(null);
   useCanvasPreferencesStore.getState().setAutocomplete('off');
+  useCanvasPreferencesStore.getState().setAutocompletePropagation(false);
   useSelectionStore.setState({ selection: createSceneSelection() });
 });
 
-async function setup() {
-  const complete = vi.fn(async () => insertFixture as CanvasAutocompleteCompleteResponse);
+type Complete = AutocompleteTransport['complete'];
+
+async function setup(options: { complete?: Complete; propagation?: boolean; focus?: string; awaitCaption?: boolean } = {}) {
+  const complete = vi.fn<Complete>(options.complete ?? (async () => insertFixture as CanvasAutocompleteCompleteResponse));
   const report = vi.fn(async () => undefined);
   setAutocompleteTransport({ complete, report });
   useCanvasPreferencesStore.getState().setAutocomplete('on');
+  useCanvasPreferencesStore.getState().setAutocompletePropagation(options.propagation ?? false);
   let local: LocalScene | null = null;
   const result = await renderWithDoc(
     <>
@@ -54,11 +60,17 @@ async function setup() {
   );
   const page = result.doc.getPages()[0]!;
   await act(async () => {
-    useSelectionStore.getState().setSelection(nodeSceneTargets(['b']));
+    useSelectionStore.getState().setSelection(nodeSceneTargets([options.focus ?? 'b']));
   });
-  await screen.findByText('Tab · Esc');
+  if (options.awaitCaption ?? true) await screen.findByText('Tab · Esc');
   return { ...result, page, local: local!, complete, report };
 }
+
+/** A reply that never comes: the request stays in flight until it is aborted. */
+const pending: Complete = (_input, signal) =>
+  new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+
+const EMPTY_REPLY: CanvasAutocompleteCompleteResponse = { completions: [], timings: { totalMs: 1, providerMs: 1 } };
 
 describe('CanvasAutocomplete', () => {
   it('shows a caption for the ghost and Tab applies it as one undo entry', async () => {
@@ -86,6 +98,75 @@ describe('CanvasAutocomplete', () => {
     // Accepting clears the ghost synchronously, before the write lands.
     expect(local.size().ghosts).toBe(1);
     expect(page.sceneGraph.getNode('m1')).toBeUndefined();
+  });
+
+  it('Escape while a request is in flight drops the request and still reaches the canvas', async () => {
+    const { user, complete, report } = await setup({ complete: pending, awaitCaption: false });
+    await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+    // The renderer's KeyboardEmitter listens in the bubble phase on window.
+    const canvasKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => canvasKeys.push(event);
+    window.addEventListener('keydown', listener);
+    try {
+      await user.keyboard('{Escape}');
+    } finally {
+      window.removeEventListener('keydown', listener);
+    }
+    expect(canvasKeys.map((event) => [event.key, event.defaultPrevented])).toEqual([['Escape', false]]);
+    const [, signal] = complete.mock.calls[0]!;
+    expect(signal.aborted).toBe(true);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ decision: 'superseded' }));
+    expect(report).not.toHaveBeenCalledWith(expect.objectContaining({ decision: 'dismissed' }));
+  });
+
+  it('a window blur keeps what the user authored: a later suggestion still may not overwrite it', async () => {
+    // With propagation on, the model answers every edit request by moving `a` somewhere else.
+    const complete: Complete = async (input) =>
+      input.shape === 'edit'
+        ? {
+            completions: [{ text: input.region!.replace(CURSOR_MARKER, '').replace('x={7}', 'x={3}'), finishReason: 'stop', latencyMs: 1 }],
+            timings: { totalMs: 1, providerMs: 1 },
+          }
+        : EMPTY_REPLY;
+    const { doc, page, report, complete: completeMock } = await setup({ complete, propagation: true, focus: 'a', awaitCaption: false });
+    await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await runWorkspaceAction(doc, 'Move', () => page.sceneGraph.updateComponent('a', 'transform', { x: 7 }));
+    });
+    await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'));
+      // Any new trigger: the edit request's focus comes from the recorded edit, not the selection.
+      useSelectionStore.getState().setSelection(nodeSceneTargets(['b']));
+    });
+    await waitFor(() => expect(completeMock).toHaveBeenCalledTimes(3));
+    // The edit history survived the blur, so the request is still an edit…
+    expect(completeMock.mock.calls[2]![0].shape).toBe('edit');
+    // …and the authored `a:x` still cuts the model's move, leaving nothing to suggest.
+    await waitFor(() =>
+      expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ decision: 'rejected', rejection: 'nothing-left' })),
+    );
+    expect(screen.queryByText('Tab · Esc')).toBeNull();
+    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(7);
+  });
+
+  it('a document change no action announced (undo) takes the ghost down', async () => {
+    const { doc, page, local, complete, report } = await setup();
+    await act(async () => {
+      await runWorkspaceAction(doc, 'Move', () => page.sceneGraph.updateComponent('a', 'transform', { x: 9 }));
+    });
+    // The action is a trigger of its own: the ghost comes back for the moved document.
+    await waitFor(() => expect(complete).toHaveBeenCalledTimes(2));
+    await screen.findByText('Tab · Esc');
+    expect(local.size().ghosts).toBe(1);
+    report.mockClear();
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(0);
+    await waitFor(() => expect(screen.queryByText('Tab · Esc')).toBeNull());
+    expect(local.isEmpty()).toBe(true);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ decision: 'superseded' }));
   });
 
   it('turning the preference off removes the suggestion', async () => {

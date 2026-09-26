@@ -5,13 +5,14 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 
 ## Product surfaces
 
-| Namespace         | Responsibility                                                   |
-| ----------------- | ---------------------------------------------------------------- |
-| `ai`              | Conversation turns, model discovery and native agent controls    |
-| `specializedWork` | Capability-scoped canvas delegation and evidence-backed results  |
-| `frontierRun`     | Durable design runs: admission, observation, review and commands |
-| `capture`         | Web page capture into an editable layer tree                     |
-| `profile`         | Read and update the signed-in account profile                    |
+| Namespace            | Responsibility                                                                |
+| -------------------- | ----------------------------------------------------------------------------- |
+| `ai`                 | Conversation turns, model discovery and native agent controls                 |
+| `specializedWork`    | Capability-scoped canvas delegation and evidence-backed results               |
+| `frontierRun`        | Durable design runs: admission, observation, review and commands              |
+| `capture`            | Web page capture into an editable layer tree                                  |
+| `profile`            | Read and update the signed-in account profile                                 |
+| `canvasAutocomplete` | `.crystal` completions for the canvas ghost and content-free decision reports |
 
 `workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
 subprotocol names per session carrier (current and retired), the close codes
@@ -42,6 +43,7 @@ src/
 ├── frontier-run/v2/     — requests, events, snapshots, artifacts and commands
 ├── capture/             — capture contract and diagnostics
 ├── profile/             — signed-in account profile contract
+├── canvas-autocomplete/ — bounded complete request/response and closed decision/rejection reports
 ├── workspace-realtime/  — workspace socket subprotocols, close codes and update author
 ├── web-import/          — normalized editable layer tree vocabulary
 ├── plugin-network/      — broker claims and network request/response vocabulary

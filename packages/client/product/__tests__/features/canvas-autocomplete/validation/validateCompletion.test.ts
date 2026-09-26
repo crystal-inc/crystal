@@ -5,6 +5,7 @@ import { buildInsertRequest } from '@/features/canvas-autocomplete/window/buildI
 import { buildEditRequest, CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { composeEditText, composeInsertText } from '@/features/canvas-autocomplete/window/composeCandidateText';
 import { validateCompletion, MAX_ADDED_NODES, MAX_SET_OPS } from '@/features/canvas-autocomplete/validation/validateCompletion';
+import { componentPatchFor } from '@/features/canvas-autocomplete/preview/patchPreview';
 
 const insert = () => buildInsertRequest(rowDocument(), { pageId: 'p1', focusIds: ['b'], maxChars: 100_000 })!;
 const edit = () => buildEditRequest(rowDocument(), { pageId: 'p1', focusIds: ['a'], editHistory: [], cursorAfterId: 'a', maxChars: 100_000 })!;
@@ -142,6 +143,22 @@ describe('validateCompletion — edit', () => {
     if (partial.kind === 'patch') expect([...partial.changedIds].sort()).toEqual(['b', 'c']);
     const none = validateCompletion({ shape: 'edit', window: request.window, candidateText: text, authored: new Set(['a:radius', 'b:radius', 'c:radius']) });
     expect(none).toMatchObject({ kind: 'rejected', reason: 'nothing-left' });
+  });
+
+  it('previews only what survives the authored cut: the candidate document drops the cut value', () => {
+    const request = edit();
+    const region = request.region
+      .replace(CURSOR_MARKER, '')
+      .replace('<Rect id="a" name="a" x={0} y={0} w={100} h={80} radius={8}', '<Rect id="a" name="a" x={5} y={7} w={100} h={80} radius={8}');
+    // `y` is the user's; `x` shares its engine component (transform), so the override carries both.
+    const verdict = validateCompletion({ shape: 'edit', window: request.window, candidateText: composeEditText(request, region), authored: new Set(['a:y']) });
+    expect(verdict.kind).toBe('patch');
+    if (verdict.kind !== 'patch') return;
+    expect(verdict.patch).toEqual([expect.objectContaining({ op: 'set', id: 'a', attrs: { x: 5 }, unset: [] })]);
+    // The ghost renders from `candidateDoc`: it must show the kept move and the user's own `y`.
+    expect(verdict.candidateDoc.nodes.get('a')?.attrs).toMatchObject({ x: 5, y: 0 });
+    const override = componentPatchFor(verdict.candidateDoc.nodes.get('a')!, ['x']);
+    expect(override.transform).toMatchObject({ x: 5, y: 0 });
   });
 
   it('counts the set budget after the authored cut', () => {
