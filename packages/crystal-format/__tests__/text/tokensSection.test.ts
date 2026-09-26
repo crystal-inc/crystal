@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { TOKEN_DOMAIN } from '@repo/engine/tokens';
+import { parse } from '../../src/text/parse';
 import { parseTokenLine, printThemes, printTokenLine, printTokenSets } from '../../src/text/tokensSection';
 import type { CrystalToken } from '../../src/model/types';
 
@@ -60,5 +62,30 @@ describe('token lines', () => {
     expect(parseTokenLine('a.b: color = {}')).toMatchObject({
       error: expect.stringContaining('exactly one'),
     });
+  });
+
+  it('accepts every Token type the engine registry defines, including boolean', () => {
+    const flag: CrystalToken = { path: 'feature.on', type: 'boolean', value: { type: 'boolean', source: 'true' } };
+    expect(parseTokenLine(printTokenLine(flag))).toEqual({ token: flag });
+    for (const { type } of TOKEN_DOMAIN.types) {
+      expect(parseTokenLine(`a.b: ${type} = "x"`)).not.toHaveProperty('error');
+    }
+  });
+
+  it('never lets a token value or description close its <Tokens> section', () => {
+    const tricky: CrystalToken = {
+      path: 'x.tricky',
+      type: 'color',
+      value: { type: 'color', source: '</Tokens><Page id="evil">' },
+      description: 'ends with </Tokens>',
+    };
+    const line = printTokenLine(tricky);
+    expect(line).not.toContain('<');
+    expect(parseTokenLine(line)).toEqual({ token: tricky });
+    const text = `<Crystal version="1" baseFontSize={16}>\n${printTokenSets([{ id: 's', name: 'S', status: 'enabled', tokens: [tricky] }], '  ')}</Crystal>\n`;
+    const result = parse(text, { mode: 'strict' });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.doc.tokenSets[0]?.tokens).toEqual([tricky]);
+    expect(result.doc.pages).toEqual([]);
   });
 });
