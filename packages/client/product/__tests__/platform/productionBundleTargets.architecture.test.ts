@@ -15,6 +15,8 @@ const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as { scripts: Record<string, string> };
 const expectedForbiddenMarkers = [
+  '__resetForMeasurement',
+  '__resetThemeCacheForMeasurement',
   'CRYSTAL_DEV_AI_EXPERIMENTS',
   'v1-autocomplete-local',
   '[ai-devPanel]',
