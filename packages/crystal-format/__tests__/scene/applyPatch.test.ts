@@ -471,5 +471,65 @@ describe('applyPatch', () => {
     expect(moveNode).toHaveBeenCalledTimes(1);
     expect(childrenOf(fromWorkspace(doc), `page:${page}`)).toEqual(order);
   });
+
+  it('rejects a theme group whose active theme is not one of its themes, and applies every other op', async () => {
+    const { page } = await open('ap-bad-active-theme');
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'add', node: node('before', page, null), index: 0 },
+        { op: 'themes', groups: [{ id: 'mode', name: 'Mode', activeThemeId: 'nope', themes: [{ id: 'light', name: 'Light', sets: {} }] }] },
+        { op: 'add', node: node('after', page, null), index: 1 },
+      ],
+      { label: 'bad active' },
+    );
+    expect(result.rejected.map((r) => [r.op.op, r.reason])).toEqual([['themes', 'engine-error']]);
+    const model = fromWorkspace(doc);
+    expect(childrenOf(model, `page:${page}`)).toEqual(['before', 'after']);
+    expect(model.themeGroups).toMatchObject([{ id: 'mode', activeThemeId: null, themes: [{ id: 'light' }] }]);
+  });
+
+  it('turns an unexpected engine throw into that op engine-error and keeps going', async () => {
+    const { page } = await open('ap-op-guard');
+    vi.spyOn(doc, 'renamePage').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'page', action: 'rename', id: page, name: 'Renamed' },
+        { op: 'add', node: node('kept', page, null), index: 0 },
+      ],
+      { label: 'guard' },
+    );
+    expect(result.rejected).toMatchObject([{ reason: 'engine-error', message: 'boom' }]);
+    expect(fromWorkspace(doc).nodes.has('kept')).toBe(true);
+  });
+
+  it('rejects a set that would turn a frame with children into an Instance', async () => {
+    const { page, model } = await open('ap-set-instance');
+    const target = withNode(withNode(model, node('f', page, null, 'frame')), node('c', page, 'f'));
+    expect((await applyPatch(doc, diff(model, target), { label: 'seed' })).rejected).toEqual([]);
+    const result = await applyPatch(doc, [{ op: 'set', id: 'f', attrs: { of: 'v1', ofSet: 's1' }, unset: [] }], { label: 'to instance' });
+    expect(result.rejected.map((r) => r.reason)).toEqual(['cannot-accept-child']);
+    const after = fromWorkspace(doc);
+    expect(after.nodes.get('f')?.attrs).not.toHaveProperty('of');
+    expect(childrenOf(after, 'node:f')).toEqual(['c']);
+  });
+
+  it('places an added page at its index', async () => {
+    const { page } = await open('ap-page-index');
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'page', action: 'add', id: 'first', name: 'First', index: 0 },
+        { op: 'page', action: 'add', id: 'last', name: 'Last', index: 2 },
+        { op: 'page', action: 'add', id: 'middle', name: 'Middle', index: 1 },
+      ],
+      { label: 'pages' },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(fromWorkspace(doc).pages.map((p) => p.id)).toEqual(['first', 'middle', page, 'last']);
+  });
 });
 
