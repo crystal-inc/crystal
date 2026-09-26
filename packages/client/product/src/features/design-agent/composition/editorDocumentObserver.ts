@@ -39,7 +39,20 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
 
     const protectedEntityIds: string[] = [];
     const destinations: DesignRunDestinationOptionV2[] = [];
+    const ownedRootIds: string[] = [];
     if (graph !== null) {
+      // A crystal run owns the page roots the selection lives under, in page
+      // order — selecting a heading hands the run the frame it sits in.
+      const rootOrder = graph.getRootIds();
+      const selectedRoots = new Set<string>();
+      for (const nodeId of selectedEntityIds) {
+        let cursor = graph.getNode(nodeId);
+        while (cursor !== undefined && cursor.parentId !== null)
+          cursor = graph.getNode(cursor.parentId);
+        if (cursor !== undefined) selectedRoots.add(cursor.id);
+      }
+      for (const rootId of rootOrder)
+        if (selectedRoots.has(rootId)) ownedRootIds.push(rootId);
       for (const [nodeId, node] of graph.getAllNodes()) {
         if (node.components.appearance.locked) protectedEntityIds.push(nodeId);
       }
@@ -75,6 +88,7 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
         entityIds: EMPTY_STRINGS as string[],
       }),
       selectedEntityIds: Object.freeze(selectedEntityIds),
+      ownedRootIds: Object.freeze(ownedRootIds),
       gestureInputs: Object.freeze([]),
       references: Object.freeze([]),
       protectedEntityIds: Object.freeze(protectedEntityIds),

@@ -499,6 +499,9 @@ export function createDesignRunCanvasGeneration(
           requestedModel: model,
           ...(canvasTargetId ? { logicalPageId: canvasTargetId } : {}),
           applicationMode: approvalMode === 'full' ? 'LIVE' : 'REVIEW',
+          // Canvas work from the conversation always authors `.crystal`
+          // patches; the server ignores `applicationMode` for such a run.
+          authoring: 'crystal',
           destination: destination.destination,
           evidenceIds: snapshot.evidence.selected.map(
             (item) => item.evidenceId,
