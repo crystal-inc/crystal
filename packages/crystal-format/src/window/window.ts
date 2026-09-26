@@ -71,18 +71,29 @@ function ofSetOf(doc: CrystalDocument, id: string): string | null {
   return node && typeof node.attrs.ofSet === 'string' ? node.attrs.ofSet : null;
 }
 
-export function window(doc: CrystalDocument, options: WindowOptions): WindowResult {
+/** Every ancestor of `id`, nearest first. */
+function ancestorIds(doc: CrystalDocument, id: string): string[] {
+  const out: string[] = [];
+  let cursor = doc.nodes.get(id)?.parentId ?? null;
+  while (cursor !== null) {
+    out.push(cursor);
+    cursor = doc.nodes.get(cursor)?.parentId ?? null;
+  }
+  return out;
+}
+
+export function readWindow(doc: CrystalDocument, options: WindowOptions): WindowResult {
   const expanded = new Set<string>();
   const focus = options.focusIds.map((id) => doc.nodes.get(id)).filter((n): n is CrystalNode => n !== undefined && n.pageId === options.pageId);
+
+  // `expanded` is always closed under ancestors — a node is printed only if every ancestor is
+  // expanded, so an expansion that skipped one would count a node as included that the text
+  // never shows.
 
   // 1. focus subtrees + ancestors
   for (const node of focus) {
     for (const id of subtreeIds(doc, node.id)) expanded.add(id);
-    let cursor = node.parentId;
-    while (cursor !== null) {
-      expanded.add(cursor);
-      cursor = doc.nodes.get(cursor)?.parentId ?? null;
-    }
+    for (const id of ancestorIds(doc, node.id)) expanded.add(id);
   }
 
   // Pages currently committed to the printed set: the focus page first, then every
@@ -96,20 +107,32 @@ export function window(doc: CrystalDocument, options: WindowOptions): WindowResu
     }
   };
 
-  /** Commits `setId`'s whole subtree (a component set is expanded all-or-nothing) and
-   * registers its page. Only called once a caller has already decided to afford it. */
-  const commitSet = (setId: string): void => {
-    for (const member of subtreeIds(doc, setId)) expanded.add(member);
-    const set = doc.nodes.get(setId);
-    if (set) addPage(set.pageId);
+  /** What committing `setId` adds: its whole subtree (a component set is expanded
+   * all-or-nothing) plus every ancestor not yet expanded — a set inside a collapsed Section
+   * is printed only once that Section is expanded too. */
+  const setExpansion = (setId: string, into: Set<string>): void => {
+    for (const member of subtreeIds(doc, setId)) if (!expanded.has(member)) into.add(member);
+    for (const ancestor of ancestorIds(doc, setId)) if (!expanded.has(ancestor)) into.add(ancestor);
+  };
+
+  /** Commits an expansion and registers the pages its nodes sit on. Only called once a
+   * caller has already decided to afford it. */
+  const commit = (ids: ReadonlySet<string>): void => {
+    for (const id of ids) {
+      expanded.add(id);
+      const node = doc.nodes.get(id);
+      if (node) addPage(node.pageId);
+    }
   };
 
   // 2. component sets already referenced by the mandatory (focus + ancestors) expansion —
   // always paid for, regardless of budget, same as the focus subtree itself.
+  const mandatorySets = new Set<string>();
   for (const id of [...expanded]) {
     const setId = ofSetOf(doc, id);
-    if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId)) commitSet(setId);
+    if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId)) setExpansion(setId, mandatorySets);
   }
+  commit(mandatorySets);
 
   // 3. candidate siblings of the focus nodes and of their ancestors, nearest first
   const candidates: { id: string; distance: number }[] = [];
@@ -129,42 +152,52 @@ export function window(doc: CrystalDocument, options: WindowOptions): WindowResu
 
   const collapse = (node: CrystalNode): boolean => !expanded.has(node.id);
 
+  /**
+   * The exact printed-length change of expanding `added` on top of `expanded`. Because both
+   * sets are ancestor-closed, the change is confined to the subtrees of the TOPS of `added`
+   * (members whose parent is not also being added): each top goes from its current printed
+   * form to its expanded one. A top on a page not printed yet had no printed form at all;
+   * that page costs its `<Page>` wrapper — the page's other, still-collapsed roots are the
+   * one thing not charged (see the README).
+   */
+  const marginalCost = (added: ReadonlySet<string>): number => {
+    const after = (node: CrystalNode): boolean => !expanded.has(node.id) && !added.has(node.id);
+    let cost = 0;
+    const newPages = new Set<string>();
+    for (const id of added) {
+      const node = doc.nodes.get(id);
+      if (!node || (node.parentId !== null && added.has(node.parentId))) continue;
+      const indent = indentFor(doc, node);
+      const before = pageSeen.has(node.pageId) ? printSubtree(doc, id, indent, { collapse }).length : 0;
+      cost += printSubtree(doc, id, indent, { collapse: after }).length - before;
+      if (!pageSeen.has(node.pageId) && !newPages.has(node.pageId)) {
+        newPages.add(node.pageId);
+        const page = doc.pages.find((p) => p.id === node.pageId);
+        if (page) cost += pageWrapperAllowance(page);
+      }
+    }
+    return cost;
+  };
+
   // The mandatory render is the only render before the loop, and it seeds `used` — every
   // later admission decision is pure arithmetic against locally computed marginal costs,
   // never another full-document render.
   let used = print(doc, { pageIds: pages, collapse }).length;
 
   // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
-  // stop condition — so a farther, cheaper candidate still gets its chance.
+  // stop condition — so a farther, cheaper candidate still gets its chance. A candidate is
+  // admitted whole, together with every component set it newly references.
   for (const candidate of candidates) {
-    const node = doc.nodes.get(candidate.id);
-    if (!node) continue;
-    const indent = indentFor(doc, node);
-    // A candidate's own subtree is admitted whole (every descendant expanded), so its
-    // "after" length never needs to consult the outer `expanded` set.
-    const expandedLength = printSubtree(doc, candidate.id, indent, { collapse: () => false }).length;
-    const collapsedLength = printSubtree(doc, candidate.id, indent, { collapse: () => true }).length;
-    let marginal = expandedLength - collapsedLength;
-
-    const newSetIds: string[] = [];
-    const newPageIds = new Set<string>();
+    if (!doc.nodes.has(candidate.id) || expanded.has(candidate.id)) continue;
+    const added = new Set<string>();
+    for (const memberId of subtreeIds(doc, candidate.id)) if (!expanded.has(memberId)) added.add(memberId);
     for (const memberId of subtreeIds(doc, candidate.id)) {
       const setId = ofSetOf(doc, memberId);
-      if (setId === null || !doc.nodes.has(setId) || expanded.has(setId) || newSetIds.includes(setId)) continue;
-      newSetIds.push(setId);
-      const set = doc.nodes.get(setId)!;
-      marginal += printSubtree(doc, setId, indentFor(doc, set), { collapse: () => false }).length;
-      if (!pageSeen.has(set.pageId) && !newPageIds.has(set.pageId)) {
-        newPageIds.add(set.pageId);
-        const page = doc.pages.find((p) => p.id === set.pageId);
-        if (page) marginal += pageWrapperAllowance(page);
-      }
+      if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId) && !added.has(setId)) setExpansion(setId, added);
     }
-
+    const marginal = marginalCost(added);
     if (used + marginal > options.maxChars) continue;
-
-    for (const id of subtreeIds(doc, candidate.id)) expanded.add(id);
-    for (const setId of newSetIds) commitSet(setId);
+    commit(added);
     used += marginal;
   }
 
