@@ -142,9 +142,23 @@ describe('mutation boundary architecture invariant', () => {
     // Authorized owners: the atomic MECHANISM (`attachAtomic` installs
     // `doc.atomic`; `atomicWithStackItemMeta` is the stack-item-meta variant)
     // and the runner. Everything else commits through `WorkspaceActionRunner`.
+    //
+    // `@repo/crystal-format`'s `applyPatch.ts` is a second, narrowly-scoped
+    // exception: it is the ONE writer for the `.crystal` text format's
+    // `CrystalPatch` (agent/import/autocomplete edits), wraps its entire op
+    // loop in exactly one `workspace.atomic(options.label, …)`, and enforces
+    // its own ownership/`canAcceptChildInGraph` checks per op — see that
+    // package's README ("applyPatch is the ONLY writer into Yjs"). It is not
+    // a UI/renderer/operation/import/plugin/token writer in the sense the
+    // runner covers, so it is authorized here rather than routed through
+    // `WorkspaceActionRunner`.
     const found = violators(
       (e) => /\.atomic\(/.test(e.code),
-      ['packages/workspace/src/atomic/', 'packages/workspace/src/mutations/'],
+      [
+        'packages/workspace/src/atomic/',
+        'packages/workspace/src/mutations/',
+        'packages/crystal-format/src/scene/applyPatch.ts',
+      ],
     );
     expect(found).toEqual([]);
   });
