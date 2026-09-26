@@ -1,8 +1,10 @@
 import { renderWithRouter as render } from '@test/_helpers/renderWithRouter';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { ProfileRecordingHost } from '@/platform';
 
 function fakeProfileRecordingHost(): ProfileRecordingHost {
@@ -41,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setProfilerBackend('loading');
+  useCanvasPreferencesStore.getState().setAutocompletePropagation(false);
 });
 
 describe('EditorDevtools', () => {
@@ -180,6 +183,7 @@ describe('EditorDevtools', () => {
     const performanceTab = screen.getByRole('tab', { name: 'Performance' });
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
     const designRunTab = screen.getByRole('tab', { name: 'Design run' });
+    const autocompleteTab = screen.getByRole('tab', { name: 'Autocomplete' });
     performanceTab.focus();
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowRight' });
@@ -191,20 +195,40 @@ describe('EditorDevtools', () => {
     expect(document.activeElement).toBe(designRunTab);
 
     fireEvent.keyDown(designRunTab, { key: 'ArrowRight' });
+    expect(autocompleteTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(autocompleteTab);
+
+    fireEvent.keyDown(autocompleteTab, { key: 'ArrowRight' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'ArrowLeft' });
-    expect(designRunTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(designRunTab);
+    expect(autocompleteTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(autocompleteTab);
 
-    fireEvent.keyDown(designRunTab, { key: 'Home' });
+    fireEvent.keyDown(autocompleteTab, { key: 'Home' });
     expect(performanceTab.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(performanceTab);
 
     fireEvent.keyDown(performanceTab, { key: 'End' });
-    expect(designRunTab.getAttribute('aria-selected')).toBe('true');
-    expect(document.activeElement).toBe(designRunTab);
+    expect(autocompleteTab.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(autocompleteTab);
+  });
+
+  it('turns the autocomplete propagation measurement flag on and off from its tab', async () => {
+    const user = userEvent.setup();
+    render(<EditorDevtools />);
+    openDevtools();
+
+    await user.click(screen.getByRole('tab', { name: 'Autocomplete' }));
+    const flag = screen.getByRole('checkbox', { name: 'Propagation (edit endpoint)' });
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(false);
+
+    await user.click(flag);
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(true);
+
+    await user.click(flag);
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(false);
   });
 
   it('moves the dialog when the header is dragged', () => {
