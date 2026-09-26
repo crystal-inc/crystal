@@ -14,13 +14,24 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 | `profile`         | Read and update the signed-in account profile                    |
 
 `workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
-subprotocol names per session carrier (current and retired) and the close codes
-both ends act on.
+subprotocol names per session carrier (current and retired), the close codes
+both ends act on, and the author of a document update (`author.ts`: a user, or
+an agent run acting on behalf of one, carried in `X-Document-Author`). Only the
+author vocabulary is shared; the full realtime frame schemas still live on each
+side.
 
 `frontierRun` exposes the v2 protocol. Retired draft, attended and development
 route contracts are not published. Canvas generation has one durable server
 execution path; no client-side candidate writer or legacy completion terminal
 belongs in this package.
+
+A run's `authoring` is `candidate` (the default) or `crystal`. A crystal run
+writes `.crystal` patches straight into the live document, inside the page
+roots it owns (`ownedRootIds`, at most 256; `GRANT_OWNERSHIP` hands it more).
+Each write is a durable `PATCH_APPLIED` event, ownership changes are
+`OWNERSHIP_CHANGED`, and a run that wrote ends with the `CRYSTAL_APPLIED`
+outcome. The snapshot carries `authoring`, `ownedRootIds` and
+`lastAppliedServerSequence`.
 
 ## Structure
 
@@ -31,7 +42,7 @@ src/
 ├── frontier-run/v2/     — requests, events, snapshots, artifacts and commands
 ├── capture/             — capture contract and diagnostics
 ├── profile/             — signed-in account profile contract
-├── workspace-realtime/  — workspace socket subprotocols and close codes
+├── workspace-realtime/  — workspace socket subprotocols, close codes and update author
 ├── web-import/          — normalized editable layer tree vocabulary
 ├── plugin-network/      — broker claims and network request/response vocabulary
 └── index.ts             — public exports and namespaced RPC registry

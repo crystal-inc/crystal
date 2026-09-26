@@ -196,6 +196,18 @@ evidence, steering, review facts, conflicts, rollback — is the **Design run**
 tab of the development-only editor devtools, reading the same bound panel
 through `currentDesignRunPanel`.
 
+Canvas work from the conversation starts a **crystal** run: the server's agent
+writes `.crystal` patches straight into the live document, and the client
+never applies an agent patch itself. The run owns the top-level page roots the
+selection lives under (`ownedRootIds`); "Give the agent this frame" hands it
+another (`GRANT_OWNERSHIP`). The initiating user's client applies the run's
+updates under one tracked `'agent'` origin per document and run
+(`agentOriginFor`), so Cmd+Z undoes them step by step. The realtime author
+carries no label: each step is named from its `PATCH_APPLIED` event
+(`agentStepLabels`), reading `Agent` until that event arrives and relabelled
+after. The run panel shows the step timeline and "Undo run", and hides the
+candidate-only surfaces (choice, approval, review) for a crystal run.
+
 The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
 the same session as the rest of the product. Every composition supplies it
 together with `auth`.
