@@ -71,6 +71,8 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
   const patch: CrystalPatchOp[] = [];
   const oursWins = policy.sameAttr === 'ours';
   const droppedAdds = new Set<string>();
+  /** Re-added tops (type changes) whose replacement was cancelled by theirs — see `resolveNodeRemoval`. */
+  const cancelledTops = new Set<string>();
   const oursAdded = new Set<string>(oursOps.flatMap((op) => (op.op === 'add' ? [op.node.id] : [])));
   const survivingOursPages = new Set<string>();
   const reportedRemoved = new Set<string>();
@@ -110,12 +112,17 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
     return false;
   };
 
-  /** Is `id` itself, or an ancestor of it in base, a top whose re-creation was cancelled? */
-  const isUnderDroppedTop = (id: string): boolean => {
-    if (droppedAdds.has(id)) return true;
+  /**
+   * Is `id` itself, or an ancestor of it in base, a re-added top whose re-creation was
+   * cancelled? Walks `cancelledTops` only (never the general `droppedAdds`) — an id dropped
+   * for an unrelated reason (its own destination parent went missing) must not cancel an
+   * unrelated re-added descendant whose base ancestor chain merely happens to pass through it.
+   */
+  const isUnderCancelledTop = (id: string): boolean => {
+    if (cancelledTops.has(id)) return true;
     let cursor = base.nodes.get(id)?.parentId ?? null;
     while (cursor !== null) {
-      if (droppedAdds.has(cursor)) return true;
+      if (cancelledTops.has(cursor)) return true;
       cursor = base.nodes.get(cursor)?.parentId ?? null;
     }
     return false;
@@ -126,22 +133,35 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
    * against what base→theirs did to the same ids. Pushes zero or more `removed` conflicts and
    * returns whether the remove op should still be applied on top of `theirs`.
    *
+   * - theirs removed the top already, AND `topId` is a re-added top (ours also has a matching
+   *   `add <topId>` — a type change) → theirs' removal beats our replacement: the remove is
+   *   dropped (nothing left to remove), the top is marked in `cancelledTops` so its matching
+   *   `add` and every re-added descendant under it are cancelled too, and exactly ONE conflict
+   *   is reported for the top — no per-descendant escapee walk, because nothing of ours'
+   *   replacement is going to land regardless of what theirs kept alive.
+   * - theirs removed the top already, and it is a GENUINE removal (no matching `add`) → the
+   *   remove is dropped (nothing left to remove); any base descendant theirs kept alive
+   *   elsewhere (an escapee) gets its own conflict resolved `theirs` — UNLESS ours also kept
+   *   that same descendant alive elsewhere (it is ours' own escapee too, not uniquely theirs').
    * - theirs added or moved a node INTO the subtree (walked as theirs currently has it) → the
-   *   remove is dropped, one conflict resolved `theirs`, and a matching re-add (a type change
-   *   re-creating the same id) is cancelled too via `droppedAdds`.
+   *   remove is dropped, one conflict resolved `theirs`, and the top is marked in
+   *   `cancelledTops` so a matching re-add is cancelled too.
    * - theirs only set/text-edited (or moved-within) nodes already in the subtree → the remove
    *   is kept, one conflict resolved `ours`.
-   * - theirs removed the top already → the remove is dropped (nothing left to remove); any
-   *   base descendant theirs kept alive elsewhere (an escapee) gets its own conflict resolved
-   *   `theirs`.
    */
   function resolveNodeRemoval(topId: string): boolean {
     if (t.removed.has(topId)) {
+      if (oursAdded.has(topId)) {
+        pushRemovedConflict(topId, 'theirs');
+        cancelledTops.add(topId);
+        droppedAdds.add(topId);
+        return false;
+      }
       const stack = [topId];
       while (stack.length) {
         const current = stack.pop()!;
         for (const child of base.childOrder.get(`node:${current}`) ?? []) stack.push(child);
-        if (current !== topId && theirs.nodes.has(current)) pushRemovedConflict(current, 'theirs');
+        if (current !== topId && theirs.nodes.has(current) && !ours.nodes.has(current)) pushRemovedConflict(current, 'theirs');
       }
       return false;
     }
@@ -155,6 +175,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
     }
     if (addedOrMovedIn) {
       pushRemovedConflict(topId, 'theirs');
+      cancelledTops.add(topId);
       droppedAdds.add(topId);
       return false;
     }
@@ -164,11 +185,22 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
 
   /**
    * Resolve ours' `remove <pageId>` against what base→theirs did to nodes rooted on that page.
-   * Same three-outcome shape as `resolveNodeRemoval`, at page granularity: at most one `page`
-   * conflict, no per-node escapee reporting.
+   * Same three-outcome shape as `resolveNodeRemoval`: theirs' adds/moves onto the page drop
+   * ours' remove (conflict `theirs`); theirs' edits alone keep it (conflict `ours`); theirs
+   * removing the page already drops ours' remove silently — UNLESS a base node of that page
+   * still exists in theirs (moved to another page), in which case that escapee survives and
+   * is reported individually (conflict `theirs`, keyed by the escaped node's own id).
    */
   function resolvePageRemoval(pageId: string): boolean {
-    if (t.pagesRemoved.has(pageId)) return false;
+    if (t.pagesRemoved.has(pageId)) {
+      const stack = [...(base.childOrder.get(`page:${pageId}`) ?? [])];
+      while (stack.length) {
+        const current = stack.pop()!;
+        for (const child of base.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+        if (theirs.nodes.has(current)) conflicts.push({ kind: 'page', id: current, resolvedWith: 'theirs' });
+      }
+      return false;
+    }
     let addedOrMovedIn = false;
     const theirsStack = [...(theirs.childOrder.get(`page:${pageId}`) ?? [])];
     while (theirsStack.length && !addedOrMovedIn) {
@@ -198,7 +230,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         const id = op.node.id;
         if (theirs.nodes.has(id) && !base.nodes.has(id)) { conflicts.push({ kind: 'id-collision', id, resolvedWith: 'theirs' }); droppedAdds.add(id); break; }
         if (op.node.parentId !== null && droppedAdds.has(op.node.parentId)) { droppedAdds.add(id); break; }
-        if (base.nodes.has(id) && isUnderDroppedTop(id)) { droppedAdds.add(id); break; }
+        if (base.nodes.has(id) && isUnderCancelledTop(id)) { droppedAdds.add(id); break; }
         if (!parentAlive(op.node.parentId, op.node.pageId)) { pushRemovedConflict(id, 'theirs'); droppedAdds.add(id); break; }
         patch.push(op);
         break;
@@ -273,9 +305,13 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         if (t.tokenSetsRemoved.has(op.setId)) { conflicts.push({ kind: 'token', id: op.setId, resolvedWith: 'theirs' }); break; }
         const key = `${op.setId}/${op.action === 'set' ? op.token.path : op.path}`;
         if (t.tokens.has(key)) {
+          const theirsSet = theirs.tokenSets.find((s) => s.id === op.setId);
           if (op.action === 'set') {
-            const theirsToken = theirs.tokenSets.find((s) => s.id === op.setId)?.tokens.find((tok) => tok.path === op.token.path);
-            if (theirsToken && same(theirsToken, op.token)) break; // Minor 6
+            const theirsToken = theirsSet?.tokens.find((tok) => tok.path === op.token.path);
+            if (theirsToken && same(theirsToken, op.token)) break; // Minor 6: identical result
+          } else {
+            const stillPresent = theirsSet?.tokens.some((tok) => tok.path === op.path) ?? false;
+            if (!stillPresent) break; // Minor 6: theirs already doesn't have it either
           }
           conflicts.push({ kind: 'token', id: key, resolvedWith: oursWins ? 'ours' : 'theirs' });
           if (!oursWins) break;
@@ -285,11 +321,10 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
       }
       case 'tokenSet': {
         if (op.action === 'remove') {
-          // Theirs set a token inside the set ours removes: the set survives (an edit loses to
-          // a removal, mirroring the node-level "theirs only edited inside" rule — but here the
-          // removal is what's kept), one conflict resolved 'ours'.
+          // Theirs set a token inside the set ours removes: ours' removal wins over theirs'
+          // edit — the remove is KEPT (pushed), one conflict resolved 'ours'.
           const theirsSetTokenInside = [...t.tokens].some((key) => key.startsWith(`${op.id}/`));
-          if (theirsSetTokenInside) { conflicts.push({ kind: 'token', id: op.id, resolvedWith: 'ours' }); break; }
+          if (theirsSetTokenInside) { conflicts.push({ kind: 'token', id: op.id, resolvedWith: 'ours' }); patch.push(op); break; }
           if (t.tokenSetsRemoved.has(op.id)) break; // already gone on their side too
           if (t.tokenSets.has(op.id)) { conflicts.push({ kind: 'token', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' }); if (!oursWins) break; }
           patch.push(op);
@@ -298,7 +333,16 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         const id = op.action === 'add' ? op.set.id : op.action === 'reorder' ? TOKEN_SET_ORDER_KEY : op.id;
         // ours updates/reorders a set theirs removed → drop, conflict token/theirs.
         if (op.action !== 'add' && t.tokenSetsRemoved.has(id)) { conflicts.push({ kind: 'token', id, resolvedWith: 'theirs' }); break; }
-        if (t.tokenSets.has(id)) { conflicts.push({ kind: 'token', id, resolvedWith: oursWins ? 'ours' : 'theirs' }); if (!oursWins) break; }
+        if (t.tokenSets.has(id)) {
+          if (op.action === 'update') {
+            const theirsSet = theirs.tokenSets.find((s) => s.id === id);
+            const nameMatches = op.name === undefined || theirsSet?.name === op.name;
+            const statusMatches = op.status === undefined || theirsSet?.status === op.status;
+            if (theirsSet && nameMatches && statusMatches) break; // Minor 6: identical result
+          }
+          conflicts.push({ kind: 'token', id, resolvedWith: oursWins ? 'ours' : 'theirs' });
+          if (!oursWins) break;
+        }
         patch.push(op);
         break;
       }
@@ -318,6 +362,10 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         }
         if (t.pagesRemoved.has(op.id)) { conflicts.push({ kind: 'page', id: op.id, resolvedWith: 'theirs' }); break; }
         if (t.pages.has(op.id) || (op.action === 'add' && theirs.pages.some((p) => p.id === op.id))) {
+          if (op.action === 'rename') {
+            const theirsName = theirs.pages.find((p) => p.id === op.id)?.name;
+            if (theirsName === op.name) break; // Minor 6: identical result
+          }
           conflicts.push({ kind: 'page', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' });
           if (!oursWins) break;
         }

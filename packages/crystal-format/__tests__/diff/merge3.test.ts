@@ -35,6 +35,16 @@ function removePage(doc: CrystalDocument, pageId: string): CrystalDocument {
   childOrder.delete(`page:${pageId}`);
   return { ...next, childOrder };
 }
+function setText(doc: CrystalDocument, id: string, text: CrystalNode['text']): CrystalDocument {
+  return { ...doc, nodes: new Map(doc.nodes).set(id, { ...doc.nodes.get(id)!, text }) };
+}
+function baseWithTokenSet(): CrystalDocument {
+  return {
+    ...emptyDocument(),
+    pages: [{ id: 'p1', name: 'Home' }],
+    tokenSets: [{ id: 's1', name: 'Set 1', status: 'enabled', tokens: [{ path: 'color.a', type: 'color', value: { type: 'color', source: '#000' } }] }],
+  };
+}
 
 describe('merge3', () => {
   it('merges disjoint attributes of the same node without conflict', () => {
@@ -174,5 +184,130 @@ describe('merge3', () => {
     const merged = applyPatchToModel(theirs, patch);
     expect(merged.pages.some((p) => p.id === 'p2')).toBe(false);
     expect(merged.nodes.has('q')).toBe(false);
+  });
+
+  it('A: theirs already deleted a re-added top — the replacement and every re-added descendant are cancelled', () => {
+    const b = base();
+    const ours: CrystalDocument = { ...b, nodes: new Map(b.nodes).set('f1', { ...b.nodes.get('f1')!, type: 'section' }) };
+    const theirs = withoutNode(b, 'f1');
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(patch).toEqual([]);
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'f1', resolvedWith: 'theirs' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('f1')).toBe(false);
+    expect(merged.nodes.has('a')).toBe(false);
+    expect(merged.nodes.has('b')).toBe(false);
+  });
+
+  it('B: theirs unwraps a re-added top — no empty replacement comes back, escapees stay with no conflict on them', () => {
+    const b = base();
+    const ours: CrystalDocument = { ...b, nodes: new Map(b.nodes).set('f1', { ...b.nodes.get('f1')!, type: 'section' }) };
+    const theirs = unwrapF1(b);
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(patch).toEqual([]);
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'f1', resolvedWith: 'theirs' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('f1')).toBe(false);
+    expect(merged.nodes.get('a')?.parentId).toBe(null);
+    expect(merged.nodes.get('b')?.parentId).toBe(null);
+  });
+
+  it("C: an escapee that exists in ours too is not reported as theirs' escapee", () => {
+    const b = base();
+    let ours = withNode(withoutNode(b, 'a'), node('a', null), 0);
+    ours = withoutNode(ours, 'f1');
+    const theirs = unwrapF1(b);
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'b', resolvedWith: 'theirs' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('a')).toBe(true);
+    expect(merged.nodes.has('b')).toBe(true);
+  });
+
+  it('D: a re-added descendant is not cancelled by an unrelated dropped add (cancelledTops walks base ancestry, droppedAdds does not)', () => {
+    let d: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    for (const n of [node('f1', null), node('g', 'f1'), node('h', 'g'), node('c', null)]) d = withNode(d, n);
+
+    let ours: CrystalDocument = { ...d, nodes: new Map(d.nodes).set('f1', { ...d.nodes.get('f1')!, type: 'section' }) };
+    ours = withNode(withoutNode(ours, 'h'), node('h', null), 2);
+    ours = withNode(withoutNode(ours, 'g'), node('g', 'c'), 0);
+
+    const theirs = withoutNode(d, 'c');
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'g', resolvedWith: 'theirs' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('h')?.parentId).toBe(null);
+    expect(merged.nodes.has('g')).toBe(false);
+  });
+
+  it("E: ours removes a token set theirs edited a token inside — ours' removal wins", () => {
+    const b = baseWithTokenSet();
+    const ours: CrystalDocument = { ...b, tokenSets: [] };
+    const theirs: CrystalDocument = { ...b, tokenSets: [{ ...b.tokenSets[0]!, tokens: [{ path: 'color.a', type: 'color', value: { type: 'color', source: '#fff' } }] }] };
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'token', id: 's1', resolvedWith: 'ours' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.tokenSets.some((s) => s.id === 's1')).toBe(false);
+  });
+
+  it("G: theirs moved a node off a page before removing it — the escapee survives and ours' page remove is dropped", () => {
+    const b = twoPageBase();
+    let theirs = withNode(withoutNode(b, 'q'), { id: 'q', type: 'rect', pageId: 'p1', parentId: null, attrs: { name: 'q', x: 0, y: 0, w: 10, h: 10 }, text: null }, 0);
+    theirs = removePage(theirs, 'p2');
+    const ours = removePage(b, 'p2');
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'page', id: 'q', resolvedWith: 'theirs' }]);
+    expect(patch.some((op) => op.op === 'page' && op.action === 'remove')).toBe(false);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('q')?.pageId).toBe('p1');
+  });
+
+  it('Minor 5: a single removed conflict for a node touched three ways, when theirs removed it', () => {
+    const initialDoc = { type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 } }] } as const;
+    const changedDoc = { type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: 'right', paragraphSpacing: 0, paragraphIndent: 0 } }] } as const;
+    const b = base();
+    const withText = setText({ ...b, nodes: new Map(b.nodes).set('a', { ...b.nodes.get('a')!, type: 'text' }) }, 'a', initialDoc);
+    let ours = setAttr(withText, 'a', { x: 5 });
+    ours = setText(ours, 'a', changedDoc);
+    ours = withNode(withoutNode(ours, 'a'), { ...ours.nodes.get('a')!, parentId: null }, 0);
+    const theirs = withoutNode(withText, 'a');
+    const { conflicts } = merge3(withText, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'a', resolvedWith: 'theirs' }]);
+  });
+
+  it('Minor 8: a root add on a page theirs removed is dropped, not silently no-op', () => {
+    const b = twoPageBase();
+    const ours = withNode(b, { id: 'r', type: 'rect', pageId: 'p2', parentId: null, attrs: { name: 'r', x: 0, y: 0, w: 10, h: 10 }, text: null });
+    const theirs = removePage(b, 'p2');
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'r', resolvedWith: 'theirs' }]);
+    expect(patch).toEqual([]);
+  });
+
+  it('Minor 6: identical token removal on both sides is not a conflict', () => {
+    const b = baseWithTokenSet();
+    const ours: CrystalDocument = { ...b, tokenSets: [{ ...b.tokenSets[0]!, tokens: [] }] };
+    const theirs: CrystalDocument = { ...b, tokenSets: [{ ...b.tokenSets[0]!, tokens: [] }] };
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    expect(patch).toEqual([]);
+  });
+
+  it('Minor 6: identical page rename on both sides is not a conflict', () => {
+    const b = base();
+    const ours: CrystalDocument = { ...b, pages: [{ id: 'p1', name: 'Renamed' }] };
+    const theirs: CrystalDocument = { ...b, pages: [{ id: 'p1', name: 'Renamed' }] };
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    expect(patch).toEqual([]);
+  });
+
+  it('Minor 6: identical token-set status update on both sides is not a conflict', () => {
+    const b = baseWithTokenSet();
+    const ours: CrystalDocument = { ...b, tokenSets: [{ ...b.tokenSets[0]!, status: 'disabled' }] };
+    const theirs: CrystalDocument = { ...b, tokenSets: [{ ...b.tokenSets[0]!, status: 'disabled' }] };
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    expect(patch).toEqual([]);
   });
 });
