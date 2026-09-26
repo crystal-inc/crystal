@@ -7,10 +7,11 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
-import type {
-  DesignRunCommandIntentV2,
-  DesignRunSessionStateV2,
-  DesignRunSessionV2,
+import {
+  createDesignRunSessionRegistry,
+  type DesignRunCommandIntentV2,
+  type DesignRunSessionStateV2,
+  type DesignRunSessionV2,
 } from '@/features/design-agent/runtime/designRunSession';
 import {
   type DesignRunPanelProps,
@@ -33,6 +34,13 @@ import {
 } from '@/features/editor/core/workspace/agentOrigins';
 import { reviewFixture } from '../_reviewFixtures';
 import { digest, snapshot, terminalEvent } from '../_eventFixtures';
+import {
+  accepted,
+  dependencies,
+  fakeStreamFactory,
+  gateway,
+  request,
+} from '../_sessionFixtures';
 
 function sessionState(
   override: Partial<DesignRunSessionStateV2> = {},
@@ -1129,6 +1137,59 @@ describe('DesignRunPanel for a crystal run', () => {
     expect(
       (await screen.findByText(/Kept 1 of this run/)).textContent,
     ).toContain('under your later edits');
+  });
+
+  describe('while paused', () => {
+    /** The real session's availability, so the button reflects its binding rule. */
+    async function pausedRun(authoring: 'crystal' | 'candidate') {
+      const paused = snapshot({
+        status: 'PAUSED',
+        authoring,
+        ownedRootIds: authoring === 'crystal' ? ['hero'] : [],
+        allowedCommands: ['RESUME', 'CANCEL'],
+      });
+      const session = createDesignRunSessionRegistry(
+        dependencies(
+          gateway({ start: vi.fn(async () => accepted(paused)) }),
+          fakeStreamFactory(),
+        ),
+      ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      await session.start(request());
+      const rendered = renderPanel({
+        state: sessionState({ viewState: createDesignRunViewState(paused) }),
+        allowedCommands: ['RESUME', 'CANCEL'],
+        commandAvailability: session.commandAvailability,
+      });
+      return { ...rendered, session };
+    }
+
+    it('offers an enabled Resume on a crystal run, which has no checkpoint, and dispatches it', async () => {
+      const user = userEvent.setup();
+      const { dispatchCommand, session } = await pausedRun('crystal');
+      try {
+        const resume = screen.getByRole('button', {
+          name: 'Resume design run',
+        }) as HTMLButtonElement;
+        expect(resume.disabled).toBe(false);
+        await user.click(resume);
+        expect(dispatchCommand).toHaveBeenCalledWith({ kind: 'RESUME' });
+      } finally {
+        await session.disposeApplication();
+      }
+    });
+
+    it('keeps Resume unavailable on a candidate run with no checkpoint to resume from', async () => {
+      const { session } = await pausedRun('candidate');
+      try {
+        const resume = screen.getByRole('button', {
+          name: 'Resume design run',
+        }) as HTMLButtonElement;
+        expect(resume.disabled).toBe(true);
+        expect(resume.title).toBe('CHECKPOINT_BINDING_UNAVAILABLE');
+      } finally {
+        await session.disposeApplication();
+      }
+    });
   });
 
   it('cannot undo a run that left nothing on the undo stack', () => {

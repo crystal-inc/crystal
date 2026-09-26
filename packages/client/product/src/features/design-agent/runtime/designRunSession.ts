@@ -1,4 +1,5 @@
 import {
+  CRYSTAL_RESUME_CHECKPOINT_BINDING,
   CommandReceiptSchema,
   ResumableRunLocatorResultSchema,
   RunAcceptedSchema,
@@ -217,6 +218,12 @@ function availabilityFor(
 
   switch (intent.kind) {
     case 'RESUME':
+      // A crystal run writes straight into the document and has no checkpoint
+      // to name; the server restarts its agent from the journal.
+      if (view.authoring === 'crystal') return ENABLED;
+      return view.activeCheckpoint === null
+        ? disabled('CHECKPOINT_BINDING_UNAVAILABLE')
+        : ENABLED;
     case 'TAKE_OVER':
     case 'ACCEPT_ALL':
     case 'ACCEPT_PARTIAL':
@@ -355,7 +362,9 @@ async function buildCommand(
       candidate = {
         ...common,
         kind: intent.kind,
-        ...checkpointOnlyBinding(active!),
+        ...(view.authoring === 'crystal'
+          ? CRYSTAL_RESUME_CHECKPOINT_BINDING
+          : checkpointOnlyBinding(active!)),
       };
       break;
     case 'RECONNECT':
