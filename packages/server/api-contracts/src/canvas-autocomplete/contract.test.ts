@@ -426,3 +426,72 @@ describe('canvas autocomplete completion contract', () => {
     ).toBe(false);
   });
 });
+
+describe('canvas autocomplete completion contract bounds', () => {
+  it('rejects edit history on an insert request', () => {
+    const result = CanvasAutocompleteCompleteRequestSchema.safeParse({
+      ...completeRequest,
+      editHistory: ['--- a\n+++ b'],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+      ['editHistory'],
+    ]);
+  });
+
+  it('bounds the total text even when every field is under the ceiling', () => {
+    const prompt = 'x'.repeat(40 * 1024);
+    const suffix = 'y'.repeat(30 * 1024);
+    const result = CanvasAutocompleteCompleteRequestSchema.safeParse({
+      ...completeRequest,
+      prompt,
+      suffix,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([[]]);
+  });
+
+  it('measures the ceiling in UTF-8 bytes, not characters', () => {
+    const atCeiling = 'ł'.repeat(MAX_COMPLETE_REQUEST_BYTES / 2);
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.safeParse({
+        ...completeRequest,
+        prompt: atCeiling,
+        suffix: undefined,
+      }).success,
+    ).toBe(true);
+    expect(
+      CanvasAutocompleteCompleteRequestSchema.safeParse({
+        ...completeRequest,
+        prompt: `${atCeiling}ł`,
+        suffix: undefined,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('accepts a closed rejection reason only on a rejected decision', () => {
+    const rejected = {
+      workspaceId: 'w',
+      requestId: 'r',
+      decision: 'rejected' as const,
+      rejection: 'forbidden-op' as const,
+    };
+    expect(CanvasAutocompleteReportRequestSchema.parse(rejected)).toEqual(
+      rejected,
+    );
+    expect(
+      CanvasAutocompleteReportRequestSchema.safeParse({
+        ...rejected,
+        rejection: 'the model drew a cat',
+      }).success,
+    ).toBe(false);
+    const misplaced = CanvasAutocompleteReportRequestSchema.safeParse({
+      ...rejected,
+      decision: 'accepted',
+    });
+    expect(misplaced.success).toBe(false);
+    expect(misplaced.error?.issues.map((issue) => issue.path)).toEqual([
+      ['rejection'],
+    ]);
+  });
+});
