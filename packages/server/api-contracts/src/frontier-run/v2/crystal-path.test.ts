@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CRYSTAL_RESUME_CHECKPOINT_BINDING,
   GrantOwnershipCommandSchema,
+  ResumeCommandSchema,
   ReplayableRunEventPayloadSchema,
   ReplayableRunEventSchema,
   RunCommandSchema,
@@ -107,6 +109,35 @@ describe('GRANT_OWNERSHIP', () => {
         validSnapshot({ allowedCommands: [...RUN_COMMAND_KINDS] }),
       ).allowedCommands,
     ).toContain('GRANT_OWNERSHIP');
+  });
+});
+
+describe('RESUME of a crystal run', () => {
+  const resume = (binding: Record<string, unknown>) => ({
+    ...validSnapshotFences(),
+    schemaVersion: 1,
+    commandId: 'c1',
+    runId: 'run-1',
+    kind: 'RESUME',
+    ...binding,
+  });
+
+  it('parses with the shared no-checkpoint binding a crystal run has in place of a checkpoint', () => {
+    const parsed = RunCommandSchema.parse(
+      resume(CRYSTAL_RESUME_CHECKPOINT_BINDING),
+    );
+    expect(parsed).toMatchObject({
+      kind: 'RESUME',
+      checkpointId: 'no-checkpoint',
+      checkpointHash: 'sha256:' + '0'.repeat(64),
+    });
+  });
+
+  it('still parses a candidate RESUME that names its checkpoint', () => {
+    const parsed = ResumeCommandSchema.parse(
+      resume({ checkpointId: 'checkpoint-1', checkpointHash: stateHash }),
+    );
+    expect(parsed.checkpointId).toBe('checkpoint-1');
   });
 });
 
