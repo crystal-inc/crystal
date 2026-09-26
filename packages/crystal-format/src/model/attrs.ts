@@ -24,6 +24,7 @@ import {
 } from '@repo/paint';
 import { perCornerValue, uniformValue } from '@repo/shared';
 import { canonicalString } from './canonical';
+import { BLEND_MODE_NAMES, effectError, fillError, listError, strokeError } from './paintShape';
 import { canonicalNumber, canonicalizeValue } from './numbers';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
@@ -238,7 +239,9 @@ const fillSpec: AttrSpec<'fills'> = {
       draft.fills = { fills: [solidFill(hexToRgba(value))] };
       return undefined;
     }
-    if (isArr(value) && value.every(isObj)) {
+    if (isArr(value)) {
+      const error = listError(value, 'fill', fillError);
+      if (error) return error;
       draft.fills = { fills: value as unknown as Fill[] };
       return undefined;
     }
@@ -274,15 +277,17 @@ const strokeSpec: AttrSpec<'strokes'> = {
   write(value, draft, attrs) {
     if (isStr(value)) {
       if (!HEX.test(value)) return `stroke: not a hex color: ${value}`;
-      const width = attrs.strokeWidth ?? 1;
-      const align = attrs.strokeAlign ?? 'center';
-      if (!isNum(width) || width < 0) return 'strokeWidth: expected a non-negative number';
-      if (!oneOf(['inside', 'outside', 'center'] as const)(align)) return 'strokeAlign: expected inside | outside | center';
+      // An invalid companion reports under its OWN name (see `strokeCompanion`); the
+      // shorthand itself still builds, with that companion's default in its place.
+      const width = isStrokeWidth(attrs.strokeWidth) ? attrs.strokeWidth : 1;
+      const align = isStrokeAlign(attrs.strokeAlign) ? attrs.strokeAlign : 'center';
       const stroke: Stroke = { ...createDefaultStroke(), paint: { type: 'solid', color: hexToRgba(value) }, weight: uniformValue(width), position: align };
       draft.strokes = { strokes: [stroke] };
       return undefined;
     }
-    if (isArr(value) && value.every(isObj)) {
+    if (isArr(value)) {
+      const error = listError(value, 'stroke', strokeError);
+      if (error) return error;
       draft.strokes = { strokes: value as unknown as Stroke[] };
       return undefined;
     }
@@ -290,8 +295,21 @@ const strokeSpec: AttrSpec<'strokes'> = {
   },
 };
 
-/** Companion of `stroke`: printed only for the shorthand form, consumed by `stroke`'s write. */
-function strokeCompanion(attr: 'strokeWidth' | 'strokeAlign', pick: (s: Stroke) => CrystalAttrValue, defaultValue: CrystalAttrValue): AttrSpec<'strokes'> {
+const isStrokeWidth = (v: CrystalAttrValue | undefined): v is number => v !== undefined && isNum(v) && v >= 0;
+const isStrokeAlign = (v: CrystalAttrValue | undefined): v is Stroke['position'] => v !== undefined && oneOf(['inside', 'outside', 'center'] as const)(v);
+
+/**
+ * Companion of `stroke`: printed only for the shorthand form, consumed by `stroke`'s write.
+ * It validates its OWN value, so a bad `strokeWidth` is reported as `strokeWidth` — and a
+ * lenient parse drops exactly that attribute rather than the whole stroke.
+ */
+function strokeCompanion(
+  attr: 'strokeWidth' | 'strokeAlign',
+  pick: (s: Stroke) => CrystalAttrValue,
+  defaultValue: CrystalAttrValue,
+  valid: (v: CrystalAttrValue) => boolean,
+  expected: string,
+): AttrSpec<'strokes'> {
   return {
     attr,
     component: 'strokes',
@@ -303,8 +321,9 @@ function strokeCompanion(attr: 'strokeWidth' | 'strokeAlign', pick: (s: Stroke) 
       const value = pick(only);
       return value === defaultValue ? undefined : value;
     },
-    write(_value, _draft, attrs) {
-      return typeof attrs.stroke === 'string' ? undefined : `${attr}: requires stroke="#hex"`;
+    write(value, _draft, attrs) {
+      if (typeof attrs.stroke !== 'string') return `${attr}: requires stroke="#hex"`;
+      return valid(value) ? undefined : `${attr}: expected ${expected}`;
     },
   };
 }
@@ -370,35 +389,27 @@ const layoutSpec: AttrSpec<'children'> = {
     const direction: FlexDirection = value === 'row' ? 'horizontal' : 'vertical';
     const cross = crossOf(direction);
 
-    const padding = attrs.padding ?? DEFAULT_FLEX_LAYOUT.padding.top;
-    let sides: [number, number, number, number];
-    if (isNum(padding)) sides = [padding, padding, padding, padding];
-    else if (isArr(padding) && padding.length === 4 && padding.every(isNum)) sides = padding as [number, number, number, number];
-    else return 'padding: expected a number or [top, right, bottom, left]';
-
-    const justify = attrs.justify ?? DEFAULT_FLEX_LAYOUT.alignment[direction];
-    const align = attrs.align ?? DEFAULT_FLEX_LAYOUT.alignment[cross];
-    const distribute = attrs.distribute ?? DEFAULT_FLEX_LAYOUT.distribution.mode;
-    const gap = attrs.gap ?? DEFAULT_FLEX_LAYOUT.distribution.gap;
-    const reverseZ = attrs.reverseZ ?? false;
-    const wSizing = attrs.wSizing ?? DEFAULT_FLEX_LAYOUT.sizing.horizontal;
-    const hSizing = attrs.hSizing ?? DEFAULT_FLEX_LAYOUT.sizing.vertical;
-    const wrap = attrs.wrap ?? DEFAULT_FLEX_LAYOUT.wrap;
-    const wrapAlign = attrs.wrapAlign ?? DEFAULT_FLEX_LAYOUT.counterAxis.mode;
-    const wrapGap = attrs.wrapGap;
-    const strokeInLayout = attrs.strokeInLayout ?? DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout;
-
-    if (!oneOf(ALIGNMENTS)(justify)) return 'justify: unexpected value';
-    if (!oneOf(ALIGNMENTS)(align)) return 'align: unexpected value';
-    if (!oneOf(DISTRIBUTIONS)(distribute)) return 'distribute: unexpected value';
-    if (!isNum(gap)) return 'gap: expected a number';
-    if (!isBool(reverseZ)) return 'reverseZ: expected a boolean';
-    if (!oneOf(CONTAINER_SIZINGS)(wSizing)) return 'wSizing: expected "fixed" or "hug"';
-    if (!oneOf(CONTAINER_SIZINGS)(hSizing)) return 'hSizing: expected "fixed" or "hug"';
-    if (!isBool(wrap)) return 'wrap: expected a boolean';
-    if (!oneOf(COUNTER_AXIS_MODES)(wrapAlign)) return 'wrapAlign: unexpected value';
-    if (wrapGap !== undefined && !isNum(wrapGap)) return 'wrapGap: expected a number';
-    if (!isBool(strokeInLayout)) return 'strokeInLayout: expected a boolean';
+    // Each companion validates its OWN value and reports under its own name (see
+    // `layoutCompanion`); here an invalid companion simply falls back to its default, so a
+    // bad `gap` never costs the node its `layout` too.
+    const pick = <T extends CrystalAttrValue>(attr: string, fallback: T): T => {
+      const raw = attrs[attr];
+      return raw !== undefined && LAYOUT_COMPANION_GUARDS[attr]!(raw) ? (raw as T) : fallback;
+    };
+    const padding = pick<CrystalAttrValue>('padding', DEFAULT_FLEX_LAYOUT.padding.top);
+    const sides: [number, number, number, number] = isNum(padding) ? [padding, padding, padding, padding] : (padding as [number, number, number, number]);
+    const justify = pick<FlexLayout['alignment']['horizontal']>('justify', DEFAULT_FLEX_LAYOUT.alignment[direction]);
+    const align = pick<FlexLayout['alignment']['horizontal']>('align', DEFAULT_FLEX_LAYOUT.alignment[cross]);
+    const distribute = pick<FlexLayout['distribution']['mode']>('distribute', DEFAULT_FLEX_LAYOUT.distribution.mode);
+    const gap = pick<number>('gap', DEFAULT_FLEX_LAYOUT.distribution.gap);
+    const reverseZ = pick<boolean>('reverseZ', false);
+    const wSizing = pick<FlexLayout['sizing']['horizontal']>('wSizing', DEFAULT_FLEX_LAYOUT.sizing.horizontal);
+    const hSizing = pick<FlexLayout['sizing']['vertical']>('hSizing', DEFAULT_FLEX_LAYOUT.sizing.vertical);
+    const wrap = pick<boolean>('wrap', DEFAULT_FLEX_LAYOUT.wrap);
+    const wrapAlign = pick<FlexLayout['counterAxis']['mode']>('wrapAlign', DEFAULT_FLEX_LAYOUT.counterAxis.mode);
+    const wrapGapRaw = attrs.wrapGap;
+    const wrapGap = wrapGapRaw !== undefined && isNum(wrapGapRaw) ? wrapGapRaw : undefined;
+    const strokeInLayout = pick<boolean>('strokeInLayout', DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout);
 
     const alignment: FlexLayout['alignment'] = { horizontal: 'start', vertical: 'start' };
     alignment[direction] = justify;
@@ -421,6 +432,22 @@ const layoutSpec: AttrSpec<'children'> = {
   },
 };
 
+/** What each `layout` companion accepts — its own write reports anything else under its own name. */
+const LAYOUT_COMPANION_GUARDS: Readonly<Record<string, (v: CrystalAttrValue) => boolean>> = {
+  justify: oneOf(ALIGNMENTS),
+  align: oneOf(ALIGNMENTS),
+  distribute: oneOf(DISTRIBUTIONS),
+  padding: (v) => isNum(v) || (isArr(v) && v.length === 4 && v.every(isNum)),
+  gap: isNum,
+  reverseZ: isBool,
+  wrap: isBool,
+  wrapAlign: oneOf(COUNTER_AXIS_MODES),
+  wrapGap: isNum,
+  strokeInLayout: isBool,
+  wSizing: oneOf(CONTAINER_SIZINGS),
+  hSizing: oneOf(CONTAINER_SIZINGS),
+};
+
 /** Companion of `layout`: printed when the layout exists and the value differs from the layout default. */
 function layoutCompanion(attr: string, pick: (layout: FlexLayout) => CrystalAttrValue | undefined): AttrSpec<'children'> {
   return {
@@ -431,8 +458,9 @@ function layoutCompanion(attr: string, pick: (layout: FlexLayout) => CrystalAttr
       const layout = components.children?.flexLayout;
       return layout ? pick(layout) : undefined;
     },
-    write(_value, _draft, attrs) {
-      return attrs.layout === undefined ? `${attr}: requires layout="row" or "column"` : undefined;
+    write(value, _draft, attrs) {
+      if (attrs.layout === undefined) return `${attr}: requires layout="row" or "column"`;
+      return LAYOUT_COMPANION_GUARDS[attr]!(value) ? undefined : `${attr}: unexpected value ${JSON.stringify(value)}`;
     },
   };
 }
@@ -557,12 +585,23 @@ export const ATTR_SPECS = [
   field('opacity', 'appearance', 'opacity', (v) => isNum(v) && v >= 0 && v <= 1, seeds.appearance),
   field('visible', 'appearance', 'visible', isBool, seeds.appearance),
   field('locked', 'appearance', 'locked', isBool, seeds.appearance),
-  field('blend', 'appearance', 'blendMode', isStr, seeds.appearance),
+  field('blend', 'appearance', 'blendMode', oneOf(BLEND_MODE_NAMES), seeds.appearance),
   fillSpec,
   strokeSpec,
-  strokeCompanion('strokeWidth', (s) => (s.weight.kind === 'uniform' ? s.weight.value : 1), 1),
-  strokeCompanion('strokeAlign', (s) => s.position, 'center'),
-  field('effects', 'effects', 'effects', (v) => isArr(v) && v.every(isObj), seeds.effects),
+  strokeCompanion('strokeWidth', (s) => (s.weight.kind === 'uniform' ? s.weight.value : 1), 1, isStrokeWidth, 'a non-negative number'),
+  strokeCompanion('strokeAlign', (s) => s.position, 'center', isStrokeAlign, 'inside | outside | center'),
+  {
+    attr: 'effects',
+    component: 'effects',
+    read: (components) => components.effects?.effects as CrystalAttrValue | undefined,
+    write(value, draft) {
+      if (!isArr(value)) return 'effects: expected an array of effects';
+      const error = listError(value, 'effects', effectError);
+      if (error) return error;
+      draft.effects = { effects: value as unknown as NonNullable<NodeComponents['effects']>['effects'] };
+      return undefined;
+    },
+  } satisfies AttrSpec<'effects'>,
   radiusSpec,
   field('smoothing', 'cornerSmoothing', 'cornerSmoothing', (v) => isNum(v) && v >= 0 && v <= 1, seeds.cornerSmoothing),
   field('clip', 'children', 'clipContent', isBool, seeds.children),

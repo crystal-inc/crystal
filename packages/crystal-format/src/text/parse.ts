@@ -1,7 +1,7 @@
 import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { TokenSetStatus } from '@repo/engine/tokens';
-import { ATTR_BY_NAME, componentsFromAttrs } from '../model/attrs';
+import { ATTR_BY_NAME, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
 import { emptyDocument, withNode } from '../model/document';
 import { canonicalizeValue } from '../model/numbers';
 import { nodeTypeForTag } from '../model/tags';
@@ -115,12 +115,31 @@ export function parse(text: string, options: ParseOptions): ParseResult {
       attrs[key] = canonicalizeValue(value);
     }
     if (tag.name === 'Instance' && typeof attrs.of !== 'string') report('invalid-attr', 'Instance requires of="<variantId>"', tag.start, { nodeId: id, attr: 'of' });
-    // Validation only: build components once so every invalid value is reported (and dropped when lenient).
+    // Validation only: build components so every invalid value is reported (and dropped when lenient).
     const { diagnostics: attrDiagnostics, name } = componentsFromAttrs(type, attrs, null);
-    for (const d of attrDiagnostics) {
-      if (d.code === 'unknown-attr') continue; // already reported above
-      report('invalid-attr', d.message, tag.start, { nodeId: id, attr: d.attr });
-      if (lenient) delete attrs[d.attr];
+    const reportedAttrs = new Set<string>();
+    const dropInvalid = (found: readonly AttrDiagnostic[]): number => {
+      let dropped = 0;
+      for (const d of found) {
+        if (d.code === 'unknown-attr') continue; // already reported above
+        if (!reportedAttrs.has(d.attr)) {
+          reportedAttrs.add(d.attr);
+          report('invalid-attr', d.message, tag.start, { nodeId: id, attr: d.attr });
+        }
+        if (lenient && d.attr in attrs) {
+          delete attrs[d.attr];
+          dropped += 1;
+        }
+      }
+      return dropped;
+    };
+    // Lenient repair RE-VALIDATES after each drop: removing one attribute can invalidate
+    // another (a companion whose primary was dropped), and a node that still carried an
+    // invalid attribute would be rejected whole by `applyPatch` — taking its subtree with it.
+    // Every pass that continues deletes at least one attribute, so the attribute count bounds it.
+    let dropped = dropInvalid(attrDiagnostics);
+    for (let pass = Object.keys(attrs).length; lenient && dropped > 0 && pass > 0; pass -= 1) {
+      dropped = dropInvalid(componentsFromAttrs(type, attrs, null).diagnostics);
     }
     if (attrs.name === undefined) attrs.name = name;
     const node: CrystalNode = { id, type, pageId: at.pageId, parentId: at.parentId, attrs: attrs as CrystalAttrs, text: type === 'text' ? (textDoc ?? emptyTextDoc()) : null };
