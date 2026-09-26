@@ -165,6 +165,9 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
       debugWorkspacePreview('repair.open', { workspaceId });
       const document = await this.options.source.open(workspaceId);
       try {
+        // Nothing to render until the server's state arrives; the editor's
+        // hydrated document schedules its own preview afterwards.
+        if (document.isAwaitingAuthority()) return;
         const checkpoint: WorkspacePreviewCheckpoint = {
           snapshot: document.captureSnapshot(),
           firstPageId: document.getPages()[0]?.id ?? null,

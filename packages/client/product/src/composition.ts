@@ -1,8 +1,6 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
-import type {
-  WorkspaceCatalog,
-  WorkspaceDocumentSnapshot,
-} from '@repo/workspace';
+import type { WorkspaceCatalog } from '@repo/workspace';
+import type { DocumentSyncFactory } from './features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
@@ -68,8 +66,8 @@ export interface ProductServices {
    * opens over. Every composition supplies it: there is no unauthenticated product.
    */
   auth: ProductAuthService;
-  /** Optional host capability that connects a hydrated local draft before realtime joins. */
-  connectLocalDocument?: (snapshot: WorkspaceDocumentSnapshot) => Promise<void>;
+  /** Application-lifetime authenticated sync, independent of editor navigation. */
+  createDocumentSync?: DocumentSyncFactory;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   conversations: ConversationService;

@@ -35,6 +35,7 @@ function unpublishedSnapshot(documentId: string): WorkspaceHeadSnapshotV1 {
     serverSequence: null,
     stateHash: null,
     connectivity: 'connecting' as const,
+    syncFailure: null,
     lastDesignAgentReceipt: null,
   });
 }

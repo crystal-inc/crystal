@@ -69,6 +69,7 @@ import { TopBarPages } from './TopBarPages';
 import { TopBarProfile } from '@/shared/components/TopBarProfile';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
+import { TopBarSyncStatus } from './TopBarSyncStatus';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
@@ -482,6 +483,10 @@ function PrimaryEditorBody({
                             <TopBarPages />
                           </div>
                         </div>
+                        {/* Outside the fixed trailing column, which its own
+                          children already fill: while shown, the status takes
+                          its width from the page strip instead. */}
+                        <TopBarSyncStatus />
                         {/* Trailing cluster, sized to the properties-panel column
                           so it lines up with the inspector below. Identity
                           closes the bar — the trailing corner is where every

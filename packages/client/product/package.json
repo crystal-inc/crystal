@@ -56,6 +56,7 @@
     "prosemirror-view": "catalog:prosemirror",
     "react": "catalog:react-19",
     "react-markdown": "^10.1.0",
+    "tus-js-client": "4.3.1",
     "y-prosemirror": "catalog:prosemirror",
     "yjs": "catalog:",
     "zod": "catalog:",

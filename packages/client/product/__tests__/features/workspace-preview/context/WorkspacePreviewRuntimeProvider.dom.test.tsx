@@ -274,6 +274,7 @@ describe('WorkspacePreviewRuntimeProvider', () => {
       destroy: vi.fn(async () => rejectActive(new Error('renderer closed'))),
     };
     const openedDocument = {
+      isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => ({
         workspaceId: 'workspace-1',
         update: new Uint8Array(),
