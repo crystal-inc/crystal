@@ -66,7 +66,8 @@ src/
 ## Known follow-ups
 
 - Full component validation is engine-owned: `validateComponents` (the native-snapshot validator in `@repo/engine/serialization`) is not exported from any engine subpath, and this package adds no engine exports, so `componentsFromAttrs` runs only the minimal local paint / blend / effect shape check. Wiring the engine's total validator in is stage 3.
-- `applyPatch` bypasses `WorkspaceActionRunner` (no action origin / commit listeners); stage 2 import and stage 4 agent writes must decide on a runner seam.
+- `applyPatch` bypasses `WorkspaceActionRunner` (no action origin / commit listeners). Its first product caller is `.crystal` import (`@repo/product` `features/crystal-file`), which runs it once to populate a new workspace before that workspace is registered; stage 4 agent writes into a live document must still decide on a runner seam.
+- The engine rounds `x y w h` to whole pixels on write for every type without exact transform precision, so fractional geometry in a `.crystal` file does not survive `applyPatch` exactly. This package does not report it; the product's import counts those values up front and shows them as one `Geometry` warning (see the `@repo/product` README, File exchange).
 
 ## Verification
 
