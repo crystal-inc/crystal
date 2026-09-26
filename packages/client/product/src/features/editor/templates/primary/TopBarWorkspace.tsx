@@ -94,17 +94,12 @@ function WorkspaceName() {
   // No open document — a bar rendered outside the booted editor tree — means
   // there is no workspace to name; degrade to quiet bar, don't throw.
   if (availability !== 'ready' || !doc) return null;
-  return <WorkspaceCrumbs docId={doc.id} doc={doc} />;
+  return <WorkspaceCrumbs doc={doc} />;
 }
 
-function WorkspaceCrumbs({
-  docId,
-  doc,
-}: {
-  docId: string;
-  doc: WorkspaceDoc;
-}) {
+function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const { navigate } = useNavigation();
+  const docId = doc.id;
   const { name, rename, project } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);

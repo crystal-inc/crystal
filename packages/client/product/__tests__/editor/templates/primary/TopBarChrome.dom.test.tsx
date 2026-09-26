@@ -6,8 +6,11 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
+import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
 import { renderWithDoc } from '../../../_test-utils';
+import { save } from '../../../_setup/clientHost';
 import { TopBarModeSwitch } from '@/features/editor/templates/primary/TopBarModeSwitch';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
@@ -73,14 +76,22 @@ vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   useWorkspaceCollection: () => workspaceCollection,
 }));
 
+// A spy over the REAL export, so the crumbs' call is observable while the
+// document still goes all the way to the host's save dialog.
 const mocks = vi.hoisted(() => ({
-  exportCrystalDocument: vi.fn(),
+  exportCrystalDocument: undefined as unknown as Mock<
+    typeof import('@/features/crystal-file/exportCrystal').exportCrystalDocument
+  >,
 }));
 
-vi.mock('@/features/crystal-file/exportCrystal', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  exportCrystalDocument: mocks.exportCrystalDocument,
-}));
+vi.mock('@/features/crystal-file/exportCrystal', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/features/crystal-file/exportCrystal')
+    >();
+  mocks.exportCrystalDocument = vi.fn(actual.exportCrystalDocument);
+  return { ...actual, exportCrystalDocument: mocks.exportCrystalDocument };
+});
 
 vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -90,6 +101,7 @@ vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  clearAllToasts();
   primaryNav.view = 'file';
   vi.clearAllMocks();
 });
@@ -280,10 +292,13 @@ describe('primary editor top-bar chrome', () => {
     expect(workspaceName.rename).toHaveBeenCalledWith('Q3 site');
   });
 
-  it('exports the open document from the crumbs menu', async () => {
-    mocks.exportCrystalDocument.mockResolvedValueOnce('saved');
+  it('exports the open document from the crumbs menu and stays quiet when the save is cancelled', async () => {
+    save.mockResolvedValueOnce('cancelled');
     const { user } = await renderWithDoc(
-      <TopBarWorkspace panelCloseVisible={false} />,
+      <>
+        <TopBarWorkspace panelCloseVisible={false} />
+        <Toaster />
+      </>,
       { workspaceId: 'w-1' },
     );
 
@@ -302,6 +317,15 @@ describe('primary editor top-bar chrome', () => {
         'Landing redesign',
       ),
     );
+    await expect(
+      mocks.exportCrystalDocument.mock.results[0]?.value,
+    ).resolves.toBe('cancelled');
+    expect(save).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      'Landing redesign.crystal',
+      'application/zip',
+    );
+    expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
