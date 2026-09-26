@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { test } from 'node:test';
-import { requireFreePort } from './native-dev-ports.mjs';
+import { requireFreePort } from './native-dev-ports.js';
 
 for (const host of ['127.0.0.1', '::1']) {
   test(`rejects an occupied localhost port on ${host}`, async (t) => {

@@ -16,8 +16,8 @@ import {
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript-task6';
-import { assertCatalogProjection } from './build-algorithm-catalog.mjs';
-import { PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES } from './plan45-client-observable-rows.mjs';
+import { assertCatalogProjection } from './build-algorithm-catalog.js';
+import { PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES } from './plan45-client-observable-rows.js';
 
 const FROZEN_COUNTS = Object.freeze({
   NODE: 1_313,
@@ -36,7 +36,7 @@ const SLICE_ORDER = Object.freeze({
  * row receives from the module `moduleForNodeId` already derives for it. The
  * carve-out half — and ONLY the carve-out half — may move a row later, and it
  * is a reviewed literal rather than a rule (see
- * `plan45-client-observable-rows.mjs`).
+ * `plan45-client-observable-rows.js`).
  */
 export const BASE_DELIVERY_SLICE_BY_MODULE = Object.freeze({
   PROFILE: 'PLAN_42',
@@ -1644,7 +1644,7 @@ export function buildCoverageArtifact({
     return projected;
   });
   return {
-    generatedBy: 'scripts/design-agent/validate-implementation-coverage.mjs',
+    generatedBy: 'scripts/design-agent/validate-implementation-coverage.js',
     mode: report.mode,
     ok: report.ok,
     rowCount: rows.length,

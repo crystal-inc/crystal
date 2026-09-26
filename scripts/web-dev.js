@@ -6,7 +6,7 @@
 // session" and nothing past it. Delegate to the private crystal-server launcher,
 // which boots the same real infrastructure (Postgres, Redis, MinIO, Dex, Mailpit)
 // and the production-composed server `native:dev` uses, pointed at the web app's
-// origin instead of native's. Unlike `native-dev.mjs`, there is no older-checkout
+// origin instead of native's. Unlike `native-dev.js`, there is no older-checkout
 // fallback: a client with no server to authenticate against is not a smaller
 // version of this product, so refuse rather than pretend it works.
 import { spawn, spawnSync } from 'node:child_process';

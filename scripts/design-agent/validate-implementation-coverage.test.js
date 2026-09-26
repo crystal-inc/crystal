@@ -14,7 +14,7 @@ import test from 'node:test';
 import {
   PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES,
   PLAN_45_CLIENT_OBSERVABLE_INVENTORY_KEYS,
-} from './plan45-client-observable-rows.mjs';
+} from './plan45-client-observable-rows.js';
 import {
   BASE_DELIVERY_SLICE_BY_MODULE,
   CoverageInvariantError,
@@ -28,7 +28,7 @@ import {
   summarizeCurrentCoverageGaps,
   validateImplementationCoverage,
   validateInventoryOnly,
-} from './validate-implementation-coverage.mjs';
+} from './validate-implementation-coverage.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 const PROFILE_PATH = join(

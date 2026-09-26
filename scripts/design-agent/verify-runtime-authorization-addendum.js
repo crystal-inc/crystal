@@ -4,7 +4,7 @@ import { isAbsolute, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { buildGraph } from '../../docs/research/design-frontier/validate-algorithm-v0.2.implementation.mjs';
-import { verifyFreeze } from './verify-freeze.mjs';
+import { verifyFreeze } from './verify-freeze.js';
 
 const ADDENDUM_RELATIVE_PATH =
   'docs/research/design-frontier/design-agent-v0.2-runtime-authorization-addendum.json';
@@ -1986,7 +1986,7 @@ function runCli() {
   if (args.length !== 2) {
     fail(
       'RUNTIME_AUTHORIZATION_ADDENDUM_VALUE_MISMATCH',
-      'usage: verify-runtime-authorization-addendum.mjs <addendum> <freeze>',
+      'usage: verify-runtime-authorization-addendum.js <addendum> <freeze>',
     );
   }
   const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));

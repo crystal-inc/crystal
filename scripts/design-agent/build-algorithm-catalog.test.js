@@ -15,7 +15,7 @@ import {
   renderProfileJson,
   renderTypeScriptCatalog,
   writeFileIfChanged,
-} from './build-algorithm-catalog.mjs';
+} from './build-algorithm-catalog.js';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const scenePath = join(
