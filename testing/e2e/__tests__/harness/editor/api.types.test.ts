@@ -126,6 +126,7 @@ type HarnessKeys = AssertTrue<
   Exact<
     keyof Harness,
     | 'app'
+    | 'autocomplete'
     | 'automationProfile'
     | 'clipboard'
     | 'editor'
