@@ -4,7 +4,7 @@ export interface Dismissals {
   reset(): void;
 }
 
-/** Escape silences one canonical patch per page for the rest of the page session. */
+/** Escape silences one canonical patch on one page for as long as the document stays open. */
 export function createDismissals(): Dismissals {
   const byPage = new Map<string, Set<string>>();
   return {

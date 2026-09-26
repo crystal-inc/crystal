@@ -141,6 +141,9 @@ design-agent          — the server-run design agent: durable design runs behin
                         the AI panel's canvas work, the on-canvas review, and
                         the full run panel as a devtools tab (see below)
 canvas-work           — scoped conversation-to-design-run dispatch and cancellation
+canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
+                        voted model completions previewed in LocalScene, Tab to
+                        apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares, including
                         candidate-render regression fixtures
 ```

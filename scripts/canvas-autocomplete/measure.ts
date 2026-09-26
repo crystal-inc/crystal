@@ -11,7 +11,7 @@ import {
   type CanvasAutocompleteCompleteRequest,
 } from '@repo/api-contracts';
 import { parse } from '@repo/crystal-format';
-import type { CompletionVerdict } from '../../packages/client/product/src/features/canvas-autocomplete/types';
+import type { CompletionVerdict, RejectionReason } from '../../packages/client/product/src/features/canvas-autocomplete/types';
 import { validateCompletion } from '../../packages/client/product/src/features/canvas-autocomplete/validation/validateCompletion';
 import { selectWinner } from '../../packages/client/product/src/features/canvas-autocomplete/voting/selectWinner';
 import { CHARS_PER_TOKEN, windowMaxChars } from '../../packages/client/product/src/features/canvas-autocomplete/window/budget';
@@ -88,16 +88,25 @@ export interface Summary {
   readonly p95TotalMs: number;
   readonly p50ProviderMs: number;
   readonly p95ProviderMs: number;
+  /** Share of the slots the model ANSWERED that did not parse — the rate that gates propagation. */
   readonly unparseableRate: number;
+  /** Slots the provider failed to fill: counted apart, so a vendor outage cannot read as bad output. */
+  readonly providerErrors: number;
+  readonly providerErrorRate: number;
   readonly noWinnerRate: number;
   readonly noConsensusRate: number;
+  /** The model's rejections by reason; provider errors are not among them. */
   readonly rejections: Record<string, number>;
 }
 
+const PROVIDER_ERROR: RejectionReason = 'provider-error';
+
 export function summarize(samples: readonly Sample[]): Summary {
   const verdicts = samples.flatMap((s) => s.verdicts);
+  const answered = verdicts.filter((v) => v !== PROVIDER_ERROR);
+  const providerErrors = verdicts.length - answered.length;
   const rejections: Record<string, number> = {};
-  for (const v of verdicts) if (v !== 'patch') rejections[v] = (rejections[v] ?? 0) + 1;
+  for (const v of answered) if (v !== 'patch') rejections[v] = (rejections[v] ?? 0) + 1;
   const rate = (count: number, of: number): number => (of === 0 ? 0 : count / of);
   return {
     requests: samples.length,
@@ -105,7 +114,9 @@ export function summarize(samples: readonly Sample[]): Summary {
     p95TotalMs: percentile(samples.map((s) => s.totalMs), 95),
     p50ProviderMs: percentile(samples.map((s) => s.providerMs), 50),
     p95ProviderMs: percentile(samples.map((s) => s.providerMs), 95),
-    unparseableRate: rate(verdicts.filter((v) => v === 'unparseable').length, verdicts.length),
+    unparseableRate: rate(answered.filter((v) => v === 'unparseable').length, answered.length),
+    providerErrors,
+    providerErrorRate: rate(providerErrors, verdicts.length),
     noWinnerRate: rate(samples.filter((s) => typeof s.winner !== 'number').length, samples.length),
     noConsensusRate: rate(samples.filter((s) => s.winner === 'no-consensus').length, samples.length),
     rejections,
@@ -124,7 +135,7 @@ function wireRequest(request: InsertRequest | EditRequest, requestId: string): C
 function verdictsOf(request: InsertRequest | EditRequest, completions: readonly { text: string; finishReason: string }[]): CompletionVerdict[] {
   const authored = new Set<string>();
   return completions.map((completion): CompletionVerdict => {
-    if (completion.finishReason === 'error') return { kind: 'rejected', reason: 'unparseable', detail: 'provider error' };
+    if (completion.finishReason === 'error') return { kind: 'rejected', reason: PROVIDER_ERROR };
     return request.shape === 'insert'
       ? validateCompletion({ shape: 'insert', window: request.window, candidateText: composeInsertText(request, completion.text), authored, parentId: request.parentId })
       : validateCompletion({ shape: 'edit', window: request.window, candidateText: composeEditText(request, completion.text), authored });
@@ -227,13 +238,13 @@ async function main(): Promise<void> {
     results.push({ scene: c.scene, shape: c.request.shape, tokens: c.tokens, failures, summary: summarize(samples), samples });
   }
 
-  console.log('| scene | shape | window tokens | requests | failed | p50 total ms | p95 total ms | p50 provider ms | p95 provider ms | unparseable | no winner | no consensus | rejections |');
-  console.log('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+  console.log('| scene | shape | window tokens | requests | failed | p50 total ms | p95 total ms | p50 provider ms | p95 provider ms | unparseable | provider errors | no winner | no consensus | rejections |');
+  console.log('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
   for (const r of results) {
     const s = r.summary;
     const rejections = Object.entries(s.rejections).map(([reason, count]) => `${reason} ${count}`).join(', ') || '-';
     console.log(
-      `| ${r.scene} | ${r.shape} | ${r.tokens} | ${s.requests} | ${r.failures} | ${ms(s.p50TotalMs)} | ${ms(s.p95TotalMs)} | ${ms(s.p50ProviderMs)} | ${ms(s.p95ProviderMs)} | ${pct(s.unparseableRate)} | ${pct(s.noWinnerRate)} | ${pct(s.noConsensusRate)} | ${rejections} |`,
+      `| ${r.scene} | ${r.shape} | ${r.tokens} | ${s.requests} | ${r.failures} | ${ms(s.p50TotalMs)} | ${ms(s.p95TotalMs)} | ${ms(s.p50ProviderMs)} | ${ms(s.p95ProviderMs)} | ${pct(s.unparseableRate)} | ${s.providerErrors} (${pct(s.providerErrorRate)}) | ${pct(s.noWinnerRate)} | ${pct(s.noConsensusRate)} | ${rejections} |`,
     );
   }
   // A run in which nothing reached the server measured nothing; say so in the exit status.

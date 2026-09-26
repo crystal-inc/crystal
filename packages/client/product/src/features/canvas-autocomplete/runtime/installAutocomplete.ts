@@ -71,11 +71,19 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       if (canSuggest()) session.schedule({ kind: 'action' });
     }, SETTLE_MS);
   };
-  /** A new page, document or path-editing scope: nothing learned in the old one applies. */
-  const reset = () => {
+  /**
+   * Window blur, a page switch, entering or leaving path editing: the suggestion and any request
+   * in flight answer a state that is gone. What the user authored and dismissed stays — both are
+   * already keyed per page, and forgetting them would let a suggestion overwrite the user's edit.
+   */
+  const stop = () => {
     clearTimeout(settlement);
     settling = false;
     session.invalidate();
+  };
+  /** A new document: nothing learned in the old one applies. */
+  const reset = () => {
+    stop();
     editHistory.reset();
     dismissals.reset();
   };
@@ -87,12 +95,18 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       session.schedule({ kind: 'action' });
     }),
     subscribeCurrentDoc(reset),
+    // A change no action announced (a remote edit, an undo that kept the selection) moves the
+    // document under the ghost; Tab would refuse it as stale, so it must not stay on screen.
+    projectionHandle.projection.subscribe(() => {
+      const { status, suggestion } = session.getSnapshot();
+      if (status === 'ready' && suggestion && suggestion.revision !== projectionHandle.projection.revision) session.invalidate();
+    }),
     useActivePageStore.subscribe((state, previous) => {
-      if (state.activePageId !== previous.activePageId) reset();
+      if (state.activePageId !== previous.activePageId) stop();
     }),
     useSelectionStore.subscribe((state, previous) => {
       if (state.editingPathId !== previous.editingPathId) {
-        reset();
+        stop();
         return;
       }
       if (state.selection !== previous.selection) {
@@ -140,7 +154,7 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
   };
   const blur = () => {
     pointerActive = false;
-    reset();
+    stop();
   };
   const keyDown = (event: KeyboardEvent) => {
     const active = document.activeElement;
@@ -158,7 +172,11 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
     )
       return;
     const state = session.getSnapshot();
-    if (isKey(event, 'escape') && (state.status === 'ready' || state.status === 'requesting')) {
+    if (isKey(event, 'escape')) {
+      // Only a VISIBLE suggestion owns Escape. A request in flight is dropped and the key goes on
+      // to the canvas (deselect, go to parent) exactly as if autocomplete were not there.
+      if (state.status === 'requesting') session.invalidate();
+      if (state.status !== 'ready') return;
       event.preventDefault();
       event.stopImmediatePropagation();
       session.dismiss();

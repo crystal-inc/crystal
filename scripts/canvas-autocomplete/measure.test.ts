@@ -20,3 +20,15 @@ test('summarize computes percentiles and rejection histogram', () => {
   assert.equal(summary.noWinnerRate, 0.5);
   assert.deepEqual(summary.rejections, { unparseable: 4 });
 });
+
+test('summarize counts provider-error slots apart from the unparseable rate', () => {
+  const summary = summarize([
+    { totalMs: 100, providerMs: 80, verdicts: ['patch', 'unparseable', 'provider-error'], winner: 'none-valid' },
+    { totalMs: 100, providerMs: 80, verdicts: ['provider-error', 'provider-error', 'provider-error'], winner: 'none-valid' },
+  ]);
+  // Two slots were answered and one of them did not parse; the four provider failures are not the model's.
+  assert.equal(summary.unparseableRate, 1 / 2);
+  assert.equal(summary.providerErrors, 4);
+  assert.equal(summary.providerErrorRate, 4 / 6);
+  assert.deepEqual(summary.rejections, { unparseable: 1 });
+});

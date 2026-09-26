@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import { uniformValue } from '@repo/shared';
+import { installDevTrace, uniformValue } from '@repo/shared';
 import type { CanvasAutocompleteCompleteResponse } from '@repo/api-contracts';
 import insertFixture from '../__fixtures__/inception/insert-sibling.json';
 import { acquireProjection } from '@/features/canvas-autocomplete/projection/docProjection';
@@ -11,6 +11,7 @@ import { createPatchPreview } from '@/features/canvas-autocomplete/preview/patch
 import { createDismissals } from '@/features/canvas-autocomplete/accept/dismissals';
 import { createAutocompleteSession } from '@/features/canvas-autocomplete/runtime/session';
 import type { AutocompleteTransport } from '@/features/canvas-autocomplete/runtime/transport';
+import { windowMaxChars } from '@/features/canvas-autocomplete/window/budget';
 
 const fixture = insertFixture as CanvasAutocompleteCompleteResponse;
 const cleanups: (() => void)[] = [];
@@ -178,6 +179,40 @@ describe('autocomplete session', () => {
     expect(session.getSnapshot()).toMatchObject({ status: 'idle', suggestion: null, lastRejection: 'unparseable' });
     expect(transport.report).toHaveBeenCalledWith({ workspaceId: expect.any(String), requestId: 'r1', decision: 'rejected', rejection: 'unparseable' });
     for (const [report] of reportMock(transport).mock.calls) expect(Object.keys(report).sort()).toEqual(['decision', 'rejection', 'requestId', 'workspaceId']);
+  });
+
+  it('keeps provider failures apart from unparseable output and reports them bare', async () => {
+    const failedReply: CanvasAutocompleteCompleteResponse = {
+      completions: [0, 1, 2].map(() => ({ text: '', finishReason: 'error' as const, latencyMs: 1 })),
+      timings: { totalMs: 1, providerMs: 1 },
+    };
+    const transport: AutocompleteTransport = { complete: vi.fn(async () => failedReply), report: vi.fn(async () => undefined) };
+    const { session } = await setup({ transport });
+    session.schedule({ kind: 'selection' });
+    await vi.runAllTimersAsync();
+    expect(session.getSnapshot()).toMatchObject({ status: 'idle', suggestion: null, lastRejection: 'provider-error' });
+    // `provider-error` is not in the contract's closed set: the report carries no reason at all.
+    expect(transport.report).toHaveBeenCalledWith({ workspaceId: expect.any(String), requestId: 'r1', decision: 'rejected' });
+  });
+
+  it('skips a request whose window is over budget, with a trace and no transport call', async () => {
+    const store = installDevTrace();
+    cleanups.push(() => store.dispose());
+    const { session, transport, page } = await setup({ getFocusIds: () => ['big'] });
+    // The focus subtree is always printed whole, so one wide artboard is enough to overflow the window.
+    page.sceneGraph.addNode({ ...createNode('frame', { transform: { x: 0, y: 200, width: 4000, height: 4000, rotation: 0 } }), id: 'big' }, null);
+    for (let i = 0; i < 600; i++)
+      page.sceneGraph.addNode(
+        { ...createNode('rect', { transform: { x: (i % 40) * 100, y: Math.floor(i / 40) * 100, width: 90, height: 90, rotation: 0 } }), id: `big-${i}` },
+        'big',
+      );
+    session.schedule({ kind: 'selection' });
+    await vi.runAllTimersAsync();
+    expect(transport.complete).not.toHaveBeenCalled();
+    expect(session.getSnapshot().status).toBe('idle');
+    const trace = store.entries.find((entry) => entry.event === 'autocomplete.window-too-large');
+    expect(trace?.details).toMatchObject({ shape: 'insert', maxChars: windowMaxChars() });
+    expect((trace?.details as { windowChars: number }).windowChars).toBeGreaterThan(windowMaxChars());
   });
 
   it('does not show a reply once the active page moved on', async () => {

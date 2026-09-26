@@ -1,4 +1,5 @@
 import {
+  applyPatchToModel,
   baseNodeFromCrystalNode,
   childrenOf,
   diff,
@@ -178,5 +179,7 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
 
   const changedIds = kept.filter((op): op is Extract<CrystalPatchOp, { op: 'set' }> => op.op === 'set' && !added.has(op.id)).map((op) => op.id);
   const finalPatch: CrystalPatch = kept;
-  return { kind: 'patch', patch: finalPatch, candidateDoc, addedIds: [...added], changedIds };
+  // The ghost and its caption render from this document, so it is what Tab will write — the
+  // window with the KEPT patch — never the model's raw text, which still has the cut attributes.
+  return { kind: 'patch', patch: finalPatch, candidateDoc: applyPatchToModel(windowDoc, finalPatch), addedIds: [...added], changedIds };
 }
