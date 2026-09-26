@@ -4,7 +4,11 @@ import {
   type DesignAgentCommitReceiptV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
-import { WORKSPACE_REALTIME_CLOSE_CODE } from '@repo/api-contracts';
+import {
+  RealtimeAuthorSchema,
+  WORKSPACE_REALTIME_CLOSE_CODE,
+  type RealtimeAuthor,
+} from '@repo/api-contracts';
 import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
@@ -29,6 +33,13 @@ import {
   MAX_RETRY_AFTER_MS,
   parseRetryAfter,
 } from './documentSync/retryAfter';
+import {
+  agentOriginFor,
+  isAgentOrigin,
+  releaseAgentOrigins,
+} from './agentOrigins';
+import { agentStepLabel } from './agentStepLabels';
+import { rememberPreApplySelection } from './useUndo';
 import type {
   AppliedWorkspaceAuthorityV1,
   WorkspaceConnectivityV1,
@@ -147,6 +158,8 @@ const serverFrameSchema = z.discriminatedUnion('kind', [
         .string()
         .max(4 * Math.ceil(MAX_INLINE_HEAD_UPDATE_BYTES / 3))
         .optional(),
+      /** Who wrote the inline update; absent (an older server) means a user author. */
+      author: RealtimeAuthorSchema.optional(),
     })
     .strict(),
   z
@@ -221,6 +234,7 @@ export type WorkspaceRealtimeServerUpdateFrameV1 =
       stateHash: string;
       updateId?: string;
       update?: string;
+      author?: RealtimeAuthor;
     }>
   | Readonly<{
       kind: 'updateAccepted';
@@ -285,6 +299,11 @@ export interface WorkspaceRealtimeClientOptions {
   readonly fetch?: AuthorizedFetch;
   /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
+  /**
+   * The signed-in user, read when an agent-authored update arrives: only the user a run acts
+   * for tracks its updates in undo. Absent or `null`, every update applies as remote.
+   */
+  readonly currentUserId?: () => string | null;
 }
 
 export class WorkspaceRealtimeProtocolError extends Error {
@@ -865,8 +884,36 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
+  /**
+   * Applies one canonical row. A row a design run wrote for THIS user lands under the run's
+   * tracked origin, as its own labelled undo entry; everything else stays remote.
+   */
+  const applyCanonicalUpdate = (
+    update: Uint8Array,
+    author: RealtimeAuthor | undefined,
+    serverSeq: number,
+  ): void => {
+    const me = options.currentUserId?.() ?? null;
+    if (author?.kind !== 'agent' || me === null || author.onBehalfOf !== me) {
+      Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
+      return;
+    }
+    const origin = agentOriginFor(
+      options.document,
+      author.runId,
+      agentStepLabel(documentId, serverSeq),
+    );
+    rememberPreApplySelection();
+    // Close the capture window on both sides: within it Y.UndoManager merges any tracked
+    // writes, which would fold a step into the user's own edit or the next step.
+    options.document.undo.stopCapturing();
+    Y.applyUpdate(options.document.ydoc, update, origin);
+    options.document.undo.stopCapturing();
+  };
+
   const applyAuthoritativeUpdate = (
     frame: AuthoritativeUpdateFrame,
+    author?: RealtimeAuthor,
   ): 'applied' | 'duplicate' | 'gap' => {
     const head = options.head.store.getSnapshot();
     assertDocumentFence(frame, documentId, head.generation);
@@ -879,7 +926,7 @@ export function createWorkspaceRealtimeClient(
     if (advanceStateHash(head.stateHash, update) !== frame.stateHash) {
       throw new WorkspaceRealtimeProtocolError('DOCUMENT_STATE_HASH_MISMATCH');
     }
-    Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
+    applyCanonicalUpdate(update, author, frame.serverSeq);
     seenUpdates.set(
       frame.updateId,
       {
@@ -947,7 +994,7 @@ export function createWorkspaceRealtimeClient(
     ) {
       throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
     }
-    Y.applyUpdate(options.document.ydoc, row.update, REMOTE_WORKSPACE_ORIGIN);
+    applyCanonicalUpdate(row.update, row.author, row.serverSeq);
     if (row.updateId !== null) {
       seenUpdates.set(row.updateId, {
         serverSequence: row.serverSeq,
@@ -1438,14 +1485,17 @@ export function createWorkspaceRealtimeClient(
       frame.serverSeq === head.serverSequence + 1 &&
       reconciliation === null
     ) {
-      applyAuthoritativeUpdate({
-        documentId: frame.documentId,
-        generation: frame.generation,
-        updateId: frame.updateId,
-        update: frame.update,
-        serverSeq: frame.serverSeq,
-        stateHash: frame.stateHash,
-      });
+      applyAuthoritativeUpdate(
+        {
+          documentId: frame.documentId,
+          generation: frame.generation,
+          updateId: frame.updateId,
+          update: frame.update,
+          serverSeq: frame.serverSeq,
+          stateHash: frame.stateHash,
+        },
+        frame.author,
+      );
       return;
     }
     const target: ReconcileTarget = {
@@ -1750,7 +1800,13 @@ export function createWorkspaceRealtimeClient(
   };
 
   const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
-    if (origin === REMOTE_WORKSPACE_ORIGIN || disposed || !outgoingReady)
+    // A canonical row, agent-authored included, is already on the server.
+    if (
+      origin === REMOTE_WORKSPACE_ORIGIN ||
+      isAgentOrigin(origin) ||
+      disposed ||
+      !outgoingReady
+    )
       return;
     try {
       enqueueLocalUpdate(update);
@@ -1973,6 +2029,7 @@ export function createWorkspaceRealtimeClient(
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
+      releaseAgentOrigins(options.document);
       const active = socket;
       socket = null;
       socketProtocols = null;

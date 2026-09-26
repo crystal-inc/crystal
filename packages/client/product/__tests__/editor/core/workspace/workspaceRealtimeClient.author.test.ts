@@ -1,0 +1,302 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import { sha256 } from '@repo/shared';
+import { encodeAuthorHeader, REALTIME_AUTHOR_HEADER } from '@repo/api-contracts';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import {
+  createWorkspaceRealtimeClient,
+  type WorkspaceRealtimeSocket,
+} from '@/features/editor/core/workspace/workspaceRealtimeClient';
+import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { publishAgentStepLabel } from '@/features/editor/core/workspace/agentStepLabels';
+import { peerRectUpdate } from './_agentUpdates';
+
+const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
+const toBase64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
+const nextStateHash = (previous: string, update: Uint8Array) =>
+  `sha256:${sha256(`${previous}\0sha256:${sha256(update)}`)}`;
+
+const AGENT_FOR_USER_1 = {
+  kind: 'agent',
+  runId: 'run-1',
+  onBehalfOf: 'user-1',
+} as const;
+
+class FakeSocket implements WorkspaceRealtimeSocket {
+  readyState = 0;
+  readonly sent: string[] = [];
+  private readonly listeners = new Map<string, Set<(event: never) => void>>();
+
+  addEventListener(type: string, listener: (event: never) => void): void {
+    const listeners = this.listeners.get(type) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(type, listeners);
+  }
+
+  removeEventListener(type: string, listener: (event: never) => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  send(data: string): void {
+    this.sent.push(data);
+  }
+
+  close(): void {
+    this.readyState = 3;
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.emit('open', {});
+  }
+
+  message(value: unknown): void {
+    this.emit('message', { data: JSON.stringify(value) });
+  }
+
+  updateFrames(): unknown[] {
+    return this.sent
+      .map((value) => JSON.parse(value) as { kind: string })
+      .filter((frame) => frame.kind === 'update');
+  }
+
+  private emit(type: string, event: unknown): void {
+    for (const listener of [...(this.listeners.get(type) ?? [])])
+      listener(event as never);
+  }
+}
+
+const docs: WorkspaceDoc[] = [];
+
+afterEach(async () => {
+  await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
+});
+
+async function openDoc(): Promise<WorkspaceDoc> {
+  const doc = await WorkspaceTesting.open({ workspaceId: 'document-1' });
+  docs.push(doc);
+  return doc;
+}
+
+async function connect(
+  doc: WorkspaceDoc,
+  currentUserId: string | null,
+  fetch?: typeof globalThis.fetch,
+) {
+  const socket = new FakeSocket();
+  const head = createWorkspaceHeadController(doc.id);
+  let ordinal = 0;
+  const client = createWorkspaceRealtimeClient({
+    document: doc,
+    endpoint: 'wss://crystal.test/realtime/workspace',
+    webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+    head,
+    webSocketFactory: () => socket,
+    createUpdateId: () => `update-local-${++ordinal}`,
+    scheduleReconnect: () => () => undefined,
+    currentUserId: () => currentUserId,
+    fetch,
+  });
+  const started = client.start();
+  socket.open();
+  const stateVector = Y.encodeStateVector(doc.ydoc);
+  socket.message({
+    kind: 'accepted',
+    documentId: doc.id,
+    access: 'editor',
+    generation: 3,
+    currentServerSeq: 5,
+    stateHash: digest('a'),
+    snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(doc.ydoc))}`,
+    stateVector: toBase64(stateVector),
+    sync: toBase64(Y.encodeStateAsUpdate(doc.ydoc, stateVector)),
+  });
+  await started;
+  return { client, head, socket };
+}
+
+function inlineHead(
+  doc: WorkspaceDoc,
+  bytes: Uint8Array,
+  author: unknown,
+  serverSeq = 6,
+  previous = digest('a'),
+) {
+  return {
+    kind: 'headAdvanced',
+    documentId: doc.id,
+    generation: 3,
+    serverSeq,
+    stateHash: nextStateHash(previous, bytes),
+    updateId: `server-${serverSeq}`,
+    update: toBase64(bytes),
+    ...(author === undefined ? {} : { author }),
+  };
+}
+
+/** A replay server holding one row at seq 6; `inline: false` serves it as a binary read. */
+function replayServer(
+  bytes: Uint8Array,
+  item: Readonly<{ author?: unknown; header?: string; inline: boolean }>,
+) {
+  const stateHash = nextStateHash(digest('a'), bytes);
+  return vi.fn(async (input: string) => {
+    const url = new URL(input);
+    if (/\/updates\/6$/.test(url.pathname))
+      return new Response(new Uint8Array(bytes), {
+        headers:
+          item.header === undefined
+            ? {}
+            : { [REALTIME_AUTHOR_HEADER]: item.header },
+      });
+    return new Response(
+      JSON.stringify({
+        documentId: 'document-1',
+        generation: 3,
+        headSeq: 6,
+        headStateHash: stateHash,
+        items: [
+          {
+            serverSeq: 6,
+            generation: 3,
+            updateId: 'replayed-6',
+            updateHash: `sha256:${sha256(bytes)}`,
+            stateHash,
+            byteLength: bytes.byteLength,
+            update: item.inline ? toBase64(bytes) : null,
+            ...(item.author === undefined ? {} : { author: item.author }),
+          },
+        ],
+        nextSeq: 6,
+        hasMore: false,
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    );
+  });
+}
+
+describe('author-aware realtime apply', () => {
+  it('applies an agent headAdvanced for the initiating user under the tracked agent origin, and for another user as remote', async () => {
+    const docA = await openDoc();
+    const a = await connect(docA, 'user-1');
+    const bytes = await peerRectUpdate(docA, 'agent-rect');
+    a.socket.message(inlineHead(docA, bytes, AGENT_FOR_USER_1));
+    expect(a.head.store.getSnapshot().serverSequence).toBe(6);
+    expect(docA.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeDefined();
+    expect(docA.undo.peekUndoLabel()).toBe('Agent');
+    docA.undo.undo();
+    expect(docA.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeUndefined();
+    await a.client.dispose();
+
+    const docB = await openDoc();
+    const b = await connect(docB, 'user-2');
+    const stackBefore = docB.undo.manager.undoStack.length;
+    b.socket.message(
+      inlineHead(docB, await peerRectUpdate(docB, 'agent-rect'), AGENT_FOR_USER_1),
+    );
+    expect(b.head.store.getSnapshot().serverSequence).toBe(6);
+    expect(docB.getPages()[0]!.sceneGraph.getNode('agent-rect')).toBeDefined();
+    expect(docB.undo.manager.undoStack.length).toBe(stackBefore);
+    await b.client.dispose();
+  });
+
+  it('labels each agent step from the published step label, as its own undo entry', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await connect(doc, 'user-1');
+    publishAgentStepLabel(doc.id, 6, 'Agent: insert Hero');
+    publishAgentStepLabel(doc.id, 7, 'Agent: insert Footer');
+    const first = await peerRectUpdate(doc, 'hero');
+    socket.message(inlineHead(doc, first, AGENT_FOR_USER_1));
+    const second = await peerRectUpdate(doc, 'footer');
+    socket.message(
+      inlineHead(
+        doc,
+        second,
+        AGENT_FOR_USER_1,
+        7,
+        nextStateHash(digest('a'), first),
+      ),
+    );
+    expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Footer');
+    doc.undo.undo();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('footer')).toBeUndefined();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeDefined();
+    expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Hero');
+    await client.dispose();
+  });
+
+  it('keeps a frame without an author, and a user-authored one, untracked', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await connect(doc, 'user-1');
+    const first = await peerRectUpdate(doc, 'plain');
+    socket.message(inlineHead(doc, first, undefined));
+    const second = await peerRectUpdate(doc, 'user');
+    socket.message(
+      inlineHead(doc, second, { kind: 'user' }, 7, nextStateHash(digest('a'), first)),
+    );
+    expect(doc.getPages()[0]!.sceneGraph.getNode('user')).toBeDefined();
+    expect(doc.undo.canUndo()).toBe(false);
+    await client.dispose();
+  });
+
+  it('does not echo an agent update back to the server', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await connect(doc, 'user-1');
+    socket.message(
+      inlineHead(doc, await peerRectUpdate(doc, 'agent-rect'), AGENT_FOR_USER_1),
+    );
+    expect(socket.updateFrames()).toEqual([]);
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
+    expect(socket.updateFrames()).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('tracks a replayed agent row from the page item author', async () => {
+    const doc = await openDoc();
+    const bytes = await peerRectUpdate(doc, 'replayed');
+    publishAgentStepLabel(doc.id, 6, 'Agent: replayed step');
+    const fetch = replayServer(bytes, { author: AGENT_FOR_USER_1, inline: true });
+    const { client, head, socket } = await connect(
+      doc,
+      'user-1',
+      fetch as unknown as typeof globalThis.fetch,
+    );
+    socket.message({
+      kind: 'headAdvanced',
+      documentId: doc.id,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytes),
+    });
+    await vi.waitFor(() => expect(head.store.getSnapshot().serverSequence).toBe(6));
+    expect(doc.undo.peekUndoLabel()).toBe('Agent: replayed step');
+    expect(socket.updateFrames()).toEqual([]);
+    await client.dispose();
+  });
+
+  it('falls back to the binary row header author when the page item carries none', async () => {
+    const doc = await openDoc();
+    const bytes = await peerRectUpdate(doc, 'replayed');
+    publishAgentStepLabel(doc.id, 6, 'Agent: binary step');
+    const fetch = replayServer(bytes, {
+      header: encodeAuthorHeader(AGENT_FOR_USER_1),
+      inline: false,
+    });
+    const { client, head, socket } = await connect(
+      doc,
+      'user-1',
+      fetch as unknown as typeof globalThis.fetch,
+    );
+    socket.message({
+      kind: 'headAdvanced',
+      documentId: doc.id,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytes),
+    });
+    await vi.waitFor(() => expect(head.store.getSnapshot().serverSequence).toBe(6));
+    expect(doc.undo.peekUndoLabel()).toBe('Agent: binary step');
+    await client.dispose();
+  });
+});
