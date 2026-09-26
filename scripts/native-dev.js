@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { requireFreePort } from './native-dev-ports.mjs';
+import { requireFreePort } from './native-dev-ports.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const children = [];

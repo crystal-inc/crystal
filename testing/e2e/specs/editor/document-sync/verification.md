@@ -25,7 +25,7 @@ before the first marker. No screenshots or video were captured.
 Run against the isolated localhost proof services:
 
 ```
-TASK8_TRACE=all node testing/e2e/scripts/resumableSyncBrowser.mjs
+TASK8_TRACE=all node testing/e2e/scripts/resumableSyncBrowser.js
 ```
 
 Baseline tracing attributed a 386 ms task to IndexedDB reserializing 127 MiB for a
