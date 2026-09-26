@@ -46,8 +46,10 @@ export class CrystalProjection {
    */
   private readonly pendingSourceCleanup = new Map<string, ParentKey>();
   private _revision = 0;
+  private readonly workspace: WorkspaceDoc;
 
-  private constructor(private readonly workspace: WorkspaceDoc) {
+  private constructor(workspace: WorkspaceDoc) {
+    this.workspace = workspace;
     this.tokens = tokenSetsFromStore(workspace.tokenStore);
     this.syncPages(new Set());
     this.disposers.push(workspace.subscribePages(() => this.syncPages(new Set(), true)));
