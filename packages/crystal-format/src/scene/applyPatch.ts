@@ -102,10 +102,13 @@ class Writer {
   readonly renamePreps = new Map<CrystalPatchOp, { readonly originalName: string; readonly tempRenameFailed: boolean }>();
   applied = 0;
 
-  constructor(
-    private readonly workspace: WorkspaceDoc,
-    private readonly authority: ApplyAuthority,
-  ) {}
+  private readonly workspace: WorkspaceDoc;
+  private readonly authority: ApplyAuthority;
+
+  constructor(workspace: WorkspaceDoc, authority: ApplyAuthority) {
+    this.workspace = workspace;
+    this.authority = authority;
+  }
 
   reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
     this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
