@@ -141,6 +141,8 @@ export function AutoLayoutDetails({
     setDistribution,
     setGap,
     gapEdit,
+    setCounterAxisSpacing,
+    counterAxisGapEdit,
     patchPadding,
     paddingHorizontalEdit,
     paddingVerticalEdit,
@@ -165,8 +167,8 @@ export function AutoLayoutDetails({
     : layout!.distribution === 'packed'
       ? ''
       : layout!.distribution;
-  const autoGap =
-    !isMixed(layout!.distribution) && layout!.distribution !== 'packed';
+  const gapMode = layout!.gapMode;
+  const autoGap = gapMode === 'auto';
   const gapModeOptions: SelectOption[] = [
     {
       value: 'fixed',
@@ -176,6 +178,40 @@ export function AutoLayoutDetails({
     },
     { value: 'auto', label: 'Auto' },
   ];
+  // Wrap adds a row gap under the column gap; an unset one follows the gap.
+  const rowGap = isMixed(layout!.counterAxisSpacing)
+    ? layout!.counterAxisSpacing
+    : (layout!.counterAxisSpacing ?? layout!.counterAxisLinkedGap);
+  const rowGapInput = layout!.hasCounterAxis ? (
+    <InputRow
+      className={
+        hasConstraintsGutter ? 'min-w-0 gap-0' : 'min-w-0 gap-0 !px-1.5'
+      }
+    >
+      <PropertyDecisionBoundary
+        availability={selection.property(
+          PROPERTY_TARGET.children.flexLayoutLeaf.counterAxis.gap,
+        )}
+      >
+        <div className='min-w-0 flex-1'>
+          <PropertyInput
+            label={<AlignVerticalDistributeCenter size={12} />}
+            ariaLabel='Row gap'
+            value={valueOrFallback<number>(rowGap, 0)}
+            mixed={isMixed(rowGap)}
+            onChange={setCounterAxisSpacing}
+            editBinding={counterAxisGapEdit}
+            precision={2}
+            nodeId={firstId}
+            target={{ kind: 'layout', field: 'counterAxisSpacing' }}
+            variant='inline'
+            className='min-w-0 gap-0 !px-0'
+          />
+        </div>
+      </PropertyDecisionBoundary>
+      <span aria-hidden='true' className='w-4 shrink-0' />
+    </InputRow>
+  ) : null;
   const gapInput = (
     <InputRow
       className={
@@ -199,8 +235,7 @@ export function AutoLayoutDetails({
             ariaLabel='Gap'
             value={valueOrFallback<number>(layout!.gap, 0)}
             mixed={
-              isMixed(layout!.distribution) ||
-              (!autoGap && isMixed(layout!.gap))
+              isMixed(gapMode) || (gapMode === 'fixed' && isMixed(layout!.gap))
             }
             displayValueOverride={autoGap ? 'Auto' : undefined}
             onChange={setGap}
@@ -228,9 +263,7 @@ export function AutoLayoutDetails({
           appearance='plain'
           className='w-4 shrink-0 [&>span]:sr-only'
           menuMinWidth={104}
-          value={
-            isMixed(layout!.distribution) ? '' : autoGap ? 'auto' : 'fixed'
-          }
+          value={isMixed(gapMode) ? '' : gapMode}
           placeholder='Mixed'
           options={gapModeOptions}
           onChange={(value) =>
@@ -260,11 +293,19 @@ export function AutoLayoutDetails({
                 onChange={setAlignment}
               />
             </PropertyDecisionBoundary>
+            {/* The row gap must not stretch the grid: reserve its 34px row. */}
+            {rowGapInput && (
+              <div aria-hidden='true' className='h-[1.875rem] shrink-0' />
+            )}
           </Properties.Stack>
           <Properties.Stack gap='1' className='min-w-0 pl-2'>
             <Properties.Label>Gap</Properties.Label>
             <Properties.Stack gap='1.5'>
               {gapInput}
+              {rowGapInput}
+            </Properties.Stack>
+            <Properties.Label className='mt-1'>Spacing</Properties.Label>
+            <Properties.Stack gap='1.5'>
               <PropertyDecisionBoundary
                 availability={selection.property(
                   PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,

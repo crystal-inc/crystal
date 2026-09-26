@@ -199,9 +199,8 @@ describe('AutoLayout distribution control', () => {
 
     doc.undo.stopCapturing();
     const beforeHug = doc.undo.undoStackLength;
-    await user.click(
-      screen.getByRole('button', { name: /Width sizing: Fixed/i }),
-    );
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
+    await user.click(screen.getByRole('option', { name: 'Hug' }));
     await waitFor(() => {
       expect(readLayout()).toMatchObject({
         sizing: { horizontal: 'hug' },
@@ -257,6 +256,39 @@ describe('AutoLayout distribution control', () => {
     });
   });
 
+  it('keeps the main-axis alignment when a cross-axis choice is made in Auto', async () => {
+    const { user, readLayout } = await renderDetails({
+      layout: {
+        ...baseLayout,
+        direction: 'horizontal',
+        alignment: { horizontal: 'center', vertical: 'center' },
+      },
+    });
+
+    await user.click(screen.getByRole('combobox', { name: 'Gap mode' }));
+    await user.click(screen.getByRole('option', { name: 'Auto' }));
+    await waitFor(() =>
+      expect(readLayout()?.distribution.mode).toBe('between'),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Bottom alignment' }));
+    await waitFor(() =>
+      expect(readLayout()?.alignment).toMatchObject({
+        horizontal: 'center',
+        vertical: 'end',
+      }),
+    );
+
+    await user.click(screen.getByRole('combobox', { name: 'Gap mode' }));
+    await user.click(screen.getByRole('option', { name: '8' }));
+    await waitFor(() => expect(readLayout()?.distribution.mode).toBe('packed'));
+    expect(
+      screen
+        .getByRole('button', { name: 'Bottom Center alignment' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
   it.each(['NaN', 'Infinity', '1e309'])(
     'treats invalid gap %s as a public transactional no-op',
     async (typed) => {
@@ -299,4 +331,31 @@ describe('AutoLayout distribution control', () => {
       await waitFor(() => expect(readFlex()?.distribution.gap).toBe(expected));
     },
   );
+
+  it('shows the wrap row gap under Gap and edits it as one undo step', async () => {
+    const { user, doc, readFlex } = await renderDetails({
+      layout: { ...baseLayout, direction: 'horizontal', wrap: true },
+    });
+    const rowGap = screen.getByLabelText<HTMLInputElement>('Row gap');
+    // Unset, it follows the column gap.
+    expect(rowGap.value).toBe('8');
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    await user.click(rowGap);
+    await user.clear(rowGap);
+    await user.type(rowGap, '14');
+    await user.tab();
+
+    await waitFor(() => expect(readFlex()?.counterAxis.gap).toBe(14));
+    expect(readFlex()?.distribution.gap).toBe(8);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    await doc.undo.undoAsync();
+    expect(readFlex()?.counterAxis.gap).toBeUndefined();
+  });
+
+  it('hides the row gap without wrap', async () => {
+    await renderDetails();
+    expect(screen.queryByLabelText('Row gap')).toBeNull();
+  });
 });

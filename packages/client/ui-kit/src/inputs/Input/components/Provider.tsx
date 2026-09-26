@@ -25,6 +25,9 @@ interface ProviderProps {
   mixedDetails?: ReactNode;
   /** Optional text shown while idle; editing and scrubbing still use `value`. */
   displayValueOverride?: string;
+  /** Domain text command (e.g. `Auto`), tried before numeric parsing; return
+   *  `true` when handled so the text is not parsed as a number. */
+  onSpecialTextCommit?: (text: string) => boolean;
   /** Fires once when a scrub (drag-label) gesture begins — lets a composing
    *  parent react to scrub start without reading the context from inside. */
   onScrubStart?: () => void;
@@ -48,6 +51,7 @@ export function Provider({
   mixed = false,
   mixedDetails,
   displayValueOverride,
+  onSpecialTextCommit,
   onScrubStart,
   onScrubEnd,
   onScrubCancel,
@@ -97,10 +101,11 @@ export function Provider({
   const commitEdit = useCallback(
     (raw: string) => {
       setEditing(false);
+      if (onSpecialTextCommit?.(raw.trim())) return;
       const parsed = parseFloat(raw);
       if (!isNaN(parsed)) onChange(clamp(parsed));
     },
-    [onChange, clamp],
+    [onChange, clamp, onSpecialTextCommit],
   );
 
   const cancelEdit = useCallback(() => setEditing(false), []);

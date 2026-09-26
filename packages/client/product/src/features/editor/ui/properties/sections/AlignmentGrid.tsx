@@ -6,18 +6,27 @@ const POSITIONS: Position[] = ['start', 'center', 'end'];
 const HORIZONTAL_LABELS = ['Left', 'Center', 'Right'] as const;
 const VERTICAL_LABELS = ['Top', 'Center', 'Bottom'] as const;
 
+const CROSS_ALIGN_CLASS: Record<Position, string> = {
+  start: 'items-start',
+  center: 'items-center',
+  end: 'items-end',
+};
+
+/** Bars drawn the way the children sit: flush to `crossAlign` on the cross axis. */
 function AlignmentMark({
   active,
   horizontalFlow,
+  crossAlign,
   autoPart,
 }: {
   active: boolean;
   horizontalFlow: boolean;
+  crossAlign: Position;
   autoPart?: number;
 }) {
   const color = active ? 'bg-foreground' : 'bg-foreground-muted';
   const lengths =
-    autoPart === undefined ? [7, 12, 7] : [autoPart === 1 ? 7 : 12];
+    autoPart === undefined ? [7, 12, 5] : [autoPart === 1 ? 7 : 12];
 
   return (
     <span className='flex size-full items-center justify-center'>
@@ -25,7 +34,7 @@ function AlignmentMark({
         <span className='size-[4px] rounded-full bg-foreground-muted/45 group-hover:hidden' />
       )}
       <span
-        className={`${active ? 'flex' : 'hidden group-hover:flex'} ${horizontalFlow ? 'flex-row' : 'flex-col'} items-center justify-center gap-[2px]`}
+        className={`${active ? 'flex' : 'hidden group-hover:flex'} ${horizontalFlow ? 'h-[12px] flex-row' : 'w-[12px] flex-col'} ${CROSS_ALIGN_CLASS[crossAlign]} justify-center gap-[2px]`}
       >
         {lengths.map((length, index) => (
           <span
@@ -56,7 +65,9 @@ export function AlignmentGrid({
   const mixedDirection = isMixed(direction);
   const horizontalFlow = direction === 'horizontal';
   const autoChoices = autoSpacing && !mixedDirection;
-  // Match the Gap input and Spacing select: two h-7 controls plus gap-1.5.
+  // Auto spacing hides the main axis; a cross-axis choice must not reset it.
+  const mainAxis = horizontalFlow ? horizontal : vertical;
+  const keptMainAxis: FlexAlignment = isMixed(mainAxis) ? 'start' : mainAxis;
   return (
     <div
       role='group'
@@ -65,7 +76,7 @@ export function AlignmentGrid({
           ? 'Mixed alignment'
           : 'Alignment'
       }
-      className='grid h-[3.875rem] w-full grid-cols-3 grid-rows-3 rounded-md gap-px shrink-0'
+      className='grid min-h-0 w-full flex-1 grid-cols-3 grid-rows-3 rounded-md gap-px'
       style={{
         background: 'var(--panel-input-bg)',
         padding: 3,
@@ -86,8 +97,8 @@ export function AlignmentGrid({
                 aria-pressed={active}
                 onClick={() =>
                   onChange(
-                    horizontalFlow ? 'start' : position,
-                    horizontalFlow ? position : 'start',
+                    horizontalFlow ? keptMainAxis : position,
+                    horizontalFlow ? position : keptMainAxis,
                   )
                 }
                 className={`group grid cursor-pointer rounded-sm ${horizontalFlow ? 'col-span-3 grid-cols-3' : 'row-span-3 grid-rows-3'}`}
@@ -97,6 +108,7 @@ export function AlignmentGrid({
                     key={part}
                     active={active}
                     horizontalFlow={horizontalFlow}
+                    crossAlign={position}
                     autoPart={partIndex}
                   />
                 ))}
@@ -119,6 +131,7 @@ export function AlignmentGrid({
                   <AlignmentMark
                     active={active}
                     horizontalFlow={horizontalFlow}
+                    crossAlign={horizontalFlow ? row : column}
                   />
                 </button>
               );
