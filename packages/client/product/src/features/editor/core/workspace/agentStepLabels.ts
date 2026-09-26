@@ -1,3 +1,5 @@
+import { createCacheScope } from '@repo/shared';
+
 /**
  * The undo label of each agent-authored step, keyed by the canonical row it landed as.
  *
@@ -7,14 +9,15 @@
  * event stream names it, so a row applied without its label reads `'Agent'` until the label is
  * published — the client waits for it through `whenAgentStepLabelPublished` and relabels.
  *
- * Owner: this module, for the process lifetime. Validity: a label never changes once its row
- * exists. Capacity: the oldest entry is evicted past `MAX_LABELS`, so a long session cannot
- * grow it without bound — an evicted step only falls back to the default label.
+ * Cache contract — owner: this module, for the process lifetime (a module cache, so it is
+ * bounded). Validity: a label never changes once its row exists, so nothing invalidates it.
+ * Capacity: `MAX_LABELS`; the oldest entry is evicted past it, so a long session cannot grow it
+ * without bound — an evicted step only falls back to the default label.
  */
 
 const MAX_LABELS = 10_000;
 export const DEFAULT_AGENT_STEP_LABEL = 'Agent';
-const labels = new Map<string, string>();
+const labels = createCacheScope().boundedMap<string, string>(MAX_LABELS);
 /**
  * One-shot listeners waiting for a label. A listener registry, not a cache: each entry is
  * removed when its label is published or when its registrant unsubscribes.
@@ -30,12 +33,9 @@ export function publishAgentStepLabel(
   label: string,
 ): void {
   const entry = key(documentId, serverSequence);
+  // Re-inserted, so a republished label counts as the newest.
   labels.delete(entry);
   labels.set(entry, label);
-  if (labels.size > MAX_LABELS) {
-    const oldest = labels.keys().next().value;
-    if (oldest !== undefined) labels.delete(oldest);
-  }
   const listeners = waiting.get(entry);
   if (!listeners) return;
   waiting.delete(entry);
