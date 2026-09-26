@@ -13,16 +13,18 @@ import {
   clearAllToasts,
   getToastsSnapshot,
 } from '@repo/ui-kit/feedback/notify';
-import type {
-  MoveWorkspaceInput,
-  Project,
-  ProjectId,
-  RenameWorkspaceInput,
-  TeamId,
-  WorkspaceCatalog,
-  WorkspaceId,
-  WorkspaceQuery,
-  WorkspaceSummary,
+import {
+  WorkspaceDoc,
+  workspaceDbName,
+  type MoveWorkspaceInput,
+  type Project,
+  type ProjectId,
+  type RenameWorkspaceInput,
+  type TeamId,
+  type WorkspaceCatalog,
+  type WorkspaceId,
+  type WorkspaceQuery,
+  type WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -247,6 +249,30 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+const openedWorkspaceIds = new Set<string>();
+
+/** Opens a workspace once on this device, so it holds a local copy to export. */
+async function openOnce(workspaceId: string, workspaceName: string) {
+  openedWorkspaceIds.add(workspaceId);
+  const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
+  await doc.destroy();
+}
+
+async function deleteDatabase(name: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+afterEach(async () => {
+  for (const id of openedWorkspaceIds) {
+    await deleteDatabase(workspaceDbName(id));
+  }
+  openedWorkspaceIds.clear();
+});
+
 afterEach(() => {
   cleanup();
   clearAllToasts();
@@ -461,6 +487,7 @@ describe('workspace collection actions', () => {
 
   it('exports the workspace from the card menu and stays quiet when the save is cancelled', async () => {
     const user = userEvent.setup();
+    await openOnce('launch-brief', 'Launch brief');
     save.mockResolvedValueOnce('cancelled');
     const state = createStatefulCatalog({
       workspaces: [
@@ -502,6 +529,36 @@ describe('workspace collection actions', () => {
     expect(getToastsSnapshot()).toEqual([]);
     expect(screen.queryByRole('menu')).toBeNull();
     expect(window.location.pathname).toBe('/projects/launch-project');
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('refuses to export a workspace this device never opened, without saving anything', async () => {
+    const user = userEvent.setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    openedWorkspaceIds.add('remote-brief');
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('remote-brief', 'Remote brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    await openOverflow('Remote brief');
+    await user.click(screen.getByRole('menuitem', { name: 'Export .crystal' }));
+
+    const toast = await screen.findByText(
+      'Open this workspace once before exporting it.',
+    );
+    expect(toast.closest('[role="status"]')).not.toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalledWith(
+      '.crystal export error:',
+      expect.anything(),
+    );
     expect(editorScreen).not.toHaveBeenCalled();
   });
 

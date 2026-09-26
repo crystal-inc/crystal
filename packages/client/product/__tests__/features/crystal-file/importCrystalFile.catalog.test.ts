@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceDoc, workspaceDbName } from '@repo/workspace';
-import { pack } from '@repo/crystal-format';
+import { emptyDocument, MAX_CONTAINER_BYTES, pack, print } from '@repo/crystal-format';
 import {
   createFakeWorkspaceCatalog,
   fakeProjectId,
@@ -91,6 +91,27 @@ describe('importCrystalFile', () => {
     await expect(
       importCrystalFile(fileOf(tampered, 'z.crystal'), { catalog: fake.catalog, location }),
     ).rejects.toMatchObject({ code: 'container' });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses a design with no pages, which the editor could not open', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const bytes = pack({ text: print(emptyDocument()), images: new Map(), fonts: [] });
+    await expect(
+      importCrystalFile(fileOf(bytes, 'empty.crystal'), { catalog: fake.catalog, location }),
+    ).rejects.toMatchObject({ code: 'parse', message: 'design.crystal has no pages' });
+    expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file larger than the container limit without reading it', async () => {
+    const fake = createFakeWorkspaceCatalog();
+    const file = fileOf(await seededBundleBytes(), 'huge.crystal');
+    Object.defineProperty(file, 'size', { value: MAX_CONTAINER_BYTES + 1 });
+    const read = vi.spyOn(file, 'arrayBuffer');
+    await expect(
+      importCrystalFile(file, { catalog: fake.catalog, location }),
+    ).rejects.toMatchObject({ code: 'container' });
+    expect(read).not.toHaveBeenCalled();
     expect(fake.catalog.createWorkspace).not.toHaveBeenCalled();
   });
 
