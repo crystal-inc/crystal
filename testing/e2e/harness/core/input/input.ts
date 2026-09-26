@@ -308,11 +308,14 @@ export function createInput(
     program: InputProgram,
   ): Promise<HeldPointerGesture> => {
     try {
+      // `held`: this program ENDS with its button and modifiers still down, so
+      // it would fail the complete-program rule.
       const transport = createInputProgramTransport(
         target,
         automationProfile,
         program,
         browser,
+        { held: true },
       );
       // `beginInputProgram` performs only the synchronous support check here.
       // Return its promise without awaiting so driver perform/cleanup failures

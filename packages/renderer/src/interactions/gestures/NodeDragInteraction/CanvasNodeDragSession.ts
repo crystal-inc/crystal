@@ -1,0 +1,1174 @@
+/**
+ * One canvas drag, from press to its single labeled commit. Option toggles
+ * Move/Duplicate per sample against the same frozen press anchor; nothing
+ * writes the document until the one-shot terminal.
+ */
+import {
+  getParentWorldOffset,
+  getWorldTransform,
+  type Bounds,
+  type Point,
+} from '@repo/engine/geometry';
+import {
+  findDropTargetContainer,
+  indexBetween,
+  nodeSceneTargets,
+  sceneTargetKey,
+  type OverlayOwner,
+  type OwnedLocalScene,
+  type SceneGraphLike,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import { canAcceptChildInGraph, hasComponent } from '@repo/engine/nodes';
+import {
+  applyPreparedSiblingReparent,
+  maybeAbsorbAfterPlace,
+  prepareDuplicateForest,
+  prepareSiblingAbsorption,
+  pruneEmptyAncestors,
+  type DuplicateForestFailure,
+  type DuplicateForestPlacement,
+  type DuplicateRootPlacement,
+  type PreparedDuplicateForest,
+  type PreparedSiblingReparent,
+} from '@repo/engine/operations';
+import {
+  canonicalizeFlexState,
+  createRuntimeFlexState,
+  isCurrentFlexFlowChild,
+  resolveFlexLayout,
+  type FlexLayout,
+} from '@repo/engine/layout';
+import type { CanvasModifiers } from '@repo/shared';
+import type { SharedEngineContext } from '../../../core/EnginePlugin';
+import type { NodeComponentOverride } from '../../../core/PresenceProvider';
+import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
+import { NodeLiveEditSession } from '../../NodeLiveEditSession';
+import { DragTracker } from '../../helpers/DragTracker';
+import type { InteractionCancelReason } from '../../InteractionLayer';
+import type { NodeDragOrigin } from './NodeDragOrigin';
+import { FrameEnterDwell } from './FrameEnterDwell';
+import { DropHighlight } from './DropHighlight';
+import { MultiSelectDrag } from './MultiSelectDrag';
+import { DragSnapHelper, type DragSnapSession } from './DragSnapHelper';
+import { resolveAutoLayoutInsertionIndex } from './autoLayoutInsertion';
+import {
+  buildDragPlacementPlan,
+  type DragMode,
+  type DragPlacementPlan,
+  type DragReorderPlacement,
+} from './DragPlacementPlan';
+import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
+
+/** Why a drag ended without landing anything — the input layer's vocabulary. */
+export type DragCancelCause = InteractionCancelReason;
+
+/**
+ * Why a drag that reached its terminal wrote nothing: a forest failure, a
+ * document/page swap mid-gesture, or a destination `canAcceptChild` refused.
+ */
+export type DragFailureReason =
+  | DuplicateForestFailure['kind']
+  | 'graph-changed'
+  | 'page-changed'
+  | 'illegal-destination';
+
+/**
+ * What a release meant. Nothing moves below the drag threshold, so only a
+ * `click` still owes the selection a click's answer — see {@link releasedAsClick}.
+ */
+export type NodeDragOutcome =
+  | { readonly kind: 'click' }
+  | { readonly kind: 'no-change' }
+  | {
+      readonly kind: 'committed';
+      readonly operation: DragMode;
+      readonly rootIds: readonly string[];
+    }
+  | { readonly kind: 'cancelled'; readonly reason: DragCancelCause }
+  | { readonly kind: 'failed'; readonly reason: DragFailureReason };
+
+/** Whether this release still owes the selection what a plain click would pick. */
+export function releasedAsClick(outcome: NodeDragOutcome): boolean {
+  return outcome.kind === 'click';
+}
+
+/**
+ * One complete reading of the gesture's inputs (position AND held keys), so a
+ * modifier change is just another sample at the same position.
+ */
+export interface DragSample {
+  readonly pointerWorld: Point;
+  /** What the held keys MEAN — see `normalizeCanvasModifiers`. */
+  readonly modifiers: CanvasModifiers;
+}
+
+/**
+ * What the gesture is carrying this frame: committed ids, or the result roots
+ * of a still-projected duplicate forest. Downstream reads only `rootIds`.
+ */
+export type DragSubject =
+  | { readonly mode: 'Move'; readonly rootIds: readonly string[] }
+  | {
+      readonly mode: 'Duplicate';
+      readonly forest: PreparedDuplicateForest;
+      readonly rootIds: readonly string[];
+    };
+
+export interface CanvasNodeDragSession {
+  /** Feed one complete reading of the gesture's inputs. */
+  sample(sample: DragSample): void;
+  /**
+   * Land the last {@link sample}. One-shot: the plan is frozen synchronously
+   * and every later call returns this same promise.
+   */
+  finish(): Promise<NodeDragOutcome>;
+  /** End the gesture by ABANDONING it — no graph write, everything released. */
+  cancel(cause: DragCancelCause): void;
+}
+
+/** Nothing is placed while the forest is only being previewed. */
+const NO_PLACEMENT: DuplicateForestPlacement = new Map();
+
+/** A Duplicate disqualifies no snap target — see the snap block in `applySample`. */
+const NO_SNAP_EXCLUSIONS: readonly string[] = [];
+
+/** Target sibling order inside an auto-layout parent, replayed on commit. */
+interface ReorderIntent {
+  parentId: string;
+  order: readonly string[];
+}
+
+/**
+ * The copies, prepared ONCE per gesture so an Option toggle keeps the same ids.
+ * Their own overlay owner lets releasing Option drop them without touching the
+ * Move claims.
+ */
+interface DuplicateFrame {
+  readonly forest: PreparedDuplicateForest;
+  /** Stable owner; `clear` retires a capability, so re-pressing Option takes a fresh one. */
+  readonly owner: OverlayOwner;
+  overlay: OwnedLocalScene;
+  /** Source root id → the id of its copy, for the roots the forest kept. */
+  readonly resultBySource: ReadonlyMap<string, string>;
+  /** The result roots, in the forest's own order. */
+  readonly rootIds: readonly string[];
+  /** The primary's copy, or the first result root if the primary normalized away. */
+  readonly primaryResultId: string;
+  /**
+   * The forest's own parent per result root, read back from the projection: a
+   * ComponentSet VARIANT duplicates into an INSTANCE beside the set, not in it.
+   */
+  readonly defaultParentByResult: Map<string, string | null>;
+}
+
+/**
+ * The gesture's mutable half. The anchor fields (`nodeStartWorld*`,
+ * `cursorStartWorld`) are written once at begin, which is why a mode switch
+ * never moves anything.
+ */
+interface DragActive {
+  /** The live-edit session owns presence previews and the single atomic commit. */
+  gesture: NodeLiveEditSession;
+  /** The session's own projection — the Move claims, never the copies. */
+  readonly owner: OverlayOwner;
+  overlay: OwnedLocalScene;
+  /** The SOURCE element the press resolved to. Never swapped. */
+  nodeId: string;
+  /** The roots the press said this gesture carries, as the handler snapshotted them. */
+  sourceRootIds: readonly string[];
+  nodeStartWorldX: number;
+  nodeStartWorldY: number;
+  excludeIds: Set<string>;
+  /** Target world x/y computed from the last sample. */
+  lastTargetX: number;
+  lastTargetY: number;
+  /** Preview parent of the carried primary (`null` = root); drives the dwell. */
+  previewParentId: string | null;
+  /** The primary node's committed parent at pointerdown (reparent baseline). */
+  originalParentId: string | null;
+  /** Last reorder intent recorded inside an auto-layout parent, if any. */
+  reorderIntent: ReorderIntent | null;
+  /**
+   * Parent-local flow positions of the siblings displaced by an auto-layout
+   * reorder, published so they open a gap under the cursor. Empty otherwise.
+   */
+  siblingReflow: Map<string, Point>;
+  /** Pointer world position at pointerdown — the axis-lock delta origin. */
+  cursorStartWorld: Point;
+}
+
+class CanvasNodeDrag implements CanvasNodeDragSession {
+  private readonly context: SharedEngineContext;
+  private readonly dropHighlight: DropHighlight;
+  private readonly dwell: FrameEnterDwell;
+  private readonly multiSelect = new MultiSelectDrag();
+  private readonly snap: DragSnapHelper;
+  /** Snap targets prepared once per gesture and mode (Duplicate excludes nothing). */
+  private readonly snapSessions = new Map<DragMode, DragSnapSession>();
+  private readonly cursor = new DragTracker();
+  /** The document and page this gesture is allowed to land in. */
+  private readonly beginGraph: SceneGraphLike;
+  private readonly beginPageId: string;
+  private active: DragActive | null = null;
+  /** The copies, once anything has asked for them. Prepared at most once. */
+  private duplicate: DuplicateFrame | null = null;
+  /** Whether Duplicate is the mode currently on screen. */
+  private duplicateVisible = false;
+  /** Raised once a Duplicate has actually landed, so the release keeps it selected. */
+  private duplicateCommitted = false;
+  /** The selection this session has asserted, so it never asserts it twice. */
+  private appliedSelectionKey = '';
+  /** Raised before the terminal's synchronous work, so re-entrant samples are ignored. */
+  private ended = false;
+  private terminal: Promise<NodeDragOutcome> | null = null;
+
+  constructor(context: SharedEngineContext, origin: NodeDragOrigin) {
+    this.context = context;
+    this.dropHighlight = new DropHighlight(context);
+    this.snap = new DragSnapHelper(context);
+    this.beginGraph = context.state.getGraph();
+    this.beginPageId = context.state.getActivePageId();
+    this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) => {
+      // Dwell fired — preview-only reparent; the real one waits for commit.
+      if (!this.active) return;
+      this.setPreviewParent(frameId);
+      this.publishPreview();
+      this.dropHighlight.set(frameId);
+    });
+
+    this.beginDrag(origin);
+  }
+
+  sample(sample: DragSample): void {
+    if (this.ended) return;
+    if (!this.active) return;
+
+    const info = this.cursor.update(
+      sample.pointerWorld,
+      this.context.state.getViewport().scale,
+    );
+    // Below the threshold the press is still a click: nothing moves.
+    if (!info?.pastThreshold) return;
+
+    const wanted: DragMode = sample.modifiers.duplicate ? 'Duplicate' : 'Move';
+    // A switch applies this sample itself (or aborts the gesture on failure).
+    if (this.switchMode(wanted, sample)) return;
+
+    if (this.applySample(sample)) this.publishPreview();
+  }
+
+  finish(): Promise<NodeDragOutcome> {
+    if (this.terminal !== null) return this.terminal;
+    // Set before `settle`, which freezes its plan before its first `await`.
+    this.ended = true;
+    this.terminal = this.settle();
+    return this.terminal;
+  }
+
+  cancel(cause: DragCancelCause): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.terminal = Promise.resolve<NodeDragOutcome>({
+      kind: 'cancelled',
+      reason: cause,
+    });
+    this.dwell.cancel();
+    this.release();
+  }
+
+  /** End a gesture that can no longer be honoured; writes nothing, restores selection. */
+  private abort(reason: DragFailureReason): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.terminal = Promise.resolve<NodeDragOutcome>({
+      kind: 'failed',
+      reason,
+    });
+    this.dwell.cancel();
+    this.release();
+  }
+
+  /** The terminal act; everything it reads is captured before the first `await`. */
+  private async settle(): Promise<NodeDragOutcome> {
+    const active = this.active;
+    if (!active) {
+      // Nothing was ever carried (press on a node not in the scene).
+      this.release();
+      return { kind: 'click' };
+    }
+
+    const state = this.context.state;
+
+    // A pending dwell fires on release, so dropping inside a frame still enters it.
+    const flushedFrame = this.dwell.flush();
+    if (flushedFrame !== null) {
+      this.setPreviewParent(flushedFrame);
+      this.publishPreview();
+    }
+    this.dwell.cancel();
+
+    const effectiveGraph = this.effectiveGraph();
+    const plan = this.buildPlan(active, {
+      terminal: true,
+      graph: effectiveGraph,
+    });
+    const nodeId = active.nodeId;
+    const reparented = plan.primaryParentId !== active.originalParentId;
+
+    // ZERO-DISTANCE GUARD: an unchanged write would still re-bake tiles and push
+    // a spurious undo entry. For a Duplicate the ghosts sit on their sources, so
+    // a copy dropped onto its original writes nothing either.
+    const moved = [...plan.worldTargets].some(([id, target]) => {
+      const node = effectiveGraph.getNode(id);
+      const transform = node?.components.transform;
+      if (!transform) return true; // node gone — let the commit path handle it
+      const offset = getParentWorldOffset(effectiveGraph, node.parentId);
+      return (
+        target.x !== transform.x + offset.x ||
+        target.y !== transform.y + offset.y
+      );
+    });
+    // Read before `release()` ends the tracker.
+    const travelled = this.cursor.hasCrossedThreshold;
+
+    if (!reparented && !plan.reorder && !moved) {
+      // No-op gesture: clear overlays without a commit. What a click selects is
+      // `SelectionHandler`'s call, settled from the outcome.
+      state.tryReleaseLock(nodeId);
+      this.release();
+      return travelled ? { kind: 'no-change' } : { kind: 'click' };
+    }
+
+    // Preflight outside the atomic so a refused gesture leaves no history entry.
+    const invariant = this.preflight(plan, effectiveGraph);
+    if (invariant !== null) {
+      state.tryReleaseLock(nodeId);
+      this.release();
+      return { kind: 'failed', reason: invariant };
+    }
+
+    const rootIds = this.carriedRootIds();
+    const frame = plan.mode === 'Duplicate' ? this.duplicate : null;
+    // A holder, not a `let`: TypeScript narrows away callback assignments.
+    const forestResult: { failure: DuplicateForestFailure | null } = {
+      failure: null,
+    };
+    try {
+      // The finalize replaces the primitive's default override write, inside its
+      // single atomic.
+      await active.gesture.commit(plan.mode, (graph) => {
+        graph.batchUpdate(() =>
+          applyDragPlacementPlan(graph, {
+            plan,
+            state,
+            nodeId,
+            originalParentId: active.originalParentId,
+            materializeDuplicates: frame
+              ? (target) => {
+                  const result = frame.forest.materialize(
+                    target,
+                    plan.rootPlacements,
+                  );
+                  forestResult.failure = result.ok ? null : result.error;
+                  return result.ok;
+                }
+              : null,
+          }),
+        );
+      });
+      if (plan.mode === 'Duplicate' && forestResult.failure === null) {
+        this.duplicateCommitted = true;
+      }
+    } finally {
+      state.tryReleaseLock(nodeId);
+      this.release();
+    }
+    const failure = forestResult.failure;
+    if (failure !== null) return { kind: 'failed', reason: failure.kind };
+    return { kind: 'committed', operation: plan.mode, rootIds };
+  }
+
+  /**
+   * Same document, same page, and (for a Duplicate) sources present and every
+   * destination accepting its copy. Checked against the EFFECTIVE graph so the
+   * ghost copy's descendants reach the relational validators.
+   */
+  private preflight(
+    plan: DragPlacementPlan,
+    effectiveGraph: SceneGraphLike,
+  ): DragFailureReason | null {
+    const state = this.context.state;
+    const graph = state.getGraph();
+    if (graph !== this.beginGraph) return 'graph-changed';
+    if (state.getActivePageId() !== this.beginPageId) return 'page-changed';
+    if (plan.mode !== 'Duplicate') return null;
+
+    const frame = this.duplicate;
+    if (!frame) return 'invalid-root-set';
+    for (const { sourceId } of frame.forest.roots) {
+      if (!graph.getNode(sourceId)) return 'missing-source';
+    }
+    for (const [resultId, placement] of plan.rootPlacements) {
+      // The page root accepts anything; `canAcceptChild` needs a concrete parent.
+      if (placement.parentId === null) continue;
+      const parent = graph.getNode(placement.parentId);
+      if (!parent) return 'stale-source';
+      const child = frame.overlay.getEffectiveNode(resultId);
+      if (!child) return 'stale-source';
+      if (!canAcceptChildInGraph(effectiveGraph, parent, child)) {
+        return 'illegal-destination';
+      }
+    }
+    return null;
+  }
+
+  /** What the gesture is carrying, this frame. */
+  private subject(): DragSubject {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    return frame
+      ? { mode: 'Duplicate', forest: frame.forest, rootIds: frame.rootIds }
+      : { mode: 'Move', rootIds: this.multiSelect.getAllDraggedIds() };
+  }
+
+  /** The roots this gesture carries — the copies, else the dragged set. */
+  private carriedRootIds(): readonly string[] {
+    return this.subject().rootIds;
+  }
+
+  /** This gesture's snap targets for the mode on screen, prepared on first use. */
+  private snapSession(graph: SceneGraphLike): DragSnapSession {
+    const mode: DragMode = this.duplicateVisible ? 'Duplicate' : 'Move';
+    let session = this.snapSessions.get(mode);
+    if (!session) {
+      // Anchored on the SOURCES (ghosts are not in the graph); a Duplicate
+      // excludes nothing, so a copy can snap against its original.
+      const anchorIds = this.multiSelect.getAllDraggedIds();
+      session = this.snap.prepare(
+        anchorIds,
+        graph,
+        mode === 'Duplicate' ? NO_SNAP_EXCLUSIONS : anchorIds,
+      );
+      this.snapSessions.set(mode, session);
+    }
+    return session;
+  }
+
+  /** The element the gesture LEADS with — the one whose reparent is previewed. */
+  private carriedPrimaryId(): string {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    return frame ? frame.primaryResultId : this.active!.nodeId;
+  }
+
+  /** The overlay that owns the carried element's structural claims. */
+  private structureOverlay(): OwnedLocalScene {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    return frame ? frame.overlay : this.active!.overlay;
+  }
+
+  /**
+   * Switch Move/Duplicate without re-anchoring, then apply the sample. Returns
+   * true when it consumed the sample, including a refused switch that aborted.
+   */
+  private switchMode(next: DragMode, sample: DragSample): boolean {
+    const active = this.active;
+    if (!active) return false;
+    const current: DragMode = this.duplicateVisible ? 'Duplicate' : 'Move';
+    if (next === current) return false;
+
+    if (next === 'Duplicate') {
+      const frame = this.ensureDuplicateFrame(active);
+      if (!frame) return true;
+      if (!this.projectDuplicate(frame)) return true;
+      this.duplicateVisible = true;
+    } else {
+      // Clears only the copies' owner; Move claims live on another owner.
+      this.duplicate?.overlay.clear();
+      this.duplicateVisible = false;
+    }
+
+    this.restartPresenceFrame(active);
+    // Same preview parent, re-claimed for whatever is carried now.
+    this.setPreviewParent(active.previewParentId);
+    if (this.applySample(sample)) this.publishPreview();
+    return true;
+  }
+
+  /** The copies, prepared lazily on first Duplicate sample and then reused. */
+  private ensureDuplicateFrame(active: DragActive): DuplicateFrame | null {
+    if (this.duplicate) return this.duplicate;
+    const result = prepareDuplicateForest(
+      this.context.state.getGraph(),
+      active.sourceRootIds,
+    );
+    if (!result.ok) {
+      this.abort(result.error.kind);
+      return null;
+    }
+    const forest = result.prepared;
+    const resultBySource = new Map(
+      forest.roots.map(({ sourceId, resultId }) => [sourceId, resultId]),
+    );
+    const rootIds = forest.roots.map(({ resultId }) => resultId);
+    const owner = Symbol('node-drag-duplicate');
+    const frame: DuplicateFrame = {
+      forest,
+      owner,
+      overlay: this.context.localScene.forOwner(owner),
+      resultBySource,
+      rootIds,
+      primaryResultId: resultBySource.get(active.nodeId) ?? rootIds[0]!,
+      defaultParentByResult: new Map(),
+    };
+    this.duplicate = frame;
+    return frame;
+  }
+
+  /** Project the copies at the forest's default placement; presence carries them. */
+  private projectDuplicate(frame: DuplicateFrame): boolean {
+    // The capability in hand may have been retired by the last Option release.
+    frame.overlay = this.context.localScene.forOwner(frame.owner);
+    const projected = frame.forest.project(frame.overlay, NO_PLACEMENT, {
+      lastSiblingIndex: (parentId) =>
+        this.context.localScene.getEffectiveChildEntries(parentId).at(-1)
+          ?.index ?? null,
+    });
+    if (!projected.ok) {
+      this.abort(projected.error.kind);
+      return false;
+    }
+    if (frame.defaultParentByResult.size === 0) {
+      for (const resultId of frame.rootIds) {
+        frame.defaultParentByResult.set(
+          resultId,
+          frame.overlay.getEffectiveParent(resultId) ?? null,
+        );
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Restart the presence frame on the ids carried now: a live-edit session
+   * cannot drop an override, so stale copies would otherwise keep publishing.
+   */
+  private restartPresenceFrame(active: DragActive): void {
+    // Cancelling retires the overlay capability, so take a fresh one.
+    active.gesture.cancel();
+    active.overlay = this.context.localScene.forOwner(active.owner);
+    active.gesture = this.newGestureSession(active.overlay);
+    active.gesture.begin(this.carriedRootIds());
+  }
+
+  private newGestureSession(overlay: OwnedLocalScene): NodeLiveEditSession {
+    // 'presence' carries WORLD-coord overrides and makes `begin` seed the frame
+    // so observers see the gesture before the first sample.
+    return new NodeLiveEditSession({
+      presence: this.context.presence,
+      state: this.context.state,
+      localScene: overlay,
+      overlay: 'presence',
+      kind: 'drag',
+    });
+  }
+
+  /**
+   * Target, axis lock, snap and the dwell/reorder state machine into `active`.
+   * Returns false when the carried element left the scene (nothing to preview).
+   */
+  private applySample(sample: DragSample): boolean {
+    const active = this.active;
+    if (!active) return false;
+
+    const { nodeStartWorldX, nodeStartWorldY, cursorStartWorld } = active;
+    const carriedId = this.carriedPrimaryId();
+    const worldPoint = sample.pointerWorld;
+    let dx = worldPoint.x - cursorStartWorld.x;
+    let dy = worldPoint.y - cursorStartWorld.y;
+
+    // Axis-lock: keep only the dominant axis.
+    if (sample.modifiers.axisLock) {
+      if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+      else dx = 0;
+    }
+
+    let targetWorldX = nodeStartWorldX + dx;
+    let targetWorldY = nodeStartWorldY + dy;
+
+    // Snap + reorder read the locked pointer, not the raw one.
+    const lockedCursor: Point = {
+      x: cursorStartWorld.x + dx,
+      y: cursorStartWorld.y + dy,
+    };
+
+    const graph = this.context.state.getGraph();
+    const effectiveGraph = this.effectiveGraph();
+    const node = effectiveGraph.getNode(carriedId);
+    if (!node) return false;
+
+    // Snap in both modes, anchored on the SOURCES (ghosts are not in the graph).
+    // A Duplicate excludes nothing, so a copy can snap against its original.
+    if (!sample.modifiers.snapBypass) {
+      const combinedBounds =
+        this.multiSelect.computeCombinedBounds(lockedCursor);
+      const snapDelta = this.snapSession(graph).computeSnap(
+        combinedBounds,
+        graph,
+      );
+      targetWorldX += snapDelta.dx;
+      targetWorldY += snapDelta.dy;
+    } else {
+      this.snap.clearGuides();
+    }
+
+    active.lastTargetX = targetWorldX;
+    active.lastTargetY = targetWorldY;
+
+    // Inside its Auto Layout parent a drag is a reorder; leaving the parent
+    // rejoins the reparent machine. A copy is only ever reordered.
+    const parentNode = node.parentId
+      ? effectiveGraph.getNode(node.parentId)
+      : null;
+    const parentLayout = parentNode?.components.children?.flexLayout;
+    const isFlowChild = isCurrentFlexFlowChild(node);
+    const transform = node.components.transform;
+    const draggedBounds: Bounds = {
+      x: targetWorldX,
+      y: targetWorldY,
+      width: transform.width,
+      height: transform.height,
+    };
+    let candidateParentId: string | null | undefined;
+    if (parentLayout && isFlowChild) {
+      candidateParentId = this.duplicateVisible
+        ? node.parentId
+        : this.findDropTarget(draggedBounds, active.excludeIds);
+      if (candidateParentId === node.parentId) {
+        this.reorderInAutoLayout(
+          carriedId,
+          targetWorldX,
+          targetWorldY,
+          node.parentId!,
+          parentLayout,
+          graph,
+        );
+        return true;
+      }
+      const structureOverlay = this.structureOverlay();
+      for (const id of active.reorderIntent?.order ?? this.carriedRootIds()) {
+        structureOverlay.releaseReorder(id);
+      }
+      active.reorderIntent = null;
+      active.siblingReflow.clear();
+    }
+    candidateParentId ??= this.findDropTarget(draggedBounds, active.excludeIds);
+
+    // Dwell: entering a frame waits FRAME_ENTER_DELAY, leaving to root is instant.
+    const current = active.previewParentId;
+    if (candidateParentId === null && current !== null) {
+      this.dwell.cancel();
+      this.setPreviewParent(null);
+      this.dropHighlight.set(null);
+    } else if (candidateParentId !== null && candidateParentId !== current) {
+      // `schedule` restarts the timer, so quick pass-throughs never enter.
+      this.dwell.schedule(candidateParentId);
+    } else {
+      this.dwell.cancel();
+    }
+    return true;
+  }
+
+  /** The plan for the last sample's state, rebuilt for every publish and the terminal. */
+  private buildPlan(
+    active: DragActive,
+    { terminal, graph }: { terminal: boolean; graph: SceneGraphLike },
+  ): DragPlacementPlan {
+    const subject = this.subject();
+    const worldTargets = new Map<string, Point>();
+
+    // Emit a WORLD target, skipping a node that has vanished from the scene.
+    const setTarget = (id: string, x: number, y: number): void => {
+      if (!graph.getNode(id)) return;
+      worldTargets.set(id, { x, y });
+    };
+
+    // Other roots follow the primary's delta; the primary uses its target
+    // verbatim, which is not always equal in floating point.
+    const correctedDx = active.lastTargetX - active.nodeStartWorldX;
+    const correctedDy = active.lastTargetY - active.nodeStartWorldY;
+
+    if (subject.mode === 'Duplicate') {
+      const frame = this.duplicate!;
+      for (const { sourceId, resultId } of frame.forest.roots) {
+        if (sourceId === active.nodeId) {
+          setTarget(resultId, active.lastTargetX, active.lastTargetY);
+          continue;
+        }
+        const start = this.multiSelect.getStartPositions().get(sourceId);
+        if (!start) continue;
+        setTarget(resultId, start.x + correctedDx, start.y + correctedDy);
+      }
+    } else {
+      setTarget(active.nodeId, active.lastTargetX, active.lastTargetY);
+      for (const [id, startWorld] of this.multiSelect.getStartPositions()) {
+        setTarget(id, startWorld.x + correctedDx, startWorld.y + correctedDy);
+      }
+    }
+
+    // Reflowed siblings are parent-local; lift them to WORLD.
+    for (const [id, position] of active.siblingReflow) {
+      const node = graph.getNode(id);
+      if (!node) continue;
+      const offset = getParentWorldOffset(graph, node.parentId);
+      setTarget(id, position.x + offset.x, position.y + offset.y);
+    }
+
+    const reorder: DragReorderPlacement | null = active.reorderIntent
+      ? {
+          parentId: active.reorderIntent.parentId,
+          order: this.context.localScene
+            .getEffectiveChildEntries(active.reorderIntent.parentId)
+            .map(({ id }) => id),
+        }
+      : null;
+
+    const rootPlacements = this.duplicateRootPlacements(
+      graph,
+      active,
+      worldTargets,
+      reorder,
+    );
+
+    return buildDragPlacementPlan({
+      mode: subject.mode,
+      worldTargets,
+      rootPlacements,
+      primaryParentId: active.previewParentId,
+      reorder,
+      siblingReflow: active.siblingReflow,
+      absorptions: terminal ? this.prepareAbsorptions(rootPlacements) : [],
+      carriedRootIds: subject.rootIds,
+    });
+  }
+
+  /**
+   * Parent-local placement of each copy (empty for a Move). Only the leading
+   * copy's parent follows the dwell; the rest keep the forest's own parent.
+   */
+  private duplicateRootPlacements(
+    graph: SceneGraphLike,
+    active: DragActive,
+    worldTargets: ReadonlyMap<string, Point>,
+    reorder: DragReorderPlacement | null,
+  ): ReadonlyMap<string, DuplicateRootPlacement> {
+    const placements = new Map<string, DuplicateRootPlacement>();
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    if (!frame) return placements;
+    const primaryIndex = reorder?.order.indexOf(frame.primaryResultId);
+    const reparented = active.previewParentId !== active.originalParentId;
+    for (const resultId of frame.rootIds) {
+      const target = worldTargets.get(resultId);
+      if (!target) continue;
+      const isPrimary = resultId === frame.primaryResultId;
+      const parentId =
+        isPrimary && reparented
+          ? active.previewParentId
+          : (frame.defaultParentByResult.get(resultId) ?? null);
+      const offset = getParentWorldOffset(graph, parentId);
+      placements.set(resultId, {
+        parentId,
+        transform: { x: target.x - offset.x, y: target.y - offset.y },
+        ...(isPrimary && primaryIndex !== undefined && primaryIndex >= 0
+          ? { index: primaryIndex }
+          : {}),
+      });
+    }
+    return placements;
+  }
+
+  /**
+   * Duplicate-only absorptions, prepared from the merged preview because
+   * materialized nodes are unreadable through the transaction shadow.
+   */
+  private prepareAbsorptions(
+    rootPlacements: ReadonlyMap<string, DuplicateRootPlacement>,
+  ): readonly PreparedSiblingReparent[] {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    if (!frame || rootPlacements.size === 0) return [];
+    const rootTransforms = new Map<string, Point>();
+    for (const [id, placement] of rootPlacements) {
+      if (placement.transform) rootTransforms.set(id, placement.transform);
+    }
+    const terminalGraph = this.effectiveGraph(rootTransforms);
+    const unavailableChildIds = new Set([
+      ...frame.rootIds,
+      ...this.active!.sourceRootIds,
+    ]);
+    const absorptions: PreparedSiblingReparent[] = [];
+    for (const resultId of frame.rootIds) {
+      const prepared = prepareSiblingAbsorption(terminalGraph, resultId);
+      if (!prepared) continue;
+      const children = prepared.children.filter(({ id }) => {
+        if (unavailableChildIds.has(id)) return false;
+        unavailableChildIds.add(id);
+        return true;
+      });
+      if (children.length > 0) absorptions.push({ ...prepared, children });
+    }
+    return absorptions;
+  }
+
+  /**
+   * Publish the plan as presence overrides: the full transform component with
+   * the plan's WORLD x/y (see {@link NodeComponentOverride}).
+   */
+  private publishPreview(): void {
+    const active = this.active;
+    if (!active) return;
+    const graph = this.effectiveGraph();
+    const plan = this.buildPlan(active, { terminal: false, graph });
+    this.applySelection(plan.selection);
+    const intents = [...plan.worldTargets].flatMap(([id, target]) => {
+      const node = graph.getNode(id);
+      if (!node) return [];
+      const patch: NodeComponentOverride = {
+        transform: { ...node.components.transform, x: target.x, y: target.y },
+      };
+      return [{ kind: 'node' as const, id, patch }];
+    });
+    active.gesture.previewBatch(intents);
+  }
+
+  /** Select the plan's selection, only when it changes. */
+  private applySelection(selection: readonly SceneTarget[]): void {
+    const key = selection.map(sceneTargetKey).join('\0');
+    if (key === this.appliedSelectionKey) return;
+    this.appliedSelectionKey = key;
+    this.context.state.select(selection);
+  }
+
+  /** Reselect the sources when copies were shown but not landed; a no-op otherwise. */
+  private restoreSourceSelection(): void {
+    const active = this.active;
+    if (!active) return;
+    if (this.duplicateCommitted) return;
+    // Filter against the BEGIN graph: after a document swap the current one
+    // would find no sources and clear the selection.
+    this.applySelection(
+      nodeSceneTargets(
+        this.multiSelect
+          .getAllDraggedIds()
+          .filter((id) => this.beginGraph.getNode(id)),
+      ),
+    );
+  }
+
+  private findDropTarget(
+    draggedBounds: Bounds,
+    excludeIds: Set<string>,
+  ): string | null {
+    const graph = this.context.state.getGraph();
+    const { isEscapeLocked } = this.context.state.getLocks();
+    // The SOURCE answers `canAcceptChild` in both modes: a ghost copy is not in
+    // the graph, and would otherwise be accepted anywhere.
+    return findDropTargetContainer(
+      graph,
+      draggedBounds,
+      excludeIds,
+      DROP_OVERLAP_THRESHOLD,
+      isEscapeLocked,
+      this.active?.nodeId,
+    );
+  }
+
+  /**
+   * Preview a reorder within the auto-layout parent via fractional overlay
+   * indices, and record the full sibling order for the commit.
+   */
+  private reorderInAutoLayout(
+    nodeId: string,
+    worldX: number,
+    worldY: number,
+    parentId: string,
+    layout: FlexLayout,
+    graph: SceneGraphLike,
+  ): void {
+    const parent = graph.getNode(parentId);
+    if (!parent || !hasComponent(parent, 'children')) return;
+
+    const entries = this.context.localScene.getEffectiveChildEntries(parentId);
+    const siblings = entries.map((entry) => entry.id);
+    const parentOffset = getParentWorldOffset(graph, parentId);
+
+    // Only a duplicate's primary is reordered; a Move reorders its whole run.
+    const selected = new Set(
+      this.duplicateVisible ? [nodeId] : this.carriedRootIds(),
+    );
+    const flowIds = siblings.filter((id) => {
+      const sibling = this.context.localScene.getEffectiveNode(id);
+      return sibling ? isCurrentFlexFlowChild(sibling) : false;
+    });
+    const flowIdSet = new Set(flowIds);
+    const draggedIds = flowIds.filter((id) => selected.has(id));
+    const candidates = siblings
+      .filter((id) => flowIdSet.has(id) && !selected.has(id))
+      .flatMap((id) => {
+        const sibling = this.context.localScene.getEffectiveNode(id);
+        return sibling ? [{ id, ...sibling.components.transform }] : [];
+      });
+    const normalizedInsertAt = resolveAutoLayoutInsertionIndex(
+      candidates,
+      worldX - parentOffset.x,
+      worldY - parentOffset.y,
+      layout.direction,
+      layout.wrap === true,
+    );
+    const flowOrder = candidates.map(({ id }) => id);
+    flowOrder.splice(normalizedInsertAt, 0, ...draggedIds);
+    let flowCursor = 0;
+    // Non-flow siblings keep their slots; only flow slots are refilled.
+    const newOrder = siblings.map((id) =>
+      flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
+    );
+
+    // Re-publish only when the structural order is already identical.
+    if (newOrder.every((id, index) => siblings[index] === id)) {
+      this.publishSiblingReflow(parentId, graph);
+      return;
+    }
+
+    const indexOf = (id: string): string | null =>
+      entries.find((entry) => entry.id === id)?.index ?? null;
+    const structureOverlay = this.structureOverlay();
+    // Re-index each flow run between non-flow anchors, so preview and commit
+    // agree on the full order.
+    for (let start = 0; start < newOrder.length; ) {
+      if (!flowIdSet.has(newOrder[start]!)) {
+        start++;
+        continue;
+      }
+      let end = start + 1;
+      while (end < newOrder.length && flowIdSet.has(newOrder[end]!)) end++;
+      let prevIndex = start > 0 ? indexOf(newOrder[start - 1]!) : null;
+      const nextIndex = end < newOrder.length ? indexOf(newOrder[end]!) : null;
+      for (let index = start; index < end; index++) {
+        const fractional = indexBetween(prevIndex, nextIndex);
+        structureOverlay.reorder(newOrder[index]!, fractional);
+        prevIndex = fractional;
+      }
+      start = end;
+    }
+    this.active!.reorderIntent = { parentId, order: newOrder };
+
+    this.publishSiblingReflow(parentId, graph);
+  }
+
+  /**
+   * Lay out the merged (reorder-aware) child order and record displaced
+   * siblings' parent-local positions. Carried nodes are skipped so they keep
+   * floating; the frame's own size is not overridden mid-drag.
+   */
+  private publishSiblingReflow(parentId: string, graph: SceneGraphLike): void {
+    const active = this.active;
+    if (!active) return;
+    const frame = graph.getNode(parentId);
+    if (!frame || !hasComponent(frame, 'children')) return;
+
+    const mergedEntries =
+      this.context.localScene.getEffectiveChildEntries(parentId);
+    const authored = createRuntimeFlexState(
+      frame,
+      mergedEntries.map((entry) => entry.node),
+      { surface: 'drag-preview', revision: 'crystal-flex-1' },
+    );
+    if (!authored) return;
+    const canonical = canonicalizeFlexState(authored);
+    if (
+      canonical.diagnostics.length > 0 ||
+      canonical.truncatedDiagnosticCount > 0
+    ) {
+      return;
+    }
+    const resolution = resolveFlexLayout(canonical.state);
+    if (resolution.diagnostics.length > 0) return;
+
+    const carried = new Set(this.carriedRootIds());
+    const reflow = new Map<string, Point>();
+    for (const [childId, result] of resolution.items) {
+      // The carried nodes float under the cursor — never pin them to a flow slot.
+      if (carried.has(childId)) continue;
+      reflow.set(childId, { x: result.x, y: result.y });
+    }
+    active.siblingReflow = reflow;
+  }
+
+  private setPreviewParent(parentId: string | null): void {
+    const active = this.active;
+    if (!active) return;
+    const structureOverlay = this.structureOverlay();
+    const carriedId = this.carriedPrimaryId();
+    if (parentId === active.originalParentId) {
+      // Back to the committed parent (for a copy, the forest's) — drop the claim.
+      structureOverlay.releaseReparent(carriedId);
+    } else {
+      // Preview-only claim to a frame or root; the real moveNode waits for commit.
+      structureOverlay.reparent(carriedId, parentId);
+    }
+    active.previewParentId = parentId;
+  }
+
+  /** Release everything the gesture holds. Idempotent; every exit lands here. */
+  private release(): void {
+    // Before the projection goes, so a ghost is never left selected.
+    this.restoreSourceSelection();
+    // Nulls the presence frame and releases the session's reparent/reorder
+    // claims (same owner). Idempotent after commit.
+    this.active?.gesture.cancel();
+    this.duplicate?.overlay.clear();
+    this.duplicate = null;
+    this.duplicateVisible = false;
+    this.dropHighlight.set(null);
+    this.snap.clearGuides();
+    this.snapSessions.clear();
+    this.multiSelect.clear();
+    this.cursor.end();
+    this.active = null;
+  }
+
+  /** Set up the carried state for the press this gesture was armed with. */
+  private beginDrag(origin: NodeDragOrigin): void {
+    const nodeId = origin.primaryId;
+    const worldPoint = origin.anchorWorld;
+    const graph = this.context.state.getGraph();
+    const effectiveGraph = this.effectiveGraph();
+    const node = effectiveGraph.getNode(nodeId);
+    if (!node) return;
+    // A press may land on another owner's projection, unknown to the cache.
+    const committed = graph.getNode(nodeId) !== undefined;
+    const worldPos = committed
+      ? this.context.worldTransformCache.get(graph, nodeId)
+      : getWorldTransform(effectiveGraph, nodeId);
+    this.multiSelect.init(
+      nodeId,
+      worldPoint,
+      this.context.state,
+      effectiveGraph,
+      worldPos,
+    );
+
+    const owner = Symbol('node-drag');
+    const overlay = this.context.localScene.forOwner(owner);
+    const gesture = this.newGestureSession(overlay);
+    gesture.begin(this.multiSelect.getAllDraggedIds());
+
+    const parentId = node.parentId ?? null;
+    this.active = {
+      gesture,
+      owner,
+      overlay,
+      nodeId,
+      sourceRootIds: [...origin.rootIds],
+      nodeStartWorldX: worldPos.x,
+      nodeStartWorldY: worldPos.y,
+      excludeIds: new Set(this.multiSelect.getExcludedIds()),
+      lastTargetX: worldPos.x,
+      lastTargetY: worldPos.y,
+      previewParentId: parentId,
+      originalParentId: parentId,
+      reorderIntent: null,
+      siblingReflow: new Map(),
+      cursorStartWorld: { x: worldPoint.x, y: worldPoint.y },
+    };
+
+    // Seeded with the Move selection, so a pure Move never writes a selection.
+    this.appliedSelectionKey = nodeSceneTargets(
+      this.multiSelect.getAllDraggedIds(),
+    )
+      .map(sceneTargetKey)
+      .join('\0');
+
+    this.cursor.begin(worldPoint);
+    this.dropHighlight.set(null);
+  }
+
+  /** Read adapter that mirrors owner-scoped nodes, parents, and child order. */
+  private effectiveGraph(
+    rootTransforms: ReadonlyMap<string, { x: number; y: number }> = new Map(),
+  ): SceneGraphLike {
+    return effectiveSceneGraph(
+      this.context.state.getGraph(),
+      this.context.localScene,
+      rootTransforms,
+    );
+  }
+}
+
+/** The terminal write from the frozen plan — the only place the document changes. */
+function applyDragPlacementPlan(
+  graph: SceneGraphLike,
+  input: {
+    readonly plan: DragPlacementPlan;
+    readonly state: SharedEngineContext['state'];
+    readonly nodeId: string;
+    readonly originalParentId: string | null;
+    /** Writes the copies, or `null` for a Move. Returns whether it succeeded. */
+    readonly materializeDuplicates: ((graph: SceneGraphLike) => boolean) | null;
+  },
+): void {
+  const { plan, state, nodeId, originalParentId } = input;
+  const duplicating = plan.mode === 'Duplicate';
+  const reparented = plan.primaryParentId !== originalParentId;
+
+  // 1. Materialize the copies in their FINAL state: new nodes are invisible
+  // through the shadow until the atomic closes. A refused forest stops the plan.
+  if (input.materializeDuplicates && !input.materializeDuplicates(graph)) {
+    return;
+  }
+  // 2. Reparent the primary node if the preview moved it to a new parent. A
+  //    Duplicate moves nothing: its source stayed where it was.
+  if (!duplicating && reparented) {
+    state.moveNode(nodeId, plan.primaryParentId);
+  }
+  // 3. WORLD targets → LOCAL against each node's now-final parent. Placed roots
+  //    were already authored in step 1.
+  for (const [id, target] of plan.worldTargets) {
+    if (plan.rootPlacements.has(id)) continue;
+    const node = graph.getNode(id);
+    if (!node) continue;
+    const offset = getParentWorldOffset(graph, node.parentId);
+    state.updateComponent(id, 'transform', {
+      x: target.x - offset.x,
+      y: target.y - offset.y,
+    });
+  }
+  // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly
+  //    the recorded sibling set — guards against a stale order).
+  const reorder = plan.reorder;
+  if (reorder) {
+    const live = new Set(graph.getChildIdsLive(reorder.parentId));
+    if (
+      live.size === reorder.order.length &&
+      reorder.order.every((id) => live.has(id))
+    ) {
+      graph.reorderChildren(reorder.parentId, reorder.order);
+    }
+  }
+  // 5. The primary node left `originalParentId` — prune it if it can't exist
+  //    empty (a group), cascading up. Same commit → one undo step.
+  if (!duplicating && reparented) {
+    pruneEmptyAncestors(graph, originalParentId);
+  }
+  // 6. Absorption in the same undo step; duplicates use prepared plans.
+  for (const prepared of plan.absorptions) {
+    applyPreparedSiblingReparent(graph, prepared);
+  }
+  if (!duplicating) maybeAbsorbAfterPlace(graph, nodeId);
+}
+
+/** Begin one canvas drag from a resolved {@link NodeDragOrigin}; never hit-tests. */
+export function startCanvasNodeDrag(
+  context: SharedEngineContext,
+  origin: NodeDragOrigin,
+): CanvasNodeDragSession {
+  return new CanvasNodeDrag(context, origin);
+}

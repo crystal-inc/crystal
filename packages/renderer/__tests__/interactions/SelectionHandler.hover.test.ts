@@ -17,8 +17,9 @@ import { describe, it, expect, beforeEach } from 'vitest';
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import {
-  altDown,
   down,
+  primaryDown,
+  primaryFlags,
   makeCanvas,
   makeHarness,
   move,
@@ -175,6 +176,59 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(group.id);
   });
 
+  it('hovers the deep child while the primary modifier is held, as a primary-click selects', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(group);
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(
+      new PointerEvent('pointermove', {
+        clientX: 100,
+        clientY: 90,
+        ...primaryFlags(),
+      }),
+      canvas,
+    );
+
+    expect(h.selection.hoveredId).toBe(child.id);
+  });
+
+  it('follows the primary modifier being pressed and released without moving', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(group);
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    const key = primaryFlags().metaKey ? 'Meta' : 'Control';
+
+    handler.onPointerMove(move(100, 90), canvas);
+    expect(h.selection.hoveredId).toBe(group.id);
+
+    h.keydown(new KeyboardEvent('keydown', { key, ...primaryFlags() }));
+    expect(h.selection.hoveredId).toBe(child.id);
+
+    h.keyup(new KeyboardEvent('keyup', { key }));
+    expect(h.selection.hoveredId).toBe(group.id);
+  });
+
   it('hovers the child once the group is selected (you have entered the unit)', () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {
@@ -194,6 +248,54 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     handler.onPointerMove(move(100, 90), canvas);
 
     expect(h.selection.hoveredId).toBe(child.id);
+  });
+
+  describe('inside a frame whose child is selected', () => {
+    // Outer frame > inner frame > child; child world box (100,100)-(200,180).
+    function selectedChildScene() {
+      const graph = createStandaloneSceneGraph();
+      const outer = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+      });
+      graph.addNode(outer);
+      const inner = createNode('frame', {
+        transform: { x: 50, y: 50, width: 300, height: 300, rotation: 0 },
+      });
+      graph.addNode(inner, outer.id);
+      const child = createNode('rect', {
+        transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+      });
+      graph.addNode(child, inner.id);
+      const h = makeHarness(graph);
+      handler.init(h.ctx);
+      h.selection.selectedIds = new Set([child.id]);
+      return { h, inner, child, canvas: makeCanvas() };
+    }
+
+    it('hovers the child under the pointer, not the frame around it', () => {
+      const { h, child, canvas } = selectedChildScene();
+
+      handler.onPointerMove(move(150, 140), canvas);
+
+      expect(h.selection.hoveredId).toBe(child.id);
+    });
+
+    it('hovers the frame where nothing else is under the pointer', () => {
+      const { h, inner, canvas } = selectedChildScene();
+
+      handler.onPointerMove(move(300, 300), canvas);
+
+      expect(h.selection.hoveredId).toBe(inner.id);
+    });
+
+    it('keeps the child selected when it is clicked again', async () => {
+      const { h, child, canvas } = selectedChildScene();
+
+      handler.onPointerDown(down(150, 140), canvas);
+      await handler.onPointerUp(up(150, 140), canvas);
+
+      expect(h.selection.selectedIds).toEqual(new Set([child.id]));
+    });
   });
 
   it('shows the hover the click itself made reachable, with no further movement', async () => {
@@ -516,13 +618,10 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
   });
 
   /**
-   * ...and so does the handler's OWN grab, which the Alt escape hatch settles
-   * on before any interaction is offered the press. Alt means "select the thing
-   * I am pointing at, not the unit it belongs to", so it is the one press whose
-   * answer nothing downstream can stand in for: the drill would give the frame
-   * where Alt gives the child.
+   * ...and so does the handler's OWN grab: the primary modifier selects the
+   * child under the pointer, where the drill would give the group.
    */
-  it('lets Alt reach inside a dragged GROUP, where the group is drawn', () => {
+  it('lets the primary modifier reach inside a dragged GROUP, where the group is drawn', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('group', {
@@ -546,9 +645,8 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     h.setPresence(dragPresence(graph, 'g', 300, 0));
 
     // The child is drawn at 350..450; its committed place is 50..150. A plain
-    // press there would take the group, which is the atomic unit; Alt is what
-    // asks for the child instead, and only the handler's own grab can answer it.
-    handler.onPointerDown(altDown(400, 100), canvas);
+    // press there would take the group; the primary modifier asks for the child.
+    handler.onPointerDown(primaryDown(400, 100), canvas);
 
     expect(h.selection.selectedIds).toEqual(new Set(['c']));
   });
