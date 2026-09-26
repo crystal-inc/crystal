@@ -250,6 +250,54 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(child.id);
   });
 
+  describe('inside a frame whose child is selected', () => {
+    // Outer frame > inner frame > child; child world box (100,100)-(200,180).
+    function selectedChildScene() {
+      const graph = createStandaloneSceneGraph();
+      const outer = createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 400, rotation: 0 },
+      });
+      graph.addNode(outer);
+      const inner = createNode('frame', {
+        transform: { x: 50, y: 50, width: 300, height: 300, rotation: 0 },
+      });
+      graph.addNode(inner, outer.id);
+      const child = createNode('rect', {
+        transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+      });
+      graph.addNode(child, inner.id);
+      const h = makeHarness(graph);
+      handler.init(h.ctx);
+      h.selection.selectedIds = new Set([child.id]);
+      return { h, inner, child, canvas: makeCanvas() };
+    }
+
+    it('hovers the child under the pointer, not the frame around it', () => {
+      const { h, child, canvas } = selectedChildScene();
+
+      handler.onPointerMove(move(150, 140), canvas);
+
+      expect(h.selection.hoveredId).toBe(child.id);
+    });
+
+    it('hovers the frame where nothing else is under the pointer', () => {
+      const { h, inner, canvas } = selectedChildScene();
+
+      handler.onPointerMove(move(300, 300), canvas);
+
+      expect(h.selection.hoveredId).toBe(inner.id);
+    });
+
+    it('keeps the child selected when it is clicked again', async () => {
+      const { h, child, canvas } = selectedChildScene();
+
+      handler.onPointerDown(down(150, 140), canvas);
+      await handler.onPointerUp(up(150, 140), canvas);
+
+      expect(h.selection.selectedIds).toEqual(new Set([child.id]));
+    });
+  });
+
   it('shows the hover the click itself made reachable, with no further movement', async () => {
     // What the pointer is over depends on WHAT IS SELECTED: a group is atomic
     // until you enter it. Clicking it opens it, so the answer for this very
