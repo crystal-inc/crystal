@@ -74,23 +74,27 @@ the app — rather than product behaviour.
 
 ## editor / auto-layout — current Flex contract
 
-Ten independently reset flows cover the current Auto Layout contract on both
+Twelve independently reset flows cover the current Auto Layout contract on both
 `web-chromium` and `macos-embedded`. Each flow groups related transitions so the
 suite keeps runtime short while every normative row still owns one executable
-`evidence(...)` observation.
+`evidence(...)` observation. Row spacing, canvas stacking, stroke inclusion and
+text-baseline alignment are hidden from the panel for now; their rows are held
+by engine and renderer tests instead.
 
 | test                                                           | what it checks                                                                                                                                         |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `F1 — create, wrap, and insert`                                | creating and toggling Auto Layout, inserting a freshly drawn child, visibility and absolute participation preserve the expected hierarchy and geometry |
 | `F2 — structure, clipboard, and persistence`                   | structural edits, copy/paste, undo/redo and reload retain canonical Flex state without duplicating or reordering children                              |
-| `F3 — axes, alignment, and spacing`                            | direction, physical alignment, distribution, padding and gap controls produce the same settled positions before and after axis changes                 |
+| `F3 — axes, alignment, and spacing`                            | direction, physical alignment, a Fixed gap or Auto spacing (Between / Around / Evenly), padding and gap controls produce the same settled positions before and after axis changes |
 | `F4 — sizing and layout box`                                   | Fixed, Hug, Fill, min/max bounds, asymmetric padding and stroke inclusion resolve to finite deterministic layout boxes                                 |
 | `F5 — responsive canvas behavior`                              | resizing, wrapping, overflow, absolute children and live insertion update paint, hit testing and child placement together                              |
-| `F5b — responsive paint, transform, stacking, and reparenting` | transforms, stacking order, clipping, reparenting and scaling preserve paint and semantic geometry through undo and reload                             |
+| `F5b — responsive paint, transform, stacking, and reparenting` | transforms, default last-on-top stacking, clipping, reparenting and scaling preserve paint and semantic geometry through undo and reload               |
 | `F6 — text and nested reflow`                                  | auto-width, auto-height and fixed text edits remeasure nested Hug/Fill layouts and settle identically on web and native                                |
 | `F7 — component and instance authority`                        | components and instances participate in Auto Layout while main-component authority and occurrence geometry remain intact                               |
 | `F8 — tokens and modes`                                        | binding, editing, switching and removing layout Tokens reflow once and remain one coherent history operation                                           |
 | `F9 — atomic multi-selection`                                  | mixed selections expose honest mixed values and apply shared container and child edits atomically to every compatible target                           |
+| `F10 — canvas spacing handles`                                 | dragging a padding or gap knob on the canvas edits that spacing live (Shift snaps to tens, Alt mirrors the opposite side, Alt+Shift edits all four), Escape restores, one drag is one undo, clicking a knob opens a value field that Enter or a canvas press commits and Escape cancels, Auto gaps offer no knob, and hovering a gap reveals its band |
+| `F11 — panel spacing, alignment, sizing and live reflow`       | typing Auto in Gap spreads children and Fixed restores them (also for several frames at once), Auto alignment offers only cross-axis choices and keeps the main axis, Hug and Fill show and fit, Fill is withheld where it cannot apply, and resizing a wrapping frame or a grouped child reflows its siblings while the pointer is still held |
 
 ---
 
