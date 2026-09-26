@@ -1,3 +1,4 @@
+import type { SceneGraph } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, ParentKey } from '../model/types';
@@ -6,6 +7,12 @@ import { crystalNodeFromBaseNode } from './nodeConversion';
 import { tokenSetsFromStore } from './tokensConversion';
 
 type Listener = (doc: CrystalDocument, changedIds: ReadonlySet<string>) => void;
+
+/** Which page's graph a sibling-list key (`page:X` / `node:P`) actually resolves against. */
+interface ResolvedParent {
+  readonly pageId: string;
+  readonly graph: SceneGraph;
+}
 
 /**
  * Live, incrementally updated `CrystalDocument` over a `WorkspaceDoc`. Subscribes to
@@ -27,6 +34,17 @@ export class CrystalProjection {
   private readonly pageSubscriptions = new Map<string, () => void>();
   private readonly listeners = new Set<Listener>();
   private readonly disposers: (() => void)[] = [];
+  /**
+   * A cross-page move (`applyPatch`'s `move` op) adds the whole subtree to the target
+   * page's graph PARENTS-FIRST and removes it from the source graph only once every add
+   * has landed — so a moved id reaches this class as separate observer batches on TWO
+   * different `SceneGraph`s, and by the time the source's removal batch fires, this id's
+   * `nodes` record already points at the new page. This map remembers, per moved id, the
+   * sibling-list key it used to sit under on the page it's LEAVING — resolved (with that
+   * page's own now-post-removal `getChildIds`) and cleared the moment the source graph
+   * actually confirms the drop, never touched for an ordinary same-page move.
+   */
+  private readonly pendingSourceCleanup = new Map<string, ParentKey>();
   private _revision = 0;
 
   private constructor(private readonly workspace: WorkspaceDoc) {
@@ -93,7 +111,7 @@ export class CrystalProjection {
       if (liveIds.has(pageId)) continue;
       dispose();
       this.pageSubscriptions.delete(pageId);
-      for (const root of [...(this.childOrder.get(parentKey(pageId, null)) ?? [])]) this.dropSubtree(root, changed);
+      for (const root of [...(this.childOrder.get(parentKey(pageId, null)) ?? [])]) this.dropSubtree(root, pageId, changed);
       this.childOrder.delete(parentKey(pageId, null));
     }
     for (const page of live) {
@@ -120,14 +138,53 @@ export class CrystalProjection {
     if (notify) this.commit(changed);
   }
 
-  private dropSubtree(id: string, changed: Set<string>): void {
+  /**
+   * Drop `id` and its whole (locally tracked) subtree from `pageId`'s side of the
+   * projection. A node whose record already belongs to a DIFFERENT page — re-homed there
+   * by an earlier batch, e.g. mid cross-page move — is left untouched: its record and its
+   * own children list are correct for that other page, and neither this call nor its
+   * recursion into descendants owns them any more.
+   */
+  private dropSubtree(id: string, pageId: string, changed: Set<string>): void {
     const stack = [id];
     while (stack.length) {
       const current = stack.pop()!;
+      const record = this.nodes.get(current);
+      if (record && record.pageId !== pageId) continue;
       for (const child of this.childOrder.get(`node:${current}`) ?? []) stack.push(child);
       this.childOrder.delete(`node:${current}`);
+      this.pendingSourceCleanup.delete(current);
       if (this.nodes.delete(current)) changed.add(current);
     }
+  }
+
+  /**
+   * Resolve which page's graph actually owns the sibling list named by `key`, verifying
+   * the parent still exists there rather than trusting a possibly-stale record. `page:X`
+   * keys carry their page id directly; `node:P` keys go through `this.nodes.get(P)`'s
+   * recorded page first (kept fresh as records update), fall back to the batch's own page
+   * (a brand-new parent may not have a record yet), then to a lookup across every page
+   * (a cross-page move can transiently leave neither of the cheaper answers correct).
+   * Returns `null` when the parent no longer exists anywhere.
+   */
+  private resolveParentGraph(key: ParentKey, batchPageId: string): ResolvedParent | null {
+    if (key.startsWith('page:')) {
+      const pageId = key.slice('page:'.length);
+      const page = this.workspace.getPage(pageId);
+      return page ? { pageId, graph: page.sceneGraph } : null;
+    }
+    const parentId = key.slice('node:'.length);
+    const recordedPageId = this.nodes.get(parentId)?.pageId;
+    if (recordedPageId !== undefined) {
+      const page = this.workspace.getPage(recordedPageId);
+      if (page?.sceneGraph.getNode(parentId)) return { pageId: recordedPageId, graph: page.sceneGraph };
+    }
+    const batchPage = this.workspace.getPage(batchPageId);
+    if (batchPage?.sceneGraph.getNode(parentId)) return { pageId: batchPageId, graph: batchPage.sceneGraph };
+    for (const page of this.workspace.getPages()) {
+      if (page.sceneGraph.getNode(parentId)) return { pageId: page.id, graph: page.sceneGraph };
+    }
+    return null;
   }
 
   private onNodesChanged(pageId: string, dirty: ReadonlySet<string>): void {
@@ -141,20 +198,39 @@ export class CrystalProjection {
       if (previous) parentsToRefresh.add(parentKey(previous.pageId, previous.parentId));
       const node = graph.getNode(id);
       if (node) {
+        if (previous && previous.pageId !== pageId) {
+          // Landed here from another page's graph — remember the sibling-list key it's
+          // leaving behind so it gets a second, accurate refresh once that source graph
+          // confirms the drop (its `getChildIds` is still pre-removal right now).
+          this.pendingSourceCleanup.set(id, parentKey(previous.pageId, previous.parentId));
+        }
         this.nodes.set(id, crystalNodeFromBaseNode(node, pageId));
         parentsToRefresh.add(parentKey(pageId, node.parentId));
         changed.add(id);
       } else if (previous) {
-        this.dropSubtree(id, changed);
+        if (previous.pageId === pageId) {
+          this.dropSubtree(id, pageId, changed);
+        } else {
+          // The record already belongs to another page: this id moved away earlier in
+          // the same cross-page operation, and this deletion is only the source graph
+          // catching up. Leave the (already correct, new-page) record alone; resolve
+          // whichever sibling list on THIS page it used to sit in, if still pending.
+          const staleKey = this.pendingSourceCleanup.get(id);
+          if (staleKey) {
+            parentsToRefresh.add(staleKey);
+            this.pendingSourceCleanup.delete(id);
+          }
+        }
       }
     }
     for (const key of parentsToRefresh) {
-      const parentId = key.startsWith('page:') ? null : key.slice('node:'.length);
-      if (parentId !== null && !graph.getNode(parentId)) {
+      const resolved = this.resolveParentGraph(key, pageId);
+      if (!resolved) {
         this.childOrder.delete(key);
         continue;
       }
-      const ids = [...graph.getChildIds(parentId)];
+      const parentId = key.startsWith('page:') ? null : key.slice('node:'.length);
+      const ids = [...resolved.graph.getChildIds(parentId)];
       if (ids.length === 0) this.childOrder.delete(key);
       else this.childOrder.set(key, ids);
     }

@@ -3,6 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { childrenOf, documentEquals } from '../../src/model/document';
+import { applyPatch } from '../../src/scene/applyPatch';
 import { CrystalProjection } from '../../src/scene/CrystalProjection';
 import { fromWorkspace } from '../../src/scene/fromWorkspace';
 
@@ -80,5 +81,108 @@ describe('CrystalProjection', () => {
     projection.destroy();
     await doc.atomic('add', () => addRect('x', null));
     expect(projection.revision).toBe(revision);
+  });
+
+  // `applyPatch`'s cross-page `move` clones the whole subtree onto the target page's
+  // graph PARENTS-FIRST, then removes it from the source graph only once every add has
+  // landed — so the move reaches the projection as separate observer batches on TWO
+  // different `SceneGraph`s, with the moved id's record already pointing at the new page
+  // by the time the source graph's removal batch fires.
+  describe('cross-page moves (applyPatch add-then-remove order)', () => {
+    it('keeps a page-root frame with a child consistent across the move', async () => {
+      doc = await WorkspaceTesting.open({ workspaceId: 'proj-move-1' });
+      const home = doc.getPages()[0]!;
+      doc.addPage('Two', { id: 'two' });
+      const graph = home.sceneGraph;
+      const f = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+      f.id = 'f'; f.name = 'f';
+      graph.addNode(f, null);
+      const c = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+      c.id = 'c'; c.name = 'c';
+      graph.addNode(c, 'f');
+
+      projection = CrystalProjection.attach(doc);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+
+      const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
+      expect(result.rejected).toEqual([]);
+
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(childrenOf(projection.current(), `page:${home.id}`)).toEqual([]);
+      expect(childrenOf(projection.current(), 'page:two')).toEqual(['f']);
+      expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
+      expect(projection.current().nodes.get('f')?.pageId).toBe('two');
+      expect(projection.current().nodes.get('c')?.pageId).toBe('two');
+    });
+
+    it("keeps the old parent's remaining child correct when the moved node was nested", async () => {
+      doc = await WorkspaceTesting.open({ workspaceId: 'proj-move-2' });
+      const home = doc.getPages()[0]!;
+      doc.addPage('Two', { id: 'two' });
+      const graph = home.sceneGraph;
+      const g = createNode('frame', { transform: { x: 0, y: 0, width: 40, height: 40 } });
+      g.id = 'g'; g.name = 'g';
+      graph.addNode(g, null);
+      const f = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+      f.id = 'f'; f.name = 'f';
+      graph.addNode(f, 'g');
+      const c = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+      c.id = 'c'; c.name = 'c';
+      graph.addNode(c, 'f');
+      const h = createNode('rect', { transform: { x: 20, y: 20, width: 5, height: 5 } });
+      h.id = 'h'; h.name = 'h';
+      graph.addNode(h, 'g');
+
+      projection = CrystalProjection.attach(doc);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+
+      const result = await applyPatch(doc, [{ op: 'move', id: 'f', pageId: 'two', parentId: null, index: 0 }], { label: 'move' });
+      expect(result.rejected).toEqual([]);
+
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      // `g` kept its second child on the source page.
+      expect(childrenOf(projection.current(), 'node:g')).toEqual(['h']);
+      expect(childrenOf(projection.current(), 'page:two')).toEqual(['f']);
+      expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
+    });
+
+    it('converges for the reverse order too — remove from the source graph first, then add to the target', async () => {
+      doc = await WorkspaceTesting.open({ workspaceId: 'proj-move-3' });
+      const home = doc.getPages()[0]!;
+      doc.addPage('Two', { id: 'two' });
+      const two = doc.getPage('two')!;
+      const sourceGraph = home.sceneGraph;
+      const targetGraph = two.sceneGraph;
+      const g = createNode('frame', { transform: { x: 0, y: 0, width: 40, height: 40 } });
+      g.id = 'g'; g.name = 'g';
+      sourceGraph.addNode(g, null);
+      const f = createNode('frame', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+      f.id = 'f'; f.name = 'f';
+      sourceGraph.addNode(f, 'g');
+      const c = createNode('rect', { transform: { x: 1, y: 1, width: 5, height: 5 } });
+      c.id = 'c'; c.name = 'c';
+      sourceGraph.addNode(c, 'f');
+      const h = createNode('rect', { transform: { x: 20, y: 20, width: 5, height: 5 } });
+      h.id = 'h'; h.name = 'h';
+      sourceGraph.addNode(h, 'g');
+
+      projection = CrystalProjection.attach(doc);
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+
+      // Manual cross-page move in the OPPOSITE order from `applyPatch.move`: remove from
+      // the source graph first, then re-add the (cloned) subtree to the target graph.
+      await doc.atomic('manual move', () => {
+        const fNode = sourceGraph.getNode('f')!;
+        const cNode = sourceGraph.getNode('c')!;
+        sourceGraph.removeNode('f');
+        targetGraph.addNode({ ...fNode, parentId: null }, null, 0);
+        targetGraph.addNode({ ...cNode, parentId: 'f' }, 'f');
+      });
+
+      expect(documentEquals(projection.current(), fromWorkspace(doc))).toBe(true);
+      expect(childrenOf(projection.current(), 'node:g')).toEqual(['h']);
+      expect(childrenOf(projection.current(), 'page:two')).toEqual(['f']);
+      expect(childrenOf(projection.current(), 'node:f')).toEqual(['c']);
+    });
   });
 });
