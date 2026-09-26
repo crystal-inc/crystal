@@ -211,6 +211,9 @@ describe('finalizeSourceImport', () => {
     await expect(
       finalizeSourceImport(doc, oversized, { label: 'Import' }),
     ).rejects.toMatchObject({
+      message: expect.stringMatching(
+        /^This file could not be imported\. Page 1 has 10,001 layers/,
+      ),
       problems: [
         expect.objectContaining({ kind: 'resource-limit', resource: 'nodes' }),
       ],

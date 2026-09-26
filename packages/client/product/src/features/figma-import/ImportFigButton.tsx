@@ -5,6 +5,7 @@ import { FileUp } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { notifyFailure } from '@/shared/notifyFailure';
 import type { FigmaImportResult } from './importFigFile';
 import { useImportFigFileMutation } from './mutations/useImportFigFileMutation';
 
@@ -85,6 +86,7 @@ export function ImportFigButton({
           importGeneration === importGenerationRef.current)
       ) {
         console.error('.fig import error:', error);
+        notifyFailure(error, 'Import failed');
       }
     }
   };
@@ -98,13 +100,6 @@ export function ImportFigButton({
       >
         {importMutation.isPending ? 'Importing…' : children}
       </Button>
-      {importMutation.isError ? (
-        <p role='alert' className='text-section-label text-foreground-muted'>
-          {importMutation.error instanceof Error
-            ? importMutation.error.message
-            : 'Import failed'}
-        </p>
-      ) : null}
 
       {pending ? (
         <div className='flex flex-col gap-2'>
