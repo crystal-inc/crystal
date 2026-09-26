@@ -1,5 +1,6 @@
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -29,6 +30,7 @@ import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
 
 const mocks = vi.hoisted(() => ({
   importFigFile: vi.fn(),
+  importCrystalFile: vi.fn(),
   importWebPage: vi.fn(),
 }));
 
@@ -38,6 +40,14 @@ vi.mock('@/features/figma-import/importFigFile', async (importOriginal) => {
       typeof import('@/features/figma-import/importFigFile')
     >();
   return { ...actual, importFigFile: mocks.importFigFile };
+});
+
+vi.mock('@/features/crystal-file/importCrystalFile', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/features/crystal-file/importCrystalFile')
+    >();
+  return { ...actual, importCrystalFile: mocks.importCrystalFile };
 });
 
 vi.mock('@/features/web-import/core/importWebPage', () => ({
@@ -374,6 +384,90 @@ describe('Project page', () => {
       await screen.findByRole('heading', { name: 'Editor web-workspace' }),
     ).toBeTruthy();
     expect(webDispose).not.toHaveBeenCalled();
+  });
+
+  it('imports a .crystal from the button and from a drop, with warnings owned by the page', async () => {
+    const user = userEvent.setup();
+    const fake = createFakeWorkspaceCatalog();
+    fake.catalog.listProjects = vi.fn(async () => [project()]);
+    const dispose = vi.fn();
+    mocks.importCrystalFile.mockResolvedValue({
+      workspaceId: 'crystal-workspace',
+      warnings: [
+        {
+          feature: 'Geometry',
+          reason:
+            '2 fractional position/size values were rounded to whole pixels.',
+        },
+      ],
+      dispose,
+    });
+    renderProject(fake.catalog);
+
+    const file = new File([new Uint8Array([80, 75])], 'Launch.crystal', {
+      type: 'application/zip',
+    });
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: file.name,
+          size: file.size,
+          mediaType: file.type,
+          toFile: async () => file,
+        },
+      ],
+    });
+    await user.click(
+      await screen.findByRole('button', { name: 'Import .crystal' }),
+    );
+    expect(hostPickFiles).toHaveBeenCalledWith({
+      selection: 'single',
+      filters: [{ label: 'Crystal', extensions: ['crystal'] }],
+    });
+    await waitFor(() =>
+      expect(mocks.importCrystalFile).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Launch.crystal' }),
+        { catalog: fake.catalog, location: projectLocation },
+      ),
+    );
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'rounded to whole pixels',
+    );
+    await user.click(screen.getByRole('button', { name: 'Open workspace' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Editor crystal-workspace' }),
+    ).toBeTruthy();
+    expect(dispose).not.toHaveBeenCalled();
+
+    // drop: a png and a crystal together import only the crystal, and never
+    // open the picker
+    cleanup();
+    mocks.importCrystalFile.mockClear();
+    hostPickFiles.mockClear();
+    renderProject(fake.catalog);
+    const zone = await screen.findByRole('region', {
+      name: 'Launch workspace collection',
+    });
+    await screen.findByRole('button', { name: 'Import .crystal' });
+    const dropped = [
+      new File([], 'a.png', { type: 'image/png' }),
+      new File([new Uint8Array([80, 75])], 'Drop.crystal'),
+    ];
+    fireEvent.dragEnter(zone, { dataTransfer: { types: ['Files'] } });
+    expect(zone.getAttribute('data-drop-active')).toBe('true');
+    fireEvent.drop(zone, {
+      dataTransfer: { files: dropped, types: ['Files'] },
+    });
+    expect(zone.getAttribute('data-drop-active')).toBe('false');
+    await waitFor(() =>
+      expect(mocks.importCrystalFile).toHaveBeenCalledTimes(1),
+    );
+    expect(mocks.importCrystalFile.mock.calls[0]![0].name).toBe('Drop.crystal');
+    expect(hostPickFiles).not.toHaveBeenCalled();
+    expect((await screen.findByRole('status')).textContent).toContain(
+      'rounded to whole pixels',
+    );
   });
 
   it('disposes a web import that resolves after the Project collection unmounts without navigating', async () => {
