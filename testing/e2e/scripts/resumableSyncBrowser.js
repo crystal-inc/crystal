@@ -1,6 +1,16 @@
 import { chromium } from '../../../apps/web/node_modules/@playwright/test/index.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  currentDevStack,
+  devStack,
+  parseSlotArgument,
+} from '../../../scripts/dev-stack.js';
+
+// Targets the running `pnpm web:dev` stack: the handed-down one, `--slot N`, or slot 0.
+const slot = parseSlotArgument(process.argv.slice(2));
+const { apiOrigin, webOrigin } =
+  slot === undefined ? currentDevStack() : devStack(slot);
 const root = fileURLToPath(new URL('../../../', import.meta.url)).replace(
   /\/$/,
   '',
@@ -10,21 +20,19 @@ try {
   const page = await browser.newPage();
   page.setDefaultTimeout(90_000);
   page.on('pageerror', (error) => console.log('PAGE_ERROR', error.message));
-  await page.goto('http://localhost:5174');
+  await page.goto(webOrigin);
   await page.getByRole('link', { name: 'Continue to sign in' }).click();
   await page.locator('input[name="login"]').fill('designer@crystal.local');
   await page.locator('input[name="password"]').fill('password');
   await page.getByRole('button', { name: 'Login', exact: true }).click();
-  await page.waitForURL('http://localhost:3012/');
-  await page.goto('http://localhost:5174');
+  await page.waitForURL(`${apiOrigin}/`);
+  await page.goto(webOrigin);
   console.log('BROWSER_VERSION', browser.version());
   const cdp = await browser.newBrowserCDPSession();
-  for (const fixtureMiB of process.env.TASK8_TRACE === '1'
-    ? [127]
-    : [1, 3, 10, 127]) {
+  for (const fixtureMiB of [1, 3, 10, 127]) {
     const requests = [];
     const listener = (request) => {
-      if (request.url().startsWith('http://localhost:3012/rpc/')) {
+      if (request.url().startsWith(`${apiOrigin}/rpc/`)) {
         requests.push({
           method: request.method(),
           path: new URL(request.url()).pathname,
@@ -57,14 +65,13 @@ try {
     await sample();
     const timer = setInterval(() => void sample(), 100);
     try {
-      if (process.env.TASK8_TRACE)
-        await cdp.send('Tracing.start', {
-          categories:
-            'devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler',
-          transferMode: 'ReturnAsStream',
-        });
+      await cdp.send('Tracing.start', {
+        categories:
+          'devtools.timeline,blink.user_timing,disabled-by-default-devtools.timeline,disabled-by-default-v8.cpu_profiler',
+        transferMode: 'ReturnAsStream',
+      });
       const result = await page.evaluate(
-        async ({ root, fixtureMiB }) => {
+        async ({ root, fixtureMiB, apiOrigin }) => {
           const module = (path) => import(`/@fs/${root}/${path}`);
           const base =
             'packages/client/product/src/features/editor/core/workspace/documentSync/';
@@ -93,7 +100,7 @@ try {
             workspaceId,
           );
           const authority = {
-            baseUrl: 'http://localhost:3012',
+            baseUrl: apiOrigin,
             session,
             getAccountId: () => snapshot.principal.userId,
           };
@@ -101,7 +108,9 @@ try {
           const coordinator = new DocumentSyncCoordinator({
             ...createDocumentSyncHttp(authority),
             getAccountId: authority.getAccountId,
-            outbox: new DocumentSyncOutbox({ name: `task8-${workspaceId}` }),
+            outbox: new DocumentSyncOutbox({
+              name: `resumable-sync-${workspaceId}`,
+            }),
             transport: createTusTransport({
               ...authority,
               getSessionId: () => snapshot.principal.sessionId,
@@ -121,7 +130,7 @@ try {
           );
           observer.observe({ type: 'longtask' });
           await new Promise((resolve) => setTimeout(resolve, 0));
-          performance.mark('task8-upload-start');
+          performance.mark('upload-start');
           const start = performance.now();
           await coordinator.enqueueSeed({
             accountId: snapshot.principal.userId,
@@ -130,13 +139,13 @@ try {
           });
           await coordinator.resume(snapshot.principal.userId);
           const end = performance.now();
-          performance.mark('task8-upload-end');
+          performance.mark('upload-end');
           await new Promise((resolve) => setTimeout(resolve, 0));
           observer.disconnect();
           if (!receipt) throw new Error('No verified receipt');
           const authorization = await session.getRequestAuthorization();
           const response = await fetch(
-            `http://localhost:3012/rpc/documents/${workspaceId}/snapshot?generation=${receipt.generation}&serverSeq=0&digest=${encodeURIComponent(receipt.snapshotDigest)}`,
+            `${apiOrigin}/rpc/documents/${workspaceId}/snapshot?generation=${receipt.generation}&serverSeq=0&digest=${encodeURIComponent(receipt.snapshotDigest)}`,
             {
               credentials: authorization.credentials,
               headers: authorization.headers,
@@ -172,65 +181,59 @@ try {
             workspaceId,
           };
         },
-        { root, fixtureMiB },
+        { root, fixtureMiB, apiOrigin },
       );
-      if (process.env.TASK8_TRACE) {
-        const completed = new Promise((resolve) =>
-          cdp.once('Tracing.tracingComplete', resolve),
-        );
-        await cdp.send('Tracing.end');
-        const { stream } = await completed;
-        let contents = '';
-        for (;;) {
-          const chunk = await cdp.send('IO.read', { handle: stream });
-          contents += chunk.data;
-          if (chunk.eof) break;
-        }
-        await cdp.send('IO.close', { handle: stream });
-        const { traceEvents } = JSON.parse(contents);
-        const start = traceEvents.find(
-          (event) => event.name === 'task8-upload-start',
-        );
-        const end = traceEvents.find(
-          (event) => event.name === 'task8-upload-end',
-        );
-        if (!start || !end) throw new Error('Upload trace markers missing');
-        const selected = traceEvents.filter(
-          (event) =>
-            event.pid === start.pid &&
-            event.tid === start.tid &&
-            event.ts + (event.dur ?? 0) >= start.ts &&
-            event.ts <= end.ts,
-        );
+      const completed = new Promise((resolve) =>
+        cdp.once('Tracing.tracingComplete', resolve),
+      );
+      await cdp.send('Tracing.end');
+      const { stream } = await completed;
+      let contents = '';
+      for (;;) {
+        const chunk = await cdp.send('IO.read', { handle: stream });
+        contents += chunk.data;
+        if (chunk.eof) break;
+      }
+      await cdp.send('IO.close', { handle: stream });
+      const { traceEvents } = JSON.parse(contents);
+      const start = traceEvents.find((event) => event.name === 'upload-start');
+      const end = traceEvents.find((event) => event.name === 'upload-end');
+      if (!start || !end) throw new Error('Upload trace markers missing');
+      const selected = traceEvents.filter(
+        (event) =>
+          event.pid === start.pid &&
+          event.tid === start.tid &&
+          event.ts + (event.dur ?? 0) >= start.ts &&
+          event.ts <= end.ts,
+      );
+      console.log(
+        'UPLOAD_TRACE',
+        JSON.stringify(
+          selected
+            .filter((event) => event.dur > 10000)
+            .map((event) => ({
+              name: event.name,
+              relativeMs: (event.ts - start.ts) / 1000,
+              durationMs: event.dur / 1000,
+              data: event.args?.data,
+            })),
+        ),
+      );
+      for (const event of selected.filter(
+        (event) => event.name === 'ProfileChunk',
+      )) {
+        const nodes = event.args?.data?.cpuProfile?.nodes ?? [];
         console.log(
-          'UPLOAD_TRACE',
+          'UPLOAD_PROFILE_NODES',
           JSON.stringify(
-            selected
-              .filter((event) => event.dur > 10000)
-              .map((event) => ({
-                name: event.name,
-                relativeMs: (event.ts - start.ts) / 1000,
-                durationMs: event.dur / 1000,
-                data: event.args?.data,
-              })),
+            nodes.map((node) => ({
+              id: node.id,
+              parent: node.parent,
+              callFrame: node.callFrame,
+              hitCount: node.hitCount,
+            })),
           ),
         );
-        for (const event of selected.filter(
-          (event) => event.name === 'ProfileChunk',
-        )) {
-          const nodes = event.args?.data?.cpuProfile?.nodes ?? [];
-          console.log(
-            'UPLOAD_PROFILE_NODES',
-            JSON.stringify(
-              nodes.map((node) => ({
-                id: node.id,
-                parent: node.parent,
-                callFrame: node.callFrame,
-                hitCount: node.hitCount,
-              })),
-            ),
-          );
-        }
       }
       console.log(
         'BROWSER_DIAGNOSTIC',
