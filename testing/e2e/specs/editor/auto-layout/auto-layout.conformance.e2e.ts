@@ -281,8 +281,10 @@ describe('Auto Layout current-contract product conformance', () => {
       { x: frameBefore.x + 60, y: frameBefore.y + 40 },
     );
     await harness.editor.renameSelectedLayer('AL First Flow Child');
-    const firstResolved = await exactBounds(harness, 'AL Plain Frame');
-    expect(firstResolved).toMatchObject({ width: 70, height: 50 });
+    const firstResolved = await waitForNodeBounds(harness, 'AL Plain Frame', {
+      width: 70,
+      height: 50,
+    });
     await harness.input.clickControl(
       await waitForUniqueByAccessibleName(
         harness.target,
