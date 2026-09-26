@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyPatchToModel } from '../../src/diff/applyToModel';
 import { merge3 } from '../../src/diff/merge3';
-import { childrenOf, emptyDocument, withNode, withoutNode } from '../../src/model/document';
+import { childrenOf, documentEquals, emptyDocument, withNode, withoutNode } from '../../src/model/document';
 import type { CrystalDocument, CrystalNode } from '../../src/model/types';
 
 const node = (id: string, parentId: string | null, extra: Record<string, unknown> = {}): CrystalNode => ({
@@ -37,6 +37,14 @@ function removePage(doc: CrystalDocument, pageId: string): CrystalDocument {
 }
 function setText(doc: CrystalDocument, id: string, text: CrystalNode['text']): CrystalDocument {
   return { ...doc, nodes: new Map(doc.nodes).set(id, { ...doc.nodes.get(id)!, text }) };
+}
+function retype(doc: CrystalDocument, id: string, type: CrystalNode['type']): CrystalDocument {
+  return { ...doc, nodes: new Map(doc.nodes).set(id, { ...doc.nodes.get(id)!, type }) };
+}
+function pageDoc(nodes: readonly CrystalNode[]): CrystalDocument {
+  let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+  for (const n of nodes) doc = withNode(doc, n);
+  return doc;
 }
 function baseWithTokenSet(): CrystalDocument {
   return {
@@ -346,5 +354,65 @@ describe('merge3', () => {
     const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
     expect(conflicts).toEqual([]);
     expect(patch).toEqual([]);
+  });
+  it('E1: a re-add group member placed under a node ours adds in the same patch is placeable — ours is reproduced', () => {
+    const b = base();
+    let ours = retype(b, 'f1', 'section');
+    ours = withNode(ours, node('fN', null));
+    ours = withNode(withoutNode(ours, 'a'), node('a', 'fN'));
+    const theirs = b;
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('f1')?.type).toBe('section');
+    expect(merged.nodes.get('a')?.parentId).toBe('fN');
+    expect(documentEquals(merged, ours)).toBe(true);
+  });
+
+  it('E2: a re-add group member placed at the root of a page ours adds in the same patch is placeable — ours is reproduced', () => {
+    const b = base();
+    let ours: CrystalDocument = { ...retype(b, 'f1', 'section'), pages: [...b.pages, { id: 'p3', name: 'Third' }] };
+    ours = withNode(withoutNode(ours, 'a'), { ...node('a', null), pageId: 'p3' });
+    const theirs = b;
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('a')).toMatchObject({ pageId: 'p3', parentId: null });
+    expect(documentEquals(merged, ours)).toBe(true);
+  });
+
+  it("E3: a group whose member targets another group's cancelled top is cancelled too — theirs' state kept, no node lost", () => {
+    const d = pageDoc([node('f1', null), node('g', 'f1'), node('f2', null), node('h', 'f2'), node('c', null)]);
+    let ours = retype(retype(d, 'f1', 'section'), 'f2', 'section');
+    ours = withNode(withoutNode(ours, 'g'), node('g', 'f2'));
+    ours = withNode(withoutNode(ours, 'h'), node('h', 'c'));
+    const theirs = withoutNode(d, 'c');
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([
+      { kind: 'removed', id: 'f1', resolvedWith: 'theirs' },
+      { kind: 'removed', id: 'f2', resolvedWith: 'theirs' },
+    ]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('f1')?.type).toBe('frame');
+    expect(merged.nodes.get('f2')?.type).toBe('frame');
+    expect(merged.nodes.get('g')?.parentId).toBe('f1');
+    expect(merged.nodes.get('h')?.parentId).toBe('f2');
+    expect(documentEquals(merged, theirs)).toBe(true);
+  });
+
+  it('E4: a group whose member targets a top cancelled because theirs moved a node into it is cancelled too — no node lost', () => {
+    const d = pageDoc([node('f1', null), node('g', 'f1'), node('f2', null), node('c', null)]);
+    let ours = retype(retype(d, 'f1', 'section'), 'f2', 'section');
+    ours = withNode(withoutNode(ours, 'g'), node('g', 'f2'));
+    const theirs = withNode(withoutNode(d, 'c'), node('c', 'f2'));
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([
+      { kind: 'removed', id: 'f1', resolvedWith: 'theirs' },
+      { kind: 'removed', id: 'f2', resolvedWith: 'theirs' },
+    ]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('g')?.parentId).toBe('f1');
+    expect(merged.nodes.get('c')?.parentId).toBe('f2');
+    expect(documentEquals(merged, theirs)).toBe(true);
   });
 });
