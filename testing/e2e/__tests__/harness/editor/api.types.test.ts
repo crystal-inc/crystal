@@ -313,6 +313,7 @@ type CanvasKeys = AssertTrue<
     | 'nodePixel'
     | 'waitForNodePixel'
     | 'canvasPixel'
+    | 'pointPixel'
     | keyof PointerTargetActions
   >
 >;

@@ -21,6 +21,7 @@ import {
 } from '../core/wait.ts';
 import {
   getActiveHeldDragBounds,
+  type Point,
   type PointerInput,
   type Rect,
 } from '../core/input/input.ts';
@@ -354,6 +355,13 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
    * which honours `at` on every profile.
    */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
+  /**
+   * The colour rendered at one fixed SCREEN point, on every profile. For a
+   * place no node names — a gap between siblings, or where a node stood before
+   * a live gesture moved it — which `nodePixel` cannot address because it
+   * re-resolves the node's current box.
+   */
+  pointPixel(point: Point): Promise<CanvasPixel>;
 }
 
 export function createEditorCanvas(
@@ -544,6 +552,30 @@ export function createEditorCanvas(
       ]);
       return readDominantCanvasPixel(
         cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
+      );
+    },
+    async pointPixel(point: Point): Promise<CanvasPixel> {
+      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        throw new Error('Canvas pixel point must be finite');
+      }
+      if (automationProfile.id === 'macos-embedded') {
+        const rootBounds = await elementBounds(
+          await resolveCanvasRoot(target, automationProfile),
+        );
+        return await sampleNativeRendererPixel(rootBounds, {
+          x: point.x,
+          y: point.y,
+          width: 0,
+          height: 0,
+        });
+      }
+      return readCanvasPixel(
+        await this.captureRectPng({
+          x: point.x - 1,
+          y: point.y - 1,
+          width: 2,
+          height: 2,
+        }),
       );
     },
   });

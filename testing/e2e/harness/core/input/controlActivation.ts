@@ -6,6 +6,7 @@ import type { AutomationProfile } from '../runtime/automationProfile.ts';
 import type { E2ETarget } from '../runtime/target.ts';
 import { domElementBounds } from '../accessibility/element.ts';
 import { clickGesture, rightClickGesture } from './gesture.ts';
+import type { HeldKey } from './program.ts';
 import { clickMac2ControlById } from './transport/mac2.ts';
 import type { InputBinding } from './binding.ts';
 import type { InputProgramExecutor } from './composer.ts';
@@ -36,6 +37,9 @@ export interface ControlActivationOptions {
    * right-click as firmly as it is to a click.
    */
   readonly button?: 'primary' | 'secondary';
+  /** Keys held through the click (e.g. Shift to add to a selection). A held
+   *  key needs a real pointer press, so it always aims. */
+  readonly whileHolding?: readonly HeldKey[];
   /**
    * Why this control cannot be reached by NAME, when it cannot.
    *
@@ -504,7 +508,8 @@ export function createControlActivation(
       // `scrollMac2ControlIntoView` for why nothing else is scrolled.
       const aimed =
         activationOptions.mustBeAimed !== undefined ||
-        activationOptions.button === 'secondary';
+        activationOptions.button === 'secondary' ||
+        (activationOptions.whileHolding?.length ?? 0) > 0;
       const scrollContainer = activationOptions.scrollContainer;
       const scrolledBounds =
         key === 'macos-w3c' && scrollContainer !== undefined
@@ -538,10 +543,11 @@ export function createControlActivation(
                 // the proof is about somewhere else — see that function.
                 key === 'macos-w3c' ? undefined : (verifiedAim ?? undefined),
               );
+        const held = { whileHolding: activationOptions.whileHolding };
         program =
           activationOptions.button === 'secondary'
-            ? rightClickGesture(point)
-            : clickGesture(point);
+            ? rightClickGesture(point, held)
+            : clickGesture(point, held);
       }
       const request = Object.freeze({
         elementId: element.elementId,
