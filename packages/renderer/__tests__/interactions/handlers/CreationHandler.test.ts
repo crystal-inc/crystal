@@ -956,6 +956,46 @@ describe('CreationHandler — authored viewport-box creation', () => {
     expect(h.graph.getChildIds(parent.id)).toEqual([]);
   });
 
+  it.each<{
+    rule: string;
+    accepted: boolean;
+    type?: NodeType;
+    patch?: Partial<BaseNode['components']>;
+  }>([
+    { rule: 'no restriction', accepted: true },
+    { rule: 'section-only parent types', accepted: false, type: 'section' },
+    {
+      rule: 'variant component',
+      accepted: false,
+      patch: { componentVariant: { coordinates: {} } },
+    },
+  ])(
+    'previews and commits under one placement rule ($rule)',
+    async ({ accepted, type: madeType, patch }) => {
+      const nodeFactory: typeof createNode = (type, init, options = {}) => {
+        const node = madeType
+          ? createNode(madeType, init)
+          : createNode(type, init, options);
+        return { ...node, components: { ...node.components, ...patch } };
+      };
+      const local = makeHarness({ nodeFactory });
+      const parent = createNode('frame', {
+        transform: { width: 300, height: 200 },
+        children: { flexLayout: DEFAULT_FLEX_LAYOUT },
+      });
+      local.graph.addNode(parent);
+      local.handler.onPointerDown(down(50, 50), canvas);
+      expect(readAutoLayoutInsertion(local.context)?.parentId ?? null).toBe(
+        accepted ? parent.id : null,
+      );
+      await local.handler.onPointerUp(up(50, 50), canvas);
+      const created = [...local.graph.getAllNodes().values()].find(
+        (node) => node.id !== parent.id,
+      )!;
+      expect(created.parentId).toBe(accepted ? parent.id : null);
+    },
+  );
+
   it.each(['lock', 'instance'] as const)(
     'does not show creation insertion inside a %s',
     async (restriction) => {

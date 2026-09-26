@@ -8,7 +8,10 @@ import {
   insertionSegment,
   projectAutoLayoutCanvas,
 } from '../../../src/render-core/chrome/autoLayoutCanvasGeometry';
-import { resolveAutoLayoutInsertionIndex } from '../../../src/interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
+import {
+  resolveAutoLayoutInsertionIndex,
+  resolveAutoLayoutInsertionSlot,
+} from '../../../src/interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
 
 const item = (id: string, x: number, y: number, width = 40, height = 20) => ({
   id,
@@ -230,6 +233,44 @@ describe('Auto Layout canvas geometry', () => {
       { x: 10, y: 60 },
       { x: 10, y: 80 },
     ]);
+  });
+
+  it('draws a Wrap row end after that row, not at the next row start', () => {
+    const input = fixture(
+      { wrap: true, counterAxis: { mode: 'auto', gap: 30 } },
+      [
+        item('a', 10, 10),
+        item('b', 70, 10),
+        item('c', 10, 60),
+        item('d', 70, 60),
+      ],
+    );
+    const rowEnd = resolveAutoLayoutInsertionSlot(
+      input.items,
+      150,
+      20,
+      'horizontal',
+      true,
+    );
+    const nextRowStart = resolveAutoLayoutInsertionSlot(
+      input.items,
+      15,
+      70,
+      'horizontal',
+      true,
+    );
+    expect(rowEnd.index).toBe(nextRowStart.index);
+    expect(insertionSegment(input, rowEnd)).toEqual([
+      { x: 110, y: 10 },
+      { x: 110, y: 30 },
+    ]);
+    expect(insertionSegment(input, nextRowStart)).toEqual([
+      { x: 10, y: 60 },
+      { x: 10, y: 80 },
+    ]);
+    expect(projectAutoLayoutCanvas(input)?.lineInsertionSegments).toHaveLength(
+      2,
+    );
   });
 
   it.each([0, 1])(

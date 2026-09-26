@@ -14,7 +14,9 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import {
   resolveAutoLayoutCanvasState,
   type AutoLayoutCanvasHit,
+  type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
+import { resizeCursorValue } from '../cursors/arrowPairGlyph';
 import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { AutoLayoutValueInput } from './AutoLayoutValueInput';
@@ -100,6 +102,26 @@ export function spacingIntents(
 
 type SpacingModifiers = { altKey: boolean; shiftKey: boolean };
 
+/** Whether dragging this knob edits along the frame's local x axis. */
+function dragsHorizontally(
+  state: AutoLayoutCanvasState,
+  handle: AutoLayoutCanvasHit['handle'],
+): boolean {
+  return 'side' in handle
+    ? handle.side === 'left' || handle.side === 'right'
+    : handle.axis === 'counter'
+      ? false
+      : state.direction === 'horizontal';
+}
+
+/** The resize cursor along the local axis this knob travels, turned with the frame. */
+function spacingCursor(state: AutoLayoutCanvasState, hit: AutoLayoutCanvasHit) {
+  const { a, b, c, d } = state.worldAffine;
+  return dragsHorizontally(state, hit.handle)
+    ? resizeCursorValue(Math.atan2(b, a))
+    : resizeCursorValue(Math.atan2(d, c));
+}
+
 interface SpacingGesture {
   hit: AutoLayoutCanvasHit;
   /** Held at the press; a click's inline value edits the same sides. */
@@ -119,6 +141,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
   private unsubscribe: (() => void) | null = null;
   private unsubscribeKeyDown: (() => void) | null = null;
   private unsubscribeKeyUp: (() => void) | null = null;
+  private cursorSet = false;
   private readonly onModifierChange = (event: KeyboardEvent): void => {
     if (event.key !== 'Alt' && event.key !== 'Shift') return;
     if (this.gesture?.moved && !this.input)
@@ -176,12 +199,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       lastPoint: point,
       screenStart: { x: event.clientX, y: event.clientY },
       moved: false,
-      horizontal:
-        'side' in hit.handle
-          ? hit.handle.side === 'left' || hit.handle.side === 'right'
-          : hit.handle.axis === 'counter'
-            ? false
-            : state.direction === 'horizontal',
+      horizontal: dragsHorizontally(state, hit.handle),
     };
     this.unsubscribeKeyDown = this.context.keyboard.onKeydown(
       this.onModifierChange,
@@ -202,6 +220,24 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     });
     this.context.requestRender();
     return true;
+  }
+
+  /**
+   * Owns the hover cursor where a press would start this edit. The caller
+   * passes the state only when its press arbitration gave the knob the win.
+   */
+  updateHoverCursor(state: AutoLayoutCanvasState | null): void {
+    const cursorManager = this.context.getPlugin<{
+      setTemporary(cursor: string): void;
+      resetTemporary(): void;
+    }>('cursorManager');
+    if (state?.editHit) {
+      cursorManager?.setTemporary(spacingCursor(state, state.editHit));
+      this.cursorSet = true;
+    } else if (this.cursorSet) {
+      cursorManager?.resetTemporary();
+      this.cursorSet = false;
+    }
   }
 
   onPointerMove(event: PointerEvent, point: Point): void {

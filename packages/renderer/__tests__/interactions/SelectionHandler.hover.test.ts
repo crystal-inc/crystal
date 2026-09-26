@@ -760,13 +760,17 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
         /^gap:/,
       );
       handler.onPointerMove(move(51, 20), canvas);
-      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(/^gap:/);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
+        /^gap:/,
+      );
       handler.onPointerMove(move(80, 20), canvas);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       handler.onPointerMove(move(50, 20), canvas);
       expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
       vi.advanceTimersByTime(40);
-      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(/^gap:/);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
+        /^gap:/,
+      );
     } finally {
       handler.destroy();
       vi.useRealTimers();
@@ -779,7 +783,9 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
     try {
       handler.onPointerMove(move(50, 20), canvas);
       vi.advanceTimersByTime(40);
-      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(/^gap:/);
+      expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
+        /^gap:/,
+      );
 
       handler.onPointerDown(down(50, 20), canvas);
       expect(handler.autoLayoutPointer?.activeHit?.handle.id).toMatch(/^gap:/);
@@ -792,6 +798,33 @@ describe('SelectionHandler hover during a live Auto Layout edit', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(['pointerup', 'pointercancel'] as const)(
+    're-reveals the hovered gap after a drag ends by %s without further movement',
+    async (type) => {
+      vi.useFakeTimers();
+      const { handler, canvas } = layoutFixture();
+      try {
+        handler.onPointerMove(move(50, 20), canvas);
+        vi.advanceTimersByTime(40);
+        handler.onPointerDown(down(50, 20), canvas);
+        handler.onPointerMove(move(54, 20), canvas);
+        expect(handler.autoLayoutPointer?.visualTarget).toBeNull();
+        await handler.onPointerUp(
+          new PointerEvent(type, { clientX: 54, clientY: 20, button: 0 }),
+          canvas,
+        );
+        expect(handler.autoLayoutPointer?.activeHit).toBeNull();
+        vi.advanceTimersByTime(40);
+        expect(handler.autoLayoutPointer?.visualTarget?.handle.id).toMatch(
+          /^gap:/,
+        );
+      } finally {
+        handler.destroy();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('moves the child hover target with a gap preview and vacates its old footprint', () => {
     const { graph, frame, child, h, handler, canvas } = layoutFixture();

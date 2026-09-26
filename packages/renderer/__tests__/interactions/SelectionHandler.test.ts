@@ -60,6 +60,7 @@ import { AutoLayoutSpacingInteraction } from '../../src/interactions/gestures/Au
 import { SelectionRotationSession } from '../../src/interactions/SelectionRotationSession';
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
+import { resizeCursorValue } from '../../src/interactions/cursors/arrowPairGlyph';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
@@ -2582,6 +2583,91 @@ describe('SelectionHandler Auto Layout spacing', () => {
     t.handler.destroy();
   });
 
+  function trackCursor(test: Setup) {
+    const cursor = { current: null as string | null };
+    const original = test.ctx.getPlugin;
+    test.ctx.getPlugin = (name) =>
+      name === 'cursorManager'
+        ? ({
+            setTemporary: (value: string) => {
+              cursor.current = value;
+            },
+            resetTemporary: () => {
+              cursor.current = null;
+            },
+          } as never)
+        : original(name);
+    return cursor;
+  }
+  it.each([
+    ['horizontal', 'padding:left', 410, 500, 0],
+    ['horizontal', 'padding:top', 550, 410, Math.PI / 2],
+    ['horizontal', 'gap:main:0:1', 500, 450, 0],
+    ['vertical', 'padding:right', 690, 500, 0],
+    ['vertical', 'padding:bottom', 550, 590, Math.PI / 2],
+  ] as const)(
+    '%s layout shows the drag-axis cursor over the %s knob',
+    async (direction, id, x, y, angle) => {
+      const t = spacing(20, direction);
+      const cursor = trackCursor(t);
+      expect(
+        resolveAutoLayoutCanvasState(t.ctx, { x, y })?.editHit?.handle.id,
+      ).toBe(id);
+      await send(t, 'pointermove', x, y);
+      expect(cursor.current).toBe(resizeCursorValue(angle));
+      await send(t, 'pointermove', 550, 300);
+      expect(cursor.current).toBeNull();
+      t.handler.destroy();
+    },
+  );
+  it('turns the knob cursor with a rotated frame', async () => {
+    const t = spacing();
+    t.graph.updateComponent('f', 'transform', { rotation: 40 });
+    const cursor = trackCursor(t);
+    const matrix = transformAffine(t.graph.getNode('f')!.components.transform);
+    const knob = mapAffinePoint(matrix, { x: 10, y: 100 });
+    await send(t, 'pointermove', knob.x, knob.y);
+    expect(cursor.current).toBe(resizeCursorValue((40 * Math.PI) / 180));
+    t.handler.destroy();
+  });
+  it('shows the knob cursor, not the resize handle it overlaps, where the press edits spacing', async () => {
+    const t = spacing();
+    t.graph.updateComponent('f', 'transform', { skew: 30 });
+    t.graph.updateComponent('f', 'children', {
+      flexLayout: {
+        ...t.graph.getNode('f')!.components.children!.flexLayout!,
+        padding: { top: 10, right: 20, bottom: 20, left: 20 },
+      },
+    });
+    materializeSceneGeometry(t.graph, ['f']);
+    const cursor = trackCursor(t);
+    const matrix = transformAffine(t.graph.getNode('f')!.components.transform);
+    const knob = mapAffinePoint(matrix, { x: 150, y: 5 });
+    await send(t, 'pointermove', knob.x, knob.y);
+    // The top knob travels along the sheared y axis; the `n` handle does not.
+    expect(cursor.current).toBe(
+      resizeCursorValue(Math.atan2(matrix.d, matrix.c)),
+    );
+    expect(cursor.current).not.toBe(resizeCursorValue(Math.PI / 2));
+    await send(t, 'pointerdown', knob.x, knob.y);
+    expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
+      'padding:top',
+    );
+    expect(t.handler.isTransforming).toBe(false);
+    await send(t, 'pointercancel', knob.x, knob.y);
+    t.handler.destroy();
+  });
+  it('keeps the resize cursor where the resize handle wins the press', async () => {
+    const t = spacing();
+    const cursor = trackCursor(t);
+    await send(t, 'pointermove', 402, 500);
+    expect(cursor.current).toBe(resizeCursorValue(0));
+    await send(t, 'pointerdown', 402, 500);
+    expect(t.handler.autoLayoutPointer?.activeHit).toBeNull();
+    expect(t.handler.isTransforming).toBe(true);
+    await send(t, 'pointercancel', 402, 500);
+    t.handler.destroy();
+  });
   it('uses a full inverse transform for rotated and sheared padding drags', async () => {
     const t = spacing();
     t.graph.updateComponent('f', 'transform', { rotation: 37, skew: 23 });

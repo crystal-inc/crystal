@@ -26,7 +26,7 @@ import {
 } from '../../core/effectiveTransform';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
-  resolveAutoLayoutInsertionIndex,
+  resolveAutoLayoutInsertionSlot,
   resolveAutoLayoutStructuralIndex,
 } from '../../interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
 import {
@@ -267,7 +267,7 @@ export function chooseAutoLayoutInsertion(
     return null;
   }
   const layout = input.node.components.children!.flexLayout!;
-  const flowSlot = resolveAutoLayoutInsertionIndex(
+  const slot = resolveAutoLayoutInsertionSlot(
     input.items,
     local.x,
     local.y,
@@ -282,8 +282,10 @@ export function chooseAutoLayoutInsertion(
   const structuralIndex = resolveAutoLayoutStructuralIndex(
     graph.getChildIds(parentId).filter((id) => !excluded.has(id)),
     input.items.map(({ id }) => id),
-    flowSlot,
+    slot.index,
   );
-  const segment = insertionSegment(input, flowSlot);
-  return segment ? { parentId, flowSlot, structuralIndex, segment } : null;
+  const segment = insertionSegment(input, slot);
+  return segment
+    ? { parentId, flowSlot: slot.index, structuralIndex, segment }
+    : null;
 }

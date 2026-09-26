@@ -85,11 +85,14 @@ export function classifyAutoLayoutLines(
   return result;
 }
 
-/**
- * Public gesture policy for an Auto Layout drop slot. Wrapped
- * layouts choose a visual line first, then a midpoint within that line; an
- * unwrapped layout retains the ordinary flat midpoint rule.
- */
+/** A flow slot plus the visual line that chose it. At a Wrap boundary the
+ * flat index alone cannot tell the end of row k from the start of row k+1. */
+export interface AutoLayoutInsertionSlot {
+  readonly index: number;
+  readonly line: number;
+}
+
+/** The flow index of resolveAutoLayoutInsertionSlot, for order-only callers. */
 export function resolveAutoLayoutInsertionIndex(
   items: readonly AutoLayoutInsertionItem[],
   localX: number,
@@ -98,6 +101,29 @@ export function resolveAutoLayoutInsertionIndex(
   wrapped: boolean,
   lineItemCounts?: readonly number[],
 ): number {
+  return resolveAutoLayoutInsertionSlot(
+    items,
+    localX,
+    localY,
+    direction,
+    wrapped,
+    lineItemCounts,
+  ).index;
+}
+
+/**
+ * Public gesture policy for an Auto Layout drop slot. Wrapped
+ * layouts choose a visual line first, then a midpoint within that line; an
+ * unwrapped layout retains the ordinary flat midpoint rule.
+ */
+export function resolveAutoLayoutInsertionSlot(
+  items: readonly AutoLayoutInsertionItem[],
+  localX: number,
+  localY: number,
+  direction: 'horizontal' | 'vertical',
+  wrapped: boolean,
+  lineItemCounts?: readonly number[],
+): AutoLayoutInsertionSlot {
   const main = direction === 'horizontal' ? localX : localY;
   const cross = direction === 'horizontal' ? localY : localX;
   const mainStart = (item: AutoLayoutInsertionItem) =>
@@ -109,9 +135,9 @@ export function resolveAutoLayoutInsertionIndex(
     const index = items.findIndex(
       (item) => main < mainStart(item) + mainSize(item) / 2,
     );
-    return index === -1 ? items.length : index;
+    return { index: index === -1 ? items.length : index, line: 0 };
   }
-  if (items.length === 0) return 0;
+  if (items.length === 0) return { index: 0, line: 0 };
 
   const lines = classifyAutoLayoutLines(
     items,
@@ -119,23 +145,28 @@ export function resolveAutoLayoutInsertionIndex(
     wrapped,
     lineItemCounts,
   );
-  const line = lines.reduce((nearest, candidate) => {
-    const nearestDistance = distanceToBand(
-      cross,
-      nearest.crossStart,
-      nearest.crossEnd,
-    );
-    const candidateDistance = distanceToBand(
+  // Nearest line by cross-axis distance; an exact tie keeps the earlier line.
+  let lineIndex = 0;
+  let lineDistance = Infinity;
+  for (const [index, candidate] of lines.entries()) {
+    const distance = distanceToBand(
       cross,
       candidate.crossStart,
       candidate.crossEnd,
     );
-    return candidateDistance < nearestDistance ? candidate : nearest;
-  });
+    if (distance < lineDistance) {
+      lineIndex = index;
+      lineDistance = distance;
+    }
+  }
+  const line = lines[lineIndex]!;
   const withinLine = line.items.findIndex(
     (item) => main < mainStart(item) + mainSize(item) / 2,
   );
-  return line.start + (withinLine === -1 ? line.items.length : withinLine);
+  return {
+    index: line.start + (withinLine === -1 ? line.items.length : withinLine),
+    line: lineIndex,
+  };
 }
 
 /**
