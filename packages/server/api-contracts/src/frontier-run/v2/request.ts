@@ -267,6 +267,17 @@ export const RunStartPolicySchema = z
       .max(3),
     recommendedPreferences: RunRecommendedPreferencesSchema.optional(),
     maxEvidenceCount: z.number().int().nonnegative().safe(),
+    /**
+     * The `RunRequest.authoring` values this deployment admits. `crystal` is
+     * published only where the crystal agent is composed (its model key is
+     * configured); absent means `['candidate']`, as every policy published
+     * before crystal authoring was.
+     */
+    authoringOptions: z
+      .array(z.enum(['candidate', 'crystal']))
+      .min(1)
+      .max(2)
+      .optional(),
   })
   .strict()
   .refine(

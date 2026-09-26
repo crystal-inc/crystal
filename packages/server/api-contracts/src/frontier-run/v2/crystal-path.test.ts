@@ -9,6 +9,7 @@ import {
   RunOutcomeSchema,
   RunRequestSchema,
   RunSnapshotSchema,
+  RunStartPolicySchema,
   RUN_COMMAND_KINDS,
 } from './index';
 import {
@@ -232,5 +233,46 @@ describe('CRYSTAL_APPLIED outcome and snapshot fields', () => {
     });
     expect(snapshot.outcome?.code).toBe('CRYSTAL_APPLIED');
     expect(snapshot.authoritativeCommit).toBeNull();
+  });
+});
+
+describe('start policy authoring options', () => {
+  const policy = {
+    schemaVersion: 1 as const,
+    policyVersion: 1,
+    policyHash: stateHash,
+    policyDefaultsHash: stateHash,
+    budget: {
+      wallClockMs: 60_000,
+      providerAttempts: 4,
+      generatedCandidates: 3,
+      outputBytes: 10_000_000,
+    },
+    autonomyOptions: ['DRAFT' as const],
+    latencyOptions: ['INTERACTIVE' as const],
+    diversityOptions: ['NONE' as const],
+    explanationOptions: ['BASIC' as const],
+    maxEvidenceCount: 8,
+  };
+
+  it('keeps a policy published before crystal authoring valid without the field', () => {
+    expect(RunStartPolicySchema.parse(policy)).not.toHaveProperty(
+      'authoringOptions',
+    );
+  });
+
+  it('publishes crystal authoring only as a named option', () => {
+    expect(
+      RunStartPolicySchema.parse({
+        ...policy,
+        authoringOptions: ['candidate', 'crystal'],
+      }).authoringOptions,
+    ).toEqual(['candidate', 'crystal']);
+    expect(() =>
+      RunStartPolicySchema.parse({ ...policy, authoringOptions: [] }),
+    ).toThrow();
+    expect(() =>
+      RunStartPolicySchema.parse({ ...policy, authoringOptions: ['figma'] }),
+    ).toThrow();
   });
 });
