@@ -174,9 +174,19 @@ export const RunRequestSchema = z
      * stale budget or policy ranges, so the client never invents them.
      */
     policyDefaultsHash: Sha256Schema,
+    /** `crystal`: the run reads and writes the document as `.crystal` text in its owned frames. */
+    authoring: z.enum(['candidate', 'crystal']).default('candidate'),
+    /** Page roots the user handed the run at start (crystal only). Validated against the page by the server. */
+    ownedRootIds: z.array(IdSchema).max(256).default([]),
   })
   .strict()
   .superRefine((request, context) => {
+    if (request.authoring === 'crystal' && !request.logicalPageId)
+      context.addIssue({
+        code: 'custom',
+        path: ['logicalPageId'],
+        message: 'crystal authoring needs a page',
+      });
     if (
       request.applicationMode === 'LIVE' &&
       (request.requestedDiversity !== 'NONE' ||

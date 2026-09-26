@@ -1,6 +1,10 @@
 import { NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH } from '@repo/engine/serialization';
 import { z } from 'zod';
-import { RunCommandKindSchema, RunCommandSchema } from './commands';
+import {
+  RUN_COMMAND_KINDS,
+  RunCommandKindSchema,
+  RunCommandSchema,
+} from './commands';
 import { ReviewArtifactRefsSchema } from './review';
 import {
   LiveCheckpointApplicationSchema,
@@ -139,6 +143,12 @@ export const RunSnapshotSchema = z
     documentId: IdSchema,
     /** Optional for historical snapshots; new runs publish their mode at admission. */
     applicationMode: z.enum(['REVIEW', 'LIVE']).optional(),
+    /** Optional for historical snapshots, which were all candidate runs. */
+    authoring: z.enum(['candidate', 'crystal']).optional(),
+    /** Page roots a crystal-authoring run may currently write. */
+    ownedRootIds: z.array(IdSchema).max(256).default([]),
+    /** Server sequence of the last `PATCH_APPLIED`; null before the first one. */
+    lastAppliedServerSequence: SequenceSchema.nullable().default(null),
     status: RunStatusSchema,
     fences: RunEventFencesSchema,
     snapshotSequence: SequenceSchema,
@@ -156,7 +166,9 @@ export const RunSnapshotSchema = z
      * The commands the server will currently accept. The client intersects this
      * with local binding availability, which can only remove a command.
      */
-    allowedCommands: z.array(RunCommandKindSchema).max(16),
+    allowedCommands: z
+      .array(RunCommandKindSchema)
+      .max(RUN_COMMAND_KINDS.length),
     reviewArtifacts: ReviewArtifactRefsSchema.nullable(),
     authoritativeCommit: AuthoritativeCommitSchema.nullable(),
     outcome: RunOutcomeSchema.nullable(),
@@ -289,9 +301,13 @@ export const RunSnapshotSchema = z
           message: 'live application belongs to another document',
         });
       }
+      // Live and crystal runs write incrementally, so neither names one
+      // authoritative commit even though the canonical version changed.
+      const appliedIncrementally =
+        liveChanged || outcome.code === 'CRYSTAL_APPLIED';
       if (
-        (liveChanged && snapshot.authoritativeCommit !== null) ||
-        (!liveChanged &&
+        (appliedIncrementally && snapshot.authoritativeCommit !== null) ||
+        (!appliedIncrementally &&
           canonicalChanged !== (snapshot.authoritativeCommit !== null))
       ) {
         context.addIssue({

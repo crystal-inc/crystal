@@ -15,6 +15,7 @@ export const RUN_COMMAND_KINDS = [
   'RECONNECT',
   'TAKE_OVER',
   'CANONICAL_DEPENDENCY_CHANGED',
+  'GRANT_OWNERSHIP',
   'SELECT_CANDIDATE',
   'ACCEPT_ALL',
   'ACCEPT_PARTIAL',
@@ -115,6 +116,15 @@ export const CanonicalDependencyChangedCommandSchema = z
     observedDocumentVersion: VersionSchema,
     observedDocumentHash: Sha256Schema,
     changedDependencyIds: z.array(IdSchema).min(1).max(10_000),
+  })
+  .strict();
+
+/** Hand a running crystal-authoring run more page roots it may write. */
+export const GrantOwnershipCommandSchema = z
+  .object({
+    ...CommandFenceFields,
+    kind: z.literal('GRANT_OWNERSHIP'),
+    rootIds: z.array(IdSchema).min(1).max(256),
   })
   .strict();
 
@@ -251,6 +261,7 @@ export const RunCommandSchema = z
     ReconnectCommandSchema,
     TakeOverCommandSchema,
     CanonicalDependencyChangedCommandSchema,
+    GrantOwnershipCommandSchema,
     SelectCandidateCommandSchema,
     AcceptAllCommandSchema,
     AcceptPartialCommandSchema,
@@ -333,6 +344,9 @@ export type ReconnectCommandV1 = z.infer<typeof ReconnectCommandSchema>;
 export type TakeOverCommandV1 = z.infer<typeof TakeOverCommandSchema>;
 export type CanonicalDependencyChangedCommandV1 = z.infer<
   typeof CanonicalDependencyChangedCommandSchema
+>;
+export type GrantOwnershipCommandV1 = z.infer<
+  typeof GrantOwnershipCommandSchema
 >;
 export type SelectCandidateCommandV1 = z.infer<
   typeof SelectCandidateCommandSchema
