@@ -100,8 +100,8 @@ export class WorkspacePages {
 
   // --- CRUD ---
 
-  addPage(name: string, index?: string): string {
-    const id = `page-${crypto.randomUUID()}`;
+  addPage(name: string, index?: string, id: string = `page-${crypto.randomUUID()}`): string {
+    if (this.yPages.has(id)) throw new Error(`[WorkspacePages] page "${id}" already exists`);
     transact(this.ydoc, this.host, () => {
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, id);
