@@ -338,8 +338,11 @@ interface Edit {
 
 const EDIT_KINDS: readonly EditKind[] = ['attrs', 'text', 'move', 'reorder', 'remove', 'add', 'retype', 'token', 'tokenRemove', 'tokenSetAdd', 'tokenSetRemove', 'tokenSetRename', 'pageAdd', 'pageRename'];
 
-const editArb: fc.Arbitrary<Edit> = fc.record({
-  kind: fc.constantFrom(...EDIT_KINDS),
+/** The edits a scoped mutation can perform — the rest touch shared lists (pages, sets, themes). */
+const SCOPED_EDIT_KINDS: readonly EditKind[] = ['attrs', 'text', 'move', 'reorder', 'remove', 'add', 'retype', 'token', 'tokenRemove'];
+
+const editArb = (kinds: readonly EditKind[]): fc.Arbitrary<Edit> => fc.record({
+  kind: fc.constantFrom(...kinds),
   pick: fc.nat(),
   pick2: fc.nat(),
   pick3: fc.nat(),
@@ -509,7 +512,7 @@ function applyEdit(doc: CrystalDocument, edit: Edit, options: MutationOptions, s
  * document one the engine accepts (placement rules included).
  */
 export function mutatedDocumentArb(a: CrystalDocument, options: MutationOptions = { idPrefix: 'n_' }): fc.Arbitrary<CrystalDocument> {
-  return fc.array(editArb, { minLength: 1, maxLength: options.maxEdits ?? 8 }).map((edits) => edits.reduce((doc, edit, serial) => applyEdit(doc, edit, options, serial), a));
+  return fc.array(editArb(options.scope ? SCOPED_EDIT_KINDS : EDIT_KINDS), { minLength: 1, maxLength: options.maxEdits ?? 8 }).map((edits) => edits.reduce((doc, edit, serial) => applyEdit(doc, edit, options, serial), a));
 }
 
 /** Page roots split into two disjoint scopes (alternating in page/root order), token sets likewise. */
