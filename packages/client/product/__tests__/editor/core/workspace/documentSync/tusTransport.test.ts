@@ -1,6 +1,11 @@
 import type { HttpStack } from 'tus-js-client';
 import { expect, it, vi } from 'vitest';
 import { createTusTransport } from '@/features/editor/core/workspace/documentSync/tusTransport';
+import {
+  bearerAuthorization,
+  cookieAuthorization,
+  stubRequestSession,
+} from '../../../../features/auth/_requestAuthorization';
 vi.mock('tus-js-client', async () =>
   vi.importActual('tus-js-client/lib/browser/index.js'),
 );
@@ -74,8 +79,10 @@ it.each([
       getAccountId: () => 'a',
       getSessionId: () => sessionId,
       session: {
-        getCsrfToken: async () => `csrf-${headers.length}`,
-        invalidate: vi.fn(),
+        ...stubRequestSession(),
+        // A credential that rotates between requests: each one must carry the current proof.
+        getRequestAuthorization: async () =>
+          cookieAuthorization(`csrf-${headers.length}`),
       },
       fetch: fetchCapabilities,
       httpStack: stack,
@@ -107,8 +114,8 @@ it.each([
   },
 );
 
-it('does not retry a 401 or send another account ticket', async () => {
-  const invalidate = vi.fn();
+it('hands a 401 to the session once and never sends another account ticket', async () => {
+  const session = stubRequestSession();
   const send = vi.fn(async () => ({
     getStatus: () => 401,
     getHeader: () => '',
@@ -119,7 +126,7 @@ it('does not retry a 401 or send another account ticket', async () => {
     baseUrl: 'https://server',
     getAccountId: () => 'a',
     getSessionId: () => 's',
-    session: { getCsrfToken: async () => 'csrf', invalidate },
+    session,
     fetch: vi.fn(
       async () =>
         new Response(
@@ -153,7 +160,8 @@ it('does not retry a 401 or send another account ticket', async () => {
   };
   await expect(transport.upload(record)).rejects.toMatchObject({ status: 401 });
   expect(send).toHaveBeenCalledTimes(1);
-  expect(invalidate).toHaveBeenCalledTimes(1);
+  expect(session.reauthorize).toHaveBeenCalledTimes(1);
+  expect(session.invalidate).toHaveBeenCalledTimes(1);
   await expect(transport.upload({ ...record, accountId: 'b' })).rejects.toThrow(
     'account changed',
   );
@@ -166,7 +174,7 @@ it('uses the server document budget before transferring bytes', async () => {
     baseUrl: 'https://server',
     getAccountId: () => 'a',
     getSessionId: () => 's',
-    session: { getCsrfToken: async () => 'csrf', invalidate: vi.fn() },
+    session: stubRequestSession(),
     fetch: async () =>
       new Response(
         JSON.stringify({
@@ -200,4 +208,80 @@ it('uses the server document budget before transferring bytes', async () => {
     }),
   ).rejects.toThrow('too large');
   expect(send).not.toHaveBeenCalled();
+});
+
+it('resumes a native upload with a refreshed bearer token instead of signing out', async () => {
+  const session = stubRequestSession(
+    bearerAuthorization('expired'),
+    bearerAuthorization('fresh'),
+  );
+  const sent: Array<{ method: string; authorization: string | undefined }> = [];
+  const underlying = { withCredentials: true };
+  const transport = createTusTransport({
+    baseUrl: 'https://server',
+    getAccountId: () => 'a',
+    getSessionId: () => 's',
+    session,
+    fetch: async (request) => {
+      expect(request.credentials).toBe('omit');
+      expect(request.headers.get('authorization')).toBe('Bearer expired');
+      return Response.json({
+        maxBodyBytes: 8 * 1024 * 1024,
+        maxDocumentBytes: 128 * 1024 * 1024,
+        creationWithUpload: true,
+      });
+    },
+    httpStack: {
+      getName: () => 'fake',
+      createRequest(method, url) {
+        const headers: Record<string, string> = {};
+        return {
+          getMethod: () => method,
+          getURL: () => url,
+          setHeader: (name, value) => {
+            headers[name] = value;
+          },
+          getHeader: (name) => headers[name] ?? '',
+          setProgressHandler: () => undefined,
+          getUnderlyingObject: () => underlying,
+          abort: async () => undefined,
+          async send() {
+            sent.push({ method, authorization: headers.authorization });
+            expect(underlying.withCredentials).toBe(false);
+            expect(headers['x-crystal-csrf']).toBeUndefined();
+            const status =
+              headers.authorization === 'Bearer expired'
+                ? 401
+                : method === 'HEAD'
+                  ? 404
+                  : 201;
+            return {
+              getStatus: () => status,
+              getHeader: (name) =>
+                ({
+                  Location: url,
+                  'Upload-Offset': '1',
+                  'Tus-Resumable': '1.0.0',
+                })[name] ?? '',
+              getBody: () => '',
+              getUnderlyingObject: () => null,
+            };
+          },
+        };
+      },
+    },
+  });
+  await transport.upload({
+    accountId: 'a',
+    operationId: 'op',
+    bytes: new Uint8Array([1]),
+    uploadUrl: 'https://server/rpc/uploads/id',
+    uploadId: 'id',
+  });
+  expect(sent[0]).toEqual({ method: 'HEAD', authorization: 'Bearer expired' });
+  expect(sent.slice(1).every((r) => r.authorization === 'Bearer fresh')).toBe(
+    true,
+  );
+  expect(session.reauthorize).toHaveBeenCalledOnce();
+  expect(session.invalidate).not.toHaveBeenCalled();
 });

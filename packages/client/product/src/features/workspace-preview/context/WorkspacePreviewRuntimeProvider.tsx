@@ -3,6 +3,7 @@ import type { WorkspaceCatalog } from '@repo/workspace';
 import type { WorkspacePreviewService } from '@/composition';
 import { useOptionalWorkspaceCatalog } from '@/features/workspace-catalog';
 import type { Acquired } from '@/shared/acquisition/createAcquisitionContext';
+import { useAppThemeStore } from '@/shared/stores/theme';
 import { DefaultWorkspacePreviewGenerator } from '../generation/DefaultWorkspacePreviewGenerator';
 import { useWorkspacePreviewInvalidation } from '../queries/useWorkspacePreviewInvalidation';
 import { useWorkspacePreviewUrlLifecycle } from '../queries/useWorkspacePreviewUrlLifecycle';
@@ -77,6 +78,7 @@ function acquireRuntime({
         repository: catalog.previews,
         renderer,
         source: service.createSource(),
+        getTheme: () => useAppThemeStore.getState().theme,
       })
     : null;
   const value: WorkspacePreviewRuntime = {

@@ -51,6 +51,9 @@ vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // the Token store, which these tests deliberately do not stand up.
   CanvasTokensModule: () => null,
 }));
+vi.mock('@/features/canvas-autocomplete/CanvasAutocomplete', () => ({
+  CanvasAutocomplete: () => null,
+}));
 vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // The canvas column reads the same store for itself now: a module with
   // nothing to scale offers no rule, and only the Token store knows whether
@@ -68,9 +71,8 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
     children,
   // The shell holds no document here, but chrome inside it reads the open
-  // workspace's identity to scope per-document preferences (the canvas
-  // column's module heights). Its id is all any of them needs.
-  useWorkspaceDoc: () => ({ id: 'workspace-1' }),
+  // workspace's identity to scope per-document preferences and session state.
+  useWorkspaceDoc: () => ({ id: 'workspace-1', ydoc: { clientID: 1 } }),
   useOptionalWorkspaceDoc: () => null,
 }));
 
@@ -369,8 +371,12 @@ describe('primary editor AppShell composition', () => {
 
     const play = screen.getByRole('button', { name: 'Play preview' });
     const trailing = play.parentElement;
-    const pagesRail = trailing?.previousElementSibling;
+    // The sync status sits between the page strip and the trailing column.
+    const syncStatus = trailing?.previousElementSibling;
+    const pagesRail = syncStatus?.previousElementSibling;
     const pagesViewport = pagesRail?.firstElementChild;
+
+    expect(syncStatus?.querySelector('[role="status"]')).toBeTruthy();
 
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
     // 24px: the active first tab flares a 12px shoulder into this gap, so
@@ -393,9 +399,10 @@ describe('primary editor AppShell composition', () => {
     bootstrap.current = { state: 'error', error: 'Unavailable' };
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(
-      screen.getByRole('button', { name: 'Back to workspaces' }),
-    );
+    const back = screen.getByRole('button', { name: 'Go to dashboard' });
+    expect(back.parentElement?.style.marginLeft).toBe('89px');
+
+    await user.click(back);
 
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'dashboard' });
   });

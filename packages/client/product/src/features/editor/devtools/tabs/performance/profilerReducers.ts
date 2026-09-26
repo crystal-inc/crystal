@@ -111,7 +111,9 @@ export interface ProfilerFrame {
  * without anyone remembering to list it here, which is the failure this whole
  * module's parity contract exists to prevent.
  */
-export function profilerFrameFromSample(sample: FrameMetricsSample): ProfilerFrame {
+export function profilerFrameFromSample(
+  sample: FrameMetricsSample,
+): ProfilerFrame {
   return { ...sample };
 }
 
@@ -241,7 +243,10 @@ export const PASS_DESCRIPTORS: readonly PassDescriptor[] = [
  * `deltaApplyUs` (the delta-apply pass is reported separately from the render
  * passes by render-core but is shown alongside them in the breakdown).
  */
-export function passMicros(snapshot: FrameMetricsSnapshot, pass: PassDescriptor): number {
+export function passMicros(
+  snapshot: FrameMetricsSnapshot,
+  pass: PassDescriptor,
+): number {
   if (pass.key === 'delta_apply') return snapshot.deltaApplyUs;
   const v = snapshot[pass.key];
   return typeof v === 'number' ? v : 0;
@@ -337,6 +342,48 @@ export function computeFrameTimeStats(
     overBudgetCount: overBudget,
     tickCount: frames.length,
     renderedCount: rendered.length,
+  };
+}
+
+/**
+ * Reduce the native renderer's presented-frame intervals without duplicating a
+ * snapshot that was observed by more than one shell tick. Unlike render cost,
+ * this answers what reached the screen: a cheap renderer can still have a long
+ * queue/apply stall before the next drawable is presented.
+ *
+ * Hosts without the native present block return an empty series. Falling back
+ * to `deltaMs` here would reintroduce the render-on-demand idle-gap illusion.
+ */
+export function computePresentedFrameTimeStats(
+  frames: readonly ProfilerFrame[],
+  budgetMs: number = FRAME_BUDGET_MS,
+): FrameTimeStats {
+  const observedFrames = new Set<number>();
+  const frameMs: number[] = [];
+
+  for (const frame of frames) {
+    const present = frame.snapshot.nativePresent;
+    if (
+      present == null ||
+      present.presentedFrames <= 0 ||
+      present.presentToPresentMs <= 0 ||
+      observedFrames.has(present.presentedFrames)
+    ) {
+      continue;
+    }
+    observedFrames.add(present.presentedFrames);
+    frameMs.push(present.presentToPresentMs);
+  }
+
+  let overBudget = 0;
+  for (const ms of frameMs) if (ms > budgetMs) overBudget += 1;
+
+  return {
+    frameMs,
+    stats: latencyStats(frameMs),
+    overBudgetCount: overBudget,
+    tickCount: frames.length,
+    renderedCount: frameMs.length,
   };
 }
 
@@ -444,7 +491,11 @@ export function serializeNdjson(frames: readonly ProfilerFrame[]): string {
 // ── v2: frame-budget split ───────────────────────────────────────────────────
 
 /** Re-export the LoAF reducer + shapes so the overlay imports them from one place. */
-export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
+export {
+  loafStats,
+  type LoafEntry,
+  type LoafStats,
+} from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 
 /**
  * A LoAF entry carrying the start time needed to attribute it to a FRAME.
@@ -518,7 +569,9 @@ export interface FrameBudgetSplit {
  * (the first frame, no delta yet) every bucket is 0 — the bar renders empty
  * rather than dividing by zero.
  */
-export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit {
+export function computeFrameBudgetSplit(
+  frame: ProfilerFrame,
+): FrameBudgetSplit {
   const capabilities = frameMetricsCapabilities(frame);
   // On a host whose render loop is a thread of its own, the shell's inter-tick
   // delta is the COMMIT CADENCE, and normalizing a bar against it would compare
@@ -554,7 +607,9 @@ export function computeFrameBudgetSplit(frame: ProfilerFrame): FrameBudgetSplit 
  * across the frames (so the avg bar is comparable to the current bar). Empty
  * window → all zeros.
  */
-export function computeAvgBudgetSplit(frames: readonly ProfilerFrame[]): FrameBudgetSplit {
+export function computeAvgBudgetSplit(
+  frames: readonly ProfilerFrame[],
+): FrameBudgetSplit {
   if (frames.length === 0) return EMPTY_BUDGET_SPLIT;
   const acc = { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 };
   // Unmeasured stays unmeasured across a window: averaging a null as zero would
@@ -649,7 +704,9 @@ export interface TsStageBreakdown {
  * summed ms + its fraction of the SUM-OF-STAGES total (so the fractions add to 1
  * and the bar is a clean decomposition of the measured stages).
  */
-export function computeTsStageBreakdown(frames: readonly ProfilerFrame[]): TsStageBreakdown {
+export function computeTsStageBreakdown(
+  frames: readonly ProfilerFrame[],
+): TsStageBreakdown {
   const ms = TS_STAGE_DESCRIPTORS.map((stage) =>
     frames.reduce((sum, f) => sum + frameTsEngine(f)[stage.key], 0),
   );
@@ -768,7 +825,9 @@ export function computeFrameAttribution(
  * which is the quantity being measured, not an artefact of the plumbing. Empty
  * on most ticks.
  */
-export function frameLatency(frame: ProfilerFrame): readonly InputLatencySample[] {
+export function frameLatency(
+  frame: ProfilerFrame,
+): readonly InputLatencySample[] {
   return frame.latency ?? [];
 }
 
@@ -850,7 +909,8 @@ export function computeInteractionCosts(
   const rows: InteractionCostRow[] = [];
   for (const [label, bucket] of byLabel) {
     const opsPerEvent: Partial<Record<InteractionOp, number>> = {};
-    for (const [op, total] of bucket.ops) opsPerEvent[op] = total / bucket.ms.length;
+    for (const [op, total] of bucket.ops)
+      opsPerEvent[op] = total / bucket.ms.length;
     rows.push({
       label,
       events: bucket.ms.length,
@@ -905,7 +965,9 @@ export const EMPTY_GPU_READOUT: GpuReadout = {
  * one lane and the two platforms compare directly — which was the point of T12
  * matching T5's field name rather than inventing a second one.
  */
-export function computeGpuReadout(frames: readonly ProfilerFrame[]): GpuReadout {
+export function computeGpuReadout(
+  frames: readonly ProfilerFrame[],
+): GpuReadout {
   let newest: GpuFrameTiming | null = null;
   let samples = 0;
   for (const frame of frames) {
@@ -968,14 +1030,21 @@ export function computeWakeRows(frames: readonly ProfilerFrame[]): WakeRow[] {
       const woke = wake.woke[source] ?? 0;
       const markAll = wake.markAll[source] ?? 0;
       if (signalled === 0 && woke === 0 && markAll === 0) continue;
-      const row = rows.get(source) ?? { source, signalled: 0, woke: 0, markAll: 0 };
+      const row = rows.get(source) ?? {
+        source,
+        signalled: 0,
+        woke: 0,
+        markAll: 0,
+      };
       row.signalled += signalled;
       row.woke += woke;
       row.markAll += markAll;
       rows.set(source, row);
     }
   }
-  return WAKE_SOURCES.filter((source) => rows.has(source)).map((source) => rows.get(source)!);
+  return WAKE_SOURCES.filter((source) => rows.has(source)).map(
+    (source) => rows.get(source)!,
+  );
 }
 
 /** Window totals across every source — the headline above the rows. */
@@ -1127,7 +1196,9 @@ export interface CurrentFrameSummary {
  * and the dominant render pass (the largest-µs pass, `{ label: '—', ms: 0 }` when
  * every pass is zero). Pure — the overlay calls it on the latest window frame.
  */
-export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSummary {
+export function computeCurrentFrameSummary(
+  frame: ProfilerFrame,
+): CurrentFrameSummary {
   // An idle tick did no render work; its snapshot belongs to an earlier frame.
   const rendered = frameRendered(frame);
   // A host that does not measure the renderer has no render cost to report —
@@ -1144,8 +1215,16 @@ export function computeCurrentFrameSummary(frame: ProfilerFrame): CurrentFrameSu
   return {
     dtMs: Math.max(0, frame.deltaMs),
     rendered,
-    totalFrameMs: !measured ? null : rendered ? frame.snapshot.totalFrameUs / 1000 : 0,
-    renderCostMs: !measured ? null : rendered ? renderCostUs(frame.snapshot) / 1000 : 0,
+    totalFrameMs: !measured
+      ? null
+      : rendered
+        ? frame.snapshot.totalFrameUs / 1000
+        : 0,
+    renderCostMs: !measured
+      ? null
+      : rendered
+        ? renderCostUs(frame.snapshot) / 1000
+        : 0,
     tsEngineMs: frameTsEngine(frame).totalMs,
     dominant,
   };
@@ -1232,7 +1311,9 @@ export function summarizePaintBreakdown(
 ): PaintBreakdownSummary {
   const sum = (key: keyof PaintBreakdown): number =>
     snapshots.reduce((acc, s) => acc + s.paint[key], 0);
-  const rows = (descriptors: readonly PaintFieldDescriptor[]): PaintBreakdownRow[] =>
+  const rows = (
+    descriptors: readonly PaintFieldDescriptor[],
+  ): PaintBreakdownRow[] =>
     descriptors
       .map((d) => ({ label: d.label, count: sum(d.key) }))
       .filter((r) => r.count > 0)

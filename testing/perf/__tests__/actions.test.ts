@@ -5,9 +5,9 @@ import { runScenario } from '../src/metrics/collect';
 import type { Script } from '../src/script/types';
 
 /**
- * Most of this suite checks only the ten committed scripts' STRUCTURE, not full execution:
- * three of them load `mixed-15006`, which costs on the order of a minute each to operate on
- * headlessly, so running all ten through `runScenario` here would add real time to every test
+ * Most of this suite checks only the eleven committed scripts' STRUCTURE, not full execution:
+ * four of them load `mixed-15006`, which costs on the order of a minute each to operate on
+ * headlessly, so running all eleven through `runScenario` here would add real time to every test
  * run. `resize.json` (below) is run for real instead, to catch what a structure check can't
  * (a renamed scene id, a removed step kind, a settle-timing regression).
  *
@@ -23,8 +23,8 @@ function readScript(file: string): Script {
 }
 
 describe('action scripts', () => {
-  it('has all ten', () => {
-    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(10);
+  it('has all eleven', () => {
+    expect(readdirSync(DIR).filter((f) => f.endsWith('.json')).length).toBe(11);
   });
 
   it('every script ends with an idle phase', () => {
@@ -33,6 +33,39 @@ describe('action scripts', () => {
       const last = script.steps.at(-1);
       expect(last?.kind, `${file} must end idle`).toBe('idle');
     }
+  });
+
+  it('drag-many measures deferred work after each drop before the next gesture', () => {
+    const script = readScript('drag-many.json');
+    expect(script.steps.map(({ kind, phase }) => [kind, phase])).toEqual([
+      ['camera', 'setup'],
+      ['pointer', 'setup'],
+      ['pointer', 'cold'],
+      ['settle', 'cold-settle'],
+      ['pointer', 'warm'],
+      ['settle', 'warm-settle'],
+      ['idle', 'idle'],
+    ]);
+  });
+
+  it('drag-all zooms the full mixed-10k scene into view before selecting and moving it', () => {
+    const script = readScript('drag-all.json');
+    expect(script.scene).toBe('mixed-15006');
+    expect(script.steps.map(({ kind, phase }) => [kind, phase])).toEqual([
+      ['camera', 'setup'],
+      ['pointer', 'setup'],
+      ['pointer', 'cold'],
+      ['settle', 'cold-settle'],
+      ['pointer', 'warm'],
+      ['settle', 'warm-settle'],
+      ['idle', 'idle'],
+    ]);
+    expect(script.steps[0]).toMatchObject({ kind: 'camera', scale: 0.02 });
+    expect(script.steps[1]).toMatchObject({
+      kind: 'pointer',
+      from: [1190, 790],
+      to: [-10, -10],
+    });
   });
 });
 
@@ -50,14 +83,21 @@ describe('execution smoke test', () => {
 
     for (const phase of ['setup', 'cold', 'warm', 'idle']) {
       const inPhase = results.filter((r) => r.phase === phase);
-      expect(inPhase.length, `expected a "${phase}" phase in the result`).toBeGreaterThan(0);
+      expect(
+        inPhase.length,
+        `expected a "${phase}" phase in the result`,
+      ).toBeGreaterThan(0);
     }
 
     for (const phase of ['cold', 'warm']) {
       for (const metric of ['deltaBytes', 'deltaRecords'] as const) {
-        const record = results.find((r) => r.phase === phase && r.metric === metric);
+        const record = results.find(
+          (r) => r.phase === phase && r.metric === metric,
+        );
         if (!record) throw new Error(`missing ${phase}.${metric} record`);
-        expect(record.unavailable, `${phase}.${metric} unavailable`).toBe(false);
+        expect(record.unavailable, `${phase}.${metric} unavailable`).toBe(
+          false,
+        );
         if (record.unavailable) continue; // unreachable after the assertion above — narrows `value` below
         expect(record.value, `${phase}.${metric} value`).toBeGreaterThan(0);
       }

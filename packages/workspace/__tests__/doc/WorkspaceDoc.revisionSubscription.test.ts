@@ -139,6 +139,26 @@ describe('WorkspaceDoc revision subscriptions', () => {
     await doc.destroy();
   });
 
+  it('computes one revision per transaction and fans it out to every subscriber', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'revision-shared-fanout',
+    });
+    const getRevision = vi.spyOn(doc, 'getRevision');
+    const revisions: string[][] = [[], [], [], []];
+    const unsubscribes = revisions.map((values) =>
+      doc.subscribeRevision((revision) => values.push(revision)),
+    );
+
+    doc.getPages()[0]!.sceneGraph.addNode(createTestNode('rect'));
+
+    expect(getRevision).toHaveBeenCalledOnce();
+    expect(revisions.every((values) => values.length === 1)).toBe(true);
+    expect(new Set(revisions.map((values) => values[0])).size).toBe(1);
+
+    for (const unsubscribe of unsubscribes) unsubscribe();
+    await doc.destroy();
+  });
+
   it('emits one changed revision for a remote update applied through the test seam', async () => {
     const target = await WorkspaceTesting.open({
       workspaceId: 'revision-remote-target',

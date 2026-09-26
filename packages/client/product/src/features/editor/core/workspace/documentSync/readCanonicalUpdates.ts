@@ -1,5 +1,6 @@
 import { sha256Async } from '@repo/shared';
 import { z } from 'zod';
+import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { parseRetryAfter } from './retryAfter';
 
 const MAX_PAGE_ITEMS = 64;
@@ -61,7 +62,7 @@ export type ReadCanonicalUpdatesInput = Readonly<{
   generation: number;
   afterSeq: number;
   targetSeq: number;
-  fetch: typeof globalThis.fetch;
+  fetch: AuthorizedFetch;
   signal: AbortSignal;
   /** Clock for HTTP-date `Retry-After` values; defaults to `Date.now`. */
   now?: () => number;
@@ -180,7 +181,6 @@ async function request(
 ): Promise<Response> {
   const response = await transport(input.signal, 'request', () =>
     input.fetch(url.toString(), {
-      credentials: 'include',
       cache: 'no-store',
       redirect: 'error',
       signal: input.signal,

@@ -134,11 +134,12 @@ try {
           await new Promise((resolve) => setTimeout(resolve, 0));
           observer.disconnect();
           if (!receipt) throw new Error('No verified receipt');
+          const authorization = await session.getRequestAuthorization();
           const response = await fetch(
             `http://localhost:3012/rpc/documents/${workspaceId}/snapshot?generation=${receipt.generation}&serverSeq=0&digest=${encodeURIComponent(receipt.snapshotDigest)}`,
             {
-              credentials: 'include',
-              headers: { 'x-crystal-csrf': await session.getCsrfToken() },
+              credentials: authorization.credentials,
+              headers: authorization.headers,
             },
           );
           if (!response.ok) throw new Error(`Reopen HTTP ${response.status}`);

@@ -10,6 +10,10 @@ import {
 } from '../context/WorkspacePreviewRuntimeContext';
 import { workspacePreviewQueryKeys } from './queryKeys';
 import { debugWorkspacePreview } from '../debug';
+import { workspacePreviewRendererVersion } from '../config';
+import { previewViewFor } from './previewViewFor';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import type { Theme } from '@/shared/types/theme';
 
 interface UseWorkspacePreviewOptions {
   enabled?: boolean;
@@ -20,9 +24,12 @@ export function useWorkspacePreview(
   workspaceId: WorkspaceId,
   { enabled = true, onPreview }: UseWorkspacePreviewOptions = {},
 ) {
-  const { repository, urlRegistry, queryOptions } = useWorkspacePreviewRuntime();
+  const { repository, urlRegistry, queryOptions } =
+    useWorkspacePreviewRuntime();
+  const theme = useAppThemeStore((state) => state.theme);
+  const consumer = workspacePreviewQueryKeys.consumer(workspaceId, theme);
   return useQuery({
-    queryKey: workspacePreviewQueryKeys.detail(workspaceId),
+    queryKey: workspacePreviewQueryKeys.detail(workspaceId, theme),
     queryFn: async (): Promise<WorkspacePreviewView> => {
       debugWorkspacePreview('query.start', { workspaceId });
       const manifest = await repository.getManifest(workspaceId, Date.now());
@@ -34,7 +41,7 @@ export function useWorkspacePreview(
         hasReference: Boolean(manifest?.reference),
       });
       if (!manifest) {
-        urlRegistry.release(workspaceId);
+        urlRegistry.release(consumer);
         const preview = {
           src: null,
           hasPreview: false,
@@ -46,9 +53,10 @@ export function useWorkspacePreview(
       }
       const preview = await readPreviewView(
         manifest,
-        workspaceId,
+        consumer,
         repository,
         urlRegistry,
+        theme,
       );
       debugWorkspacePreview('query.result', {
         workspaceId,
@@ -60,6 +68,7 @@ export function useWorkspacePreview(
       return preview;
     },
     ...queryOptions,
+    refetchOnMount: 'always',
     enabled,
   });
 }
@@ -69,10 +78,17 @@ async function readPreviewView(
   consumer: string,
   repository: Pick<WorkspacePreviewRepository, 'readAsset'>,
   urlRegistry: ReturnType<typeof useWorkspacePreviewRuntime>['urlRegistry'],
+  theme: Theme,
 ): Promise<WorkspacePreviewView> {
+  // The canvas colour is baked into the JPEG. Hide images from another theme
+  // or renderer version while a matching preview is generated.
+  if (manifest.rendererVersion !== workspacePreviewRendererVersion(theme)) {
+    urlRegistry.release(consumer);
+    return previewViewFor(manifest, null, theme);
+  }
   if (!manifest.reference) {
     urlRegistry.release(consumer);
-    return viewFor(manifest, null);
+    return previewViewFor(manifest, null, theme);
   }
   let asset = null;
   if (!manifest.reference.startsWith('https:')) {
@@ -91,21 +107,9 @@ async function readPreviewView(
       urlRegistry.release(consumer);
     }
   }
-  return viewFor(
+  return previewViewFor(
     manifest,
     urlRegistry.resolve(manifest.reference, asset, consumer),
+    theme,
   );
-}
-
-function viewFor(
-  manifest: WorkspacePreviewManifest,
-  src: string | null,
-): WorkspacePreviewView {
-  const hasPreview = src !== null;
-  return {
-    src,
-    hasPreview,
-    needsRepair: !hasPreview || manifest.status !== 'fresh',
-    status: manifest.status,
-  };
 }

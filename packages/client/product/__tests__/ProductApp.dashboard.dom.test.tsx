@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
+import { signedInProductAuth } from './features/auth/_testProductRuntime';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -32,6 +33,7 @@ function renderProduct(path: string) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          auth: signedInProductAuth(),
           conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,

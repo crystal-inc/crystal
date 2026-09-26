@@ -21,6 +21,10 @@ import {
   type WorkspaceRealtimeClientOptions,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { createBrowserAuthSession } from '@/features/auth/authSession';
+import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { BASE_URL, createFakeAuthServer } from '../../../features/auth/_fakeAuthServer';
+import { createMemorySessionCarrier } from '../../../features/auth/_memorySessionCarrier';
 
 vi.mock('@/shared/stores/theme', () => ({
   useAppThemeStore: { getState: () => ({ theme: 'light' }) },
@@ -143,13 +147,15 @@ async function startConnected(input: {
   doc: WorkspaceDoc;
   socket?: FakeSocket;
   readLatestReceipt?: (doc: WorkspaceDoc) => DesignAgentCommitReceiptV1 | null;
-  onAuthenticationRevoked?: () => void;
   enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
   fetch?: WorkspaceRealtimeClientOptions['fetch'];
   scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
   reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
   replayRetryBackoff?: WorkspaceRealtimeClientOptions['replayRetryBackoff'];
   setTimer?: WorkspaceRealtimeClientOptions['setTimer'];
+  reauthorizeWebSocketProtocols?: (
+    rejected: readonly [string, ...string[]],
+  ) => Promise<readonly [string, ...string[]] | null>;
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -169,10 +175,10 @@ async function startConnected(input: {
     reconnectBackoff: input.reconnectBackoff,
     replayRetryBackoff: input.replayRetryBackoff,
     readLatestReceipt: input.readLatestReceipt,
-    onAuthenticationRevoked: input.onAuthenticationRevoked,
     enqueueLargeUpdate: input.enqueueLargeUpdate,
     fetch: input.fetch,
     setTimer: input.setTimer,
+    reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
   });
   const started = client.start();
   socket.open();
@@ -812,7 +818,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       expect(fetcher).toHaveBeenCalledTimes(1);
       expect(fetcher).toHaveBeenCalledWith(
         expect.stringContaining('/rpc/documents/document-1/snapshot'),
-        expect.objectContaining({ credentials: 'include', cache: 'no-store' }),
+        expect.objectContaining({ cache: 'no-store' }),
       );
     } finally {
       await client.dispose();
@@ -910,7 +916,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const hash = 'sha256:' + sha256(bytes);
       const sockets: FakeSocket[] = [];
       const head = createWorkspaceHeadController(doc.id);
-      const revoked = vi.fn();
+      const revoked = vi.fn(async () => null);
       const fetcher = vi.fn(
         async () =>
           new Response(
@@ -933,7 +939,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
           sockets.push(socket);
           return socket;
         },
-        onAuthenticationRevoked: revoked,
+        reauthorizeWebSocketProtocols: revoked,
       });
       try {
         const started = client.start();
@@ -967,10 +973,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
           expect(head.store.getSnapshot().serverSequence).toBe(5);
           expect(fetcher).toHaveBeenCalledWith(
             expect.stringContaining('https://crystal.test/rpc/documents/'),
-            expect.objectContaining({
-              credentials: 'include',
-              cache: 'no-store',
-            }),
+            expect.objectContaining({ cache: 'no-store' }),
           );
         } else {
           const error = await outcome;
@@ -981,7 +984,11 @@ describe('authenticated WorkspaceDoc realtime client', () => {
               'DOCUMENT_SNAPSHOT_DIGEST_MISMATCH',
             );
           expect(doc.ydoc.getMap('meta').get('downloaded')).toBeUndefined();
-          if (mode === 'revoked') expect(revoked).toHaveBeenCalledOnce();
+          if (mode === 'revoked')
+            expect(revoked).toHaveBeenCalledExactlyOnceWith([
+              'crystal-workspace-v2',
+              'csrf-proof',
+            ]);
         }
       } finally {
         await client.dispose();
@@ -1479,7 +1486,14 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const doc = await openDoc();
     let proof = 'initial';
     const sockets: FakeSocket[] = [];
-    const revoked = vi.fn();
+    // The session's own rule, stood in for: a rotated credential answers with the current one.
+    const reauthorize = vi.fn(
+      async (rejected: readonly [string, ...string[]]) =>
+        rejected[1] === proof
+          ? null
+          : (['crystal-workspace-v2', proof] as const),
+    );
+    const head = createWorkspaceHeadController(doc.id);
     const factory = vi.fn(() => {
       const socket = new FakeSocket();
       sockets.push(socket);
@@ -1490,8 +1504,8 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       endpoint: 'wss://crystal.test/realtime/workspace',
       webSocketProtocols: async () => ['crystal-workspace-v2', proof],
       webSocketFactory: factory,
-      head: createWorkspaceHeadController(doc.id),
-      onAuthenticationRevoked: revoked,
+      head,
+      reauthorizeWebSocketProtocols: reauthorize,
     });
     const started = client.start();
     await Promise.resolve();
@@ -1501,11 +1515,18 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     proof = 'rotated';
     sockets[0]!.serverClose(4401);
     await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(2));
-    expect(revoked).not.toHaveBeenCalled();
+    expect(factory).toHaveBeenLastCalledWith(
+      'wss://crystal.test/realtime/workspace',
+      ['crystal-workspace-v2', 'rotated'],
+    );
+    expect(reauthorize).toHaveBeenLastCalledWith(['crystal-workspace-v2', 'initial']);
     sockets[1]!.open();
     sockets[1]!.message(accepted(doc));
     sockets[1]!.serverClose(4401);
-    await vi.waitFor(() => expect(revoked).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+    );
+    expect(reauthorize).toHaveBeenCalledTimes(2);
     expect(factory).toHaveBeenCalledTimes(2);
     await client.dispose();
   });
@@ -1573,17 +1594,23 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(factory).not.toHaveBeenCalled();
   });
 
-  it('revokes the browser session when an established socket later closes as unauthenticated', async () => {
+  it('hands the session the credential an established socket was closed for as unauthenticated', async () => {
     const doc = await openDoc();
-    const onAuthenticationRevoked = vi.fn();
-    const { client, socket } = await startConnected({
+    const reauthorizeWebSocketProtocols = vi.fn(async () => null);
+    const { client, socket, head } = await startConnected({
       doc,
-      onAuthenticationRevoked,
+      reauthorizeWebSocketProtocols,
     });
 
     socket.serverClose(4401, 'session expired');
 
-    expect(onAuthenticationRevoked).toHaveBeenCalledOnce();
+    expect(reauthorizeWebSocketProtocols).toHaveBeenCalledExactlyOnceWith([
+      'crystal-workspace-v2',
+      'csrf-proof',
+    ]);
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+    );
     await client.dispose();
   });
 
@@ -1614,17 +1641,18 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     },
   );
 
-  it('does not erase a valid browser session when only document access is forbidden', async () => {
+  it('does not ask the session anything when only document access is forbidden', async () => {
     const doc = await openDoc();
-    const onAuthenticationRevoked = vi.fn();
-    const { client, socket } = await startConnected({
+    const reauthorizeWebSocketProtocols = vi.fn(async () => null);
+    const { client, socket, head } = await startConnected({
       doc,
-      onAuthenticationRevoked,
+      reauthorizeWebSocketProtocols,
     });
 
     socket.serverClose(4403, 'document forbidden');
 
-    expect(onAuthenticationRevoked).not.toHaveBeenCalled();
+    expect(reauthorizeWebSocketProtocols).not.toHaveBeenCalled();
+    expect(head.store.getSnapshot().connectivity).toBe('revoked');
     await client.dispose();
   });
 
@@ -2142,7 +2170,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     'stops without reconnecting when the server quarantines the document (%s)',
     async (kind) => {
       const doc = await openDoc();
-      const revoked = vi.fn();
+      const revoked = vi.fn(async () => null);
       const reconnect = backoffScheduler();
       const socket = new FakeSocket();
       const head = createWorkspaceHeadController(doc.id);
@@ -2153,7 +2181,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
         head,
         webSocketFactory: () => socket,
         scheduleReconnect: reconnect.schedule,
-        onAuthenticationRevoked: revoked,
+        reauthorizeWebSocketProtocols: revoked,
       });
       const started = client.start();
       socket.open();
@@ -2317,11 +2345,7 @@ describe('canonical head reconciliation', () => {
     expect(fetchPage).toHaveBeenCalledTimes(1);
     expect(fetchPage).toHaveBeenCalledWith(
       'https://crystal.test/rpc/documents/document-1/updates?generation=3&afterSeq=5',
-      expect.objectContaining({
-        credentials: 'include',
-        cache: 'no-store',
-        redirect: 'error',
-      }),
+      expect.objectContaining({ cache: 'no-store', redirect: 'error' }),
     );
     await client.dispose();
   });
@@ -3206,13 +3230,13 @@ describe('canonical head reconciliation', () => {
     async (status, signedOut) => {
       const doc = await openDoc();
       const rows = twoEdits(doc);
-      const revoked = vi.fn();
+      const revoked = vi.fn(async () => null);
       const { client, head, socket } = await startConnected({
         doc,
         fetch: replayServer(rows, {
           pageStatus: status,
         }) as unknown as typeof fetch,
-        onAuthenticationRevoked: revoked,
+        reauthorizeWebSocketProtocols: revoked,
       });
       socket.message({
         kind: 'headAdvanced',
@@ -3856,11 +3880,11 @@ describe('reconnect cursor (workspace protocol v2)', () => {
   it('treats 4426 as a retired protocol without reconnecting', async () => {
     const doc = await openDoc();
     const scheduleReconnect = vi.fn(() => () => undefined);
-    const onAuthenticationRevoked = vi.fn();
+    const reauthorizeWebSocketProtocols = vi.fn(async () => null);
     const { client, head, socket } = await startConnected({
       doc,
       scheduleReconnect,
-      onAuthenticationRevoked,
+      reauthorizeWebSocketProtocols,
     });
     socket.serverClose(4426, 'workspace protocol retired');
     expect(head.store.getSnapshot()).toMatchObject({
@@ -3868,7 +3892,7 @@ describe('reconnect cursor (workspace protocol v2)', () => {
       syncFailure: 'protocol-retired',
     });
     expect(scheduleReconnect).not.toHaveBeenCalled();
-    expect(onAuthenticationRevoked).not.toHaveBeenCalled();
+    expect(reauthorizeWebSocketProtocols).not.toHaveBeenCalled();
     await client.dispose();
   });
 
@@ -4106,5 +4130,162 @@ describe('state hash chain', () => {
     ).toBe(
       'sha256:8b881c467875aabc7317067539ae55c1f3c18c7606d23a1c35f4229a298161a9',
     );
+  });
+});
+
+/**
+ * The editor's socket over a REAL session, wired exactly as `ProductApp` wires it: protocols read
+ * from the session, and a socket the server closed as unauthenticated handed back to it.
+ */
+describe('a session behind the realtime socket', () => {
+  const PASSWORD = 'correct horse battery';
+  const live: { invalidate(): void }[] = [];
+  afterEach(() => {
+    // Drops each session's pending refresh timer.
+    for (const session of live.splice(0)) session.invalidate();
+  });
+
+  async function editorOpen(origin: 'native' | 'browser') {
+    const server = createFakeAuthServer({ origin });
+    server.addAccount('ada@example.com', PASSWORD);
+    const keychain = createMemorySessionCarrier();
+    const sessionCarrier =
+      origin === 'native'
+        ? () => keychain.carrier
+        : () => ({ kind: 'cookie' as const });
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier,
+    });
+    live.push(session);
+    const api = createPasswordAuthApi({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier,
+    });
+    await session.bootstrap();
+    const signedIn = await api.signIn({ email: 'ada@example.com', password: PASSWORD });
+    if (!signedIn.ok) throw new Error(signedIn.code);
+    await session.establish(signedIn.issued);
+
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    const opened: (readonly string[])[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: session.requireRealtimeProtocols,
+      reauthorizeWebSocketProtocols: session.reauthorizeRealtimeProtocols,
+      head,
+      webSocketFactory: (_endpoint, protocols) => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        opened.push(protocols);
+        return socket;
+      },
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    const refreshes = () =>
+      server.received.filter((entry) => entry.endsWith('/refresh')).length;
+    return { server, keychain, session, client, head, sockets, opened, refreshes };
+  }
+
+  it('refreshes a bearer session once and reconnects with the new token instead of signing out', async () => {
+    const { server, session, client, head, sockets, opened, refreshes } =
+      await editorOpen('native');
+    const before = session.requireRequestAuthorization().credential;
+    // The laptop slept past the access token's life; the server's recheck closes the socket.
+    server.expireAccessTokens();
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    const after = session.requireRequestAuthorization().credential;
+    expect(after).not.toBe(before);
+    expect(opened[1]).toEqual(['crystal-workspace-bearer-v2', after]);
+    expect(refreshes()).toBe(1);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(head.store.getSnapshot().connectivity).not.toBe('revoked');
+    await client.dispose();
+  });
+
+  it('signs out and forgets the kept token when the refresh is refused', async () => {
+    const { server, keychain, session, client, head, sockets } =
+      await editorOpen('native');
+    server.expireAccessTokens();
+    await keychain.carrier.saveRefreshToken('refresh-revoked-elsewhere');
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+
+    await vi.waitFor(() =>
+      expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' }),
+    );
+    expect(keychain.stored()).toBeNull();
+    expect(head.store.getSnapshot().connectivity).toBe('revoked');
+    expect(sockets).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('spends one refresh for a request and a socket rejected by the same expiry', async () => {
+    const { server, session, client, sockets, refreshes } =
+      await editorOpen('native');
+    const rejected = session.requireRequestAuthorization();
+    server.expireAccessTokens();
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+    const retried = await session.reauthorize(rejected);
+
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    expect(retried?.credential).toBe(session.requireRequestAuthorization().credential);
+    // A second refresh would have presented the token the first one spent: a replay, which the
+    // server answers by revoking the whole family.
+    expect(refreshes()).toBe(1);
+    expect(server.liveSessionCount()).toBe(1);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    await client.dispose();
+  });
+
+  it('treats a kick and a rejected hello for an unauthenticated session the same way as a 4401', async () => {
+    for (const frame of [
+      { kind: 'kicked', documentId, generation: 3, reason: 'unauthenticated' },
+      { kind: 'rejected', reason: 'unauthenticated' },
+    ]) {
+      const { server, session, client, sockets, opened, refreshes } =
+        await editorOpen('native');
+      server.expireAccessTokens();
+
+      sockets[0]!.message(frame);
+
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      expect(opened[1]).toEqual([
+        'crystal-workspace-bearer-v2',
+        session.requireRequestAuthorization().credential,
+      ]);
+      expect(refreshes()).toBe(1);
+      expect(session.getSnapshot().status).toBe('authenticated');
+      await client.dispose();
+    }
+  });
+
+  it('ends a cookie session on an unauthenticated close, as before, without a refresh', async () => {
+    const { session, client, head, sockets, refreshes } =
+      await editorOpen('browser');
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+
+    await vi.waitFor(() =>
+      expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' }),
+    );
+    expect(refreshes()).toBe(0);
+    expect(head.store.getSnapshot().connectivity).toBe('revoked');
+    expect(sockets).toHaveLength(1);
+    await client.dispose();
   });
 });

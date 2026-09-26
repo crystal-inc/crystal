@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { Check, ChevronDown, ChevronLeft, Pencil } from '@repo/ui-kit/icons';
+import { Check, ChevronDown, Pencil } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -15,11 +15,10 @@ import {
 } from '@/features/editor/core/hooks';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
-import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
-
-/** Align the dashboard chevron to the compact leading position beside the
- *  traffic lights. */
-const HOME_LEADING_OFFSET = 89;
+import {
+  EDITOR_BACK_BUTTON_LEADING_OFFSET,
+  EditorBackButton,
+} from '@/features/editor/ui/status/EditorBackButton';
 
 /**
  * The name shares the page tabs' quiet metrics but one step up in weight —
@@ -70,18 +69,10 @@ export function TopBarWorkspace({
     <div
       className='pointer-events-auto flex h-full min-w-0 items-center gap-1'
       style={{
-        marginLeft: panelCloseVisible ? 0 : HOME_LEADING_OFFSET,
+        marginLeft: panelCloseVisible ? 0 : EDITOR_BACK_BUTTON_LEADING_OFFSET,
       }}
     >
-      <button
-        type='button'
-        aria-label='Go to dashboard'
-        title='Go to dashboard'
-        className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
-        onClick={() => navigate({ screen: 'dashboard' })}
-      >
-        <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
-      </button>
+      <EditorBackButton onClick={() => navigate({ screen: 'dashboard' })} />
       <WorkspaceName />
     </div>
   );

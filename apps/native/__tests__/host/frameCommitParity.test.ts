@@ -11,6 +11,9 @@ import {
   FRAME_HEADER_SIZE,
   FRAME_REPLY_MAGIC,
   FRAME_RECORD,
+  f32Body,
+  idF32Body,
+  mergeStateFrameCommits,
 } from '../../src/host/render-core/nativeFrameCodec';
 
 /**
@@ -127,6 +130,11 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
     expect(decoded.unpainted).toEqual({ status: 0, outcome: 'unpainted' });
     expect(decoded.unsupported).toEqual({ status: 0, outcome: 'unsupported' });
     expect(decoded['presented-unsafe-frame-id']).toBeNull();
+    expect(decoded.pending).toEqual({
+      status: 0,
+      outcome: 'pending',
+      ticket: 42,
+    });
   });
 
   it('decodes the exact post-present visual identity independently of timestamps', () => {
@@ -223,6 +231,48 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
         v2.bytes.subarray(FRAME_HEADER_SIZE, FRAME_HEADER_SIZE + contextLength),
       ),
     ).toEqual(context);
+  });
+
+  it('merges state frames under the newest causal context and rejects deltas', () => {
+    const olderContext: CompactFrameContextV2 = {
+      commitRef: { producerId: 1, producerSeq: 10 },
+      inputSeq: 10,
+    };
+    const newerContext: CompactFrameContextV2 = {
+      commitRef: { producerId: 1, producerSeq: 11 },
+      inputSeq: 11,
+    };
+    const older = encodeFrame(
+      [
+        { tag: FRAME_RECORD.SET_VIEWPORT, body: f32Body([1, 2, 3, 4, 5, 6]) },
+        { tag: FRAME_RECORD.SET_MODIFIER, body: idF32Body(7, [1, 2]) },
+      ],
+      olderContext,
+    );
+    const newer = encodeFrame(
+      [{ tag: FRAME_RECORD.SET_MODIFIER, body: idF32Body(7, [3, 4]) }],
+      newerContext,
+    );
+    const merged = mergeStateFrameCommits(older.bytes, newer.bytes);
+    const view = new DataView(
+      merged.buffer,
+      merged.byteOffset,
+      merged.byteLength,
+    );
+    const contextLength = view.getUint32(8, true);
+    expect(
+      decodeCompactFrameContextV2(
+        merged.subarray(FRAME_HEADER_SIZE, FRAME_HEADER_SIZE + contextLength),
+      ),
+    ).toEqual(newerContext);
+    expect(view.getUint16(6, true)).toBe(2);
+
+    const delta = encodeFrame([
+      { tag: FRAME_RECORD.APPLY_DELTAS, body: new Uint8Array([1]) },
+    ]);
+    expect(() => mergeStateFrameCommits(older.bytes, delta.bytes)).toThrow(
+      'only state frame commits can be merged',
+    );
   });
 
   it('agrees on every record tag', () => {

@@ -26,8 +26,9 @@ lifecycle events, not a new coordinator object or a synthetic browser event.
 Record a 401 followed by real sign-in and second-client effective publication.
 Check that incomplete and corrupt staging creates no document or op-log entry.
 
-Run `pnpm --filter native build:macos` with explicit non-secret VITE_API_URL,
-VITE_AUTH_SIGN_IN_URL, and VITE_LOCAL_DOCUMENT_CONNECTION=true. Record these
+Run `pnpm --filter native build:macos` with explicit non-secret VITE_API_URL
+and VITE_LOCAL_DOCUMENT_CONNECTION=true; the server must list the app's origin in
+AUTH_NATIVE_ORIGINS so the bearer carrier is accepted. Record these
 values, app bundle identity/build hash, browser/WebKit version, commands, and
 measurement artifacts. Do not put session tokens or cookie values in artifacts.
 The default release build has no production auth/sync opt-in configuration.

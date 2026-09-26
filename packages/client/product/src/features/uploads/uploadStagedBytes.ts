@@ -1,4 +1,5 @@
 import { DetailedError, Upload, type HttpStack } from 'tus-js-client';
+import type { RequestAuthorization } from '@/features/auth/authSession';
 
 export class StagedUploadError extends Error {
   readonly status: number | null;
@@ -16,7 +17,8 @@ export function uploadStagedBytes(input: {
   bytes: Uint8Array;
   maxBodyBytes: number;
   creationWithUpload: boolean;
-  getCsrfToken(): Promise<string>;
+  /** Asked before every request; the upload presents whatever it answers. */
+  getAuthorization(): Promise<RequestAuthorization>;
   signal?: AbortSignal;
   httpStack?: HttpStack;
 }): Promise<void> {
@@ -73,10 +75,12 @@ export function uploadStagedBytes(input: {
       },
       async onBeforeRequest(request) {
         input.signal?.throwIfAborted();
+        const authorization = await input.getAuthorization();
         const xhr: unknown = request.getUnderlyingObject();
         if (xhr !== null && typeof xhr === 'object' && 'withCredentials' in xhr)
-          xhr.withCredentials = true;
-        request.setHeader('x-crystal-csrf', await input.getCsrfToken());
+          xhr.withCredentials = authorization.credentials === 'include';
+        for (const [name, value] of Object.entries(authorization.headers))
+          request.setHeader(name, value);
       },
       onSuccess: () => finish(),
       onError(error) {

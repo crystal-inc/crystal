@@ -32,6 +32,13 @@
       "assetProtocol": { "enable": true, "scope": [] }
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["crystal-auth"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": ["app"],

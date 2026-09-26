@@ -1,12 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import { Clock, Folder, Plus } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
-import sampleProfile from '@/assets/img/sample-profile.jpg';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
+import {
+  DEFAULT_WORK_SURFACE_COLOR,
+  resolveWorkSurfaceColor,
+} from '@/shared/work-surface';
+import { useAppThemeStore } from '@/shared/stores/theme';
 import type { TeamId } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { DashboardRoute } from '@/navigation/routes';
 import { useCurrentTeam, useProjects } from '@/features/workspace-catalog';
+import { AccountMenu } from '@/features/auth/account-menu/AccountMenu';
 import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';
 
 /**
@@ -18,7 +22,7 @@ import { CreateProjectDialog } from '../projects/create-project/CreateProjectDia
  *
  * It sits ON THE SHELL, to the left of the work-surface sheet, the way an AI
  * app's sidebar does and the way the editor's own left panel pushes the
- * canvas aside: navigation is chrome, so it shares the chrome's white rather
+ * canvas aside: navigation is chrome, so it shares the chrome's colour rather
  * than floating as a card inside the content it navigates.
  */
 /** The sidebar's width, shared with the titlebar: the bar's brand starts
@@ -71,6 +75,7 @@ function SidebarRow({
   active?: boolean;
   onClick: () => void;
 }) {
+  const theme = useAppThemeStore((state) => state.theme);
   return (
     <button
       type='button'
@@ -86,7 +91,14 @@ function SidebarRow({
       // chrome's hover grey: the row and the surface it opens are one thing,
       // the way a selected tab shares its page's paper.
       style={
-        active ? { backgroundColor: DEFAULT_WORK_SURFACE_COLOR } : undefined
+        active
+          ? {
+              backgroundColor: resolveWorkSurfaceColor(
+                DEFAULT_WORK_SURFACE_COLOR,
+                theme,
+              ),
+            }
+          : undefined
       }
     >
       <span className='flex size-[15px] shrink-0 items-center justify-center text-foreground-subtle'>
@@ -118,12 +130,8 @@ function ProjectRows({
           key={project.id}
           icon={<Folder aria-hidden='true' size={15} strokeWidth={1.75} />}
           label={project.name}
-          active={
-            route.screen === 'project' && route.projectId === project.id
-          }
-          onClick={() =>
-            navigate({ screen: 'project', projectId: project.id })
-          }
+          active={route.screen === 'project' && route.projectId === project.id}
+          onClick={() => navigate({ screen: 'project', projectId: project.id })}
         />
       ))}
     </>
@@ -132,31 +140,13 @@ function ProjectRows({
 
 /**
  * Identity anchors the COLUMN's foot, the way the AI apps this layout borrows
- * from keep theirs. A mark, not a control: there is no account surface to open
- * yet, and a button that does nothing teaches people to stop clicking things —
- * when accounts land, this row grows their menu. The photo is a bundled sample
- * and the name a placeholder for the same reason.
+ * from keep theirs — and it is the account's own menu, so the way to the
+ * profile and out of the session sits under the name it belongs to.
  */
 function AccountRow() {
   return (
-    <div className='mt-auto flex shrink-0 items-center gap-2 px-2 pb-1.5 pt-4'>
-      <img
-        src={sampleProfile}
-        alt='Your profile'
-        title='Your profile'
-        draggable={false}
-        className='size-[26px] shrink-0 select-none rounded-full object-cover'
-        // The hairline keeps the photo's own light edges from dissolving into
-        // the white chrome; the surface shadow is the same lift every raised
-        // tile carries.
-        style={{
-          boxShadow:
-            'inset 0 0 0 1px var(--panel-border), var(--app-surface-shadow)',
-        }}
-      />
-      <span className='min-w-0 flex-1 truncate text-label font-medium text-foreground'>
-        Dev Account
-      </span>
+    <div className='mt-auto shrink-0 pb-1.5 pt-4'>
+      <AccountMenu />
     </div>
   );
 }

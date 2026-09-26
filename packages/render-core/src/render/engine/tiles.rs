@@ -1,11 +1,11 @@
-use skia_safe::Surface;
+use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
+use super::{RenderState, RetainedTile};
 use crate::render::instances::{resolved_painted_outset, resolved_painted_outset_per_side};
 use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::{Affine, local_affine};
-use crate::tiles::grid::{Bounds, Tile, bounds_overlap, tile_baked_world_rect, world_to_tiles};
-use super::{RenderState, RetainedTile};
-use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
+use crate::scene::shapes_pool::{local_affine, Affine};
+use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
+use skia_safe::Surface;
 
 /// Drop a tile's cached texture plus its companion bake-factor / content-version
 /// map entries — the lockstep triple every per-tile eviction performs. Returns the
@@ -20,7 +20,6 @@ pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> 
     state.content_hash_cache.remove(tile);
     state.textures.remove(tile)
 }
-
 
 /// Rebuild the tile grid from the current pool + viewport scale/dpr: drop ids
 /// the pool no longer knows about (dirtying their vacated tiles), then re-derive
@@ -50,7 +49,6 @@ pub(super) fn reindex_grid(state: &mut RenderState) {
         update_subtree_tiles(state, root);
     }
 }
-
 
 pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
     if state.bake_factors.is_empty() || upserted.is_empty() {
@@ -100,7 +98,7 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
     // tile is removed immediately (freeing it costs nothing visible; it re-bakes
     // when it scrolls back in). The rule is "overwrite changed tiles, never
     // clear a visible one."
-    let vp = state.viewport;
+    let vp = state.content_viewport();
     let overlapping: Vec<(Tile, f32)> = state
         .bake_factors
         .iter()
@@ -125,7 +123,6 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
     }
 }
 
-
 /// On zoom-settle, advance the bake anchor to the new live scale. The tile→shape
 /// index is SCALE-INVARIANT (canonical, `ids_in_world`), so a zoom needs NO grid
 /// rebuild — the index is already correct at the new scale. This bumps `bake_scale`
@@ -137,7 +134,9 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
 /// stall — with a scalar bump + a fresh schedule.)
 pub(super) fn start_settle_retile(state: &mut RenderState) {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileRetile);
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TileRetile,
+    );
 
     // RETAIN the OUTGOING band as a previous generation so the settle re-bake never
     // blanks (coverage-aware retain — Chromium `cc`'s model, one generation deep).
@@ -147,7 +146,7 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     // ONE generation — clear the prior one first. `blit_visible` draws these UNDER the
     // fresh tiles; the per-frame coverage-drain drops each once covered.
     state.retained_prev.clear();
-    let vp = state.viewport; // already the NEW live scale (the settle just fired)
+    let vp = state.content_viewport(); // already the NEW live scale (the settle just fired)
     let outgoing: Vec<(Tile, f32)> = state
         .bake_factors
         .iter()
@@ -156,9 +155,13 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
         .collect();
     for (tile, factor) in outgoing {
         if let Some(surface) = state.textures.get_mut(tile) {
-            state
-                .retained_prev
-                .insert(tile, RetainedTile { image: surface.image_snapshot(), factor });
+            state.retained_prev.insert(
+                tile,
+                RetainedTile {
+                    image: surface.image_snapshot(),
+                    factor,
+                },
+            );
         }
     }
 
@@ -168,7 +171,6 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
     state.baked_step = state.zoom_step;
     state.pending = None; // the carried schedule was built in the OLD bake space
 }
-
 
 /// Re-derive tile ranges for `root` and every descendant, at the stable BAKE
 /// scale (`bake_scale`) and live dpr. World bounds follow the D10 hierarchical
@@ -190,6 +192,10 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
 /// instead of re-walking node→root per descendant. The grid's `update` dirties
 /// the union of each shape's old + new tiles.
 pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
+    #[cfg(debug_assertions)]
+    let _scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::SubtreeIndex,
+    );
     // Index at the FIXED CANONICAL factor (scale 1 × dpr 1) — SCALE-INVARIANT — NOT
     // the bake scale. The index is keyed once in world-cell space and never re-keyed
     // on zoom, so a zoom no longer triggers an O(scene) reindex; the schedule queries
@@ -229,7 +235,12 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         // layout isn't cached yet (first frame); the pre-pass re-derives this
         // node's range once it lays out (see `layout_text_nodes`).
         let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
-            text_paint_extent(shape.text.as_ref(), eff.w, eff.h, state.valid_cached_text(id))
+            text_paint_extent(
+                shape.text.as_ref(),
+                eff.w,
+                eff.h,
+                state.valid_cached_text(id),
+            )
         } else {
             [0.0, 0.0, eff.w, eff.h]
         };

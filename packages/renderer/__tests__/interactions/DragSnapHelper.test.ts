@@ -19,8 +19,18 @@ function setup() {
   const graph = createStandaloneSceneGraph();
   // A sibling whose left edge sits at x=150 — the moving node's left edge
   // dragged to 153 (within the 6px threshold at scale 1) snaps to it.
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 150, height: 100, rotation: 0 } }), id: 's1' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 153, y: 300, width: 100, height: 100, rotation: 0 } }), id: 'moving' });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 0, y: 0, width: 150, height: 100, rotation: 0 },
+    }),
+    id: 's1',
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 153, y: 300, width: 100, height: 100, rotation: 0 },
+    }),
+    id: 'moving',
+  });
 
   const setGuides = vi.fn();
   const clearGuides = vi.fn();
@@ -45,7 +55,8 @@ describe('DragSnapHelper.computeSnap', () => {
     const helper = new DragSnapHelper(ctx);
 
     const movingBounds = { x: 153, y: 300, width: 100, height: 100 };
-    const delta = helper.computeSnap(movingBounds, ['moving'], graph);
+    const session = helper.prepare(['moving'], graph);
+    const delta = session.computeSnap(movingBounds, graph);
 
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
@@ -53,6 +64,19 @@ describe('DragSnapHelper.computeSnap', () => {
     expect(setGuides).toHaveBeenCalledWith([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
+  });
+
+  it('reuses the prepared target index while the graph is unchanged', () => {
+    const { graph, ctx } = setup();
+    const helper = new DragSnapHelper(ctx);
+    const getRootIds = vi.spyOn(graph, 'getRootIds');
+    const movingBounds = { x: 153, y: 300, width: 100, height: 100 };
+
+    const session = helper.prepare(['moving'], graph);
+    session.computeSnap(movingBounds, graph);
+    session.computeSnap({ ...movingBounds, x: 154 }, graph);
+
+    expect(getRootIds).toHaveBeenCalledOnce();
   });
 
   it('clearGuides forwards to the snap-guide store', () => {

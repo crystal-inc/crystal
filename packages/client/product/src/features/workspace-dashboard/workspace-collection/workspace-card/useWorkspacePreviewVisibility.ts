@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import type { WorkspaceId } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
+import { useAppThemeStore } from '@/shared/stores/theme';
+import type { Theme } from '@/shared/types/theme';
 import {
   useWorkspacePreview,
   useWorkspacePreviewRepair,
@@ -13,7 +15,8 @@ import {
 export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
   const targetRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState(false);
-  const repairRequested = useRef(false);
+  const repairRequestedFor = useRef<Theme | null>(null);
+  const theme = useAppThemeStore((state) => state.theme);
   const repair = useWorkspacePreviewRepair();
   const readCachedPreview = useWorkspacePreviewSnapshot(workspaceId);
   const requestRepair = (view: WorkspacePreviewView | undefined) => {
@@ -21,10 +24,10 @@ export function useWorkspacePreviewVisibility(workspaceId: WorkspaceId) {
       workspaceId,
       status: view?.status ?? 'unresolved',
       needsRepair: view?.needsRepair ?? false,
-      repairRequested: repairRequested.current,
+      repairRequested: repairRequestedFor.current === theme,
     });
-    if (!view?.needsRepair || repairRequested.current) return;
-    repairRequested.current = true;
+    if (!view?.needsRepair || repairRequestedFor.current === theme) return;
+    repairRequestedFor.current = theme;
     repair.mutate(workspaceId);
   };
   const requestCachedRepair = () => requestRepair(readCachedPreview());

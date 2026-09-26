@@ -1,7 +1,16 @@
 import type { HttpStack } from 'tus-js-client';
 import { z } from 'zod';
+import { createCacheScope } from '@repo/shared';
 import type { RpcSessionAuthority } from '@/features/auth/authSession';
-import { uploadStagedBytes } from '@/features/uploads/uploadStagedBytes';
+import {
+  createAuthorizedFetch,
+  withSessionAuthorization,
+  type SendRequest,
+} from '@/features/auth/authorizedFetch';
+import {
+  StagedUploadError,
+  uploadStagedBytes,
+} from '@/features/uploads/uploadStagedBytes';
 
 /** Structural projection: transport has no Yjs, document or commit dependency. */
 type TransferRecord = Readonly<{
@@ -28,14 +37,16 @@ export function createTusTransport(input: {
   session: RpcSessionAuthority;
   getAccountId(): string | null;
   getSessionId(): string | null;
-  fetch?: typeof globalThis.fetch;
+  fetch?: SendRequest;
   httpStack?: HttpStack;
 }): TusTransport {
   const base = new URL(input.baseUrl);
-  let cached: {
+  // Owner: this transport, for its runtime's lifetime. Valid for one auth session (the key);
+  // capacity one. A failed read retracts itself so the next upload asks again.
+  const capabilities = createCacheScope().slot<{
     sessionId: string;
     value: Promise<z.infer<typeof capabilitiesSchema>>;
-  } | null = null;
+  } | null>(null);
   const active = new Map<string, Promise<{ uploadId: string }>>();
   return {
     upload(record, signal) {
@@ -54,12 +65,6 @@ export function createTusTransport(input: {
           )
             throw new Error('Sign in to the account that owns this upload.');
         };
-        const token = async () => {
-          assertSession();
-          const csrf = await input.session.getCsrfToken();
-          assertSession();
-          return csrf;
-        };
         assertSession();
         const uploadId = record.uploadId;
         if (!record.uploadUrl || !uploadId)
@@ -72,16 +77,16 @@ export function createTusTransport(input: {
           url.hash
         )
           throw new Error('The pending upload address is invalid.');
+        let cached = capabilities.current;
         if (!cached || cached.sessionId !== sessionId) {
           const value = (async () => {
-            const csrf = await token();
-            const response = await (input.fetch ?? globalThis.fetch)(
+            const fetch = createAuthorizedFetch(input.session, {
+              fetch: input.fetch,
+              beforeSend: assertSession,
+            });
+            const response = await fetch(
               new URL('/rpc/uploads/capabilities', base),
-              {
-                credentials: 'include',
-                signal,
-                headers: { 'x-crystal-csrf': csrf },
-              },
+              { signal },
             );
             if (!response.ok)
               throw Object.assign(
@@ -91,41 +96,53 @@ export function createTusTransport(input: {
             return capabilitiesSchema.parse(await response.json());
           })();
           cached = { sessionId: sessionId!, value };
+          capabilities.current = cached;
           void value.catch(() => {
-            if (cached?.value === value) cached = null;
+            if (capabilities.current?.value === value)
+              capabilities.current = null;
           });
         }
-        const capabilities = await cached.value;
+        const limits = await cached.value;
         assertSession();
-        if (record.bytes.byteLength > capabilities.maxDocumentBytes)
+        if (record.bytes.byteLength > limits.maxDocumentBytes)
           throw Object.assign(
             new Error('This document is too large to sync.'),
             { code: 'DOCUMENT_TOO_LARGE' },
           );
-        await uploadStagedBytes({
-          url: url.href,
-          bytes: record.bytes,
-          maxBodyBytes: capabilities.maxBodyBytes,
-          creationWithUpload: capabilities.creationWithUpload,
-          getCsrfToken: token,
-          signal,
-          httpStack: input.httpStack,
-        });
+        // Every request presents the credential current when it is sent, so a rotation during
+        // a long upload is picked up. A 401 still resumes on the ticket (tus HEADs first) with
+        // whatever the session answers — a refreshed bearer token rather than a sign-out.
+        const denied = await withSessionAuthorization(
+          input.session,
+          () =>
+            uploadStagedBytes({
+              url: url.href,
+              bytes: record.bytes,
+              maxBodyBytes: limits.maxBodyBytes,
+              creationWithUpload: limits.creationWithUpload,
+              getAuthorization: async () => {
+                assertSession();
+                const current = await input.session.getRequestAuthorization();
+                assertSession();
+                return current;
+              },
+              signal,
+              httpStack: input.httpStack,
+            }).then(
+              () => null,
+              (error: unknown) => {
+                if (error instanceof StagedUploadError && error.status === 401)
+                  return error;
+                throw error;
+              },
+            ),
+          (outcome) => outcome !== null,
+        );
+        if (denied) throw denied;
         assertSession();
         return { uploadId };
       };
-      const promise = run()
-        .catch((error: unknown) => {
-          if (
-            error &&
-            typeof error === 'object' &&
-            'status' in error &&
-            error.status === 401
-          )
-            input.session.invalidate();
-          throw error;
-        })
-        .finally(() => active.delete(record.operationId));
+      const promise = run().finally(() => active.delete(record.operationId));
       active.set(record.operationId, promise);
       return promise;
     },
