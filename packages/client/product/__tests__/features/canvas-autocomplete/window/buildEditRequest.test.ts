@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { documentEquals, parse } from '@repo/crystal-format';
-import { rowDocument } from '../_fixtures';
+import { documentEquals, parse, withNode } from '@repo/crystal-format';
+import { node, rowDocument } from '../_fixtures';
 import { buildEditRequest, CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { composeEditText, extractFencedRegion } from '@/features/canvas-autocomplete/window/composeCandidateText';
 
@@ -36,6 +36,19 @@ describe('buildEditRequest', () => {
     const reparsed = parse(composeEditText(request, region), { mode: 'strict' });
     expect(reparsed.ok).toBe(true);
     expect(documentEquals(reparsed.doc, request.window.doc)).toBe(true);
+  });
+
+  it('keeps a user name that spells the cursor marker when the reply echoes the region', () => {
+    const name = 'card <|cursor|> and <| here';
+    const doc = withNode(rowDocument(), node('b', 'rect', 'f1', { x: 120, y: 0, w: 100, h: 80 }, { radius: 8, name }), 1);
+    const request = buildEditRequest(doc, { pageId: 'p1', focusIds: ['a'], editHistory: [], cursorAfterId: 'a', maxChars: 100_000 })!;
+    // Only the one real marker is literal; the user's copy travels escaped.
+    expect(request.region.split(CURSOR_MARKER)).toHaveLength(2);
+    for (const reply of [request.region, '```\n' + request.region + '```\n']) {
+      const text = composeEditText(request, reply);
+      expect(text).toBe(request.window.printed);
+      expect(parse(text, { mode: 'strict' }).doc.nodes.get('b')?.attrs.name).toBe(name);
+    }
   });
 
   it('extractFencedRegion returns the inner block or the whole text', () => {

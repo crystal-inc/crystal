@@ -7,6 +7,7 @@ export function WorkspaceActionItems({
   onRename,
   onMove,
   onShowProject,
+  onExport,
   onTrash,
 }: WorkspaceActionItemsModel) {
   return (
@@ -18,6 +19,9 @@ export function WorkspaceActionItems({
           Show in project
         </ContextMenu.Item>
       ) : null}
+      <ContextMenu.Item onSelect={onExport}>
+        Export .crystal
+      </ContextMenu.Item>
       <ContextMenu.Separator />
       <ContextMenu.Item onSelect={onTrash} destructive disabled={trashPending}>
         Move to trash

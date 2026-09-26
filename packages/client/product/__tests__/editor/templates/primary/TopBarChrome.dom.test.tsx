@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
@@ -65,6 +71,15 @@ vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useProjects: () => teamProjects,
   useWorkspaceCollection: () => workspaceCollection,
+}));
+
+const mocks = vi.hoisted(() => ({
+  exportCrystalDocument: vi.fn(),
+}));
+
+vi.mock('@/features/crystal-file/exportCrystal', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  exportCrystalDocument: mocks.exportCrystalDocument,
 }));
 
 vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
@@ -263,6 +278,31 @@ describe('primary editor top-bar chrome', () => {
     await user.type(input, 'Q3 site{Enter}');
 
     expect(workspaceName.rename).toHaveBeenCalledWith('Q3 site');
+  });
+
+  it('exports the open document from the crumbs menu', async () => {
+    mocks.exportCrystalDocument.mockResolvedValueOnce('saved');
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+      { workspaceId: 'w-1' },
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: "Default's project / Landing redesign",
+      }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Export .crystal' }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.exportCrystalDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'w-1' }),
+        'Landing redesign',
+      ),
+    );
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   it('marks identity with a non-interactive profile picture', () => {

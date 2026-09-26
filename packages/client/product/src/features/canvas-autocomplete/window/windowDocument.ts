@@ -28,6 +28,11 @@ export function windowView(
 ): WindowView {
   const result = readWindow(doc, options);
   const parsed = parse(result.text, { mode: 'strict' });
+  // The window is our own printer's output; a strict-parse failure is print/parse drift, not input.
+  if (!parsed.ok) {
+    const first = parsed.diagnostics[0];
+    throw new Error(`window text does not re-parse: ${first ? first.message : 'unknown diagnostic'}`);
+  }
   return {
     text: escapeMarkers(result.text),
     printed: result.text,
