@@ -107,13 +107,37 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
   const escaped = escapesHole(input.window, candidateDoc, topAdds, input.shape === 'insert' ? input.parentId : undefined);
   if (escaped !== null) return reject('out-of-window', escaped);
   if (added.size > MAX_ADDED_NODES) return reject('budget', `${added.size} added nodes`);
-  if (patch.filter((op) => op.op === 'set').length > MAX_SET_OPS) return reject('budget', 'set ops');
 
-  // Placement: every add is checked against its parent the same way the graph writers will.
+  // Placement: every add is checked against its parent the same way the graph writers will —
+  // `applyPatch` runs `canAcceptChildInGraph`, whose relational validators (an instance may not
+  // enter its own set's tree) need ancestors and descendants. `candidateDoc` holds the whole chain.
   const engineCache = new Map<string, BaseNode | null>();
   const engineOf = (node: CrystalNode): BaseNode | null => {
     if (!engineCache.has(node.id)) engineCache.set(node.id, engineNode(node));
     return engineCache.get(node.id)!;
+  };
+  const engineNodes = (nodes: readonly CrystalNode[]): BaseNode[] =>
+    nodes.map(engineOf).filter((n): n is BaseNode => n !== null);
+  const ancestorsOf = (id: string): BaseNode[] => {
+    const chain: CrystalNode[] = [];
+    let current = candidateDoc.nodes.get(id);
+    while (current && current.parentId !== null) {
+      current = candidateDoc.nodes.get(current.parentId);
+      if (current) chain.push(current);
+    }
+    return engineNodes(chain);
+  };
+  const descendantsOf = (id: string): BaseNode[] => {
+    const found: CrystalNode[] = [];
+    const start = candidateDoc.nodes.get(id);
+    const stack = start ? [...childrenOf(candidateDoc, parentKey(start.pageId, id))] : [];
+    while (stack.length > 0) {
+      const next = candidateDoc.nodes.get(stack.pop()!);
+      if (!next) continue;
+      found.push(next);
+      stack.push(...childrenOf(candidateDoc, parentKey(next.pageId, next.id)));
+    }
+    return engineNodes(found);
   };
   const placedByParent = new Map<string, CrystalNode[]>();
   for (const op of patch) {
@@ -123,8 +147,8 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
     const parentNode = op.node.parentId === null ? undefined : candidateDoc.nodes.get(op.node.parentId);
     if (op.node.parentId !== null) {
       const parent = parentNode ? engineOf(parentNode) : null;
-      if (!parent) return reject('invalid-attrs', op.node.parentId);
-      if (!canAcceptChild(parent, child)) return reject('cannot-accept-child', op.node.id);
+      if (!parent) return reject('invalid-attrs', op.node.id);
+      if (!canAcceptChild(parent, child, () => ancestorsOf(parent.id), descendantsOf)) return reject('cannot-accept-child', op.node.id);
     }
     if (!isAutoLayout(parentNode)) {
       const key = parentKey(op.node.pageId, op.node.parentId);
@@ -149,6 +173,8 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
     kept.push({ ...op, attrs, unset });
   }
   if (kept.length === 0) return reject('nothing-left');
+  // Counted after the cut: a set the user's own edits already removed is not the model's spend.
+  if (kept.filter((op) => op.op === 'set').length > MAX_SET_OPS) return reject('budget', 'set ops');
 
   const changedIds = kept.filter((op): op is Extract<CrystalPatchOp, { op: 'set' }> => op.op === 'set' && !added.has(op.id)).map((op) => op.id);
   const finalPatch: CrystalPatch = kept;

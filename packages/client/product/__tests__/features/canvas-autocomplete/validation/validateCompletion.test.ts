@@ -4,7 +4,7 @@ import { node, rowDocument } from '../_fixtures';
 import { buildInsertRequest } from '@/features/canvas-autocomplete/window/buildInsertRequest';
 import { buildEditRequest, CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { composeEditText, composeInsertText } from '@/features/canvas-autocomplete/window/composeCandidateText';
-import { validateCompletion, MAX_ADDED_NODES } from '@/features/canvas-autocomplete/validation/validateCompletion';
+import { validateCompletion, MAX_ADDED_NODES, MAX_SET_OPS } from '@/features/canvas-autocomplete/validation/validateCompletion';
 
 const insert = () => buildInsertRequest(rowDocument(), { pageId: 'p1', focusIds: ['b'], maxChars: 100_000 })!;
 const edit = () => buildEditRequest(rowDocument(), { pageId: 'p1', focusIds: ['a'], editHistory: [], cursorAfterId: 'a', maxChars: 100_000 })!;
@@ -95,6 +95,25 @@ describe('validateCompletion — insert', () => {
     expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: slice, authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
   });
 
+  it('rejects an instance of the set it would be placed in, directly or nested under a new frame', () => {
+    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    doc = withNode(doc, node('S', 'frame', null, { x: 0, y: 0, w: 400, h: 200 }, { axes: [], defaultVariant: 'v1' }));
+    doc = withNode(doc, node('v1', 'frame', 'S', { x: 20, y: 20, w: 360, h: 100 }, { variant: {} }));
+    doc = withNode(doc, node('a', 'rect', 'v1', { x: 0, y: 0, w: 100, h: 80 }));
+    doc = withNode(doc, node('b', 'rect', 'v1', { x: 120, y: 0, w: 100, h: 80 }));
+    const request = buildInsertRequest(doc, { pageId: 'p1', focusIds: ['b'], maxChars: 100_000 })!;
+    const direct = '        <Instance id="i" name="i" x={240} y={0} w={100} h={80} of="v1" ofSet="S" />\n';
+    expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: composeInsertText(request, direct), authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
+    const nested = '        <Frame id="g" name="g" x={240} y={0} w={100} h={80}>\n          <Instance id="i" name="i" x={0} y={0} w={10} h={10} of="v1" ofSet="S" />\n        </Frame>\n';
+    expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: composeInsertText(request, nested), authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
+  });
+
+  it('rejects a slice nested under a new frame as cannot-accept-child', () => {
+    const request = insert();
+    const text = composeInsertText(request, '    <Frame id="g" name="g" x={360} y={0} w={30} h={30}>\n      <Slice id="s" name="s" x={0} y={0} w={10} h={10} />\n    </Frame>\n');
+    expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: text, authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'cannot-accept-child' });
+  });
+
   it('reports garbage as unparseable', () => {
     const request = insert();
     expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: '<<<<', authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'unparseable' });
@@ -123,6 +142,17 @@ describe('validateCompletion — edit', () => {
     if (partial.kind === 'patch') expect([...partial.changedIds].sort()).toEqual(['b', 'c']);
     const none = validateCompletion({ shape: 'edit', window: request.window, candidateText: text, authored: new Set(['a:radius', 'b:radius', 'c:radius']) });
     expect(none).toMatchObject({ kind: 'rejected', reason: 'nothing-left' });
+  });
+
+  it('counts the set budget after the authored cut', () => {
+    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    doc = withNode(doc, node('f1', 'frame', null, { x: 0, y: 0, w: 2000, h: 100 }));
+    const ids = Array.from({ length: MAX_SET_OPS + 1 }, (_, i) => `r${i}`);
+    ids.forEach((id, i) => (doc = withNode(doc, node(id, 'rect', 'f1', { x: i * 120, y: 0, w: 100, h: 80 }, { radius: 8 }))));
+    const request = buildEditRequest(doc, { pageId: 'p1', focusIds: ['r0'], editHistory: [], cursorAfterId: 'r0', maxChars: 100_000 })!;
+    const text = composeEditText(request, request.region.replace(CURSOR_MARKER, '').replaceAll('radius={8}', 'radius={12}'));
+    expect(validateCompletion({ shape: 'edit', window: request.window, candidateText: text, authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'budget' });
+    expect(validateCompletion({ shape: 'edit', window: request.window, candidateText: text, authored: new Set(['r0:radius']) }).kind).toBe('patch');
   });
 
   it('rejects an add under edit as forbidden-op', () => {
