@@ -75,6 +75,18 @@ export const PauseCommandSchema = z
   })
   .strict();
 
+/**
+ * The checkpoint binding a crystal-authoring run's RESUME carries. A crystal
+ * run writes straight into the document and has no checkpoint to name, so the
+ * server skips the binding checks for it and restarts the agent from its
+ * journal; the fields stay present only so RESUME keeps one wire shape. A
+ * candidate run's RESUME names the checkpoint it resumes from.
+ */
+export const CRYSTAL_RESUME_CHECKPOINT_BINDING = Object.freeze({
+  checkpointId: 'no-checkpoint',
+  checkpointHash: `sha256:${'0'.repeat(64)}`,
+});
+
 export const ResumeCommandSchema = z
   .object({
     ...CommandFenceFields,
