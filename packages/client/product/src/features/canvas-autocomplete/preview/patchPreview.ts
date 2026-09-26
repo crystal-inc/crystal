@@ -1,0 +1,117 @@
+import { ATTR_BY_NAME, baseNodeFromCrystalNode, type CrystalNode } from '@repo/crystal-format';
+import type { NodeComponents } from '@repo/engine/nodes';
+import type {
+  LocalSceneComponentPatch,
+  LocalSceneSize,
+  LocalSceneView,
+  OwnedLocalScene,
+} from '@repo/engine/scene';
+import type { ValidCompletion } from '../types';
+
+export const PREVIEW_OWNER: unique symbol = Symbol('canvas-autocomplete');
+
+/** How faint the top of an added subtree is drawn; its children inherit the fade through the group. */
+const GHOST_OPACITY = 0.45;
+
+export interface PatchPreview {
+  readonly owner: symbol;
+  /** The completion currently on the canvas, or null. */
+  readonly shown: ValidCompletion | null;
+  /** True when the overlay is empty or holds only this preview — every other owner has precedence. */
+  isAvailable(): boolean;
+  /** Installs the ghosts; false when the overlay belongs to someone else or no scene is live. */
+  show(completion: ValidCompletion): boolean;
+  clear(): void;
+}
+
+/** The engine components a `set` on these attributes lands in, taken from the candidate node in full. */
+export function componentPatchFor(candidateNode: CrystalNode, attrs: readonly string[]): LocalSceneComponentPatch {
+  const converted = baseNodeFromCrystalNode(candidateNode).node;
+  const keys = new Set<keyof NodeComponents>();
+  for (const attr of attrs) {
+    const spec = ATTR_BY_NAME.get(attr);
+    if (spec) keys.add(spec.component);
+  }
+  const patch: Record<string, unknown> = {};
+  for (const key of keys) {
+    const component = converted.components[key];
+    if (component !== undefined) patch[key] = component;
+  }
+  return patch as LocalSceneComponentPatch;
+}
+
+const sameSize = (a: LocalSceneSize, b: LocalSceneSize): boolean =>
+  a.ghosts === b.ghosts &&
+  a.reparents === b.reparents &&
+  a.overrides === b.overrides &&
+  a.hidden === b.hidden &&
+  a.reorders === b.reorders;
+
+function install(capability: OwnedLocalScene, completion: ValidCompletion): void {
+  const added = new Set(completion.addedIds);
+  capability.batch(() => {
+    for (const op of completion.patch) {
+      if (op.op === 'add') {
+        const ghost = baseNodeFromCrystalNode(op.node).node;
+        ghost.components.appearance.locked = true;
+        const topOfAddedSubtree = op.node.parentId === null || !added.has(op.node.parentId);
+        if (topOfAddedSubtree) ghost.components.appearance.opacity *= GHOST_OPACITY;
+        capability.addGhost(ghost, op.node.parentId);
+      } else if (op.op === 'set' && !added.has(op.id)) {
+        const candidate = completion.candidateDoc.nodes.get(op.id);
+        if (candidate) capability.overrideNode(op.id, componentPatchFor(candidate, [...Object.keys(op.attrs), ...op.unset]));
+      }
+    }
+  });
+}
+
+/**
+ * Projects a validated completion into the live `LocalScene` as owner-bound ghosts and
+ * overrides — never into the committed graph. One owner, which yields to every other one:
+ * a drag or a creation preview in flight means there is no room for a suggestion.
+ */
+export function createPatchPreview(getScene: () => LocalSceneView | null): PatchPreview {
+  let installed: {
+    readonly scene: LocalSceneView;
+    readonly capability: OwnedLocalScene;
+    readonly completion: ValidCompletion;
+    /** What the overlay measured with only this preview in it; any difference is someone else. */
+    readonly size: LocalSceneSize;
+  } | null = null;
+
+  const clear = (): void => {
+    const previous = installed;
+    installed = null;
+    previous?.capability.clear();
+  };
+
+  const isAvailable = (): boolean => {
+    const scene = getScene();
+    if (!scene || scene.isEmpty()) return true;
+    return installed !== null && installed.scene === scene && sameSize(scene.size(), installed.size);
+  };
+
+  return {
+    owner: PREVIEW_OWNER,
+    get shown() {
+      return installed?.completion ?? null;
+    },
+    isAvailable,
+    show(completion) {
+      if (installed?.completion === completion && isAvailable()) return true;
+      clear();
+      const scene = getScene();
+      if (!scene || !scene.isEmpty()) return false;
+      const capability = scene.forOwner(PREVIEW_OWNER);
+      try {
+        install(capability, completion);
+      } catch (error) {
+        capability.clear();
+        throw error;
+      }
+      installed = { scene, capability, completion, size: scene.size() };
+      return true;
+    },
+    clear,
+  };
+}
