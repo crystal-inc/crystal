@@ -147,8 +147,6 @@ export interface ProfileClockQualificationFact {
 
 export interface ProfileRecordingQualification {
   readonly buildMode: 'development' | 'production' | 'test' | 'unknown';
-  readonly buildIdentity: string;
-  readonly gitIdentity: string;
   readonly viewport: {
     readonly deviceWidth: number | 'unknown';
     readonly deviceHeight: number | 'unknown';
