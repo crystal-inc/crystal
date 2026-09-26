@@ -58,11 +58,23 @@ function ControlButton({
   );
 }
 
+/**
+ * Commands that decide on a candidate. A crystal run publishes none — its
+ * steps are already in the document — so it never offers them.
+ */
+const CANDIDATE_COMMANDS: ReadonlySet<RunCommandKindV1> = new Set([
+  'APPROVE',
+  'APPROVE_WITH_LIMITS',
+  'REJECT',
+  'REAUTHORIZE',
+  'REQUEST_ROLLBACK',
+]);
+
 export function DesignRunControls({
   view,
   steeringText: steerText,
   onSteeringChange: setSteerText,
-  allowedCommands,
+  allowedCommands: serverAllowedCommands,
   review,
   reviewArtifacts,
   reviewState,
@@ -72,6 +84,14 @@ export function DesignRunControls({
   availability,
 }: DesignRunControlsProps) {
   'use no memo';
+  const allowedCommands: ReadonlySet<RunCommandKindV1> =
+    view.authoring === 'crystal'
+      ? new Set(
+          [...serverAllowedCommands].filter(
+            (kind) => !CANDIDATE_COMMANDS.has(kind),
+          ),
+        )
+      : serverAllowedCommands;
   // The stable availability callback reads authority updated by preview events.
   // Recompute it on every published review snapshot, including image load.
   const [confirmation, setConfirmation] = useState<

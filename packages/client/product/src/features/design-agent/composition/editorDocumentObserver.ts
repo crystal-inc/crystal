@@ -3,6 +3,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { sceneSelectionTargets } from '@/features/editor/core/selection/sceneSelection';
+import { selectionPageRootIds } from '@/features/editor/core/selection/selectionPageRoots';
 import type {
   CanonicalRendererSnapshotV2,
   CanonicalRendererStoreV2,
@@ -39,20 +40,11 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
 
     const protectedEntityIds: string[] = [];
     const destinations: DesignRunDestinationOptionV2[] = [];
-    const ownedRootIds: string[] = [];
+    // A crystal run owns the page roots the selection lives under, in page
+    // order — selecting a heading hands the run the frame it sits in.
+    const ownedRootIds =
+      graph === null ? [] : selectionPageRootIds(graph, selectedEntityIds);
     if (graph !== null) {
-      // A crystal run owns the page roots the selection lives under, in page
-      // order — selecting a heading hands the run the frame it sits in.
-      const rootOrder = graph.getRootIds();
-      const selectedRoots = new Set<string>();
-      for (const nodeId of selectedEntityIds) {
-        let cursor = graph.getNode(nodeId);
-        while (cursor !== undefined && cursor.parentId !== null)
-          cursor = graph.getNode(cursor.parentId);
-        if (cursor !== undefined) selectedRoots.add(cursor.id);
-      }
-      for (const rootId of rootOrder)
-        if (selectedRoots.has(rootId)) ownedRootIds.push(rootId);
       for (const [nodeId, node] of graph.getAllNodes()) {
         if (node.components.appearance.locked) protectedEntityIds.push(nodeId);
       }

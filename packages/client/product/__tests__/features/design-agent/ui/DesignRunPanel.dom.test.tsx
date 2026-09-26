@@ -5,7 +5,7 @@ import type {
 } from '@repo/api-contracts';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
 import type {
   DesignRunCommandIntentV2,
@@ -21,6 +21,16 @@ import type {
   DesignRunReviewStateV2,
   DesignRunStartOptionsV2,
 } from '@/features/design-agent/ui/types';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  agentOriginFor,
+  releaseAgentOrigins,
+} from '@/features/editor/core/workspace/agentOrigins';
 import { reviewFixture } from '../_reviewFixtures';
 import { digest, snapshot, terminalEvent } from '../_eventFixtures';
 
@@ -1002,5 +1012,130 @@ describe('DesignRunPanel', () => {
       screen.getByText(/Compensation receipts: compensation-1/),
     ).toBeTruthy();
     expect(screen.getByText(/Residual effects: residual-1/)).toBeTruthy();
+  });
+});
+
+describe('DesignRunPanel for a crystal run', () => {
+  let doc: WorkspaceDoc;
+  let detachScene: () => void;
+
+  function frame(id: string, name: string) {
+    return {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id,
+      name,
+    };
+  }
+
+  /** One agent step, applied the way the realtime client applies it. */
+  function agentStep(nodeId: string) {
+    const origin = agentOriginFor(doc, 'run-1', `Agent: ${nodeId}`);
+    doc.undo.stopCapturing();
+    doc.ydoc.transact(
+      () => doc.getPages()[0]!.sceneGraph.addNode(frame(nodeId, nodeId), null),
+      origin,
+    );
+    doc.undo.stopCapturing();
+  }
+
+  const crystalState = () =>
+    sessionState({
+      viewState: createDesignRunViewState(
+        snapshot({
+          status: 'GENERATING',
+          authoring: 'crystal',
+          ownedRootIds: ['hero'],
+        }),
+      ),
+    });
+
+  beforeEach(async () => {
+    // The run's document: the one the view names, opened as the current one.
+    doc = await WorkspaceTesting.open({ workspaceId: 'document-1' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode(frame('hero', 'Hero'), null);
+    graph.addNode(frame('pricing', 'Pricing'), null);
+    graph.addNode(
+      { ...frame('title', 'Title'), parentId: 'pricing' },
+      'pricing',
+    );
+    setCurrentDoc(doc);
+    detachScene = attachSceneGraph(graph);
+  });
+
+  afterEach(async () => {
+    cleanup();
+    detachScene();
+    useSelectionStore.setState(useSelectionStore.getInitialState());
+    setCurrentDoc(null);
+    releaseAgentOrigins(doc);
+    await doc.destroy();
+  });
+
+  it('offers ownership and the timeline in place of candidates and review', () => {
+    renderPanel({
+      state: crystalState(),
+      allowedCommands: ['APPROVE', 'REJECT', 'CANCEL', 'GRANT_OWNERSHIP'],
+    });
+
+    expect(screen.getByRole('list', { name: 'Owned frames' }).textContent).toBe(
+      'Hero',
+    );
+    expect(screen.getByRole('region', { name: 'Run timeline' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Approve exact transaction' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Reject candidate' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Cancel design run' }),
+    ).toBeTruthy();
+  });
+
+  it('grants the frame the selection sits in', async () => {
+    const user = userEvent.setup();
+    useSelectionStore.getState().select({ kind: 'node', nodeId: 'title' });
+    const { dispatchCommand } = renderPanel({
+      state: crystalState(),
+      allowedCommands: ['GRANT_OWNERSHIP'],
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Give the agent this frame' }),
+    );
+    expect(dispatchCommand).toHaveBeenCalledWith({
+      kind: 'GRANT_OWNERSHIP',
+      rootIds: ['pricing'],
+    });
+  });
+
+  it('undoes the run down to the first edit of yours and says what it kept', async () => {
+    const user = userEvent.setup();
+    agentStep('a');
+    await doc.atomic('User edit', () =>
+      doc.getPages()[0]!.sceneGraph.updateComponent('a', 'transform', { x: 5 }),
+    );
+    agentStep('b');
+    renderPanel({ state: crystalState() });
+
+    await user.click(screen.getByRole('button', { name: 'Undo run' }));
+
+    const graph = doc.getPages()[0]!.sceneGraph;
+    expect(graph.getNode('b')).toBeUndefined();
+    expect(graph.getNode('a')?.components.transform.x).toBe(5);
+    expect(
+      (await screen.findByText(/Kept 1 of this run/)).textContent,
+    ).toContain('under your later edits');
+  });
+
+  it('cannot undo a run that left nothing on the undo stack', () => {
+    renderPanel({ state: crystalState() });
+    expect(
+      (screen.getByRole('button', { name: 'Undo run' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });
