@@ -13,6 +13,7 @@
  * ordinary small child through one code path.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { isApplePlatformUA } from '@repo/shared';
 import {
   createStandaloneSceneGraph,
   createTestComponentIndex,
@@ -109,6 +110,7 @@ function makeProvider(
   graph: SceneGraph,
   selectedIds: Set<string>,
   selectedTargets: SceneTarget[],
+  scale: number,
 ): CanvasStateProvider {
   // A logical instance layer is a selection this fixture must be able to hold
   // and report back, so the selection is kept as targets and the node-id view
@@ -130,7 +132,7 @@ function makeProvider(
     getGraph: () => graph,
     getComponentIndex: () => createTestComponentIndex(graph, 'page-1'),
     getSelection: () => targetSelection(selectedTargets),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getViewport: () => ({ x: 0, y: 0, scale }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
@@ -222,7 +224,11 @@ interface Setup {
   ctx: SharedEngineContext;
 }
 
-function setup(initialSelection: string[] = []): Setup {
+/**
+ * Zoom separates the drag threshold (world units) from the snap band (screen
+ * px), so a sub-threshold nudge can be a real write. See {@link pressAt}.
+ */
+function setup(initialSelection: string[] = [], scale = 1): Setup {
   const graph = createStandaloneSceneGraph();
   const add = (
     id: string,
@@ -308,13 +314,19 @@ function setup(initialSelection: string[] = []): Setup {
   add('soloSet', 'frame', { x: 1400, y: 0, width: 200, height: 200 }, null, {
     componentSet: { defaultVariantId: 'soloVariant', variantAxes: [] },
   });
-  add('soloVariant', 'frame', { x: 0, y: 0, width: 200, height: 200 }, 'soloSet', {
-    componentVariant: { coordinates: {} },
-  });
+  add(
+    'soloVariant',
+    'frame',
+    { x: 0, y: 0, width: 200, height: 200 },
+    'soloSet',
+    {
+      componentVariant: { coordinates: {} },
+    },
+  );
 
   const selectedIds = new Set<string>(initialSelection);
   const selectedTargets: SceneTarget[] = initialSelection.map(nodeSceneTarget);
-  const state = makeProvider(graph, selectedIds, selectedTargets);
+  const state = makeProvider(graph, selectedIds, selectedTargets, scale);
 
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
@@ -382,50 +394,88 @@ function instanceLayer(...path: string[]): SceneTarget {
   };
 }
 
+interface Keys {
+  shiftKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+}
+
+/** The deep-select modifier: Cmd on Apple, Ctrl elsewhere. */
+function primaryModifierEvent(): Keys {
+  return isApplePlatformUA(navigator.userAgent)
+    ? { metaKey: true }
+    : { ctrlKey: true };
+}
+
 function pointerEvent(
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
-  opts: {
-    clientX: number;
-    clientY: number;
-    shiftKey?: boolean;
-    altKey?: boolean;
-  },
+  opts: { clientX: number; clientY: number } & Keys,
 ): PointerEvent {
   return new PointerEvent(type, {
     clientX: opts.clientX,
     clientY: opts.clientY,
     shiftKey: opts.shiftKey ?? false,
     altKey: opts.altKey ?? false,
+    metaKey: opts.metaKey ?? false,
+    ctrlKey: opts.ctrlKey ?? false,
     button: 0,
     pointerId: 1,
     bubbles: true,
   });
 }
 
+/** The client point over a world `PRESS` point, with the viewport at the origin. */
+function pressAt(
+  point: { readonly x: number; readonly y: number },
+  scale: number,
+): { readonly x: number; readonly y: number } {
+  return { x: point.x * scale, y: point.y * scale };
+}
+
 /** Press and release at one point without moving — a completed CLICK. */
 async function click(
   s: Setup,
   point: { readonly x: number; readonly y: number },
-  opts: { shiftKey?: boolean; altKey?: boolean } = {},
+  opts: Keys = {},
 ): Promise<void> {
   const at = { clientX: point.x, clientY: point.y, ...opts };
   s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
   await s.handler.onPointerUp(pointerEvent('pointerup', at), s.canvas);
 }
 
-/** Press, travel well past MIN_DRAG_THRESHOLD, release — a completed DRAG. */
+/**
+ * Press, travel well past MIN_DRAG_THRESHOLD, release — a completed DRAG, with
+ * a short lead-in move first, as a real pointer emits.
+ */
 async function drag(
   s: Setup,
   from: { readonly x: number; readonly y: number },
   by: { readonly x: number; readonly y: number },
+  opts: Keys = {},
 ): Promise<void> {
-  const to = { clientX: from.x + by.x, clientY: from.y + by.y };
+  const to = { clientX: from.x + by.x, clientY: from.y + by.y, ...opts };
+  const via = {
+    clientX: from.x + Math.sign(by.x) * 2,
+    clientY: from.y + Math.sign(by.y) * 2,
+    ...opts,
+  };
   s.handler.onPointerDown(
-    pointerEvent('pointerdown', { clientX: from.x, clientY: from.y }),
+    pointerEvent('pointerdown', { clientX: from.x, clientY: from.y, ...opts }),
     s.canvas,
   );
+  s.handler.onPointerMove(pointerEvent('pointermove', via), s.canvas);
   s.handler.onPointerMove(pointerEvent('pointermove', to), s.canvas);
   await s.handler.onPointerUp(pointerEvent('pointerup', to), s.canvas);
+}
+
+/** Ids present in the graph, so a gesture's additions can be named exactly. */
+function nodeIds(s: Setup): Set<string> {
+  return new Set(s.graph.getAllNodes().keys());
+}
+
+function idsAddedSince(s: Setup, before: ReadonlySet<string>): string[] {
+  return [...s.graph.getAllNodes().keys()].filter((id) => !before.has(id));
 }
 
 /** Press and abandon the stream — no release the selection may settle on. */
@@ -471,6 +521,33 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
+  it('enters the child when the second press nudged too little to be a drag', async () => {
+    // At 2000%, a 10px nudge is half a world unit — under the per-axis world
+    // floor, so it moves nothing and is still the second click.
+    const s = setup([], 20);
+
+    await click(s, pressAt(PRESS.full, 20));
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+
+    const at = pressAt(PRESS.full, 20);
+    const nudged = { x: at.x + 10, y: at.y };
+    s.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: at.x, clientY: at.y }),
+      s.canvas,
+    );
+    s.handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: nudged.x, clientY: nudged.y }),
+      s.canvas,
+    );
+    await s.handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: nudged.x, clientY: nudged.y }),
+      s.canvas,
+    );
+
+    expect(transformOf(s, 'frame').x).toBe(0);
+    expect(s.selectedIds).toEqual(new Set(['full']));
+  });
+
   it('leaves a child below the threshold selectable with one click', async () => {
     const s = setup();
 
@@ -489,13 +566,65 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
 });
 
 describe('SelectionHandler — guarded entry, modifiers and containers', () => {
-  it('lets Alt-click bypass the guard and take the raw deep target', async () => {
+  it('Option-click follows the ordinary guarded click result', async () => {
+    // A press that never becomes a drag is a plain click: it lands on the parent.
     const s = setup();
 
     await click(s, PRESS.full, { altKey: true });
 
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+  });
+
+  it('leaves no copy behind when an Option press never becomes a drag', async () => {
+    const s = setup();
+    const before = nodeIds(s);
+
+    await click(s, PRESS.full, { altKey: true });
+
+    expect(idsAddedSince(s, before)).toEqual([]);
+  });
+
+  it('Cmd/Ctrl-click selects the deepest raw target', async () => {
+    // The primary modifier bypasses the guard and takes the literal hit.
+    const s = setup();
+
+    await click(s, PRESS.full, primaryModifierEvent());
+
     expect(s.state.select).toHaveBeenCalledWith([nodeSceneTarget('full')]);
     expect(s.selectedIds).toEqual(new Set(['full']));
+  });
+
+  it('Cmd/Ctrl drag without Option moves the deeply resolved target', async () => {
+    // The modifier picks the element once, at the press, for click and drag alike.
+    const s = setup();
+
+    await drag(s, PRESS.full, { x: 40, y: 40 }, primaryModifierEvent());
+
+    expect(transformOf(s, 'full')).toMatchObject({ x: 40, y: 40 });
+    expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('Cmd/Ctrl+Option drag duplicates the deeply resolved target', async () => {
+    // Primary picks the child, Option makes it a Duplicate; the parent is not copied.
+    const s = setup();
+    const before = nodeIds(s);
+
+    await drag(
+      s,
+      PRESS.full,
+      { x: 40, y: 40 },
+      {
+        ...primaryModifierEvent(),
+        altKey: true,
+      },
+    );
+
+    const added = idsAddedSince(s, before);
+    expect(added).toHaveLength(1);
+    expect(s.graph.getNode(added[0]!)?.type).toBe('rect');
+    // The source pair is untouched.
+    expect(transformOf(s, 'full')).toMatchObject({ x: 0, y: 0 });
+    expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
   });
 
   it('toggles the guarded parent on Shift-click without drilling', async () => {
@@ -521,12 +650,12 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set());
   });
 
-  it('still guards an ordinary click that follows an Alt bypass', async () => {
+  it('still guards an ordinary click that follows a primary-modifier bypass', async () => {
     const s = setup();
 
-    // Alt took the child outright. The next ordinary click is a FIRST click
-    // again — the bypass is not half of a double-click.
-    await click(s, PRESS.full, { altKey: true });
+    // The bypass took the child outright. The next ordinary click is a FIRST
+    // click again — the bypass is not half of a double-click.
+    await click(s, PRESS.full, primaryModifierEvent());
     expect(s.selectedIds).toEqual(new Set(['full']));
 
     await click(s, PRESS.full);
@@ -681,6 +810,17 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     expect(s.selectedIds).toEqual(new Set(['frame']));
     // The parent moved and the child rode along inside it: a child that had
     // been dragged itself would show the offset on its OWN local transform.
+    expect(transformOf(s, 'frame')).toMatchObject({ x: 40, y: 40 });
+    expect(transformOf(s, 'full')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('a selected parent grab ignores a hovered descendant', async () => {
+    // The selected parent's box owns the press even over the child, which
+    // rides along inside it.
+    const s = setup(['frame']);
+
+    await drag(s, PRESS.full, { x: 40, y: 40 });
+
     expect(transformOf(s, 'frame')).toMatchObject({ x: 40, y: 40 });
     expect(transformOf(s, 'full')).toMatchObject({ x: 0, y: 0 });
   });

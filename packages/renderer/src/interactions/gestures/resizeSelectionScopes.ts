@@ -19,7 +19,7 @@ import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBo
 import { selectionBoxPlacement } from '../selectionBoxPlacement';
 
 /** What snapping needs from the scene, or `null` while the gesture is not
- *  snapping at all — Shift held, the mod-key bypass, or a scale. */
+ *  snapping at all — the Control bypass, or a scale. */
 export interface ResizeSnapInput {
   readonly targets: SnapTarget[];
   /** Snap radius, already converted from screen pixels to world units. */
@@ -78,6 +78,7 @@ export function resizeSelectionScopes(
         getFreeEdges(handle, modifiers.alt),
         snap.targets,
         snap.threshold,
+        coupling,
       )
     : { correction: IDENTITY_AFFINE, guides: [] as SnapLine[] };
 

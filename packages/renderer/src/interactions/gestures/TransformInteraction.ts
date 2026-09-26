@@ -54,7 +54,7 @@ import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import { resizeCursorForWorldBox } from '../cursors/resizeCursor';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
-import { hasMod } from '@repo/shared';
+import { normalizeCanvasModifiers } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 import { resizeSelectionScopes } from './resizeSelectionScopes';
@@ -519,7 +519,7 @@ export class TransformInteraction implements CanvasInteraction {
         worldPoint.x - rotatePivot.x,
       );
     } else {
-      mode = hasMod(e) ? 'scale' : 'resize';
+      mode = 'resize';
       // A single constraint-less container (group) SCALES its contents on a
       // plain box-drag: it has no per-child constraints, so a "resize" of its
       // box means "scale the whole subtree". Data-driven: reads the flag, never
@@ -672,10 +672,11 @@ export class TransformInteraction implements CanvasInteraction {
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
-    // Ctrl (Cmd on macOS) temporarily disables snapping for this frame — the
-    // resize math runs un-snapped and the guides are cleared. Mirrors the drag
-    // path's `!hasMod(e)` bypass in NodeDragInteraction.
-    const snapBypass = hasMod(e);
+    const modifiers = normalizeCanvasModifiers(e);
+    // Physical Control skips snapping, as in a move; Cmd (Ctrl elsewhere)
+    // resizes a frame without reflowing its children by their constraints.
+    const snapBypass = modifiers.snapBypass;
+    const ignoreConstraints = modifiers.primary;
 
     const delta: Point = {
       x: worldPoint.x - startWorldCursor.x,
@@ -686,14 +687,10 @@ export class TransformInteraction implements CanvasInteraction {
     let updates: Map<string, Partial<TransformComponent>>;
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
-      // SNAPPING IS AN INPUT, NOT A REWRITE. It used to run after the fact,
-      // lifting the finished patches into world space and rescaling them about a
-      // corner; now it hands the gesture a correction the matrix takes on the
-      // left, so the box a guide catches is placed by the same composition the
-      // drag is. Shift and the mod-key bypass switch it off by not asking for
-      // it, and a SCALE never snaps.
+      // Snapping is a correction composed onto the gesture's matrix. Under Shift
+      // it stays proportional; the Control bypass and a scale skip it.
       const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
-      const snapping = mode === 'resize' && !shift && !snapBypass;
+      const snapping = mode === 'resize' && !snapBypass;
       const result = resizeSelectionScopes(
         scopeBoxes,
         handle,
@@ -781,7 +778,22 @@ export class TransformInteraction implements CanvasInteraction {
       string,
       { width: number; height: number }
     >();
-    if (this.state.constraintFrames) {
+    // Children previously reflowed this gesture go back to their committed box.
+    const constraintResetIds = new Set<string>();
+    if (this.state.constraintFrames && ignoreConstraints) {
+      for (const rootId of selectedIds) {
+        const rootUpdate = normalizedUpdates.get(rootId);
+        const rootSnap = this.state.constraintFrames.get(rootId);
+        if (!rootUpdate || !rootSnap) continue;
+        constraintSizes.set(rootId, {
+          width: rootUpdate.width ?? rootSnap.oldSize.width,
+          height: rootUpdate.height ?? rootSnap.oldSize.height,
+        });
+        for (const child of rootSnap.children) {
+          if (!selectedIds.has(child.id)) constraintResetIds.add(child.id);
+        }
+      }
+    } else if (this.state.constraintFrames) {
       const frames = this.state.constraintFrames;
       const cascade = (
         frameId: string,
@@ -846,6 +858,9 @@ export class TransformInteraction implements CanvasInteraction {
         presenceSource.set(id, patch);
         constraintChildIds.add(id);
       }
+    }
+    for (const id of constraintResetIds) {
+      if (!presenceSource.has(id)) presenceSource.set(id, {});
     }
 
     const pointUpdates = new Map<string, PointsComponent>();

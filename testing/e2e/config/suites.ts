@@ -261,6 +261,11 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   'specs/auth/sign-up-journey.e2e.ts': {
     platforms: ['web'],
   },
+  // Aims at and samples a node's own geometry mid-drag, which the macOS
+  // accessibility bridge does not always report correctly.
+  'specs/editor/transforms/option-drag-duplication.e2e.ts': {
+    automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
   'specs/editor/transforms/selection-transforms.e2e.ts': {
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
   },
