@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { expect } from '@wdio/globals';
 
 import { createHarness } from '../../../harness/index.ts';
-import { waitForUniqueByAccessibleName } from '../../../harness/core/accessibility/element.ts';
+import {
+  findAllByAccessibleName,
+  waitForUniqueByAccessibleName,
+} from '../../../harness/core/accessibility/element.ts';
 import {
   createFileTransport,
   FILE_OUTPUT_DIR,
@@ -40,7 +43,22 @@ async function clickNamed(name: string): Promise<void> {
   );
 }
 
+const LEAVE_EDITOR = 'Go to dashboard';
+
 describe('editor file — a design leaving and re-entering as .crystal', () => {
+  // Leave whatever editor the test ended in — pass or fail — so the next
+  // spec's scenario reset cold-opens the E2E workspace from the dashboard
+  // instead of cheap-resetting inside the imported one. Absent means the test
+  // already ended on the dashboard or project page.
+  afterEach(async () => {
+    const [back] = await findAllByAccessibleName(
+      harness.target,
+      harness.automationProfile,
+      LEAVE_EDITOR,
+    );
+    if (back !== undefined) await harness.input.clickControl(back);
+  });
+
   it('FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name', async () => {
     await harness.app.prepareScenario('empty');
     // A stale export from an earlier run would make Chrome write
@@ -49,7 +67,7 @@ describe('editor file — a design leaving and re-entering as .crystal', () => {
     await rm(join(FILE_OUTPUT_DIR, EXPORTED_FILE_NAME), { force: true });
 
     // The import lives on the project page, one level above the editor.
-    await clickNamed('Go to dashboard');
+    await clickNamed(LEAVE_EDITOR);
     await clickNamed(E2E_PROJECT_NAME);
     const importButton = await waitForUniqueByAccessibleName(
       harness.target,
@@ -92,9 +110,5 @@ describe('editor file — a design leaving and re-entering as .crystal', () => {
     expect([...exported.subarray(0, ZIP_SIGNATURE.length)]).toEqual([
       ...ZIP_SIGNATURE,
     ]);
-
-    // Leave the imported workspace, so the next spec's scenario reset opens the
-    // E2E workspace instead of rebuilding its scene inside this one.
-    await clickNamed('Go to dashboard');
   });
 });

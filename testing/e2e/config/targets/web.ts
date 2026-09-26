@@ -107,7 +107,9 @@ const capabilities = {
     args: ['--window-size=1200,800', '--force-color-profile=srgb'],
     // A product export is a browser download. Landing it in the harness's
     // export OUTPUT directory, without a save prompt, is what lets a file spec
-    // assert the file appeared through `listExportedFiles()`.
+    // assert the file appeared through `listExportedFiles()`. A LOCAL browser
+    // only: a remote session downloads on its own machine, where this path
+    // means nothing, and a spec waiting for the file would time out.
     prefs: {
       'download.default_directory': FILE_OUTPUT_DIR,
       'download.prompt_for_download': false,
