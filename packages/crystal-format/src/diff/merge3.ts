@@ -1,4 +1,4 @@
-import { canonicalJsonStringify } from '@repo/shared';
+import { sameCanonical as same } from '../model/canonical';
 import { parentKey } from '../model/document';
 import type { CrystalAttrs, CrystalDocument } from '../model/types';
 import { diff } from './diff';
@@ -15,8 +15,6 @@ export interface MergeResult { readonly patch: CrystalPatch; readonly conflicts:
 
 /** The fixed key used when both sides reorder the whole token-set list (no per-set id applies). */
 const TOKEN_SET_ORDER_KEY = 'tokenSetOrder';
-
-const same = (a: unknown, b: unknown): boolean => canonicalJsonStringify(a) === canonicalJsonStringify(b);
 
 type MoveOp = Extract<CrystalPatchOp, { readonly op: 'move' }>;
 

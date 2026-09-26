@@ -1,10 +1,10 @@
-import { canonicalJsonStringify } from '@repo/shared';
+import { canonicalString } from '../model/canonical';
 import { canonicalizeValue } from '../model/numbers';
 import type { CrystalAttrValue } from '../model/types';
 
 export function printAttrValue(value: CrystalAttrValue): string {
   if (typeof value === 'string') return JSON.stringify(value);
-  return `{${canonicalJsonStringify(canonicalizeValue(value))}}`;
+  return `{${canonicalString(canonicalizeValue(value))}}`;
 }
 
 export type ReadValueResult = { value: CrystalAttrValue; end: number } | { error: string; end: number };

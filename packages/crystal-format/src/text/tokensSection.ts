@@ -1,4 +1,4 @@
-import { canonicalJsonStringify } from '@repo/shared';
+import { canonicalString } from '../model/canonical';
 import type { TokenType, TokenValue } from '@repo/engine/tokens';
 import type { CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../model/types';
 import { printAttrValue } from './values';
@@ -15,7 +15,7 @@ const DESCRIPTION = /\s--\s("(?:[^"\\]|\\.)*")$/;
 export function printTokenLine(token: CrystalToken): string {
   const { type: _type, ...rest } = token.value as TokenValue & { source?: string; modifier?: unknown; parts?: unknown };
   const onlySource = rest.source !== undefined && rest.modifier === undefined && rest.parts === undefined;
-  const value = onlySource ? JSON.stringify(rest.source) : canonicalJsonStringify(rest);
+  const value = onlySource ? JSON.stringify(rest.source) : canonicalString(rest);
   const description = token.description === undefined ? '' : ` -- ${JSON.stringify(token.description)}`;
   return `${token.path}: ${token.type} = ${value}${description}`;
 }

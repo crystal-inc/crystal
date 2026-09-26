@@ -22,7 +22,8 @@ import {
   type Fill,
   type Stroke,
 } from '@repo/paint';
-import { canonicalJsonStringify, perCornerValue, uniformValue } from '@repo/shared';
+import { perCornerValue, uniformValue } from '@repo/shared';
+import { canonicalString } from './canonical';
 import { canonicalNumber, canonicalizeValue } from './numbers';
 import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
 
@@ -659,7 +660,7 @@ function typeDefaults(type: NodeType): ReadonlyMap<string, string> {
   cached = new Map(
     ATTR_SPECS.flatMap((spec) => {
       const value = (spec as AttrSpec).read(fresh);
-      return value === undefined ? [] : [[spec.attr, canonicalJsonStringify(canonicalizeValue(value))] as const];
+      return value === undefined ? [] : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
     }),
   );
   defaultsByType.set(type, cached);
@@ -677,7 +678,7 @@ export function attrsFromComponents(type: NodeType, name: string, components: No
     const raw = spec.read(components);
     if (raw === undefined) continue;
     const value = canonicalizeValue(raw);
-    const nonDefault = !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalJsonStringify(value);
+    const nonDefault = !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalString(value);
     entries.push({ spec, value, nonDefault });
   }
 

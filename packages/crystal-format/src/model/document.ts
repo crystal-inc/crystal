@@ -1,4 +1,4 @@
-import { canonicalJsonStringify } from '@repo/shared';
+import { canonicalString } from './canonical';
 import type { CrystalDocument, CrystalNode, ParentKey } from './types';
 
 export function parentKey(pageId: string, parentId: string | null): ParentKey {
@@ -70,7 +70,7 @@ export function documentFingerprint(doc: CrystalDocument): string {
     .filter(([, ids]) => ids.length > 0)
     .sort(([keyA], [keyB]) => (keyA < keyB ? -1 : keyA > keyB ? 1 : 0))
     .map(([key, ids]) => [key, ids]);
-  return canonicalJsonStringify({
+  return canonicalString({
     version: doc.version,
     baseFontSize: doc.baseFontSize,
     tokenSets: doc.tokenSets,
