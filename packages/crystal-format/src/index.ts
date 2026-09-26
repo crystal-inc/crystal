@@ -38,7 +38,7 @@ export {
 } from './scene/applyPatch';
 export { CrystalProjection } from './scene/CrystalProjection';
 export { collectAssets, restoreAssets } from './scene/assets';
-export { window, type WindowOptions, type WindowResult } from './window/window';
+export { readWindow, type WindowOptions, type WindowResult } from './window/window';
 export {
   pack,
   unpack,

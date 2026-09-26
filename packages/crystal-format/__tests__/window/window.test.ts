@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyDocument, withNode } from '../../src/model/document';
 import type { CrystalDocument, CrystalNode } from '../../src/model/types';
 import { parse } from '../../src/text/parse';
-import { window } from '../../src/window/window';
+import { readWindow } from '../../src/window/window';
 
 const node = (id: string, pageId: string, parentId: string | null, x: number, y: number, extra: Record<string, unknown> = {}): CrystalNode => ({
   id, type: id.startsWith('f') || id.startsWith('set') || id.startsWith('v') ? 'frame' : 'rect', pageId, parentId, attrs: { name: id, x, y, w: 10, h: 10, ...extra }, text: null,
@@ -24,7 +24,7 @@ function build(): CrystalDocument {
   return doc;
 }
 
-describe('window', () => {
+describe('readWindow', () => {
   it('expands focus, ancestors and nearest siblings within budget; collapses the rest; pulls component pages', () => {
     // Measured: with only focus + its ancestor 'f1' + the referenced set expanded (everything
     // else on both pages collapsed to one line), `window`'s own baseline render — the `used`
@@ -36,7 +36,7 @@ describe('window', () => {
     // marginal cost of 63 and needs 1030 to be admitted. 1000 sits in between: it clears the
     // baseline so 'near'/'mid'/'far' are admitted, but stays below 1030 so 'f2' — and therefore
     // 'f2child' — never appears.
-    const { text, includedIds, collapsedIds } = window(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+    const { text, includedIds, collapsedIds } = readWindow(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
     expect(text).toContain('<Tokens id="core"');
     expect(includedIds.has('focus')).toBe(true);
     expect(includedIds.has('inst')).toBe(true);
@@ -55,32 +55,32 @@ describe('window', () => {
     // Measured: with a 100_000 char budget every candidate fits, including 'f2' (a root-level
     // sibling of the focus's ancestor 'f1', at distance ~7057) along with its child 'f2child',
     // so the fully-expanded text.length is 1030.
-    const wide = window(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
+    const wide = readWindow(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 100_000 });
     expect(wide.includedIds.has('far')).toBe(true);
     // Measured: at a 700 char budget the mandatory part alone (focus + ancestors + the
     // referenced set) already renders to 967 chars — the baseline `used` total — so no
     // candidate is ever evaluated as affordable: not 'far', and not even a zero-cost leaf
     // like 'near' or 'mid' (their marginal cost is 0, but `used(967) + 0 <= 700` is still
     // false). Only the mandatory nodes are included.
-    const tight = window(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 700 });
+    const tight = readWindow(build(), { pageId: 'p1', focusIds: ['focus'], maxChars: 700 });
     expect(tight.includedIds.has('focus')).toBe(true);
     expect(tight.includedIds.has('far')).toBe(false);
     expect(tight.text.length).toBeLessThanOrEqual(wide.text.length);
   });
 
   it('with no focus, prints the page as a map of collapsed roots', () => {
-    const { includedIds, collapsedIds } = window(build(), { pageId: 'p1', focusIds: [], maxChars: 10_000 });
+    const { includedIds, collapsedIds } = readWindow(build(), { pageId: 'p1', focusIds: [], maxChars: 10_000 });
     expect(includedIds.size).toBe(0);
     expect(collapsedIds).toEqual(new Set(['f1', 'f2']));
   });
 
   it('prints the focus page first even when the document lists it after the referenced page', () => {
-    // `pages` is pure metadata order — it must not leak into which page window() treats as
+    // `pages` is pure metadata order — it must not leak into which page readWindow() treats as
     // "the" focus page or the order it prints them in. `print` (fixed alongside this test)
     // now prints `pageIds` in the order given rather than in `doc.pages` order; this checks
-    // that window() actually supplies that order (focus page first, referenced pages after).
+    // that readWindow() actually supplies that order (focus page first, referenced pages after).
     const reordered: CrystalDocument = { ...build(), pages: [{ id: 'lib', name: 'Library' }, { id: 'p1', name: 'Home' }] };
-    const { text } = window(reordered, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
+    const { text } = readWindow(reordered, { pageId: 'p1', focusIds: ['focus'], maxChars: 1000 });
     const p1Index = text.indexOf('<Page id="p1"');
     const libIndex = text.indexOf('<Page id="lib"');
     expect(p1Index).toBeGreaterThanOrEqual(0);
@@ -122,7 +122,7 @@ describe('window', () => {
     // allowance for bringing 'components' in for the first time. The true combined marginal
     // cost (~619) is evaluated as ONE number before anything is admitted, so at maxChars: 500
     // — the exact budget from the review's probe — 'big' is rejected in full.
-    const result = window(doc, { pageId: 'home', focusIds: ['focus'], maxChars: 500 });
+    const result = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: 500 });
 
     for (const id of result.includedIds) {
       expect(result.text).toContain(`id="${id}"`);
@@ -155,7 +155,7 @@ describe('window', () => {
     // since a childless node's marginal cost is 0. At exactly maxChars: 543, both leaves are
     // admitted (0 marginal cost never needs headroom) while 'bigNear' (marginal 310) and
     // 'smallFar' (marginal 58) are both still unaffordable.
-    const atBaseline = window(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 543 });
+    const atBaseline = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 543 });
     expect(atBaseline.includedIds.has('leafA')).toBe(true);
     expect(atBaseline.includedIds.has('leafB')).toBe(true);
     expect(atBaseline.includedIds.has('bigNear')).toBe(false);
@@ -165,10 +165,60 @@ describe('window', () => {
     // tried first (nearest) and rejected (543 + 310 = 853 > 601), and the OLD `break`-on-first-
     // miss loop would have stopped right there. The fixed loop `continue`s past it and reaches
     // 'smallFar' next, admitting it because 543 + 58 = 601 fits.
-    const tighter = window(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 601 });
+    const tighter = readWindow(doc, { pageId: 'p1', focusIds: ['focus'], maxChars: 601 });
     expect(tighter.includedIds.has('leafA')).toBe(true);
     expect(tighter.includedIds.has('leafB')).toBe(true);
     expect(tighter.includedIds.has('bigNear')).toBe(false);
     expect(tighter.includedIds.has('smallFar')).toBe(true);
   });
+
+  describe('a component set nested inside a collapsed Section', () => {
+    const section = (id: string, pageId: string, parentId: string | null): CrystalNode => ({
+      id, type: 'section', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 500, h: 500 }, text: null,
+    });
+    const frame = (id: string, pageId: string, parentId: string | null, extra: Record<string, unknown> = {}): CrystalNode => ({
+      id, type: 'frame', pageId, parentId, attrs: { name: id, x: 0, y: 0, w: 10, h: 10, ...extra }, text: null,
+    });
+    function nested(focusIsInstance: boolean): CrystalDocument {
+      let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'home', name: 'Home' }, { id: 'lib', name: 'Library' }] };
+      doc = withNode(doc, frame('root', 'home', null));
+      doc = withNode(doc, focusIsInstance ? frame('focus', 'home', 'root', { of: 'btnV', ofSet: 'btnSet' }) : frame('focus', 'home', 'root'));
+      doc = withNode(doc, frame('sib', 'home', 'root'));
+      doc = withNode(doc, frame('sibInst', 'home', 'sib', { of: 'btnV', ofSet: 'btnSet' }));
+      doc = withNode(doc, section('buttons', 'lib', null));
+      doc = withNode(doc, frame('btnSet', 'lib', 'buttons', { axes: [], defaultVariant: 'btnV' }));
+      doc = withNode(doc, frame('btnV', 'lib', 'btnSet', { variant: {} }));
+      doc = withNode(doc, frame('unrelated', 'lib', 'buttons'));
+      doc = withNode(doc, frame('unrelatedChild', 'lib', 'unrelated'));
+      return doc;
+    }
+
+    it('prints the set (and the Section holding it) when the focus references it', () => {
+      const result = readWindow(nested(true), { pageId: 'home', focusIds: ['focus'], maxChars: 10 });
+      for (const id of result.includedIds) expect(result.text).toContain(`id="${id}"`);
+      expect(result.includedIds.has('btnSet')).toBe(true);
+      expect(result.includedIds.has('buttons')).toBe(true);
+      expect(result.text).toContain('<ComponentSet id="btnSet"');
+      expect(result.text).toContain('<Variant id="btnV"');
+      expect(result.collapsedIds.has('unrelated')).toBe(true);
+      expect(result.text).not.toContain('unrelatedChild');
+    });
+
+    it('charges a candidate for the set AND its ancestors, admitting it only when that fits', () => {
+      const doc = nested(false);
+      const wide = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: 100_000 });
+      expect(wide.includedIds.has('sib')).toBe(true);
+      expect(wide.includedIds.has('btnSet')).toBe(true);
+      for (const id of wide.includedIds) expect(wide.text).toContain(`id="${id}"`);
+      // The admission arithmetic is exact: the text it predicts is the text it prints.
+      expect(wide.text.length).toBeLessThanOrEqual(100_000);
+      const exact = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: wide.text.length });
+      expect(exact.includedIds.has('btnSet')).toBe(true);
+      const short = readWindow(doc, { pageId: 'home', focusIds: ['focus'], maxChars: wide.text.length - 1 });
+      expect(short.includedIds.has('sib')).toBe(false);
+      expect(short.includedIds.has('btnSet')).toBe(false);
+      for (const id of short.includedIds) expect(short.text).toContain(`id="${id}"`);
+    });
+  });
 });
+
