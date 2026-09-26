@@ -289,6 +289,47 @@ describe('AutoLayout distribution control', () => {
     ).toBe('true');
   });
 
+  it('toggles Fixed and Auto gap with X while the alignment grid has focus', async () => {
+    const { user, readFlex, doc } = await renderDetails({
+      layout: { ...baseLayout, direction: 'horizontal' },
+    });
+    const grid = screen.getByRole('group', { name: 'Alignment' });
+    expect(grid.getAttribute('aria-keyshortcuts')).toBe('X');
+
+    // Focus outside the grid: X is ordinary input, not a shortcut.
+    await user.click(screen.getByLabelText('Gap'));
+    await user.keyboard('{Escape}');
+    await user.keyboard('x');
+    expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Top Left alignment' }),
+    );
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+
+    await user.keyboard('x');
+    await waitFor(() =>
+      expect(readFlex()?.distribution).toEqual({ mode: 'between', gap: 8 }),
+    );
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    // Auto re-renders the grid as rows; focus one of them and toggle back.
+    await user.click(screen.getByRole('button', { name: 'Top alignment' }));
+    doc.undo.stopCapturing();
+    await user.keyboard('x');
+    await waitFor(() =>
+      expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 }),
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Top Left alignment' }),
+    );
+    await user.keyboard('{Meta>}x{/Meta}');
+    await user.keyboard('{Control>}x{/Control}');
+    expect(readFlex()?.distribution).toEqual({ mode: 'packed', gap: 8 });
+  });
+
   it.each(['NaN', 'Infinity', '1e309'])(
     'treats invalid gap %s as a public transactional no-op',
     async (typed) => {

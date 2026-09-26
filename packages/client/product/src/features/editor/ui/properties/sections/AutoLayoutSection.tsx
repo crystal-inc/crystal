@@ -169,6 +169,16 @@ export function AutoLayoutDetails({
       : layout!.distribution;
   const gapMode = layout!.gapMode;
   const autoGap = gapMode === 'auto';
+  const gapModeAvailability = selection.property(
+    PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
+  );
+  // Figma's X in the alignment box: same write as the Gap mode select.
+  const toggleAutoSpacing = () => {
+    if (isMixed(layout!.direction) || isMixed(gapMode)) return;
+    if (!gapModeAvailability.supported) return;
+    if (!gapModeAvailability.decision.enabled) return;
+    setDistribution(autoGap ? 'packed' : 'between');
+  };
   const gapModeOptions: SelectOption[] = [
     {
       value: 'fixed',
@@ -291,6 +301,7 @@ export function AutoLayoutDetails({
                 direction={layout!.direction}
                 autoSpacing={autoGap}
                 onChange={setAlignment}
+                onToggleAutoSpacing={toggleAutoSpacing}
               />
             </PropertyDecisionBoundary>
             {/* The row gap must not stretch the grid: reserve its 34px row. */}
