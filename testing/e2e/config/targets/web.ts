@@ -34,6 +34,7 @@ import {
   type PreparedE2EAccount,
 } from '../e2eAccount.ts';
 import { signInPage } from '../../harness/core/lifecycle/signIn.ts';
+import { FILE_OUTPUT_DIR } from '../../harness/core/files.ts';
 import {
   provisionTestAccount,
   startAuthStack,
@@ -104,6 +105,13 @@ const capabilities = {
     // same paint as different colours, and a spec asserting one constant on
     // both could only ever be right on one of them.
     args: ['--window-size=1200,800', '--force-color-profile=srgb'],
+    // A product export is a browser download. Landing it in the harness's
+    // export OUTPUT directory, without a save prompt, is what lets a file spec
+    // assert the file appeared through `listExportedFiles()`.
+    prefs: {
+      'download.default_directory': FILE_OUTPUT_DIR,
+      'download.prompt_for_download': false,
+    },
   },
 } satisfies WebdriverIO.Capabilities;
 export const session = composeSessionConfig({ remote, capabilities });

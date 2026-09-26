@@ -287,6 +287,19 @@ only these two public lifecycle journeys.
 
 ---
 
+## editor / file — a design leaving and re-entering as .crystal
+
+Web only: the journey crosses the browser's file transport — a hidden upload
+input on the way in and a download on the way out. The committed input is
+`fixtures/documents/round-trip.crystal`, written by
+`scripts/writeCrystalFixture.ts`.
+
+| test | what it checks |
+| --- | --- |
+| `FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name` | importing the file from the project page opens it as a new workspace named after the file, a layer inside it can be selected, and Export .crystal from the editor's crumbs downloads a `.crystal` container under the workspace's name |
+
+---
+
 ## editor / tokens — every Token type, every reachable property
 
 The suite a designer's own hands would run: found a Set, write a Token, choose a
