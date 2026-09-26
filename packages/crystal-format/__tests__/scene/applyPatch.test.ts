@@ -321,4 +321,121 @@ describe('applyPatch', () => {
     const after = fromWorkspace(doc);
     expect(childrenOf(after, 'node:child')).toEqual(['grandchild']);
   });
+
+  it('restores the original name when a rejected token-set rename would otherwise commit the temporary name', async () => {
+    const { model } = await open('ap-21');
+    void model;
+    await applyPatch(
+      doc,
+      [
+        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 0 },
+        { op: 'tokenSet', action: 'add', set: { id: 'c', name: 'C', status: 'enabled', tokens: [] }, index: 1 },
+      ],
+      { label: 'seed' },
+    );
+    const result = await applyPatch(doc, [{ op: 'tokenSet', action: 'update', id: 'a', name: 'C' }], { label: 'bad rename' });
+    expect(result.rejected).toHaveLength(1);
+    expect(result.rejected[0]!.reason).toBe('engine-error');
+    expect(doc.tokenStore.getSet('a')?.name).toBe('A');
+  });
+
+  it('picks a temp name unique against a pre-existing crystal-tmp- collision, so a swap still lands cleanly', async () => {
+    const { model } = await open('ap-22');
+    void model;
+    await applyPatch(
+      doc,
+      [
+        { op: 'tokenSet', action: 'add', set: { id: 'other', name: 'crystal-tmp-a', status: 'enabled', tokens: [] }, index: 0 },
+        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 1 },
+        { op: 'tokenSet', action: 'add', set: { id: 'b', name: 'B', status: 'enabled', tokens: [] }, index: 2 },
+      ],
+      { label: 'seed' },
+    );
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'tokenSet', action: 'update', id: 'a', name: 'B' },
+        { op: 'tokenSet', action: 'update', id: 'b', name: 'A' },
+      ],
+      { label: 'swap' },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(doc.tokenStore.getSet('other')?.name).toBe('crystal-tmp-a'); // untouched
+    expect(doc.tokenStore.getSet('a')?.name).toBe('B');
+    expect(doc.tokenStore.getSet('b')?.name).toBe('A');
+  });
+
+  it('reports an engine-error rejection instead of aborting the whole patch when a same-page moveNode throws', async () => {
+    const { page, model } = await open('ap-23');
+    let target = withNode(model, node('f', page, null, 'frame'));
+    target = withNode(target, node('c', page, 'f'));
+    target = withNode(target, node('ok', page, null));
+    await applyPatch(doc, diff(model, target), { label: 'seed' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    const spy = vi.spyOn(graph, 'moveNode').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    let result: Awaited<ReturnType<typeof applyPatch>>;
+    try {
+      result = await applyPatch(
+        doc,
+        [
+          { op: 'move', id: 'c', pageId: page, parentId: null, index: 0 },
+          { op: 'set', id: 'ok', attrs: { x: 5 }, unset: [] },
+        ],
+        { label: 'move' },
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['c', 'engine-error']]);
+    // the rest of the patch still applied — the throw did not abort the whole atomic
+    expect(fromWorkspace(doc).nodes.get('ok')?.attrs.x).toBe(5);
+  });
+
+  it('continues applying remaining theme groups after one fails, and counts the op applied only when nothing failed', async () => {
+    const { model } = await open('ap-24');
+    const target: CrystalDocument = {
+      ...model,
+      themeGroups: [
+        { id: 'bad', name: 'Bad{Name}', activeThemeId: null, themes: [] },
+        { id: 'good', name: 'Good', activeThemeId: 'y', themes: [{ id: 'y', name: 'Y', sets: {} }] },
+      ],
+    };
+    const result = await applyPatch(doc, [{ op: 'themes', groups: target.themeGroups }], { label: 'themes' });
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['bad', 'engine-error']]);
+    expect(result.applied).toBe(0);
+    expect(doc.tokenStore.getTokenThemeGroup('good')).toBeDefined();
+    expect(doc.tokenStore.getActiveTokenThemes().get('good')).toBe('y');
+  });
+
+  it('reports an engine-error rejection when restoring an active theme fails after a status update', async () => {
+    const { model } = await open('ap-25');
+    const seeded: CrystalDocument = {
+      ...model,
+      tokenSets: [
+        { id: 'core', name: 'Core', status: 'enabled', tokens: [] },
+        { id: 'brand', name: 'Brand', status: 'disabled', tokens: [] },
+      ],
+      themeGroups: [
+        {
+          id: 'g',
+          name: 'G',
+          activeThemeId: 'light',
+          themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled', brand: 'disabled' } }],
+        },
+      ],
+    };
+    await applyPatch(doc, diff(model, seeded), { label: 'seed' });
+    const spy = vi.spyOn(doc.tokenStore, 'setActiveTokenTheme').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    let result: Awaited<ReturnType<typeof applyPatch>>;
+    try {
+      result = await applyPatch(doc, [{ op: 'tokenSet', action: 'update', id: 'core', status: 'reference-only' }], { label: 'status' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['g', 'engine-error']]);
+  });
 });
