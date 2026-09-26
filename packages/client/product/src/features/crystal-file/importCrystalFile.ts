@@ -1,0 +1,60 @@
+import { applyPatch, diff, fromWorkspace, parse, restoreAssets, unpack } from '@repo/crystal-format';
+import type { ImportWarning } from '@repo/engine/import';
+import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
+import { registerImportedWorkspace } from '@/features/workspace-catalog';
+import {
+  applyRejectionWarnings,
+  countRoundedGeometry,
+  CrystalImportError,
+  parseErrorMessage,
+  roundedGeometryWarning,
+} from './crystalImportReport';
+
+export interface CrystalImportResult {
+  readonly workspaceId: string;
+  readonly warnings: readonly ImportWarning[];
+  readonly dispose: () => void;
+}
+
+export interface ImportCrystalFileOptions {
+  readonly catalog: WorkspaceCatalog;
+  readonly location: WorkspaceLocation;
+  readonly generateId?: () => string;
+  readonly now?: () => number;
+}
+
+export function crystalWorkspaceName(fileName: string): string {
+  return fileName.replace(/\.crystal$/i, '') || 'Imported design';
+}
+
+/**
+ * Imports a `.crystal` container as a NEW workspace. The container and its
+ * design text are validated first, so a refused file creates nothing; what
+ * the workspace could not take is reported as warnings instead.
+ */
+export async function importCrystalFile(
+  file: File,
+  options: ImportCrystalFileOptions,
+): Promise<CrystalImportResult> {
+  const unpacked = unpack(new Uint8Array(await file.arrayBuffer()));
+  if (!unpacked.ok) throw new CrystalImportError('container', `Not a valid .crystal file: ${unpacked.error}`);
+  const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
+  if (!parsed.ok) throw new CrystalImportError('parse', parseErrorMessage(parsed.diagnostics), parsed.diagnostics);
+
+  const warnings: ImportWarning[] = [];
+  const rounded = roundedGeometryWarning(countRoundedGeometry(parsed.doc));
+  if (rounded) warnings.push(rounded);
+  const { workspaceId, dispose } = await registerImportedWorkspace({
+    ...options,
+    workspaceName: crystalWorkspaceName(file.name),
+    populate: async (doc) => {
+      restoreAssets(doc, unpacked.bundle);
+      const result = await applyPatch(doc, diff(fromWorkspace(doc), parsed.doc), {
+        label: 'Import .crystal',
+        authority: { kind: 'user' },
+      });
+      warnings.push(...applyRejectionWarnings(result.rejected));
+    },
+  });
+  return { workspaceId, warnings, dispose };
+}
