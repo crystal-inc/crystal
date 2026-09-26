@@ -1120,6 +1120,32 @@ describe('DesignRunPanel for a crystal run', () => {
     });
   });
 
+  it('refuses to hand over frames past the ownership bound, and says why', async () => {
+    const user = userEvent.setup();
+    useSelectionStore.getState().select({ kind: 'node', nodeId: 'title' });
+    const { dispatchCommand } = renderPanel({
+      state: crystalState(),
+      allowedCommands: ['GRANT_OWNERSHIP'],
+      commandAvailability: (intent) =>
+        intent.kind === 'GRANT_OWNERSHIP'
+          ? { enabled: false, reason: 'OWNERSHIP_LIMIT_REACHED' }
+          : { enabled: true, reason: null },
+    });
+
+    const grant = screen.getByRole('button', {
+      name: 'Give the agent this frame',
+    }) as HTMLButtonElement;
+    expect(grant.disabled).toBe(true);
+    expect(
+      screen.getByText(/can own at most 256 frames/).textContent,
+    ).toContain('Select fewer frames');
+    expect(grant.getAttribute('aria-describedby')).toBe(
+      screen.getByText(/can own at most 256 frames/).id,
+    );
+    await user.click(grant);
+    expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+
   it('undoes the run down to the first edit of yours and says what it kept', async () => {
     const user = userEvent.setup();
     agentStep('a');

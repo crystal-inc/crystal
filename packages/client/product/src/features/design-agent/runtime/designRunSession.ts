@@ -97,7 +97,12 @@ export type DesignRunCommandBindingReasonV2 =
   /** Only a crystal-authoring run owns page roots. */
   | 'CRYSTAL_AUTHORING_UNAVAILABLE'
   /** The run has ended, or is committing or reconciling, and writes no more. */
-  | 'RUN_NOT_WRITING';
+  | 'RUN_NOT_WRITING'
+  /** The grant would take the run past the frames one run may own. */
+  | 'OWNERSHIP_LIMIT_REACHED';
+
+/** How many page roots one crystal run may own (the contract's `ownedRootIds` bound). */
+export const MAX_RUN_OWNED_ROOTS = 256;
 
 export type DesignRunCommandAvailabilityV2 =
   | Readonly<{ enabled: true; reason: null }>
@@ -272,10 +277,16 @@ function availabilityFor(
     case 'GRANT_OWNERSHIP':
       if (view.authoring !== 'crystal')
         return disabled('CRYSTAL_AUTHORING_UNAVAILABLE');
-      return view.outcome !== null ||
+      if (
+        view.outcome !== null ||
         view.status === 'COMMITTING' ||
         view.status === 'RECONCILING'
-        ? disabled('RUN_NOT_WRITING')
+      )
+        return disabled('RUN_NOT_WRITING');
+      // The server refuses the whole grant past the bound; say so before sending it.
+      return new Set([...view.ownedRootIds, ...intent.rootIds]).size >
+        MAX_RUN_OWNED_ROOTS
+        ? disabled('OWNERSHIP_LIMIT_REACHED')
         : ENABLED;
     default:
       return assertNever(intent);

@@ -126,6 +126,40 @@ describe('DesignRunSessionV2 · crystal runs', () => {
     }
   });
 
+  it('refuses a grant that would take the run past 256 owned frames, counting each frame once', async () => {
+    const owned = Array.from({ length: 250 }, (_, index) => `owned-${index}`);
+    const { session, transport } = await startedSession(
+      crystalSnapshot({ ownedRootIds: owned }),
+    );
+    try {
+      const atBound = {
+        kind: 'GRANT_OWNERSHIP',
+        rootIds: [
+          ...owned.slice(0, 10),
+          ...Array.from({ length: 6 }, (_, index) => `new-${index}`),
+        ],
+      } as const;
+      expect(session.commandAvailability(atBound)).toEqual({
+        enabled: true,
+        reason: null,
+      });
+      const over = {
+        kind: 'GRANT_OWNERSHIP',
+        rootIds: Array.from({ length: 7 }, (_, index) => `new-${index}`),
+      } as const;
+      expect(session.commandAvailability(over)).toEqual({
+        enabled: false,
+        reason: 'OWNERSHIP_LIMIT_REACHED',
+      });
+      await expect(session.dispatchCommand(over)).rejects.toBeInstanceOf(
+        DesignRunCommandBindingError,
+      );
+      expect(transport.command).not.toHaveBeenCalled();
+    } finally {
+      await session.disposeApplication();
+    }
+  });
+
   it.each([
     ['a candidate run', snapshot(), 'CRYSTAL_AUTHORING_UNAVAILABLE'],
     [
