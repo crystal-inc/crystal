@@ -14,6 +14,7 @@ export * from './ai/contract';
 export * from './canvas-autocomplete/contract';
 export * from './profile/contract';
 export * from './workspace-realtime/protocol';
+export * from './workspace-realtime/author';
 
 /**
  * The namespaced registry of every backend feature's contract — the ONE shape the server mounts
