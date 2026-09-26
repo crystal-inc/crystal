@@ -25,22 +25,6 @@ export const env = createEnv({
     // Base URL of the `server` backend. The web-import capture client
     // points its oRPC RPCLink at `${VITE_API_URL}/rpc`.
     VITE_API_URL: z.string().url().default('http://localhost:3001'),
-    // Exact identity-provider start URL supplied by the product host.
-    VITE_AUTH_SIGN_IN_URL: z
-      .string()
-      .url()
-      .refine((value) => {
-        try {
-          const url = new URL(value);
-          return (
-            url.protocol === 'https:' ||
-            (url.protocol === 'http:' && url.hostname === 'localhost')
-          );
-        } catch {
-          return false;
-        }
-      }, 'Sign-in requires HTTPS or the local identity provider')
-      .optional(),
     // Opt-in query tooling. OFF unless explicitly set to 'true'.
     VITE_QUERY_DEVTOOLS: z.enum(['true', 'false']).optional(),
     VITE_LOCAL_DOCUMENT_CONNECTION: z.enum(['true', 'false']).optional(),

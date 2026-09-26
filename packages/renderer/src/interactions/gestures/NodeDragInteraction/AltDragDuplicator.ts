@@ -57,7 +57,10 @@ export class AltDragDuplicator {
    */
   tryConsume(point: Point): string | null {
     if (this.sourceNodeIds.length === 0 || !this.primaryId) return null;
-    const info = this.tracker.update(point);
+    const info = this.tracker.update(
+      point,
+      this.context.state.getViewport().scale,
+    );
     if (!info || !info.pastThreshold) return null;
 
     const staged = duplicateAllForDrag(

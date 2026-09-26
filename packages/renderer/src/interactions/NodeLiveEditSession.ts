@@ -136,35 +136,83 @@ class NodeLiveEditProjection implements LiveEditProjection<
   }
 
   preview(_owner: OverlayOwner, intent: NodeLiveEditIntent): void {
+    const transformSpaces = new Map(this.transformSpaces);
+    this.validateTransformSpace(intent, transformSpaces);
+    this.transformSpaces = transformSpaces;
+    // Every published frame owns its map. Copy before the incremental edit so
+    // subscribers may retain the previous snapshot without seeing it mutate.
+    this.overrides = new Map(this.overrides);
+    this.mergeOverride(intent);
+    const routedToPresence = this.backendFor(intent.patch) === 'presence';
+    if (routedToPresence) {
+      this.usedPresence = true;
+    } else {
+      this.localScene.overrideNode(intent.id, intent.patch);
+    }
+    this.publishCurrentFrame();
+  }
+
+  previewBatch(
+    _owner: OverlayOwner,
+    intents: readonly NodeLiveEditIntent[],
+  ): void {
+    if (intents.length === 0) return;
+    // A batch is one complete preview frame. Build it independently so an id
+    // omitted by the next frame cannot retain a stale transform/appearance.
+    const transformSpaces = new Map<string, 'world' | 'local'>();
+    for (const intent of intents) {
+      this.validateTransformSpace(intent, transformSpaces);
+    }
+    const previousOverrideIds = [...this.overrides.keys()];
+    const nextOverrides = new Map<string, NodeComponentOverride>();
+    let routedToPresence = false;
+    this.localScene.batch(() => {
+      for (const id of previousOverrideIds) {
+        this.localScene.releaseOverride(id);
+      }
+      for (const intent of intents) {
+        const previous = nextOverrides.get(intent.id);
+        nextOverrides.set(
+          intent.id,
+          previous ? { ...previous, ...intent.patch } : intent.patch,
+        );
+        if (this.backendFor(intent.patch) === 'presence') {
+          routedToPresence = true;
+        } else {
+          this.localScene.overrideNode(intent.id, intent.patch);
+        }
+      }
+    });
+    this.overrides = nextOverrides;
+    this.transformSpaces = transformSpaces;
+
+    if (routedToPresence) {
+      this.usedPresence = true;
+    }
+    this.publishCurrentFrame();
+  }
+
+  private publishCurrentFrame(): void {
+    const snapshot = this.snapshot();
+    this.authoredEditPublisher?.publish(snapshot);
+    if (this.usedPresence) this.presence.setLocalPresence(snapshot);
+  }
+
+  private mergeOverride(intent: NodeLiveEditIntent): void {
     const previous = this.overrides.get(intent.id);
     this.overrides.set(
       intent.id,
       previous ? { ...previous, ...intent.patch } : intent.patch,
     );
-    devTrace('node-projection.preview', () => ({
-      projectionId: this.debugId,
-      nodeId: intent.id,
-      patchKeys: Object.keys(intent.patch),
-      overrideCount: this.overrides.size,
-      backend: this.backendFor(intent.patch),
-    }));
-    const snapshot = {
+  }
+
+  private snapshot() {
+    return {
       gestureId: this.gestureId,
       kind: this.kind,
       nodeIds: [...this.overrides.keys()],
-      overrides: new Map(this.overrides),
+      overrides: this.overrides,
     };
-    // Published BEFORE the routing decision, and deliberately so: the authored
-    // edit is what the gesture means, which is independent of whether this
-    // patch happens to render through presence or LocalScene. See the test
-    // named for exactly this ("independently of its LocalScene render backend").
-    this.authoredEditPublisher?.publish(snapshot);
-    if (this.backendFor(intent.patch) === 'presence') {
-      this.usedPresence = true;
-      this.presence.setLocalPresence(snapshot);
-      return;
-    }
-    this.localScene.overrideNode(intent.id, intent.patch);
   }
 
   prepareCommit(): NodeCommitPlan {
@@ -177,6 +225,10 @@ class NodeLiveEditProjection implements LiveEditProjection<
       throw new Error('Node overlay commit requires an explicit finalize');
     }
     return { finalize: this.finalizeCommit };
+  }
+
+  prepareBatchCommit(): NodeCommitPlan {
+    return this.prepareCommit();
   }
 
   applyCommit(plan: NodeCommitPlan, graph: SceneGraphLike): void {
@@ -207,7 +259,8 @@ class NodeLiveEditProjection implements LiveEditProjection<
     }
     this.authoredEditPublisher?.clear();
     this.localScene.clear();
-    this.overrides.clear();
+    // Do not mutate the map owned by the last published snapshot.
+    this.overrides = new Map();
     this.transformSpaces.clear();
     this.usedPresence = false;
     devTrace('node-projection.release.end', () => ({
@@ -221,17 +274,6 @@ class NodeLiveEditProjection implements LiveEditProjection<
     return PRESENCE_ROUTED_KEYS.some((key) => patch[key] !== undefined)
       ? 'presence'
       : 'localScene';
-  }
-
-  validateBatch(intents: readonly NodeLiveEditIntent[]): void {
-    const transformSpaces = new Map(this.transformSpaces);
-    for (const intent of intents) {
-      this.validateTransformSpace(intent, transformSpaces);
-    }
-  }
-
-  validate(intent: NodeLiveEditIntent): void {
-    this.validateTransformSpace(intent, this.transformSpaces);
   }
 
   private validateTransformSpace(
@@ -313,13 +355,11 @@ export class NodeLiveEditSession {
       nodeId: intent.id,
       patchKeys: Object.keys(intent.patch),
     }));
-    this.projection.validate(intent);
     this.session.preview(intent);
   }
 
   previewBatch(intents: readonly NodeLiveEditIntent[]): void {
-    this.projection.validateBatch(intents);
-    for (const intent of intents) this.preview(intent);
+    this.session.previewBatch(intents);
   }
 
   commit(label: string, finalize: NodeLiveEditFinalize): Promise<void> {

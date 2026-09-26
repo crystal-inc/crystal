@@ -32,8 +32,12 @@
  *     guard drops a refresh that resolves after an intervening invalidation.
  *     `readFrameMetrics` is the EXCEPTION: metrics change per RENDER not per
  *     delta, so its last completed cache value SURVIVES invalidation and it
- *     self-refreshes on every call at the HUD's poll cadence. Scene edits do not
- *     invalidate a current-host metrics reply; teardown does.
+ *     self-refreshes on every call at the HUD's poll cadence. Its observation
+ *     invoke bypasses the ordered mutation FIFO: the reply already describes an
+ *     earlier completed native frame, while putting the poll in that FIFO would
+ *     make profiler traffic an ordering barrier between otherwise replaceable
+ *     state frames. Scene edits do not invalidate a current-host metrics reply;
+ *     teardown does.
  *   - `textLayoutMetrics` is synchronous and bypasses these caches. A
  *     measurement-only WASM instance answers it while Metal paints; both receive
  *     font bytes through the single `registerFont` method below.
@@ -154,6 +158,7 @@ import {
   registerInputLatencyHostPixelReadbackCapability,
   setInputLatencyHostPresentedFrameSupport,
   type InputLatencyProbe,
+  type InputVisualIdentity,
 } from '@repo/renderer/render-core/latency';
 import {
   decodeTraceMetricId,
@@ -170,6 +175,7 @@ import {
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import {
   NativeInvokeQueue,
+  type NativeInvokeDiagnostics,
   type NativeInvoke,
 } from './render-core/NativeInvokeQueue';
 import type { NativeTextMeasurementCore } from './render-core/textMeasurementCore';
@@ -188,6 +194,8 @@ import {
   FRAME_RECORD,
   frameReplyStatus,
   idF32Body,
+  mergeStateFrameCommits,
+  type DecodedFrameCommitReply,
   type NativeFrameRecord,
   u32Body,
   withHeader,
@@ -205,6 +213,8 @@ export interface TauriHostOptions {
   traceRecorder?: CanvasTraceRecorder;
   /** Development-only synchronous causal envelope stack. */
   causalContexts?: CausalContextStore;
+  /** Development-only live IPC timing sink for the in-app profiler. */
+  onNativeInvokeTiming?: NativeInvokeDiagnostics['onTiming'];
   /** Exact input lifecycle resolved by native post-present acknowledgements. */
   inputLatencyProbe?: InputLatencyProbe;
   /** Required synchronous text-measurement companion to the Metal renderer. */
@@ -279,6 +289,7 @@ export function createTauriRenderCoreHost(
     onHostDead,
     traceRecorder,
     causalContexts,
+    onNativeInvokeTiming,
     inputLatencyProbe,
     textMeasurement,
   } = opts;
@@ -339,8 +350,15 @@ export function createTauriRenderCoreHost(
         }
       : undefined,
     import.meta.env.DEV && activeTrace !== null
-      ? nativeInvokeDiagnostics(activeTrace.recorder)
+      ? nativeInvokeDiagnostics(activeTrace.recorder, onNativeInvokeTiming)
       : undefined,
+    (key, queuedArgs, incomingArgs) =>
+      key === 'frame_commit:state'
+        ? mergeStateFrameCommits(
+            queuedArgs as Uint8Array,
+            incomingArgs as Uint8Array,
+          )
+        : incomingArgs,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 
@@ -350,6 +368,7 @@ export function createTauriRenderCoreHost(
 
   const readCache = new NativeReadCache(
     orderedInvoke,
+    invoke,
     isHostAlive,
     () => !bufferedTextChanges,
     notifyTextLayoutSnapshotGeneration,
@@ -420,6 +439,53 @@ export function createTauriRenderCoreHost(
     for (const resolve of resolvers) resolve(status);
   }
 
+  function settlePresentation(
+    reply: DecodedFrameCommitReply,
+    receiptAtMs: number,
+    visualIdentity: InputVisualIdentity,
+    probe: InputLatencyProbe | null,
+  ): void {
+    if (reply.outcome === 'presented' && reply.presented) {
+      if (
+        reply.presented.inputSeq !== visualIdentity.inputSeq ||
+        reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
+        reply.presented.viewportRevision !== visualIdentity.viewportRevision
+      ) {
+        if (probe?.hasPendingIdentity(visualIdentity)) {
+          probe.onProtocolMismatch(visualIdentity);
+        }
+      } else {
+        probe?.onPresentedFrame(reply.presented, receiptAtMs);
+      }
+    } else if (reply.outcome === 'superseded') {
+      probe?.onSuperseded(visualIdentity);
+    } else if (reply.outcome === 'unpainted') {
+      probe?.onCommit(visualIdentity, false);
+    } else {
+      probe?.onUnsupported(visualIdentity);
+    }
+  }
+
+  function awaitPresentation(
+    ticket: number,
+    visualIdentity: InputVisualIdentity,
+    probe: InputLatencyProbe | null,
+  ): void {
+    void invoke('frame_presentation', { ticket }).then(
+      (raw) => {
+        const receiptAtMs = performance.now();
+        if (!isHostAlive()) return;
+        const reply = decodeFrameCommitReply(raw);
+        if (reply === null || reply.outcome === 'pending') {
+          probe?.onUnsupported(visualIdentity);
+          return;
+        }
+        settlePresentation(reply, receiptAtMs, visualIdentity, probe);
+      },
+      () => probe?.onUnsupported(visualIdentity),
+    );
+  }
+
   /**
    * Ship the buffered frame as ONE `frame_commit`. A frame that pushed no state
    * (the engine's per-frame dedup makes this the steady state on a settled
@@ -428,7 +494,8 @@ export function createTauriRenderCoreHost(
   function flushFrame(): void {
     const probe = activeLatencyProbe();
     probe?.setPresentedFrameSupported(activeTrace !== null);
-    const visualIdentity = probe?.claimLatestPendingIdentity() ?? null;
+    const visualIdentity =
+      probe?.claimLatestPendingIdentity({ inFlight: true }) ?? null;
     if (dead || frameRecords.length === 0) {
       // Nothing to send, but any buffered delta promise must still settle.
       if (pendingFrameDeltas.length > 0) abandonFrame(0);
@@ -438,9 +505,9 @@ export function createTauriRenderCoreHost(
       return;
     }
     const frameKey = frameRecords.every(
-      (record) => record.tag === FRAME_RECORD.SET_VIEWPORT,
+      (record) => record.tag !== FRAME_RECORD.APPLY_DELTAS,
     )
-      ? 'frame_commit:viewport'
+      ? 'frame_commit:state'
       : null;
     const committed =
       activeTrace !== null
@@ -513,28 +580,13 @@ export function createTauriRenderCoreHost(
           for (const resolve of resolvers) resolve(0);
           return;
         }
-        if (visualIdentity !== null) {
-          if (reply?.outcome === 'presented' && reply.presented) {
-            if (
-              reply.presented.inputSeq !== visualIdentity.inputSeq ||
-              reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
-              reply.presented.viewportRevision !==
-                visualIdentity.viewportRevision
-            ) {
-              if (probe?.hasPendingIdentity(visualIdentity)) {
-                probe.onProtocolMismatch(visualIdentity);
-              }
-            } else {
-              probe?.onPresentedFrame(reply.presented, receiptAtMs);
-            }
-          } else if (reply?.outcome === 'superseded') {
-            probe?.onSuperseded(visualIdentity);
-          } else if (reply?.outcome === 'unpainted') {
-            probe?.onCommit(visualIdentity, false);
-          } else if (reply?.outcome === 'unsupported') {
-            probe?.onUnsupported(visualIdentity);
-          } else if (reply?.outcome === 'status-only') {
-            probe?.onUnsupported(visualIdentity);
+        if (visualIdentity !== null && reply !== null) {
+          if (reply.outcome === 'pending' && reply.ticket !== undefined) {
+            // The frame is applied; its presentation arrives on its own call so
+            // the next frame's commit never waits for this one to be shown.
+            awaitPresentation(reply.ticket, visualIdentity, probe);
+          } else {
+            settlePresentation(reply, receiptAtMs, visualIdentity, probe);
           }
         }
         // Otherwise the reply is the frame's delta status: the FIRST rejecting
@@ -618,6 +670,18 @@ export function createTauriRenderCoreHost(
     },
     setModifier(id, tx, ty): void {
       bufferFrameRecord(FRAME_RECORD.SET_MODIFIER, idF32Body(id, [tx, ty]));
+    },
+    setModifierGroup(ids, tx, ty): void {
+      const body = new Uint8Array(12 + ids.byteLength);
+      const view = new DataView(body.buffer);
+      view.setUint32(0, ids.length, true);
+      view.setFloat32(4, tx, true);
+      view.setFloat32(8, ty, true);
+      ids.forEach((id, index) => view.setUint32(12 + index * 4, id, true));
+      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_GROUP, body);
+    },
+    updateModifierGroup(tx, ty): void {
+      bufferFrameRecord(FRAME_RECORD.UPDATE_MODIFIER_GROUP, f32Body([tx, ty]));
     },
     setModifierBox(id, x, y, w, h, rotation, skew, flipHorizontal): void {
       bufferFrameRecord(

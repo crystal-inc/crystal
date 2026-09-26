@@ -4,70 +4,29 @@ import {
   browserAuthSession,
   type RpcSessionAuthority,
 } from '@/features/auth/authSession';
-
-export class RpcAuthenticationUnavailableError extends Error {
-  constructor() {
-    super('Authenticated browser session is not ready');
-    this.name = 'RpcAuthenticationUnavailableError';
-  }
-}
-
-type RpcFetch = (
-  request: Request,
-  init?: Readonly<{ redirect?: RequestRedirect }>,
-) => Promise<Response>;
+import {
+  createAuthorizedFetch,
+  type SendRequest,
+} from '@/features/auth/authorizedFetch';
 
 /**
- * The transport for an AUTHENTICATED host: every call carries the session's
- * CSRF token and the browser's credentials, and a 401 invalidates the session.
- * A call made before the session is ready fails closed rather than going out
- * unauthenticated.
+ * The transport for an AUTHENTICATED host: every call goes through the session's authorized
+ * fetch, so it carries whichever credential the host's carrier holds and recovers from a 401
+ * exactly as every other authenticated request does.
  */
 export function createAuthenticatedRpcLink(
   input: Readonly<{
     url: string;
     session: RpcSessionAuthority;
-    fetch?: RpcFetch;
+    fetch?: SendRequest;
   }>,
 ) {
-  const fetchRequest = input.fetch ?? globalThis.fetch;
+  const authorizedFetch = createAuthorizedFetch(input.session, {
+    fetch: input.fetch,
+  });
   return new RPCLink({
     url: input.url,
-    fetch: async (request, init) => {
-      let csrfToken: string;
-      try {
-        csrfToken = await input.session.getCsrfToken();
-      } catch {
-        throw new RpcAuthenticationUnavailableError();
-      }
-      const send = (proof: string): Promise<Response> => {
-        const headers = new Headers(request.headers);
-        headers.set('x-crystal-csrf', proof);
-        return fetchRequest(
-          new Request(request.clone(), {
-            credentials: 'include',
-            headers,
-          }),
-          init,
-        );
-      };
-      let response = await send(csrfToken);
-      if (response.status === 401) {
-        const current = await input.session.getCsrfToken().catch(() => null);
-        if (current !== null && current !== csrfToken) {
-          // A request already in flight can be rejected after token rotation.
-          // Retry only an unauthenticated request, once, with the new proof.
-          csrfToken = current;
-          response = await send(current);
-        }
-        if (response.status === 401) {
-          const latest = await input.session.getCsrfToken().catch(() => null);
-          if (latest === null || latest === csrfToken)
-            input.session.invalidate();
-        }
-      }
-      return response;
-    },
+    fetch: (request, init) => authorizedFetch(request, init),
   });
 }
 
@@ -77,16 +36,10 @@ export function createAuthenticatedRpcLink(
  * `createORPCClient(rpcLink)`, typed off its own (sub-)contract. The base URL +
  * transport live here once; each feature owns only its own procedures + error map.
  *
- * Authenticated when the host names an identity provider (the same switch the
- * local composition uses to join the authenticated stack); the plain link
- * otherwise, so a local deployment's calls are not held to a session it has no
- * way to establish.
+ * Always authenticated: the whole product sits behind the session, so there is no caller for a
+ * link that sends requests without it.
  */
-export const rpcLink = env.VITE_AUTH_SIGN_IN_URL
-  ? createAuthenticatedRpcLink({
-      url: `${env.VITE_API_URL}/rpc`,
-      session: browserAuthSession,
-    })
-  : new RPCLink({
-      url: `${env.VITE_API_URL}/rpc`,
-    });
+export const rpcLink = createAuthenticatedRpcLink({
+  url: `${env.VITE_API_URL}/rpc`,
+  session: browserAuthSession,
+});

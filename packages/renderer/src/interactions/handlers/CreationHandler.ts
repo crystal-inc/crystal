@@ -10,6 +10,7 @@ import {
   nodeHitDistance,
   nodeSceneTarget,
   type SceneGraphLike,
+  type SceneTarget,
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import {
@@ -57,6 +58,7 @@ import {
   captureCreationPropertySession,
   type CreationPropertySession,
 } from '../helpers/creationPropertySession';
+import type { InputGesture } from '../../render-core/latency';
 import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import {
@@ -108,6 +110,10 @@ interface AuthoredCreationLifecycle {
   insertion: Promise<CanvasHistoryReceipt> | null;
   gestureReady: boolean;
   readonly containedSiblingCaptureActivation: ContainedSiblingCaptureActivation | null;
+  /** Persists the settled node's creation defaults, as a transform commit does. */
+  readonly creationPropertyCapture:
+    | ((targets: readonly SceneTarget[]) => void)
+    | null;
   latestPatch: AuthoredGeometryPatch;
 }
 
@@ -172,6 +178,10 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
 export class CreationHandler extends BaseInputHandler {
   readonly name = 'creation';
   readonly priority = 75;
+
+  latencyGesture(): InputGesture {
+    return 'creation';
+  }
 
   private readonly tracker = new DragTracker();
   private config: ElementConfig | null = null;
@@ -269,12 +279,18 @@ export class CreationHandler extends BaseInputHandler {
     publishAutoLayoutInsertion(this.context, this.insertionPreview);
   }
 
-  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
+  onPointerMove(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     if (!this.config || !this.tracker.isActive) return;
 
     this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
-    const drag = this.tracker.update(worldPoint);
+    const drag = this.tracker.update(
+      worldPoint,
+      this.context.state.getViewport().scale,
+    );
     if (!drag?.pastThreshold) {
       if (this.pointerMoveCount === 1) {
         devTrace('creation.pointer-move-before-threshold', () => ({
@@ -286,7 +302,9 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // First time past threshold → authored direct creation.
+    // First time past threshold → authored direct creation. The input settles
+    // on the insertion, because its first visible effect is the committed node.
+    let settlement: Promise<void> | undefined;
     if (this.authoredCreation === null) {
       devTrace('creation.threshold-crossed', () => ({
         interactionId: this.interactionId,
@@ -294,12 +312,15 @@ export class CreationHandler extends BaseInputHandler {
         pointerMoveCount: this.pointerMoveCount,
         world: worldPoint,
       }));
-      this.beginAuthoredCreation(worldPoint);
+      settlement = this.beginAuthoredCreation(worldPoint)?.then(
+        () => undefined,
+      );
     }
 
     if (this.authoredCreation !== null) {
       this.previewAuthoredGeometry(worldPoint);
     }
+    return settlement;
   }
 
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): Promise<void> {
@@ -421,9 +442,11 @@ export class CreationHandler extends BaseInputHandler {
    * insertion is the gesture's sole tracked action; later movement is projected
    * by NodeLiveEditSession and final geometry lands through the live channel.
    */
-  private beginAuthoredCreation(worldPoint: Point): void {
+  private beginAuthoredCreation(
+    worldPoint: Point,
+  ): Promise<CanvasHistoryReceipt> | null {
     const config = this.config;
-    if (!config) return;
+    if (!config) return null;
 
     const state = this.context.state;
     const graph = state.getGraph();
@@ -473,6 +496,7 @@ export class CreationHandler extends BaseInputHandler {
       insertion: null,
       gestureReady: false,
       containedSiblingCaptureActivation,
+      creationPropertyCapture: state.createCreationPropertyCapture?.() ?? null,
       latestPatch: initialPatch,
     };
     this.authoredCreation = lifecycle;
@@ -528,6 +552,7 @@ export class CreationHandler extends BaseInputHandler {
       if (this.authoredCreation === lifecycle) this.reset();
       console.error('[CreationHandler] authored insertion failed', error);
     });
+    return task;
   }
 
   private previewAuthoredGeometry(worldPoint: Point): void {
@@ -627,6 +652,11 @@ export class CreationHandler extends BaseInputHandler {
           }
         },
       });
+      // Selection captured the threshold geometry; the settled size is the
+      // one the user drew.
+      if (graph.getNode(nodeId)) {
+        lifecycle.creationPropertyCapture?.([nodeSceneTarget(nodeId)]);
+      }
     } finally {
       gesture.cancel();
     }

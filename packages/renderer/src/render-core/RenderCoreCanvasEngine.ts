@@ -64,6 +64,7 @@ import {
   RenderCoreFrameDriver,
   type RenderCoreFrameResult,
 } from './engine/RenderCoreFrameDriver';
+import type { AssetByteResolver } from './channels/assetRegistry';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
@@ -107,6 +108,11 @@ export interface ReloadRequiredInfo {
   code: number;
   /** Human-readable variant name (mirrors the Rust `DeltaError` mapping). */
   reason: string;
+}
+
+export interface RenderCoreCanvasEngineOptions {
+  /** Resolve document-owned content hashes inside this engine's cache scope. */
+  resolveAssetBytes?: AssetByteResolver;
 }
 
 /** A registered reload-required consumer (see {@link ReloadRequiredInfo}). */
@@ -256,6 +262,7 @@ export class RenderCoreCanvasEngine {
 
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHost | null = null;
+  private readonly assetByteResolver: AssetByteResolver | null;
   /**
    * Input→paint latency, confirmed against PAINTED PIXELS rather than frame
    * boundaries — a frame boundary says the renderer finished, which is a
@@ -306,6 +313,7 @@ export class RenderCoreCanvasEngine {
     resetPushMemory: () => this.viewportPublisher.reset(),
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
+    resolveAssetBytes: (key) => this.assetByteResolver?.(key) ?? null,
   });
   private readonly frameDriver = new RenderCoreFrameDriver({
     isDestroyed: () => this.destroyed,
@@ -344,10 +352,21 @@ export class RenderCoreCanvasEngine {
    *               package never imports the wasm).
    * @param canvas the GL canvas render-core's WebGL surface is bound to. The host
    *               sizes it (device pixels) + runs `init_gl` before calling `init`.
+   * @param options engine-owned resource resolvers; released with this engine.
    */
-  constructor(core: RenderCoreHost, canvas: HTMLCanvasElement) {
+  constructor(
+    core: RenderCoreHost,
+    canvas: HTMLCanvasElement,
+    options: RenderCoreCanvasEngineOptions = {},
+  ) {
     this.core = core;
     this.canvas = canvas;
+    this.assetByteResolver = options.resolveAssetBytes ?? null;
+  }
+
+  /** Register encoded bytes in this engine's resource scope. */
+  registerAsset(src: string, bytes: Uint8Array): void {
+    this.graphBinding.registerAsset(src, bytes);
   }
 
   init(
@@ -1255,6 +1274,7 @@ export class RenderCoreCanvasEngine {
       this.systems.destroy();
       this.plugins.clear();
       this.context.keyboard.destroy();
+      this.context.worldTransformCache.dispose();
     }
 
     this.graphBinding.destroy();

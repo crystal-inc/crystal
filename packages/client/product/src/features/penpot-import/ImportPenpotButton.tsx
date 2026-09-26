@@ -5,6 +5,7 @@ import { FileUp } from '@repo/ui-kit/icons';
 import type { WorkspaceLocation } from '@repo/workspace';
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { pickFilesWithFeedback } from '@/shared/pickFilesWithFeedback';
+import { notifyFailure } from '@/shared/notifyFailure';
 import type { PenpotImportResult } from './importPenpotFile';
 import { useImportPenpotFileMutation } from './mutations/useImportPenpotFileMutation';
 
@@ -74,6 +75,7 @@ export function ImportPenpotButton({
         (generation === null || generation === generationRef.current)
       ) {
         console.error('.penpot import error:', error);
+        notifyFailure(error, 'Import failed');
       }
     }
   };
@@ -87,13 +89,6 @@ export function ImportPenpotButton({
       >
         {mutation.isPending ? 'Importing…' : 'Import .penpot'}
       </Button>
-      {mutation.isError ? (
-        <p role='alert' className='text-section-label text-foreground-muted'>
-          {mutation.error instanceof Error
-            ? mutation.error.message
-            : 'Import failed'}
-        </p>
-      ) : null}
       {pending ? (
         <div className='flex flex-col gap-2'>
           <ImportWarningsSummary

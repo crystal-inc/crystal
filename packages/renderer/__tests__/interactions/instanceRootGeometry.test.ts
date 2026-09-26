@@ -329,6 +329,7 @@ describe('effective instance-root geometry', () => {
         getGraph: () => setup.graph,
         getActivePageId: () => 'page',
         getComponentIndex: () => setup.components,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
         getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
         getSelection: () => ({
           targets: new Map(),

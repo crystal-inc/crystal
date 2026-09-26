@@ -111,6 +111,10 @@ pub(super) fn stale_variants(
 /// Invalidate one dependency closure for facts, snapshots and instance tiles.
 /// Compute it before eviction so dormant cached roots participate in the walk.
 pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
+    #[cfg(debug_assertions)]
+    let _scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::DeltaVariantInvalidate,
+    );
     let dirty = stale_variants(state, applied);
     if !applied.removed.is_empty() {
         // Removed parent chains are gone. Preserve the conservative fact reset.
@@ -161,6 +165,10 @@ impl RenderState {
     /// Presentation confirmation consumes this richer result; the public status
     /// API above remains byte-for-byte compatible with existing callers.
     pub(crate) fn apply_deltas_with_change(&mut self, buf: &[u8]) -> (i32, bool) {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::DeltaApply,
+        );
         // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
@@ -170,9 +178,7 @@ impl RenderState {
         let start = std::time::Instant::now();
         let result = self.apply_deltas_inner(buf);
         let micros = start.elapsed().as_micros().min(u32::MAX as u128) as u32;
-        crate::metrics::with_metrics(|m| {
-            m.delta_apply_us = m.delta_apply_us.saturating_add(micros)
-        });
+        crate::metrics::record_pending_delta_apply_us(micros);
 
         match result {
             Ok(changed) => {
@@ -228,7 +234,13 @@ impl RenderState {
         // (`invalidate_stale_variants`), so the wholesale drop only ever survives
         // a failed delta.
         self.variant_refs_dirty = true;
-        let applied = apply_delta_v2(&mut self.pool, buf)?;
+        let applied = {
+            #[cfg(debug_assertions)]
+            let _scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::DeltaModel,
+            );
+            apply_delta_v2(&mut self.pool, buf)?
+        };
 
         if applied.bulk {
             self.resource_needs = Default::default();
@@ -281,27 +293,51 @@ impl RenderState {
         // Reclaim changed/deleted paragraphs immediately, including offscreen
         // entries. Do this before tile extents read the new scene. Deletion also
         // resets text versions, so reusing an id must never revive its old text.
-        for &id in applied.upserted.iter().chain(&applied.removed) {
-            self.text_layout.remove(&id);
-            self.retained_text_layout.take(id);
+        {
+            #[cfg(debug_assertions)]
+            let _scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::DeltaTextInvalidate,
+            );
+            for &id in applied.upserted.iter().chain(&applied.removed) {
+                self.text_layout.remove(&id);
+                self.retained_text_layout.take(id);
+            }
         }
 
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
         // (parent 0) is bounded too — the REORDER apply reports only the moved
         // ids (9b.2), so even a full-list root reorder re-tiles O(moved).
-        for id in &applied.removed {
-            self.grid.remove(*id);
-            self.tracked_ids.remove(id);
+        {
+            #[cfg(debug_assertions)]
+            let _scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::DeltaGridRemove,
+            );
+            for id in &applied.removed {
+                self.grid.remove(*id);
+                self.tracked_ids.remove(id);
+            }
         }
-        for id in &applied.upserted {
-            update_subtree_tiles(self, *id);
+        {
+            #[cfg(debug_assertions)]
+            let _scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::DeltaGridUpdate,
+            );
+            for id in &applied.upserted {
+                update_subtree_tiles(self, *id);
+            }
         }
         // C.8 step 3: drop any cached tile texture (at ANY baked factor) whose
         // baked world footprint overlaps a touched node's region — so a
         // stale-factor texture showing the node's OLD content is invalidated
         // now, not just LRU-aged. The grid `update` above already dirtied the
         // tiles (they re-bake next schedule); this drops the outdated pixels.
-        invalidate_stale_textures(self, &applied.upserted);
+        {
+            #[cfg(debug_assertions)]
+            let _scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::DeltaTextureInvalidate,
+            );
+            invalidate_stale_textures(self, &applied.upserted);
+        }
         // C.7 + #2/#3: a change inside a variant subtree drops the variant's shared
         // snapshot AND re-rasterizes every on-screen instance that blits it (the
         // instances sit elsewhere on the canvas — the edited subtree's own tile-dirty

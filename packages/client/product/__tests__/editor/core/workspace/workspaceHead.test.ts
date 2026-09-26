@@ -30,6 +30,7 @@ describe('workspace authoritative head store', () => {
       serverSequence: null,
       stateHash: null,
       connectivity: 'connecting',
+      syncFailure: null,
       lastDesignAgentReceipt: null,
     });
     expect(() => store.requireAuthoritativeHead()).toThrow(
@@ -57,6 +58,7 @@ describe('workspace authoritative head store', () => {
       serverSequence: 12,
       stateHash: digest('a'),
       connectivity: 'online',
+      syncFailure: null,
       lastDesignAgentReceipt: observedReceipt,
     });
     expect(store.requireAuthoritativeHead()).toEqual({
@@ -64,6 +66,69 @@ describe('workspace authoritative head store', () => {
       stateHash: digest('a'),
     });
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports degraded sync until the next applied head returns it online', () => {
+    const { store, setConnectivity, publishApplied } =
+      createWorkspaceHeadController('document-1');
+    const authority = {
+      generation: 1,
+      serverSequence: 1,
+      stateHash: digest('a'),
+      lastDesignAgentReceipt: null,
+    };
+    publishApplied(authority);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    setConnectivity('degraded');
+    expect(store.getSnapshot().connectivity).toBe('degraded');
+    publishApplied(authority);
+    expect(store.getSnapshot().connectivity).toBe('online');
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('records an ended session while revoked', () => {
+    const { store, setConnectivity } =
+      createWorkspaceHeadController('document-1');
+    setConnectivity('revoked', 'session-ended');
+    expect(store.getSnapshot()).toMatchObject({
+      connectivity: 'revoked',
+      syncFailure: 'session-ended',
+    });
+    setConnectivity('revoked');
+    expect(store.getSnapshot().syncFailure).toBeNull();
+  });
+
+  it('records why sync stopped only while failed', () => {
+    const { store, setConnectivity, publishApplied } =
+      createWorkspaceHeadController('document-1');
+    const listener = vi.fn();
+    store.subscribe(listener);
+    setConnectivity('failed', 'document-integrity');
+    expect(store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: 'document-integrity',
+    });
+    setConnectivity('failed');
+    expect(store.getSnapshot().syncFailure).toBeNull();
+    setConnectivity('failed', 'document-integrity');
+    setConnectivity('reconnecting', 'document-integrity');
+    expect(store.getSnapshot()).toMatchObject({
+      connectivity: 'reconnecting',
+      syncFailure: null,
+    });
+    setConnectivity('failed', 'document-integrity');
+    publishApplied({
+      generation: 1,
+      serverSequence: 1,
+      stateHash: digest('a'),
+      lastDesignAgentReceipt: null,
+    });
+    expect(store.getSnapshot()).toMatchObject({
+      connectivity: 'online',
+      syncFailure: null,
+    });
+    expect(listener).toHaveBeenCalledTimes(6);
   });
 
   it('waits for the exact run/transaction/revision receipt and supports abort', async () => {

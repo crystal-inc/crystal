@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
@@ -55,6 +55,17 @@ const E2EWorkspaceLauncher =
         ),
       )
     : null;
+// Same build-kind fold as the launcher above. The auth bridge lives beside the auth boundary,
+// not behind it: it is how the E2E harness signs a packaged app in, which has to happen while the
+// boundary still draws the sign-in screen.
+const E2EAuthBridge =
+  import.meta.env.VITE_E2E === 'true'
+    ? lazy(() =>
+        import('@/features/e2e-fixtures/E2EAuthBridge').then((module) => ({
+          default: module.E2EAuthBridge,
+        })),
+      )
+    : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
@@ -72,14 +83,17 @@ import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
 import { acquireDesignRunApplication } from '@/features/design-agent/composition/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
-import { AuthBoundary } from '@/features/auth';
+import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
+import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
+import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import type {
   ProductAuthService,
   ProductComposition,
   ProductScreens,
-  ProductServices,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
@@ -104,14 +118,14 @@ function workspaceRealtimeEndpoint(apiUrl: string): string {
 function AppRoutes({
   screens,
   auth,
-  connectLocalDocument,
 }: {
   screens: ProductScreens;
-  auth?: ProductAuthService;
-  connectLocalDocument?: ProductServices['connectLocalDocument'];
+  auth: ProductAuthService;
 }) {
-  const { route } = useNavigation();
+  const { route, navigate } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
+  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  const backToDashboard = () => navigate({ screen: 'dashboard' });
 
   switch (route.screen) {
     case 'dashboard':
@@ -121,27 +135,36 @@ function AppRoutes({
       // `key` forces a clean remount when the user navigates to a
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
-      // choreography.
-      //
-      // On an authenticated host the editor opens over the realtime document
-      // the server owns; the local composition opens its documents itself.
-      if (auth === undefined) {
-        return (
-          <EditorScreen
-            key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-            workspaceId={route.workspaceId}
-            conversationId={route.conversationId}
-          />
-        );
-      }
+      // choreography. The editor opens over the realtime document the server
+      // owns, on the session the boundary above has already established.
       return (
         <WorkspaceRealtimeProvider
           key={`${route.workspaceId}:${route.conversationId ?? ''}`}
           documentId={route.workspaceId}
           endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
           webSocketProtocols={auth.session.requireRealtimeProtocols}
-          onAuthenticationRevoked={auth.session.invalidate}
-          prepareDocument={connectLocalDocument}
+          reauthorizeWebSocketProtocols={
+            auth.session.reauthorizeRealtimeProtocols
+          }
+          fetchDocument={documentFetch}
+          failed={(error, retry) => (
+            <EditorFailureScreen
+              title='Workspace failed to open'
+              message={error.message}
+              onBack={backToDashboard}
+              action={
+                retry ? { label: 'Retry connection', onClick: retry } : undefined
+              }
+            />
+          )}
+          offline={(retry) => (
+            <EditorFailureScreen
+              title="Can't reach the server"
+              message='Still trying to open this workspace…'
+              onBack={backToDashboard}
+              action={{ label: 'Retry connection', onClick: retry }}
+            />
+          )}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>
               <p className='text-title text-foreground-muted' role='status'>
@@ -186,6 +209,18 @@ function AppRoutes({
           <FlipGateSpikeScreen />
         </Suspense>
       );
+    case 'sign-in':
+    case 'sign-up':
+    case 'check-inbox':
+    case 'confirm':
+    case 'forgot-password':
+    case 'reset-password':
+      // The product only renders for a visitor the boundary has let through, and for them the
+      // auth screens do not exist: the address falls through to the dashboard, drawn in place
+      // rather than navigated to, so no history entry is invented on their behalf.
+      return <WorkspaceDashboard route={{ screen: 'dashboard' }} />;
+    case 'profile':
+      return <ProfileScreen />;
   }
 
   return assertNeverRoute(route);
@@ -251,12 +286,12 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
-  // The design-agent runtime is acquired for the product's lifetime and only
-  // ever alongside the authenticated session it is bound to. A host that
-  // supplies neither runs without design generation — the editor says so.
+  // The design-agent runtime is acquired for the product's lifetime, bound to
+  // the session every composition supplies. A host without the runtime runs
+  // without design generation — the editor says so.
   const { auth, designAgent = null } = composition.services;
   useMountEffect(() =>
-    designAgent && auth
+    designAgent
       ? acquireDesignRunApplication(designAgent, auth.session)
       : undefined,
   );
@@ -264,11 +299,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   const routes = (
     <>
       <ReactProfilerBoundary id='route'>
-        <AppRoutes
-          screens={composition.screens}
-          auth={auth}
-          connectLocalDocument={composition.services.connectLocalDocument}
-        />
+        <AppRoutes screens={composition.screens} auth={auth} />
       </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
@@ -281,36 +312,48 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   const product = (
     <ReactProfilerBoundary id='product'>
-      <ApiProvider>
-        <ConversationProvider service={composition.services.conversations}>
-          <WorkspaceCatalogProvider
-            service={composition.services.workspaceCatalog}
+      <ConversationProvider service={composition.services.conversations}>
+        <WorkspaceCatalogProvider
+          service={composition.services.workspaceCatalog}
+        >
+          <DesignRunApplicationProvider
+            runtime={designAgent}
+            authSession={auth.session}
           >
-            <DesignRunApplicationProvider
-              runtime={designAgent}
-              authSession={auth?.session}
+            <WorkspacePreviewRuntimeProvider
+              service={composition.services.workspacePreview}
             >
-              <WorkspacePreviewRuntimeProvider
-                service={composition.services.workspacePreview}
-              >
-                {routes}
-              </WorkspacePreviewRuntimeProvider>
-            </DesignRunApplicationProvider>
-          </WorkspaceCatalogProvider>
-        </ConversationProvider>
-      </ApiProvider>
+              {routes}
+            </WorkspacePreviewRuntimeProvider>
+          </DesignRunApplicationProvider>
+        </WorkspaceCatalogProvider>
+      </ConversationProvider>
     </ReactProfilerBoundary>
   );
 
   return (
     <RouterProvider>
-      {auth ? (
-        <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
-          {product}
-        </AuthBoundary>
-      ) : (
-        product
-      )}
+      {/* The query client sits ABOVE the boundary: the auth screens it draws in
+          place of the product read and clear the same cache the product uses,
+          so an account change can never leave the previous account's answers
+          behind. */}
+      <ApiProvider>
+        <AuthServicesProvider session={auth.session} api={auth.api}>
+          <AuthBoundary>
+            <DocumentSyncProvider
+              session={auth.session}
+              createDocumentSync={composition.services.createDocumentSync}
+            >
+              {product}
+            </DocumentSyncProvider>
+          </AuthBoundary>
+          {E2EAuthBridge ? (
+            <Suspense fallback={null}>
+              <E2EAuthBridge />
+            </Suspense>
+          ) : null}
+        </AuthServicesProvider>
+      </ApiProvider>
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
       {import.meta.env.DEV ? <EditorDevtools /> : null}

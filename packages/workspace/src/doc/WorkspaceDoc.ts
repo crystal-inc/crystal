@@ -35,7 +35,7 @@ import {
   PluginDataStore,
   assertPluginDataRoot,
 } from '../plugin-data/PluginDataStore';
-import { createRefCountedPool, sha256 } from '@repo/shared';
+import { createCacheScope, createRefCountedPool, sha256 } from '@repo/shared';
 import {
   indexAfter,
   indexBetween,
@@ -97,6 +97,24 @@ export interface WorkspaceDocOptions {
    * bytes) should ever set it.
    */
   readonly clientId?: number;
+  /**
+   * Consulted only when hydration finds an empty document. `'await-authority'`
+   * defers the first-page seed until {@link WorkspaceDoc.completeFreshHydration}
+   * says whether a server holds this document. Absent means seed.
+   */
+  readonly onFreshDocument?: () => Promise<WorkspaceFreshDocumentDecision>;
+}
+
+export type WorkspaceFreshDocumentDecision = 'seed' | 'await-authority';
+
+/** The server answered for a document awaiting authority but supplied no state. */
+export class WorkspaceAuthoritativeStateEmptyError extends Error {
+  readonly code = 'AUTHORITATIVE_STATE_EMPTY' as const;
+
+  constructor(workspaceId: string) {
+    super(`Authoritative state for workspace ${workspaceId} is empty`);
+    this.name = 'WorkspaceAuthoritativeStateEmptyError';
+  }
 }
 
 /** An immutable, self-contained Yjs state capture suitable for rendering. */
@@ -296,8 +314,13 @@ export class WorkspaceDoc {
    */
   private readonly _pages: WorkspacePages;
   private readonly _pageGroups: WorkspacePageGroups;
-  private stripEntriesCache: readonly PageStripEntry[] | null = null;
-  private orderedPagesCache: readonly WorkspacePage[] | null = null;
+  private readonly cacheScope = createCacheScope();
+  private readonly stripEntriesCache = this.cacheScope.slot<
+    readonly PageStripEntry[] | null
+  >(null);
+  private readonly orderedPagesCache = this.cacheScope.slot<
+    readonly WorkspacePage[] | null
+  >(null);
   private stripCacheCleanup: Array<() => void> = [];
   private undoDiagnosticsCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
@@ -373,6 +396,17 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
+  private readonly onFreshDocument: WorkspaceDocOptions['onFreshDocument'];
+  private awaitingAuthority = false;
+  private freshCompletion: Promise<void> | null = null;
+  private readonly hydration = createDeferred();
+  private readonly revisionListeners = new Set<(revision: string) => void>();
+  private revisionObserverAttached = false;
+  private readonly afterRevisionTransaction = (transaction: Y.Transaction) => {
+    if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
+    const revision = this.getRevision();
+    for (const listener of [...this.revisionListeners]) listener(revision);
+  };
   private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
     null;
 
@@ -391,6 +425,10 @@ export class WorkspaceDoc {
    * This prevents the duplicate-page bug where a constructor-time seed would
    * collide with persisted state on subsequent visits (amplified 2× under
    * React StrictMode effects).
+   *
+   * With `onFreshDocument` answering `'await-authority'`, an empty document
+   * skips the seed and resolves still awaiting; `completeFreshHydration`
+   * finishes it and `whenHydrated` reports completion.
    *
    * Tests that want an isolated, in-memory doc should use
    * `WorkspaceTesting.open(...)` from `@repo/workspace/testing`.
@@ -592,6 +630,9 @@ export class WorkspaceDoc {
     }
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
+    this.onFreshDocument = opts.onFreshDocument;
+    // Observed so a document destroyed while awaiting never reports unhandled.
+    this.hydration.promise.catch(() => undefined);
 
     this.propertySourceDiagnostics = new PropertySourceDiagnostics();
     this.valueSourceIndex = new ValueSourceIndex(
@@ -726,25 +767,32 @@ export class WorkspaceDoc {
    * a cost proportional to the document.
    */
   subscribeRevision(listener: (revision: string) => void): () => void {
-    const afterTransaction = (transaction: Y.Transaction) => {
-      // The first-node transaction already invalidates render consumers. The
-      // adjacent marker reconciliation is page-local UX metadata, so emitting
-      // it as a second public document revision only causes duplicate work.
-      if (transaction.origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
-      listener(this.getRevision());
+    const subscription = (revision: string) => listener(revision);
+    this.revisionListeners.add(subscription);
+    if (!this.revisionObserverAttached) {
+      this.ydoc.on('afterTransaction', this.afterRevisionTransaction);
+      this.revisionObserverAttached = true;
+    }
+    let subscribed = true;
+    return () => {
+      if (!subscribed) return;
+      subscribed = false;
+      this.revisionListeners.delete(subscription);
+      if (this.revisionListeners.size === 0 && this.revisionObserverAttached) {
+        this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
+        this.revisionObserverAttached = false;
+      }
     };
-    this.ydoc.on('afterTransaction', afterTransaction);
-    return () => this.ydoc.off('afterTransaction', afterTransaction);
   }
 
   // --- Pages (thin delegators over the WorkspacePages manager) ---
 
   getPages(): readonly WorkspacePage[] {
-    if (this.orderedPagesCache) return this.orderedPagesCache;
-    this.orderedPagesCache = flattenPageStrip(
+    if (this.orderedPagesCache.current) return this.orderedPagesCache.current;
+    this.orderedPagesCache.current = flattenPageStrip(
       this.getPageStripEntries(),
     ) as WorkspacePage[];
-    return this.orderedPagesCache;
+    return this.orderedPagesCache.current;
   }
 
   /** Registry order is only an input to strip composition, never visible order. */
@@ -848,12 +896,12 @@ export class WorkspaceDoc {
   }
 
   getPageStripEntries(): readonly PageStripEntry[] {
-    if (this.stripEntriesCache) return this.stripEntriesCache;
-    this.stripEntriesCache = buildPageStripEntries(
+    if (this.stripEntriesCache.current) return this.stripEntriesCache.current;
+    this.stripEntriesCache.current = buildPageStripEntries(
       this.registryPages(),
       this.getPageGroups(),
     );
-    return this.stripEntriesCache;
+    return this.stripEntriesCache.current;
   }
 
   addPageGroup(
@@ -1246,6 +1294,37 @@ export class WorkspaceDoc {
     return inserted;
   }
 
+  /** `true` while an empty document waits for authority before seeding. */
+  isAwaitingAuthority(): boolean {
+    return this.awaitingAuthority;
+  }
+
+  /** Resolves once the schema and runtime are initialized. */
+  whenHydrated(): Promise<void> {
+    return this.hydration.promise;
+  }
+
+  /**
+   * Finish a hydration deferred by `onFreshDocument`: `'seed'` runs the fresh
+   * seed, `'authoritative'` initializes from state already applied to `ydoc`.
+   * Serialized and idempotent; a failed completion may be retried.
+   */
+  completeFreshHydration(source: 'seed' | 'authoritative'): Promise<void> {
+    if (!this.awaitingAuthority) return Promise.resolve();
+    this.freshCompletion ??= (async () => {
+      try {
+        const kind = inspectHydratedRootTypes(this.ydoc);
+        if (source === 'authoritative' && kind === 'fresh')
+          throw new WorkspaceAuthoritativeStateEmptyError(this.workspaceId);
+        await this.initializeHydrated(source === 'seed' ? 'fresh' : kind);
+        this.awaitingAuthority = false;
+      } finally {
+        this.freshCompletion = null;
+      }
+    })();
+    return this.freshCompletion;
+  }
+
   // --- Teardown ---
 
   destroy(): Promise<void> {
@@ -1261,6 +1340,12 @@ export class WorkspaceDoc {
   private async teardown(primaryError?: unknown): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (this.revisionObserverAttached) {
+      this.ydoc.off('afterTransaction', this.afterRevisionTransaction);
+      this.revisionObserverAttached = false;
+    }
+    this.revisionListeners.clear();
+    this.hydration.reject(new Error('WorkspaceDoc was destroyed'));
     const cleanupErrors: unknown[] = [];
     const attempt = async (
       cleanup: () => void | Promise<void>,
@@ -1295,6 +1380,7 @@ export class WorkspaceDoc {
     // destroys each page, collecting failures through the same `attempt`.
     for (const cleanup of this.stripCacheCleanup) await attempt(cleanup);
     this.stripCacheCleanup = [];
+    this.cacheScope.dispose();
     await this._pageGroups.teardown(attempt);
     await this._pages.teardown(attempt);
     if (this.editingSessionsObserver) {
@@ -1368,6 +1454,20 @@ export class WorkspaceDoc {
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
     const hydrationKind = inspectHydratedRootTypes(this.ydoc);
+    if (
+      hydrationKind === 'fresh' &&
+      (await this.onFreshDocument?.()) === 'await-authority'
+    ) {
+      if (!this.destroyed) this.awaitingAuthority = true;
+      return;
+    }
+    await this.initializeHydrated(hydrationKind);
+  }
+
+  private async initializeHydrated(
+    hydrationKind: 'fresh' | 'persisted',
+  ): Promise<void> {
+    if (this.destroyed) return;
     if (hydrationKind === 'persisted') {
       const rawMeta = this.ydoc.share.get(META);
       if (!rawMeta)
@@ -1396,6 +1496,7 @@ export class WorkspaceDoc {
     assertPluginDataRoot(this.yPluginData);
     if (this.destroyed) return;
     this.initializeRuntime();
+    this.hydration.resolve();
   }
 
   private initializeRuntime(): void {
@@ -1412,12 +1513,12 @@ export class WorkspaceDoc {
     this._pageGroups.bootstrapInitial();
     this.stripCacheCleanup = [
       this._pages.subscribePageList(() => {
-        this.stripEntriesCache = null;
-        this.orderedPagesCache = null;
+        this.stripEntriesCache.current = null;
+        this.orderedPagesCache.current = null;
       }),
       this._pageGroups.subscribeGroupList(() => {
-        this.stripEntriesCache = null;
-        this.orderedPagesCache = null;
+        this.stripEntriesCache.current = null;
+        this.orderedPagesCache.current = null;
       }),
     ];
 
@@ -1492,4 +1593,18 @@ function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
     if (a[index] !== b[index]) return false;
   }
   return true;
+}
+
+function createDeferred(): {
+  promise: Promise<void>;
+  resolve(): void;
+  reject(error: unknown): void;
+} {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<void>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
 }

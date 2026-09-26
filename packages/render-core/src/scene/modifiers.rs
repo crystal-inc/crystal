@@ -150,8 +150,15 @@ fn clamp_skew(v: f32) -> f32 {
 pub struct Modifiers {
     revision: u64,
     translations: HashMap<u32, (f32, f32)>,
+    translation_group: Option<TranslationGroup>,
     boxes: HashMap<u32, BoxOverride>,
     corners: HashMap<u32, [f32; 4]>,
+}
+
+#[derive(Clone)]
+struct TranslationGroup {
+    ids: HashSet<u32>,
+    translation: (f32, f32),
 }
 
 impl Modifiers {
@@ -164,6 +171,53 @@ impl Modifiers {
         let changed = self.translations.insert(id, (tx, ty)) != Some((tx, ty));
         self.revision = self.revision.wrapping_add(u64::from(changed));
         changed
+    }
+
+    /// Define one shared-translation group. Membership changes once at gesture
+    /// start; later pointer frames update only the two scalar translation values.
+    pub fn set_translation_group(&mut self, ids: &[u32], tx: f32, ty: f32) -> bool {
+        if ids.is_empty() {
+            return false;
+        }
+        let ids: HashSet<u32> = ids.iter().copied().collect();
+        let next = TranslationGroup {
+            ids,
+            translation: (tx, ty),
+        };
+        let changed = self.translation_group.as_ref().is_none_or(|current| {
+            current.ids != next.ids || current.translation != next.translation
+        });
+        self.translation_group = Some(next);
+        self.revision = self.revision.wrapping_add(u64::from(changed));
+        changed
+    }
+
+    /// Update a previously-defined group without touching its membership.
+    pub fn update_translation_group(&mut self, tx: f32, ty: f32) -> bool {
+        let Some(group) = self.translation_group.as_mut() else {
+            return false;
+        };
+        let next = (tx, ty);
+        if group.translation == next {
+            return false;
+        }
+        group.translation = next;
+        self.revision = self.revision.wrapping_add(1);
+        true
+    }
+
+    pub(crate) fn translation_group_value(&self) -> Option<(f32, f32)> {
+        self.translation_group
+            .as_ref()
+            .map(|group| group.translation)
+    }
+
+    pub(crate) fn active_translation_ids(&self) -> Vec<u32> {
+        let mut ids: HashSet<u32> = self.translations.keys().copied().collect();
+        if let Some(group) = &self.translation_group {
+            ids.extend(group.ids.iter().copied());
+        }
+        ids.into_iter().collect()
     }
 
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
@@ -208,7 +262,39 @@ impl Modifiers {
 
     /// The raw translation overlay for `id`, `(0, 0)` when none.
     fn translation(&self, id: u32) -> (f32, f32) {
-        self.translations.get(&id).copied().unwrap_or((0.0, 0.0))
+        self.translations.get(&id).copied().unwrap_or_else(|| {
+            self.translation_group
+                .as_ref()
+                .filter(|group| group.ids.contains(&id))
+                .map_or((0.0, 0.0), |group| group.translation)
+        })
+    }
+
+    /// Shared translation when this modifier set is a pure translation of every
+    /// supplied root. The renderer uses this narrow semantic query to promote a
+    /// whole-scene gesture to the compositor without exposing modifier storage.
+    pub(crate) fn common_translation_for_roots(&self, roots: &[u32]) -> Option<(f32, f32)> {
+        if roots.is_empty()
+            || !self.boxes.is_empty()
+            || !self.corners.is_empty()
+            || (!self.translations.is_empty() && self.translations.len() != roots.len())
+        {
+            return None;
+        }
+        if let Some(group) = &self.translation_group {
+            if !self.translations.is_empty()
+                || group.ids.len() != roots.len()
+                || !roots.iter().all(|id| group.ids.contains(id))
+            {
+                return None;
+            }
+            return Some(group.translation);
+        }
+        let first = self.translations.get(&roots[0]).copied()?;
+        roots
+            .iter()
+            .all(|id| self.translations.get(id).copied() == Some(first))
+            .then_some(first)
     }
 
     /// The shape's gesture-effective local values: base shape, with the box
@@ -246,7 +332,10 @@ impl Modifiers {
     /// this — empty-map HashMap lookups are branch-cheap and dirty-tile paints
     /// are Skia-dominated, so a fast path would be premature (review verdict).
     pub fn is_empty(&self) -> bool {
-        self.translations.is_empty() && self.boxes.is_empty() && self.corners.is_empty()
+        self.translations.is_empty()
+            && self.translation_group.is_none()
+            && self.boxes.is_empty()
+            && self.corners.is_empty()
     }
 
     /// The active full-box override's `(w, h)` for `id`, `None` when no resize /
@@ -267,6 +356,11 @@ impl Modifiers {
         let ids: HashSet<u32> = self
             .translations
             .keys()
+            .chain(
+                self.translation_group
+                    .iter()
+                    .flat_map(|group| group.ids.iter()),
+            )
             .chain(self.boxes.keys())
             .chain(self.corners.keys())
             .copied()
@@ -275,6 +369,7 @@ impl Modifiers {
             self.revision = self.revision.wrapping_add(1);
         }
         self.translations.clear();
+        self.translation_group = None;
         self.boxes.clear();
         self.corners.clear();
         ids.into_iter().collect()
@@ -387,7 +482,10 @@ mod tests {
         // upstream validation, so a corrupted value must land at the bound.
         let mut mods = Modifiers::new();
         mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, 1_000.0, false);
-        assert_eq!(mods.effective_local(&base_shape(7)).skew, MAX_MODIFIER_SKEW_DEG);
+        assert_eq!(
+            mods.effective_local(&base_shape(7)).skew,
+            MAX_MODIFIER_SKEW_DEG
+        );
         mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, -1_000.0, false);
         assert_eq!(
             mods.effective_local(&base_shape(7)).skew,
@@ -405,7 +503,11 @@ mod tests {
         let mut mods = Modifiers::new();
         mods.set_box(7, 0.0, 0.0, 10.0, 10.0, 0.0, f32::NAN, false);
         let eff = mods.effective_local(&base_shape(7));
-        assert!(eff.skew.is_finite(), "skew must not stay NaN, got {}", eff.skew);
+        assert!(
+            eff.skew.is_finite(),
+            "skew must not stay NaN, got {}",
+            eff.skew
+        );
     }
 
     #[test]
@@ -425,7 +527,10 @@ mod tests {
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.corner_radius, [9.0; 4]);
         // Geometry stays the shape's own.
-        assert_eq!((eff.x, eff.y, eff.w, eff.h, eff.rotation), (10.0, 20.0, 50.0, 60.0, 5.0));
+        assert_eq!(
+            (eff.x, eff.y, eff.w, eff.h, eff.rotation),
+            (10.0, 20.0, 50.0, 60.0, 5.0)
+        );
     }
 
     #[test]
@@ -446,6 +551,34 @@ mod tests {
         mods.set_modifier(7, 3.0, 4.0);
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!((eff.x, eff.y), (13.0, 24.0));
+    }
+
+    #[test]
+    fn shared_translation_group_updates_scalars_without_changing_membership() {
+        let mut mods = Modifiers::new();
+        assert!(mods.set_translation_group(&[7, 8, 8], 3.0, 4.0));
+        assert_eq!(mods.translation(7), (3.0, 4.0));
+        assert_eq!(mods.translation(8), (3.0, 4.0));
+        assert_eq!(mods.translation(9), (0.0, 0.0));
+
+        assert!(mods.update_translation_group(9.0, -2.0));
+        assert_eq!(mods.translation(7), (9.0, -2.0));
+        assert_eq!(mods.translation(8), (9.0, -2.0));
+        assert!(!mods.update_translation_group(9.0, -2.0));
+
+        let mut cleaned = mods.clean();
+        cleaned.sort_unstable();
+        assert_eq!(cleaned, vec![7, 8]);
+        assert!(mods.is_empty());
+        assert_eq!(mods.translation(7), (0.0, 0.0));
+    }
+
+    #[test]
+    fn shared_translation_group_rejects_empty_membership() {
+        let mut mods = Modifiers::new();
+        assert!(!mods.set_translation_group(&[], 3.0, 4.0));
+        assert!(mods.is_empty());
+        assert!(!mods.update_translation_group(5.0, 6.0));
     }
 
     #[test]
@@ -477,7 +610,16 @@ mod tests {
         // not pass through raw — this is what keeps `update_subtree_tiles`'s
         // derived `TileRange` bounded.
         let mut mods = Modifiers::new();
-        mods.set_box(7, 0.0, 0.0, 1_000_000_000.0, 1_000_000_000.0, 0.0, 0.0, false);
+        mods.set_box(
+            7,
+            0.0,
+            0.0,
+            1_000_000_000.0,
+            1_000_000_000.0,
+            0.0,
+            0.0,
+            false,
+        );
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.w, MAX_MODIFIER_BOX_SPAN);
         assert_eq!(eff.h, MAX_MODIFIER_BOX_SPAN);
@@ -488,7 +630,16 @@ mod tests {
         // A negative w/h is a legitimate flip (mirrors the base shape's own
         // flip support) — the clamp must bound MAGNITUDE, not force a sign.
         let mut mods = Modifiers::new();
-        mods.set_box(7, 0.0, 0.0, -1_000_000_000.0, -1_000_000_000.0, 0.0, 0.0, false);
+        mods.set_box(
+            7,
+            0.0,
+            0.0,
+            -1_000_000_000.0,
+            -1_000_000_000.0,
+            0.0,
+            0.0,
+            false,
+        );
         let eff = mods.effective_local(&base_shape(7));
         assert_eq!(eff.w, -MAX_MODIFIER_BOX_SPAN);
         assert_eq!(eff.h, -MAX_MODIFIER_BOX_SPAN);

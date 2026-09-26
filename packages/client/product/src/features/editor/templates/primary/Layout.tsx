@@ -69,6 +69,7 @@ import { TopBarPages } from './TopBarPages';
 import { TopBarProfile } from '@/shared/components/TopBarProfile';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
+import { TopBarSyncStatus } from './TopBarSyncStatus';
 import { TopBarWorkspace } from './TopBarWorkspace';
 import { TitlebarSurface } from './TitlebarSurface';
 import { usePublishCanvasViewportRect } from './shell/usePublishCanvasViewportRect';
@@ -84,6 +85,7 @@ import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasI
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
+import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
@@ -100,6 +102,7 @@ interface PrimaryLayoutProps {
 interface NavigationActions {
   back(): void;
   forward(): void;
+  returnToDashboard(): void;
 }
 
 /* Transparent, because `TitlebarSurface` paints the bar instead — it is the
@@ -144,19 +147,11 @@ export function PrimaryLayout({
 
   if (boot.state === 'error') {
     return (
-      <div className='min-h-screen bg-bg flex flex-col items-center justify-center gap-4'>
-        <p className='text-foreground-muted text-title'>
-          Workspace failed to load
-        </p>
-        <p className='text-foreground-muted text-section-label'>{boot.error}</p>
-        <button
-          type='button'
-          onClick={() => navigate({ screen: 'dashboard' })}
-          className='px-4 py-2 rounded-lg bg-primary text-primary-foreground text-title font-medium hover:bg-primary/90 transition-colors cursor-pointer'
-        >
-          Back to workspaces
-        </button>
-      </div>
+      <EditorFailureScreen
+        title='Workspace failed to load'
+        message={boot.error}
+        onBack={() => navigate({ screen: 'dashboard' })}
+      />
     );
   }
 
@@ -195,6 +190,7 @@ export function PrimaryLayout({
             conversationId={conversationId}
             back={back}
             forward={forward}
+            returnToDashboard={() => navigate({ screen: 'dashboard' })}
           />
         </ReactProfilerBoundary>
       </DesignRunWorkspaceProvider>
@@ -213,6 +209,7 @@ function PrimaryEditor({
   conversationId,
   back,
   forward,
+  returnToDashboard,
 }: NavigationActions & { workspaceId: string; conversationId?: string }) {
   return (
     <PrimaryNavProvider>
@@ -224,6 +221,7 @@ function PrimaryEditor({
           <PrimaryEditorBody
             back={back}
             forward={forward}
+            returnToDashboard={returnToDashboard}
             conversationPersistence={conversationPersistence}
           />
         )}
@@ -236,6 +234,7 @@ function PrimaryEditor({
 function PrimaryEditorBody({
   back,
   forward,
+  returnToDashboard,
   conversationPersistence,
 }: NavigationActions & {
   conversationPersistence: WorkspaceConversationSeed;
@@ -484,6 +483,10 @@ function PrimaryEditorBody({
                             <TopBarPages />
                           </div>
                         </div>
+                        {/* Outside the fixed trailing column, which its own
+                          children already fill: while shown, the status takes
+                          its width from the page strip instead. */}
+                        <TopBarSyncStatus />
                         {/* Trailing cluster, sized to the properties-panel column
                           so it lines up with the inspector below. Identity
                           closes the bar — the trailing corner is where every
@@ -667,7 +670,7 @@ function PrimaryEditorBody({
                 own `z-0` layer no z-index could. */}
             <CanvasAutocomplete />
             <DesignRunCanvasReview />
-            <RendererFatalOverlay />
+            <RendererFatalOverlay onBack={returnToDashboard} />
           </AppShell.Frame>
         </WorkSpaceContext>
       </AppShell.Provider>

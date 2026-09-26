@@ -602,11 +602,14 @@ function inspectDecodedUpdateRoots(
 export function inspectRawWorkspaceUpdateProtection(
   workspace: WorkspaceDoc,
   rawUpdate: Uint8Array,
+  maxUpdateBytes = MAX_RAW_WORKSPACE_UPDATE_BYTES,
 ): RawWorkspaceUpdateProtectionResultV1 {
   if (
     !(rawUpdate instanceof Uint8Array) ||
     rawUpdate.byteLength === 0 ||
-    rawUpdate.byteLength > MAX_RAW_WORKSPACE_UPDATE_BYTES
+    !Number.isSafeInteger(maxUpdateBytes) ||
+    maxUpdateBytes <= 0 ||
+    rawUpdate.byteLength > maxUpdateBytes
   ) {
     return Object.freeze({
       ok: false,

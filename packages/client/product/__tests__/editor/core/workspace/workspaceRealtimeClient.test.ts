@@ -14,14 +14,26 @@ import { sha256 } from '@repo/shared';
 import * as Y from 'yjs';
 import {
   WorkspaceRealtimeProtocolError,
+  chainStateHash,
+  createReconnectBackoff,
   createWorkspaceRealtimeClient,
   type WorkspaceRealtimeSocket,
+  type WorkspaceRealtimeClientOptions,
 } from '@/features/editor/core/workspace/workspaceRealtimeClient';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
+import { createBrowserAuthSession } from '@/features/auth/authSession';
+import { createPasswordAuthApi } from '@/features/auth/api/passwordAuthApi';
+import { BASE_URL, createFakeAuthServer } from '../../../features/auth/_fakeAuthServer';
+import { createMemorySessionCarrier } from '../../../features/auth/_memorySessionCarrier';
 
 vi.mock('@/shared/stores/theme', () => ({
   useAppThemeStore: { getState: () => ({ theme: 'light' }) },
 }));
+
+vi.mock('@repo/shared', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/shared')>();
+  return { ...actual, sha256: vi.fn(actual.sha256) };
+});
 
 const documentId = 'document-1';
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
@@ -87,6 +99,7 @@ async function openDoc(id = documentId): Promise<WorkspaceDoc> {
 }
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
 });
 
@@ -134,7 +147,15 @@ async function startConnected(input: {
   doc: WorkspaceDoc;
   socket?: FakeSocket;
   readLatestReceipt?: (doc: WorkspaceDoc) => DesignAgentCommitReceiptV1 | null;
-  onAuthenticationRevoked?: () => void;
+  enqueueLargeUpdate?: WorkspaceRealtimeClientOptions['enqueueLargeUpdate'];
+  fetch?: WorkspaceRealtimeClientOptions['fetch'];
+  scheduleReconnect?: WorkspaceRealtimeClientOptions['scheduleReconnect'];
+  reconnectBackoff?: WorkspaceRealtimeClientOptions['reconnectBackoff'];
+  replayRetryBackoff?: WorkspaceRealtimeClientOptions['replayRetryBackoff'];
+  setTimer?: WorkspaceRealtimeClientOptions['setTimer'];
+  reauthorizeWebSocketProtocols?: (
+    rejected: readonly [string, ...string[]],
+  ) => Promise<readonly [string, ...string[]] | null>;
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -144,13 +165,20 @@ async function startConnected(input: {
     document: input.doc,
     roomId: input.doc.id,
     endpoint: 'wss://crystal.test/realtime/workspace',
-    webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+    webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
     head,
     webSocketFactory: factory,
     createUpdateId: vi.fn(() => `update-local-${++updateOrdinal}`),
-    scheduleReconnect: () => () => undefined,
+    scheduleReconnect:
+      input.scheduleReconnect ??
+      (input.reconnectBackoff ? undefined : () => () => undefined),
+    reconnectBackoff: input.reconnectBackoff,
+    replayRetryBackoff: input.replayRetryBackoff,
     readLatestReceipt: input.readLatestReceipt,
-    onAuthenticationRevoked: input.onAuthenticationRevoked,
+    enqueueLargeUpdate: input.enqueueLargeUpdate,
+    fetch: input.fetch,
+    setTimer: input.setTimer,
+    reauthorizeWebSocketProtocols: input.reauthorizeWebSocketProtocols,
   });
   const started = client.start();
   socket.open();
@@ -159,7 +187,1026 @@ async function startConnected(input: {
   return { client, factory, head, socket };
 }
 
+/** Records every client timer so a test fires exactly the one it means. */
+function timerRecorder() {
+  const timers: Array<{
+    delay: number;
+    fire: () => void;
+    cancelled: boolean;
+    fired: boolean;
+  }> = [];
+  return {
+    timers,
+    setTimer: (callback: () => void, delay: number) => {
+      const timer = {
+        delay,
+        cancelled: false,
+        fired: false,
+        fire: () => {
+          timer.fired = true;
+          callback();
+        },
+      };
+      timers.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    },
+    /** Armed, neither cancelled nor fired yet. */
+    live: (delay: number) =>
+      timers.filter(
+        (timer) => timer.delay === delay && !timer.cancelled && !timer.fired,
+      ),
+  };
+}
+
+type ReplayRow = Readonly<{
+  serverSeq: number;
+  generation: number;
+  updateId: string | null;
+  updateHash: string;
+  stateHash: string;
+  byteLength: number;
+  update: string | null;
+  bytes: Uint8Array;
+}>;
+
+function replayRows(
+  updates: ReadonlyArray<
+    Readonly<{ bytes: Uint8Array; updateId?: string; inline?: boolean }>
+  >,
+  firstSeq = 6,
+  startHash = digest('a'),
+): ReplayRow[] {
+  let stateHash = startHash;
+  return updates.map((entry, index) => {
+    stateHash = nextStateHash(stateHash, entry.bytes);
+    return {
+      serverSeq: firstSeq + index,
+      generation: 3,
+      updateId: entry.updateId ?? `replayed-${firstSeq + index}`,
+      updateHash: `sha256:${sha256(entry.bytes)}`,
+      stateHash,
+      byteLength: entry.bytes.byteLength,
+      update: entry.inline === false ? null : toBase64(entry.bytes),
+      bytes: entry.bytes,
+    };
+  });
+}
+
+function replayServer(
+  rows: readonly ReplayRow[],
+  options: Readonly<{
+    pageStatus?: number;
+    rowStatus?: number;
+    gate?: Promise<void>;
+  }> = {},
+) {
+  const fetcher = vi.fn(async (input: string, _init?: RequestInit) => {
+    await options.gate;
+    const url = new URL(input);
+    expect(url.origin).toBe('https://crystal.test');
+    const row = /\/updates\/(\d+)$/.exec(url.pathname);
+    if (row) {
+      if (options.rowStatus)
+        return new Response(JSON.stringify({ error: 'FORBIDDEN' }), {
+          status: options.rowStatus,
+        });
+      const found = rows.find((item) => item.serverSeq === Number(row[1]))!;
+      return new Response(new Uint8Array(found.bytes));
+    }
+    if (options.pageStatus)
+      return new Response(JSON.stringify({ error: 'REPLAY_ERROR' }), {
+        status: options.pageStatus,
+      });
+    const afterSeq = Number(url.searchParams.get('afterSeq'));
+    const items = rows
+      .filter((item) => item.serverSeq > afterSeq)
+      .map(({ bytes: _bytes, ...item }) => item);
+    const last = rows.at(-1)!;
+    return new Response(
+      JSON.stringify({
+        documentId,
+        generation: 3,
+        headSeq: last.serverSeq,
+        headStateHash: last.stateHash,
+        items,
+        nextSeq: items.at(-1)?.serverSeq ?? afterSeq,
+        hasMore: false,
+      }),
+      { headers: { 'content-type': 'application/json' } },
+    );
+  });
+  return fetcher;
+}
+
+function remoteEdit(doc: WorkspaceDoc, mutate: (server: Y.Doc) => void) {
+  const server = new Y.Doc();
+  Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+  const bytes = captureUpdate(server, () => mutate(server));
+  return { server, bytes };
+}
+
+function backoffScheduler() {
+  const queued: Array<() => void> = [];
+  return {
+    schedule: vi.fn((reconnect: () => void) => {
+      queued.push(reconnect);
+      return () => {
+        const index = queued.indexOf(reconnect);
+        if (index >= 0) queued.splice(index, 1);
+      };
+    }),
+    pending: () => queued.length,
+    fire: () => queued.splice(0).forEach((reconnect) => reconnect()),
+  };
+}
+
+function pageCalls(fetcher: ReturnType<typeof replayServer>) {
+  return fetcher.mock.calls.filter(([url]) => url.includes('afterSeq='));
+}
+
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it('aborts each disposed client readiness wait while an application upload stays pending', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const waitForPendingUpdates = vi.fn(
+      (signal?: AbortSignal) =>
+        new Promise<void>((_resolve, reject) => {
+          signals.push(signal);
+          signal?.addEventListener('abort', () => reject(signal.reason), {
+            once: true,
+          });
+        }),
+    );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const doc = await openDoc(`dispose-${attempt}`);
+      const socket = new FakeSocket();
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://server',
+        webSocketProtocols: ['proof'],
+        head: createWorkspaceHeadController(doc.id),
+        webSocketFactory: () => socket,
+        waitForPendingUpdates,
+      });
+      const started = client.start();
+      socket.open();
+      socket.message(accepted(doc));
+      await started;
+      await client.dispose();
+      expect(signals[attempt]?.aborted).toBe(true);
+    }
+    expect(signals.filter((signal) => signal && !signal.aborted)).toHaveLength(
+      0,
+    );
+  });
+
+  it('retries rejected staging with the same pending bytes and update ID', async () => {
+    const doc = await openDoc();
+    const enqueueLargeUpdate = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error('Local persistence temporarily unavailable'),
+      );
+    const { client, socket, head } = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+    });
+    const bytes = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    doc.ydoc.getMap('meta').set('small', true);
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    enqueueLargeUpdate.mockResolvedValue({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytes),
+    });
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message(accepted(doc));
+    await reconnect;
+    await vi.waitFor(() => expect(enqueueLargeUpdate).toHaveBeenCalledTimes(2));
+    expect(enqueueLargeUpdate.mock.calls[1]).toEqual(
+      enqueueLargeUpdate.mock.calls[0],
+    );
+    await vi.waitFor(() =>
+      expect(
+        socket.sent.map((value) => JSON.parse(value).updateId).filter(Boolean),
+      ).toEqual(['update-local-2']),
+    );
+    await client.dispose();
+  });
+
+  it.each(['before-bootstrap', 'after-bootstrap'] as const)(
+    'receives remote edits after remount and sends only fresh missing state when the existing upload completes %s',
+    async (timing) => {
+      const doc = await openDoc();
+      const server = new Y.Doc();
+      Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+      const bytes = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+      );
+      let release!: () => void;
+      const existingUpload = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const enqueueLargeUpdate = vi.fn();
+      const sockets = [new FakeSocket(), new FakeSocket()];
+      let socketIndex = 0;
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://server',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => sockets[socketIndex++]!,
+        enqueueLargeUpdate,
+        waitForPendingUpdates: () => existingUpload,
+      });
+      const started = client.start();
+      sockets[0]!.open();
+      const frame = () =>
+        accepted(doc, {
+          stateVector: toBase64(Y.encodeStateVector(server)),
+          sync: toBase64(
+            Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc.ydoc)),
+          ),
+        });
+      if (timing === 'after-bootstrap') {
+        sockets[0]!.message(frame());
+        await started;
+      }
+      expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      const remote = captureUpdate(server, () =>
+        server.getMap('meta').set('remote', 'visible'),
+      );
+      const remoteHash = nextStateHash(digest('a'), remote);
+      if (timing === 'after-bootstrap')
+        sockets[0]!.message({
+          kind: 'headAdvanced',
+          documentId: doc.id,
+          generation: 3,
+          updateId: 'remote',
+          serverSeq: 6,
+          stateHash: remoteHash,
+          update: toBase64(remote),
+        });
+      if (timing === 'after-bootstrap')
+        expect(doc.ydoc.getMap('meta').get('remote')).toBe('visible');
+      doc.ydoc.getMap('meta').set('later', 'small');
+      expect(sockets[0]!.sent).toHaveLength(1);
+      Y.applyUpdate(server, bytes);
+      release();
+      await vi.waitFor(() => expect(socketIndex).toBe(2));
+      sockets[0]!.message(frame()); // A delayed superseded bootstrap cannot release writes.
+      sockets[1]!.open();
+      sockets[1]!.message({
+        ...frame(),
+        currentServerSeq: 7,
+        stateHash: nextStateHash(remoteHash, bytes),
+      });
+      await started;
+      await vi.waitFor(() => expect(sockets[1]!.sent).toHaveLength(2));
+      const outgoing = JSON.parse(sockets[1]!.sent[1]!);
+      expect(outgoing.kind).toBe('update');
+      expect(outgoing.update.length).toBeLessThan(1000);
+      Y.applyUpdate(
+        server,
+        new Uint8Array(Buffer.from(outgoing.update, 'base64')),
+      );
+      expect(server.getMap('meta').get('later')).toBe('small');
+      expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      await client.dispose();
+      server.destroy();
+    },
+  );
+
+  it.each([
+    'op-log',
+    'snapshot',
+    'snapshot-required',
+    'wrong-receipt',
+  ] as const)(
+    'recovers a lost WS ACK through %s without changing the update ID or rolling back the head',
+    async (mode) => {
+      const doc = await openDoc();
+      const first = new FakeSocket();
+      const second = new FakeSocket();
+      const sockets = [first, second];
+      const head = createWorkspaceHeadController(doc.id);
+      let resolve!: (receipt: {
+        generation: number;
+        updateId: string;
+        serverSeq: number;
+        stateHash: string;
+      }) => void;
+      const enqueueLargeUpdate = vi.fn(
+        () =>
+          new Promise<{
+            generation: number;
+            updateId: string;
+            serverSeq: number;
+            stateHash: string;
+          }>((done) => {
+            resolve = done;
+          }),
+      );
+      let ordinal = 0;
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['proof'],
+        head,
+        webSocketFactory: () => sockets.shift()!,
+        createUpdateId: () => `stable-${++ordinal}`,
+        scheduleReconnect: () => () => undefined,
+        enqueueLargeUpdate,
+      });
+      const started = client.start();
+      first.open();
+      first.message(accepted(doc));
+      await started;
+      const update = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('lost-ack', true),
+      );
+      const stateHash = nextStateHash(digest('a'), update);
+      expect(JSON.parse(first.sent[1]!).updateId).toBe('stable-1');
+      expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      if (mode === 'snapshot-required')
+        first.message({
+          kind: 'snapshotRequired',
+          documentId: doc.id,
+          generation: 3,
+        });
+      else first.serverClose();
+      doc.ydoc.getMap('meta').set('later', true);
+      const reconnect = client.retryConnection();
+      second.open();
+      const receipt = {
+        generation: 3,
+        updateId: 'stable-1',
+        serverSeq: 6,
+        stateHash,
+      };
+      if (mode === 'op-log')
+        second.message({
+          kind: 'missingUpdates',
+          access: 'editor',
+          documentId: doc.id,
+          generation: 3,
+          currentServerSeq: 6,
+          stateHash,
+          updates: [
+            { documentId: doc.id, ...receipt, update: toBase64(update) },
+          ],
+        });
+      else
+        second.message(
+          accepted(doc, { currentServerSeq: 7, stateHash: digest('b') }),
+        );
+      await reconnect;
+      expect(JSON.parse(second.sent[1]!).updateId).toBe('stable-1');
+      second.message({
+        kind: 'updateAccepted',
+        documentId: doc.id,
+        ...receipt,
+      });
+      if (mode !== 'op-log') {
+        expect(second.sent).toHaveLength(2);
+        expect(enqueueLargeUpdate).toHaveBeenCalledWith({
+          workspaceId: doc.id,
+          generation: 3,
+          updateId: 'stable-1',
+          bytes: update,
+        });
+        resolve({
+          ...receipt,
+          stateHash: mode === 'wrong-receipt' ? digest('c') : stateHash,
+        });
+      }
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe(
+          mode === 'wrong-receipt' ? 'failed' : 'online',
+        ),
+      );
+      if (mode === 'wrong-receipt') expect(second.sent).toHaveLength(2);
+      else {
+        await vi.waitFor(() => expect(second.sent).toHaveLength(3));
+        expect(JSON.parse(second.sent[2]!).updateId).toBe('stable-2');
+        expect(head.store.getSnapshot().serverSequence).toBe(
+          mode === 'op-log' ? 6 : 7,
+        );
+      }
+      if (mode === 'op-log') expect(enqueueLargeUpdate).not.toHaveBeenCalled();
+      await client.dispose();
+    },
+  );
+
+  it.each(['closed', 'snapshot-required'] as const)(
+    'finishes an HTTP receipt after %s reconnect without starting another upload',
+    async (mode) => {
+      const doc = await openDoc();
+      let resolve!: (receipt: {
+        generation: number;
+        updateId: string;
+        serverSeq: number;
+        stateHash: string;
+      }) => void;
+      const enqueueLargeUpdate = vi.fn(
+        () =>
+          new Promise<{
+            generation: number;
+            updateId: string;
+            serverSeq: number;
+            stateHash: string;
+          }>((done) => {
+            resolve = done;
+          }),
+      );
+      const { client, socket, head } = await startConnected({
+        doc,
+        enqueueLargeUpdate,
+      });
+      const large = captureUpdate(doc.ydoc, () =>
+        doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+      );
+      doc.ydoc.getMap('meta').set('small', true);
+      if (mode === 'closed') socket.serverClose();
+      else
+        socket.message({
+          kind: 'snapshotRequired',
+          documentId: doc.id,
+          generation: 3,
+        });
+      const receipt = {
+        generation: 3,
+        updateId: 'update-local-1',
+        serverSeq: 6,
+        stateHash: nextStateHash(digest('a'), large),
+      };
+      resolve(receipt);
+      await new Promise((done) => setTimeout(done, 0));
+      const reconnect = client.retryConnection();
+      socket.open();
+      socket.message(
+        accepted(doc, { currentServerSeq: 6, stateHash: receipt.stateHash }),
+      );
+      await reconnect;
+      expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+      expect(
+        socket.sent.map((value) => JSON.parse(value).updateId).filter(Boolean),
+      ).toEqual(['update-local-2']);
+      expect(head.store.getSnapshot().serverSequence).toBe(6);
+      await client.dispose();
+    },
+  );
+
+  it('stages an over-frame update and holds later small edits while remote edits apply', async () => {
+    const doc = await openDoc();
+    let resolve!: (receipt: {
+      generation: number;
+      updateId: string;
+      serverSeq: number;
+      stateHash: string;
+    }) => void;
+    const enqueueLargeUpdate = vi.fn(
+      () =>
+        new Promise<{
+          generation: number;
+          updateId: string;
+          serverSeq: number;
+          stateHash: string;
+        }>((done) => {
+          resolve = done;
+        }),
+    );
+    const { client, socket, head } = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+    });
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const large = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    doc.ydoc.getMap('meta').set('small', 'later');
+    expect(socket.sent.map((value) => JSON.parse(value).kind)).toEqual([
+      'hello',
+    ]);
+    expect(enqueueLargeUpdate).toHaveBeenCalledWith({
+      workspaceId: doc.id,
+      generation: 3,
+      updateId: 'update-local-1',
+      bytes: large,
+    });
+    const remote = captureUpdate(server, () =>
+      server.getMap('meta').set('remote', 'now'),
+    );
+    const remoteHash = nextStateHash(digest('a'), remote);
+    socket.message({
+      kind: 'headAdvanced',
+      documentId: doc.id,
+      generation: 3,
+      updateId: 'remote-1',
+      serverSeq: 6,
+      stateHash: remoteHash,
+      update: toBase64(remote),
+    });
+    expect(doc.ydoc.getMap('meta').get('remote')).toBe('now');
+    resolve({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 7,
+      stateHash: nextStateHash(remoteHash, large),
+    });
+    await vi.waitFor(() => expect(socket.sent).toHaveLength(2));
+    expect(JSON.parse(socket.sent[1]!).updateId).toBe('update-local-2');
+    expect(head.store.getSnapshot().serverSequence).toBe(7);
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    server.destroy();
+    await client.dispose();
+  });
+  it('resyncs a large remote edit from a bounded notification through a verified binary read', async () => {
+    const doc = await openDoc();
+    const server = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: doc.id },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(server);
+    const initialVector = Y.encodeStateVector(doc.ydoc);
+    const sockets: FakeSocket[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    let complete!: (response: Response) => void;
+    const fetcher = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          complete = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    try {
+      const started = client.start();
+      sockets[0]!.open();
+      sockets[0]!.message(accepted(doc));
+      await started;
+      server.ydoc
+        .getMap('meta')
+        .set('large-paste', 'x'.repeat(3 * 1024 * 1024));
+      const bytes = Y.encodeStateAsUpdate(server.ydoc);
+      const hash = `sha256:${sha256(bytes)}`;
+      const vector = Y.encodeStateVector(server.ydoc);
+      sockets[0]!.message({
+        kind: 'snapshotRequired',
+        documentId,
+        generation: 3,
+      });
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      sockets[1]!.open();
+      expect(JSON.parse(sockets[1]!.sent[0]!)).toMatchObject({
+        kind: 'hello',
+        stateVector: toBase64(initialVector),
+      });
+      sockets[1]!.message({
+        kind: 'snapshotPointer',
+        documentId,
+        access: 'viewer',
+        generation: 3,
+        currentServerSeq: 6,
+        stateHash: digest('b'),
+        snapshotUpdateDigest: hash,
+        digest: hash,
+        byteLength: bytes.length,
+        stateVector: toBase64(vector),
+        url: '/rpc/documents/document-1/snapshot',
+      });
+      const later = captureUpdate(server.ydoc, () =>
+        server.ydoc.getMap('meta').set('after-paste', 'small edit'),
+      );
+      sockets[1]!.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        updateId: 'later-small',
+        serverSeq: 7,
+        stateHash: nextStateHash(digest('b'), later),
+        update: toBase64(later),
+      });
+      expect(doc.ydoc.getMap('meta').get('large-paste')).toBeUndefined();
+      complete(new Response(new Uint8Array(bytes)));
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(7),
+      );
+      expect(doc.ydoc.getMap('meta').get('large-paste')).toHaveLength(
+        3 * 1024 * 1024,
+      );
+      expect(doc.ydoc.getMap('meta').get('after-paste')).toBe('small edit');
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledWith(
+        expect.stringContaining('/rpc/documents/document-1/snapshot'),
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+    } finally {
+      await client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+  it.each([false, true])(
+    'serializes live frames behind a binary read and ignores disposed reads: %s',
+    async (disposeEarly) => {
+      const doc = await openDoc();
+      const server = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: doc.id },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(server);
+      server.ydoc.getMap('meta').set('downloaded', 'snapshot');
+      const bytes = Y.encodeStateAsUpdate(server.ydoc);
+      const vector = Y.encodeStateVector(server.ydoc);
+      const hash = 'sha256:' + sha256(bytes);
+      const update = captureUpdate(server.ydoc, () =>
+        server.ydoc.getMap('meta').set('downloaded', 'live'),
+      );
+      let complete!: (response: Response) => void;
+      vi.stubGlobal(
+        'fetch',
+        () =>
+          new Promise<Response>((resolve) => {
+            complete = resolve;
+          }),
+      );
+      const socket = new FakeSocket();
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v2', 'proof'],
+        head,
+        webSocketFactory: () => socket,
+      });
+      try {
+        const started = client.start().catch(() => undefined);
+        socket.open();
+        socket.message({
+          kind: 'snapshotPointer',
+          documentId,
+          access: 'viewer',
+          generation: 3,
+          currentServerSeq: 5,
+          stateHash: digest('a'),
+          snapshotUpdateDigest: hash,
+          stateVector: toBase64(vector),
+          digest: hash,
+          byteLength: bytes.byteLength,
+          url: '/rpc/documents/document-1/snapshot',
+        });
+        socket.message({
+          kind: 'headAdvanced',
+          documentId,
+          generation: 3,
+          updateId: 'remote-after-pointer',
+          serverSeq: 6,
+          stateHash: nextStateHash(digest('a'), update),
+          update: toBase64(update),
+        });
+        expect(head.store.getSnapshot().serverSequence).toBeNull();
+        if (disposeEarly) await client.dispose();
+        complete(new Response(new Uint8Array(bytes)));
+        await started;
+        if (disposeEarly) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBeUndefined();
+        } else {
+          await vi.waitFor(() =>
+            expect(head.store.getSnapshot().serverSequence).toBe(6),
+          );
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBe('live');
+        }
+      } finally {
+        await client.dispose();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+  it.each(['valid', 'digest', 'length', 'moved', 'revoked'] as const)(
+    'verifies binary bootstrap: %s',
+    async (mode) => {
+      const doc = await openDoc();
+      const server = await WorkspaceTesting.openFromUpdate(
+        { workspaceId: doc.id },
+        Y.encodeStateAsUpdate(doc.ydoc),
+      );
+      docs.push(server);
+      server.ydoc.getMap('meta').set('downloaded', 'verified');
+      const bytes = Y.encodeStateAsUpdate(server.ydoc);
+      const hash = 'sha256:' + sha256(bytes);
+      const sockets: FakeSocket[] = [];
+      const head = createWorkspaceHeadController(doc.id);
+      const revoked = vi.fn(async () => null);
+      const fetcher = vi.fn(
+        async () =>
+          new Response(
+            mode === 'moved' || mode === 'revoked'
+              ? null
+              : new Uint8Array(bytes),
+            {
+              status: mode === 'moved' ? 409 : mode === 'revoked' ? 401 : 200,
+            },
+          ),
+      );
+      vi.stubGlobal('fetch', fetcher);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+        head,
+        webSocketFactory: () => {
+          const socket = new FakeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+        reauthorizeWebSocketProtocols: revoked,
+      });
+      try {
+        const started = client.start();
+        const outcome = started.catch((error: unknown) => error);
+        sockets[0]!.open();
+        sockets[0]!.message({
+          kind: 'snapshotPointer',
+          documentId,
+          access: 'viewer',
+          generation: 3,
+          currentServerSeq: 5,
+          stateHash: digest('a'),
+          snapshotUpdateDigest: hash,
+          stateVector: toBase64(Y.encodeStateVector(server.ydoc)),
+          digest: mode === 'digest' ? digest('b') : hash,
+          byteLength: bytes.byteLength + (mode === 'length' ? 1 : 0),
+          url:
+            '/rpc/documents/document-1/snapshot?generation=3&serverSeq=5&digest=' +
+            encodeURIComponent(hash),
+        });
+        if (mode === 'moved') {
+          await vi.waitFor(() => expect(sockets).toHaveLength(2));
+          expect(head.store.getSnapshot().serverSequence).toBeNull();
+          sockets[1]!.open();
+          sockets[1]!.message(accepted(doc, { generation: 4 }));
+          await outcome;
+          expect(head.store.getSnapshot().generation).toBe(4);
+        } else if (mode === 'valid') {
+          await started;
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBe('verified');
+          expect(head.store.getSnapshot().serverSequence).toBe(5);
+          expect(fetcher).toHaveBeenCalledWith(
+            expect.stringContaining('https://crystal.test/rpc/documents/'),
+            expect.objectContaining({ cache: 'no-store' }),
+          );
+        } else {
+          const error = await outcome;
+          expect(error).toBeInstanceOf(WorkspaceRealtimeProtocolError);
+          if (mode !== 'revoked')
+            expect(error).toHaveProperty(
+              'message',
+              'DOCUMENT_SNAPSHOT_DIGEST_MISMATCH',
+            );
+          expect(doc.ydoc.getMap('meta').get('downloaded')).toBeUndefined();
+          if (mode === 'revoked')
+            expect(revoked).toHaveBeenCalledExactlyOnceWith([
+              'crystal-workspace-v2',
+              'csrf-proof',
+            ]);
+        }
+      } finally {
+        await client.dispose();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+  async function snapshotBootstrap(
+    respond: (init?: RequestInit) => Promise<Response>,
+  ) {
+    const doc = await openDoc();
+    const server = await WorkspaceTesting.openFromUpdate(
+      { workspaceId: doc.id },
+      Y.encodeStateAsUpdate(doc.ydoc),
+    );
+    docs.push(server);
+    server.ydoc.getMap('meta').set('downloaded', 'verified');
+    const bytes = Y.encodeStateAsUpdate(server.ydoc);
+    const hash = 'sha256:' + sha256(bytes);
+    const sockets: FakeSocket[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    const schedule = vi.fn(
+      (_reconnect: () => void, _minDelayMs?: number) => () => undefined,
+    );
+    const fetcher = vi.fn((_url: string, init?: RequestInit) => respond(init));
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      fetch: fetcher as unknown as typeof fetch,
+      reconnectBackoff: { schedule, reset: vi.fn() },
+      webSocketFactory: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        return socket;
+      },
+    });
+    const started = client.start().catch((error: unknown) => error);
+    sockets[0]!.open();
+    sockets[0]!.message({
+      kind: 'snapshotPointer',
+      documentId,
+      access: 'viewer',
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      snapshotUpdateDigest: hash,
+      stateVector: toBase64(Y.encodeStateVector(server.ydoc)),
+      digest: hash,
+      byteLength: bytes.byteLength,
+      url: '/rpc/documents/document-1/snapshot',
+    });
+    return { client, doc, fetcher, head, schedule, sockets, started };
+  }
+
+  function brokenBody(): Response {
+    return new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('network dropped'));
+        },
+      }),
+    );
+  }
+
+  it.each([
+    ['a fetch TypeError', () => Promise.reject(new TypeError('Load failed'))],
+    [
+      'a 503',
+      () =>
+        Promise.resolve(
+          new Response(null, { status: 503, headers: { 'retry-after': '1' } }),
+        ),
+    ],
+    ['a 500', () => Promise.resolve(new Response(null, { status: 500 }))],
+    ['a body TypeError', () => Promise.resolve(brokenBody())],
+    [
+      'a 409 (the head moved)',
+      () => Promise.resolve(new Response(null, { status: 409 })),
+    ],
+  ] as const)(
+    're-handshakes after the reconnect backoff when a snapshot download fails transiently: %s',
+    async (_label, respond) => {
+      const { client, head, schedule, sockets, started } =
+        await snapshotBootstrap(respond);
+      await vi.waitFor(() => expect(schedule).toHaveBeenCalledOnce());
+      expect(schedule.mock.calls[0]![1] ?? 0).toBe(
+        _label === 'a 503' ? 1000 : 0,
+      );
+      expect(head.store.getSnapshot().connectivity).not.toBe('failed');
+      expect(sockets[0]!.closeCalls).toEqual([
+        [1000, 'workspace snapshot retry'],
+      ]);
+      expect(sockets).toHaveLength(1);
+      await started;
+      await client.dispose();
+    },
+  );
+
+  it('stops for document integrity when the snapshot read reports it', async () => {
+    const { client, head, schedule, sockets, started } =
+      await snapshotBootstrap(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }), {
+            status: 500,
+          }),
+        ),
+      );
+    expect(await started).toHaveProperty(
+      'message',
+      'DOCUMENT_INTEGRITY_FAILED',
+    );
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: 'document-integrity',
+    });
+    expect(schedule).not.toHaveBeenCalled();
+    expect(sockets).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it.each(['kicked', 'disposed'] as const)(
+    'ignores a snapshot 500 whose body is read after the socket ended: %s',
+    async (ending) => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { client, head, schedule, sockets, started } =
+        await snapshotBootstrap(async () => ({
+          ok: false,
+          status: 500,
+          headers: new Headers(),
+          json: async () => {
+            await gate;
+            throw new DOMException('aborted', 'AbortError');
+          },
+        }) as unknown as Response);
+      await Promise.resolve();
+      await Promise.resolve();
+      if (ending === 'kicked')
+        sockets[0]!.message({
+          kind: 'kicked',
+          documentId,
+          generation: 3,
+          reason: 'forbidden',
+        });
+      else await client.dispose();
+      release();
+      await started;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(head.store.getSnapshot().connectivity).toBe(
+        ending === 'kicked' ? 'revoked' : 'offline',
+      );
+      expect(schedule).not.toHaveBeenCalled();
+      expect(sockets).toHaveLength(1);
+      await client.dispose();
+    },
+  );
+
+  it('fails closed on a snapshot download that fails deterministically', async () => {
+    const { client, head, schedule, started } = await snapshotBootstrap(() =>
+      Promise.resolve(new Response(null, { status: 404 })),
+    );
+    expect(await started).toHaveProperty(
+      'message',
+      'DOCUMENT_SNAPSHOT_DOWNLOAD_FAILED',
+    );
+    expect(head.store.getSnapshot().connectivity).toBe('failed');
+    expect(schedule).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it.each(['kicked', 'rejected'] as const)(
+    'stops for document integrity when a %s frame queued behind a snapshot download is followed by close 1011',
+    async (kind) => {
+      const { client, head, schedule, sockets, started } =
+        await snapshotBootstrap(() => new Promise<Response>(() => undefined));
+      sockets[0]!.message(
+        kind === 'kicked'
+          ? {
+              kind,
+              documentId,
+              generation: 3,
+              reason: 'document-integrity',
+            }
+          : { kind, reason: 'document-integrity' },
+      );
+      sockets[0]!.serverClose(1011, 'document integrity');
+      await Promise.resolve();
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'document-integrity',
+      });
+      expect(schedule).not.toHaveBeenCalled();
+      expect(await started).toHaveProperty(
+        'message',
+        'DOCUMENT_INTEGRITY_FAILED',
+      );
+      await client.dispose();
+    },
+  );
+
+  it('aborts an in-flight snapshot download when the socket drops', async () => {
+    let signal: AbortSignal | undefined;
+    const { client, sockets, started } = await snapshotBootstrap((init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => undefined);
+    });
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    sockets[0]!.serverClose();
+    expect(signal!.aborted).toBe(true);
+    await started;
+    await client.dispose();
+  });
+
   it('keeps the recorded 76px LIVE label unchanged while sending real user edits, then resumes its 75px intrinsic layout', async () => {
     const doc = await openDoc();
     const connected = await startConnected({ doc });
@@ -206,7 +1253,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     );
     const checkpointStateHash = nextStateHash(digest('a'), checkpointUpdate);
     connected.socket.message({
-      kind: 'remoteUpdate',
+      kind: 'headAdvanced',
       documentId: doc.id,
       generation: 3,
       updateId: 'checkpoint-4',
@@ -305,7 +1352,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     },
   );
 
-  it.each(['remoteUpdate', 'missingUpdates'] as const)(
+  it.each(['headAdvanced', 'missingUpdates'] as const)(
     'applies a font-bearing canonical commit above 2 MB via %s',
     async (kind) => {
       const doc = await openDoc();
@@ -315,7 +1362,11 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const update = captureUpdate(server, () => {
         server.getMap('fontBodies').set('font-payload', bytes);
       });
-      const { client, head, socket } = await startConnected({ doc });
+      const rows = replayRows([{ bytes: update, inline: false }]);
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: replayServer(rows) as unknown as typeof fetch,
+      });
       const stateHash = nextStateHash(digest('a'), update);
       const authoritativeUpdate = {
         documentId,
@@ -327,11 +1378,12 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       };
 
       socket.message(
-        kind === 'remoteUpdate'
-          ? { kind, ...authoritativeUpdate }
+        kind === 'headAdvanced'
+          ? { kind, documentId, generation: 3, serverSeq: 6, stateHash }
           : {
               kind,
               documentId,
+              access: 'editor',
               generation: 3,
               currentServerSeq: 6,
               stateHash,
@@ -339,6 +1391,9 @@ describe('authenticated WorkspaceDoc realtime client', () => {
             },
       );
 
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(6),
+      );
       expect(head.store.getSnapshot()).toMatchObject({
         connectivity: 'online',
         serverSequence: 6,
@@ -368,7 +1423,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const client = createWorkspaceRealtimeClient({
         document: doc,
         endpoint: 'wss://crystal.test/realtime/workspace',
-        webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
         head,
         webSocketFactory: () => socket,
       });
@@ -408,7 +1463,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
     });
@@ -431,7 +1486,14 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const doc = await openDoc();
     let proof = 'initial';
     const sockets: FakeSocket[] = [];
-    const revoked = vi.fn();
+    // The session's own rule, stood in for: a rotated credential answers with the current one.
+    const reauthorize = vi.fn(
+      async (rejected: readonly [string, ...string[]]) =>
+        rejected[1] === proof
+          ? null
+          : (['crystal-workspace-v2', proof] as const),
+    );
+    const head = createWorkspaceHeadController(doc.id);
     const factory = vi.fn(() => {
       const socket = new FakeSocket();
       sockets.push(socket);
@@ -440,10 +1502,10 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: async () => ['crystal-workspace-v1', proof],
+      webSocketProtocols: async () => ['crystal-workspace-v2', proof],
       webSocketFactory: factory,
-      head: createWorkspaceHeadController(doc.id),
-      onAuthenticationRevoked: revoked,
+      head,
+      reauthorizeWebSocketProtocols: reauthorize,
     });
     const started = client.start();
     await Promise.resolve();
@@ -453,11 +1515,18 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     proof = 'rotated';
     sockets[0]!.serverClose(4401);
     await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(2));
-    expect(revoked).not.toHaveBeenCalled();
+    expect(factory).toHaveBeenLastCalledWith(
+      'wss://crystal.test/realtime/workspace',
+      ['crystal-workspace-v2', 'rotated'],
+    );
+    expect(reauthorize).toHaveBeenLastCalledWith(['crystal-workspace-v2', 'initial']);
     sockets[1]!.open();
     sockets[1]!.message(accepted(doc));
     sockets[1]!.serverClose(4401);
-    await vi.waitFor(() => expect(revoked).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+    );
+    expect(reauthorize).toHaveBeenCalledTimes(2);
     expect(factory).toHaveBeenCalledTimes(2);
     await client.dispose();
   });
@@ -488,11 +1557,11 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       const pending = client.retryConnection();
       const before = sockets.length;
       expect(protocols).toHaveBeenCalledTimes(before + 1);
-      release(['crystal-workspace-v1', proof]);
+      release(['crystal-workspace-v2', proof]);
       await Promise.resolve();
       expect(factory).toHaveBeenLastCalledWith(
         'wss://crystal.test/realtime/workspace',
-        ['crystal-workspace-v1', proof],
+        ['crystal-workspace-v2', proof],
       );
       const socket = sockets[before]!;
       socket.open();
@@ -520,36 +1589,70 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       'REALTIME_CLIENT_DISPOSED',
     );
     await client.dispose();
-    release(['crystal-workspace-v1', 'late-proof']);
+    release(['crystal-workspace-v2', 'late-proof']);
     await pending;
     expect(factory).not.toHaveBeenCalled();
   });
 
-  it('revokes the browser session when an established socket later closes as unauthenticated', async () => {
+  it('hands the session the credential an established socket was closed for as unauthenticated', async () => {
     const doc = await openDoc();
-    const onAuthenticationRevoked = vi.fn();
-    const { client, socket } = await startConnected({
+    const reauthorizeWebSocketProtocols = vi.fn(async () => null);
+    const { client, socket, head } = await startConnected({
       doc,
-      onAuthenticationRevoked,
+      reauthorizeWebSocketProtocols,
     });
 
     socket.serverClose(4401, 'session expired');
 
-    expect(onAuthenticationRevoked).toHaveBeenCalledOnce();
+    expect(reauthorizeWebSocketProtocols).toHaveBeenCalledExactlyOnceWith([
+      'crystal-workspace-v2',
+      'csrf-proof',
+    ]);
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+    );
     await client.dispose();
   });
 
-  it('does not erase a valid browser session when only document access is forbidden', async () => {
+  it.each([
+    ['a kick', 'kicked', 'unauthenticated', 'session-ended'],
+    ['a kick', 'kicked', 'forbidden', null],
+    ['a rejection', 'rejected', 'unauthenticated', 'session-ended'],
+    ['a rejection', 'rejected', 'forbidden', null],
+    ['close 4401', 4401, null, 'session-ended'],
+    ['close 4403', 4403, null, null],
+  ] as const)(
+    'names an ended session only for an unauthenticated revocation: %s (%s)',
+    async (_label, signal, reason, expected) => {
+      const doc = await openDoc();
+      const { client, head, socket } = await startConnected({ doc });
+      if (typeof signal === 'number') socket.serverClose(signal);
+      else
+        socket.message(
+          signal === 'kicked'
+            ? { kind: signal, documentId, generation: 3, reason }
+            : { kind: signal, reason },
+        );
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'revoked',
+        syncFailure: expected,
+      });
+      await client.dispose();
+    },
+  );
+
+  it('does not ask the session anything when only document access is forbidden', async () => {
     const doc = await openDoc();
-    const onAuthenticationRevoked = vi.fn();
-    const { client, socket } = await startConnected({
+    const reauthorizeWebSocketProtocols = vi.fn(async () => null);
+    const { client, socket, head } = await startConnected({
       doc,
-      onAuthenticationRevoked,
+      reauthorizeWebSocketProtocols,
     });
 
     socket.serverClose(4403, 'document forbidden');
 
-    expect(onAuthenticationRevoked).not.toHaveBeenCalled();
+    expect(reauthorizeWebSocketProtocols).not.toHaveBeenCalled();
+    expect(head.store.getSnapshot().connectivity).toBe('revoked');
     await client.dispose();
   });
 
@@ -561,7 +1664,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: factory,
       scheduleReconnect: () => () => undefined,
@@ -571,14 +1674,16 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     expect(head.store.getSnapshot().serverSequence).toBeNull();
     expect(factory).toHaveBeenCalledWith(
       'wss://crystal.test/realtime/workspace',
-      ['crystal-workspace-v1', 'csrf-proof'],
+      ['crystal-workspace-v2', 'csrf-proof'],
     );
     socket.open();
-    expect(JSON.parse(socket.sent[0]!)).toMatchObject({
+    // A first connection has no head to claim.
+    expect(JSON.parse(socket.sent[0]!)).toEqual({
       kind: 'hello',
       documentId,
       roomId: documentId,
-      lastSeenServerSeq: 0,
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      cursor: null,
     });
     socket.message(accepted(doc));
 
@@ -606,7 +1711,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -644,7 +1749,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       createUpdateId: vi.fn(() => 'cached-offline-update'),
@@ -690,7 +1795,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => sockets.shift()!,
       scheduleReconnect: () => () => undefined,
@@ -741,7 +1846,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const stateHash = nextStateHash(digest('a'), update);
 
     socket.message({
-      kind: 'remoteUpdate',
+      kind: 'headAdvanced',
       documentId,
       generation: 3,
       updateId: 'update-server-1',
@@ -768,7 +1873,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -790,7 +1895,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const secondDoc = await openDoc();
     const connected = await startConnected({ doc: secondDoc });
     connected.socket.message({
-      kind: 'remoteUpdate',
+      kind: 'headAdvanced',
       documentId,
       generation: 3,
       update: toBase64(new Uint8Array([0, 0])),
@@ -804,23 +1909,35 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await connected.client.dispose();
   });
 
-  it('rejects cross-document, cross-generation, gap, and invalid hash frames before apply', async () => {
-    const cases = [
+  it.each([
+    [
+      'cross-document',
       { documentId: 'other-document', generation: 3, serverSeq: 6 },
+      'failed',
+    ],
+    [
+      'cross-generation',
       { documentId, generation: 4, serverSeq: 6 },
-      { documentId, generation: 3, serverSeq: 7 },
-    ];
-    for (const [index, fences] of cases.entries()) {
+      'reconnecting',
+    ],
+    ['gap', { documentId, generation: 3, serverSeq: 7 }, 'online'],
+  ] as const)(
+    'never applies a %s head frame inline',
+    async (label, fences, connectivity) => {
       const doc = await openDoc();
-      const connected = await startConnected({ doc });
+      const fetchPage = vi.fn(() => new Promise<Response>(() => undefined));
+      const connected = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+      });
       const server = new Y.Doc();
       Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
       const update = captureUpdate(server, () => {
-        server.getMap('meta').set('forbidden-marker', index);
+        server.getMap('meta').set('forbidden-marker', true);
       });
       connected.socket.message({
-        kind: 'remoteUpdate',
-        updateId: `server-${index}`,
+        kind: 'headAdvanced',
+        updateId: 'server-frame',
         update: toBase64(update),
         stateHash: nextStateHash(digest('a'), update),
         ...fences,
@@ -828,12 +1945,16 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       expect(doc.ydoc.getMap('meta').has('forbidden-marker')).toBe(false);
       expect(connected.head.store.getSnapshot()).toMatchObject({
         serverSequence: 5,
-        connectivity: 'failed',
+        connectivity,
       });
+      // A gap is repaired by replaying the canonical log, never inline.
+      expect(fetchPage).toHaveBeenCalledTimes(label === 'gap' ? 1 : 0);
       await connected.client.dispose();
       server.destroy();
-    }
+    },
+  );
 
+  it('rejects an inline head frame with an invalid chained hash before apply', async () => {
     const doc = await openDoc();
     const connected = await startConnected({ doc });
     const server = new Y.Doc();
@@ -842,7 +1963,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       server.getMap('meta').set('invalid-hash-marker', true);
     });
     connected.socket.message({
-      kind: 'remoteUpdate',
+      kind: 'headAdvanced',
       documentId,
       generation: 3,
       updateId: 'server-invalid-hash',
@@ -865,7 +1986,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       server.getMap('meta').set('once', 1);
     });
     const frame = {
-      kind: 'remoteUpdate',
+      kind: 'headAdvanced',
       documentId,
       generation: 3,
       updateId: 'stable-server-id',
@@ -900,7 +2021,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => sockets.shift()!,
       createUpdateId,
@@ -921,7 +2042,11 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const reconnected = client.retryConnection();
     second.open();
     const hello = JSON.parse(second.sent[0]!);
-    expect(hello.lastSeenServerSeq).toBe(5);
+    expect(hello.cursor).toEqual({
+      generation: 3,
+      serverSeq: 5,
+      stateHash: digest('a'),
+    });
     second.message(accepted(doc));
     await reconnected;
     const updateFrame = second.sent
@@ -985,6 +2110,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const secondHash = nextStateHash(firstHash, secondUpdate);
     const reconnectFrame = {
       kind: 'missingUpdates',
+      access: 'editor',
       documentId,
       generation: 3,
       currentServerSeq: 7,
@@ -1040,6 +2166,52 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     await connected.client.dispose();
   });
 
+  it.each(['kicked', 'rejected'] as const)(
+    'stops without reconnecting when the server quarantines the document (%s)',
+    async (kind) => {
+      const doc = await openDoc();
+      const revoked = vi.fn(async () => null);
+      const reconnect = backoffScheduler();
+      const socket = new FakeSocket();
+      const head = createWorkspaceHeadController(doc.id);
+      const client = createWorkspaceRealtimeClient({
+        document: doc,
+        endpoint: 'wss://crystal.test/realtime/workspace',
+        webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+        head,
+        webSocketFactory: () => socket,
+        scheduleReconnect: reconnect.schedule,
+        reauthorizeWebSocketProtocols: revoked,
+      });
+      const started = client.start();
+      socket.open();
+      if (kind === 'kicked') {
+        socket.message(accepted(doc));
+        await started;
+        socket.message({
+          kind: 'kicked',
+          documentId,
+          generation: 3,
+          reason: 'document-integrity',
+        });
+      } else {
+        socket.message({ kind: 'rejected', reason: 'document-integrity' });
+        await expect(started).rejects.toThrow('DOCUMENT_INTEGRITY_FAILED');
+      }
+      socket.serverClose(1011);
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: 'document-integrity',
+      });
+      expect(socket.closeCalls).toEqual([[1000, 'document integrity']]);
+      expect(revoked).not.toHaveBeenCalled();
+      expect(reconnect.schedule).not.toHaveBeenCalled();
+      doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('kept', 1), doc);
+      expect(doc.ydoc.getMap('meta').get('kept')).toBe(1);
+      await client.dispose();
+    },
+  );
+
   it('verifies a full-snapshot compaction fallback before applying it', async () => {
     const doc = await openDoc();
     const socket = new FakeSocket();
@@ -1047,7 +2219,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -1087,7 +2259,7 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const client = createWorkspaceRealtimeClient({
       document: doc,
       endpoint: 'wss://crystal.test/realtime/workspace',
-      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
       head,
       webSocketFactory: () => socket,
       scheduleReconnect: () => () => undefined,
@@ -1131,5 +2303,1989 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       connectivity: 'revoked',
     });
     await connected.client.dispose();
+  });
+});
+
+describe('canonical head reconciliation', () => {
+  function twoEdits(doc: WorkspaceDoc) {
+    const { server, bytes: first } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('replayed-a', 1),
+    );
+    const second = captureUpdate(server, () =>
+      server.getMap('meta').set('replayed-b', 2),
+    );
+    server.destroy();
+    return replayRows([{ bytes: first }, { bytes: second }]);
+  }
+
+  it('replays missing rows in order when the head advances by two', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const fetchPage = replayServer(rows);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'online',
+      stateHash: rows[1]!.stateHash,
+    });
+    expect(doc.ydoc.getMap('meta').get('replayed-a')).toBe(1);
+    expect(doc.ydoc.getMap('meta').get('replayed-b')).toBe(2);
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(fetchPage).toHaveBeenCalledWith(
+      'https://crystal.test/rpc/documents/document-1/updates?generation=3&afterSeq=5',
+      expect.objectContaining({ cache: 'no-store', redirect: 'error' }),
+    );
+    await client.dispose();
+  });
+
+  it('fast-paths an inline head advertisement for the next sequence without HTTP', async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('inline', true),
+    );
+    const fetchPage = replayServer([]);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: nextStateHash(digest('a'), bytes),
+      updateId: 'inline-6',
+      update: toBase64(bytes),
+    });
+    expect(head.store.getSnapshot().serverSequence).toBe(6);
+    expect(doc.ydoc.getMap('meta').get('inline')).toBe(true);
+    expect(fetchPage).not.toHaveBeenCalled();
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('ignores an unchanged periodic advertisement and fails closed on a conflicting one', async () => {
+    const doc = await openDoc();
+    const fetchPage = replayServer([]);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    const advertise = (stateHash: string) =>
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 5,
+        stateHash,
+      });
+    advertise(digest('a'));
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    advertise(digest('b'));
+    expect(head.store.getSnapshot().connectivity).toBe('failed');
+    expect(fetchPage).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('replays a 5 MiB row through a verified binary read', async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('large', new Uint8Array(5 * 1024 * 1024).fill(3)),
+    );
+    const rows = replayRows([{ bytes, inline: false }]);
+    const fetchPage = replayServer(rows);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(
+      (doc.ydoc.getMap('meta').get('large') as Uint8Array).byteLength,
+    ).toBe(5 * 1024 * 1024);
+    expect(fetchPage.mock.calls.map(([url]) => url)).toEqual([
+      'https://crystal.test/rpc/documents/document-1/updates?generation=3&afterSeq=5',
+      'https://crystal.test/rpc/documents/document-1/updates/6?generation=3',
+    ]);
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('coalesces duplicate and concurrent hints into one single-flight replay', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const fetchPage = replayServer(rows, { gate });
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    for (const [serverSeq, row] of [
+      [6, rows[0]!],
+      [7, rows[1]!],
+      [7, rows[1]!],
+      [6, rows[0]!],
+    ] as const)
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq,
+        stateHash: row.stateHash,
+      });
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    expect(pageCalls(fetchPage)).toHaveLength(1);
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    await client.dispose();
+  });
+
+  it('treats a revoked binary row read as revoked access without applying it', async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('secret', true),
+    );
+    const rows = replayRows([{ bytes, inline: false }]);
+    const fetchPage = replayServer(rows, { rowStatus: 403 });
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+    );
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    expect(doc.ydoc.getMap('meta').has('secret')).toBe(false);
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('re-bootstraps from the fenced snapshot handshake when history is unavailable', async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('compacted', true),
+    );
+    const rows = replayRows([{ bytes }]);
+    const fetchPage = replayServer(rows, { pageStatus: 410 });
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    const backoff = backoffScheduler();
+    const { client, head, socket, factory } = await startConnected({
+      doc,
+      socket: sockets[0],
+      fetch: fetchPage as unknown as typeof fetch,
+      scheduleReconnect: backoff.schedule,
+    });
+    factory.mockImplementation(() => sockets[1]!);
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('reconnecting'),
+    );
+    expect(factory).toHaveBeenCalledTimes(1);
+    backoff.fire();
+    expect(factory).toHaveBeenCalledTimes(2);
+    sockets[1]!.open();
+    sockets[1]!.message(
+      accepted(doc, {
+        currentServerSeq: 6,
+        stateHash: rows[0]!.stateHash,
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        sync: toBase64(
+          Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc.ydoc)),
+        ),
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'online',
+        serverSequence: 6,
+      }),
+    );
+    expect(doc.ydoc.getMap('meta').get('compacted')).toBe(true);
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('fails closed on a replayed row whose chained state hash does not match', async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('tampered', true),
+    );
+    const [row] = replayRows([{ bytes }]);
+    const fetchPage = replayServer([{ ...row!, stateHash: digest('f') }]);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: digest('f'),
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    expect(head.store.getSnapshot().serverSequence).toBe(5);
+    expect(doc.ydoc.getMap('meta').has('tampered')).toBe(false);
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('keeps a pending local edit unchanged across replay and retries it on reconnect', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const fetchPage = replayServer(rows);
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    const { client, head, socket, factory } = await startConnected({
+      doc,
+      socket: sockets[0],
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    factory.mockImplementation(() => sockets[1]!);
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 'edit'), doc);
+    const sent = JSON.parse(socket.sent[1]!);
+    expect(sent).toMatchObject({ kind: 'update', updateId: 'update-local-1' });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    socket.serverClose();
+    const reconnect = client.retryConnection();
+    sockets[1]!.open();
+    sockets[1]!.message(
+      accepted(doc, { currentServerSeq: 7, stateHash: rows[1]!.stateHash }),
+    );
+    await reconnect;
+    const retried = JSON.parse(sockets[1]!.sent[1]!);
+    expect(retried).toEqual(sent);
+    const update = Uint8Array.from(Buffer.from(sent.update, 'base64'));
+    sockets[1]!.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 8,
+      stateHash: nextStateHash(rows[1]!.stateHash, update),
+    });
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 8,
+      connectivity: 'online',
+    });
+    await client.dispose();
+  });
+
+  it('replays through an own accepted update that arrives after a sequence gap', async () => {
+    const doc = await openDoc();
+    const { server, bytes: remote } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('remote-first', true),
+    );
+    const fetchPage = vi.fn();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('mine', 1), doc);
+    const sent = JSON.parse(socket.sent[1]!);
+    const local = Uint8Array.from(Buffer.from(sent.update, 'base64'));
+    const rows = replayRows([
+      { bytes: remote },
+      { bytes: local, updateId: 'update-local-1' },
+    ]);
+    fetchPage.mockImplementation(replayServer(rows));
+    socket.message({
+      kind: 'updateAccepted',
+      documentId,
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    expect(doc.ydoc.getMap('meta').get('remote-first')).toBe(true);
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('mine', 2), doc);
+    expect(JSON.parse(socket.sent.at(-1)!).updateId).toBe('update-local-2');
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('advances the server sequence for a deletion-only update that leaves the state vector unchanged', async () => {
+    const doc = await openDoc();
+    doc.ydoc.getMap('meta').set('doomed', true);
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const before = Y.encodeStateVector(server);
+    const deletion = captureUpdate(server, () =>
+      server.getMap('meta').delete('doomed'),
+    );
+    expect(Y.encodeStateVector(server)).toEqual(before);
+    const rows = replayRows([{ bytes: deletion }]);
+    const fetchPage = replayServer(rows);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(doc.ydoc.getMap('meta').has('doomed')).toBe(false);
+    expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('never applies or publishes a replay started on a socket that has since closed', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const fetchPage = replayServer(rows, { gate });
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    const { client, head, socket, factory } = await startConnected({
+      doc,
+      socket: sockets[0],
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    factory.mockImplementation(() => sockets[1]!);
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() => expect(fetchPage).toHaveBeenCalledOnce());
+    const signal = fetchPage.mock.calls[0]![1]!.signal as AbortSignal;
+    socket.serverClose();
+    expect(signal.aborted).toBe(true);
+    const reconnect = client.retryConnection();
+    sockets[1]!.open();
+    sockets[1]!.message(accepted(doc));
+    await reconnect;
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(doc.ydoc.getMap('meta').has('replayed-a')).toBe(false);
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'online',
+    });
+    await client.dispose();
+  });
+
+  function failingOnce(
+    rows: readonly ReplayRow[],
+    failure: 'network' | 'body' | 'range' | 'lagging' | number,
+    where: 'page' | 'row' = 'page',
+  ) {
+    const healthy = replayServer(rows);
+    let failed = false;
+    return vi.fn(async (input: string, init?: RequestInit) => {
+      const isRow = /\/updates\/\d+/.test(new URL(input).pathname);
+      if (!failed && (where === 'row') === isRow) {
+        failed = true;
+        if (failure === 'network') throw new TypeError('Failed to fetch');
+        if (failure === 'range') throw new RangeError('allocation failed');
+        if (failure === 'body')
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.error(new TypeError('network dropped'));
+              },
+            }),
+          );
+        if (failure === 'lagging')
+          return new Response(
+            JSON.stringify({
+              documentId,
+              generation: 3,
+              headSeq: 5,
+              headStateHash: digest('a'),
+              items: [],
+              nextSeq: 5,
+              hasMore: false,
+            }),
+          );
+        return new Response(JSON.stringify({ error: 'UNAVAILABLE' }), {
+          status: failure,
+        });
+      }
+      return healthy(input, init);
+    });
+  }
+
+  it.each([
+    ['a dropped page fetch', 'network', 'page'],
+    ['a 500 page', 500, 'page'],
+    ['a 503 page', 503, 'page'],
+    ['a busy 503 row', 503, 'row'],
+    ['a lagging page', 'lagging', 'page'],
+    ['a 429 page', 429, 'page'],
+    ['a 408 page', 408, 'page'],
+    ['a 425 page', 425, 'page'],
+    ['a 502 page', 502, 'page'],
+    ['a 504 row', 504, 'row'],
+    ['a dropped page body', 'body', 'page'],
+    ['a dropped row body', 'body', 'row'],
+  ] as const)(
+    'retries %s in place after the replay backoff, without reconnecting',
+    async (_label, failure, where) => {
+      const doc = await openDoc();
+      const rows = replayRows(
+        twoEdits(doc).map((row, index) => ({
+          bytes: row.bytes,
+          inline: !(where === 'row' && index === 0),
+        })),
+      );
+      const fetchPage = failingOnce(rows, failure, where);
+      const reconnect = backoffScheduler();
+      const replay = backoffScheduler();
+      const { client, head, socket, factory } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() => expect(replay.pending()).toBe(1));
+      const callsBeforeRetry = fetchPage.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(fetchPage).toHaveBeenCalledTimes(callsBeforeRetry);
+      expect(head.store.getSnapshot().connectivity).toBe('online');
+      replay.fire();
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          serverSequence: 7,
+          connectivity: 'online',
+        }),
+      );
+      expect(reconnect.schedule).not.toHaveBeenCalled();
+      expect(socket.closeCalls).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(1);
+      expect(
+        fetchPage.mock.calls.every(([url]) =>
+          new URL(url).pathname.includes('/updates'),
+        ),
+      ).toBe(true);
+      await client.dispose();
+    },
+  );
+
+  it.each([
+    ['HTTP 404', 404],
+    ['HTTP 400', 400],
+    ['HTTP 501', 501],
+    ['a RangeError from fetch', 'range'],
+    ['a missing platform digest API', 'no-digest'],
+  ] as const)(
+    'fails closed on a deterministic replay error instead of retrying: %s',
+    async (_label, failure) => {
+      const doc = await openDoc();
+      const rows = twoEdits(doc);
+      const fetchPage =
+        failure === 'no-digest' ? replayServer(rows) : failingOnce(rows, failure);
+      if (failure === 'no-digest')
+        vi.stubGlobal('crypto', {
+          randomUUID: () => crypto.randomUUID(),
+          subtle: undefined,
+        });
+      const reconnect = backoffScheduler();
+      const replay = backoffScheduler();
+      const { client, head, socket, factory } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe('failed'),
+      );
+      expect(replay.schedule).not.toHaveBeenCalled();
+      expect(reconnect.schedule).not.toHaveBeenCalled();
+      expect(factory).toHaveBeenCalledTimes(1);
+      await client.dispose();
+    },
+  );
+
+  it('hashes a replayed row once, natively', async () => {
+    const size = 5 * 1024 * 1024;
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('large', new Uint8Array(size).fill(3)),
+    );
+    server.destroy();
+    const rows = replayRows([{ bytes, inline: false }]);
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows) as unknown as typeof fetch,
+    });
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    vi.mocked(sha256).mockClear();
+    try {
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 6,
+        stateHash: rows[0]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().serverSequence).toBe(6),
+      );
+      const isRow = (value: unknown) =>
+        ArrayBuffer.isView(value) && value.byteLength >= size;
+      expect(digest.mock.calls.filter(([, data]) => isRow(data))).toHaveLength(
+        1,
+      );
+      expect(
+        vi.mocked(sha256).mock.calls.filter(([value]) => isRow(value)),
+      ).toEqual([]);
+    } finally {
+      digest.mockRestore();
+      await client.dispose();
+    }
+  });
+
+  it('retryConnection recovers from failed and sends pending local edits', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const { client, head, socket, factory } = await startConnected({
+      doc,
+      fetch: replayServer(rows, { pageStatus: 404 }) as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().connectivity).toBe('failed'),
+    );
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('kept', 1), doc);
+    const updates = () =>
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update');
+    expect(updates()).toHaveLength(0);
+    const retried = client.retryConnection();
+    socket.open();
+    socket.message(accepted(doc));
+    await retried;
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    expect(updates()).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('reports degraded after 10 s without replay progress, and returns online when the head is reached', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, { gate }) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    expect(timer.live(10_000)).toHaveLength(1);
+    timer.live(10_000)[0]!.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('degraded');
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        connectivity: 'online',
+      }),
+    );
+    expect(timer.live(10_000)).toHaveLength(0);
+    await client.dispose();
+  });
+
+  it('re-arms the stall timer on each applied row', async () => {
+    const doc = await openDoc();
+    const rows = replayRows(
+      twoEdits(doc).map((row, index) => ({
+        bytes: row.bytes,
+        inline: index === 0,
+      })),
+    );
+    const healthy = replayServer(rows);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
+      if (/\/updates\/\d+/.test(new URL(input).pathname)) await gate;
+      return healthy(input, init);
+    });
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    const first = timer.live(10_000)[0]!;
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    expect(first.cancelled).toBe(true);
+    expect(timer.live(10_000)).toHaveLength(1);
+    first.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('online');
+    timer.live(10_000)[0]!.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('degraded');
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        connectivity: 'online',
+      }),
+    );
+    await client.dispose();
+  });
+
+  it('keeps sending local edits while degraded', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, {
+        gate: new Promise<void>(() => undefined),
+      }) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    timer.live(10_000)[0]!.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('degraded');
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('local', 1), doc);
+    expect(
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update'),
+    ).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('does not report degraded for a socket that has since closed', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const timer = timerRecorder();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, {
+        gate: new Promise<void>(() => undefined),
+      }) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    const stall = timer.live(10_000)[0]!;
+    socket.serverClose();
+    expect(stall.cancelled).toBe(true);
+    stall.fire();
+    expect(head.store.getSnapshot().connectivity).toBe('reconnecting');
+    await client.dispose();
+  });
+
+  it('coalesces a hint that arrives during replay backoff into the pending retry', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const fetchPage = failingOnce(rows, 503);
+    const replay = backoffScheduler();
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+    });
+    const advertise = (index: number) =>
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: rows[index]!.serverSeq,
+        stateHash: rows[index]!.stateHash,
+      });
+    advertise(0);
+    await vi.waitFor(() => expect(replay.pending()).toBe(1));
+    advertise(1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    expect(replay.pending()).toBe(1);
+    replay.fire();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    expect(pageCalls(fetchPage)).toHaveLength(2);
+    await client.dispose();
+  });
+
+  it.each(['close', 'dispose'] as const)(
+    'cancels a pending replay retry on socket %s and never fetches again',
+    async (ending) => {
+      const doc = await openDoc();
+      const rows = twoEdits(doc);
+      const fetchPage = failingOnce(rows, 503);
+      const replay = backoffScheduler();
+      const reconnect = backoffScheduler();
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() => expect(replay.pending()).toBe(1));
+      if (ending === 'close') socket.serverClose();
+      else await client.dispose();
+      expect(replay.pending()).toBe(0);
+      replay.fire();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(fetchPage).toHaveBeenCalledTimes(1);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      if (ending === 'close') await client.dispose();
+    },
+  );
+
+  it.each(['row', 'page'] as const)(
+    'stops for document integrity on a server-reported %s integrity failure without retrying',
+    async (scope) => {
+      const doc = await openDoc();
+      const rows = replayRows(
+        twoEdits(doc).map((row) => ({ bytes: row.bytes, inline: false })),
+      );
+      const healthy = replayServer(rows);
+      const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
+        scope === 'page' ||
+        /\/updates\/\d+/.test(new URL(input).pathname)
+          ? new Response(
+              JSON.stringify({ error: 'DOCUMENT_UPDATE_INTEGRITY' }),
+              { status: 500 },
+            )
+          : healthy(input, init),
+      );
+      const replay = backoffScheduler();
+      const reconnect = backoffScheduler();
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: fetchPage as unknown as typeof fetch,
+        scheduleReconnect: reconnect.schedule,
+        replayRetryBackoff: { schedule: replay.schedule, reset: vi.fn() },
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot()).toMatchObject({
+          connectivity: 'failed',
+          syncFailure: 'document-integrity',
+        }),
+      );
+      expect(replay.pending()).toBe(0);
+      expect(reconnect.pending()).toBe(0);
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      await client.dispose();
+    },
+  );
+
+  it('fails closed without naming document integrity when replayed bytes fail client verification', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    const healthy = replayServer(rows);
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
+      const response = await healthy(input, init);
+      const page = (await response.json()) as { items: Array<{ updateHash: string }> };
+      page.items[0]!.updateHash = digest('f');
+      return new Response(JSON.stringify(page));
+    });
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+    });
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        connectivity: 'failed',
+        syncFailure: null,
+      }),
+    );
+    await client.dispose();
+  });
+
+  it.each([
+    [401, true],
+    [403, false],
+  ] as const)(
+    'marks a %i replay page as revoked access',
+    async (status, signedOut) => {
+      const doc = await openDoc();
+      const rows = twoEdits(doc);
+      const revoked = vi.fn(async () => null);
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: replayServer(rows, {
+          pageStatus: status,
+        }) as unknown as typeof fetch,
+        reauthorizeWebSocketProtocols: revoked,
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe('revoked'),
+      );
+      expect(head.store.getSnapshot().serverSequence).toBe(5);
+      expect(revoked).toHaveBeenCalledTimes(signedOut ? 1 : 0);
+      await client.dispose();
+    },
+  );
+
+  it.each(['page-409', 'frame'] as const)(
+    'fails closed when the head moved to a new generation (%s)',
+    async (trigger) => {
+      const doc = await openDoc();
+      const rows = twoEdits(doc);
+      const backoff = backoffScheduler();
+      const { client, head, socket } = await startConnected({
+        doc,
+        fetch: replayServer(rows, {
+          pageStatus: 409,
+        }) as unknown as typeof fetch,
+        scheduleReconnect: backoff.schedule,
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: trigger === 'frame' ? 4 : 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      if (trigger === 'page-409') {
+        await vi.waitFor(() => expect(backoff.pending()).toBe(1));
+        backoff.fire();
+      }
+      socket.open();
+      socket.message(accepted(doc, { generation: 4, currentServerSeq: 1 }));
+      await vi.waitFor(() =>
+        expect(head.store.getSnapshot().connectivity).toBe('failed'),
+      );
+      expect(head.store.getSnapshot()).toMatchObject({
+        generation: 3,
+        serverSequence: 5,
+      });
+      await client.dispose();
+    },
+  );
+
+  it('holds pending local edits until a short missingUpdates handshake is reconciled', async () => {
+    const doc = await openDoc();
+    const rows = twoEdits(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: replayServer(rows, { gate }) as unknown as typeof fetch,
+    });
+    socket.serverClose();
+    doc.ydoc.transact(() => doc.ydoc.getMap('meta').set('offline', 1), doc);
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'editor',
+      documentId,
+      generation: 3,
+      currentServerSeq: 7,
+      stateHash: rows[1]!.stateHash,
+      updates: [
+        {
+          documentId,
+          generation: 3,
+          updateId: rows[0]!.updateId,
+          update: rows[0]!.update,
+          serverSeq: 6,
+          stateHash: rows[0]!.stateHash,
+        },
+      ],
+    });
+    await reconnect;
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 6,
+      connectivity: 'online',
+    });
+    const updates = () =>
+      socket.sent.filter((frame) => JSON.parse(frame).kind === 'update');
+    expect(updates()).toHaveLength(0);
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot().serverSequence).toBe(7),
+    );
+    await vi.waitFor(() => expect(updates()).toHaveLength(1));
+    await client.dispose();
+  });
+});
+
+describe('realtime reconnect backoff', () => {
+  function recordingTimer() {
+    const delays: number[] = [];
+    const callbacks: Array<() => void> = [];
+    return {
+      delays,
+      callbacks,
+      setTimer: (callback: () => void, delay: number) => {
+        delays.push(delay);
+        callbacks.push(callback);
+        return () => undefined;
+      },
+    };
+  }
+
+  it('doubles the ceiling per consecutive failure up to 30 s with full jitter', () => {
+    const timer = recordingTimer();
+    const backoff = createReconnectBackoff({
+      random: () => 1,
+      setTimer: timer.setTimer,
+    });
+    for (let attempt = 0; attempt < 12; attempt++)
+      backoff.schedule(() => undefined);
+    expect(timer.delays.map((delay) => Math.round(delay))).toEqual([
+      250, 500, 1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000, 30_000,
+      30_000,
+    ]);
+    const low = recordingTimer();
+    const floor = createReconnectBackoff({
+      random: () => 0,
+      setTimer: low.setTimer,
+    });
+    floor.schedule(() => undefined);
+    expect(low.delays).toEqual([0]);
+  });
+
+  it('adds a minimum delay such as Retry-After to the jitter, never replacing it', () => {
+    const timer = recordingTimer();
+    const draws = [0, 1, 1];
+    const backoff = createReconnectBackoff({
+      random: () => draws.shift()!,
+      setTimer: timer.setTimer,
+    });
+    backoff.schedule(() => undefined, 2000);
+    backoff.schedule(() => undefined, 2000);
+    backoff.schedule(() => undefined, 600_000);
+    expect(timer.delays).toEqual([2000, 2500, 61_000]);
+  });
+
+  it('waits at least Retry-After before retrying a replay in place', async () => {
+    const doc = await openDoc();
+    const rows = remoteRows(doc);
+    const healthy = replayServer(rows);
+    let failed = false;
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) => {
+      if (failed) return healthy(input, init);
+      failed = true;
+      return new Response(JSON.stringify({ error: 'DOCUMENT_REPLAY_BUSY' }), {
+        status: 503,
+        headers: { 'retry-after': '2' },
+      });
+    });
+    for (const [draw, expected] of [
+      [0, 2000],
+      [1, 2250],
+    ] as const) {
+      failed = false;
+      const timer = recordingTimer();
+      const { client, socket } = await startConnected({
+        doc,
+        socket: new FakeSocket(),
+        fetch: fetchPage as unknown as typeof fetch,
+        replayRetryBackoff: createReconnectBackoff({
+          random: () => draw,
+          setTimer: timer.setTimer,
+        }),
+      });
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+      await vi.waitFor(() => expect(timer.delays).toEqual([expected]));
+      await client.dispose();
+    }
+  });
+
+  it('keeps jittered delays within [0, ceiling]', () => {
+    const timer = recordingTimer();
+    const draws = [0.1, 0.5, 0.9, 0.25];
+    const backoff = createReconnectBackoff({
+      random: () => draws.shift()!,
+      setTimer: timer.setTimer,
+    });
+    for (let attempt = 0; attempt < 4; attempt++)
+      backoff.schedule(() => undefined);
+    expect(timer.delays).toEqual([25, 250, 900, 500]);
+  });
+
+  it('resets the reconnect backoff only after the connection stays settled for 10 s', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const reconnect = recordingTimer();
+    const timer = timerRecorder();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => socket,
+      reconnectBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: reconnect.setTimer,
+      }),
+      setTimer: timer.setTimer,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(accepted(doc));
+    await started;
+    const drop = () => {
+      socket.serverClose();
+      reconnect.callbacks.shift()!();
+      socket.open(); // opening alone must not reset the backoff
+    };
+    drop();
+    drop();
+    drop();
+    expect(reconnect.delays).toEqual([250, 500, 1000]);
+    // Accepted, then lost before the dwell: a flapping server keeps growing it.
+    socket.message(accepted(doc));
+    expect(timer.live(10_000)).toHaveLength(1);
+    drop();
+    expect(reconnect.delays).toEqual([250, 500, 1000, 2000]);
+    expect(timer.live(10_000)).toHaveLength(0);
+    // Accepted and still settled 10 s later: the next loss starts over.
+    socket.message(accepted(doc));
+    timer.live(10_000)[0]!.fire();
+    socket.serverClose();
+    expect(reconnect.delays).toEqual([250, 500, 1000, 2000, 250]);
+    await client.dispose();
+  });
+
+  function handshakeClient(doc: WorkspaceDoc) {
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const reconnect = backoffScheduler();
+    const timer = timerRecorder();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: reconnect.schedule,
+      setTimer: timer.setTimer,
+    });
+    const started = client.start().catch((error: unknown) => error);
+    return { client, head, reconnect, socket, started, timer };
+  }
+
+  it('times out a socket that does not open within 20 s', async () => {
+    const doc = await openDoc();
+    const { client, head, reconnect, socket, started, timer } =
+      handshakeClient(doc);
+    expect(timer.live(20_000)).toHaveLength(1);
+    expect(timer.live(120_000)).toHaveLength(0);
+    timer.live(20_000)[0]!.fire();
+    expect(socket.closeCalls).toEqual([[4408, 'workspace connect timeout']]);
+    expect(head.store.getSnapshot().connectivity).toBe('offline');
+    expect(reconnect.pending()).toBe(1);
+    expect(await started).toBeInstanceOf(WorkspaceRealtimeProtocolError);
+    expect(socket.listenerCount('open')).toBe(0);
+    await client.dispose();
+  });
+
+  it('gives an opened socket 120 s, not 20 s, for its first frame', async () => {
+    const doc = await openDoc();
+    const { client, head, reconnect, socket, started, timer } =
+      handshakeClient(doc);
+    const connectTimer = timer.live(20_000)[0]!;
+    socket.open();
+    expect(connectTimer.cancelled).toBe(true);
+    expect(timer.live(20_000)).toHaveLength(0);
+    expect(timer.live(120_000)).toHaveLength(1);
+    expect(socket.closeCalls).toEqual([]);
+    timer.live(120_000)[0]!.fire();
+    expect(socket.closeCalls).toEqual([[4408, 'workspace handshake timeout']]);
+    expect(head.store.getSnapshot().connectivity).toBe('offline');
+    expect(reconnect.pending()).toBe(1);
+    expect(await started).toBeInstanceOf(WorkspaceRealtimeProtocolError);
+    expect(socket.listenerCount('message')).toBe(0);
+    await client.dispose();
+  });
+
+  it('does not time out a handshake once any valid frame arrived', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(doc.id);
+    const timer = timerRecorder();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+      fetch: (() =>
+        new Promise<Response>(() => undefined)) as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    void client.start().catch(() => undefined);
+    socket.open();
+    const handshake = timer.live(120_000)[0]!;
+    socket.message({
+      kind: 'snapshotPointer',
+      documentId,
+      access: 'viewer',
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      snapshotUpdateDigest: digest('b'),
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      digest: digest('b'),
+      byteLength: 10,
+      url: '/rpc/documents/document-1/snapshot',
+    });
+    expect(handshake.cancelled).toBe(true);
+    handshake.fire();
+    expect(socket.closeCalls).toEqual([]);
+    expect(head.store.getSnapshot().connectivity).toBe('connecting');
+    await client.dispose();
+  });
+
+  function remoteRows(doc: WorkspaceDoc) {
+    const { server, bytes: first } = remoteEdit(doc, (edit) =>
+      edit.getMap('meta').set('split-a', 1),
+    );
+    const second = captureUpdate(server, () =>
+      server.getMap('meta').set('split-b', 2),
+    );
+    server.destroy();
+    return replayRows([{ bytes: first }, { bytes: second }]);
+  }
+
+  it('grows the replay retry delay while replay keeps failing, and resets it once reconciliation settles', async () => {
+    const doc = await openDoc();
+    const rows = remoteRows(doc);
+    let replayStatus: number | undefined = 503;
+    const healthy = replayServer(rows);
+    const fetchPage = vi.fn(async (input: string, init?: RequestInit) =>
+      replayStatus
+        ? new Response(JSON.stringify({ error: 'UNAVAILABLE' }), {
+            status: replayStatus,
+          })
+        : healthy(input, init),
+    );
+    const timer = recordingTimer();
+    const reconnect = recordingTimer();
+    const { client, head, socket, factory } = await startConnected({
+      doc,
+      fetch: fetchPage as unknown as typeof fetch,
+      reconnectBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: reconnect.setTimer,
+      }),
+      replayRetryBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: timer.setTimer,
+      }),
+    });
+    const advertise = () =>
+      socket.message({
+        kind: 'headAdvanced',
+        documentId,
+        generation: 3,
+        serverSeq: 7,
+        stateHash: rows[1]!.stateHash,
+      });
+    advertise();
+    await vi.waitFor(() => expect(timer.delays).toEqual([250]));
+    timer.callbacks.shift()!();
+    await vi.waitFor(() => expect(timer.delays).toEqual([250, 500]));
+    timer.callbacks.shift()!();
+    await vi.waitFor(() => expect(timer.delays).toEqual([250, 500, 1000]));
+    replayStatus = undefined;
+    timer.callbacks.shift()!();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        connectivity: 'online',
+      }),
+    );
+    expect(reconnect.delays).toEqual([]);
+    expect(factory).toHaveBeenCalledTimes(1);
+    replayStatus = 503;
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 8,
+      stateHash: digest('e'),
+    });
+    await vi.waitFor(() =>
+      expect(timer.delays).toEqual([250, 500, 1000, 250]),
+    );
+    await client.dispose();
+  });
+
+  it('keeps a staged upload in flight while replay retries in place', async () => {
+    const doc = await openDoc();
+    const rows = remoteRows(doc);
+    const enqueueLargeUpdate = vi.fn(() => new Promise<never>(() => undefined));
+    const replay = recordingTimer();
+    const { client, socket, factory } = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+      fetch: replayServer(rows, { pageStatus: 503 }) as unknown as typeof fetch,
+      replayRetryBackoff: createReconnectBackoff({
+        random: () => 1,
+        setTimer: replay.setTimer,
+      }),
+    });
+    captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() => expect(replay.delays).toEqual([250]));
+    replay.callbacks.shift()!();
+    await vi.waitFor(() => expect(replay.delays).toEqual([250, 500]));
+    expect(socket.closeCalls).toEqual([]);
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(enqueueLargeUpdate).toHaveBeenCalledTimes(1);
+    await client.dispose();
+  });
+});
+
+describe('reconnect cursor (workspace protocol v2)', () => {
+  const hellos = (socket: FakeSocket) =>
+    socket.sent
+      .map((frame) => JSON.parse(frame))
+      .filter((frame) => frame.kind === 'hello');
+  const updates = (socket: FakeSocket) =>
+    socket.sent
+      .map((frame) => JSON.parse(frame))
+      .filter((frame) => frame.kind === 'update');
+
+  function missingRows(doc: WorkspaceDoc) {
+    const { server, bytes: first } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('missed-a', 1),
+    );
+    const second = captureUpdate(server, () =>
+      server.getMap('meta').set('missed-b', 2),
+    );
+    server.destroy();
+    return replayRows([{ bytes: first }, { bytes: second }]);
+  }
+
+  it('advertises its verified cursor on reconnect', async () => {
+    const doc = await openDoc();
+    const { client, socket } = await startConnected({ doc });
+    socket.serverClose(1006);
+    const reconnect = client.retryConnection();
+    socket.open();
+    expect(hellos(socket)[1]).toEqual({
+      kind: 'hello',
+      documentId,
+      roomId: documentId,
+      stateVector: toBase64(Y.encodeStateVector(doc.ydoc)),
+      cursor: { generation: 3, serverSeq: 5, stateHash: digest('a') },
+    });
+    socket.message(accepted(doc));
+    await reconnect;
+    await client.dispose();
+  });
+
+  it('withholds the cursor while the cached-state diff is still owed', async () => {
+    const doc = await openDoc();
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sockets = [new FakeSocket(), new FakeSocket()];
+    let socketIndex = 0;
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => sockets[socketIndex++]!,
+      createUpdateId: () => 'owed-cached-diff',
+      scheduleReconnect: () => () => undefined,
+      waitForPendingUpdates: () => ready,
+    });
+    const started = client.start();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    // Made while outgoing is not ready: only the cached-state diff can carry it.
+    doc.ydoc.getMap('meta').set('edit-before-ready', 'kept');
+    release();
+    await vi.waitFor(() => expect(socketIndex).toBe(2));
+    sockets[1]!.open();
+    expect(hellos(sockets[1]!)[0]).toMatchObject({ cursor: null });
+    const serverSnapshot = Y.encodeStateAsUpdate(server);
+    sockets[1]!.message(
+      accepted(doc, {
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        snapshotUpdateDigest: `sha256:${sha256(serverSnapshot)}`,
+        sync: toBase64(
+          Y.encodeStateAsUpdate(server, Y.encodeStateVector(doc.ydoc)),
+        ),
+      }),
+    );
+    await vi.waitFor(() => expect(updates(sockets[1]!)).toHaveLength(1));
+    Y.applyUpdate(
+      server,
+      Uint8Array.from(Buffer.from(updates(sockets[1]!)[0].update, 'base64')),
+    );
+    expect(server.getMap('meta').get('edit-before-ready')).toBe('kept');
+    server.destroy();
+    await client.dispose();
+  });
+
+  it('adopts access from missingUpdates', async () => {
+    const doc = await openDoc();
+    const { client, head, socket } = await startConnected({ doc });
+    socket.serverClose(1006);
+    doc.ydoc.getMap('meta').set('pending-while-offline', true);
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'viewer',
+      documentId,
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      updates: [],
+    });
+    await expect(reconnect).resolves.toBeUndefined();
+    expect(updates(socket)).toHaveLength(0);
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'failed',
+    });
+    expect(socket.closeCalls.at(-1)).toEqual([
+      4400,
+      'workspace protocol violation',
+    ]);
+    await client.dispose();
+  });
+
+  it('goes online and sends pending edits when the verified cursor is at the head', async () => {
+    const doc = await openDoc();
+    const { client, head, socket } = await startConnected({ doc });
+    socket.serverClose(1006);
+    doc.ydoc.getMap('meta').set('pending-at-head', true);
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'editor',
+      documentId,
+      generation: 3,
+      currentServerSeq: 5,
+      stateHash: digest('a'),
+      updates: [],
+    });
+    await reconnect;
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'online',
+    });
+    expect(updates(socket)).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('resumes a reconnect through HTTP replay, then sends pending edits', async () => {
+    const doc = await openDoc();
+    const rows = missingRows(doc);
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const fetcher = replayServer(rows, { gate });
+    const { client, head, socket } = await startConnected({
+      doc,
+      fetch: fetcher as unknown as typeof fetch,
+    });
+    socket.serverClose(1006);
+    doc.ydoc.getMap('meta').set('pending-x', 'x');
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'editor',
+      documentId,
+      generation: 3,
+      currentServerSeq: 7,
+      stateHash: rows[1]!.stateHash,
+      updates: [],
+    });
+    await reconnect;
+    // Behind the verified head, the client is not live until the replay lands.
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: 5,
+      connectivity: 'reconnecting',
+    });
+    expect(updates(socket)).toHaveLength(0);
+    open();
+    await vi.waitFor(() =>
+      expect(head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        stateHash: rows[1]!.stateHash,
+      }),
+    );
+    await vi.waitFor(() => expect(updates(socket)).toHaveLength(1));
+    expect(
+      new URL(pageCalls(fetcher)[0]![0]).searchParams.get('afterSeq'),
+    ).toBe('5');
+    expect(doc.ydoc.getMap('meta').get('missed-b')).toBe(2);
+    await client.dispose();
+  });
+
+  it('treats 4426 as a retired protocol without reconnecting', async () => {
+    const doc = await openDoc();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const reauthorizeWebSocketProtocols = vi.fn(async () => null);
+    const { client, head, socket } = await startConnected({
+      doc,
+      scheduleReconnect,
+      reauthorizeWebSocketProtocols,
+    });
+    socket.serverClose(4426, 'workspace protocol retired');
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: 'protocol-retired',
+    });
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+    expect(reauthorizeWebSocketProtocols).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('stops without reconnecting when the server closes 4400 for a protocol violation', async () => {
+    const doc = await openDoc();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const { client, head, socket } = await startConnected({
+      doc,
+      scheduleReconnect,
+    });
+    socket.serverClose(4400, 'invalid realtime frame');
+    expect(head.store.getSnapshot()).toMatchObject({
+      connectivity: 'failed',
+      syncFailure: null,
+    });
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('rejects the start of a client the server closes 4400 at handshake', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const scheduleReconnect = vi.fn(() => () => undefined);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => socket,
+      scheduleReconnect,
+    });
+    const started = client.start();
+    socket.open();
+    socket.serverClose(4400, 'invalid realtime frame');
+    await expect(started).rejects.toMatchObject({
+      message: 'SERVER_REPORTED_PROTOCOL_VIOLATION',
+    });
+    expect(scheduleReconnect).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
+  it('rejects the start of a client whose protocol is retired at handshake', async () => {
+    const doc = await openDoc();
+    const socket = new FakeSocket();
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v2', 'csrf-proof'],
+      head: createWorkspaceHeadController(doc.id),
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    socket.serverClose(4426, 'workspace protocol retired');
+    await expect(started).rejects.toMatchObject({
+      message: 'WORKSPACE_PROTOCOL_RETIRED',
+    });
+    await client.dispose();
+  });
+});
+
+describe("a writer's own staged row", () => {
+  type Receipt = Readonly<{
+    generation: number;
+    updateId: string;
+    serverSeq: number;
+    stateHash: string;
+  }>;
+
+  async function stagedWriter(doc: WorkspaceDoc, fetcher = vi.fn()) {
+    let settle!: (receipt: Receipt) => void;
+    const enqueueLargeUpdate = vi.fn(
+      () =>
+        new Promise<Receipt>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const timer = timerRecorder();
+    const connected = await startConnected({
+      doc,
+      enqueueLargeUpdate,
+      fetch: fetcher as unknown as typeof fetch,
+      setTimer: timer.setTimer,
+    });
+    const large = captureUpdate(doc.ydoc, () =>
+      doc.ydoc.getMap('meta').set('large', new Uint8Array(1_500_001)),
+    );
+    expect(enqueueLargeUpdate).toHaveBeenCalledOnce();
+    return {
+      ...connected,
+      large,
+      timer,
+      receipt: (receipt: Receipt) => settle(receipt),
+    };
+  }
+
+  it('waits for its own receipt instead of downloading the row it wrote', async () => {
+    const doc = await openDoc();
+    const fetcher = vi.fn();
+    const writer = await stagedWriter(doc, fetcher);
+    const ownHash = nextStateHash(digest('a'), writer.large);
+    // The commit publishes its hint before the receipt reaches the writer.
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: ownHash,
+    });
+    await Promise.resolve();
+    expect(fetcher).not.toHaveBeenCalled();
+    writer.receipt({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 6,
+      stateHash: ownHash,
+    });
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        stateHash: ownHash,
+        connectivity: 'online',
+      }),
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+    await writer.client.dispose();
+  });
+
+  it("replays another writer's row immediately while its own upload is unacknowledged", async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('someone-else', 1),
+    );
+    server.destroy();
+    const rows = replayRows([{ bytes }]);
+    const fetcher = replayServer(rows);
+    const writer = await stagedWriter(doc, fetcher);
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot().serverSequence).toBe(6),
+    );
+    // No timer had to fire: the foreign hint does not chain from the staged bytes.
+    expect(writer.timer.timers.filter((timer) => timer.fired)).toEqual([]);
+    expect(pageCalls(fetcher)).toHaveLength(1);
+    expect(doc.ydoc.getMap('meta').get('someone-else')).toBe(1);
+    await writer.client.dispose();
+  });
+
+  it('falls back to replaying its own row when the receipt never arrives', async () => {
+    const doc = await openDoc();
+    const rows: ReplayRow[] = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) =>
+      replayServer(rows)(input, init),
+    );
+    const writer = await stagedWriter(doc, fetcher);
+    rows.push(
+      ...replayRows([{ bytes: writer.large, updateId: 'update-local-1' }]),
+    );
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    // The replay-stall timer is the only safety net for a lost receipt.
+    const [stall] = writer.timer.live(10_000);
+    expect(stall).toBeDefined();
+    stall!.fire();
+    expect(writer.head.store.getSnapshot().connectivity).toBe('degraded');
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 6,
+        connectivity: 'online',
+      }),
+    );
+    expect(pageCalls(fetcher as never)).toHaveLength(1);
+    await writer.client.dispose();
+  });
+
+  it("settles its own receipt after replaying another writer's row", async () => {
+    const doc = await openDoc();
+    const { server, bytes } = remoteEdit(doc, (s) =>
+      s.getMap('meta').set('first-writer', 1),
+    );
+    server.destroy();
+    const fetchRows: ReplayRow[] = [];
+    const fetcher = vi.fn(async (input: string, init?: RequestInit) =>
+      replayServer(fetchRows)(input, init),
+    );
+    const writer = await stagedWriter(doc, fetcher);
+    const rows = replayRows([
+      { bytes },
+      { bytes: writer.large, updateId: 'update-local-1' },
+    ]);
+    fetchRows.push(...rows);
+    writer.socket.message({
+      kind: 'headAdvanced',
+      documentId,
+      generation: 3,
+      serverSeq: 6,
+      stateHash: rows[0]!.stateHash,
+    });
+    writer.receipt({
+      generation: 3,
+      updateId: 'update-local-1',
+      serverSeq: 7,
+      stateHash: rows[1]!.stateHash,
+    });
+    await vi.waitFor(() =>
+      expect(writer.head.store.getSnapshot()).toMatchObject({
+        serverSequence: 7,
+        stateHash: rows[1]!.stateHash,
+      }),
+    );
+    expect(doc.ydoc.getMap('meta').get('first-writer')).toBe(1);
+    expect(pageCalls(fetcher as never)).toHaveLength(1);
+    await writer.client.dispose();
+  });
+});
+
+describe('state hash chain', () => {
+  it('advances exactly as the server op log does', () => {
+    // Same vector as the server's document-state-hash test.
+    expect(
+      chainStateHash(`sha256:${'0'.repeat(64)}`, `sha256:${'1'.repeat(64)}`),
+    ).toBe(
+      'sha256:8b881c467875aabc7317067539ae55c1f3c18c7606d23a1c35f4229a298161a9',
+    );
+  });
+});
+
+/**
+ * The editor's socket over a REAL session, wired exactly as `ProductApp` wires it: protocols read
+ * from the session, and a socket the server closed as unauthenticated handed back to it.
+ */
+describe('a session behind the realtime socket', () => {
+  const PASSWORD = 'correct horse battery';
+  const live: { invalidate(): void }[] = [];
+  afterEach(() => {
+    // Drops each session's pending refresh timer.
+    for (const session of live.splice(0)) session.invalidate();
+  });
+
+  async function editorOpen(origin: 'native' | 'browser') {
+    const server = createFakeAuthServer({ origin });
+    server.addAccount('ada@example.com', PASSWORD);
+    const keychain = createMemorySessionCarrier();
+    const sessionCarrier =
+      origin === 'native'
+        ? () => keychain.carrier
+        : () => ({ kind: 'cookie' as const });
+    const session = createBrowserAuthSession({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier,
+    });
+    live.push(session);
+    const api = createPasswordAuthApi({
+      baseUrl: BASE_URL,
+      fetch: server.fetch,
+      sessionCarrier,
+    });
+    await session.bootstrap();
+    const signedIn = await api.signIn({ email: 'ada@example.com', password: PASSWORD });
+    if (!signedIn.ok) throw new Error(signedIn.code);
+    await session.establish(signedIn.issued);
+
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    const opened: (readonly string[])[] = [];
+    const head = createWorkspaceHeadController(doc.id);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: session.requireRealtimeProtocols,
+      reauthorizeWebSocketProtocols: session.reauthorizeRealtimeProtocols,
+      head,
+      webSocketFactory: (_endpoint, protocols) => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        opened.push(protocols);
+        return socket;
+      },
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    await vi.waitFor(() => expect(sockets).toHaveLength(1));
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    const refreshes = () =>
+      server.received.filter((entry) => entry.endsWith('/refresh')).length;
+    return { server, keychain, session, client, head, sockets, opened, refreshes };
+  }
+
+  it('refreshes a bearer session once and reconnects with the new token instead of signing out', async () => {
+    const { server, session, client, head, sockets, opened, refreshes } =
+      await editorOpen('native');
+    const before = session.requireRequestAuthorization().credential;
+    // The laptop slept past the access token's life; the server's recheck closes the socket.
+    server.expireAccessTokens();
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    const after = session.requireRequestAuthorization().credential;
+    expect(after).not.toBe(before);
+    expect(opened[1]).toEqual(['crystal-workspace-bearer-v2', after]);
+    expect(refreshes()).toBe(1);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    expect(head.store.getSnapshot().connectivity).not.toBe('revoked');
+    await client.dispose();
+  });
+
+  it('signs out and forgets the kept token when the refresh is refused', async () => {
+    const { server, keychain, session, client, head, sockets } =
+      await editorOpen('native');
+    server.expireAccessTokens();
+    await keychain.carrier.saveRefreshToken('refresh-revoked-elsewhere');
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+
+    await vi.waitFor(() =>
+      expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' }),
+    );
+    expect(keychain.stored()).toBeNull();
+    expect(head.store.getSnapshot().connectivity).toBe('revoked');
+    expect(sockets).toHaveLength(1);
+    await client.dispose();
+  });
+
+  it('spends one refresh for a request and a socket rejected by the same expiry', async () => {
+    const { server, session, client, sockets, refreshes } =
+      await editorOpen('native');
+    const rejected = session.requireRequestAuthorization();
+    server.expireAccessTokens();
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+    const retried = await session.reauthorize(rejected);
+
+    await vi.waitFor(() => expect(sockets).toHaveLength(2));
+    expect(retried?.credential).toBe(session.requireRequestAuthorization().credential);
+    // A second refresh would have presented the token the first one spent: a replay, which the
+    // server answers by revoking the whole family.
+    expect(refreshes()).toBe(1);
+    expect(server.liveSessionCount()).toBe(1);
+    expect(session.getSnapshot().status).toBe('authenticated');
+    await client.dispose();
+  });
+
+  it('treats a kick and a rejected hello for an unauthenticated session the same way as a 4401', async () => {
+    for (const frame of [
+      { kind: 'kicked', documentId, generation: 3, reason: 'unauthenticated' },
+      { kind: 'rejected', reason: 'unauthenticated' },
+    ]) {
+      const { server, session, client, sockets, opened, refreshes } =
+        await editorOpen('native');
+      server.expireAccessTokens();
+
+      sockets[0]!.message(frame);
+
+      await vi.waitFor(() => expect(sockets).toHaveLength(2));
+      expect(opened[1]).toEqual([
+        'crystal-workspace-bearer-v2',
+        session.requireRequestAuthorization().credential,
+      ]);
+      expect(refreshes()).toBe(1);
+      expect(session.getSnapshot().status).toBe('authenticated');
+      await client.dispose();
+    }
+  });
+
+  it('ends a cookie session on an unauthenticated close, as before, without a refresh', async () => {
+    const { session, client, head, sockets, refreshes } =
+      await editorOpen('browser');
+
+    sockets[0]!.serverClose(4401, 'unauthorized');
+
+    await vi.waitFor(() =>
+      expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' }),
+    );
+    expect(refreshes()).toBe(0);
+    expect(head.store.getSnapshot().connectivity).toBe('revoked');
+    expect(sockets).toHaveLength(1);
+    await client.dispose();
   });
 });

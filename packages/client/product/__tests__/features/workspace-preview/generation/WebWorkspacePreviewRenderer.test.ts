@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssToRgb24 } from '@repo/paint';
-import {
-  clearAssetRegistry,
-  getAllRegisteredAssets,
-  registerAsset,
-} from '@repo/renderer/render-core/channels/assetRegistry';
 import { createRenderCoreExportChannel } from '@repo/renderer';
 import {
   WebWorkspacePreviewRenderer,
@@ -33,16 +28,6 @@ const request = {
   background: BACKGROUND,
 };
 const JPEG_MAGIC = [0xff, 0xd8, 0xff, 0xdb];
-const EDITOR_IMAGE_BYTES = new Uint8Array([8, 9]);
-
-function preserveEditorRegistrySentinel(): () => void {
-  registerAsset('image-1', EDITOR_IMAGE_BYTES);
-  return () => {
-    expect(getAllRegisteredAssets()).toEqual([
-      { src: 'image-1', bytes: EDITOR_IMAGE_BYTES },
-    ]);
-  };
-}
 
 function createFixture(
   overrides: Partial<WebWorkspacePreviewRendererDependencies> = {},
@@ -142,7 +127,6 @@ function createFixture(
 
 afterEach(() => {
   vi.useRealTimers();
-  clearAssetRegistry();
 });
 
 describe('WebWorkspacePreviewRenderer', () => {
@@ -264,16 +248,6 @@ describe('WebWorkspacePreviewRenderer', () => {
     expect(fixture.dependencies.createSerializer).toHaveBeenCalledOnce();
   });
 
-  it('keeps preview image bytes out of the editor asset registry', async () => {
-    const fixture = createFixture();
-    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-    const expectRegistryPreserved = preserveEditorRegistrySentinel();
-
-    await renderer.render(request);
-
-    expectRegistryPreserved();
-  });
-
   it('destroys the clone when serializer cleanup throws', async () => {
     const fixture = createFixture();
     fixture.serializer.dispose.mockImplementation(() => {
@@ -287,19 +261,6 @@ describe('WebWorkspacePreviewRenderer', () => {
     );
 
     expect(fixture.clone.destroy).toHaveBeenCalledOnce();
-  });
-
-  it('preserves the editor asset registry when rendering fails', async () => {
-    const fixture = createFixture();
-    fixture.host.applyDeltas.mockReturnValue(1);
-    const renderer = new WebWorkspacePreviewRenderer(fixture.dependencies);
-    const expectRegistryPreserved = preserveEditorRegistrySentinel();
-
-    await expect(renderer.render(request)).rejects.toThrow(
-      'bulk delta was rejected',
-    );
-
-    expectRegistryPreserved();
   });
 
   it('frames the export with the resolved camera and the packed background', async () => {
@@ -466,7 +427,6 @@ describe('WebWorkspacePreviewRenderer', () => {
 
   it('abandons the bake in flight on destroy instead of stepping it out', async () => {
     const fixture = createFixture();
-    const expectRegistryPreserved = preserveEditorRegistrySentinel();
     // A bake with steps left to spend — each one a macrotask that a hidden tab
     // clamps to ~1 s. `destroy` must not wait them out while holding a WebGL
     // context and a WASM heap; addressed cancellation is O(1).
@@ -486,7 +446,6 @@ describe('WebWorkspacePreviewRenderer', () => {
 
     expect(fixture.host.rasterExport._export_take).toHaveBeenCalledTimes(1);
     expect(fixture.host.teardown).toHaveBeenCalledOnce();
-    expectRegistryPreserved();
     // The abandoned steps are never spent — the teardown did not drain them, and
     // the macrotask that would have run the next one is gone.
     await new Promise((resolve) => setTimeout(resolve, 0));

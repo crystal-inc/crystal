@@ -1,5 +1,6 @@
 import {
   SOURCE_IMPORT_LIMITS,
+  describeSourceIRProblem,
   type SourceIRProblem,
 } from '@repo/engine/import';
 import { createAuthoredFlexState } from '@repo/engine/layout';
@@ -135,76 +136,75 @@ function withDiagnostics(
 function structuralDiagnostic(
   problem: SourceIRProblem,
 ): PenpotNormalizationDiagnostic {
+  return {
+    ...structuralDiagnosticTarget(problem),
+    reason: describeSourceIRProblem(problem),
+  };
+}
+
+function structuralDiagnosticTarget(
+  problem: SourceIRProblem,
+): Omit<PenpotNormalizationDiagnostic, 'reason'> {
   switch (problem.kind) {
     case 'malformed-source-ir':
       return {
         code: 'invalid-order',
         field: problem.path,
         strategy: 'reject',
-        reason: problem.reason,
       };
     case 'duplicate-node-id':
       return {
         code: 'invalid-order',
         field: `nodes[${problem.nodeId}].id`,
         strategy: 'reject',
-        reason: 'source page contains a duplicate node identity',
       };
     case 'unknown-parent':
       return {
         code: 'missing-dependency',
         field: `nodes[${problem.nodeId}].parentId`,
         strategy: 'reject',
-        reason: `source parent ${problem.parentId} is absent from the closed page`,
       };
     case 'parents-out-of-order':
       return {
         code: 'invalid-order',
         field: `nodes[${problem.nodeId}].parentId`,
         strategy: 'reject',
-        reason: `source parent ${problem.parentId} must precede its child`,
       };
     case 'dangling-root':
       return {
         code: 'invalid-order',
         field: 'rootIds',
         strategy: 'reject',
-        reason: `source root ${problem.nodeId} is absent from the page`,
       };
     case 'root-not-root':
       return {
         code: 'invalid-order',
         field: `nodes[${problem.nodeId}].parentId`,
         strategy: 'reject',
-        reason: `declared root still references parent ${problem.parentId}`,
       };
     case 'missing-asset':
       return {
         code: 'missing-dependency',
         field: `nodes[${problem.nodeId}].${problem.via}`,
         strategy: 'wait',
-        reason: `referenced asset ${problem.hash} is not loaded`,
       };
     case 'illegal-parenting':
       return {
         code: 'unsupported-value',
         field: `nodes[${problem.childId}].parentId`,
         strategy: 'reject',
-        reason: `node cannot be parented by ${problem.parentId}`,
       };
     case 'invalid-node':
       return {
         code: 'unsupported-value',
         field: `nodes[${problem.nodeId}]`,
         strategy: 'reject',
-        reason: problem.reason,
       };
     case 'resource-limit':
       return {
         code: 'resource-limit',
         field: `pages[${problem.pageIndex}].${problem.resource}`,
         strategy: 'reject',
-        reason: `${problem.resource} count ${problem.actual} exceeds ${problem.limit}`,
       };
   }
 }

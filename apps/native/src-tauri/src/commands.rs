@@ -469,6 +469,23 @@ pub async fn frame_commit(
     .map_err(|_| "host dead".to_string())?
 }
 
+/// `frame_presentation` — the presentation result of a `frame_commit` that
+/// replied `Pending`. Issued OUTSIDE the ordered frame queue: waiting for a
+/// frame to reach the display must never delay the next frame's commit.
+#[tauri::command]
+pub async fn frame_presentation(
+    state: State<'_, AppState>,
+    ticket: u64,
+) -> Result<Vec<u8>, String> {
+    let host = clone_host(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        host.frame_presentation(ticket)
+            .map_err(|_| "host dead".to_string())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())?
+}
+
 // ── scalar out-of-band commands (JSON args; camelCase→snake_case by macro default) ─
 
 /// `resize_surface` — rebuild the drawable + screen surface at a new DEVICE-px
