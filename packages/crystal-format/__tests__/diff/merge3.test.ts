@@ -460,3 +460,44 @@ describe('merge3', () => {
     expect(merged.nodes.has('a')).toBe(false);
   });
 });
+
+describe('merge3 cyclic moves', () => {
+  it("reports a cycle instead of treating the move as an escape, and keeps the container and the node both sides kept", () => {
+    // ours moves X out of fT under fD and removes fT; theirs moves fD under X. Placing X under
+    // fD is then a cycle, so X never leaves fT — removing fT would destroy X and fD.
+    const d = pageDoc([node('fT', null), node('X', 'fT'), node('fD', null)]);
+    const ours = pageDoc([node('fD', null), node('X', 'fD')]);
+    const theirs = pageDoc([node('fT', null), node('X', 'fT'), node('fD', 'X')]);
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([
+      { kind: 'cycle', id: 'X', resolvedWith: 'theirs' },
+      { kind: 'removed', id: 'fT', resolvedWith: 'theirs' },
+    ]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('X')?.parentId).toBe('fT');
+    expect(merged.nodes.get('fD')?.parentId).toBe('X');
+    expect(documentEquals(merged, theirs)).toBe(true);
+  });
+
+  it('a remove that counted on the escape does not destroy a node both sides kept', () => {
+    const d = pageDoc([node('fA', null), node('fB', 'fA'), node('fC', 'fA')]);
+    const ours = pageDoc([node('fA', null), node('fB', 'fA'), node('fC', 'fB')]);
+    const theirs = pageDoc([node('fA', null), node('fC', 'fA'), node('fB', 'fC')]);
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'cycle', id: 'fC', resolvedWith: 'theirs' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('fB')).toBe(true);
+    expect(merged.nodes.has('fC')).toBe(true);
+    expect(documentEquals(merged, theirs)).toBe(true);
+  });
+
+  it("an inversion ours makes on its own is not a cycle: ours' earlier move is part of the merged state", () => {
+    // ours lifts fB to the root, then places fA under it. Against theirs' tree alone fA→fB looks
+    // cyclic, but the patch has already moved fB out by the time fA moves.
+    const d = pageDoc([node('fA', null), node('fB', 'fA')]);
+    const ours = pageDoc([node('fB', null), node('fA', 'fB')]);
+    const { patch, conflicts } = merge3(d, ours, d, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    expect(documentEquals(applyPatchToModel(d, patch), ours)).toBe(true);
+  });
+});
