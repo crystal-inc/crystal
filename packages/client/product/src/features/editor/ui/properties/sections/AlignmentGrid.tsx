@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react';
 import type { FlexAlignment, FlexDirection } from '@repo/engine/layout';
 import { isMixed, type WithMixed } from '@/features/editor/core/utils/mixed';
 
@@ -55,12 +56,15 @@ export function AlignmentGrid({
   direction,
   autoSpacing = false,
   onChange,
+  onToggleAutoSpacing,
 }: {
   horizontal: WithMixed<FlexAlignment>;
   vertical: WithMixed<FlexAlignment>;
   direction: WithMixed<FlexDirection>;
   autoSpacing?: boolean;
   onChange: (horizontal: FlexAlignment, vertical: FlexAlignment) => void;
+  /** X while a cell is focused flips the gap between Fixed and Auto. */
+  onToggleAutoSpacing?: () => void;
 }) {
   const mixedDirection = isMixed(direction);
   const horizontalFlow = direction === 'horizontal';
@@ -68,6 +72,13 @@ export function AlignmentGrid({
   // Auto spacing hides the main axis; a cross-axis choice must not reset it.
   const mainAxis = horizontalFlow ? horizontal : vertical;
   const keptMainAxis: FlexAlignment = isMixed(mainAxis) ? 'start' : mainAxis;
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onToggleAutoSpacing || event.key.toLowerCase() !== 'x') return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return;
+    event.preventDefault();
+    onToggleAutoSpacing();
+  };
   return (
     <div
       role='group'
@@ -76,6 +87,8 @@ export function AlignmentGrid({
           ? 'Mixed alignment'
           : 'Alignment'
       }
+      aria-keyshortcuts={onToggleAutoSpacing ? 'X' : undefined}
+      onKeyDown={handleKeyDown}
       className='grid min-h-0 w-full flex-1 grid-cols-3 grid-rows-3 rounded-md gap-px'
       style={{
         background: 'var(--panel-input-bg)',
