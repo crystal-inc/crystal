@@ -18,6 +18,9 @@ members = [
     "plugins/tauri-plugin-crystal-e2e-runtime",
     "vendor/wry",
 ]
+# A patch target, not a member: members resolve their default features, which
+# the dialog plugin turns off for rfd.
+exclude = ["vendor/rfd"]
 resolver = "2"
 
 [lib]
@@ -106,6 +109,9 @@ render-core = { path = "../../../packages/render-core", features = ["metal", "te
 # same bounded serializer and image-stream fixes.
 [patch.crates-io]
 krilla = { path = "../../../packages/render-core/vendor/krilla" }
+# Report a file panel that AppKit fails to start as cancelled instead of
+# aborting the app on the uncaught NSInternalInconsistencyException.
+rfd = { path = "vendor/rfd" }
 # Keep the macOS upload panel alive when AppKit returns nil from +[NSOpenPanel openPanel].
 # Based on https://github.com/tauri-apps/wry/pull/1716 until the fix ships upstream.
 wry = { path = "vendor/wry" }

@@ -58,6 +58,7 @@
  * registry becomes the SOLE image store and the base64 leaves the nodes for good.
  */
 import {
+  describeSourceIRProblem,
   validateSourceIR,
   type ImportWarning,
   type SourceImportIR,
@@ -74,12 +75,24 @@ import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
  * never stops at the first) so a caller can surface all of them. When thrown,
  * the document is untouched — validation runs before any write.
  */
+const DESCRIBED_PROBLEMS = 3;
+
+function describeImportRejection(problems: readonly SourceIRProblem[]): string {
+  const described = problems.slice(0, DESCRIBED_PROBLEMS).map(describeSourceIRProblem);
+  const more = problems.length - described.length;
+  return [
+    'This file could not be imported.',
+    ...described,
+    ...(more > 0 ? [`…and ${more} more problem${more === 1 ? '' : 's'}.`] : []),
+  ].join(' ');
+}
+
 export class SourceImportValidationError extends Error {
   readonly code = 'SourceImportValidationFailed' as const;
   readonly problems: readonly SourceIRProblem[];
 
   constructor(problems: readonly SourceIRProblem[]) {
-    super(`Source import IR failed validation (${problems.length} problem(s))`);
+    super(describeImportRejection(problems));
     this.name = 'SourceImportValidationError';
     this.problems = problems;
   }

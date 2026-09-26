@@ -95,6 +95,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneRootIds: () => [],
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
+  useWorkspaceSyncStatus: () => null,
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -370,8 +371,12 @@ describe('primary editor AppShell composition', () => {
 
     const play = screen.getByRole('button', { name: 'Play preview' });
     const trailing = play.parentElement;
-    const pagesRail = trailing?.previousElementSibling;
+    // The sync status sits between the page strip and the trailing column.
+    const syncStatus = trailing?.previousElementSibling;
+    const pagesRail = syncStatus?.previousElementSibling;
     const pagesViewport = pagesRail?.firstElementChild;
+
+    expect(syncStatus?.querySelector('[role="status"]')).toBeTruthy();
 
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
     // 24px: the active first tab flares a 12px shoulder into this gap, so
