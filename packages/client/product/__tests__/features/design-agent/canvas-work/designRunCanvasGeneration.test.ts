@@ -929,3 +929,117 @@ it('retains terminal verification even when an authoritative commit is already p
     },
   });
 });
+
+describe('crystal canvas work', () => {
+  const crystalOutcome = (
+    stopReason: 'completed' | 'cancelled' | 'failed',
+  ) => ({
+    code: 'CRYSTAL_APPLIED',
+    resultIds: [],
+    diagnosticIds: [],
+    humanReviewRequirementIds: [],
+    derivedCanonicalVersionChanged: true,
+    payload: {
+      kind: 'CRYSTAL_APPLICATION',
+      createdRootIds: ['footer'],
+      steps: 3,
+      lastAppliedServerSequence: 42,
+      stateHash: digest('e'),
+      stopReason,
+    },
+  });
+
+  async function started() {
+    const fake = fakeSession();
+    const { source: run, start } = source(fake);
+    const generation = createDesignRunCanvasGeneration(run);
+    const result = generation.execute({ prompt: 'Add a footer', model: 'm' });
+    await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+    return { fake, generation, result, start };
+  }
+
+  it('starts every canvas-work run as a crystal-authoring run', async () => {
+    const { start, generation } = await started();
+    expect(start.mock.calls[0]![0]).toMatchObject({ authoring: 'crystal' });
+    generation.terminate('cancelled');
+  });
+
+  it('reports a completed crystal run as committed at its last applied row', async () => {
+    const { fake, result } = await started();
+    fake.set({
+      phase: 'TERMINAL',
+      viewState: activeView({
+        authoring: 'crystal',
+        steps: [],
+        outcome: crystalOutcome('completed'),
+      }),
+    });
+    await expect(result).resolves.toEqual({
+      kind: 'committed',
+      runId: 'run-1',
+      transactionId: digest('e'),
+      committedRevision: '42',
+      report: {
+        completion: 'unverified',
+        stopReason: 'completed',
+        requirementCoverage: 'unavailable',
+        missingRequirements: null,
+        visualVerification: 'unavailable',
+        resultIds: [],
+        diagnosticIds: [],
+        humanReviewRequirementIds: [],
+      },
+    });
+  });
+
+  it.each(['cancelled', 'failed'] as const)(
+    'reports a crystal run that stopped as %s as partially committed work',
+    async (stopReason) => {
+      const { fake, result } = await started();
+      fake.set({
+        phase: 'TERMINAL',
+        viewState: activeView({
+          authoring: 'crystal',
+          steps: [],
+          outcome: crystalOutcome(stopReason),
+        }),
+      });
+      await expect(result).resolves.toMatchObject({
+        kind: 'committed',
+        committedRevision: '42',
+        report: { completion: 'partial', stopReason },
+      });
+    },
+  );
+
+  it('retains the persisted steps of a crystal run whose transport stops before its outcome', async () => {
+    const { fake, generation, result } = await started();
+    fake.set({
+      phase: 'ACTIVE',
+      runId: 'run-1',
+      viewState: activeView({
+        authoring: 'crystal',
+        activeCheckpoint: null,
+        steps: [{ serverSequence: 17 }, { serverSequence: 19 }],
+      }),
+    });
+    generation.terminate('disconnected');
+    await expect(result).resolves.toMatchObject({
+      kind: 'committed',
+      runId: 'run-1',
+      committedRevision: '19',
+      report: { completion: 'partial' },
+    });
+  });
+
+  it('reports a crystal run that stops before writing anything as not committed', async () => {
+    const { fake, generation, result } = await started();
+    fake.set({
+      phase: 'ACTIVE',
+      runId: 'run-1',
+      viewState: activeView({ authoring: 'crystal', steps: [] }),
+    });
+    generation.terminate('disconnected');
+    await expect(result).resolves.toEqual({ kind: 'disconnected' });
+  });
+});

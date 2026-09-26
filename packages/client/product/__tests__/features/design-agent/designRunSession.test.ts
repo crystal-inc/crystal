@@ -694,8 +694,10 @@ describe('DesignRunSessionV2 command dispatch', () => {
       requestedEntityIds: ['node-1'],
       reason: 'undo design agent change',
     },
-    { kind: 'GRANT_OWNERSHIP', rootIds: ['root-1'] },
   ];
+  // Legal only on a crystal-authoring run, which carries no checkpoint to bind
+  // the rest of this set to; runtime/designRunSession.grant.test.ts routes it.
+  const crystalOnly: readonly RunCommandKindV1[] = ['GRANT_OWNERSHIP'];
 
   it('routes the exact closed command set with current full fences and no optimistic state transition', async () => {
     const transport = gateway({
@@ -717,7 +719,9 @@ describe('DesignRunSessionV2 command dispatch', () => {
       intents.map((intent) => intent.kind),
     );
     expect(new Set(sent.map((command) => command.kind))).toEqual(
-      new Set<RunCommandKindV1>(RUN_COMMAND_KINDS),
+      new Set<RunCommandKindV1>(
+        RUN_COMMAND_KINDS.filter((kind) => !crystalOnly.includes(kind)),
+      ),
     );
     for (const command of sent) {
       expect(command).toMatchObject({

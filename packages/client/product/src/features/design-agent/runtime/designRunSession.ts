@@ -92,7 +92,11 @@ export type DesignRunCommandBindingReasonV2 =
   | 'APPROVAL_BINDING_UNAVAILABLE'
   | 'AUTHORITY_GRANT_UNAVAILABLE'
   | 'CONFLICT_BINDING_UNAVAILABLE'
-  | 'AUTHORITATIVE_COMMIT_UNAVAILABLE';
+  | 'AUTHORITATIVE_COMMIT_UNAVAILABLE'
+  /** Only a crystal-authoring run owns page roots. */
+  | 'CRYSTAL_AUTHORING_UNAVAILABLE'
+  /** The run has ended, or is committing or reconciling, and writes no more. */
+  | 'RUN_NOT_WRITING';
 
 export type DesignRunCommandAvailabilityV2 =
   | Readonly<{ enabled: true; reason: null }>
@@ -257,8 +261,15 @@ function availabilityFor(
     case 'CANCEL':
     case 'RECONNECT':
     case 'CANONICAL_DEPENDENCY_CHANGED':
-    case 'GRANT_OWNERSHIP':
       return ENABLED;
+    case 'GRANT_OWNERSHIP':
+      if (view.authoring !== 'crystal')
+        return disabled('CRYSTAL_AUTHORING_UNAVAILABLE');
+      return view.outcome !== null ||
+        view.status === 'COMMITTING' ||
+        view.status === 'RECONCILING'
+        ? disabled('RUN_NOT_WRITING')
+        : ENABLED;
     default:
       return assertNever(intent);
   }

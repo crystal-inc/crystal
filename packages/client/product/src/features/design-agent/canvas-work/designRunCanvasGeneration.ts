@@ -107,7 +107,8 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
   });
   if (
     view.authoritativeCommit !== null &&
-    view.outcome?.code !== 'LIVE_APPLIED'
+    view.outcome?.code !== 'LIVE_APPLIED' &&
+    view.outcome?.code !== 'CRYSTAL_APPLIED'
   ) {
     return {
       kind: 'committed',
@@ -124,6 +125,20 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
       runId: view.runId,
       transactionId: retained.applicationId,
       committedRevision: String(retained.serverSequence),
+      report: { ...report, completion: 'partial' },
+    };
+  }
+  // A crystal run writes each step straight into the document, so a run that
+  // stops without its terminal outcome has still persisted the steps observed.
+  const lastStep =
+    view.authoring === 'crystal' && view.outcome === null
+      ? view.steps.at(-1)
+      : undefined;
+  if (lastStep && state.phase === 'FAILED') {
+    return {
+      kind: 'committed',
+      runId: view.runId,
+      committedRevision: String(lastStep.serverSequence),
       report: { ...report, completion: 'partial' },
     };
   }
@@ -155,6 +170,20 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
         },
       };
     }
+    case 'CRYSTAL_APPLIED':
+      return {
+        kind: 'committed',
+        runId: view.runId,
+        transactionId: outcome.payload.stateHash,
+        committedRevision: String(outcome.payload.lastAppliedServerSequence),
+        report: {
+          ...report,
+          stopReason: outcome.payload.stopReason,
+          ...(outcome.payload.stopReason === 'completed'
+            ? {}
+            : { completion: 'partial' as const }),
+        },
+      };
     case 'COMMITTED':
       if (
         outcome.payload.kind !== 'DESIGN_COMMIT' ||

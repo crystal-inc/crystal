@@ -2,6 +2,7 @@ import {
   inspectRawWorkspaceUpdateProtection,
   parseDesignAgentCommitReceipt,
   type DesignAgentCommitReceiptV1,
+  type UndoStackItem,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import {
@@ -38,7 +39,11 @@ import {
   isAgentOrigin,
   releaseAgentOrigins,
 } from './agentOrigins';
-import { agentStepLabel } from './agentStepLabels';
+import {
+  agentStepLabel,
+  DEFAULT_AGENT_STEP_LABEL,
+  whenAgentStepLabelPublished,
+} from './agentStepLabels';
 import { rememberPreApplySelection } from './useUndo';
 import type {
   AppliedWorkspaceAuthorityV1,
@@ -886,6 +891,9 @@ export function createWorkspaceRealtimeClient(
     }
   };
 
+  /** Unsubscribes of agent entries still waiting for their step label; released on dispose. */
+  const pendingStepLabels = new Set<() => void>();
+
   /**
    * Applies one canonical row. A row a design run wrote for THIS user lands under the run's
    * tracked origin, as its own labelled undo entry; everything else stays remote.
@@ -900,17 +908,30 @@ export function createWorkspaceRealtimeClient(
       Y.applyUpdate(options.document.ydoc, update, REMOTE_WORKSPACE_ORIGIN);
       return;
     }
-    const origin = agentOriginFor(
-      options.document,
-      author.runId,
-      agentStepLabel(documentId, serverSeq),
-    );
+    const label = agentStepLabel(documentId, serverSeq);
+    const origin = agentOriginFor(options.document, author.runId, label);
     rememberPreApplySelection();
     // Close the capture window on both sides: within it Y.UndoManager merges any tracked
     // writes, which would fold a step into the user's own edit or the next step.
     options.document.undo.stopCapturing();
+    const topBefore = options.document.undo.peekUndoEntry();
     Y.applyUpdate(options.document.ydoc, update, origin);
     options.document.undo.stopCapturing();
+    const entry = options.document.undo.peekUndoEntry();
+    if (label === DEFAULT_AGENT_STEP_LABEL && entry && entry !== topBefore)
+      relabelWhenNamed(entry, serverSeq);
+  };
+
+  /**
+   * The row usually lands before the run's event stream names its step, so its entry was
+   * written with the default label; give it the step's label once that is published.
+   */
+  const relabelWhenNamed = (entry: UndoStackItem, serverSeq: number): void => {
+    const stop = whenAgentStepLabelPublished(documentId, serverSeq, (named) => {
+      pendingStepLabels.delete(stop);
+      options.document.undo.relabel(entry, named);
+    });
+    pendingStepLabels.add(stop);
   };
 
   const applyAuthoritativeUpdate = (
@@ -2031,6 +2052,8 @@ export function createWorkspaceRealtimeClient(
       cancelReconnect?.();
       cancelReconnect = null;
       detachDocument();
+      for (const stop of pendingStepLabels) stop();
+      pendingStepLabels.clear();
       releaseAgentOrigins(options.document);
       const active = socket;
       socket = null;
