@@ -415,4 +415,48 @@ describe('merge3', () => {
     expect(merged.nodes.get('c')?.parentId).toBe('f2');
     expect(documentEquals(merged, theirs)).toBe(true);
   });
+
+  it("R15: ours' escape move lost to theirs keeps the container ours removes — the node both kept survives", () => {
+    const d = pageDoc([node('fX', null), node('fY', 'fX'), node('P', 'fX')]);
+    const ours = withoutNode(withNode(withoutNode(d, 'P'), node('P', null)), 'fX');
+    const theirs = withNode(withoutNode(d, 'P'), node('P', 'fY'));
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([
+      { kind: 'move', id: 'P', resolvedWith: 'theirs' },
+      { kind: 'removed', id: 'fX', resolvedWith: 'theirs' },
+    ]);
+    expect(patch.some((op) => op.op === 'remove' && op.id === 'fX')).toBe(false);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.has('fX')).toBe(true);
+    expect(merged.nodes.get('P')?.parentId).toBe('fY');
+    expect(documentEquals(merged, theirs)).toBe(true);
+  });
+
+  it("R15 (page mirror): ours' escape move off a page lost to theirs keeps the page ours removes", () => {
+    let d = twoPageBase();
+    d = withNode(d, { id: 'fZ', type: 'frame', pageId: 'p2', parentId: null, attrs: { name: 'fZ', x: 0, y: 0, w: 10, h: 10 }, text: null }, 0);
+    const q = d.nodes.get('q')!;
+    const ours = removePage(withNode(withoutNode(d, 'q'), { ...q, pageId: 'p1' }), 'p2');
+    const theirs = withNode(withoutNode(d, 'q'), { ...q, parentId: 'fZ' });
+    const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([
+      { kind: 'move', id: 'q', resolvedWith: 'theirs' },
+      { kind: 'page', id: 'p2', resolvedWith: 'theirs' },
+    ]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('q')).toMatchObject({ pageId: 'p2', parentId: 'fZ' });
+    expect(documentEquals(merged, theirs)).toBe(true);
+  });
+
+  it('R16: a group member theirs removed is excluded from the re-add — the rest of the group lands', () => {
+    const b = base();
+    const ours = retype(b, 'f1', 'section');
+    const theirs = withoutNode(b, 'a');
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'a', resolvedWith: 'theirs' }]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('f1')?.type).toBe('section');
+    expect(childrenOf(merged, 'node:f1')).toEqual(['b']);
+    expect(merged.nodes.has('a')).toBe(false);
+  });
 });
