@@ -1,7 +1,7 @@
 import { ATTR_SPECS } from '../model/attrs';
 import { childrenOf, parentKey } from '../model/document';
 import { tagForNode } from '../model/tags';
-import type { CrystalDocument, CrystalNode } from '../model/types';
+import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { printRichText } from './richText';
 import { printThemes, printTokenSets } from './tokensSection';
 import { printAttrValue } from './values';
@@ -9,7 +9,7 @@ import { printAttrValue } from './values';
 export interface PrintOptions {
   /** Print this node as a self-closing tag followed by a "n children" JSX comment instead of its subtree. */
   readonly collapse?: (node: CrystalNode) => boolean;
-  /** Restrict to these pages (default: all, in document order). */
+  /** Restrict to these pages, printed in the given order (default: all, in document order). */
   readonly pageIds?: readonly string[];
 }
 
@@ -48,11 +48,26 @@ export function printSubtree(doc: CrystalDocument, id: string, indent: string, o
   return out;
 }
 
+/** `pageIds`' own order, deduplicated, skipping any id absent from `pages`. */
+function pagesInOrder(pages: CrystalDocument['pages'], pageIds: readonly string[]): CrystalPage[] {
+  const byId = new Map(pages.map((page) => [page.id, page]));
+  const seen = new Set<string>();
+  const ordered: CrystalPage[] = [];
+  for (const id of pageIds) {
+    const page = byId.get(id);
+    if (page && !seen.has(id)) {
+      seen.add(id);
+      ordered.push(page);
+    }
+  }
+  return ordered;
+}
+
 export function print(doc: CrystalDocument, options: PrintOptions = {}): string {
   let out = `<Crystal version="1" baseFontSize=${printAttrValue(doc.baseFontSize)}>\n`;
   out += printTokenSets(doc.tokenSets, '  ');
   out += printThemes(doc.themeGroups, '  ');
-  const pages = options.pageIds ? doc.pages.filter((page) => options.pageIds!.includes(page.id)) : doc.pages;
+  const pages = options.pageIds ? pagesInOrder(doc.pages, options.pageIds) : doc.pages;
   for (const page of pages) {
     const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;
     const roots = childrenOf(doc, parentKey(page.id, null));

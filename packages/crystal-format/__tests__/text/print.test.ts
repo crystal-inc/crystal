@@ -82,6 +82,13 @@ describe('print', () => {
     expect(out).not.toContain('p2');
   });
 
+  it('prints restricted pages in the order given, not document order', () => {
+    const out = print(sample(), { pageIds: ['p2', 'p1'] });
+    expect(out.indexOf('<Page id="p2"')).toBeGreaterThanOrEqual(0);
+    expect(out.indexOf('<Page id="p1"')).toBeGreaterThanOrEqual(0);
+    expect(out.indexOf('<Page id="p2"')).toBeLessThan(out.indexOf('<Page id="p1"'));
+  });
+
   it('printOpenTag puts id and name first, then table order, then unknown keys sorted', () => {
     expect(printOpenTag({ id: 'a', type: 'rect', pageId: 'p', parentId: null, attrs: { zzz: 1, w: 2, name: 'N', x: 1, aaa: 'q' }, text: null })).toBe(
       '<Rect id="a" name="N" x={1} w={2} aaa="q" zzz={1}',

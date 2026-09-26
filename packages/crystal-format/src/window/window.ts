@@ -1,6 +1,7 @@
 import { childrenOf, parentKey } from '../model/document';
-import type { CrystalDocument, CrystalNode } from '../model/types';
+import type { CrystalDocument, CrystalNode, CrystalPage } from '../model/types';
 import { print, printSubtree } from '../text/print';
+import { printAttrValue } from '../text/values';
 
 export interface WindowOptions {
   readonly pageId: string;
@@ -41,6 +42,35 @@ function subtreeIds(doc: CrystalDocument, id: string): string[] {
   return out;
 }
 
+/** How many parents up to the page root — used to reproduce `print`'s own indent scheme
+ * (`'    '` for a page root, two more spaces per level down) without rendering the page. */
+function depthOf(doc: CrystalDocument, node: CrystalNode): number {
+  let depth = 0;
+  let cursor = node.parentId;
+  while (cursor !== null) {
+    depth += 1;
+    cursor = doc.nodes.get(cursor)?.parentId ?? null;
+  }
+  return depth;
+}
+
+function indentFor(doc: CrystalDocument, node: CrystalNode): string {
+  return `    ${'  '.repeat(depthOf(doc, node))}`;
+}
+
+/** The exact overhead of the `<Page>` open/close wrapper alone — not the cost of any
+ * sibling root the page happens to already carry, which stays collapsed either way. */
+function pageWrapperAllowance(page: CrystalPage): number {
+  const head = `  <Page id=${printAttrValue(page.id)} name=${printAttrValue(page.name)}`;
+  return `${head}>\n`.length + '  </Page>\n'.length;
+}
+
+/** `node.attrs.ofSet`, narrowed, or `null` when the node isn't an instance (or the id is unknown). */
+function ofSetOf(doc: CrystalDocument, id: string): string | null {
+  const node = doc.nodes.get(id);
+  return node && typeof node.attrs.ofSet === 'string' ? node.attrs.ofSet : null;
+}
+
 export function window(doc: CrystalDocument, options: WindowOptions): WindowResult {
   const expanded = new Set<string>();
   const focus = options.focusIds.map((id) => doc.nodes.get(id)).filter((n): n is CrystalNode => n !== undefined && n.pageId === options.pageId);
@@ -55,7 +85,33 @@ export function window(doc: CrystalDocument, options: WindowOptions): WindowResu
     }
   }
 
-  // 2. candidate siblings of the focus nodes and of their ancestors, nearest first
+  // Pages currently committed to the printed set: the focus page first, then every
+  // referenced component-set page in first-reference order.
+  const pages: string[] = [options.pageId];
+  const pageSeen = new Set<string>([options.pageId]);
+  const addPage = (pageId: string): void => {
+    if (!pageSeen.has(pageId)) {
+      pageSeen.add(pageId);
+      pages.push(pageId);
+    }
+  };
+
+  /** Commits `setId`'s whole subtree (a component set is expanded all-or-nothing) and
+   * registers its page. Only called once a caller has already decided to afford it. */
+  const commitSet = (setId: string): void => {
+    for (const member of subtreeIds(doc, setId)) expanded.add(member);
+    const set = doc.nodes.get(setId);
+    if (set) addPage(set.pageId);
+  };
+
+  // 2. component sets already referenced by the mandatory (focus + ancestors) expansion —
+  // always paid for, regardless of budget, same as the focus subtree itself.
+  for (const id of [...expanded]) {
+    const setId = ofSetOf(doc, id);
+    if (setId !== null && doc.nodes.has(setId) && !expanded.has(setId)) commitSet(setId);
+  }
+
+  // 3. candidate siblings of the focus nodes and of their ancestors, nearest first
   const candidates: { id: string; distance: number }[] = [];
   const seen = new Set<string>();
   for (const node of focus) {
@@ -72,44 +128,50 @@ export function window(doc: CrystalDocument, options: WindowOptions): WindowResu
   candidates.sort((a, b) => a.distance - b.distance);
 
   const collapse = (node: CrystalNode): boolean => !expanded.has(node.id);
-  const componentPages = (): string[] => {
-    const pages = [options.pageId];
-    for (const id of expanded) {
-      const node = doc.nodes.get(id);
-      const setId = node && typeof node.attrs.ofSet === 'string' ? node.attrs.ofSet : null;
-      const set = setId === null ? undefined : doc.nodes.get(setId);
-      if (set && !pages.includes(set.pageId)) pages.push(set.pageId);
-    }
-    return pages;
-  };
-  const render = (): string => print(doc, { pageIds: componentPages(), collapse });
-  // 3. component sets referenced by expanded instances are expanded wherever they live
-  const expandReferencedSets = (): void => {
-    for (const id of [...expanded]) {
-      const node = doc.nodes.get(id);
-      const setId = node && typeof node.attrs.ofSet === 'string' ? node.attrs.ofSet : null;
-      if (setId !== null && doc.nodes.has(setId)) for (const member of subtreeIds(doc, setId)) expanded.add(member);
-    }
-  };
-  expandReferencedSets();
 
-  // 4. grow by candidates while the budget holds
-  let text = render();
+  // The mandatory render is the only render before the loop, and it seeds `used` — every
+  // later admission decision is pure arithmetic against locally computed marginal costs,
+  // never another full-document render.
+  let used = print(doc, { pageIds: pages, collapse }).length;
+
+  // 4. grow by candidates, nearest first. A candidate that doesn't fit is skipped — not a
+  // stop condition — so a farther, cheaper candidate still gets its chance.
   for (const candidate of candidates) {
-    const cost = printSubtree(doc, candidate.id, '      ').length;
-    if (text.length + cost > options.maxChars) break;
-    for (const id of subtreeIds(doc, candidate.id)) expanded.add(id);
-    expandReferencedSets();
-    text = render();
-    if (text.length > options.maxChars) {
-      for (const id of subtreeIds(doc, candidate.id)) expanded.delete(id);
-      text = render();
-      break;
+    const node = doc.nodes.get(candidate.id);
+    if (!node) continue;
+    const indent = indentFor(doc, node);
+    // A candidate's own subtree is admitted whole (every descendant expanded), so its
+    // "after" length never needs to consult the outer `expanded` set.
+    const expandedLength = printSubtree(doc, candidate.id, indent, { collapse: () => false }).length;
+    const collapsedLength = printSubtree(doc, candidate.id, indent, { collapse: () => true }).length;
+    let marginal = expandedLength - collapsedLength;
+
+    const newSetIds: string[] = [];
+    const newPageIds = new Set<string>();
+    for (const memberId of subtreeIds(doc, candidate.id)) {
+      const setId = ofSetOf(doc, memberId);
+      if (setId === null || !doc.nodes.has(setId) || expanded.has(setId) || newSetIds.includes(setId)) continue;
+      newSetIds.push(setId);
+      const set = doc.nodes.get(setId)!;
+      marginal += printSubtree(doc, setId, indentFor(doc, set), { collapse: () => false }).length;
+      if (!pageSeen.has(set.pageId) && !newPageIds.has(set.pageId)) {
+        newPageIds.add(set.pageId);
+        const page = doc.pages.find((p) => p.id === set.pageId);
+        if (page) marginal += pageWrapperAllowance(page);
+      }
     }
+
+    if (used + marginal > options.maxChars) continue;
+
+    for (const id of subtreeIds(doc, candidate.id)) expanded.add(id);
+    for (const setId of newSetIds) commitSet(setId);
+    used += marginal;
   }
 
+  const text = print(doc, { pageIds: pages, collapse });
+
   const collapsedIds = new Set<string>();
-  for (const pageId of componentPages()) {
+  for (const pageId of pages) {
     const visit = (key: string): void => {
       for (const id of childrenOf(doc, key)) {
         if (expanded.has(id)) visit(`node:${id}`);
