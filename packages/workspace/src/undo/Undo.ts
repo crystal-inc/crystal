@@ -487,6 +487,22 @@ export class Undo {
     return top?.meta.get('label') as string | undefined;
   }
 
+  /** The entry at the top of the undo stack, to address that exact entry later. */
+  peekUndoEntry(): UndoStackItem | undefined {
+    return this.manager.undoStack[this.manager.undoStack.length - 1];
+  }
+
+  /**
+   * Give an entry the label that became known only after it was written.
+   * False when the entry has left the undo stack (undone or trimmed).
+   */
+  relabel(entry: UndoStackItem, label: string): boolean {
+    if (!this.manager.undoStack.includes(entry as NativeUndoStackItem))
+      return false;
+    entry.meta.set('label', label);
+    return true;
+  }
+
   /**
    * Subscribe to stack-item lifecycle events. Consumers use this to attach
    * sidecar metadata (e.g. selection snapshots) onto stack items so they can

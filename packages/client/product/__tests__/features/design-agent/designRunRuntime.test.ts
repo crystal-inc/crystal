@@ -454,6 +454,38 @@ describe('design run product runtime fail-closed start', () => {
       stateHash: digest('a'),
     });
   });
+
+  it('hands a crystal start the roots the selection lives under, and leaves an unmarked start a candidate run', async () => {
+    const onPageWithSelection = (): DesignRunRuntimeInputV2 => {
+      const input = runtimeInput();
+      const observe = input.documentObserver.getSnapshot;
+      return {
+        ...input,
+        documentObserver: {
+          ...input.documentObserver,
+          getSnapshot: (scope) => ({
+            ...observe(scope),
+            logicalPageId: 'page-1',
+            ownedRootIds: ['hero', 'footer'],
+          }),
+        },
+      };
+    };
+
+    const crystal = onPageWithSelection();
+    await bind(crystal).binding.start({ ...startInput, authoring: 'crystal' });
+    expect(vi.mocked(crystal.gateway.start).mock.calls[0]?.[0]).toMatchObject({
+      authoring: 'crystal',
+      ownedRootIds: ['hero', 'footer'],
+      logicalPageId: 'page-1',
+    });
+
+    const candidate = onPageWithSelection();
+    await bind(candidate).binding.start(startInput);
+    expect(vi.mocked(candidate.gateway.start).mock.calls[0]?.[0]).toMatchObject(
+      { authoring: 'candidate', ownedRootIds: [] },
+    );
+  });
 });
 
 function committedSnapshot() {

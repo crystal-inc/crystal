@@ -1,8 +1,18 @@
+import type { RunSnapshotV1 } from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { createDesignRunViewState } from '../../../../src/features/design-agent/runtime/designRunReducer';
-import { createDesignRunSessionRegistry } from '../../../../src/features/design-agent/runtime/designRunSession';
+import {
+  DesignRunCommandBindingError,
+  createDesignRunSessionRegistry,
+} from '../../../../src/features/design-agent/runtime/designRunSession';
 import { agentStepLabel } from '../../../../src/features/editor/core/workspace/agentStepLabels';
-import { digest, fences, snapshot, statusEvent } from '../_eventFixtures';
+import {
+  digest,
+  fences,
+  snapshot,
+  statusEvent,
+  terminalEvent,
+} from '../_eventFixtures';
 import {
   accepted,
   dependencies,
@@ -11,17 +21,32 @@ import {
   request,
 } from '../_sessionFixtures';
 
-const crystalSnapshot = () =>
+const crystalSnapshot = (override: Partial<RunSnapshotV1> = {}) =>
   snapshot({
     authoring: 'crystal',
     ownedRootIds: ['hero'],
     status: 'GENERATING',
     fences: fences({ branchVersion: 2, leaseGeneration: 3 }),
+    ...override,
   });
 
-async function startedSession() {
+function endedCrystalSnapshot(): RunSnapshotV1 {
+  const ended = terminalEvent(1);
+  if (ended.payload.kind !== 'RUN_TERMINATED')
+    throw new Error('terminal fixture required');
+  return crystalSnapshot({
+    outcome: ended.payload.outcome,
+    terminalSequence: 1,
+    snapshotSequence: 1,
+    durableEventHeadSequence: 1,
+    durableEventHeadHash: ended.eventHash,
+    fences: ended.fences,
+  });
+}
+
+async function startedSession(initial: RunSnapshotV1 = crystalSnapshot()) {
   const transport = gateway({
-    start: vi.fn(async () => accepted(crystalSnapshot())),
+    start: vi.fn(async () => accepted(initial)),
   });
   const streams = fakeStreamFactory();
   const deps = dependencies(transport, streams);
@@ -100,4 +125,37 @@ describe('DesignRunSessionV2 · crystal runs', () => {
       await session.disposeApplication();
     }
   });
+
+  it.each([
+    ['a candidate run', snapshot(), 'CRYSTAL_AUTHORING_UNAVAILABLE'],
+    [
+      'a committing crystal run',
+      crystalSnapshot({ status: 'COMMITTING' }),
+      'RUN_NOT_WRITING',
+    ],
+    [
+      'a reconciling crystal run',
+      crystalSnapshot({ status: 'RECONCILING' }),
+      'RUN_NOT_WRITING',
+    ],
+    ['an ended crystal run', endedCrystalSnapshot(), 'RUN_NOT_WRITING'],
+  ] as const)(
+    'refuses to grant ownership to %s without sending a command',
+    async (_label, initial, reason) => {
+      const { session, transport } = await startedSession(initial);
+      try {
+        const intent = { kind: 'GRANT_OWNERSHIP', rootIds: ['other'] } as const;
+        expect(session.commandAvailability(intent)).toEqual({
+          enabled: false,
+          reason,
+        });
+        await expect(session.dispatchCommand(intent)).rejects.toBeInstanceOf(
+          DesignRunCommandBindingError,
+        );
+        expect(transport.command).not.toHaveBeenCalled();
+      } finally {
+        await session.disposeApplication();
+      }
+    },
+  );
 });

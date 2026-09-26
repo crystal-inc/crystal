@@ -78,8 +78,8 @@ afterEach(async () => {
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
 });
 
-async function openDoc(): Promise<WorkspaceDoc> {
-  const doc = await WorkspaceTesting.open({ workspaceId: 'document-1' });
+async function openDoc(workspaceId = 'document-1'): Promise<WorkspaceDoc> {
+  const doc = await WorkspaceTesting.open({ workspaceId });
   docs.push(doc);
   return doc;
 }
@@ -229,6 +229,34 @@ describe('author-aware realtime apply', () => {
     expect(doc.getPages()[0]!.sceneGraph.getNode('hero')).toBeDefined();
     expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Hero');
     await client.dispose();
+  });
+
+  it('relabels an agent step whose label is published only after its row applied', async () => {
+    // Its own document id: step labels are process-wide, keyed by document and row.
+    const doc = await openDoc('document-late-label');
+    const { client, socket } = await connect(doc, 'user-1');
+    socket.message(
+      inlineHead(doc, await peerRectUpdate(doc, 'hero'), AGENT_FOR_USER_1),
+    );
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
+
+    publishAgentStepLabel(doc.id, 6, 'Agent: insert Hero');
+    expect(doc.undo.peekUndoLabel()).toBe('Agent: insert Hero');
+    doc.undo.undo();
+    expect(doc.undo.peekRedoLabel()).toBe('Agent: insert Hero');
+    await client.dispose();
+  });
+
+  it('stops waiting for a late step label once the client is disposed', async () => {
+    const doc = await openDoc('document-disposed-label');
+    const { client, socket } = await connect(doc, 'user-1');
+    socket.message(
+      inlineHead(doc, await peerRectUpdate(doc, 'hero'), AGENT_FOR_USER_1),
+    );
+    await client.dispose();
+
+    publishAgentStepLabel(doc.id, 6, 'Agent: insert Hero');
+    expect(doc.undo.peekUndoLabel()).toBe('Agent');
   });
 
   it('keeps a frame without an author, and a user-authored one, untracked', async () => {
