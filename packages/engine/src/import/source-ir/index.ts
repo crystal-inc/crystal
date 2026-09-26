@@ -17,3 +17,4 @@ export {
   type MissingAssetProblem,
   type IllegalParentingProblem,
 } from './validate';
+export { describeSourceIRProblem } from './describeProblem';
