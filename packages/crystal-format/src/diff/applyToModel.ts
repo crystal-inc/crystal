@@ -1,6 +1,7 @@
 import { parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode, CrystalPage, CrystalTokenSet, ParentKey } from '../model/types';
 import type { CrystalPatch } from './patch';
+import { reorderedSiblings } from './reorder';
 
 /** Mutable working copy; frozen back into a CrystalDocument once at the end. */
 class Draft {
@@ -136,10 +137,7 @@ export function applyPatchToModel(doc: CrystalDocument, patch: CrystalPatch): Cr
       }
       case 'reorder': {
         const key = parentKey(op.pageId, op.parentId);
-        const current = draft.siblings(key);
-        const kept = op.order.filter((id) => current.includes(id));
-        const missing = current.filter((id) => !kept.includes(id));
-        draft.childOrder.set(key, [...kept, ...missing]);
+        draft.childOrder.set(key, reorderedSiblings(draft.siblings(key), op.order));
         break;
       }
       case 'tokenSet':

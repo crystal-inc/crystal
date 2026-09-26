@@ -10,6 +10,7 @@ import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/sce
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalPatch, CrystalPatchOp } from '../diff/patch';
+import { reorderedSiblings, unmovedIds } from '../diff/reorder';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
 import { sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
@@ -270,10 +271,19 @@ class Writer {
     if (this.authority.kind === 'agent' && !current.every((id) => this.owned(graph, id))) {
       return this.reject(op, 'not-owned', "reorder touches frames outside the agent's ownership", op.parentId ?? undefined);
     }
-    const kept = op.order.filter((id) => current.includes(id));
-    const final = [...kept, ...current.filter((id) => !kept.includes(id))];
+    // Move only the ids outside the longest run that is already in order, each to just after
+    // its target predecessor — the fewest writes any reorder can make (moving one of 1000
+    // siblings is one `moveNode`, not 999). `live` mirrors the graph's order as the moves land.
+    // `moveNode`'s index counts the siblings WITH the moved node still among them.
+    const final = reorderedSiblings(current, op.order);
+    const unmoved = unmovedIds(current, final);
+    const live = [...current];
     final.forEach((id, index) => {
-      if (graph.getChildIds(op.parentId)[index] !== id) graph.moveNode(id, op.parentId, index);
+      if (unmoved.has(id)) return;
+      const engineIndex = index === 0 ? 0 : live.indexOf(final[index - 1]!) + 1;
+      graph.moveNode(id, op.parentId, engineIndex);
+      live.splice(live.indexOf(id), 1);
+      live.splice(index === 0 ? 0 : live.indexOf(final[index - 1]!) + 1, 0, id);
     });
     this.applied += 1;
   }

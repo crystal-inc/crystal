@@ -456,4 +456,20 @@ describe('applyPatch', () => {
     expect(result.rejected.map((r) => r.reason)).toEqual(['invalid-attrs']);
     expect(fromWorkspace(doc).nodes.get('r')?.attrs).not.toHaveProperty('blend');
   });
+
+  it('moves only the one sibling a reorder displaces, out of 1000', async () => {
+    const { page, model } = await open('ap-reorder-1000');
+    let seeded: CrystalDocument = model;
+    for (let i = 0; i < 1000; i += 1) seeded = withNode(seeded, node(`n${i}`, page, null));
+    await applyPatch(doc, diff(model, seeded), { label: 'seed' });
+    const ids = childrenOf(fromWorkspace(doc), `page:${page}`);
+    const order = [ids[999]!, ...ids.slice(0, 999)];
+    const graph = doc.getPage(page)!.sceneGraph;
+    const moveNode = vi.spyOn(graph, 'moveNode');
+    const result = await applyPatch(doc, [{ op: 'reorder', pageId: page, parentId: null, order }], { label: 'reorder' });
+    expect(result.rejected).toEqual([]);
+    expect(moveNode).toHaveBeenCalledTimes(1);
+    expect(childrenOf(fromWorkspace(doc), `page:${page}`)).toEqual(order);
+  });
 });
+
