@@ -71,4 +71,42 @@ describe('container', () => {
     expect(fresh.getFont('inter-700')?.weight).toBe(700);
     await fresh.destroy();
   });
+
+  it('rejects a hostile manifest structurally instead of throwing', () => {
+    const design = strToU8('x');
+    const zipOf = (manifestJson: string): Uint8Array =>
+      zipSync({ 'design.crystal': design, 'manifest.json': strToU8(manifestJson) });
+
+    expect(() => unpack(zipOf('null'))).not.toThrow();
+    expect(unpack(zipOf('null'))).toMatchObject({ ok: false });
+
+    const withImages = (images: unknown): string =>
+      JSON.stringify({ formatVersion: 1, design: { sha256: 'x', byteLength: 1 }, images, fonts: [] });
+    expect(() => unpack(zipOf(withImages([null])))).not.toThrow();
+    expect(unpack(zipOf(withImages([null])))).toMatchObject({ ok: false });
+
+    const withFonts = (fonts: unknown): string =>
+      JSON.stringify({ formatVersion: 1, design: { sha256: 'x', byteLength: 1 }, images: [], fonts });
+    expect(() => unpack(zipOf(withFonts([{}])))).not.toThrow();
+    expect(unpack(zipOf(withFonts([{}])))).toMatchObject({ ok: false });
+
+    const wrongVersion = JSON.stringify({ formatVersion: 2, design: { sha256: 'x', byteLength: 1 }, images: [], fonts: [] });
+    expect(() => unpack(zipOf(wrongVersion))).not.toThrow();
+    expect(unpack(zipOf(wrongVersion))).toMatchObject({ ok: false });
+  });
+
+  it('rejects a container entry over the decompressed-size cap without inflating it', () => {
+    const bytes = pack({ text: 'x'.repeat(5000), images: new Map(), fonts: [] });
+    // The full zip is well under MAX_CONTAINER_BYTES; a tiny per-entry cap is what exercises
+    // the bound cheaply, standing in for the production MAX_ENTRY_BYTES default.
+    const result = unpack(bytes, { maxEntryBytes: 1000 });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('design.crystal') });
+  });
+
+  it('rejects an asset entry the manifest does not list', () => {
+    const good = pack({ text: 'x', images: new Map([['k', new Uint8Array([1])]]), fonts: [] });
+    const entries = unzipSync(good);
+    entries['assets/images/extra'] = new Uint8Array([9]);
+    expect(unpack(zipSync(entries))).toMatchObject({ ok: false, error: expect.stringContaining('extra') });
+  });
 });
