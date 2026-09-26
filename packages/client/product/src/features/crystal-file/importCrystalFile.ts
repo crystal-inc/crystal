@@ -1,4 +1,12 @@
-import { applyPatch, diff, fromWorkspace, parse, restoreAssets, unpack } from '@repo/crystal-format';
+import {
+  applyPatch,
+  diff,
+  fromWorkspace,
+  MAX_CONTAINER_BYTES,
+  parse,
+  restoreAssets,
+  unpack,
+} from '@repo/crystal-format';
 import type { ImportWarning } from '@repo/engine/import';
 import type { WorkspaceCatalog, WorkspaceLocation } from '@repo/workspace';
 import { registerImportedWorkspace } from '@/features/workspace-catalog';
@@ -36,10 +44,16 @@ export async function importCrystalFile(
   file: File,
   options: ImportCrystalFileOptions,
 ): Promise<CrystalImportResult> {
+  // Refused before it is read: `unpack` would reject it anyway, after the whole file sat in memory.
+  if (file.size > MAX_CONTAINER_BYTES) {
+    throw new CrystalImportError('container', `Not a valid .crystal file: larger than ${MAX_CONTAINER_BYTES} bytes`);
+  }
   const unpacked = unpack(new Uint8Array(await file.arrayBuffer()));
   if (!unpacked.ok) throw new CrystalImportError('container', `Not a valid .crystal file: ${unpacked.error}`);
   const parsed = parse(unpacked.bundle.text, { mode: 'strict' });
   if (!parsed.ok) throw new CrystalImportError('parse', parseErrorMessage(parsed.diagnostics), parsed.diagnostics);
+  // A workspace with no page is one the editor cannot open.
+  if (parsed.doc.pages.length === 0) throw new CrystalImportError('parse', 'design.crystal has no pages');
 
   const warnings: ImportWarning[] = [];
   const rounded = roundedGeometryWarning(countRoundedGeometry(parsed.doc));

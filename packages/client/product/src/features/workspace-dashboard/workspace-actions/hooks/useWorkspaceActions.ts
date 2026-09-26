@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceSummary } from '@repo/workspace';
-import { exportCrystalWorkspace } from '@/features/crystal-file/exportCrystal';
+import {
+  CrystalExportError,
+  exportCrystalWorkspace,
+} from '@/features/crystal-file/exportCrystal';
 import { useTrashWorkspaceMutation } from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
@@ -31,9 +34,16 @@ export function useWorkspaceActions(
   };
   // `saveFile` already reports a failed save and a cancelled one needs no
   // word, so only an export that throws before reaching it is surfaced here.
+  // A workspace this device never opened has no local copy to export yet.
   const handleExport = () => {
     void exportCrystalWorkspace(workspace.id, workspace.name).catch(
       (error: unknown) => {
+        if (error instanceof CrystalExportError && error.code === 'not-local') {
+          notify('Open this workspace once before exporting it.', {
+            error: true,
+          });
+          return;
+        }
         console.error('.crystal export error:', error);
         notify("Couldn't export workspace. Try again.", { error: true });
       },
