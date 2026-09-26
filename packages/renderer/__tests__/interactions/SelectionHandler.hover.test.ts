@@ -19,6 +19,7 @@ import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandl
 import {
   down,
   primaryDown,
+  primaryFlags,
   makeCanvas,
   makeHarness,
   move,
@@ -172,6 +173,59 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     // (100, 90) is inside the child rect.
     handler.onPointerMove(move(100, 90), canvas);
 
+    expect(h.selection.hoveredId).toBe(group.id);
+  });
+
+  it('hovers the deep child while the primary modifier is held, as a primary-click selects', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(group);
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    handler.onPointerMove(
+      new PointerEvent('pointermove', {
+        clientX: 100,
+        clientY: 90,
+        ...primaryFlags(),
+      }),
+      canvas,
+    );
+
+    expect(h.selection.hoveredId).toBe(child.id);
+  });
+
+  it('follows the primary modifier being pressed and released without moving', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(group);
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80, rotation: 0 },
+    });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    const key = primaryFlags().metaKey ? 'Meta' : 'Control';
+
+    handler.onPointerMove(move(100, 90), canvas);
+    expect(h.selection.hoveredId).toBe(group.id);
+
+    h.keydown(new KeyboardEvent('keydown', { key, ...primaryFlags() }));
+    expect(h.selection.hoveredId).toBe(child.id);
+
+    h.keyup(new KeyboardEvent('keyup', { key }));
     expect(h.selection.hoveredId).toBe(group.id);
   });
 

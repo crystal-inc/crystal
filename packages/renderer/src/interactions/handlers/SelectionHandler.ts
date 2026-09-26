@@ -15,6 +15,7 @@ import {
 } from '@repo/engine/scene';
 import { hasComponent, isTextEditable } from '@repo/engine/nodes';
 import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
+import { isModifierKeyEvent } from '../../shortcuts/matching';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
@@ -85,6 +86,14 @@ interface InstanceBodyHit {
   readonly tree: ResolvedInstanceTree;
   readonly raw: ResolvedSceneTarget;
   readonly target: SceneTarget;
+}
+
+/** What a primary-modifier press targets: the raw hit, past the drill and guard. */
+function primaryTarget(
+  rawId: string,
+  instanceHit: InstanceBodyHit | null,
+): SceneTarget {
+  return instanceHit?.raw.target ?? nodeSceneTarget(rawId);
 }
 
 /**
@@ -159,6 +168,9 @@ export class SelectionHandler extends BaseInputHandler {
   private transformInteraction!: TransformInteraction;
   private rotationSession!: SelectionRotationSession;
   private unsubscribeRotationSession: (() => void) | null = null;
+  private unsubscribeModifierKeys: (() => void) | null = null;
+  /** Where hover was last asked, so a modifier key can re-ask it without a move. */
+  private lastHoverPoint: { canvasX: number; canvasY: number } | null = null;
   private marqueeInteraction!: MarqueeInteraction;
   private nodeDrag!: NodeDragInteraction;
   private lastPointerDownTime = 0;
@@ -222,6 +234,23 @@ export class SelectionHandler extends BaseInputHandler {
     this.unsubscribeRotationSession = context.state.subscribe(
       observeRotationSession,
     );
+    const onModifierKey = (e: KeyboardEvent) => {
+      if (!isModifierKeyEvent(e) || this.lastHoverPoint === null) return;
+      if (this.activeInteraction === this.marqueeInteraction) return;
+      const { canvasX, canvasY } = this.lastHoverPoint;
+      this.updateHover(
+        canvasX,
+        canvasY,
+        screenToWorld(canvasX, canvasY, context.state.getViewport()),
+        normalizeCanvasModifiers(e).primary,
+      );
+    };
+    const offKeydown = context.keyboard.onKeydown(onModifierKey);
+    const offKeyup = context.keyboard.onKeyup(onModifierKey);
+    this.unsubscribeModifierKeys = () => {
+      offKeydown();
+      offKeyup();
+    };
     this.marqueeInteraction = new MarqueeInteraction(context);
     this.transformInteraction = new TransformInteraction(
       context,
@@ -414,7 +443,7 @@ export class SelectionHandler extends BaseInputHandler {
     // must also arm the move on it, or holding the modifier turns every drag
     // into a click.
     if (modifiers.primary && rawHitId && this.clickCount === 1) {
-      const deepTarget = instanceHit?.raw.target ?? nodeSceneTarget(rawHitId);
+      const deepTarget = primaryTarget(rawHitId, instanceHit);
       this.context.state.select([deepTarget]);
       if (
         deepTarget.kind === 'node' &&
@@ -721,7 +750,12 @@ export class SelectionHandler extends BaseInputHandler {
         this.context.state.setHovered(null);
       }
     } else {
-      this.updateHover(canvasX, canvasY, worldPoint);
+      this.updateHover(
+        canvasX,
+        canvasY,
+        worldPoint,
+        normalizeCanvasModifiers(event).primary,
+      );
     }
 
     if (this.activeInteraction) {
@@ -737,8 +771,10 @@ export class SelectionHandler extends BaseInputHandler {
     canvasX: number,
     canvasY: number,
     worldPoint: { x: number; y: number },
+    primary: boolean,
   ): void {
     const state = this.context.state;
+    this.lastHoverPoint = { canvasX, canvasY };
 
     // Skip hover entirely when the user is in a non-move tool — creation,
     // pen, pencil all have their own preview UX. Reads activeTool through
@@ -789,9 +825,15 @@ export class SelectionHandler extends BaseInputHandler {
       ? findClickTarget(graph, rawId, selectedIds)
       : null;
     const instanceHit =
-      rawId !== null && (selectedIds.has(rawId) || ordinaryId === rawId)
+      rawId !== null &&
+      (primary || selectedIds.has(rawId) || ordinaryId === rawId)
         ? this.resolveInstanceBodyHit(rawId, worldPoint)
         : null;
+    // The primary modifier skips the drill and the guard, exactly as its press does.
+    if (primary && rawId !== null) {
+      this.setHoverTarget(primaryTarget(rawId, instanceHit));
+      return;
+    }
     const drilled =
       instanceHit?.target ??
       (ordinaryId === null ? null : nodeSceneTarget(ordinaryId));
@@ -806,15 +848,19 @@ export class SelectionHandler extends BaseInputHandler {
         ? null
         : resolveGuardedBodyTarget(drilled, drawnSceneRead(this.context))
             .target;
+    this.setHoverTarget(next);
+  }
+
+  /** Publish a hover target only when it differs from the current one. */
+  private setHoverTarget(next: SceneTarget | null): void {
+    const state = this.context.state;
     const current = state.getSelection().hoveredTarget;
     const unchanged =
       (current === null && next === null) ||
       (current !== null &&
         next !== null &&
         sceneTargetKey(current) === sceneTargetKey(next));
-    if (!unchanged) {
-      state.setHovered(next);
-    }
+    if (!unchanged) state.setHovered(next);
   }
 
   onPointerUp(
@@ -936,6 +982,7 @@ export class SelectionHandler extends BaseInputHandler {
       canvasX,
       canvasY,
       screenToWorld(canvasX, canvasY, this.context.state.getViewport()),
+      normalizeCanvasModifiers(event).primary,
     );
   }
 
@@ -1047,6 +1094,8 @@ export class SelectionHandler extends BaseInputHandler {
   destroy(): void {
     this.unsubscribeRotationSession?.();
     this.unsubscribeRotationSession = null;
+    this.unsubscribeModifierKeys?.();
+    this.unsubscribeModifierKeys = null;
     this.rotationSession?.destroy();
     this.interactions.forEach((i) => i.destroy());
     this.activeInteraction = null;
