@@ -8,10 +8,10 @@ import {
 } from '@repo/engine/nodes';
 import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
 import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
-import { canonicalJsonStringify } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { CrystalPatch, CrystalPatchOp } from '../diff/patch';
 import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
+import { sameCanonical as same } from '../model/canonical';
 import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
 import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
 
@@ -45,7 +45,6 @@ export interface ApplyOptions {
 }
 
 const COLLECTION_KEYS = new Set<keyof NodeComponents>(['fills', 'strokes', 'effects']);
-const same = (a: unknown, b: unknown): boolean => canonicalJsonStringify(a ?? null) === canonicalJsonStringify(b ?? null);
 
 /** Reads `components[key][key]` — every collection component nests its array under its own key. */
 function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, key: K): readonly CollectionItem<K>[] {

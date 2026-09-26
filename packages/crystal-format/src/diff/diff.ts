@@ -1,10 +1,8 @@
-import { canonicalJsonStringify } from '@repo/shared';
+import { sameCanonical as same } from '../model/canonical';
 import { childrenOf, parentKey } from '../model/document';
 import type { CrystalDocument, CrystalNode } from '../model/types';
 import { applyPatchToModel } from './applyToModel';
 import type { CrystalPatch, CrystalPatchOp } from './patch';
-
-const same = (a: unknown, b: unknown): boolean => canonicalJsonStringify(a) === canonicalJsonStringify(b);
 
 function preorder(doc: CrystalDocument): CrystalNode[] {
   const out: CrystalNode[] = [];
