@@ -277,11 +277,11 @@ export const CanvasAutocompleteCompleteRequestSchema = z
     requestId: z.string().min(1).max(80),
     shape: CanvasAutocompleteShapeSchema,
     /** FIM prefix, or for `edit` the whole window as current file content. */
-    prompt: z.string().min(1),
+    prompt: z.string().min(1).max(MAX_COMPLETE_REQUEST_BYTES),
     /** FIM suffix (insert only). */
-    suffix: z.string().optional(),
+    suffix: z.string().max(MAX_COMPLETE_REQUEST_BYTES).optional(),
     /** Editable region including the `<|cursor|>` marker (edit only). */
-    region: z.string().min(1).optional(),
+    region: z.string().min(1).max(MAX_COMPLETE_REQUEST_BYTES).optional(),
     /** Unified diffs, oldest first, newest last (edit only). */
     editHistory: z
       .array(z.string().min(1).max(8_000))
@@ -294,17 +294,26 @@ export const CanvasAutocompleteCompleteRequestSchema = z
   .superRefine((value, ctx) => {
     if (value.shape === 'insert' && value.region !== undefined)
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
+        path: ['region'],
         message: 'an insert request has no region',
+      });
+    if (value.shape === 'insert' && value.editHistory !== undefined)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['editHistory'],
+        message: 'an insert request has no edit history',
       });
     if (value.shape === 'edit' && value.region === undefined)
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
+        path: ['region'],
         message: 'an edit request needs a region',
       });
     if (value.shape === 'edit' && value.suffix !== undefined)
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
+        path: ['suffix'],
         message: 'an edit request has no suffix',
       });
     const bytes =
@@ -317,7 +326,9 @@ export const CanvasAutocompleteCompleteRequestSchema = z
       );
     if (bytes > MAX_COMPLETE_REQUEST_BYTES)
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
+        // The ceiling bounds the text fields together, so it belongs to the request.
+        path: [],
         message: `request text exceeds ${MAX_COMPLETE_REQUEST_BYTES} bytes`,
       });
   });
@@ -362,14 +373,39 @@ export type CanvasAutocompleteDecision = z.infer<
   typeof CanvasAutocompleteDecisionSchema
 >;
 
+/** Closed so a report can never carry design content. */
+export const CanvasAutocompleteRejectionReasonSchema = z.enum([
+  'unparseable',
+  'out-of-window',
+  'forbidden-op',
+  'cannot-accept-child',
+  'invalid-attrs',
+  'collision',
+  'budget',
+  'nothing-left',
+  'no-consensus',
+]);
+export type CanvasAutocompleteRejectionReason = z.infer<
+  typeof CanvasAutocompleteRejectionReasonSchema
+>;
+
 export const CanvasAutocompleteReportRequestSchema = z
   .object({
     workspaceId: z.string().min(1).max(200),
     requestId: z.string().min(1).max(80),
     decision: CanvasAutocompleteDecisionSchema,
-    rejection: z.string().max(80).optional(),
+    /** Why the client dropped the completions (`rejected` only). */
+    rejection: CanvasAutocompleteRejectionReasonSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.rejection !== undefined && value.decision !== 'rejected')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rejection'],
+        message: 'only a rejected decision carries a rejection reason',
+      });
+  });
 export type CanvasAutocompleteReportRequest = z.infer<
   typeof CanvasAutocompleteReportRequestSchema
 >;
