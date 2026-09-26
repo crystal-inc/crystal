@@ -186,6 +186,13 @@ export const SPEC_PROFILE_DOMAINS = [
     dir: AUTH_SPECS_DIR,
     automationProfiles: ['web-chromium', 'macos-embedded', 'macos-mac2'],
   },
+  // A file journey crosses the host's file transport: a hidden upload input
+  // and a browser download here. The macOS open panel and save panel are
+  // different transports, so the domain stays web-only until they are driven.
+  {
+    dir: 'specs/editor/file',
+    automationProfiles: ['web-chromium'],
+  },
 ] as const satisfies readonly SpecProfileDomain[];
 
 /**
@@ -266,6 +273,11 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   },
   'specs/editor/auto-layout/auto-layout.conformance.e2e.ts': {
     automationProfiles: WEB_OR_EMBEDDED_PROFILES,
+  },
+  // Its domain runs only on `web-chromium` (see `SPEC_PROFILE_DOMAINS`), so on
+  // macOS it has no profile at all: it is web-only, not unassigned.
+  'specs/editor/file/crystal-round-trip.e2e.ts': {
+    platforms: ['web'],
   },
 };
 
