@@ -1,22 +1,28 @@
+import { TOKEN_DOMAIN, type TokenType, type TokenValue } from '@repo/engine/tokens';
 import { canonicalString } from '../model/canonical';
-import type { TokenType, TokenValue } from '@repo/engine/tokens';
 import type { CrystalThemeGroup, CrystalToken, CrystalTokenSet } from '../model/types';
 import { printAttrValue } from './values';
 
-const TOKEN_TYPES: readonly TokenType[] = [
-  'color', 'number', 'dimension', 'opacity', 'sizing', 'spacing', 'borderRadius', 'strokeWidth',
-  'fontSize', 'letterSpacing', 'fontFamily', 'fontWeight', 'textCase', 'textDecoration',
-  'typography', 'shadow', 'stroke',
-];
+/** Every Token type the engine's registry defines — derived, never hand-maintained. */
+const TOKEN_TYPES: ReadonlySet<string> = new Set<TokenType>(TOKEN_DOMAIN.types.map((summary) => summary.type));
 
 const LINE = /^(.+?):\s*([A-Za-z]+)\s*=\s*(.*)$/;
 const DESCRIPTION = /\s--\s("(?:[^"\\]|\\.)*")$/;
 
+/**
+ * A `<Tokens>` body ends at the first literal `</Tokens>`, so a token's JSON must never
+ * contain one. Escaping every `<` as the JSON escape `\u003c` keeps the text inert there
+ * while `JSON.parse` still reads the identical string back.
+ */
+function inertJson(json: string): string {
+  return json.replace(/</g, '\\u003c');
+}
+
 export function printTokenLine(token: CrystalToken): string {
   const { type: _type, ...rest } = token.value as TokenValue & { source?: string; modifier?: unknown; parts?: unknown };
   const onlySource = rest.source !== undefined && rest.modifier === undefined && rest.parts === undefined;
-  const value = onlySource ? JSON.stringify(rest.source) : canonicalString(rest);
-  const description = token.description === undefined ? '' : ` -- ${JSON.stringify(token.description)}`;
+  const value = inertJson(onlySource ? JSON.stringify(rest.source) : canonicalString(rest));
+  const description = token.description === undefined ? '' : ` -- ${inertJson(JSON.stringify(token.description))}`;
   return `${token.path}: ${token.type} = ${value}${description}`;
 }
 
@@ -24,7 +30,7 @@ export function parseTokenLine(line: string): { token: CrystalToken } | { error:
   const match = LINE.exec(line.trim());
   if (!match) return { error: 'expected "<path>: <type> = <value>" (missing type or "=")' };
   const [, path, type, tail] = match as unknown as [string, string, string, string];
-  if (!(TOKEN_TYPES as readonly string[]).includes(type)) return { error: `unknown token type "${type}"` };
+  if (!TOKEN_TYPES.has(type)) return { error: `unknown token type "${type}"` };
   let rest = tail;
   let description: string | undefined;
   const descriptionMatch = DESCRIPTION.exec(rest);
