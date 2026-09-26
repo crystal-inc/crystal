@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CompletionVerdict, ValidCompletion } from '@/features/canvas-autocomplete/types';
 import { selectWinner } from '@/features/canvas-autocomplete/voting/selectWinner';
 import { emptyDocument } from '@repo/crystal-format';
+import { longTextDoc } from './_longText';
 
 const valid = (x: number): ValidCompletion => ({
   kind: 'patch',
@@ -28,5 +29,18 @@ describe('selectWinner', () => {
     const win = selectWinner([valid(10)], 1);
     expect('votes' in win && win.votes).toBe(1);
     expect(selectWinner([rejected], 1)).toEqual({ reason: 'none-valid' });
+  });
+  it('resolves a vote whose slots carry a text doc longer than an ordinary canonical field', () => {
+    const long: ValidCompletion = { ...valid(0), patch: [{ op: 'text', id: 'e1', doc: longTextDoc('a') }], addedIds: [] };
+    const win = selectWinner([long, valid(10), long], 3);
+    expect('votes' in win && win.votes).toBe(2);
+    expect('completion' in win && win.completion).toBe(long);
+    expect(selectWinner([long, valid(10), valid(10)], 3)).toMatchObject({ votes: 2 });
+  });
+  it('counts a slot that cannot be keyed as an abstention', () => {
+    const unkeyable: ValidCompletion = { ...valid(10), patch: [{ op: 'set', id: 'e1', attrs: { x: Number.NaN }, unset: [] }] };
+    expect(selectWinner([unkeyable, valid(10), valid(10)], 3)).toMatchObject({ votes: 2 });
+    expect(selectWinner([unkeyable, valid(10)], 3)).toEqual({ reason: 'no-consensus' });
+    expect(selectWinner([unkeyable, rejected], 3)).toEqual({ reason: 'none-valid' });
   });
 });
