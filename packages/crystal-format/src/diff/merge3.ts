@@ -18,6 +18,8 @@ const TOKEN_SET_ORDER_KEY = 'tokenSetOrder';
 
 const same = (a: unknown, b: unknown): boolean => canonicalJsonStringify(a) === canonicalJsonStringify(b);
 
+type MoveOp = Extract<CrystalPatchOp, { readonly op: 'move' }>;
+
 /** Everything base→theirs touched, indexed for O(1) lookups while walking ours. */
 function indexTheirs(base: CrystalDocument, theirs: CrystalDocument, ops: CrystalPatch) {
   const removed = new Set<string>();
@@ -157,10 +159,19 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
     groupOf.set(id, cursor);
   }
 
+  /**
+   * Group members (never a top) theirs removed: theirs' remove beats ours' re-add at member
+   * granularity, so each is left out of its group's re-add while the rest of the group lands.
+   * A member ours placed UNDER an excluded one but theirs kept is not excluded — its placement
+   * is dead, which cancels the whole group rather than let the top's `remove` destroy it.
+   */
+  const excludedMembers = new Set<string>();
+  for (const [id, topId] of groupOf) if (id !== topId && t.removed.has(id)) excludedMembers.add(id);
+
   /** Re-added tops whose group is cancelled — theirs' state of that subtree is kept. */
   const cancelledTops = new Set<string>();
-  /** Every ours `add` that is not emitted: each member of a cancelled group, and each dropped new node. */
-  const droppedAdds = new Set<string>();
+  /** Every ours `add` that is not emitted: excluded members, every member of a cancelled group, and each dropped new node. */
+  const droppedAdds = new Set<string>(excludedMembers);
 
   /**
    * Is `id` itself, or an ancestor of it in base, a cancelled re-added top? Walks
@@ -199,13 +210,14 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
   for (const topId of groups.keys()) if (t.removed.has(topId) || theirsAddedOrMovedInto(topId)) cancelGroup(topId);
   for (const id of oursAddPlacement.keys()) if (!groupOf.has(id) && theirs.nodes.has(id) && !base.nodes.has(id)) droppedAdds.add(id);
 
-  // Fixpoint: a group with any member whose placement is dead is cancelled; a new node whose
-  // placement is dead is dropped. Both sets only grow, so this terminates.
+  // Fixpoint: a group with any (non-excluded) member whose placement is dead is cancelled; a
+  // new node whose placement is dead is dropped. Both sets only grow, so this terminates.
   for (let changed = true; changed; ) {
     changed = false;
     for (const [topId, members] of groups) {
       if (cancelledTops.has(topId)) continue;
       const placeable = members.every((id) => {
+        if (excludedMembers.has(id)) return true;
         const { parentId, pageId } = oursAddPlacement.get(id)!;
         return placementAlive(parentId, pageId);
       });
@@ -224,6 +236,58 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
   }
 
   /**
+   * The verdict on one ours `move`, from the settled pre-scan: kept, or dropped with the
+   * conflict to report — `removed` when the node or its destination is gone, `move` when both
+   * sides moved it differently and the policy picks theirs (also reported, as `move`/`ours`,
+   * when ours wins). Pure, so the escape check below and the main loop cannot disagree.
+   */
+  const resolveMove = (op: MoveOp): { readonly keep: boolean; readonly report: 'removed' | 'move' | null } => {
+    if (t.removed.has(op.id) || !placementAlive(op.parentId, op.pageId)) return { keep: false, report: 'removed' };
+    if (!t.moved.has(op.id)) return { keep: true, report: null };
+    const theirsNode = theirs.nodes.get(op.id);
+    if (theirsNode !== undefined && theirsNode.pageId === op.pageId && theirsNode.parentId === op.parentId) return { keep: false, report: null }; // Minor 6: already there
+    return { keep: oursWins, report: 'move' };
+  };
+  const oursMoves = new Map<string, MoveOp>();
+  for (const op of oursOps) if (op.op === 'move') oursMoves.set(op.id, op);
+
+  /**
+   * Does ours' surviving placement take `id` out of whatever ours removes around it? A `move`
+   * does unless it is dropped or lost (a Minor-6 "theirs already put it there" counts as out).
+   * A group member's `add` does when it is emitted AND its old copy is actually destroyed by
+   * its top's `remove` first — i.e. the top is `id` itself or its ancestor in theirs;
+   * otherwise the `add` meets an existing id and does nothing.
+   */
+  const oursPlacesOut = (id: string): boolean => {
+    const move = oursMoves.get(id);
+    if (move) {
+      const verdict = resolveMove(move);
+      return verdict.keep || verdict.report === null; // not kept and nothing to report = theirs already put it there
+    }
+    const topId = groupOf.get(id);
+    if (topId === undefined || droppedAdds.has(id)) return false;
+    for (let cursor: string | null = id; cursor !== null; cursor = theirs.nodes.get(cursor)?.parentId ?? null) if (cursor === topId) return true;
+    return false;
+  };
+
+  /**
+   * Would removing the nodes under `roots` (as theirs has them) destroy a node ours kept?
+   * Each such node must be one ours deleted (in base, gone from ours) or one ours' surviving
+   * placement takes out first (its subtree goes with it). Anything else — theirs' own adds
+   * and moves-in, and ours-kept nodes whose escape was dropped or lost — would be destroyed.
+   */
+  const removalDestroysKeptNode = (roots: readonly string[]): boolean => {
+    const stack = [...roots];
+    while (stack.length) {
+      const current = stack.pop()!;
+      if (oursPlacesOut(current)) continue;
+      if (!base.nodes.has(current) || ours.nodes.has(current)) return true;
+      for (const child of theirs.childOrder.get(`node:${current}`) ?? []) stack.push(child);
+    }
+    return false;
+  };
+
+  /**
    * Resolve ours' `remove <topId>` (the subtree rooted at `topId` as it existed in `base`)
    * against what base→theirs did to the same ids. Pushes zero or more `removed` conflicts and
    * returns whether the remove op should still be applied on top of `theirs`.
@@ -238,10 +302,15 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
    *   base descendant theirs kept alive elsewhere (an escapee) gets its own conflict resolved
    *   `theirs` — UNLESS ours also kept that same descendant alive elsewhere (it is ours' own
    *   escapee too, not uniquely theirs').
-   * - theirs added or moved a node INTO the subtree → the remove is dropped, one conflict
-   *   resolved `theirs`.
+   * - removing the subtree as theirs has it would destroy a node ours kept — theirs added or
+   *   moved a node in, or ours' escape placement for a node was dropped or lost to theirs
+   *   (`removalDestroysKeptNode`) → the remove is dropped, one conflict resolved `theirs`.
    * - theirs only set/text-edited (or moved-within) nodes already in the subtree → the remove
    *   is kept, one conflict resolved `ours`.
+   *
+   * Nothing the pre-scan decides depends on this verdict: ours never places anything under a
+   * node ours deleted, and every ours-kept node under the top either escapes first or keeps
+   * the top alive, so a placement target is never destroyed by a kept remove.
    */
   function resolveNodeRemoval(topId: string): boolean {
     if (groups.has(topId)) {
@@ -261,7 +330,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
       }
       return false;
     }
-    if (theirsAddedOrMovedInto(topId)) {
+    if (removalDestroysKeptNode(theirs.childOrder.get(`node:${topId}`) ?? [])) {
       pushRemovedConflict(topId, 'theirs');
       return false;
     }
@@ -271,8 +340,9 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
 
   /**
    * Resolve ours' `remove <pageId>` against what base→theirs did to nodes rooted on that page.
-   * Same three-outcome shape as `resolveNodeRemoval`: theirs' adds/moves onto the page drop
-   * ours' remove (conflict `theirs`); theirs' edits alone keep it (conflict `ours`); theirs
+   * Same three-outcome shape as `resolveNodeRemoval`: removing the page as theirs has it
+   * destroying a node ours kept (theirs' adds/moves onto the page, or ours' lost escape off
+   * it) drops ours' remove (conflict `theirs`); theirs' edits alone keep it (conflict `ours`); theirs
    * removing the page already drops ours' remove silently — UNLESS a base node of that page
    * still exists in theirs (moved to another page), in which case that escapee survives and
    * is reported individually (conflict `theirs`, keyed by the escaped node's own id) — UNLESS
@@ -289,15 +359,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
       }
       return false;
     }
-    let addedOrMovedIn = false;
-    const theirsStack = [...(theirs.childOrder.get(`page:${pageId}`) ?? [])];
-    while (theirsStack.length && !addedOrMovedIn) {
-      const current = theirsStack.pop()!;
-      for (const child of theirs.childOrder.get(`node:${current}`) ?? []) theirsStack.push(child);
-      const wasHere = base.nodes.has(current) && base.nodes.get(current)!.pageId === pageId;
-      if (!wasHere) addedOrMovedIn = true;
-    }
-    if (addedOrMovedIn) {
+    if (removalDestroysKeptNode(theirs.childOrder.get(`page:${pageId}`) ?? [])) {
       conflicts.push({ kind: 'page', id: pageId, resolvedWith: 'theirs' });
       return false;
     }
@@ -317,10 +379,17 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
       case 'add': {
         const id = op.node.id;
         if (!droppedAdds.has(id)) { patch.push(op); break; }
-        if (groupOf.has(id)) break; // the group's single conflict is reported at its top's `remove`
-        if (theirs.nodes.has(id) && !base.nodes.has(id)) { conflicts.push({ kind: 'id-collision', id, resolvedWith: 'theirs' }); break; }
         const parentId = op.node.parentId;
-        if (parentId !== null && oursAddPlacement.has(parentId) && droppedAdds.has(parentId)) break; // goes silently with its dropped parent
+        const topId = groupOf.get(id);
+        if (topId !== undefined) {
+          // A cancelled group's single conflict is reported at its top's `remove`. An excluded
+          // member (theirs removed it) reports once per excluded subtree, at its topmost node.
+          if (!cancelledTops.has(topId) && excludedMembers.has(id) && (parentId === null || !excludedMembers.has(parentId))) pushRemovedConflict(id, 'theirs');
+          break;
+        }
+        if (theirs.nodes.has(id) && !base.nodes.has(id)) { conflicts.push({ kind: 'id-collision', id, resolvedWith: 'theirs' }); break; }
+        // Goes silently with a dropped parent — but a parent theirs removed is reported as any removed parent is.
+        if (parentId !== null && oursAddPlacement.has(parentId) && droppedAdds.has(parentId) && !excludedMembers.has(parentId)) break;
         pushRemovedConflict(id, 'theirs');
         break;
       }
@@ -366,16 +435,10 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         break;
       }
       case 'move': {
-        if (t.removed.has(op.id)) { pushRemovedConflict(op.id, 'theirs'); break; }
-        if (!placementAlive(op.parentId, op.pageId)) { pushRemovedConflict(op.id, 'theirs'); break; }
-        if (t.moved.has(op.id)) {
-          const theirsNode = theirs.nodes.get(op.id);
-          const samePlacement = theirsNode !== undefined && theirsNode.pageId === op.pageId && theirsNode.parentId === op.parentId;
-          if (samePlacement) break; // Minor 6
-          conflicts.push({ kind: 'move', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' });
-          if (!oursWins) break;
-        }
-        patch.push(op);
+        const { keep, report } = resolveMove(op);
+        if (report === 'removed') pushRemovedConflict(op.id, 'theirs');
+        else if (report === 'move') conflicts.push({ kind: 'move', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' });
+        if (keep) patch.push(op);
         break;
       }
       case 'reorder': {
