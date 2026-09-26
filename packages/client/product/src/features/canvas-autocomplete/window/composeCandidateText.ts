@@ -13,7 +13,9 @@ export function extractFencedRegion(text: string): string {
 }
 
 export function composeEditText(request: EditRequest, completion: string): string {
-  const region = unescapeMarkers(extractFencedRegion(completion)).replaceAll(CURSOR_MARKER, '');
+  // Strip the literal cursor BEFORE unescaping: a user's own `<|cursor|>` travelled escaped and
+  // must come back as text, not be mistaken for the marker.
+  const region = unescapeMarkers(extractFencedRegion(completion).replaceAll(CURSOR_MARKER, ''));
   return (
     request.window.printed.slice(0, request.regionSpan.start) +
     region +

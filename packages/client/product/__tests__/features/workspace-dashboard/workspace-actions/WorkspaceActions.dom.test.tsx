@@ -39,6 +39,15 @@ vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
+const mocks = vi.hoisted(() => ({
+  exportCrystalWorkspace: vi.fn(),
+}));
+
+vi.mock('@/features/crystal-file/exportCrystal', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  exportCrystalWorkspace: mocks.exportCrystalWorkspace,
+}));
+
 const launchId = 'launch-project' as ProjectId;
 const archiveId = 'archive-project' as ProjectId;
 const otherTeamId = 'other-team' as TeamId;
@@ -281,6 +290,7 @@ describe('workspace collection actions', () => {
       'Rename',
       'Move…',
       'Show in project',
+      'Export .crystal',
       'Move to trash',
     ]);
     expect(window.location.pathname).toBe('/');
@@ -345,7 +355,13 @@ describe('workspace collection actions', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rename', 'Move…', 'Show in project', 'Move to trash']);
+    ).toEqual([
+      'Rename',
+      'Move…',
+      'Show in project',
+      'Export .crystal',
+      'Move to trash',
+    ]);
     // The button sits OUTSIDE the card's own context-menu trigger in the DOM,
     // so this gesture belongs to one menu and reaches no other.
     expect(screen.getAllByRole('menu')).toHaveLength(1);
@@ -425,6 +441,42 @@ describe('workspace collection actions', () => {
       screen.queryByRole('dialog', { name: 'Rename workspace' }),
     ).toBeNull();
     expect(window.location.pathname).toBe('/projects/launch-project');
+  });
+
+  it('exports the workspace from the card menu and stays quiet when the save is cancelled', async () => {
+    const user = userEvent.setup();
+    mocks.exportCrystalWorkspace.mockResolvedValueOnce('cancelled');
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-brief', 'Launch brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    const menu = await openOverflow('Launch brief');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Rename', 'Move…', 'Export .crystal', 'Move to trash']);
+    await user.click(
+      within(menu).getByRole('menuitem', { name: 'Export .crystal' }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.exportCrystalWorkspace).toHaveBeenCalledWith(
+        'launch-brief',
+        'Launch brief',
+      ),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(window.location.pathname).toBe('/projects/launch-project');
+    expect(editorScreen).not.toHaveBeenCalled();
   });
 
   it('associates a failed rename mutation with the invalid input and does not retry it', async () => {
