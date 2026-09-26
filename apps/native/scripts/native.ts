@@ -1,15 +1,17 @@
-import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { execFileSync, spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
+const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
 
 export interface NativeWorktreeProfile {
   readonly workspaceDigest: string;
   readonly identifier: string;
+  readonly authScheme: string;
   readonly configOverlay: {
     readonly identifier: string;
   };
@@ -38,6 +40,7 @@ export interface NativeProcessStep {
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd: string;
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
@@ -47,6 +50,11 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly remove?: (path: string) => void;
   readonly makeDirectory?: (path: string) => void;
   readonly copy?: (source: string, destination: string) => void;
+  readonly exists?: (path: string) => boolean;
+  readonly rename?: (source: string, destination: string) => void;
+  readonly uniqueId?: () => string;
+  readonly signingIdentities?: () => string;
+  readonly writeFile?: (path: string, content: string) => void;
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }
 
@@ -96,6 +104,7 @@ export function createNativeWorktreeProfile(
   return {
     workspaceDigest,
     identifier,
+    authScheme: `crystal-auth-dev-${workspaceDigest}`,
     configOverlay: { identifier },
   };
 }
@@ -183,6 +192,7 @@ async function signMacosApp(
   repoRoot: string,
   tauriRoot: string,
   run: (step: NativeProcessStep) => Promise<void>,
+  identity = '-',
 ): Promise<void> {
   const pluginHostBundlePath = join(
     appBundlePath,
@@ -212,7 +222,7 @@ async function signMacosApp(
     args: [
       '--force',
       '--sign',
-      '-',
+      identity,
       '--entitlements',
       pluginHostEntitlements,
       pluginHostBundlePath,
@@ -221,7 +231,7 @@ async function signMacosApp(
   });
   await run({
     command: 'codesign',
-    args: ['--force', '--sign', '-', appBundlePath],
+    args: ['--force', '--sign', identity, appBundlePath],
     cwd: tauriRoot,
   });
   await run({
@@ -265,6 +275,9 @@ export async function runNativeLifecycle(
   const copy =
     deps.copy ??
     ((source, destination) => cpSync(source, destination, { recursive: true }));
+  const exists = deps.exists ?? existsSync;
+  const rename = deps.rename ?? renameSync;
+  const writeFile = deps.writeFile ?? writeFileSync;
   const publishSignedArtifact = async (
     sourceBundlePath: string,
     appBundlePath: string,
@@ -365,10 +378,86 @@ export async function runNativeLifecycle(
     ),
     deps,
   );
-
+  const stagingDirectory = join(
+    resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-dev-app-bundles'),
+    profile.workspaceDigest,
+  );
+  const infoPlistPath = join(stagingDirectory, 'Info.plist');
+  const sourceBundlePath = join(tauriRoot, 'target', 'debug', 'bundle', 'macos', 'Crystal.app');
+  const appBundlePath = join('/Applications', `Crystal Dev ${profile.workspaceDigest}.app`);
+  const signingIdentities = deps.signingIdentities ?? (() =>
+    execFileSync('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }));
+  if (!signingIdentities().includes(`"${DEV_SIGNING_IDENTITY}"`)) {
+    throw new Error(`Create the ${DEV_SIGNING_IDENTITY} code-signing certificate in Keychain Access before running native:dev (see apps/native/README.md).`);
+  }
+  makeDirectory(stagingDirectory);
+  writeFile(
+    infoPlistPath,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${profile.authScheme}</string><key>CFBundleURLSchemes</key><array><string>${profile.authScheme}</string></array></dict></array></dict></plist>\n`,
+  );
+  await prepareFrontend();
+  await deps.run({
+    command: 'pnpm',
+    args: ['build:frontend'],
+    cwd: nativeRoot,
+    env: {
+      VITE_API_URL: 'http://localhost:3011',
+      VITE_NATIVE_AUTH_SCHEME: profile.authScheme,
+      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    },
+  });
+  remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
-    args: ['tauri', 'dev', '--config', JSON.stringify(profile.configOverlay)],
+    args: [
+      'tauri', 'build', '--debug', '--no-sign',
+      '--config',
+      JSON.stringify({
+        ...profile.configOverlay,
+        build: { devUrl: null },
+        bundle: { macOS: { infoPlist: infoPlistPath } },
+        plugins: { 'deep-link': { desktop: { schemes: [profile.authScheme] } } },
+      }),
+    ],
+    cwd: tauriRoot,
+  });
+  // Stage and verify the new app before touching the last working installation.
+  // Both temporary paths live in /Applications so promotion is a rename.
+  const suffix = (deps.uniqueId ?? randomUUID)();
+  const stagedAppPath = join('/Applications', `.Crystal Dev ${profile.workspaceDigest}.${suffix}.staging.app`);
+  const backupAppPath = join('/Applications', `.Crystal Dev ${profile.workspaceDigest}.${suffix}.backup.app`);
+  let backedUp = false;
+  try {
+    copy(sourceBundlePath, stagedAppPath);
+    await signMacosApp(stagedAppPath, repoRoot, tauriRoot, deps.run, DEV_SIGNING_IDENTITY);
+    await deps.run({
+      command: 'swift',
+      args: [join(nativeRoot, 'scripts', 'quit-worktree-app.swift'), profile.identifier],
+      cwd: tauriRoot,
+    });
+    if (exists(appBundlePath)) {
+      rename(appBundlePath, backupAppPath);
+      backedUp = true;
+    }
+    try {
+      rename(stagedAppPath, appBundlePath);
+    } catch (installError) {
+      if (backedUp) {
+        try {
+          rename(backupAppPath, appBundlePath);
+        } catch (rollbackError) {
+          throw new AggregateError([installError, rollbackError], `Could not restore the previous Crystal app; it remains at ${backupAppPath}`);
+        }
+      }
+      throw installError;
+    }
+    if (backedUp) remove(backupAppPath);
+  } finally {
+    remove(stagedAppPath);
+  }
+  await deps.run({
+    command: 'open',
+    args: ['-W', appBundlePath],
     cwd: tauriRoot,
   });
 }
@@ -377,6 +466,7 @@ function runNativeProcess(step: NativeProcessStep): Promise<void> {
   return new Promise((resolveStep, rejectStep) => {
     const child = spawn(step.command, step.args, {
       cwd: step.cwd,
+      env: { ...process.env, ...step.env },
       stdio: 'inherit',
     });
     child.once('error', rejectStep);

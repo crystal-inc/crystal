@@ -4,6 +4,8 @@ import {
   type DesignAgentCommitReceiptV1,
   type WorkspaceDoc,
 } from '@repo/workspace';
+import { WORKSPACE_REALTIME_CLOSE_CODE } from '@repo/api-contracts';
+import type { AuthorizedFetch } from '@/features/auth/authorizedFetch';
 import { sha256, sha256Async } from '@repo/shared';
 import * as Y from 'yjs';
 import { z } from 'zod';
@@ -262,18 +264,25 @@ export interface WorkspaceRealtimeClientOptions {
   readonly reconnectBackoff?: ReconnectBackoff;
   /** Delay policy for retrying a transiently failed replay on the same socket. */
   readonly replayRetryBackoff?: ReconnectBackoff;
-  /** Clears the in-memory browser authority after an exact unauthenticated signal. */
-  readonly onAuthenticationRevoked?: () => void;
   readonly enqueueLargeUpdate?: (
     input: LargeUpdateInput,
   ) => Promise<LargeUpdateReceipt>;
   /** Receive while application-owned operations settle before diffing cached state. */
   readonly waitForPendingUpdates?: (signal: AbortSignal) => Promise<void>;
+  /**
+   * The server refused the credential in `rejected` as unauthenticated. Resolves to the
+   * protocols to reconnect with, or `null` when the session is over — it has then already
+   * published what it became, and the socket only reports itself revoked. The session decides,
+   * not the socket: an expired bearer token refreshes first, a cookie session ends.
+   */
+  readonly reauthorizeWebSocketProtocols?: (
+    rejected: readonly [string, ...string[]],
+  ) => Promise<readonly [string, ...string[]] | null>;
   readonly readLatestReceipt?: (
     document: WorkspaceDoc,
   ) => DesignAgentCommitReceiptV1 | null;
-  /** Authenticated same-origin document reads; defaults to the global fetch. */
-  readonly fetch?: typeof globalThis.fetch;
+  /** Document reads (snapshot, replay); the host passes its session's authorized fetch. */
+  readonly fetch?: AuthorizedFetch;
   /** Timer for the stall, dwell and handshake deadlines; defaults to setTimeout. */
   readonly setTimer?: (callback: () => void, delayMs: number) => () => void;
 }
@@ -355,11 +364,9 @@ const CONNECT_TIMEOUT_MS = 20_000;
 // `open` to the first valid frame. The server loads a cold document before
 // answering `hello`, so a large one must not be cut off and retried forever.
 const FIRST_FRAME_TIMEOUT_MS = 120_000;
-// Server close code: this workspace protocol version is retired.
-const PROTOCOL_RETIRED_CLOSE_CODE = 4426;
-// Server close code: a frame this build sent violates the protocol. The same
-// build would send it again, so reconnecting cannot help.
-const PROTOCOL_VIOLATION_CLOSE_CODE = 4400;
+// Neither a retired protocol nor a frame this build sent in violation of it can
+// be helped by reconnecting: the same build would be refused again.
+const CLOSE = WORKSPACE_REALTIME_CLOSE_CODE;
 
 function defaultSetTimer(callback: () => void, delay: number): () => void {
   const timeout = setTimeout(callback, delay);
@@ -613,7 +620,7 @@ export function createWorkspaceRealtimeClient(
   const readLatestReceipt =
     options.readLatestReceipt ?? defaultReadLatestReceipt;
   const setTimer = options.setTimer ?? defaultSetTimer;
-  const fetchDocument: typeof globalThis.fetch =
+  const fetchDocument: AuthorizedFetch =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const pending: PendingUpdate[] = [];
   // Pending items are frozen, so each large local update is hashed once.
@@ -630,6 +637,8 @@ export function createWorkspaceRealtimeClient(
   const stagedUpdates = new Set<string>();
   const stagedReceipts = new Map<string, LargeUpdateReceipt>();
   let socket: WorkspaceRealtimeSocket | null = null;
+  /** The protocols the current socket was opened with — the credential the server judges. */
+  let socketProtocols: readonly [string, ...string[]] | null = null;
   let detachSocketListeners: (() => void) | null = null;
   let socketEpoch = 0;
   let access: RoomAccess | null = null;
@@ -769,8 +778,9 @@ export function createWorkspaceRealtimeClient(
     rejectHandshake(error);
     const failedSocket = socket;
     socket = null;
+    socketProtocols = null;
     clearSocketListeners();
-    failedSocket?.close(4400, 'workspace protocol violation');
+    failedSocket?.close(CLOSE.protocolViolation, 'workspace protocol violation');
   };
 
   const currentGeneration = (): number | null =>
@@ -1078,6 +1088,7 @@ export function createWorkspaceRealtimeClient(
           // reconnect backoff so the server re-bootstraps the head.
           const lost = socket;
           socket = null;
+          socketProtocols = null;
           clearSocketListeners();
           releaseSocketInFlight();
           lost?.close(1000, 'workspace replay retry');
@@ -1454,6 +1465,40 @@ export function createWorkspaceRealtimeClient(
     reconcileToHead(frame.serverSeq, frame.stateHash);
   };
 
+  /**
+   * The server refused the socket's credential. Whatever the signal — a close, a kick, a
+   * rejected hello — the session decides what that means, exactly as it does for a rejected
+   * request, and the socket reconnects only with what the session hands back.
+   */
+  const credentialRejected = (
+    rejected: readonly [string, ...string[]] | null,
+  ): void => {
+    const epoch = socketEpoch;
+    const reauthorize = options.reauthorizeWebSocketProtocols;
+    const revoked = (): void => {
+      if (!disposed && epoch === socketEpoch)
+        options.head.setConnectivity('revoked', 'session-ended');
+    };
+    if (!reauthorize || rejected === null) {
+      revoked();
+      return;
+    }
+    options.head.setConnectivity('reconnecting');
+    void reauthorize(rejected).then((next) => {
+      if (disposed || epoch !== socketEpoch) return;
+      // The same credential again would only be refused again.
+      if (
+        next === null ||
+        (next.length === rejected.length &&
+          next.every((value, index) => value === rejected[index]))
+      ) {
+        revoked();
+        return;
+      }
+      void connect().catch(() => undefined);
+    }, revoked);
+  };
+
   const retryFromServer = (): void => {
     // Supersede even a still-pending bootstrap: it may describe the head from
     // before an application-owned update committed. Preserve the start caller.
@@ -1489,6 +1534,7 @@ export function createWorkspaceRealtimeClient(
     // A transient download failure costs a fresh handshake, never `failed`.
     const retryHandshake = (minDelayMs = 0): void => {
       socket = null;
+      socketProtocols = null;
       clearSocketListeners();
       releaseSocketInFlight();
       activeSocket?.close(1000, 'workspace snapshot retry');
@@ -1500,7 +1546,6 @@ export function createWorkspaceRealtimeClient(
     try {
       const response = await transport(download.signal, 'request', () =>
         fetchDocument(url.toString(), {
-          credentials: 'include',
           cache: 'no-store',
           redirect: 'error',
           signal: download.signal,
@@ -1592,6 +1637,7 @@ export function createWorkspaceRealtimeClient(
     );
     const stoppedSocket = socket;
     socket = null;
+    socketProtocols = null;
     clearSocketListeners();
     releaseSocketInFlight();
     stoppedSocket?.close(1000, 'document integrity');
@@ -1641,21 +1687,19 @@ export function createWorkspaceRealtimeClient(
           stopForDocumentIntegrity();
           return;
         }
-        options.head.setConnectivity(
-          'revoked',
-          frame.reason === 'unauthenticated' ? 'session-ended' : undefined,
-        );
-        if (frame.reason === 'unauthenticated') {
-          options.onAuthenticationRevoked?.();
-        }
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`SESSION_REVOKED:${frame.reason}`),
         );
         {
           const rejectedSocket = socket;
+          const rejectedProtocols = socketProtocols;
           socket = null;
+          socketProtocols = null;
           clearSocketListeners();
-          rejectedSocket?.close(4401, 'session revoked');
+          rejectedSocket?.close(CLOSE.unauthenticated, 'session revoked');
+          if (frame.reason === 'unauthenticated')
+            credentialRejected(rejectedProtocols);
+          else options.head.setConnectivity('revoked');
         }
         return;
       case 'rejected':
@@ -1663,24 +1707,22 @@ export function createWorkspaceRealtimeClient(
           stopForDocumentIntegrity();
           return;
         }
-        if (frame.reason === 'unauthenticated') {
-          options.head.setConnectivity('revoked', 'session-ended');
-        } else if (frame.reason === 'forbidden') {
-          options.head.setConnectivity('revoked');
-        } else {
-          options.head.setConnectivity('failed');
-        }
-        if (frame.reason === 'unauthenticated') {
-          options.onAuthenticationRevoked?.();
-        }
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`HELLO_REJECTED:${frame.reason}`),
         );
         {
           const rejectedSocket = socket;
+          const rejectedProtocols = socketProtocols;
           socket = null;
+          socketProtocols = null;
           clearSocketListeners();
-          rejectedSocket?.close(4401, 'hello rejected');
+          rejectedSocket?.close(CLOSE.unauthenticated, 'hello rejected');
+          if (frame.reason === 'unauthenticated')
+            credentialRejected(rejectedProtocols);
+          else
+            options.head.setConnectivity(
+              frame.reason === 'forbidden' ? 'revoked' : 'failed',
+            );
         }
     }
   };
@@ -1767,6 +1809,7 @@ export function createWorkspaceRealtimeClient(
     const previous = socket;
     socket = null;
     releaseSocketInFlight();
+    socketProtocols = null;
     clearSocketListeners();
     previous?.close(1000, 'workspace reconnect');
     const epoch = ++socketEpoch;
@@ -1792,6 +1835,7 @@ export function createWorkspaceRealtimeClient(
           if (disposed || socket !== nextSocket || epoch !== socketEpoch)
             return;
           socket = null;
+          socketProtocols = null;
           clearSocketListeners();
           releaseSocketInFlight();
           nextSocket.close(4408, reason);
@@ -1800,6 +1844,7 @@ export function createWorkspaceRealtimeClient(
         cancelHandshakeTimer = handshakeTimer;
       };
       armHandshakeTimer(CONNECT_TIMEOUT_MS, 'workspace connect timeout');
+      socketProtocols = protocols;
 
       const onOpen = (): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
@@ -1855,17 +1900,18 @@ export function createWorkspaceRealtimeClient(
       const onClose = (event: unknown): void => {
         if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
         socket = null;
+        socketProtocols = null;
         clearSocketListeners();
         releaseSocketInFlight();
         const code = socketCloseCode(event);
-        if (code === PROTOCOL_RETIRED_CLOSE_CODE) {
+        if (code === CLOSE.protocolRetired) {
           options.head.setConnectivity('failed', 'protocol-retired');
           rejectHandshake(
             new WorkspaceRealtimeProtocolError('WORKSPACE_PROTOCOL_RETIRED'),
           );
           return;
         }
-        if (code === PROTOCOL_VIOLATION_CLOSE_CODE) {
+        if (code === CLOSE.protocolViolation) {
           options.head.setConnectivity('failed');
           rejectHandshake(
             new WorkspaceRealtimeProtocolError(
@@ -1874,42 +1920,14 @@ export function createWorkspaceRealtimeClient(
           );
           return;
         }
-        if (code === 4401 || code === 4403) {
+        if (code === CLOSE.unauthenticated || code === CLOSE.forbidden) {
           rejectHandshake(
             new WorkspaceRealtimeProtocolError('SESSION_REVOKED'),
           );
-          const revoke = (): void => {
-            if (disposed || epoch !== socketEpoch) return;
-            options.head.setConnectivity(
-              'revoked',
-              code === 4401 ? 'session-ended' : undefined,
-            );
-            if (code === 4401) options.onAuthenticationRevoked?.();
-          };
-          if (
-            code === 4401 &&
-            typeof options.webSocketProtocols === 'function'
-          ) {
-            options.head.setConnectivity('reconnecting');
-            // The server rechecks the socket's original credential. A normal
-            // refresh invalidates that credential without revoking the session.
-            void options
-              .webSocketProtocols()
-              .then((current) => {
-                if (disposed || epoch !== socketEpoch) return;
-                if (
-                  current.length !== protocols.length ||
-                  current.some((value, index) => value !== protocols[index])
-                ) {
-                  void connect().catch(() => undefined);
-                } else {
-                  revoke();
-                }
-              })
-              .catch(revoke);
-          } else {
-            revoke();
-          }
+          // The server rechecks the socket's ORIGINAL credential, which a rotation or an expiry
+          // invalidates without the session being over — so a 4401 is the session's to judge.
+          if (code === CLOSE.unauthenticated) credentialRejected(protocols);
+          else options.head.setConnectivity('revoked');
           return;
         }
         scheduleReconnectAfterLoss();
@@ -1957,6 +1975,7 @@ export function createWorkspaceRealtimeClient(
       detachDocument();
       const active = socket;
       socket = null;
+      socketProtocols = null;
       socketEpoch += 1;
       clearSocketListeners();
       active?.close(1000, 'workspace disposed');

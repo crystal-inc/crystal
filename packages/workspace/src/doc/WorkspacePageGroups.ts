@@ -6,6 +6,7 @@
  */
 
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 import {
   indexBetween,
   indicesBetween,
@@ -63,7 +64,10 @@ export class WorkspacePageGroups {
 
   private groupObserver: (() => void) | null = null;
   private readonly groupMetaObservers = new Map<string, GroupObserver>();
-  private sortedGroupsCache: readonly PageStripGroup[] | null = null;
+  private readonly cacheScope = createCacheScope();
+  private readonly sortedGroupsCache = this.cacheScope.slot<
+    readonly PageStripGroup[] | null
+  >(null);
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -86,18 +90,19 @@ export class WorkspacePageGroups {
   }
 
   getGroups(): readonly PageStripGroup[] {
-    if (this.sortedGroupsCache) return this.sortedGroupsCache;
+    if (this.sortedGroupsCache.current) return this.sortedGroupsCache.current;
     const groups: PageStripGroup[] = [];
     this.yGroups.forEach((yGroup, id) => {
       groups.push({
         id,
         name: (yGroup.get(SYS_NAME) as string | undefined) ?? '',
-        color: (yGroup.get(GROUP_COLOR) as PageGroupColor | undefined) ?? 'gray',
+        color:
+          (yGroup.get(GROUP_COLOR) as PageGroupColor | undefined) ?? 'gray',
         index: (yGroup.get(SYS_INDEX) as string | undefined) ?? '',
       });
     });
     groups.sort(byIndexThenId);
-    this.sortedGroupsCache = groups;
+    this.sortedGroupsCache.current = groups;
     return groups;
   }
 
@@ -113,35 +118,48 @@ export class WorkspacePageGroups {
   ): string {
     const requested = new Set(pageIds);
     const movingPages = pagesSnapshot.filter((page) => requested.has(page.id));
-    if (movingPages.length === 0) throw new Error('A page group requires at least one live page');
+    if (movingPages.length === 0)
+      throw new Error('A page group requires at least one live page');
 
     const groups = this.getGroups();
     const liveGroupIds = new Set(groups.map((group) => group.id));
     const moving = new Set(movingPages.map((page) => page.id));
     const sourceGroupIds = new Set(
       movingPages.flatMap((page) =>
-        page.groupId !== null && liveGroupIds.has(page.groupId) ? [page.groupId] : [],
+        page.groupId !== null && liveGroupIds.has(page.groupId)
+          ? [page.groupId]
+          : [],
       ),
     );
     const emptiedSourceGroups = new Set(
       [...sourceGroupIds].filter(
-        (groupId) => !pagesSnapshot.some((page) => page.groupId === groupId && !moving.has(page.id)),
+        (groupId) =>
+          !pagesSnapshot.some(
+            (page) => page.groupId === groupId && !moving.has(page.id),
+          ),
       ),
     );
 
     const root = rootSiblings(pagesSnapshot, groups);
     const first = movingPages[0]!;
     const firstRootId =
-      first.groupId !== null && liveGroupIds.has(first.groupId) ? first.groupId : first.id;
+      first.groupId !== null && liveGroupIds.has(first.groupId)
+        ? first.groupId
+        : first.id;
     const disappearingRoots = new Set<string>(emptiedSourceGroups);
     for (const page of movingPages) {
-      if (page.groupId === null || !liveGroupIds.has(page.groupId)) disappearingRoots.add(page.id);
+      if (page.groupId === null || !liveGroupIds.has(page.groupId))
+        disappearingRoots.add(page.id);
     }
-    const remaining = root.filter((sibling) => !disappearingRoots.has(sibling.id));
+    const remaining = root.filter(
+      (sibling) => !disappearingRoots.has(sibling.id),
+    );
     let anchor: PageStripAnchor;
     if (disappearingRoots.has(firstRootId)) {
       const firstAt = root.findIndex((sibling) => sibling.id === firstRootId);
-      const next = root.slice(firstAt + 1).find((sibling) => !disappearingRoots.has(sibling.id));
+      const next = root
+        .slice(firstAt + 1)
+        .find((sibling) => !disappearingRoots.has(sibling.id));
       anchor = next ? { before: next.id } : null;
     } else {
       anchor = { after: firstRootId };
@@ -165,17 +183,22 @@ export class WorkspacePageGroups {
         yPage.set(SYS_PARENT_ID, id);
         yPage.set(SYS_INDEX, memberIndices[index]!);
       });
-      for (const sourceGroupId of emptiedSourceGroups) this.yGroups.delete(sourceGroupId);
+      for (const sourceGroupId of emptiedSourceGroups)
+        this.yGroups.delete(sourceGroupId);
     });
     return id;
   }
 
   renameGroup(id: string, name: string): void {
-    transact(this.ydoc, this.host, () => this.yGroups.get(id)?.set(SYS_NAME, name));
+    transact(this.ydoc, this.host, () =>
+      this.yGroups.get(id)?.set(SYS_NAME, name),
+    );
   }
 
   setGroupColor(id: string, color: PageGroupColor): void {
-    transact(this.ydoc, this.host, () => this.yGroups.get(id)?.set(GROUP_COLOR, color));
+    transact(this.ydoc, this.host, () =>
+      this.yGroups.get(id)?.set(GROUP_COLOR, color),
+    );
   }
 
   movePagesToGroup(
@@ -187,13 +210,18 @@ export class WorkspacePageGroups {
     const moving = new Set(pageIds);
     const groups = this.getGroups();
     const groupId =
-      requestedGroupId !== null && groups.some((group) => group.id === requestedGroupId)
+      requestedGroupId !== null &&
+      groups.some((group) => group.id === requestedGroupId)
         ? requestedGroupId
         : null;
     const siblings =
       groupId === null
-        ? rootSiblings(pagesSnapshot, groups).filter((sibling) => !moving.has(sibling.id))
-        : groupMembers(pagesSnapshot, groups, groupId).filter((page) => !moving.has(page.id));
+        ? rootSiblings(pagesSnapshot, groups).filter(
+            (sibling) => !moving.has(sibling.id),
+          )
+        : groupMembers(pagesSnapshot, groups, groupId).filter(
+            (page) => !moving.has(page.id),
+          );
     const livePageIds = pageIds.filter((pageId) => this.yPages.has(pageId));
     const indices = indicesForAnchor(siblings, anchor, livePageIds.length);
     const sourceGroupIds = new Set(
@@ -252,7 +280,10 @@ export class WorkspacePageGroups {
     });
   }
 
-  removePages(pageIds: readonly string[], pagesSnapshot: readonly PageStripPage[]): void {
+  removePages(
+    pageIds: readonly string[],
+    pagesSnapshot: readonly PageStripPage[],
+  ): void {
     const removing = new Set(pageIds);
     // WorkspacePage reads lazily from its Y.Map, so capture every parent before
     // deleting records detaches those maps from the document.
@@ -302,10 +333,11 @@ export class WorkspacePageGroups {
     }
     this.groupMetaObservers.clear();
     this.listeners.clear();
+    this.cacheScope.dispose();
   }
 
   invalidate(): void {
-    this.sortedGroupsCache = null;
+    this.sortedGroupsCache.current = null;
   }
 
   private notify(): void {

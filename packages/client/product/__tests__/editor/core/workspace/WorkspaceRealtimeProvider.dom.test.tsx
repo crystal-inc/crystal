@@ -12,8 +12,10 @@ import {
   WorkspaceRealtimeProvider,
   type WorkspaceRealtimeOpenDocument,
   type WorkspaceRealtimeProviderClientFactory,
+  type WorkspaceRealtimeProviderProps,
 } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
 import type { WorkspaceRealtimeClientOptions } from '@/features/editor/core/workspace/workspaceRealtimeClient';
+import { WorkspaceProtocolRetiredError } from '@/features/editor/core/workspace/hydrateFromAuthority';
 import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type { DocumentSyncRuntime } from '@/features/editor/core/workspace/documentSync/documentSyncRuntime';
 import {
@@ -120,6 +122,74 @@ describe('WorkspaceRealtimeProvider lifecycle', () => {
     await user.click(await screen.findByRole('button', { name: 'Retry sync' }));
     expect(retryConnection).toHaveBeenCalledOnce();
     await waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
+  });
+
+  it('delegates an opening failure to the route-owned failure screen without losing retry', async () => {
+    const second = await createDoc('failed-document');
+    const failed = vi.fn((error: Error, retry: (() => void) | null) => (
+      <button type='button' onClick={retry ?? undefined}>
+        Leave or retry: {error.message}
+      </button>
+    ));
+
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='failed-document'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={vi
+          .fn()
+          .mockRejectedValueOnce(new Error('Document is too large'))
+          .mockResolvedValueOnce(second)}
+        createClient={vi.fn(() => ({
+          start: vi.fn(async () => undefined),
+          dispose: vi.fn(async () => undefined),
+          retryConnection: vi.fn(async () => undefined),
+        }))}
+        failed={failed}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+
+    const retry = await screen.findByRole('button', {
+      name: 'Leave or retry: Document is too large',
+    });
+    await act(async () => retry.click());
+
+    expect(await screen.findByTestId('doc')).toBeTruthy();
+    expect(failed).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Document is too large' }),
+      expect.any(Function),
+    );
+  });
+
+  it('offers the failure screen no retry when the protocol is retired', async () => {
+    const failed = vi.fn((error: Error, retry: (() => void) | null) => (
+      <p role='alert'>
+        {error.message} {retry ? 'retryable' : 'final'}
+      </p>
+    ));
+
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='retired-document'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v2', 'csrf-proof']}
+        openDocument={vi
+          .fn()
+          .mockRejectedValue(new WorkspaceProtocolRetiredError())}
+        failed={failed}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+
+    expect((await screen.findByRole('alert')).textContent).toContain('final');
+    expect(failed).toHaveBeenCalledWith(
+      expect.any(WorkspaceProtocolRetiredError),
+      null,
+    );
   });
 
   it('renders the IndexedDB-backed cache while authoritative reconciliation is pending', async () => {
@@ -255,6 +325,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
   async function renderJoiningClient(
     start: (options: WorkspaceRealtimeClientOptions) => Promise<void>,
     retryConnection: () => Promise<void> = vi.fn(async () => undefined),
+    offline?: WorkspaceRealtimeProviderProps['offline'],
   ) {
     const session = await authenticatedSession();
     const localOrigins: unknown[] = [];
@@ -287,6 +358,7 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
           openDocument={openDocument}
           createClient={createClient}
           fallback={<p role='status'>Opening workspace…</p>}
+          offline={offline}
         >
           <Probe />
         </WorkspaceRealtimeProvider>
@@ -412,6 +484,25 @@ describe('WorkspaceRealtimeProvider fresh hydration', () => {
     expect(retryConnection).toHaveBeenCalledOnce();
     act(() => head.setConnectivity('reconnecting'));
     expect(screen.getByRole('status').textContent).toBe('Opening workspace…');
+    session.invalidate();
+  });
+
+  it('hands the offline state to the host screen with its retry', async () => {
+    const retryConnection = vi.fn(async () => undefined);
+    const { session } = await renderJoiningClient(
+      async (options) => options.head.setConnectivity('offline'),
+      retryConnection,
+      (retry) => (
+        <button type='button' onClick={retry}>
+          Host offline screen
+        </button>
+      ),
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: 'Host offline screen' }),
+    );
+    expect(retryConnection).toHaveBeenCalledOnce();
     session.invalidate();
   });
 

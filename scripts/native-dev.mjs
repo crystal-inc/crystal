@@ -100,7 +100,6 @@ async function main() {
   if (stopping) return;
   start('pnpm', ['--filter', 'native', 'dev:macos'], {
     VITE_API_URL: 'http://localhost:5172',
-    VITE_AUTH_SIGN_IN_URL: '',
     VITE_LOCAL_DOCUMENT_CONNECTION: 'false',
   });
   await waitFor('http://localhost:5172');

@@ -42,10 +42,16 @@ export interface WorkspaceRealtimeProviderProps {
   readonly webSocketProtocols: WorkspaceRealtimeClientOptions['webSocketProtocols'];
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
+  /** A failure screen; `retry` is `null` when reopening cannot help (a retired protocol). */
+  readonly failed?: (error: Error, retry: (() => void) | null) => ReactNode;
+  /** Shown while a document that waits for its first head cannot reach the server. */
+  readonly offline?: (retry: () => void) => ReactNode;
   readonly openDocument?: WorkspaceRealtimeOpenDocument;
   readonly createClient?: WorkspaceRealtimeProviderClientFactory;
   readonly onError?: (error: unknown) => void;
-  readonly onAuthenticationRevoked?: () => void;
+  readonly reauthorizeWebSocketProtocols?: WorkspaceRealtimeClientOptions['reauthorizeWebSocketProtocols'];
+  /** Authorized document reads (snapshot and replay), forwarded to the client. */
+  readonly fetchDocument?: WorkspaceRealtimeClientOptions['fetch'];
 }
 
 type OpenResource = Readonly<{
@@ -66,15 +72,18 @@ type AwaitingAuthority = Readonly<{
 function AwaitingAuthorityFallback({
   awaiting,
   fallback,
+  offline,
 }: {
   readonly awaiting: AwaitingAuthority;
   readonly fallback: ReactNode;
+  readonly offline: WorkspaceRealtimeProviderProps['offline'];
 }) {
   const connectivity = useSyncExternalStore(
     awaiting.head.subscribe,
     () => awaiting.head.getSnapshot().connectivity,
   );
   if (connectivity !== 'offline') return fallback;
+  if (offline) return offline(awaiting.retry);
   return (
     <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
       <p className='text-title text-foreground-muted' role='status'>
@@ -127,11 +136,14 @@ function WorkspaceRealtimeDocumentProvider({
   webSocketProtocols,
   children,
   fallback = null,
+  failed,
+  offline,
   openDocument = WorkspaceDoc.open,
   createClient = createWorkspaceRealtimeClient,
   retryOpening,
   onError,
-  onAuthenticationRevoked,
+  reauthorizeWebSocketProtocols,
+  fetchDocument,
 }: WorkspaceRealtimeProviderProps & {
   readonly lifecycle: DocumentLifecycle;
   readonly retryOpening: () => void;
@@ -139,7 +151,7 @@ function WorkspaceRealtimeDocumentProvider({
   const [resource, setResource] = useState<OpenResource | null>(null);
   const [awaiting, setAwaiting] = useState<AwaitingAuthority | null>(null);
   const [failure, setFailure] = useState<Readonly<{
-    message: string;
+    error: Error;
     retryable: boolean;
   }> | null>(null);
   const sync = useDocumentSync();
@@ -151,10 +163,10 @@ function WorkspaceRealtimeDocumentProvider({
     const fail = (error: unknown) => {
       if (cancelled) return;
       setFailure({
-        message:
+        error:
           error instanceof Error
-            ? error.message
-            : 'Could not open this workspace.',
+            ? error
+            : new Error('Could not open this workspace.'),
         retryable: !(error instanceof WorkspaceProtocolRetiredError),
       });
       onError?.(error);
@@ -179,7 +191,8 @@ function WorkspaceRealtimeDocumentProvider({
           endpoint,
           webSocketProtocols,
           head,
-          onAuthenticationRevoked,
+          reauthorizeWebSocketProtocols,
+          fetch: fetchDocument,
           enqueueLargeUpdate: sync?.enqueueLargeUpdate,
           waitForPendingUpdates: sync
             ? (signal) => sync.waitForPendingUpdates(documentId, signal)
@@ -247,10 +260,12 @@ function WorkspaceRealtimeDocumentProvider({
     };
   });
 
-  if (failure)
+  if (failure) {
+    if (failed)
+      return failed(failure.error, failure.retryable ? retryOpening : null);
     return (
       <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-        <p role='alert'>{failure.message}</p>
+        <p role='alert'>{failure.error.message}</p>
         {failure.retryable ? (
           <button type='button' onClick={retryOpening}>
             Retry connection
@@ -258,9 +273,14 @@ function WorkspaceRealtimeDocumentProvider({
         ) : null}
       </main>
     );
+  }
   if (!resource)
     return awaiting ? (
-      <AwaitingAuthorityFallback awaiting={awaiting} fallback={fallback} />
+      <AwaitingAuthorityFallback
+        awaiting={awaiting}
+        fallback={fallback}
+        offline={offline}
+      />
     ) : (
       fallback
     );

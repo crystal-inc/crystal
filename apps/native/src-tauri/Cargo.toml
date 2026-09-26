@@ -13,6 +13,7 @@ publish = false
 # Metal/skia toolchain pins never leak into (or inherit from) the monorepo root.
 [workspace]
 members = [
+    "plugins/tauri-plugin-crystal-credentials",
     "plugins/tauri-plugin-crystal-dev-profile",
     "plugins/tauri-plugin-crystal-e2e-runtime",
     "vendor/wry",
@@ -49,6 +50,8 @@ sha2 = "0.10.9"
 url = "2.5.8"
 zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
 tauri = { version = "~2.11.5", features = ["dynamic-acl", "macos-private-api", "protocol-asset"] }
+# The session refresh token lives in the Keychain, never in webview storage.
+tauri-plugin-crystal-credentials = { path = "plugins/tauri-plugin-crystal-credentials" }
 tauri-plugin-crystal-dev-profile = { path = "plugins/tauri-plugin-crystal-dev-profile" }
 tauri-plugin-wdio = { version = "1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1", optional = true }
@@ -58,6 +61,10 @@ tauri-plugin-crystal-e2e-runtime = { path = "plugins/tauri-plugin-crystal-e2e-ru
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+# Provider sign-in runs in the system browser (opener) and returns to the app
+# through the `crystal-auth://` scheme (deep-link) with a one-time code.
+tauri-plugin-deep-link = "2.4.10"
+tauri-plugin-opener = "2.5.5"
 raw-window-handle = "0.6"
 
 # render-core consumed as a path dependency (crate name `render-core`), with the

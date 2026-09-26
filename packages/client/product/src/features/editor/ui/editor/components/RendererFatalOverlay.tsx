@@ -1,5 +1,5 @@
 import { useRendererStatus } from '@/features/editor/core/hooks/useRendererStatus';
-import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell';
+import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
 
 /**
  * Visible, typed fatal state for the canvas. render-core is the sole renderer —
@@ -19,25 +19,17 @@ import { APP_SHELL_FOREGROUND_Z_INDEX } from '@/shared/app-shell';
  * the canvas cannot paint at all, the one surface that says so and says how to
  * recover outranks the decoration laid over it.
  */
-export function RendererFatalOverlay() {
+export function RendererFatalOverlay({ onBack }: { onBack(): void }) {
   const status = useRendererStatus();
   if (status.kind !== 'fatal') return null;
 
   return (
-    <div
-      role="alert"
-      className="absolute inset-0 flex items-center justify-center bg-[var(--background)]/80 backdrop-blur-sm"
-      style={{ zIndex: APP_SHELL_FOREGROUND_Z_INDEX }}
-    >
-      <div className="max-w-sm rounded-lg border border-[var(--panel-separator)] bg-[var(--color-surface-tertiary)] px-6 py-5 text-center shadow-lg">
-        <p className="text-section-label font-semibold text-[var(--foreground)]">
-          Canvas renderer unavailable
-        </p>
-        <p className="mt-2 text-label text-[var(--foreground-secondary)]">
-          The graphics engine could not start. Your work is safe — reload the page to try again.
-        </p>
-        <p className="mt-3 text-caption text-[var(--foreground-muted)]">{status.reason}</p>
-      </div>
-    </div>
+    <EditorFailureScreen
+      placement='overlay'
+      title='Canvas renderer unavailable'
+      message='The graphics engine could not start. Your work is safe — reload the page to try again.'
+      detail={status.reason}
+      onBack={onBack}
+    />
   );
 }

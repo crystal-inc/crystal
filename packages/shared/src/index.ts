@@ -95,6 +95,11 @@ export {
 export { bytesToHex, sha256Async } from './utils/digest';
 export { hasMod } from './utils/modifiers';
 export {
+  createCacheScope,
+  type CacheScope,
+  type CacheSlot,
+} from './utils/cacheScope';
+export {
   SVG_MIME,
   isSvgFile,
   isImageFile,

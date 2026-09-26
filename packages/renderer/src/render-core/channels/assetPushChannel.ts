@@ -10,7 +10,7 @@
 // semaphore-drain point).
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
-import { onAssetRegistered, getAllRegisteredAssets } from './assetRegistry';
+import type { AssetRegistry } from './assetRegistry';
 import { decodeToRgba, isOffThreadDecodeAvailable } from './decodeImageBitmap';
 import {
   reportImageDecodeEnqueued,
@@ -30,6 +30,8 @@ const MAX_CONCURRENT_IMAGE_DECODES = 3;
 
 /** The engine state the asset push channel reads — all LIVE getters, no snapshots. */
 export interface AssetPushChannelDeps {
+  /** Engine-owned encoded bytes; shared across page bindings, disposed with the engine. */
+  assets: AssetRegistry;
   /** The render-core handle (or `null` before init / after destroy). */
   getCore(): RenderCoreHost | null;
   /** The active page's delta serializer (or `null` before bind / after destroy). */
@@ -46,7 +48,7 @@ export interface AssetPushChannel {
   pushAll(): void;
   /**
    * Push every already-loaded asset now, then keep pushing as more assets load.
-   * Returns a disposer detaching the `onAssetRegistered` listener.
+   * Returns a disposer detaching the engine-owned registry listener.
    */
   install(): () => void;
   /**
@@ -192,7 +194,7 @@ export function createAssetPushChannel(
 
   /** Push every asset currently in the asset registry under `serializer`'s ids. */
   const pushAllAssets = (serializer: DeltaSerializerV2): void => {
-    for (const entry of getAllRegisteredAssets()) {
+    for (const entry of deps.assets.all()) {
       enqueue(serializer, entry.src, entry.bytes);
     }
   };
@@ -209,7 +211,7 @@ export function createAssetPushChannel(
     install(): () => void {
       const serializer = deps.getSerializer();
       if (serializer) pushAllAssets(serializer);
-      return onAssetRegistered((entry) => {
+      return deps.assets.subscribe((entry) => {
         // The bytes arrived outside a frame — `pushAsset` markDirty()s once the
         // pixels are registered (synchronously for the encoded fallback, after the
         // off-thread decode resolves for the RGBA path). Throttled so a burst of

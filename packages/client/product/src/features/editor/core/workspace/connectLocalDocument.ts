@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import type { RpcSessionAuthority } from '@/features/auth/authSession';
+import {
+  createAuthorizedFetch,
+  type SendRequest,
+} from '@/features/auth/authorizedFetch';
 
 const probeSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('missing') }),
@@ -14,7 +18,7 @@ export function createDocumentProbe(input: {
   baseUrl: string;
   session: RpcSessionAuthority;
   getAccountId(): string | null;
-  fetch?: typeof globalThis.fetch;
+  fetch?: SendRequest;
 }) {
   return async (workspaceId: string, signal: AbortSignal) => {
     const accountId = input.getAccountId();
@@ -23,43 +27,23 @@ export function createDocumentProbe(input: {
       if (!accountId || accountId !== input.getAccountId())
         throw new Error('The upload account changed.');
     };
-    let proof = await input.session.getCsrfToken();
-    const send = () => {
-      assertAccount();
-      return (input.fetch ?? globalThis.fetch)(
-        new URL(
-          `/rpc/documents/${encodeURIComponent(workspaceId)}/probe`,
-          input.baseUrl,
-        ),
-        {
-          credentials: 'include',
-          signal,
-          headers: { 'x-crystal-csrf': proof },
-        },
-      );
-    };
-    let response = await send();
+    // Fenced again right before each send: authorizing may wait on a rotation.
+    const fetch = createAuthorizedFetch(input.session, {
+      fetch: input.fetch,
+      beforeSend: assertAccount,
+    });
     assertAccount();
-    if (response.status === 401) {
-      const current = await input.session.getCsrfToken().catch(() => null);
-      assertAccount();
-      if (current !== null && current !== proof) {
-        proof = current;
-        response = await send();
-      }
-    }
+    const response = await fetch(
+      new URL(
+        `/rpc/documents/${encodeURIComponent(workspaceId)}/probe`,
+        input.baseUrl,
+      ),
+      { signal },
+    );
     assertAccount();
     const payload: unknown = await response.json().catch(() => null);
     assertAccount();
     if (!response.ok) {
-      const error = z.object({ error: z.string() }).safeParse(payload);
-      const forbidden =
-        error.success && error.data.error === 'AUTH_REQUEST_FORBIDDEN';
-      if (response.status === 401 || forbidden) {
-        const current = await input.session.getCsrfToken().catch(() => null);
-        assertAccount();
-        if (current === null || current === proof) input.session.invalidate();
-      }
       throw Object.assign(
         new Error('Could not connect this document. Please retry.'),
         { status: response.status },

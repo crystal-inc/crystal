@@ -3,7 +3,10 @@ import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
 import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
 import type { GpuTimingProbe } from './gpu';
-import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
+import type {
+  ExportTransport,
+  RenderCoreExportExports,
+} from './readback/ExportChannel';
 import type {
   TextLayoutMetricsTransport,
   TextLayoutSnapshotTransport,
@@ -45,9 +48,7 @@ export interface RenderCoreHost {
    * read cache later and publishes availability only when that async reply is
    * stored; treating its frame boundary as readiness creates a false retry.
    */
-  readonly textLayoutSnapshotAvailability?:
-    | 'render-boundary'
-    | 'async-cache';
+  readonly textLayoutSnapshotAvailability?: 'render-boundary' | 'async-cache';
   /**
    * GPU timing, where the host can offer it. Absent on a host that cannot
    * measure the GPU at all — which is not the same as a GPU that costs nothing,
@@ -77,7 +78,14 @@ export interface RenderCoreHost {
    */
   applyDeltas(buf: ArrayBuffer): number | Promise<number>;
   /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
-  setViewport(x: number, y: number, scale: number, w: number, h: number, dpr: number): void;
+  setViewport(
+    x: number,
+    y: number,
+    scale: number,
+    w: number,
+    h: number,
+    dpr: number,
+  ): void;
   /**
    * Recreate the on-screen surface at a new framebuffer size (`width`/`height` in
    * device px), reusing the GL context + every cache. The shell calls this AFTER
@@ -111,6 +119,10 @@ export interface RenderCoreHost {
   setBackground(bgColor: number, dotColor: number, pattern: number): void;
   /** Set a per-node drag override (interned id, world translation). */
   setModifier(internedId: number, tx: number, ty: number): void;
+  /** Define one shared-translation group; membership is sent once per gesture. */
+  setModifierGroup?(internedIds: Uint32Array, tx: number, ty: number): void;
+  /** Update the active shared group without resending its membership. */
+  updateModifierGroup?(tx: number, ty: number): void;
   /**
    * Set a per-node full-box override (interned id, LOCAL box + rotation° +
    * shear° + mirror bit) — the resize / rotate / scale gesture in flight.
@@ -130,7 +142,13 @@ export interface RenderCoreHost {
     flipHorizontal: boolean,
   ): void;
   /** Set a per-node corner-radius override (interned id, [tl, tr, br, bl]). */
-  setModifierCorner(internedId: number, r0: number, r1: number, r2: number, r3: number): void;
+  setModifierCorner(
+    internedId: number,
+    r0: number,
+    r1: number,
+    r2: number,
+    r3: number,
+  ): void;
   /** Drop all gesture overrides. */
   cleanModifiers(): void;
   /**
@@ -142,7 +160,12 @@ export interface RenderCoreHost {
     familyId: number,
     faceId: number,
     bytes: Uint8Array,
-    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
+    opts: {
+      weight: number;
+      italic: boolean;
+      isFallback?: boolean;
+      isEmoji?: boolean;
+    },
   ): void;
   /**
    * Register an image asset's ENCODED bytes (PNG/JPEG/…) under the serializer's
@@ -160,7 +183,12 @@ export interface RenderCoreHost {
    * origin) here; render-core wraps them with NO decode (`decodeUs` ≈ 0).
    * Optional — a handle that omits it falls back to the encoded `registerAsset`.
    */
-  registerAssetRgba?(assetId: number, rgba: Uint8Array, width: number, height: number): void;
+  registerAssetRgba?(
+    assetId: number,
+    rgba: Uint8Array,
+    width: number,
+    height: number,
+  ): void;
   /**
    * Read the LAST `render` frame's per-frame metrics + VRAM report (8a.3). The
    * dev-tools profiler sink polls this AFTER each `render`. Optional — the host's

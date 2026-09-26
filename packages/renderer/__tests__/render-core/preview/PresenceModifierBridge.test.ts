@@ -6,8 +6,10 @@ import {
   type ModifierSink,
   type BaseLocalBox,
 } from '../../../src/render-core/preview/PresenceModifierBridge';
-import type { GesturePresence, NodeComponentOverride } from '../../../src/core/PresenceProvider';
-
+import type {
+  GesturePresence,
+  NodeComponentOverride,
+} from '../../../src/core/PresenceProvider';
 
 /**
  * A recording {@link ModifierSink}: every call is appended to `calls` so a test
@@ -27,7 +29,16 @@ type Call =
       skew: number;
       flipHorizontal: boolean;
     }
-  | { kind: 'corner'; id: number; r0: number; r1: number; r2: number; r3: number }
+  | {
+      kind: 'corner';
+      id: number;
+      r0: number;
+      r1: number;
+      r2: number;
+      r3: number;
+    }
+  | { kind: 'group'; ids: number[]; tx: number; ty: number }
+  | { kind: 'group-update'; tx: number; ty: number }
   | { kind: 'clean' };
 
 function recordingSink(): { sink: ModifierSink; calls: Call[] } {
@@ -35,7 +46,17 @@ function recordingSink(): { sink: ModifierSink; calls: Call[] } {
   const sink: ModifierSink = {
     setModifier: (id, tx, ty) => calls.push({ kind: 'modifier', id, tx, ty }),
     setModifierBox: (id, x, y, w, h, rotation, skew, flipHorizontal) =>
-      calls.push({ kind: 'box', id, x, y, w, h, rotation, skew, flipHorizontal }),
+      calls.push({
+        kind: 'box',
+        id,
+        x,
+        y,
+        w,
+        h,
+        rotation,
+        skew,
+        flipHorizontal,
+      }),
     setModifierCorner: (id, r0, r1, r2, r3) =>
       calls.push({ kind: 'corner', id, r0, r1, r2, r3 }),
     cleanModifiers: () => calls.push({ kind: 'clean' }),
@@ -43,17 +64,51 @@ function recordingSink(): { sink: ModifierSink; calls: Call[] } {
   return { sink, calls };
 }
 
-/** Trivial resolver: maps `'a' → 1`, `'b' → 2`, everything else undefined. */
+function groupedRecordingSink(): { sink: ModifierSink; calls: Call[] } {
+  const recorded = recordingSink();
+  recorded.sink.setModifierGroup = (ids, tx, ty) =>
+    recorded.calls.push({ kind: 'group', ids: [...ids], tx, ty });
+  recorded.sink.updateModifierGroup = (tx, ty) =>
+    recorded.calls.push({ kind: 'group-update', tx, ty });
+  return recorded;
+}
+
+/** Trivial resolver for the fixture's three nodes. */
 function resolver(id: string): number | undefined {
-  const map: Record<string, number> = { a: 1, b: 2 };
+  const map: Record<string, number> = { a: 1, b: 2, c: 3 };
   return map[id];
 }
 
 /** Committed local boxes for drag-delta math + missing-field fallback. */
 function baseLocalBox(id: string): BaseLocalBox | undefined {
   const map: Record<string, BaseLocalBox> = {
-    a: { x: 10, y: 20, width: 40, height: 50, rotation: 0, skew: 0, flipHorizontal: false },
-    b: { x: 100, y: 200, width: 80, height: 90, rotation: 0, skew: 0, flipHorizontal: false },
+    a: {
+      x: 10,
+      y: 20,
+      width: 40,
+      height: 50,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: false,
+    },
+    b: {
+      x: 100,
+      y: 200,
+      width: 80,
+      height: 90,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: false,
+    },
+    c: {
+      x: 200,
+      y: 300,
+      width: 60,
+      height: 70,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: false,
+    },
   };
   return map[id];
 }
@@ -89,6 +144,107 @@ function presence(
 }
 
 describe('PresenceModifierBridge', () => {
+  it('sends shared drag membership once and only scalar updates afterwards', () => {
+    const { sink, calls } = groupedRecordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(15, 26, 40, 50, 0)],
+        ['b', boxOverride(105, 206, 80, 90, 0)],
+      ]),
+    );
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'group', ids: [1, 2], tx: 5, ty: 6 },
+    ]);
+
+    calls.length = 0;
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(18, 29, 40, 50, 0)],
+        ['b', boxOverride(108, 209, 80, 90, 0)],
+      ]),
+    );
+    expect(calls).toEqual([{ kind: 'group-update', tx: 8, ty: 9 }]);
+  });
+
+  it('restarts a shared group when equal-sized membership changes', () => {
+    const { sink, calls } = groupedRecordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(15, 26, 40, 50, 0)],
+        ['b', boxOverride(105, 206, 80, 90, 0)],
+      ]),
+    );
+    calls.length = 0;
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(18, 29, 40, 50, 0)],
+        ['c', boxOverride(208, 309, 60, 70, 0)],
+      ]),
+    );
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'group', ids: [1, 3], tx: 8, ty: 9 },
+    ]);
+  });
+
+  it('cleans and materializes every node when a shared drag becomes heterogeneous', () => {
+    const { sink, calls } = groupedRecordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(15, 26, 40, 50, 0)],
+        ['b', boxOverride(105, 206, 80, 90, 0)],
+      ]),
+    );
+    calls.length = 0;
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(15, 26, 40, 50, 0)],
+        ['b', boxOverride(110, 210, 80, 90, 0)],
+      ]),
+    );
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'modifier', id: 1, tx: 5, ty: 6 },
+      { kind: 'modifier', id: 2, tx: 10, ty: 10 },
+    ]);
+  });
+
+  it('cleans and starts one group when heterogeneous drag values converge', () => {
+    const { sink, calls } = groupedRecordingSink();
+    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(15, 26, 40, 50, 0)],
+        ['b', boxOverride(110, 210, 80, 90, 0)],
+      ]),
+    );
+    calls.length = 0;
+
+    bridge.apply(
+      presence('drag', [
+        ['a', boxOverride(15, 26, 40, 50, 0)],
+        ['b', boxOverride(105, 206, 80, 90, 0)],
+      ]),
+    );
+
+    expect(calls).toEqual([
+      { kind: 'clean' },
+      { kind: 'group', ids: [1, 2], tx: 5, ty: 6 },
+    ]);
+  });
+
   it('dispatches a local-transform override verbatim through setModifierBox', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(
@@ -100,20 +256,24 @@ describe('PresenceModifierBridge', () => {
       () => ({ x: 500, y: 400 }),
     );
 
-    bridge.apply(presence('local-transform', [[
-      'a',
-      {
-        transform: {
-          x: 15,
-          y: -26,
-          width: 64,
-          height: 33,
-          rotation: 47,
-          skew: -12,
-          flipHorizontal: true,
-        },
-      },
-    ]]));
+    bridge.apply(
+      presence('local-transform', [
+        [
+          'a',
+          {
+            transform: {
+              x: 15,
+              y: -26,
+              width: 64,
+              height: 33,
+              rotation: 47,
+              skew: -12,
+              flipHorizontal: true,
+            },
+          },
+        ],
+      ]),
+    );
 
     expect(calls).toEqual([
       { kind: 'clean' },
@@ -219,23 +379,27 @@ describe('PresenceModifierBridge', () => {
             () => ({ rotation: sample.committedWorldRotation }),
           );
 
-          bridge.apply(presence(kind, [[
-            'a',
-            {
-              transform: {
-                x: sample.targetX + sample.offsetX,
-                y: sample.targetY + sample.offsetY,
-                width: sample.targetWidth,
-                height: sample.targetHeight,
-                rotation:
-                  sample.committedWorldRotation -
-                  sample.committedRotation +
-                  targetRotation,
-                skew: sample.targetSkew,
-                flipHorizontal: sample.targetFlip,
-              },
-            },
-          ]]));
+          bridge.apply(
+            presence(kind, [
+              [
+                'a',
+                {
+                  transform: {
+                    x: sample.targetX + sample.offsetX,
+                    y: sample.targetY + sample.offsetY,
+                    width: sample.targetWidth,
+                    height: sample.targetHeight,
+                    rotation:
+                      sample.committedWorldRotation -
+                      sample.committedRotation +
+                      targetRotation,
+                    skew: sample.targetSkew,
+                    flipHorizontal: sample.targetFlip,
+                  },
+                },
+              ],
+            ]),
+          );
 
           expect(calls.find((call) => call.kind === 'box')).toEqual({
             kind: 'box',
@@ -288,20 +452,22 @@ describe('PresenceModifierBridge', () => {
       // The inverse is 170 + wrap(-515 - -170) = 185, the same orientation as
       // the canonical -175 committed value without a seam-dependent full turn.
       bridge.apply(
-        presence(kind, [[
-          'a',
-          {
-            transform: {
-              x: 115,
-              y: 76,
-              width: 64,
-              height: 33,
-              rotation: -515,
-              skew: 12,
-              flipHorizontal: false,
+        presence(kind, [
+          [
+            'a',
+            {
+              transform: {
+                x: 115,
+                y: 76,
+                width: 64,
+                height: 33,
+                rotation: -515,
+                skew: 12,
+                flipHorizontal: false,
+              },
             },
-          },
-        ]]),
+          ],
+        ]),
       );
 
       expect(calls).toEqual([
@@ -331,7 +497,17 @@ describe('PresenceModifierBridge', () => {
     // parent = root (offset 0), so the world box x/y pass through as local x/y.
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 5, y: 6, w: 40, h: 50, rotation: 0, skew: 0, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 5,
+        y: 6,
+        w: 40,
+        h: 50,
+        rotation: 0,
+        skew: 0,
+        flipHorizontal: false,
+      },
     ]);
   });
 
@@ -340,14 +516,30 @@ describe('PresenceModifierBridge', () => {
     // Node 'a' committed inside a frame at world (100, 50). The override box x/y are
     // WORLD; set_modifier_box wants LOCAL, so the bridge subtracts the committed
     // offset: x = 115−100 = 15, y = 76−50 = 26. Size/rotation are unaffected.
-    const committedOffset = (id: string) => (id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 });
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox, committedOffset);
+    const committedOffset = (id: string) =>
+      id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 };
+    const bridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+      committedOffset,
+    );
 
     bridge.apply(presence('resize', [['a', boxOverride(115, 76, 40, 50, 0)]]));
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 15, y: 26, w: 40, h: 50, rotation: 0, skew: 0, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 15,
+        y: 26,
+        w: 40,
+        h: 50,
+        rotation: 0,
+        skew: 0,
+        flipHorizontal: false,
+      },
     ]);
   });
 
@@ -369,7 +561,17 @@ describe('PresenceModifierBridge', () => {
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 15, y: 26, w: 40, h: 50, rotation: 0, skew: 0, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 15,
+        y: 26,
+        w: 40,
+        h: 50,
+        rotation: 0,
+        skew: 0,
+        flipHorizontal: false,
+      },
     ]);
   });
 
@@ -386,13 +588,36 @@ describe('PresenceModifierBridge', () => {
 
     bridge.apply(
       presence('resize', [
-        ['a', { transform: { x: 5, y: 6, width: 40, height: 50, rotation: 30, skew: -12.5, flipHorizontal: true } }],
+        [
+          'a',
+          {
+            transform: {
+              x: 5,
+              y: 6,
+              width: 40,
+              height: 50,
+              rotation: 30,
+              skew: -12.5,
+              flipHorizontal: true,
+            },
+          },
+        ],
       ]),
     );
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 5, y: 6, w: 40, h: 50, rotation: 30, skew: -12.5, flipHorizontal: true },
+      {
+        kind: 'box',
+        id: 1,
+        x: 5,
+        y: 6,
+        w: 40,
+        h: 50,
+        rotation: 30,
+        skew: -12.5,
+        flipHorizontal: true,
+      },
     ]);
   });
 
@@ -406,7 +631,15 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     const shearedBase = (id: string): BaseLocalBox | undefined =>
       id === 'a'
-        ? { x: 10, y: 20, width: 40, height: 50, rotation: 0, skew: 18, flipHorizontal: true }
+        ? {
+            x: 10,
+            y: 20,
+            width: 40,
+            height: 50,
+            rotation: 0,
+            skew: 18,
+            flipHorizontal: true,
+          }
         : baseLocalBox(id);
     const bridge = createPresenceModifierBridge(sink, resolver, shearedBase);
 
@@ -414,7 +647,17 @@ describe('PresenceModifierBridge', () => {
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 10, y: 20, w: 99, h: 50, rotation: 0, skew: 18, flipHorizontal: true },
+      {
+        kind: 'box',
+        id: 1,
+        x: 10,
+        y: 20,
+        w: 99,
+        h: 50,
+        rotation: 0,
+        skew: 18,
+        flipHorizontal: true,
+      },
     ]);
   });
 
@@ -428,7 +671,20 @@ describe('PresenceModifierBridge', () => {
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
     const at = (skew: number, flipHorizontal: boolean) =>
       presence('resize', [
-        ['a', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0, skew, flipHorizontal } }],
+        [
+          'a',
+          {
+            transform: {
+              x: 0,
+              y: 0,
+              width: 10,
+              height: 10,
+              rotation: 0,
+              skew,
+              flipHorizontal,
+            },
+          },
+        ],
       ]);
 
     bridge.apply(at(0, false));
@@ -438,13 +694,33 @@ describe('PresenceModifierBridge', () => {
 
     bridge.apply(at(-7, false)); // shear moved
     expect(calls).toEqual([
-      { kind: 'box', id: 1, x: 0, y: 0, w: 10, h: 10, rotation: 0, skew: -7, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        rotation: 0,
+        skew: -7,
+        flipHorizontal: false,
+      },
     ]);
 
     calls.length = 0;
     bridge.apply(at(-7, true)); // mirror flipped
     expect(calls).toEqual([
-      { kind: 'box', id: 1, x: 0, y: 0, w: 10, h: 10, rotation: 0, skew: -7, flipHorizontal: true },
+      {
+        kind: 'box',
+        id: 1,
+        x: 0,
+        y: 0,
+        w: 10,
+        h: 10,
+        rotation: 0,
+        skew: -7,
+        flipHorizontal: true,
+      },
     ]);
   });
 
@@ -456,7 +732,17 @@ describe('PresenceModifierBridge', () => {
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 0, y: 0, w: 30, h: 30, rotation: 45, skew: 0, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 0,
+        y: 0,
+        w: 30,
+        h: 30,
+        rotation: 45,
+        skew: 0,
+        flipHorizontal: false,
+      },
     ]);
   });
 
@@ -468,7 +754,17 @@ describe('PresenceModifierBridge', () => {
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 1, y: 2, w: 80, h: 90, rotation: 10, skew: 0, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 1,
+        y: 2,
+        w: 80,
+        h: 90,
+        rotation: 10,
+        skew: 0,
+        flipHorizontal: false,
+      },
     ]);
   });
 
@@ -482,7 +778,17 @@ describe('PresenceModifierBridge', () => {
 
     expect(calls).toEqual([
       { kind: 'clean' },
-      { kind: 'box', id: 1, x: 10, y: 20, w: 40, h: 50, rotation: 0, skew: 0, flipHorizontal: false },
+      {
+        kind: 'box',
+        id: 1,
+        x: 10,
+        y: 20,
+        w: 40,
+        h: 50,
+        rotation: 0,
+        skew: 0,
+        flipHorizontal: false,
+      },
     ]);
   });
 
@@ -490,7 +796,11 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
-    bridge.apply(presence('corner-radius', [['a', { cornerRadius: { cornerRadius: uniformValue(8) } }]]));
+    bridge.apply(
+      presence('corner-radius', [
+        ['a', { cornerRadius: { cornerRadius: uniformValue(8) } }],
+      ]),
+    );
 
     expect(calls).toEqual([
       { kind: 'clean' },
@@ -503,10 +813,21 @@ describe('PresenceModifierBridge', () => {
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
     bridge.apply(
-      presence('corner-radius', [[
-        'a',
-        { cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) } },
-      ]]),
+      presence('corner-radius', [
+        [
+          'a',
+          {
+            cornerRadius: {
+              cornerRadius: perCornerValue({
+                topLeft: 1,
+                topRight: 2,
+                bottomRight: 3,
+                bottomLeft: 4,
+              }),
+            },
+          },
+        ],
+      ]),
     );
 
     expect(calls).toEqual([
@@ -537,8 +858,14 @@ describe('PresenceModifierBridge', () => {
     //   tx = world − committedOffset − base = (115−100−10, 76−50−20) = (5, 6).
     // This is the drag-into/out-of-frame correctness: the world target is parent-
     // agnostic, re-anchored to whatever frame the core actually draws in.
-    const committedOffset = (id: string) => (id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 });
-    const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox, committedOffset);
+    const committedOffset = (id: string) =>
+      id === 'a' ? { x: 100, y: 50 } : { x: 0, y: 0 };
+    const bridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      baseLocalBox,
+      committedOffset,
+    );
 
     bridge.apply(presence('drag', [['a', boxOverride(115, 76, 40, 50, 0)]]));
 
@@ -588,10 +915,26 @@ describe('PresenceModifierBridge', () => {
 
     expect(calls).toContainEqual({ kind: 'clean' });
     expect(calls).toContainEqual({
-      kind: 'box', id: 1, x: 0, y: 0, w: 10, h: 10, rotation: 0, skew: 0, flipHorizontal: false,
+      kind: 'box',
+      id: 1,
+      x: 0,
+      y: 0,
+      w: 10,
+      h: 10,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: false,
     });
     expect(calls).toContainEqual({
-      kind: 'box', id: 2, x: 5, y: 5, w: 20, h: 20, rotation: 0, skew: 0, flipHorizontal: false,
+      kind: 'box',
+      id: 2,
+      x: 5,
+      y: 5,
+      w: 20,
+      h: 20,
+      rotation: 0,
+      skew: 0,
+      flipHorizontal: false,
     });
     // Exactly: one clean + two boxes.
     expect(calls).toHaveLength(3);
@@ -625,7 +968,9 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
-    bridge.apply(presence('resize', [['unknown', boxOverride(0, 0, 10, 10, 0)]]));
+    bridge.apply(
+      presence('resize', [['unknown', boxOverride(0, 0, 10, 10, 0)]]),
+    );
 
     // Only the clean fired — the unresolvable id produced no box call.
     expect(calls).toEqual([{ kind: 'clean' }]);
@@ -633,7 +978,11 @@ describe('PresenceModifierBridge', () => {
 
   it('skips a drag id whose base box is unknown (no delta computable)', () => {
     const { sink, calls } = recordingSink();
-    const bridge = createPresenceModifierBridge(sink, resolver, () => undefined);
+    const bridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      () => undefined,
+    );
 
     bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]]));
 
@@ -644,7 +993,11 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     // base resolver returns undefined → no fallback dims available, and the
     // override carries no transform → nothing supplies the box dims.
-    const bridge = createPresenceModifierBridge(sink, resolver, () => undefined);
+    const bridge = createPresenceModifierBridge(
+      sink,
+      resolver,
+      () => undefined,
+    );
 
     bridge.apply(presence('resize', [['a', {}]]));
 
@@ -673,16 +1026,24 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
     // Gesture A: drag on 'a' (translation modifier).
-    bridge.apply(presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]], 'gesture-A'));
+    bridge.apply(
+      presence('drag', [['a', boxOverride(15, 26, 40, 50, 0)]], 'gesture-A'),
+    );
     calls.length = 0;
 
     // Gesture B, next frame, SAME node, different kind (corner-radius).
     bridge.apply(
-      presence('corner-radius', [['a', { cornerRadius: { cornerRadius: uniformValue(8) } }]], 'gesture-B'),
+      presence(
+        'corner-radius',
+        [['a', { cornerRadius: { cornerRadius: uniformValue(8) } }]],
+        'gesture-B',
+      ),
     );
 
     expect(calls[0]).toEqual({ kind: 'clean' });
-    expect(calls.slice(1)).toEqual([{ kind: 'corner', id: 1, r0: 8, r1: 8, r2: 8, r3: 8 }]);
+    expect(calls.slice(1)).toEqual([
+      { kind: 'corner', id: 1, r0: 8, r1: 8, r2: 8, r3: 8 },
+    ]);
   });
 
   it('re-applying an identical presence on the next frame emits zero FFI calls', () => {
@@ -705,11 +1066,35 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
       ({ a: 1, b: 2, c: 3 })[id as 'a' | 'b' | 'c'];
     const threeBase = (id: string): BaseLocalBox | undefined =>
       (
-        {
-          a: { x: 10, y: 20, width: 40, height: 50, rotation: 0, skew: 0, flipHorizontal: false },
-          b: { x: 100, y: 200, width: 80, height: 90, rotation: 0, skew: 0, flipHorizontal: false },
-          c: { x: 5, y: 5, width: 10, height: 10, rotation: 0, skew: 0, flipHorizontal: false },
-        } as Record<string, BaseLocalBox>
+        ({
+          a: {
+            x: 10,
+            y: 20,
+            width: 40,
+            height: 50,
+            rotation: 0,
+            skew: 0,
+            flipHorizontal: false,
+          },
+          b: {
+            x: 100,
+            y: 200,
+            width: 80,
+            height: 90,
+            rotation: 0,
+            skew: 0,
+            flipHorizontal: false,
+          },
+          c: {
+            x: 5,
+            y: 5,
+            width: 10,
+            height: 10,
+            rotation: 0,
+            skew: 0,
+            flipHorizontal: false,
+          },
+        }) as Record<string, BaseLocalBox>
       )[id];
     const bridge = createPresenceModifierBridge(sink, threeResolver, threeBase);
 

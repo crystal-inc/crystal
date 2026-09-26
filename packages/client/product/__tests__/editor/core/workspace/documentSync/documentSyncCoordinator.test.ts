@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { expect, it, vi } from 'vitest';
+import { stubRequestSession } from '../../../../features/auth/_requestAuthorization';
 import {
   DocumentSyncOutbox,
   type OutboxRecord,
@@ -732,7 +733,7 @@ it('exposes exact commit error codes for renewal without conflating auth denial'
   const http = createDocumentSyncHttp({
     baseUrl: 'https://server',
     getAccountId: () => 'a',
-    session: { getCsrfToken: async () => 'csrf', invalidate: vi.fn() },
+    session: stubRequestSession(),
     fetch: vi.fn(
       async () =>
         new Response(JSON.stringify({ error: 'UPLOAD_ACCESS_DENIED' }), {

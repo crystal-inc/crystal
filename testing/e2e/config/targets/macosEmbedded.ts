@@ -22,6 +22,10 @@ import {
   NATIVE_E2E_OWNED_EXECUTABLE_PATHS,
 } from '../nativeE2EArtifact.ts';
 import { terminateExactExecutableProcessSet } from '../nativeAppProcess.ts';
+import {
+  nativeAccountLifecycle,
+  nativeSessionWorkerHooks,
+} from '../nativeSession.ts';
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
   browserName: 'tauri';
@@ -55,6 +59,13 @@ const capabilities = {
   browserName: 'tauri',
   'tauri:options': { application: NATIVE_E2E_APP_EXECUTABLE_PATH },
 } satisfies TauriEmbeddedCapabilities;
+const initializeWorker = baseConfig.before;
+if (typeof initializeWorker !== 'function') {
+  throw new Error('The shared WDIO config must initialize each worker with one before hook');
+}
+const nativeAccount = nativeAccountLifecycle();
+const nativeSession = nativeSessionWorkerHooks(target);
+
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   maxInstances: 1,
@@ -81,11 +92,26 @@ export const config: WebdriverIO.Config = {
     ],
   ],
   capabilities: [capabilities],
-  async onPrepare(): Promise<void> {
+  async onPrepare(launcherConfig): Promise<void> {
     assertPackagedNativeBundle();
     await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+    await nativeAccount.prepare(launcherConfig.specs ?? []);
   },
   async onComplete(): Promise<void> {
-    await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+    try {
+      await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
+    } finally {
+      await nativeAccount.complete();
+    }
+  },
+  async before(capabilities, specs, browser): Promise<void> {
+    await initializeWorker(capabilities, specs, browser);
+    nativeSession.rememberSpecs(specs);
+  },
+  async beforeSuite(): Promise<void> {
+    await nativeSession.ensureSignedIn();
+  },
+  async after(): Promise<void> {
+    await nativeSession.signOut();
   },
 };

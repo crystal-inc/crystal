@@ -20,6 +20,7 @@ import {
   ORDINARY_CREATION_SPECS,
   ORDINARY_PRODUCT_SPECS,
   RENDERER_SPECS,
+  AUTH_SPECS,
 } from './_expectedProductSpecs.ts';
 
 test("components resolves the instance property override contracts", () => {
@@ -45,7 +46,7 @@ test("smoke resolves exactly the complete Frame creation contract", () => {
   );
 });
 
-test("editor resolves its product contracts and full also includes renderer parity", () => {
+test("editor resolves its product contracts and full also includes renderer parity and auth", () => {
   assert.deepEqual(
     resolveSpecSelection({ kind: "suites", names: ["editor"] }, WEB_TARGET),
     ORDINARY_PRODUCT_SPECS,
@@ -56,6 +57,7 @@ test("editor resolves its product contracts and full also includes renderer pari
       ...ORDINARY_PRODUCT_SPECS,
       ...DESIGN_AGENT_SPECS,
       ...RENDERER_SPECS,
+      ...AUTH_SPECS,
     ].toSorted(),
   );
 });
@@ -84,6 +86,7 @@ test("multi-suite selection unions overlapping suites exactly once", () => {
       ...ORDINARY_PRODUCT_SPECS,
       ...DESIGN_AGENT_SPECS,
       ...RENDERER_SPECS,
+      ...AUTH_SPECS,
     ].toSorted(),
   );
 });
@@ -144,6 +147,7 @@ test("unknown suites list only current canonical names", () => {
         "tokens",
         "design-agent",
         "renderer",
+        "auth",
       ]);
       return true;
     },

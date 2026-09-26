@@ -68,6 +68,132 @@ function setup(commit?: CanvasStateProvider['commit']) {
 }
 
 describe('NodeLiveEditSession', () => {
+  it('publishes one coherent presence frame for a batch preview', () => {
+    const { localScene, presence, state } = setup();
+    const publish = vi.spyOn(presence, 'setLocalPresence');
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('batch-preview')),
+      overlay: 'presence',
+      gestureId: 'batch-preview',
+      kind: 'drag',
+    });
+
+    session.begin();
+    session.previewBatch([
+      {
+        kind: 'node',
+        id: 'rect-a',
+        patch: {
+          transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+        },
+      },
+      {
+        kind: 'node',
+        id: 'rect-b',
+        patch: {
+          transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
+        },
+      },
+    ]);
+
+    expect(publish).toHaveBeenCalledOnce();
+    expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a', 'rect-b']);
+    expect(
+      presence.getLocalPresence()?.overrides.get('rect-a')?.transform,
+    ).toMatchObject({
+      x: 10,
+      y: 20,
+    });
+    expect(
+      presence.getLocalPresence()?.overrides.get('rect-b')?.transform,
+    ).toMatchObject({
+      x: 30,
+      y: 40,
+    });
+
+    session.cancel();
+  });
+
+  it('replaces a coherent batch so omitted nodes cannot keep stale overrides', () => {
+    const { localScene, presence, state } = setup();
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('shrinking-batch')),
+      overlay: 'presence',
+      gestureId: 'shrinking-batch',
+      kind: 'drag',
+    });
+    const transform = (x: number) => ({
+      x,
+      y: 0,
+      width: 100,
+      height: 100,
+      rotation: 0,
+    });
+
+    session.begin();
+    session.previewBatch([
+      { kind: 'node', id: 'rect-a', patch: { transform: transform(10) } },
+      { kind: 'node', id: 'rect-b', patch: { transform: transform(20) } },
+    ]);
+    const firstFrame = presence.getLocalPresence();
+    session.previewBatch([
+      { kind: 'node', id: 'rect-a', patch: { transform: transform(30) } },
+    ]);
+
+    expect(presence.getLocalPresence()?.nodeIds).toEqual(['rect-a']);
+    expect(presence.getLocalPresence()?.overrides.has('rect-b')).toBe(false);
+    expect(
+      presence.getLocalPresence()?.overrides.get('rect-a')?.transform?.x,
+    ).toBe(30);
+    expect(firstFrame?.nodeIds).toEqual(['rect-a', 'rect-b']);
+    expect(firstFrame?.overrides.get('rect-a')?.transform?.x).toBe(10);
+    expect(firstFrame?.overrides.get('rect-b')?.transform?.x).toBe(20);
+    session.cancel();
+    expect(firstFrame?.overrides.get('rect-a')?.transform?.x).toBe(10);
+  });
+
+  it('rejects a batch atomically before publishing any partial preview', async () => {
+    const { localScene, presence, state } = setup();
+    const session = new NodeLiveEditSession({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('invalid-batch')),
+      overlay: 'presence',
+      kind: 'drag',
+    });
+    session.begin();
+
+    expect(() =>
+      session.previewBatch([
+        {
+          kind: 'node',
+          id: 'valid',
+          patch: {
+            transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+          },
+        },
+        {
+          kind: 'node',
+          id: 'invalid',
+          patch: {
+            transform: { x: 30, y: 40, width: 100, height: 100, rotation: 0 },
+          },
+          transformSpace: 'local',
+        },
+      ]),
+    ).toThrow(/transform space/i);
+    expect(presence.getLocalPresence()).toBeNull();
+
+    const finalize = vi.fn();
+    await session.commit('Rejected batch', finalize);
+    expect(finalize).not.toHaveBeenCalled();
+    expect(state.commit).not.toHaveBeenCalled();
+  });
+
   it('publishes an authored edit independently of its LocalScene render backend', () => {
     const { localScene, presence, state } = setup();
     const session = new NodeLiveEditSession({

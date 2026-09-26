@@ -89,7 +89,7 @@ async function collect(
 }
 
 describe('readCanonicalUpdates', () => {
-  it('reads contiguous pages with credentials, no-store, no redirects and the abort signal', async () => {
+  it('reads contiguous pages through the host fetch with no-store, no redirects and the abort signal', async () => {
     const items = chain([
       { serverSeq: 6, bytes: new Uint8Array([1, 2]) },
       { serverSeq: 7, bytes: new Uint8Array([3]) },
@@ -120,7 +120,6 @@ describe('readCanonicalUpdates', () => {
     expect(fetcher).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
-        credentials: 'include',
         cache: 'no-store',
         redirect: 'error',
         signal: controller.signal,
@@ -148,7 +147,6 @@ describe('readCanonicalUpdates', () => {
       `${origin}/rpc/documents/document-1/updates/6?generation=3`,
     );
     expect(fetcher.mock.calls[1]![1]).toMatchObject({
-      credentials: 'include',
       cache: 'no-store',
       redirect: 'error',
     });

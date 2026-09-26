@@ -303,6 +303,15 @@ pub fn run() {
         // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
+        // The session refresh token, kept in the Keychain under this build's
+        // bundle identifier.
+        .plugin(tauri_plugin_crystal_credentials::init())
+        // Provider sign-in: the provider's pages open in the system browser,
+        // where the user's own password manager and passkeys work and the app
+        // never sees the provider credential; the server then hands the result
+        // back through a `crystal-auth://callback` deep link.
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
         .manage(AppState {
             host: Mutex::new(None),
             detached_sessions: production_detached_sessions(),
@@ -358,6 +367,13 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
                 let window = app.get_webview_window("main").expect("main window");
+                #[cfg(target_os = "macos")]
+                // Keep the WebView transparent for the Metal canvas, but give the native
+                // window an opaque fallback. A failed top-level navigation can replace
+                // the app document with unstyled JSON before React can draw a background.
+                <tauri::WebviewWindow as AsRef<tauri::Webview>>::as_ref(&window)
+                    .window()
+                    .set_background_color(Some(tauri::utils::config::Color(248, 249, 251, 255)))?;
                 let scale = window.scale_factor().unwrap_or(2.0);
                 // `inner_size` is device (physical) pixels — the drawable, the
                 // screen surface, and the viewport all work in device px.
@@ -477,6 +493,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::frame_commit,
+            commands::frame_presentation,
             commands::read_presentation_state,
             commands::resize_surface,
             commands::set_debug_tiles,

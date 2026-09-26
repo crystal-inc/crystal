@@ -21,7 +21,7 @@
 // tile painting), the work sites bump their counters across the frame, and the
 // consumer snapshots the whole struct with `frame_metrics()` after the frame.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// One render frame's measurement counters. All fields are plain integers,
 /// `Default`-zeroed at frame start. A `Copy` snapshot is handed out by
@@ -164,7 +164,9 @@ pub struct FrameMetrics {
     /// Wall-clock microseconds spent in `apply_deltas` since the last frame
     /// reset. Measured with the injected `Clock` (native `Instant`, wasm
     /// `emscripten_get_now`). Accumulates across every `apply_deltas` between two
-    /// `reset_frame_metrics()` calls.
+    /// `reset_frame_metrics()` calls. Delta application happens between render
+    /// calls, so its timing first accumulates in a pending bucket and is transferred
+    /// into exactly the next frame at reset time.
     pub delta_apply_us: u32,
     // ── PER-PASS FRAME TIMING (dev-tools profiler foundation) ────────────────
     //
@@ -308,7 +310,8 @@ impl FrameMetrics {
     /// clock granularity (each pass rounds its own sub-µs tail up), and a "-3 µs"
     /// residual is noise dressed as a finding.
     pub fn compute_unattributed_frame_us(&self) -> u32 {
-        self.total_frame_us.saturating_sub(self.attributed_pass_us())
+        self.total_frame_us
+            .saturating_sub(self.attributed_pass_us())
     }
 }
 
@@ -462,7 +465,23 @@ pub fn now() -> std::time::Instant {
 /// it at frame start — the timing it captures is the work done since the last
 /// reset, attributed to the frame that consumes it.
 pub fn reset_frame_metrics() {
-    FRAME_METRICS.with(|m| *m.borrow_mut() = FrameMetrics::default());
+    let delta_apply_us = PENDING_DELTA_APPLY_US.with(Cell::take);
+    FRAME_METRICS.with(|m| {
+        *m.borrow_mut() = FrameMetrics {
+            delta_apply_us,
+            ..FrameMetrics::default()
+        }
+    });
+}
+
+/// Attribute delta work performed between render calls to the next frame that
+/// can make that state visible. Keeping this separate from `FRAME_METRICS` is
+/// load-bearing: the frame reset must clear the previous render's counters
+/// without erasing work performed since that frame.
+pub fn record_pending_delta_apply_us(micros: u32) {
+    PENDING_DELTA_APPLY_US.with(|pending| {
+        pending.set(pending.get().saturating_add(micros));
+    });
 }
 
 /// Snapshot the current per-frame counters (a `Copy`, so the consumer holds no
@@ -491,6 +510,7 @@ pub fn with_metrics(f: impl FnOnce(&mut FrameMetrics)) {
 // call, in case a caller keeps resending the same malformed buffer).
 thread_local! {
     static DELTA_ERROR_COUNT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static PENDING_DELTA_APPLY_US: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Bump the cumulative (session-lifetime) count of `apply_deltas` calls that
@@ -670,7 +690,7 @@ mod tests {
     /// the thread-local starts zeroed. We still reset explicitly to be robust to
     /// any harness that reuses a thread.
     #[test]
-    fn reset_zeroes_every_counter() {
+    fn reset_zeroes_every_current_frame_counter() {
         bump_paint_walk_nodes();
         bump_save_layers(3);
         bump_effect_rebakes(2);
@@ -688,6 +708,31 @@ mod tests {
         });
         reset_frame_metrics();
         assert_eq!(frame_metrics(), FrameMetrics::default());
+    }
+
+    #[test]
+    fn pending_delta_time_is_transferred_to_exactly_one_frame() {
+        reset_frame_metrics();
+        record_pending_delta_apply_us(700);
+        record_pending_delta_apply_us(534);
+
+        reset_frame_metrics();
+        assert_eq!(frame_metrics().delta_apply_us, 1_234);
+
+        reset_frame_metrics();
+        assert_eq!(frame_metrics().delta_apply_us, 0);
+    }
+
+    #[test]
+    fn pending_delta_time_saturates_before_the_frame_consumes_it() {
+        reset_frame_metrics();
+        record_pending_delta_apply_us(u32::MAX - 4);
+        record_pending_delta_apply_us(10);
+
+        reset_frame_metrics();
+        assert_eq!(frame_metrics().delta_apply_us, u32::MAX);
+
+        reset_frame_metrics();
     }
 
     #[test]
@@ -798,7 +843,10 @@ mod tests {
         std::hint::black_box(acc);
         // Can't assert a tight bound (wall time is environment-dependent), only
         // that a non-trivial interval registers as nonzero µs.
-        assert!(elapsed_us(start) > 0, "a real interval must register nonzero µs");
+        assert!(
+            elapsed_us(start) > 0,
+            "a real interval must register nonzero µs"
+        );
     }
 
     #[test]

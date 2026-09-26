@@ -28,7 +28,7 @@ import {
 } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import { MIN_DRAG_THRESHOLD } from '../../config';
+import { exceedsDragThreshold } from '../helpers/DragTracker';
 import { instanceAwareNodeBounds } from '../../selection/projectSceneSelection';
 
 export interface MarqueeState {
@@ -127,7 +127,9 @@ export class MarqueeInteraction implements CanvasInteraction {
     const mw = Math.abs(this.state.currentX - this.state.startX);
     const mh = Math.abs(this.state.currentY - this.state.startY);
 
-    if (mw < MIN_DRAG_THRESHOLD && mh < MIN_DRAG_THRESHOLD) return;
+    if (!exceedsDragThreshold(mw, mh, this.context.state.getViewport().scale)) {
+      return;
+    }
 
     const graph = this.context.state.getGraph();
     const nodeBounds = instanceAwareNodeBounds(

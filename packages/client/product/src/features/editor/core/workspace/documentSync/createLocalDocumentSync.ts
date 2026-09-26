@@ -17,7 +17,8 @@ export function createLocalDocumentSync(input: {
     return snapshot.status === 'authenticated' ? snapshot.principal : null;
   };
   const authority = {
-    ...input,
+    baseUrl: input.baseUrl,
+    session: input.session,
     getAccountId: () => principal()?.userId ?? null,
   };
   return createDocumentSyncRuntime({

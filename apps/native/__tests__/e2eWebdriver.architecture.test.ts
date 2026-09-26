@@ -97,6 +97,11 @@ describe('test-only embedded WebDriver', () => {
                 'dialog:default',
                 'fs:allow-read-file',
                 'fs:allow-write-file',
+                // The E2E list REPLACES the app's, so provider sign-in's opener grant is restated.
+                {
+                  identifier: 'opener:allow-open-url',
+                  allow: [{ url: 'https://*' }, { url: 'http://*' }],
+                },
                 'wdio:default',
                 'wdio-webdriver:default',
                 'crystal-e2e-runtime:allow-runtime-identity',

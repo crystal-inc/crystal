@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import type { RpcSessionAuthority } from '@/features/auth/authSession';
 import {
+  createAuthorizedFetch,
+  type SendRequest,
+} from '@/features/auth/authorizedFetch';
+import {
   DocumentSyncOutbox,
   type OutboxRecord,
   type SeedInput,
@@ -263,7 +267,7 @@ export function createDocumentSyncHttp(input: {
   baseUrl: string;
   session: RpcSessionAuthority;
   getAccountId(): string | null;
-  fetch?: typeof globalThis.fetch;
+  fetch?: SendRequest;
 }): Pick<Dependencies, 'createTicket' | 'commit'> {
   const base = new URL(input.baseUrl);
   async function request(
@@ -272,25 +276,30 @@ export function createDocumentSyncHttp(input: {
     body: unknown,
     signal: AbortSignal,
   ): Promise<unknown> {
-    const csrf = await input.session.getCsrfToken();
-    signal.throwIfAborted();
-    if (input.getAccountId() !== record.accountId)
-      throw new Error('The upload account changed.');
-    const response = await (input.fetch ?? globalThis.fetch)(
+    const assertAccount = () => {
+      signal.throwIfAborted();
+      if (input.getAccountId() !== record.accountId)
+        throw new Error('The upload account changed.');
+    };
+    // Fenced again right before each send: authorizing may wait on a rotation.
+    const fetch = createAuthorizedFetch(input.session, {
+      fetch: input.fetch,
+      beforeSend: assertAccount,
+    });
+    assertAccount();
+    const response = await fetch(
       new URL(
         `/rpc/documents/${encodeURIComponent(record.workspaceId)}/${operation}`,
         base,
       ),
       {
         method: 'POST',
-        credentials: 'include',
         signal,
-        headers: { 'content-type': 'application/json', 'x-crystal-csrf': csrf },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       },
     );
     if (!response.ok) {
-      if (response.status === 401) input.session.invalidate();
       const payload: unknown = await response.json().catch(() => null);
       const code = z.object({ error: z.string() }).safeParse(payload);
       throw Object.assign(

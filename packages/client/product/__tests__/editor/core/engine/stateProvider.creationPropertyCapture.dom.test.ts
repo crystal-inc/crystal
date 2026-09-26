@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { SelectionHandler } from '@repo/renderer';
+import { CreationHandler, SelectionHandler } from '@repo/renderer';
 import { createTestNode } from '@repo/engine/testing';
 import { WorldTransformCache, type Point } from '@repo/engine/geometry';
 import { nodeSceneTarget } from '@repo/engine/scene';
@@ -281,5 +281,71 @@ describe('CanvasStateProvider creation-property capture — real canvas gestures
     detachOtherGraph();
     await harness.cleanup();
     await otherDoc.destroy();
+  });
+});
+
+describe('CanvasStateProvider creation-property capture — direct creation', () => {
+  it('remembers the released size of a drag-created frame for the next click', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'state-provider-drag-created-frame',
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    setCurrentDoc(doc);
+    useActivePageStore.getState().setActivePageId(page.id);
+    useViewportStore.setState({ x: 0, y: 0, scale: 1 });
+    const state = createStateProvider();
+    const context = interactionContext(
+      state,
+      page.sceneGraph,
+      new WorldTransformCache(),
+    );
+    const handler = new CreationHandler();
+    handler.init(context);
+    const frames = () =>
+      [...page.sceneGraph.getAllNodes().values()].filter(
+        (node) => node.type === 'frame',
+      );
+
+    state.setActiveTool('frame');
+    handler.onPointerDown(pointer('pointerdown', { x: 100, y: 100 }), context.canvas);
+    // The first move past the drag threshold inserts and selects the node at
+    // this tiny geometry; only the release carries the size the user drew.
+    await handler.onPointerMove(
+      pointer('pointermove', { x: 102, y: 102 }),
+      context.canvas,
+    );
+    await handler.onPointerMove(
+      pointer('pointermove', { x: 340, y: 260 }),
+      context.canvas,
+    );
+    await handler.onPointerUp(
+      pointer('pointerup', { x: 340, y: 260 }),
+      context.canvas,
+    );
+    expect(frames()[0]?.components.transform).toMatchObject({
+      width: 240,
+      height: 160,
+    });
+    expect(creationPropertyMemory.get('frame')).toEqual({
+      width: 240,
+      height: 160,
+    });
+
+    state.setActiveTool('frame');
+    handler.onPointerDown(pointer('pointerdown', { x: 600, y: 400 }), context.canvas);
+    await handler.onPointerUp(
+      pointer('pointerup', { x: 600, y: 400 }),
+      context.canvas,
+    );
+    expect(frames()[1]?.components.transform).toMatchObject({
+      width: 240,
+      height: 160,
+    });
+
+    handler.destroy();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
   });
 });

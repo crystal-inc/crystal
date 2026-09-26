@@ -55,6 +55,43 @@ export interface NativeFrameDiagnosticAnalysis {
   readonly queueEvents: readonly NativeQueueEvent[];
 }
 
+export interface NativeFunctionHotspot {
+  readonly name: string;
+  readonly calls?: NativeMetricSummary;
+  readonly inclusiveUs?: NativeMetricSummary;
+  readonly selfUs?: NativeMetricSummary;
+  readonly maxUs?: NativeMetricSummary;
+}
+
+export interface NativePhaseHotspot {
+  readonly name: string;
+  readonly timing: NativeMetricSummary;
+}
+
+export interface NativeQueueSummary {
+  readonly events: number;
+  readonly originalWaitMs: NativeMetricSummary;
+  readonly survivingWaitMs: NativeMetricSummary;
+  readonly serviceMs?: NativeMetricSummary;
+  readonly totalAgeMs: NativeMetricSummary;
+  readonly backlogAtEnqueue: NativeMetricSummary;
+  readonly pendingAtDispatch?: NativeMetricSummary;
+  readonly coalescedTotal: NativeMetricSummary;
+}
+
+export interface NativeFrameDiagnosticSummary {
+  readonly integrity: {
+    readonly totalFrames: number;
+    readonly completeFrames: number;
+    readonly incompleteFrames: number;
+    readonly issues: readonly string[];
+  };
+  readonly nativeFrame?: NativeFrameDiagnosticAnalysis['nativeDurationPercentiles'];
+  readonly functions: readonly NativeFunctionHotspot[];
+  readonly phases: readonly NativePhaseHotspot[];
+  readonly frameCommitQueue?: NativeQueueSummary;
+}
+
 interface Sample {
   subjectId: number;
   score: number;
@@ -374,5 +411,116 @@ export function analyzeNativeFrameDiagnostics(
       : {}),
     phasePercentiles,
     queueEvents,
+  };
+}
+
+const FUNCTION_METRIC =
+  /^function\.([^.]+)\.(calls|inclusive_us|self_us|max_us)$/;
+
+/**
+ * Turns the loss-aware raw analysis into the short report used while profiling.
+ * Function rows are ranked by exclusive p95 time, because inclusive timing
+ * double-counts nested scopes and cannot identify the owner of work by itself.
+ * Queue age stays separate from renderer time so a blocked IPC request cannot
+ * be mistaken for slow drawing.
+ */
+export function summarizeNativeFrameDiagnostics(
+  report: NativeFrameDiagnosticAnalysis,
+  limit = 15,
+): NativeFrameDiagnosticSummary {
+  if (!Number.isSafeInteger(limit) || limit <= 0) {
+    throw new RangeError('summary limit must be a positive integer');
+  }
+
+  const byFunction = new Map<string, NativeFunctionHotspot>();
+  for (const [metricName, value] of Object.entries(report.phasePercentiles)) {
+    const match = FUNCTION_METRIC.exec(metricName);
+    if (!match) continue;
+    const [, name, field] = match;
+    const previous = byFunction.get(name!) ?? { name: name! };
+    const property = {
+      calls: 'calls',
+      inclusive_us: 'inclusiveUs',
+      self_us: 'selfUs',
+      max_us: 'maxUs',
+    }[field!] as 'calls' | 'inclusiveUs' | 'selfUs' | 'maxUs';
+    byFunction.set(name!, { ...previous, [property]: value });
+  }
+
+  const functions = [...byFunction.values()]
+    .filter((entry) => (entry.calls?.p95 ?? 0) > 0)
+    .sort(
+      (left, right) =>
+        (right.selfUs?.p95 ?? 0) - (left.selfUs?.p95 ?? 0) ||
+        (right.inclusiveUs?.p95 ?? 0) - (left.inclusiveUs?.p95 ?? 0) ||
+        left.name.localeCompare(right.name),
+    )
+    .slice(0, limit);
+
+  const phases = Object.entries(report.phasePercentiles)
+    .filter(
+      ([name, value]) => !name.startsWith('function.') && value.unit === 'us',
+    )
+    .map(([name, timing]) => ({ name, timing }))
+    .sort(
+      (left, right) =>
+        right.timing.p95 - left.timing.p95 ||
+        left.name.localeCompare(right.name),
+    )
+    .slice(0, limit);
+
+  // phase 2 = fulfilled, command class 1 = frame_commit (schema site 18).
+  const frameCommits = report.queueEvents.filter(
+    (event) => event.phase === 2 && event.commandClass === 1,
+  );
+  const service = frameCommits.flatMap((event) =>
+    event.ipcServiceMs === undefined ? [] : [event.ipcServiceMs],
+  );
+  const pending = frameCommits.flatMap((event) =>
+    event.pendingAtDispatch === undefined ? [] : [event.pendingAtDispatch],
+  );
+  const frameCommitQueue = frameCommits.length
+    ? {
+        events: frameCommits.length,
+        originalWaitMs: summarize(
+          frameCommits.map((event) => event.originalWaitMs),
+          'ms',
+        ),
+        survivingWaitMs: summarize(
+          frameCommits.map((event) => event.survivingWaitMs),
+          'ms',
+        ),
+        ...(service.length ? { serviceMs: summarize(service, 'ms') } : {}),
+        totalAgeMs: summarize(
+          frameCommits.map((event) => event.totalAgeMs),
+          'ms',
+        ),
+        backlogAtEnqueue: summarize(
+          frameCommits.map((event) => event.backlogAtEnqueue),
+          'count',
+        ),
+        ...(pending.length
+          ? { pendingAtDispatch: summarize(pending, 'count') }
+          : {}),
+        coalescedTotal: summarize(
+          frameCommits.map((event) => event.coalescedTotal),
+          'count',
+        ),
+      }
+    : undefined;
+
+  return {
+    integrity: {
+      totalFrames: report.frames.length,
+      completeFrames: report.frames.length - report.incompleteFrameCount,
+      incompleteFrames: report.incompleteFrameCount,
+      issues: report.issues,
+    },
+    ...(report.nativeDurationPercentiles
+      ? { nativeFrame: report.nativeDurationPercentiles }
+      : {}),
+    functions,
+    phases,
+    ...(frameCommitQueue ? { frameCommitQueue } : {}),
   };
 }

@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceAppShell } from '@/features/workspace-dashboard';
 import { AppShell } from '@/shared/app-shell';
 import { RouterProvider } from '@/navigation/RouterProvider';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AuthServicesProvider } from '@/features/auth/core/authServices';
+import { signedInProductAuth } from '../../auth/_testProductRuntime';
 
 const navigation = vi.hoisted(() => ({
   route: { screen: 'dashboard' } as const,
@@ -37,23 +40,31 @@ afterEach(() => {
 });
 
 function DashboardShell() {
+  const auth = signedInProductAuth();
+  // The sidebar's account menu reads the session, as it does inside the product's boundary.
   return (
     <RouterProvider>
-      <WorkspaceAppShell
-        route={{ screen: 'dashboard' }}
-        titlebar={
-          <AppShell.TopBar aria-label='Workspace titlebar'>
-            <h1>Dashboard</h1>
-          </AppShell.TopBar>
-        }
-      >
-        <section
-          aria-label='Dashboard'
-          className='flex h-full min-h-0 w-full flex-col'
-        >
-          <div className='min-h-0 flex-1 overflow-y-auto'>Dashboard content</div>
-        </section>
-      </WorkspaceAppShell>
+      <QueryClientProvider client={new QueryClient()}>
+        <AuthServicesProvider session={auth.session} api={auth.api}>
+          <WorkspaceAppShell
+            route={{ screen: 'dashboard' }}
+            titlebar={
+              <AppShell.TopBar aria-label='Workspace titlebar'>
+                <h1>Dashboard</h1>
+              </AppShell.TopBar>
+            }
+          >
+            <section
+              aria-label='Dashboard'
+              className='flex h-full min-h-0 w-full flex-col'
+            >
+              <div className='min-h-0 flex-1 overflow-y-auto'>
+                Dashboard content
+              </div>
+            </section>
+          </WorkspaceAppShell>
+        </AuthServicesProvider>
+      </QueryClientProvider>
     </RouterProvider>
   );
 }
@@ -83,9 +94,7 @@ describe('WorkspaceAppShell', () => {
     expect(
       screen.queryByRole('complementary', { name: 'Side panel' }),
     ).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: /side panel/i }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: /side panel/i })).toBeNull();
     expect(workSurfaces).toHaveLength(1);
     expect(
       titlebar.contains(
