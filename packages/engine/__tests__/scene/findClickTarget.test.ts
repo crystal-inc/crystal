@@ -165,3 +165,58 @@ describe('findClickTarget — a group is an atomic selection unit', () => {
     expect(findClickTarget(graph, leaf.id, new Set())).toBe(g.id);
   });
 });
+
+describe('findClickTarget — a container holding the selection is entered', () => {
+  // Frame A > Frame B > {Rect C, Rect C2}; Frame A > Frame B2 > Rect X. C is selected.
+  function nested() {
+    const graph = createStandaloneSceneGraph();
+    const box = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+    const a = createNode('frame', { transform: box });
+    const b = createNode('frame', { transform: box });
+    const c = createNode('rect', { transform: box });
+    const c2 = createNode('rect', { transform: box });
+    const b2 = createNode('frame', { transform: box });
+    const x = createNode('rect', { transform: box });
+    graph.addNode(a);
+    graph.addNode(b, a.id);
+    graph.addNode(c, b.id);
+    graph.addNode(c2, b.id);
+    graph.addNode(b2, a.id);
+    graph.addNode(x, b2.id);
+    return { graph, a, b, c, c2, b2, x, selected: new Set([c.id]) };
+  }
+
+  it('keeps the selected element under the pointer instead of climbing to its frame', () => {
+    const { graph, c, selected } = nested();
+    expect(findClickTarget(graph, c.id, selected)).toBe(c.id);
+  });
+
+  it('reaches a sibling of the selected element directly', () => {
+    const { graph, c2, selected } = nested();
+    expect(findClickTarget(graph, c2.id, selected)).toBe(c2.id);
+  });
+
+  it('still reaches the frame itself where nothing else is under the pointer', () => {
+    const { graph, b, selected } = nested();
+    expect(findClickTarget(graph, b.id, selected)).toBe(b.id);
+  });
+
+  it('drills a branch that does not hold the selection one level at a time', () => {
+    const { graph, x, b2, selected } = nested();
+    expect(findClickTarget(graph, x.id, selected)).toBe(b2.id);
+  });
+
+  it('opens a group once something inside it is selected', () => {
+    const graph = createStandaloneSceneGraph();
+    const box = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+    const group = createNode('group', { transform: box });
+    const first = createNode('rect', { transform: box });
+    const second = createNode('rect', { transform: box });
+    graph.addNode(group);
+    graph.addNode(first, group.id);
+    graph.addNode(second, group.id);
+    expect(findClickTarget(graph, second.id, new Set([first.id]))).toBe(
+      second.id,
+    );
+  });
+});
