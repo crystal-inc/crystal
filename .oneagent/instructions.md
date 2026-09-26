@@ -161,6 +161,7 @@ Use the single shared domain context under `.oneagent/context/`. See
 - Domain hooks (`core/hooks/`) wrap Zustand stores — components never import stores directly
 - Templates (`templates/`) compose shared compounds into layouts — swapping template = swapping UI style
 - React 19 patterns: `use()` instead of `useContext()`, ref as regular prop, no `forwardRef`
+- Don't add `Object.freeze` by default — in ~95% of cases it adds nothing, because TypeScript `readonly` types already express immutability. Use it only when there is genuinely no other way to protect shared runtime state.
 
 ## Debugging with Editor Devtools
 

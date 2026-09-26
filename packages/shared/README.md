@@ -80,6 +80,20 @@ a byte budget without materializing the string. `sha256` is hand-rolled, so the
 module has zero imports — that is what lets it live in the zero-dependency
 package and be used by a backend that must not pull in the design engine.
 
+**Async SHA-256 and hex.** `sha256Async(bytes)` is the native Web Crypto
+digest for large binary content (document updates, blobs, fonts, evidence),
+returning the same lower-case hex as `sha256`, without a prefix — callers add
+`sha256:` where their wire format needs it. It throws
+`SHA256_DIGEST_UNAVAILABLE` when `crypto.subtle` is missing (insecure
+context). `bytesToHex(bytes)` is the one bytes → lower-case hex encoder:
+
+```ts
+import { bytesToHex, sha256Async } from '@repo/shared';
+
+await sha256Async(bytes); // 'ba7816bf…' — equal to sha256(bytes)
+bytesToHex(new Uint8Array([0, 255])); // '00ff'
+```
+
 **React hooks:**
 
 ```ts

@@ -34,7 +34,7 @@ function createSession(initial: BrowserAuthSnapshot) {
     requireRequestAuthorization: () => authorization,
     reauthorize: async () => null,
     requireRealtimeProtocols: async () => [
-      'crystal-workspace-v1',
+      'crystal-workspace-v2',
       'csrf-proof',
     ],
     reauthorizeRealtimeProtocols: async () => null,

@@ -5,10 +5,18 @@ const SHA_256 = /^sha256:[0-9a-f]{64}$/;
 export type WorkspaceConnectivityV1 =
   | 'connecting'
   | 'online'
+  /** Connected, but the head has been behind an advertised target too long. */
+  | 'degraded'
   | 'reconnecting'
   | 'offline'
   | 'revoked'
   | 'failed';
+
+/** Why sync stopped, when the server named a reason worth telling the user. */
+export type WorkspaceSyncFailureV1 = 'document-integrity' | 'protocol-retired';
+
+/** Why sync stopped (`failed`) or was refused (`revoked`). */
+export type WorkspaceSyncReasonV1 = WorkspaceSyncFailureV1 | 'session-ended';
 
 export type AuthoritativeWorkspaceHeadV1 = Readonly<{
   serverSequence: number;
@@ -21,6 +29,8 @@ export type WorkspaceHeadSnapshotV1 = Readonly<{
   serverSequence: number | null;
   stateHash: string | null;
   connectivity: WorkspaceConnectivityV1;
+  /** Set only while `connectivity` is `failed` or `revoked`. */
+  syncFailure: WorkspaceSyncReasonV1 | null;
   lastDesignAgentReceipt: DesignAgentCommitReceiptV1 | null;
 }>;
 
@@ -50,7 +60,10 @@ export type AppliedWorkspaceAuthorityV1 = Readonly<{
 export interface WorkspaceHeadController {
   readonly store: WorkspaceHeadStore;
   publishApplied(authority: AppliedWorkspaceAuthorityV1): void;
-  setConnectivity(connectivity: WorkspaceConnectivityV1): void;
+  setConnectivity(
+    connectivity: WorkspaceConnectivityV1,
+    failure?: WorkspaceSyncReasonV1,
+  ): void;
 }
 
 export class WorkspaceHeadUnavailableError extends Error {
@@ -99,6 +112,7 @@ export function createWorkspaceHeadController(
     serverSequence: null,
     stateHash: null,
     connectivity: 'connecting',
+    syncFailure: null,
     lastDesignAgentReceipt: null,
   });
   const listeners = new Set<() => void>();
@@ -205,12 +219,24 @@ export function createWorkspaceHeadController(
         serverSequence: authority.serverSequence,
         stateHash: authority.stateHash,
         connectivity: 'online',
+        syncFailure: null,
         lastDesignAgentReceipt: authority.lastDesignAgentReceipt,
       });
     },
-    setConnectivity(connectivity: WorkspaceConnectivityV1) {
-      if (snapshot.connectivity === connectivity) return;
-      emit({ ...snapshot, connectivity });
+    setConnectivity(
+      connectivity: WorkspaceConnectivityV1,
+      failure?: WorkspaceSyncReasonV1,
+    ) {
+      const syncFailure =
+        connectivity === 'failed' || connectivity === 'revoked'
+          ? (failure ?? null)
+          : null;
+      if (
+        snapshot.connectivity === connectivity &&
+        snapshot.syncFailure === syncFailure
+      )
+        return;
+      emit({ ...snapshot, connectivity, syncFailure });
     },
   });
 }

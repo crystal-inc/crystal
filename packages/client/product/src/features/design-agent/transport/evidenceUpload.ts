@@ -2,6 +2,7 @@ import type {
   EvidenceIntendedUseV1,
   RequestEvidenceRefV1,
 } from '@repo/api-contracts';
+import { sha256Async } from '@repo/shared';
 import type { DesignRunGatewayV2 } from './designRunGateway';
 
 export type EvidenceUploadBytesInputV1 = Readonly<{
@@ -51,13 +52,7 @@ export type EvidenceUploaderDeps = Readonly<{
 }>;
 
 async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest(
-    'SHA-256',
-    bytes.slice().buffer,
-  );
-  return `sha256:${Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, '0'),
-  ).join('')}`;
+  return `sha256:${await sha256Async(bytes.slice())}`;
 }
 
 async function putEvidence(

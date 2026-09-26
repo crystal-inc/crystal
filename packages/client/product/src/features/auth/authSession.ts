@@ -1,4 +1,5 @@
 import { env } from '@/env';
+import { WORKSPACE_SUBPROTOCOLS } from '@repo/api-contracts';
 import type { SessionCarrier } from '@/platform';
 import {
   COOKIE_SESSION_CARRIER,
@@ -567,9 +568,7 @@ export function createBrowserAuthSession(
     current: RequestAuthorization,
   ): readonly [string, string] =>
     Object.freeze([
-      carrier().kind === 'bearer'
-        ? 'crystal-workspace-bearer-v1'
-        : 'crystal-workspace-v1',
+      WORKSPACE_SUBPROTOCOLS[carrier().kind].current,
       current.credential,
     ]) as readonly [string, string];
 
