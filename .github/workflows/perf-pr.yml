@@ -1,6 +1,19 @@
 name: perf
 
-on: pull_request
+on:
+  pull_request:
+    # GitHub's default pull_request activity types omit draft transitions and
+    # label changes. These events keep the job-level gates below responsive:
+    # bench starts when a PR becomes ready, while timing starts when its
+    # opt-in label is added without requiring an unrelated commit.
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
+      - labeled
+      - unlabeled
 
 concurrency:
   group: perf-${{ github.head_ref }}
@@ -12,7 +25,16 @@ permissions:
 
 jobs:
   bench:
-    if: github.event.pull_request.draft == false
+    # Label-only events normally must not repeat the full counters benchmark.
+    # Removing the explicit opt-out is the exception: it should restore both
+    # checks immediately, without requiring an unrelated commit.
+    if: >-
+      github.event.pull_request.draft == false &&
+      !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
+      (
+        (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'disable-perf-ci')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -200,8 +222,11 @@ jobs:
   timing:
     if: >-
       github.event.pull_request.draft == false &&
+      !contains(github.event.pull_request.labels.*.name, 'disable-perf-ci') &&
       contains(github.event.pull_request.labels.*.name, 'perf-timing')
     runs-on: ubuntu-latest
+    env:
+      PERF_TIMING_REPEAT: 200
     # Decision rule (brief step 2): drop this gate once a live run shows
     # timing adding <5min beyond the counters job; else keep it opt-in.
     # Local total ~8min (see below) — unmeasured on a runner; keep the gate.
@@ -241,7 +266,7 @@ jobs:
         run: |
           pnpm --filter @repo/perf perf \
             --script hover --script drag-one --script marquee \
-            --scene mixed-1506 --repeat 200 --json "$BASE_JSON"
+            --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$BASE_JSON"
 
       # `clean: true` (the default) wipes untracked files, which is why
       # $BASE_JSON lives outside $GITHUB_WORKSPACE — this checkout must not
@@ -260,7 +285,7 @@ jobs:
         run: |
           pnpm --filter @repo/perf perf \
             --script hover --script drag-one --script marquee \
-            --scene mixed-1506 --repeat 200 --json "$HEAD_JSON"
+            --scene mixed-1506 --repeat "$PERF_TIMING_REPEAT" --json "$HEAD_JSON"
 
       # Hand-built, not `renderComment`: reusing it would inject the same
       # COMMENT_MARKER as the counters job's comment and risk patching over
@@ -274,9 +299,11 @@ jobs:
             echo "## Paired A/B timing (base vs head, this runner only)"
             echo ""
             echo "<details>"
-            echo "<summary>Timing (not compared)</summary>"
+            echo "<summary>Timing (${PERF_TIMING_REPEAT} runs per script and revision)</summary>"
             echo ""
-            echo "| Script · scene | Base ms | Head ms |"
+            echo "Each script ran **${PERF_TIMING_REPEAT} times on the base revision and ${PERF_TIMING_REPEAT} times on the head revision**. Values below are the arithmetic mean for one run. Timings are informational and do not gate the PR."
+            echo ""
+            echo "| Script · scene | Base mean ms/run | Head mean ms/run |"
             echo "| --- | --- | --- |"
             # Joined on (script, scene), never by index: the two sides are
             # separate checkouts, so a catalogue change between base and head
@@ -285,8 +312,9 @@ jobs:
               ($h[0].timing // []) | INDEX("\(.script)|\(.scene)") as $head
               | ($b[0].timing // [])[]
               | . as $row
-              | ($head["\(.script)|\(.scene)"] | if . then (.totalMs | round | tostring) else "not measured" end) as $after
-              | "| \($row.script) · \($row.scene) | \($row.totalMs | round) | \($after) |"
+              | ($head["\(.script)|\(.scene)"] | if . then (((.meanMs * 1000) | round) / 1000 | tostring) else "not measured" end) as $after
+              | (((($row.meanMs * 1000) | round) / 1000) | tostring) as $before
+              | "| \($row.script) · \($row.scene) | \($before) | \($after) |"
             '
             echo ""
             echo "</details>"

@@ -38,6 +38,12 @@ export type NativeInvokeCoalescedObserver = (
   event: NativeInvokeCoalescedEvent,
 ) => void;
 
+export type NativeInvokeArgCoalescer = (
+  key: string,
+  queuedArgs: unknown,
+  incomingArgs: unknown,
+) => unknown;
+
 /** Development-only observations; no command arguments or result data are retained. */
 export interface NativeInvokeTimingEvent {
   readonly command: string;
@@ -51,6 +57,8 @@ export interface NativeInvokeTimingEvent {
   readonly backlogAtEnqueue: number;
   readonly pendingAtDispatch: number;
   readonly coalescedTotal: number;
+  /** False when this invocation crossed a trace-session boundary. */
+  readonly recordable: boolean;
   readonly cause?: NativeInvokeCausalMetadata;
 }
 
@@ -143,14 +151,16 @@ function reportTiming(
   diagnostics: NativeInvokeDiagnostics | undefined,
   pendingAtDispatch: number,
 ): void {
-  if (!import.meta.env.DEV) return;
+  if (!import.meta.env.DEV || diagnostics === undefined) return;
   const timing = next.timing;
   if (timing === undefined || timing.settled) return;
   try {
-    if (timing.recordingToken !== diagnostics?.recordingToken()) {
+    const currentToken = diagnostics.recordingToken();
+    if (currentToken === null || currentToken === undefined) {
       next.timing = undefined;
       return;
     }
+    const recordable = timing.recordingToken === currentToken;
     const now = diagnostics.now();
     if (phase === 'dispatch') {
       timing.dispatchedAt = now;
@@ -172,6 +182,7 @@ function reportTiming(
       backlogAtEnqueue: timing.backlogAtEnqueue,
       pendingAtDispatch: timing.pendingAtDispatch,
       coalescedTotal: timing.coalescedTotal,
+      recordable,
       ...(next.causal?.surviving === undefined
         ? {}
         : { cause: next.causal.surviving }),
@@ -191,6 +202,7 @@ export class NativeInvokeQueue {
   private closed = false;
   private closedReason: unknown = undefined;
   private readonly onCoalesced: NativeInvokeCoalescedObserver | undefined;
+  private readonly coalesceArgs: NativeInvokeArgCoalescer | undefined;
 
   declare private readonly diagnostics: NativeInvokeDiagnostics | undefined;
   declare private timingSequence: number;
@@ -200,10 +212,12 @@ export class NativeInvokeQueue {
     keyFor: (command: string) => string | null,
     onCoalesced?: NativeInvokeCoalescedObserver,
     diagnostics?: NativeInvokeDiagnostics,
+    coalesceArgs?: NativeInvokeArgCoalescer,
   ) {
     this.invokeHost = invokeHost;
     this.keyFor = keyFor;
     this.onCoalesced = onCoalesced;
+    this.coalesceArgs = coalesceArgs;
     if (import.meta.env.DEV) {
       this.diagnostics = diagnostics;
       this.timingSequence = 0;
@@ -226,6 +240,7 @@ export class NativeInvokeQueue {
       for (let index = this.pending.length - 1; index >= 0; index--) {
         const queued = this.pending[index]!;
         if (queued.key === key) {
+          const coalescedArgs = this.coalesceArgs?.(key, queued.args, args);
           if (queued.causal !== undefined) {
             supersedeSurvivor(queued.causal);
             queued.causal.surviving = normalizedMetadata;
@@ -234,23 +249,26 @@ export class NativeInvokeQueue {
           }
           if (import.meta.env.DEV && queued.timing !== undefined) {
             try {
-              if (
-                queued.timing.recordingToken !==
-                this.diagnostics!.recordingToken()
-              ) {
+              const currentToken = this.diagnostics!.recordingToken();
+              if (currentToken === null) {
                 queued.timing = undefined;
               } else {
-                queued.timing.survivorAt = this.diagnostics!.now();
+                const now = this.diagnostics!.now();
+                queued.timing.recordingToken = currentToken;
+                queued.timing.survivorAt = now;
                 queued.timing.coalescedTotal += 1;
               }
             } catch {
               queued.timing = undefined;
             }
           }
-          queued.args = args;
+          queued.args = this.coalesceArgs === undefined ? args : coalescedArgs;
           return queued.promise;
         }
-        if (queued.key === null) break;
+        // Every different command/key is an ordering barrier. Replacing an
+        // older state across it would move the newer state before work that
+        // was originally enqueued first (for example, across resize_surface).
+        if (queued.key !== key) break;
       }
     }
 

@@ -77,6 +77,8 @@ const doc = await WorkspaceDoc.open({
 
 The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly — the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode). A concurrent-open coalescer ensures parallel `open()` calls on the same `workspaceId` share the same in-flight boot.
 
+A server-backed document can defer that seed. With `onFreshDocument: async () => 'await-authority'`, an empty document binds no roots, writes nothing and starts no runtime; `isAwaitingAuthority()` is true and only `ydoc`, `id`, `captureSnapshot` and `destroy` are usable. The owner then calls `completeFreshHydration('seed')` when the server reports the document missing, or `completeFreshHydration('authoritative')` once the server's state has been applied to `ydoc` (an empty state rejects with `WorkspaceAuthoritativeStateEmptyError`, code `AUTHORITATIVE_STATE_EMPTY`). `whenHydrated()` resolves when initialization completes. The option is ignored for persisted documents, and without it every fresh document seeds as before. Because `open()` is pooled per id, the first opener's policy wins.
+
 A cold doc gets a default `Page 1` and zero Token Sets. The first Token authored without a selected Set creates `Global` together with that Token in one workspace action, so undo removes both and redo restores both. Each seed guard checks `size === 0` so the hot-start path (same `bootstrapIfEmpty` runs again post-sync) doesn't double-seed when state already exists.
 
 Barrel exports from `./src/index.ts`:

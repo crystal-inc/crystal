@@ -1,5 +1,6 @@
 import * as hb from 'harfbuzzjs';
 import { fontTupleKey as keyOf } from '@repo/engine/nodes';
+import { createCacheScope, sha256Async } from '@repo/shared';
 import { loadHarfBuzz } from './loader';
 import { isCodepointCoveredByFont } from './coverageCheck';
 import { parseCssUnicodeRange } from './unicodeRange';
@@ -143,7 +144,8 @@ export interface RegisterFontOptions {
 // `FontFace` registration; the harfbuzzjs `Face`/`Font` handles are
 // FinalizationRegistry-managed
 // so they self-clean once the array reference drops.
-const registry = new Map<string, RegisteredFont[]>();
+const fontCacheScope = createCacheScope();
+const registry = fontCacheScope.map<string, RegisteredFont[]>();
 
 /**
  * Multiplier applied to `calculateActiveFontCap()` to retain shaping metadata
@@ -254,16 +256,28 @@ function evictOldestSlot(): void {
 // first Face/Font handles are leaked. Keyed by `${mapKey}|${hash}` so a
 // same-key / different-buffer pair still races to teardown the existing
 // entry once.
-const inFlight = new Map<string, Promise<string>>();
+const inFlight = fontCacheScope.map<string, Promise<string>>();
 
 const registrationListeners = new Set<(entry: RegisteredFont) => void>();
+
+// Registry entries and in-flight identities share one lifecycle generation.
+// The listener set deliberately does not: engine subscribers survive a cache
+// reset and continue receiving fonts loaded for the next workspace.
+fontCacheScope.own(() => {
+  for (const entries of registry.values()) {
+    for (const entry of entries) teardown(entry);
+  }
+  currentDocFontCount = 0;
+});
 
 /**
  * Subscribe to per-font registration events. Fires AFTER each `registerFont`
  * resolves successfully with the new entry. Consumers use it to push newly
  * available bytes to render-core and wake text layout.
  */
-export function onFontRegistered(listener: (entry: RegisteredFont) => void): () => void {
+export function onFontRegistered(
+  listener: (entry: RegisteredFont) => void,
+): () => void {
   registrationListeners.add(listener);
   return () => {
     registrationListeners.delete(listener);
@@ -292,11 +306,15 @@ export async function registerFont(
   buffer: ArrayBuffer,
   options: RegisterFontOptions = {},
 ): Promise<string> {
+  const generation = fontCacheScope.capture();
   const weight = options.weight ?? DEFAULT_WEIGHT;
   const italic = options.italic ?? DEFAULT_ITALIC;
   const subsetTag = options.subsetTag;
   const unicodeRange = options.unicodeRange;
-  const hash = await sha256Hex(buffer);
+  const hash = await sha256Async(buffer);
+  // A workspace teardown while hashing retires this registration before it
+  // owns browser/HarfBuzz resources.
+  if (!fontCacheScope.isCurrent(generation)) return hash;
 
   const mapKey = keyOf(family, weight, italic);
   // In-flight key distinguishes subset vs canonical so two concurrent
@@ -322,84 +340,100 @@ export async function registerFont(
   if (pending) return pending;
 
   const work = (async (): Promise<string> => {
-    try {
-      const current = registry.get(mapKey);
-      if (current) {
-        // Re-read inside the work fn. Two semantics depending on subsetTag:
-        //   - subsetTag UNSET (canonical): there can be only one canonical
-        //     per slot. Different-buffer canonical → tear down the old
-        //     canonical and re-register. Subset entries stay.
-        //   - subsetTag SET: append to the array as an additional subset.
-        //     If a subset with the same tag exists, replace it (different
-        //     buffer = font version bump).
-        // subsetTag === undefined → matches the (single) canonical entry;
-        // subsetTag set → matches the same-tag subset. One findIndex covers
-        // both cases (when subsetTag is undefined the predicate reduces to
-        // `e.subsetTag === undefined`).
-        const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
-        if (sameSubsetIdx >= 0) {
-          const existing = current[sameSubsetIdx]!;
-          if (
-            existing.hash === hash &&
-            Boolean(existing.isFallback) === Boolean(options.isFallback)
-          ) return existing.hash;
-          teardown(existing);
-          current.splice(sameSubsetIdx, 1);
-        }
+    const current = registry.get(mapKey);
+    if (current) {
+      // Re-read inside the work fn. Two semantics depending on subsetTag:
+      //   - subsetTag UNSET (canonical): there can be only one canonical
+      //     per slot. Different-buffer canonical → tear down the old
+      //     canonical and re-register. Subset entries stay.
+      //   - subsetTag SET: append to the array as an additional subset.
+      //     If a subset with the same tag exists, replace it (different
+      //     buffer = font version bump).
+      // subsetTag === undefined → matches the (single) canonical entry;
+      // subsetTag set → matches the same-tag subset. One findIndex covers
+      // both cases (when subsetTag is undefined the predicate reduces to
+      // `e.subsetTag === undefined`).
+      const sameSubsetIdx = current.findIndex((e) => e.subsetTag === subsetTag);
+      if (sameSubsetIdx >= 0) {
+        const existing = current[sameSubsetIdx]!;
+        if (
+          existing.hash === hash &&
+          Boolean(existing.isFallback) === Boolean(options.isFallback)
+        )
+          return existing.hash;
+        teardown(existing);
+        current.splice(sameSubsetIdx, 1);
       }
-
-      await loadHarfBuzz();
-      const blob = new hb.Blob(buffer);
-      const face = new hb.Face(blob, 0);
-      const font = new hb.Font(face);
-
-      // On failure no explicit cleanup is needed: harfbuzzjs handles use
-      // FinalizationRegistry, so GC reclaims `face` / `font` / `blob`.
-      const fontFace = await registerBrowserFontFace(family, buffer, weight, italic, unicodeRange);
-
-      const unicodeRanges = unicodeRange ? parseCssUnicodeRange(unicodeRange) : undefined;
-      const entry: RegisteredFont = {
-        family,
-        weight,
-        italic,
-        hash,
-        face,
-        font,
-        fontFace,
-        buffer,
-        subsetTag,
-        unicodeRanges,
-        defaultAxes: options.axes,
-        bundled: options.bundled,
-        ...(options.isFallback ? { isFallback: true } : {}),
-      };
-      const arr = registry.get(mapKey);
-      if (arr) {
-        arr.push(entry);
-        // Re-insert at the tail so this slot becomes MRU.
-        touchSlot(mapKey);
-      } else {
-        registry.set(mapKey, [entry]);
-      }
-      // LRU eviction: cap the slot count so a long picker-hover session
-      // doesn't accumulate dozens of ~500KB TTF buffers.
-      evictOldestSlot();
-      // Notify resource and layout consumers that a new font is ready.
-      for (const listener of registrationListeners) {
-        try {
-          listener(entry);
-        } catch (e) {
-          console.warn('fontRegistry registration listener threw', e);
-        }
-      }
-      return hash;
-    } finally {
-      inFlight.delete(inflightKey);
     }
+
+    await loadHarfBuzz();
+    const blob = new hb.Blob(buffer);
+    const face = new hb.Face(blob, 0);
+    const font = new hb.Font(face);
+
+    // On failure no explicit cleanup is needed: harfbuzzjs handles use
+    // FinalizationRegistry, so GC reclaims `face` / `font` / `blob`.
+    const fontFace = await registerBrowserFontFace(
+      family,
+      buffer,
+      weight,
+      italic,
+      unicodeRange,
+    );
+
+    const unicodeRanges = unicodeRange
+      ? parseCssUnicodeRange(unicodeRange)
+      : undefined;
+    const entry: RegisteredFont = {
+      family,
+      weight,
+      italic,
+      hash,
+      face,
+      font,
+      fontFace,
+      buffer,
+      subsetTag,
+      unicodeRanges,
+      defaultAxes: options.axes,
+      bundled: options.bundled,
+      ...(options.isFallback ? { isFallback: true } : {}),
+    };
+    // `FontFace.load()` is asynchronous. If the owning workspace cleared the
+    // cache while it ran, remove the browser registration immediately and do
+    // not let stale bytes repopulate the next workspace's registry.
+    if (!fontCacheScope.isCurrent(generation)) {
+      teardown(entry);
+      return hash;
+    }
+    const arr = registry.get(mapKey);
+    if (arr) {
+      arr.push(entry);
+      // Re-insert at the tail so this slot becomes MRU.
+      touchSlot(mapKey);
+    } else {
+      registry.set(mapKey, [entry]);
+    }
+    // LRU eviction: cap the slot count so a long picker-hover session
+    // doesn't accumulate dozens of ~500KB TTF buffers.
+    evictOldestSlot();
+    // Notify resource and layout consumers that a new font is ready.
+    for (const listener of registrationListeners) {
+      try {
+        listener(entry);
+      } catch (e) {
+        console.warn('fontRegistry registration listener threw', e);
+      }
+    }
+    return hash;
   })();
 
   inFlight.set(inflightKey, work);
-  return work;
+  try {
+    return await work;
+  } finally {
+    if (inFlight.get(inflightKey) === work) inFlight.delete(inflightKey);
+  }
 }
 
 /**
@@ -456,7 +490,11 @@ export function getCoveringFont(
   // covers everything natively). If no such entry exists, return the
   // first entry — caller's glyph will render as notdef but the
   // bookkeeping doesn't break.
-  return entries.find((e) => e.subsetTag === undefined && !e.unicodeRanges) ?? entries[0] ?? null;
+  return (
+    entries.find((e) => e.subsetTag === undefined && !e.unicodeRanges) ??
+    entries[0] ??
+    null
+  );
 }
 
 /**
@@ -581,7 +619,9 @@ export function getNearestRegistered(
   const exact = getRegistered(family, weight, italic);
   if (exact) return exact;
 
-  const sameSlant = getAllRegistered().filter((r) => r.family === family && r.italic === italic);
+  const sameSlant = getAllRegistered().filter(
+    (r) => r.family === family && r.italic === italic,
+  );
   if (sameSlant.length > 0) {
     return pickByCssWeightAlgorithm(sameSlant, weight);
   }
@@ -589,7 +629,9 @@ export function getNearestRegistered(
   // Italic was requested but none registered — fall back to non-italic of the
   // same family per CSS Fonts L4 ("matching font face" step).
   if (italic) {
-    const nonItalic = getAllRegistered().filter((r) => r.family === family && !r.italic);
+    const nonItalic = getAllRegistered().filter(
+      (r) => r.family === family && !r.italic,
+    );
     if (nonItalic.length > 0) {
       return pickByCssWeightAlgorithm(nonItalic, weight);
     }
@@ -626,8 +668,12 @@ export function getTextFallbackRegistered(
     (entry) => entry.isFallback === true && entry.subsetTag === undefined,
   );
   return (
-    fallbacks.find((entry) => entry.weight === weight && entry.italic === italic) ??
-    fallbacks.find((entry) => entry.weight === DEFAULT_WEIGHT && !entry.italic) ??
+    fallbacks.find(
+      (entry) => entry.weight === weight && entry.italic === italic,
+    ) ??
+    fallbacks.find(
+      (entry) => entry.weight === DEFAULT_WEIGHT && !entry.italic,
+    ) ??
     null
   );
 }
@@ -640,18 +686,7 @@ export function getTextFallbackRegistered(
  * here. Then clears the map.
  */
 export function clearFontRegistry(): void {
-  for (const entries of registry.values()) {
-    for (const entry of entries) teardown(entry);
-  }
-  registry.clear();
-  // Drop any in-flight registration slots so a subsequent `registerFont` for
-  // the same key actually re-runs instead of returning the prior (stale)
-  // promise.
-  inFlight.clear();
-  // Drop the doc-count signal so cap math returns to baseline. Tests
-  // depend on this; production also benefits if a full teardown ever
-  // gets paired with a re-bootstrap that won't re-call `setCurrentDocFontCount`.
-  currentDocFontCount = 0;
+  fontCacheScope.clear();
 }
 
 // ---------- internals ----------
@@ -710,7 +745,11 @@ function pickByCssWeightAlgorithm(
 
 function teardown(entry: RegisteredFont): void {
   try {
-    const fonts = (globalThis as { document?: { fonts?: { delete?: (f: FontFace) => void } } }).document?.fonts;
+    const fonts = (
+      globalThis as {
+        document?: { fonts?: { delete?: (f: FontFace) => void } };
+      }
+    ).document?.fonts;
     fonts?.delete?.(entry.fontFace);
   } catch {
     // Browser API absent or threw — non-fatal.
@@ -733,7 +772,9 @@ async function registerBrowserFontFace(
   // harfbuzzjs side stays registered. Production code paths run in a real
   // browser where these globals exist.
   const FontFaceCtor = (globalThis as { FontFace?: typeof FontFace }).FontFace;
-  const fonts = (globalThis as { document?: { fonts?: { add?: (f: FontFace) => void } } }).document?.fonts;
+  const fonts = (
+    globalThis as { document?: { fonts?: { add?: (f: FontFace) => void } } }
+  ).document?.fonts;
   if (!FontFaceCtor || !fonts || typeof fonts.add !== 'function') {
     return makeStubFontFace(family);
   }
@@ -761,17 +802,3 @@ function makeStubFontFace(family: string): FontFace {
   return { family } as unknown as FontFace;
 }
 
-async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
-  const subtle = (globalThis as { crypto?: { subtle?: SubtleCrypto } }).crypto?.subtle;
-  if (!subtle) {
-    throw new Error('Web Crypto SubtleCrypto.digest is not available in this environment');
-  }
-  const digest = await subtle.digest('SHA-256', buffer);
-  const bytes = new Uint8Array(digest);
-  let hex = '';
-  for (let i = 0; i < bytes.length; i++) {
-    const byte = bytes[i] ?? 0;
-    hex += byte.toString(16).padStart(2, '0');
-  }
-  return hex;
-}

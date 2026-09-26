@@ -173,11 +173,14 @@ pub(crate) enum Msg {
         context: Option<CompactFrameContextV2>,
         reply: Reply<i32>,
     },
-    /// Native profiler path: reply only after the corresponding present boundary.
+    /// Native profiler path: `ack` answers once the frame is applied, and
+    /// `presented` answers at the corresponding present boundary. Kept apart so
+    /// the caller's next frame never waits for this one to reach the display.
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
-        reply: Reply<FrameCommitReply>,
+        ack: Reply<i32>,
+        presented: Reply<FrameCommitReply>,
     },
     #[cfg(all(debug_assertions, feature = "test-seams"))]
     FrameCommitBurst {

@@ -1,11 +1,19 @@
 export { computeSnap } from './computeSnap';
+export { SnapTargetIndex } from './SnapTargetIndex';
 export { getSnapPoints } from './getSnapPoints';
 export type { SnapPoints } from './getSnapPoints';
 export { SNAP_THRESHOLD } from './constants';
 export type { SnapAxis, SnapLine, SnapResult, SnapTarget } from './types';
 export { computeResizeSnap } from './computeResizeSnap';
 export { getFreeEdges } from './getFreeEdges';
-export type { FreeEdges, ResizeSnapResult, ResizeCandidate, SnapCandidate, XKey, YKey } from './types';
+export type {
+  FreeEdges,
+  ResizeSnapResult,
+  ResizeCandidate,
+  SnapCandidate,
+  XKey,
+  YKey,
+} from './types';
 export { getSnapTargets } from './getSnapTargets';
 export { computeMeasurements } from './computeMeasurements';
 export type { Measurement } from './computeMeasurements';
@@ -13,5 +21,8 @@ export { computeEqualSpacing } from './computeEqualSpacing';
 export type { EqualSpacingSegment } from './computeEqualSpacing';
 export { computeAltMeasure } from './computeAltMeasure';
 export type { AltMeasureLine } from './computeAltMeasure';
-export { snapBoundsToPixelGrid, snapNodeBoundsToPixelGrid } from './snapToPixelGrid';
+export {
+  snapBoundsToPixelGrid,
+  snapNodeBoundsToPixelGrid,
+} from './snapToPixelGrid';
 export type { PixelGridSnapOptions } from './snapToPixelGrid';

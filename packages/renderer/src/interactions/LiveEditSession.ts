@@ -18,7 +18,14 @@ export interface LiveEditProjection<
   capture(read: TRead): TSnapshot;
   begin(owner: OverlayOwner, snapshot: TSnapshot): void;
   preview(owner: OverlayOwner, intent: TIntent): void;
+  previewBatch?(owner: OverlayOwner, intents: readonly TIntent[]): void;
   prepareCommit(intent: TIntent, snapshot: TSnapshot, latest: TRead): TPlan;
+  /** Commit semantics for a projection that consumes one coherent batch. */
+  prepareBatchCommit?(
+    intents: readonly TIntent[],
+    snapshot: TSnapshot,
+    latest: TRead,
+  ): TPlan;
   /** Return false when planning proved the gesture has no document effect. */
   shouldCommit?(plan: TPlan): boolean;
   applyCommit(plan: TPlan, mutation: TMutation): void | Promise<void>;
@@ -76,6 +83,7 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
   private state: SessionState = 'idle';
   private snapshot: TSnapshot | undefined;
   private latestIntent: TIntent | undefined;
+  private latestBatch: readonly TIntent[] | null = null;
   private hasIntent = false;
   private terminalPromise: Promise<void> | null = null;
   private released = false;
@@ -141,6 +149,32 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
     // A projection may reject an invalid semantic intent. It only becomes the
     // committable latest value after preview accepted it successfully.
     this.latestIntent = intent;
+    this.latestBatch = null;
+    this.hasIntent = true;
+    if (wasFirstIntent) {
+      devTrace('live-edit.preview-first', () => ({ sessionId: this.debugId }));
+    }
+  }
+
+  previewBatch(intents: readonly TIntent[]): void {
+    if (this.state !== 'active' || intents.length === 0) return;
+    const wasFirstIntent = !this.hasIntent;
+    const previewBatch = this.options.projection.previewBatch;
+    if (previewBatch) {
+      if (!this.options.projection.prepareBatchCommit) {
+        throw new Error(
+          'A batch live-edit projection must define prepareBatchCommit',
+        );
+      }
+      previewBatch.call(this.options.projection, this.options.owner, intents);
+      this.latestBatch = [...intents];
+    } else {
+      for (const intent of intents) {
+        this.options.projection.preview(this.options.owner, intent);
+      }
+      this.latestBatch = null;
+    }
+    this.latestIntent = intents[intents.length - 1];
     this.hasIntent = true;
     if (wasFirstIntent) {
       devTrace('live-edit.preview-first', () => ({ sessionId: this.debugId }));
@@ -173,11 +207,15 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
     const snapshot = this.snapshot as TSnapshot;
     try {
       this.assertCurrentCommitIdentity();
-      const plan = this.options.projection.prepareCommit(
-        intent,
-        snapshot,
-        this.options.readLatest(),
-      );
+      const latest = this.options.readLatest();
+      const plan =
+        this.latestBatch === null
+          ? this.options.projection.prepareCommit(intent, snapshot, latest)
+          : this.options.projection.prepareBatchCommit!(
+              this.latestBatch,
+              snapshot,
+              latest,
+            );
       devTrace('live-edit.plan-prepared', () => ({
         sessionId: this.debugId,
         label,

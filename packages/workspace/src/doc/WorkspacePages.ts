@@ -17,6 +17,7 @@
  */
 
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 import {
   transact,
   indexAfter,
@@ -70,7 +71,10 @@ export class WorkspacePages {
    * instead of relative to themselves).
    */
   private readonly pageMetaObservers = new Map<string, () => void>();
-  private sortedPagesCache: readonly WorkspacePage[] | null = null;
+  private readonly cacheScope = createCacheScope();
+  private readonly sortedPagesCache = this.cacheScope.slot<
+    readonly WorkspacePage[] | null
+  >(null);
   private readonly pageListListeners = new Set<() => void>();
   private _undo: Undo | null = null;
 
@@ -86,11 +90,11 @@ export class WorkspacePages {
   // --- Reads ---
 
   getPages(): readonly WorkspacePage[] {
-    if (this.sortedPagesCache) return this.sortedPagesCache;
+    if (this.sortedPagesCache.current) return this.sortedPagesCache.current;
     const sorted = [...this.pages.values()].sort((a, b) =>
       a.index < b.index ? -1 : a.index > b.index ? 1 : 0,
     );
-    this.sortedPagesCache = sorted;
+    this.sortedPagesCache.current = sorted;
     return sorted;
   }
 
@@ -261,6 +265,8 @@ export class WorkspacePages {
     this.pageMetaObservers.clear();
     for (const page of this.pages.values()) await attempt(() => page.destroy());
     this.pages.clear();
+    this.pageListListeners.clear();
+    this.cacheScope.dispose();
   }
 
   // --- Internals ---
@@ -311,7 +317,7 @@ export class WorkspacePages {
 
   private notifyPageListListeners(): void {
     // Invalidate sort cache — rename or reorder can change the order.
-    this.sortedPagesCache = null;
+    this.sortedPagesCache.current = null;
     for (const cb of [...this.pageListListeners]) cb();
   }
 
@@ -335,7 +341,7 @@ export class WorkspacePages {
         this.bootstrapPage(id, yPage);
       }
     });
-    this.sortedPagesCache = null;
+    this.sortedPagesCache.current = null;
   }
 
   private lastPageIndex(): string | null {

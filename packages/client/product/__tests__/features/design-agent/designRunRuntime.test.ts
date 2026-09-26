@@ -120,6 +120,7 @@ function workspaceHead(
       serverSequence: authoritative ? 12 : null,
       stateHash: authoritative ? digest('a') : null,
       connectivity: 'online',
+      syncFailure: null,
       lastDesignAgentReceipt: null,
     }),
     subscribe: () => () => undefined,

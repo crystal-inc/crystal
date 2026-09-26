@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
@@ -87,11 +87,13 @@ import { AuthBoundary, AuthServicesProvider } from '@/features/auth';
 import { ProfileScreen } from '@/features/profile';
 import { env } from '@/env';
 import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import { DocumentSyncProvider } from '@/features/editor/core/workspace/documentSync/DocumentSyncProvider';
+import { EditorFailureScreen } from '@/features/editor/ui/status/EditorFailureScreen';
+import { createAuthorizedFetch } from '@/features/auth/authorizedFetch';
 import type {
   ProductAuthService,
   ProductComposition,
   ProductScreens,
-  ProductServices,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
@@ -116,14 +118,14 @@ function workspaceRealtimeEndpoint(apiUrl: string): string {
 function AppRoutes({
   screens,
   auth,
-  connectLocalDocument,
 }: {
   screens: ProductScreens;
   auth: ProductAuthService;
-  connectLocalDocument?: ProductServices['connectLocalDocument'];
 }) {
-  const { route } = useNavigation();
+  const { route, navigate } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
+  const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  const backToDashboard = () => navigate({ screen: 'dashboard' });
 
   switch (route.screen) {
     case 'dashboard':
@@ -144,7 +146,25 @@ function AppRoutes({
           reauthorizeWebSocketProtocols={
             auth.session.reauthorizeRealtimeProtocols
           }
-          prepareDocument={connectLocalDocument}
+          fetchDocument={documentFetch}
+          failed={(error, retry) => (
+            <EditorFailureScreen
+              title='Workspace failed to open'
+              message={error.message}
+              onBack={backToDashboard}
+              action={
+                retry ? { label: 'Retry connection', onClick: retry } : undefined
+              }
+            />
+          )}
+          offline={(retry) => (
+            <EditorFailureScreen
+              title="Can't reach the server"
+              message='Still trying to open this workspace…'
+              onBack={backToDashboard}
+              action={{ label: 'Retry connection', onClick: retry }}
+            />
+          )}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>
               <p className='text-title text-foreground-muted' role='status'>
@@ -279,11 +299,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
   const routes = (
     <>
       <ReactProfilerBoundary id='route'>
-        <AppRoutes
-          screens={composition.screens}
-          auth={auth}
-          connectLocalDocument={composition.services.connectLocalDocument}
-        />
+        <AppRoutes screens={composition.screens} auth={auth} />
       </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
@@ -323,7 +339,14 @@ function ProductRuntime({ composition }: ProductAppProps) {
           behind. */}
       <ApiProvider>
         <AuthServicesProvider session={auth.session} api={auth.api}>
-          <AuthBoundary>{product}</AuthBoundary>
+          <AuthBoundary>
+            <DocumentSyncProvider
+              session={auth.session}
+              createDocumentSync={composition.services.createDocumentSync}
+            >
+              {product}
+            </DocumentSyncProvider>
+          </AuthBoundary>
           {E2EAuthBridge ? (
             <Suspense fallback={null}>
               <E2EAuthBridge />

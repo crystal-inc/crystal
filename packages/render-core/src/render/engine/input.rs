@@ -1,8 +1,8 @@
-use skia_safe::{gpu, Surface};
-use crate::scene::chrome_state::{ChromeState, decode_chrome};
-use super::RenderState;
 use super::tile_space::{viewport_center_tile, zoom_step};
 use super::tiles::update_subtree_tiles;
+use super::RenderState;
+use crate::scene::chrome_state::{decode_chrome, ChromeState};
+use skia_safe::{gpu, Surface};
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -36,7 +36,6 @@ fn warn_swap_screen_size_mismatch_once(old: (i32, i32), new: (i32, i32)) {
 /// continuous pan sweep (tens of device px per frame at 60 Hz) crosses it easily.
 const FAST_MODE_PAN_DEVICE_PX: f32 = 6.0;
 
-
 /// INTERACTION FAST-MODE viewport ENGAGE threshold — zoom magnitude (B1 flicker
 /// fix). A `set_viewport` whose per-frame zoom log-ratio (`(scale/prev).ln().abs()`)
 /// is below this does NOT count as significant viewport motion. Scale-invariant
@@ -45,7 +44,6 @@ const FAST_MODE_PAN_DEVICE_PX: f32 = 6.0;
 /// zoom — the slightest scroll-wheel tick — keeps effects drawing; a real zoom
 /// sweep moves the scale several percent per frame and crosses it at once.
 const FAST_MODE_ZOOM_RATIO: f32 = 0.03;
-
 
 /// Sanity ceiling on `set_viewport`'s `scale` (P0 #15). Deliberately far above
 /// any REAL zoom policy (the TS shell's own `clampZoom` caps at `MAX_ZOOM =
@@ -64,7 +62,6 @@ const FAST_MODE_ZOOM_RATIO: f32 = 0.03;
 /// itself from ever transiently holding it.
 const MAX_SANE_SCALE: f32 = 1.0e6;
 
-
 /// Sanity ceiling on `set_viewport`'s `w`/`h` (surface size in device px; P0
 /// #15). Same rationale as `MAX_SANE_SCALE`, but for a DIFFERENT, structurally
 /// distinct failure mode discovered while writing the P0 #15 regression test:
@@ -82,7 +79,6 @@ const MAX_SANE_SCALE: f32 = 1.0e6;
 /// many-monitor 16K canvas is a few tens of thousands of device px.
 const MAX_SANE_SURFACE_PX: f32 = 1.0e5;
 
-
 /// Sanity ceiling on `set_viewport`'s `dpr` (P0 #15, review tightening). `dpr`
 /// multiplies into the same `factor = scale · dpr` as `scale`, so a huge finite
 /// `dpr` reaches the tile-space casts exactly the way a huge `scale` would —
@@ -91,7 +87,6 @@ const MAX_SANE_SURFACE_PX: f32 = 1.0e5;
 /// the garbage class. Non-positive `dpr` (0, negative) flips/collapses the
 /// device mapping and has no legitimate caller, so it is rejected too.
 const MAX_SANE_DPR: f32 = 32.0;
-
 
 impl RenderState {
     /// Recreate the ON-SCREEN surface at a new framebuffer size, reusing the live
@@ -314,7 +309,11 @@ impl RenderState {
         if self.chrome == next {
             return false;
         }
-        if !next.selection.iter().any(|selection| !selection.contour.is_empty()) {
+        if !next
+            .selection
+            .iter()
+            .any(|selection| !selection.contour.is_empty())
+        {
             self.coverage.clear();
         }
         self.chrome = next;
@@ -332,18 +331,46 @@ impl RenderState {
         self.background.set_from_wire(bg_color, dot_color, pattern)
     }
 
-    /// Keep direct geometry current immediately, and defer shared consumer fanout
-    /// until the render or graph-mutation boundary.
+    /// Record an overlay whose representation will be chosen once all writes for
+    /// this frame are known. Pure whole-root translations can stay in compose;
+    /// every other overlay is resolved through the live-raster fallback.
     fn mark_modifier_changed(&mut self, id: u32) {
-        update_subtree_tiles(self, id);
         self.pending_modifier_ids.insert(id);
     }
 
+    /// Resolve pending modifier writes onto the ordinary live-raster path. This
+    /// is the correctness fallback for box/corner edits, partial-root
+    /// translations, and graph mutations that arrive during a gesture.
     pub(super) fn invalidate_pending_modifiers(&mut self) {
-        if self.pending_modifier_ids.is_empty() {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ModifierFlush,
+        );
+        if self.pending_modifier_ids.is_empty()
+            && !self.modifier_group_changed
+            && self.compositor_translation.is_none()
+        {
             return;
         }
+        // Leaving a compositor-only translation for any live-raster path must
+        // materialize every still-active translation, not only the id whose
+        // latest write triggered the fallback. Otherwise a direct API caller
+        // that mixes a group with one per-node override can leave the rest of
+        // the group visually at its committed position.
+        if self.pending_modifier_ids.is_empty() || self.compositor_translation.is_some() {
+            self.pending_modifier_ids
+                .extend(self.modifiers.active_translation_ids());
+        }
+        self.modifier_group_changed = false;
         let changed = std::mem::take(&mut self.pending_modifier_ids);
+        self.compositor_translation = None;
+        self.compositor_uses_group = false;
+        self.modifier_tiles_live = true;
+        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.fast_presence_this_frame = true;
+        for &id in &changed {
+            update_subtree_tiles(self, id);
+        }
         let applied = crate::scene::apply_delta_v2::AppliedDelta {
             upserted: changed.into_iter().collect(),
             ..Default::default()
@@ -353,26 +380,94 @@ impl RenderState {
         super::delta::invalidate_variants_and_repaint_instances(self, variants);
     }
 
+    /// Choose the cheapest correct representation once all writes for this frame
+    /// are known. A pure, equal translation of every authored root can reuse the
+    /// committed tile textures directly in compose; every other modifier keeps
+    /// the established live-raster path.
+    pub(super) fn prepare_pending_modifiers_for_frame(&mut self) {
+        if self.pending_modifier_ids.is_empty() && !self.modifier_group_changed {
+            return;
+        }
+        if self.compositor_translation.is_some()
+            && self.compositor_uses_group
+            && self.pending_modifier_ids.is_empty()
+        {
+            if let Some(translation) = self.modifiers.translation_group_value() {
+                self.compositor_translation = Some(translation);
+                self.modifier_group_changed = false;
+                return;
+            }
+        }
+        let common = (!self.modifier_tiles_live)
+            .then(|| {
+                self.modifiers
+                    .common_translation_for_roots(self.pool.roots())
+            })
+            .flatten();
+        if let Some(translation) = common {
+            self.compositor_translation = Some(translation);
+            self.compositor_uses_group = self.modifiers.translation_group_value().is_some();
+            self.pending_modifier_ids.clear();
+            self.modifier_group_changed = false;
+            return;
+        }
+        self.invalidate_pending_modifiers();
+    }
+
     /// Whether the host has supplied the product-owned canvas background.
     pub fn has_background(&self) -> bool {
         self.background.is_ready()
     }
 
-    /// Set a translation overlay on a shape (presence drag, no graph delta). The
-    /// dragged shape's subtree is re-indexed so the dirty footprint follows the
-    /// drag — old tiles vacated, new tiles dirtied, children carried along (the
-    /// paint walk inherits the overlay the same way).
+    /// Set a translation overlay on one shape (presence drag, no graph delta).
+    /// Repeated setters are collected until render so a common translation of all
+    /// authored roots can reuse committed tile textures. Partial or heterogeneous
+    /// translations fall back to subtree reindexing before raster work consumes
+    /// the frame.
     pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ModifierSet,
+        );
         if !self.modifiers.set_modifier(id, tx, ty) {
             return false;
         }
-        self.content_epoch = self.content_epoch.wrapping_add(1);
-        // FAST-MODE (B1): a presence overlay = an in-flight drag gesture. Latch the
-        // PRESENCE channel so this frame engages fast-mode IMMEDIATELY (no
-        // magnitude / sustain gate — a transform is unambiguous intent) and the
-        // re-rastered tiles paint shadow/blur/AA-free.
-        self.fast_presence_this_frame = true;
         self.mark_modifier_changed(id);
+        true
+    }
+
+    /// Start/replace a shared translation group. The id set crosses the host
+    /// boundary once; subsequent frames call `update_modifier_group` with only
+    /// the new translation.
+    pub fn set_modifier_group(&mut self, ids: &[u32], tx: f32, ty: f32) -> bool {
+        if ids.is_empty() {
+            return false;
+        }
+        // Replacing a group is a semantic replacement. When the previous group
+        // was already rasterized, its former members must be dirtied as well so
+        // their old live pixels disappear. Compositor-only pixels never mutated
+        // the tile cache, so there is nothing old to repair in that mode.
+        let previously_rasterized_ids = self
+            .modifier_tiles_live
+            .then(|| self.modifiers.active_translation_ids());
+        if !self.modifiers.set_translation_group(ids, tx, ty) {
+            return false;
+        }
+        if let Some(previously_rasterized_ids) = previously_rasterized_ids {
+            self.pending_modifier_ids.extend(previously_rasterized_ids);
+        }
+        self.pending_modifier_ids.extend(ids.iter().copied());
+        self.modifier_group_changed = true;
+        self.fast_presence_this_frame = true;
+        true
+    }
+
+    pub fn update_modifier_group(&mut self, tx: f32, ty: f32) -> bool {
+        if !self.modifiers.update_translation_group(tx, ty) {
+            return false;
+        }
+        self.modifier_group_changed = true;
+        self.fast_presence_this_frame = true;
         true
     }
 
@@ -393,6 +488,10 @@ impl RenderState {
         skew: f32,
         flip_horizontal: bool,
     ) -> bool {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ModifierBox,
+        );
         if !self
             .modifiers
             .set_box(id, x, y, w, h, rotation, skew, flip_horizontal)
@@ -412,6 +511,10 @@ impl RenderState {
     /// don't change the shape's AABB, but the body re-rasterizes — re-index so
     /// the shape's current tiles are dirtied.
     pub fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) -> bool {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ModifierCorner,
+        );
         if !self.modifiers.set_corner(id, radii) {
             return false;
         }
@@ -458,17 +561,30 @@ impl RenderState {
     /// returns the union of affected ids) and re-derive the affected subtrees'
     /// tiles so they re-rasterize against their committed values.
     pub fn clean_modifiers(&mut self) -> bool {
+        #[cfg(debug_assertions)]
+        let _scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ModifierClean,
+        );
         let dirty_ids = self.modifiers.clean();
         if dirty_ids.is_empty() {
             return false;
         }
-        self.content_epoch = self.content_epoch.wrapping_add(1);
-        for id in dirty_ids {
-            self.mark_modifier_changed(id);
+        self.compositor_translation = None;
+        self.compositor_uses_group = false;
+        self.modifier_group_changed = false;
+        if self.modifier_tiles_live {
+            for id in dirty_ids {
+                self.mark_modifier_changed(id);
+            }
+        } else {
+            // The gesture never changed resident tile pixels. Pending writes can
+            // simply disappear; the committed textures are already the right end
+            // state and there is no cache entry to release.
+            self.pending_modifier_ids.clear();
         }
+        self.modifier_tiles_live = false;
         true
     }
-
 }
 
 #[cfg(test)]

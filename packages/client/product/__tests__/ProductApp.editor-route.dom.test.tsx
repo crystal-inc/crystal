@@ -45,6 +45,11 @@ vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => null,
 }));
 
+// The route's context/lifecycle contract does not require a WASM/GL renderer.
+vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
+  createWorkspacePreviewRenderer: () => null,
+}));
+
 const workspaceId = 'workspace-1';
 
 function summary(name: string): WorkspaceSummary {
@@ -99,6 +104,7 @@ afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('ProductApp editor route composition', () => {

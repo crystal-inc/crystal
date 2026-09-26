@@ -25,6 +25,16 @@ import type {
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
 const WorkspaceHeadCtx = createContext<WorkspaceHeadStore | null>(null);
 
+/** User-invokable actions on the document's realtime connection. */
+export type WorkspaceConnectionActions = Readonly<{
+  /** Reconnects now; never throws, a failed attempt lands in `failed` again. */
+  retry: () => void;
+}>;
+
+const WorkspaceConnectionCtx = createContext<WorkspaceConnectionActions | null>(
+  null,
+);
+
 export function WorkspaceDocProvider({
   value,
   children,
@@ -65,6 +75,25 @@ export function useWorkspaceHeadStore(): WorkspaceHeadStore {
   const store = use(WorkspaceHeadCtx);
   if (!store) throw new Error('WorkspaceHeadProvider missing in the tree');
   return store;
+}
+
+/** The head store when a realtime document is open, otherwise `null`. */
+export function useOptionalWorkspaceHeadStore(): WorkspaceHeadStore | null {
+  return use(WorkspaceHeadCtx);
+}
+
+export function WorkspaceConnectionProvider({
+  value,
+  children,
+}: {
+  value: WorkspaceConnectionActions;
+  children: ReactNode;
+}) {
+  return <WorkspaceConnectionCtx value={value}>{children}</WorkspaceConnectionCtx>;
+}
+
+export function useOptionalWorkspaceConnection(): WorkspaceConnectionActions | null {
+  return use(WorkspaceConnectionCtx);
 }
 
 export function useWorkspaceHeadSnapshot(): WorkspaceHeadSnapshotV1 {

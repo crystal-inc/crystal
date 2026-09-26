@@ -1,11 +1,10 @@
-import { generateId as defaultGenerateId } from '@repo/shared';
 import { DEFAULT_WORKSPACE_NAME } from '@repo/workspace';
 import type {
   Workspace,
   WorkspaceCatalog,
-  WorkspaceId,
   WorkspaceLocation,
 } from '@repo/workspace';
+import { materializeWorkspace } from './materializeWorkspace';
 
 export interface CreateWorkspaceOptions {
   catalog: WorkspaceCatalog;
@@ -19,20 +18,17 @@ export interface CreateWorkspaceOptions {
   now?: () => number;
 }
 
-export async function createWorkspace({
-  catalog,
-  location,
-  generateId = defaultGenerateId,
-  now = Date.now,
-}: CreateWorkspaceOptions): Promise<Workspace> {
-  const identity = await catalog.getLocalIdentity();
-  const workspaceId = generateId() as WorkspaceId;
-
-  return catalog.createWorkspace({
-    id: workspaceId,
-    name: DEFAULT_WORKSPACE_NAME,
-    location,
-    actorId: identity.userId,
-    at: now(),
+/**
+ * Seeds the local document before registering it: a newly minted id cannot
+ * exist on a server, so the editor must never wait for one to answer.
+ */
+export async function createWorkspace(
+  options: CreateWorkspaceOptions,
+): Promise<Workspace> {
+  const { workspace } = await materializeWorkspace({
+    ...options,
+    workspaceName: DEFAULT_WORKSPACE_NAME,
+    populate: async () => undefined,
   });
+  return workspace;
 }

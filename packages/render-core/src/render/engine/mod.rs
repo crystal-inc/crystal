@@ -32,7 +32,9 @@
 //                       its crisp re-bake lands). A continuous zoom sweep never
 //                       settles mid-window → ZERO reindexes during the sweep → every
 //                       frame is a ~9 ms blit.
-//   * `set_modifier`  — presence drag overlay (translation), no graph delta.
+//   * `set_modifier` / `set_modifier_group` — presence drag overlays. A common
+//                       translation of all authored roots reuses committed tile
+//                       textures in compose; other translations use live raster.
 //   * `set_modifier_box` / `set_modifier_corner` — full-box (resize/rotate/
 //                       scale) and corner-radius gesture overlays.
 //   * `clean_modifiers` — end a gesture; re-dirty the affected tiles.
@@ -72,9 +74,9 @@ mod resource_walk;
 mod retained_text;
 mod snapshot_variants;
 mod text_nodes;
+mod text_overrides;
 #[cfg(all(test, feature = "metal"))]
 mod text_read_tests_metal;
-mod text_overrides;
 mod tile_space;
 mod tiles;
 /// The per-tile bleed budget, re-exported for the effect policy matrix that
@@ -308,6 +310,21 @@ pub struct RenderState {
     /// instance is SHARP. Wired into `vram_report` + 8b.2 cross-pool eviction
     /// (instances at the `ColdInstances` slot).
     snapshot_pool: SnapshotPool,
+    /// Translation-only gesture promoted to the compose pass. The resident tile
+    /// textures remain in committed scene space; compose projects them with this
+    /// extra world-space offset. This is transient gesture state, cleared by
+    /// `clean_modifiers` and never retained by the snapshot cache.
+    compositor_translation: Option<(f32, f32)>,
+    /// Whether the current modifier set has already been rasterized into live
+    /// tiles. Prevents switching mid-gesture from live pixels to a compositor
+    /// projection whose source tiles are no longer the committed scene.
+    modifier_tiles_live: bool,
+    /// Membership/value change pending for the shared translation group. Kept
+    /// separate from per-id pending state so steady pointer frames stay O(1).
+    modifier_group_changed: bool,
+    /// The active compositor projection came from the stable shared group, so a
+    /// scalar update can refresh it without rescanning root membership.
+    compositor_uses_group: bool,
     /// The production text font registry (D14). Seeded with bundled defaults at
     /// init; app fonts pushed via `register_font` on a SEPARATE channel (bytes
     /// never travel in the scene delta — only a per-run font_id does).
@@ -565,6 +582,10 @@ impl RenderState {
             pending: None,
             assets: AssetStore::with_pin_registry(pin_registry),
             snapshot_pool: SnapshotPool::new(),
+            compositor_translation: None,
+            modifier_tiles_live: false,
+            modifier_group_changed: false,
+            compositor_uses_group: false,
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
@@ -646,7 +667,9 @@ impl BleedScratches {
 /// `self` and collide with the live `snapshot_pool` borrow.
 pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) -> Option<Surface> {
     #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::SurfaceAllocate);
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::SurfaceAllocate,
+    );
 
     #[cfg(test)]
     RENDER_TARGET_ALLOCATION_COUNT.with(|count| count.set(count.get() + 1));
