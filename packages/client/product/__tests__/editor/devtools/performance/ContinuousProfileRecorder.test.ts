@@ -96,8 +96,6 @@ const START: ProfileRecordingStart = {
   build: 'test-build',
   qualification: {
     buildMode: 'development',
-    buildIdentity: 'test-build',
-    gitIdentity: '0123456789abcdef0123456789abcdef01234567',
     viewport: {
       deviceWidth: 2880,
       deviceHeight: 1800,

@@ -42,8 +42,6 @@ struct ProfileRecordingStart {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProfileRecordingQualification {
     build_mode: String,
-    build_identity: String,
-    git_identity: String,
     viewport: QualificationViewport,
     profiler_mode: String,
     enabled_probes: Vec<u16>,
@@ -90,8 +88,6 @@ struct QualificationHost {
 #[serde(rename_all = "camelCase")]
 struct PersistedProfileRecordingQualification {
     build_mode: String,
-    build_identity: String,
-    git_identity: String,
     viewport: QualificationViewport,
     profiler_mode: String,
     enabled_probes: Vec<u16>,
@@ -212,12 +208,6 @@ fn complete_native_qualification(
     PersistedProfileRecordingQualification {
         build_mode: frontend
             .map(|qualification| qualification.build_mode.clone())
-            .unwrap_or_else(|| "unknown".to_owned()),
-        build_identity: frontend
-            .map(|qualification| qualification.build_identity.clone())
-            .unwrap_or_else(|| "unknown".to_owned()),
-        git_identity: frontend
-            .map(|qualification| qualification.git_identity.clone())
             .unwrap_or_else(|| "unknown".to_owned()),
         viewport: frontend
             .map(|qualification| qualification.viewport.clone())
@@ -2033,8 +2023,6 @@ mod tests {
             "version": 2,
             "qualification": {
                 "buildMode": "development",
-                "buildIdentity": "test-build",
-                "gitIdentity": "0123456789abcdef0123456789abcdef01234567",
                 "viewport": {
                     "deviceWidth": 2880,
                     "deviceHeight": 1800,
@@ -2061,11 +2049,6 @@ mod tests {
         let records = lines(&session.path);
         let qualification = &records[1]["qualification"];
         assert_eq!(qualification["buildMode"], "development");
-        assert_eq!(qualification["buildIdentity"], "test-build");
-        assert_eq!(
-            qualification["gitIdentity"],
-            "0123456789abcdef0123456789abcdef01234567"
-        );
         assert_eq!(qualification["viewport"]["deviceWidth"], 2880);
         assert_eq!(qualification["profilerMode"], "light");
         assert_eq!(qualification["enabledProbes"], serde_json::json!([1, 4, 7]));
