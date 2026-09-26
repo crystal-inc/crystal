@@ -179,3 +179,21 @@ describe('lenient repair re-validates after dropping', () => {
     expect(attrs).not.toHaveProperty('padding');
   });
 });
+
+describe('parse scales linearly', () => {
+  it('parses a flat 10 000-node page well under the quadratic cost (measured ~50 ms here; ~2.6 s before)', () => {
+    let body = '';
+    for (let i = 0; i < 10_000; i += 1) body += `    <Rect id="r${i}" x={${i}} y={0} w={10} h={10} />\n`;
+    const text = `<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n${body}  </Page>\n</Crystal>\n`;
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run += 1) {
+      const started = performance.now();
+      const { doc, diagnostics } = parse(text, { mode: 'strict' });
+      best = Math.min(best, performance.now() - started);
+      expect(diagnostics).toEqual([]);
+      expect(childrenOf(doc, 'page:p')).toHaveLength(10_000);
+    }
+    expect(best).toBeLessThan(500);
+  });
+});
+
