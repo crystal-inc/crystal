@@ -1,6 +1,7 @@
 import { ContainerLabelPreparation } from './ContainerLabelPreparation';
 import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
+import { createCacheScope } from '@repo/shared';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { NodeComponents } from '@repo/engine/nodes';
 import {
@@ -179,6 +180,7 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  */
 export class ChromeProducer {
   private readonly contourCache = new HoverContourCache();
+  private readonly cacheScope = createCacheScope();
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
   /**
@@ -189,9 +191,8 @@ export class ChromeProducer {
    */
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   private readonly labelPreparation: ContainerLabelPreparation;
-  private cachedLabelSource: ReturnType<
-    ContainerLabelPreparation['read']
-  > | null = null;
+  private cachedLabelSource: ReturnType<ContainerLabelPreparation['read']> | null =
+    null;
   /**
    * The viewport scale the cached labels were laid out at. A SCALE change re-runs
    * the layout (ellipsis truncation + the fits-an-ellipsis gate + collision all scale
@@ -217,6 +218,13 @@ export class ChromeProducer {
   ) {
     this.context = context;
     this.labelPreparation = new ContainerLabelPreparation(context);
+    this.cacheScope.own(() => {
+      this.cachedLabels = null;
+      this.cachedLabelSource = null;
+      this.lastScale = Number.NaN;
+      this.cachedGrids = null;
+      this.cachedComponentSetOutlines = null;
+    });
     // The base measurer: an injected one (tests), else canvas-backed when a DOM is
     // available (production), else a font-size box (headless) so collision AABBs
     // still have a second axis. Wrap it in a (fontSize, text) cache — the family is
@@ -227,7 +235,7 @@ export class ChromeProducer {
       measure ??
       createCanvasLabelMeasurer() ??
       ((_text: string, fontSize: number) => ({ width: 0, height: fontSize }));
-    const measureCache = new Map<string, LabelMeasure>();
+    const measureCache = this.cacheScope.map<string, LabelMeasure>();
     this.measure = (text, fontSize) => {
       const key = `${fontSize}\u0000${text}`;
       let m = measureCache.get(key);
@@ -503,11 +511,12 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
     }
     if (rebuildComponentSetOutlines) {
-      this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
-        graph,
-        presence,
-        worldTransformCache: wtc,
-      });
+      this.cachedComponentSetOutlines =
+        collectComponentSetOutlinesChrome({
+          graph,
+          presence,
+          worldTransformCache: wtc,
+        });
     }
     const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
 
@@ -668,5 +677,6 @@ export class ChromeProducer {
     this.labelPreparation.dispose();
     this.disposeFontListener?.();
     this.disposeFontListener = null;
+    this.cacheScope.dispose();
   }
 }

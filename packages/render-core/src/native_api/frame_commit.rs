@@ -61,6 +61,8 @@ pub(crate) const TAG_SET_MODIFIER: u8 = 5;
 pub(crate) const TAG_SET_MODIFIER_BOX: u8 = 6;
 pub(crate) const TAG_SET_MODIFIER_CORNER: u8 = 7;
 pub(crate) const TAG_CLEAN_MODIFIERS: u8 = 8;
+pub(crate) const TAG_SET_MODIFIER_GROUP: u8 = 9;
+pub(crate) const TAG_UPDATE_MODIFIER_GROUP: u8 = 10;
 
 /// Rejection codes, deliberately disjoint from the delta status codes
 /// (`-1..=-8`) so a caller can tell "the FRAME was malformed" from "the delta
@@ -123,6 +125,8 @@ trait FrameMutationTarget {
     fn set_chrome(&mut self, body: &[u8]) -> bool;
     fn set_background(&mut self, bg: u32, dot: u32, pattern: u8) -> bool;
     fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool;
+    fn set_modifier_group(&mut self, ids: &[u32], tx: f32, ty: f32) -> bool;
+    fn update_modifier_group(&mut self, tx: f32, ty: f32) -> bool;
     fn set_modifier_box(&mut self, args: ModifierBoxArgs) -> bool;
     fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) -> bool;
     fn clean_modifiers(&mut self) -> bool;
@@ -151,6 +155,14 @@ impl FrameMutationTarget for RenderState {
         self.set_modifier(id, tx, ty)
     }
 
+    fn set_modifier_group(&mut self, ids: &[u32], tx: f32, ty: f32) -> bool {
+        self.set_modifier_group(ids, tx, ty)
+    }
+
+    fn update_modifier_group(&mut self, tx: f32, ty: f32) -> bool {
+        self.update_modifier_group(tx, ty)
+    }
+
     fn set_modifier_box(&mut self, args: ModifierBoxArgs) -> bool {
         self.set_modifier_box(
             args.id,
@@ -174,6 +186,10 @@ impl FrameMutationTarget for RenderState {
 }
 
 pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> AppliedFrame {
+    #[cfg(debug_assertions)]
+    let _scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::FrameCommit,
+    );
     let context_len = u32_at(buf, 8) as usize;
     let records_offset = FRAME_HEADER_SIZE + context_len;
     let record_count = u16_at(buf, 6) as usize;
@@ -181,6 +197,10 @@ pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> Appl
 }
 
 fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> AppliedFrame {
+    #[cfg(debug_assertions)]
+    let _scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::FrameRecords,
+    );
     let mut first_delta_error = 0i32;
     let mut visual_changed = false;
     for (tag, body) in records {
@@ -206,6 +226,16 @@ fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> 
             }
             TAG_SET_MODIFIER => {
                 state.set_modifier(u32_at(body, 0), f32_at(body, 4), f32_at(body, 8))
+            }
+            TAG_SET_MODIFIER_GROUP => {
+                let count = u32_at(body, 0) as usize;
+                let ids = (0..count)
+                    .map(|index| u32_at(body, 12 + index * 4))
+                    .collect::<Vec<_>>();
+                state.set_modifier_group(&ids, f32_at(body, 4), f32_at(body, 8))
+            }
+            TAG_UPDATE_MODIFIER_GROUP => {
+                state.update_modifier_group(f32_at(body, 0), f32_at(body, 4))
             }
             TAG_SET_MODIFIER_BOX => state.set_modifier_box(modifier_box_args(body)),
             TAG_SET_MODIFIER_CORNER => state.set_modifier_corner(
@@ -277,6 +307,7 @@ fn fixed_body_len(tag: u8) -> Option<usize> {
         TAG_SET_MODIFIER_BOX => Some(32),    // u32 id + u32 flip + 6 × f32
         TAG_SET_MODIFIER_CORNER => Some(20), // u32 id + 4 × f32
         TAG_CLEAN_MODIFIERS => Some(0),
+        TAG_UPDATE_MODIFIER_GROUP => Some(8), // 2 × f32
         _ => None,
     }
 }
@@ -326,11 +357,21 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
                 | TAG_SET_MODIFIER_BOX
                 | TAG_SET_MODIFIER_CORNER
                 | TAG_CLEAN_MODIFIERS
+                | TAG_SET_MODIFIER_GROUP
+                | TAG_UPDATE_MODIFIER_GROUP
         ) {
             return Err(FRAME_ERR_UNKNOWN_TAG);
         }
         if let Some(expected) = fixed_body_len(tag) {
             if body_len != expected {
+                return Err(FRAME_ERR_BODY_LEN);
+            }
+        } else if tag == TAG_SET_MODIFIER_GROUP {
+            if body_len < 16 || (body_len - 12) % 4 != 0 {
+                return Err(FRAME_ERR_BODY_LEN);
+            }
+            let count = u32_at(buf, off + FRAME_RECORD_TAG_SIZE) as usize;
+            if body_len != 12 + count.saturating_mul(4) {
                 return Err(FRAME_ERR_BODY_LEN);
             }
         }
@@ -418,6 +459,14 @@ mod tests {
             self.changed
         }
 
+        fn set_modifier_group(&mut self, _ids: &[u32], _tx: f32, _ty: f32) -> bool {
+            self.changed
+        }
+
+        fn update_modifier_group(&mut self, _tx: f32, _ty: f32) -> bool {
+            self.changed
+        }
+
         fn set_modifier_box(&mut self, _args: ModifierBoxArgs) -> bool {
             self.changed
         }
@@ -473,6 +522,27 @@ mod tests {
                 (TAG_SET_VIEWPORT, 24),
                 (TAG_CLEAN_MODIFIERS, 0)
             ]
+        );
+    }
+
+    #[test]
+    fn shared_modifier_group_validates_its_counted_id_payload() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&2u32.to_le_bytes());
+        body.extend_from_slice(&5.0f32.to_le_bytes());
+        body.extend_from_slice(&(-7.0f32).to_le_bytes());
+        body.extend_from_slice(&11u32.to_le_bytes());
+        body.extend_from_slice(&42u32.to_le_bytes());
+        assert!(decode_frame(&frame(&[(TAG_SET_MODIFIER_GROUP, body.clone())])).is_ok());
+
+        body[0..4].copy_from_slice(&3u32.to_le_bytes());
+        assert_eq!(
+            decode_frame(&frame(&[(TAG_SET_MODIFIER_GROUP, body)])).unwrap_err(),
+            FRAME_ERR_BODY_LEN
+        );
+        assert_eq!(
+            decode_frame(&frame(&[(TAG_UPDATE_MODIFIER_GROUP, vec![0; 4])])).unwrap_err(),
+            FRAME_ERR_BODY_LEN
         );
     }
 

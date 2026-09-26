@@ -27,7 +27,9 @@ fn main() {
 
 #[cfg(not(all(target_os = "macos", feature = "metal")))]
 fn main() {
-    eprintln!("bench: requires macOS + the `metal` feature (cargo run --example bench --features metal)");
+    eprintln!(
+        "bench: requires macOS + the `metal` feature (cargo run --example bench --features metal)"
+    );
 }
 
 #[cfg(all(target_os = "macos", feature = "metal"))]
@@ -75,7 +77,14 @@ mod metal_bench {
     }
 
     impl CameraKeyframe {
-        const fn hold(phase: &'static str, tx: f32, ty: f32, scale: f32, dpr: f32, frames: u32) -> Self {
+        const fn hold(
+            phase: &'static str,
+            tx: f32,
+            ty: f32,
+            scale: f32,
+            dpr: f32,
+            frames: u32,
+        ) -> Self {
             Self {
                 tx,
                 ty,
@@ -195,7 +204,14 @@ mod metal_bench {
 
     /// Emit one per-frame NDJSON line.
     #[allow(clippy::too_many_arguments)]
-    fn emit_frame_line(scene: &str, frame: u32, phase: &str, ms: f64, m: &render_core::metrics::FrameMetrics, v: &VramReport) {
+    fn emit_frame_line(
+        scene: &str,
+        frame: u32,
+        phase: &str,
+        ms: f64,
+        m: &render_core::metrics::FrameMetrics,
+        v: &VramReport,
+    ) {
         println!(
             "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"instance_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{}}}",
             esc(scene),
@@ -251,10 +267,10 @@ mod metal_bench {
     }
 
     /// Emit the apply-time NDJSON line (a SEPARATE event from the per-frame lines).
-    /// `delta_apply_us` is reset by `render`'s `reset_frame_metrics()` and
-    /// `apply_deltas` runs OUTSIDE render, so we MUST snapshot it IMMEDIATELY after
-    /// `apply_deltas`, before the next `render` — this captures the bulk apply cost
-    /// (the GATE's root-reorder/apply watch).
+    /// `apply_deltas` runs between frames, so its pending time is transferred into
+    /// the next frame by `reset_frame_metrics()`. The caller emits this after the
+    /// first render consumes it, which keeps the benchmark aligned with the live
+    /// profiler's frame attribution.
     fn emit_apply_line(scene: &str, delta_apply_us: u32) {
         println!(
             "{{\"event\":\"apply\",\"scene\":\"{}\",\"delta_apply_us\":{}}}",
@@ -291,7 +307,10 @@ mod metal_bench {
         // cap, but only as far as the visible-set floor (it does NOT hold an
         // arbitrarily tight cap — effects-2k's warm leaves can't go below ~36 MB;
         // below that the Skia LRU backstop is the last resort).
-        let budget = match std::env::var("BENCH_CAP").ok().and_then(|v| v.parse::<usize>().ok()) {
+        let budget = match std::env::var("BENCH_CAP")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+        {
             Some(mib) => VramBudget::with_cap_bytes(mib * 1024 * 1024),
             None => VramBudget::desktop(),
         };
@@ -299,10 +318,9 @@ mod metal_bench {
         let mut state = RenderState::with_budget(ctx, surface, viewport, budget);
         render_core::testing::configure_test_background(&mut state);
 
-        // BULK apply OUTSIDE render. Snapshot delta_apply_us IMMEDIATELY (the next
-        // render's reset_frame_metrics zeroes it) and emit the apply event.
+        // BULK apply OUTSIDE render. Its pending timing is consumed by the first
+        // render below and emitted from that frame's snapshot.
         state.apply_deltas(delta);
-        emit_apply_line(scene, frame_metrics().delta_apply_us);
 
         // BUDGET-GATE accumulators: the worst (peak) `resource_bytes` across the
         // whole camera script + the frame it occurred on. The worst-case frame is
@@ -346,6 +364,9 @@ mod metal_bench {
 
                 let m = frame_metrics();
                 let v = state.vram_report();
+                if frame == 0 {
+                    emit_apply_line(scene, m.delta_apply_us);
+                }
                 emit_frame_line(scene, frame, kf.phase, ms, &m, &v);
 
                 // BUDGET GATE: track the peak `resource_bytes` (the GATE number —

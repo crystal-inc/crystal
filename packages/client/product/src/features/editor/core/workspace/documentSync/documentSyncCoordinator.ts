@@ -1,0 +1,364 @@
+import { z } from 'zod';
+import type { RpcSessionAuthority } from '@/features/auth/authSession';
+import {
+  createAuthorizedFetch,
+  type SendRequest,
+} from '@/features/auth/authorizedFetch';
+import {
+  DocumentSyncOutbox,
+  type OutboxRecord,
+  type SeedInput,
+  type UpdateInput,
+} from './outbox';
+import type { TusTransport } from './tusTransport';
+
+const seededReceipt = z.object({
+  status: z.undefined().optional(),
+  documentId: z.string(),
+  generation: z.number().int().positive(),
+  snapshotDigest: z.string(),
+});
+const seedReceipt = z.union([
+  seededReceipt.extend({
+    status: z.literal('existing'),
+    requestDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+    snapshotDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  }),
+  seededReceipt,
+]);
+const updateReceipt = z.object({
+  generation: z.number().int().positive(),
+  updateId: z.string(),
+  serverSeq: z.number().int().positive(),
+  stateHash: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+});
+export type DocumentSyncReceipt =
+  | z.infer<typeof seedReceipt>
+  | z.infer<typeof updateReceipt>;
+type Dependencies = {
+  outbox: DocumentSyncOutbox;
+  transport: TusTransport;
+  getAccountId(): string | null;
+  createTicket(
+    record: OutboxRecord,
+    signal: AbortSignal,
+  ): Promise<{ uploadId: string; url: string }>;
+  commit(record: OutboxRecord, signal: AbortSignal): Promise<unknown>;
+  onReceipt?(record: OutboxRecord, receipt: DocumentSyncReceipt): void;
+};
+
+/** One application-lifetime runner. enqueue resolves only after local durability. */
+export class DocumentSyncCoordinator {
+  private active: {
+    accountId: string;
+    controller: AbortController;
+    promise: Promise<void>;
+  } | null = null;
+  private readonly dependencies: Dependencies;
+
+  constructor(dependencies: Dependencies) {
+    this.dependencies = dependencies;
+  }
+
+  async enqueueSeed(input: SeedInput): Promise<void> {
+    await this.dependencies.outbox.freezeSeed(input);
+  }
+
+  hasPendingSeed(accountId: string, workspaceId: string): Promise<boolean> {
+    return this.dependencies.outbox.hasSeed(accountId, workspaceId);
+  }
+
+  hasPendingUpdate(accountId: string, workspaceId: string): Promise<boolean> {
+    return this.dependencies.outbox.hasUpdate(accountId, workspaceId);
+  }
+
+  async enqueueUpdate(input: UpdateInput): Promise<void> {
+    await this.dependencies.outbox.freezeUpdate(input);
+  }
+
+  resume(accountId: string): Promise<void> {
+    if (this.dependencies.getAccountId() !== accountId)
+      return Promise.reject(
+        new Error('Sign in to the account that owns this upload.'),
+      );
+    if (this.active) {
+      if (this.active.accountId === accountId) return this.active.promise;
+      return this.stop().then(() => this.resume(accountId));
+    }
+    const controller = new AbortController();
+    const promise = this.drain(accountId, controller.signal).finally(() => {
+      if (this.active?.controller === controller) this.active = null;
+    });
+    this.active = { accountId, controller, promise };
+    return promise;
+  }
+
+  async stop(): Promise<void> {
+    const active = this.active;
+    active?.controller.abort();
+    await active?.promise.catch(() => undefined);
+  }
+
+  private async drain(accountId: string, signal: AbortSignal): Promise<void> {
+    const { outbox, transport } = this.dependencies;
+    const renewed = new Set<string>();
+    const blockedDocuments = new Map<string, unknown>();
+    const assertAccount = () => {
+      signal.throwIfAborted();
+      if (this.dependencies.getAccountId() !== accountId)
+        throw new Error('The upload account changed.');
+    };
+    for (;;) {
+      assertAccount();
+      const records = await outbox.listEntries(accountId);
+      const legacyUpdates = new Set<string>();
+      for (const entry of records) {
+        if (entry.kind !== 'update' || !entry.legacy) continue;
+        if (legacyUpdates.has(entry.workspaceId))
+          blockedDocuments.set(
+            entry.workspaceId,
+            Object.assign(
+              new Error(
+                'Pending updates from an older app have unknown order. This document needs recovery; its local bytes are preserved.',
+              ),
+              { code: 'OUTBOX_ORDER_UNKNOWN', workspaceId: entry.workspaceId },
+            ),
+          );
+        legacyUpdates.add(entry.workspaceId);
+      }
+      // Establish document identity before committing any of its updates.
+      records.sort(
+        (a, b) =>
+          Number(a.kind !== 'seed') - Number(b.kind !== 'seed') ||
+          a.sequence - b.sequence,
+      );
+      const entry = records.find(
+        (candidate) => !blockedDocuments.has(candidate.workspaceId),
+      );
+      if (!entry) {
+        // Report the retained failure only after unrelated documents have drained.
+        if (blockedDocuments.size) throw blockedDocuments.values().next().value;
+        return;
+      }
+      let record = await outbox.get(entry.operationId);
+      if (!record) continue;
+      try {
+        assertAccount();
+        if (!record.uploadUrl) {
+          const ticket = await this.dependencies.createTicket(record, signal);
+          assertAccount();
+          record = await outbox.setTransfer(record.operationId, {
+            uploadUrl: ticket.url,
+            uploadId: ticket.uploadId,
+            state: 'transferring',
+          });
+        }
+        let payload: unknown;
+        try {
+          let replayed = false;
+          if (record.state !== 'committing') {
+            assertAccount();
+            try {
+              const uploaded = await transport.upload(record, signal);
+              assertAccount();
+              if (uploaded.uploadId !== record.uploadId)
+                throw new Error(
+                  'The upload ticket does not match the pending bytes.',
+                );
+              record = await outbox.setTransfer(record.operationId, {
+                uploadUrl: record.uploadUrl,
+                uploadId: uploaded.uploadId,
+                state: 'committing',
+              });
+            } catch (error) {
+              if (!hasStatus(error, 403)) throw error;
+              // HEAD has no error body. The authenticated commit resolves a lost
+              // receipt or reports the exact ticket error; status alone cannot
+              // distinguish expiry from revoked document/session authority.
+              assertAccount();
+              payload = await this.dependencies.commit(record, signal);
+              replayed = true;
+            }
+          }
+          assertAccount();
+          if (!replayed)
+            payload = await this.dependencies.commit(record, signal);
+        } catch (error) {
+          assertAccount();
+          if (
+            !hasStatus(error, 403) ||
+            !('code' in error) ||
+            error.code !== 'UPLOAD_ACCESS_DENIED' ||
+            renewed.has(record.operationId)
+          )
+            throw error;
+          renewed.add(record.operationId);
+          // Ticket issuance rechecks document authority. Keep the old durable
+          // record until a replacement is authorized and saved atomically.
+          const ticket = await this.dependencies.createTicket(record, signal);
+          assertAccount();
+          await outbox.setTransfer(record.operationId, {
+            uploadUrl: ticket.url,
+            uploadId: ticket.uploadId,
+            state: 'transferring',
+          });
+          continue;
+        }
+        assertAccount();
+        let receipt: DocumentSyncReceipt;
+        if (record.kind === 'seed') {
+          receipt = seedReceipt.parse(payload);
+          if (
+            receipt.documentId !== record.workspaceId ||
+            (receipt.status === 'existing'
+              ? receipt.requestDigest
+              : receipt.snapshotDigest
+            ).replace(/^sha256:/, '') !== record.sha256
+          )
+            throw new Error(
+              'The document receipt does not match the pending snapshot.',
+            );
+        } else {
+          receipt = updateReceipt.parse(payload);
+          if (
+            receipt.generation !== record.generation ||
+            receipt.updateId !== record.updateId
+          )
+            throw new Error(
+              'The update receipt does not match the pending update.',
+            );
+        }
+        await outbox.remove(record.operationId);
+        this.dependencies.onReceipt?.(record, receipt);
+      } catch (error) {
+        assertAccount();
+        if (!isDocumentFailure(error)) throw error;
+        // Retain the failed operation and every later operation for this document.
+        // A future explicit drain may retry it; this pass must not spin on it.
+        blockedDocuments.set(record.workspaceId, error);
+      }
+    }
+  }
+}
+
+function isDocumentFailure(error: unknown): boolean {
+  if (error === null || typeof error !== 'object' || !('status' in error))
+    return false;
+  const { status } = error;
+  if (status === 403)
+    return (
+      'code' in error &&
+      (error.code === 'LOCAL_DOCUMENT_ACCESS_DENIED' ||
+        error.code === 'UPLOAD_ACCESS_DENIED')
+    );
+  // Unknown authority failures stop the account, as do network/rate-limit errors.
+  return (
+    typeof status === 'number' &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 401 &&
+    status !== 408 &&
+    status !== 429
+  );
+}
+
+/** Document endpoints stay here; the byte transport has no document semantics. */
+export function createDocumentSyncHttp(input: {
+  baseUrl: string;
+  session: RpcSessionAuthority;
+  getAccountId(): string | null;
+  fetch?: SendRequest;
+}): Pick<Dependencies, 'createTicket' | 'commit'> {
+  const base = new URL(input.baseUrl);
+  async function request(
+    record: OutboxRecord,
+    operation: string,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<unknown> {
+    const assertAccount = () => {
+      signal.throwIfAborted();
+      if (input.getAccountId() !== record.accountId)
+        throw new Error('The upload account changed.');
+    };
+    // Fenced again right before each send: authorizing may wait on a rotation.
+    const fetch = createAuthorizedFetch(input.session, {
+      fetch: input.fetch,
+      beforeSend: assertAccount,
+    });
+    assertAccount();
+    const response = await fetch(
+      new URL(
+        `/rpc/documents/${encodeURIComponent(record.workspaceId)}/${operation}`,
+        base,
+      ),
+      {
+        method: 'POST',
+        signal,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+    );
+    if (!response.ok) {
+      const payload: unknown = await response.json().catch(() => null);
+      const code = z.object({ error: z.string() }).safeParse(payload);
+      throw Object.assign(
+        new Error('Could not sync this document. Please retry.'),
+        {
+          status: response.status,
+          code: code.success ? code.data.error : null,
+        },
+      );
+    }
+    return response.json();
+  }
+  return {
+    async createTicket(record, signal) {
+      const ticket = z
+        .object({ uploadId: z.string().min(1), url: z.string() })
+        .parse(
+          await request(
+            record,
+            `uploads/${record.kind}`,
+            { byteLength: record.byteLength, sha256: record.sha256 },
+            signal,
+          ),
+        );
+      const url = new URL(ticket.url, base);
+      if (
+        url.origin !== base.origin ||
+        url.pathname !== `/rpc/uploads/${ticket.uploadId}` ||
+        url.search ||
+        url.hash
+      )
+        throw new Error('The server returned an invalid upload address.');
+      return { uploadId: ticket.uploadId, url: url.href };
+    },
+    commit(record, signal) {
+      return request(
+        record,
+        record.kind === 'seed' ? 'seed/commit' : 'updates/commit',
+        record.kind === 'seed'
+          ? { uploadId: record.uploadId, idempotencyKey: record.operationId }
+          : {
+              uploadId: record.uploadId,
+              generation: record.generation,
+              updateId: record.updateId,
+            },
+        signal,
+      );
+    },
+  };
+}
+
+function hasStatus(
+  error: unknown,
+  status: number,
+): error is object & { status: number } {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    'status' in error &&
+    error.status === status
+  );
+}

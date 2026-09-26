@@ -54,6 +54,7 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     viewport_revision: 3,
                     presented_at_ms: 118.0,
                 }),
+                ticket: None,
             },
         ),
         (
@@ -80,8 +81,10 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
                     viewport_revision: 3,
                     presented_at_ms: 118.0,
                 }),
+                ticket: None,
             },
         ),
+        ("pending", FrameCommitReply::pending(0, 42)),
     ];
     let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../apps/native/fixtures/frame-commit-reply-rust-pack.json");
@@ -109,6 +112,7 @@ fn presented_reply_preserves_zero_based_scene_and_viewport_revisions() {
                 viewport_revision,
                 presented_at_ms: 6.0,
             }),
+            ticket: None,
         };
         assert_eq!(decode_frame_commit_reply(&reply.pack()), Some(reply));
     }
@@ -196,9 +200,13 @@ fn context_with(producer_seq: u64, viewport_revision: u64) -> CompactFrameContex
 }
 
 fn background_frame(context: &CompactFrameContextV2) -> Vec<u8> {
+    colored_background_frame(context, 0x00fa_fafa)
+}
+
+fn colored_background_frame(context: &CompactFrameContextV2, color: u32) -> Vec<u8> {
     let compact = encode_compact_frame_context_v2(context).unwrap();
     let mut background = Vec::new();
-    background.extend_from_slice(&0x00fa_fafau32.to_le_bytes());
+    background.extend_from_slice(&color.to_le_bytes());
     background.extend_from_slice(&0x00e0_e0e0u32.to_le_bytes());
     background.extend_from_slice(&1u32.to_le_bytes());
     frame_with_record(VERSION_V2, &compact, 4, &background)
@@ -397,8 +405,14 @@ fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
         return;
     };
     let context = full_context();
-    let reply = host
+    let ack = host
         .frame_commit_presented(background_frame(&context))
+        .expect("applied frame ack");
+    let ack = decode_frame_commit_reply(&ack).expect("ack reply wire");
+    assert_eq!(ack.status, 0);
+    assert_eq!(ack.outcome, FrameCommitOutcome::Pending);
+    let reply = host
+        .frame_presentation(ack.ticket.expect("presentation ticket"))
         .expect("post-present reply");
     let decoded = decode_frame_commit_reply(&reply).expect("present reply wire");
 
@@ -431,6 +445,77 @@ fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
     assert!(rejected.status < 0);
     assert_eq!(rejected.outcome, FrameCommitOutcome::StatusOnly);
     assert!(rejected.presented.is_none());
+
+    let unknown = host.frame_presentation(u64::MAX).expect("unknown ticket reply");
+    let unknown = decode_frame_commit_reply(&unknown).expect("unknown ticket wire");
+    assert_eq!(unknown.outcome, FrameCommitOutcome::Superseded);
+    host.shutdown();
+}
+
+#[test]
+fn frame_commit_presented_acknowledges_before_any_present() {
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 32.0,
+        surface_h: 32.0,
+        ..Viewport::default()
+    };
+    // Explicit drive paints only on request: a commit acknowledged here was
+    // necessarily acknowledged without waiting for its frame to be shown.
+    let Ok(host) = RenderHost::spawn(
+        || OffscreenTarget::build_metal(32, 32),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Explicit,
+        },
+    ) else {
+        eprintln!("trace_frame_commit: no Metal device; skipping early acknowledgement");
+        return;
+    };
+    let first = full_context();
+    let first = decode_frame_commit_reply(
+        &host
+            .frame_commit_presented(background_frame(&first))
+            .expect("first ack"),
+    )
+    .expect("first ack wire");
+    let second_context = CompactFrameContextV2 {
+        input_seq: Some(506),
+        ..context_with(104, 405)
+    };
+    let second = decode_frame_commit_reply(
+        &host
+            .frame_commit_presented(colored_background_frame(&second_context, 0x0010_2030))
+            .expect("second ack"),
+    )
+    .expect("second ack wire");
+    assert_eq!(first.outcome, FrameCommitOutcome::Pending);
+    assert_eq!(second.outcome, FrameCommitOutcome::Pending);
+
+    // Replaced before it was shown: the first commit resolves superseded.
+    let first = decode_frame_commit_reply(
+        &host
+            .frame_presentation(first.ticket.unwrap())
+            .expect("first presentation"),
+    )
+    .expect("first presentation wire");
+    assert_eq!(first.outcome, FrameCommitOutcome::Superseded);
+
+    host.wait_until_full(8, 1_000.0).expect("explicit render settles");
+    let second = decode_frame_commit_reply(
+        &host
+            .frame_presentation(second.ticket.unwrap())
+            .expect("second presentation"),
+    )
+    .expect("second presentation wire");
+    assert_eq!(second.outcome, FrameCommitOutcome::Presented);
+    assert_eq!(
+        second.presented.expect("exact identity").input_seq,
+        second_context.input_seq.unwrap()
+    );
     host.shutdown();
 }
 

@@ -1,27 +1,4 @@
-// packages/renderer/src/render-core/channels/assetRegistry.ts
-/**
- * The render-core IMAGE-ASSET byte registry — the analog of the harfbuzz font
- * registry (`shapes/text/harfbuzzjs/fontRegistry.ts`) for the asset channel.
- *
- * The scene delta carries only an interned `assetId` per image node (the
- * serializer's `assetIdFor(src)`); the actual encoded PNG/JPEG bytes cross over
- * a SEPARATE channel (`register_asset`), exactly like font TTFs. This registry
- * holds `src → bytes`, fires `onAssetRegistered` when bytes land, and exposes
- * `getAllRegisteredAssets()` for the initial push — the same surface
- * `RenderCoreCanvasEngine.installAssetPush` drives off (mirroring `installFontPush`
- * over the font registry).
- *
- * Keying is by the image node's `src` string — the SAME value the serializer
- * interns — so a registered asset resolves to its wire id via
- * `serializer.resolveAssetId(src)`. `ensureAssetLoaded(src)` is the producer:
- * it decodes a `data:` URL inline (no network) or fetches a remote/object URL
- * exactly once (concurrent calls coalesced), then registers the bytes.
- *
- * Module-level singleton, like the font registry. Tests call
- * `clearAssetRegistry()` (or `vi.resetModules()`) between cases.
- */
-
-import { decodeDataUrl } from '@repo/shared';
+import { createCacheScope, decodeDataUrl } from '@repo/shared';
 
 export interface RegisteredAsset {
   /** The image node's `src` string — the serializer's intern key (`assetIdFor`). */
@@ -30,117 +7,104 @@ export interface RegisteredAsset {
   bytes: Uint8Array;
 }
 
-// src → bytes. Module-wide; process-lifetime (assets outlive a page switch,
-// matching the serializer's asset intern map which is NOT reset by a bulk).
-const registry = new Map<string, Uint8Array>();
-
-const registrationListeners = new Set<(entry: RegisteredAsset) => void>();
+export type AssetByteResolver = (key: string) => Uint8Array | null;
 
 /**
- * In-flight loads keyed by `src`, so two concurrent `ensureAssetLoaded(src)`
- * calls (e.g. the same image used by two nodes) share ONE fetch/decode.
- */
-const inFlight = new Map<string, Promise<void>>();
-let assetByteResolver: ((key: string) => Uint8Array | null) | null = null;
-
-export function setAssetByteResolver(
-  resolver: ((key: string) => Uint8Array | null) | null,
-): void {
-  assetByteResolver = resolver;
-}
-
-/**
- * Register an asset's encoded bytes under `src`. Re-registering a src REPLACES
- * the bytes and re-fires `onAssetRegistered` (stale-asset recovery — e.g. the
- * src's content changed). Listeners are notified synchronously after the store
- * update so a push installed via `onAssetRegistered` sees the new entry.
- */
-export function registerAsset(src: string, bytes: Uint8Array): void {
-  registry.set(src, bytes);
-  const entry: RegisteredAsset = { src, bytes };
-  for (const listener of registrationListeners) {
-    try {
-      listener(entry);
-    } catch (e) {
-      console.warn('assetRegistry registration listener threw', e);
-    }
-  }
-}
-
-/**
- * Subscribe to per-asset registration events. Fires AFTER each `registerAsset`
- * with the new entry. Used by the render-core engine's asset push to forward
- * newly-loaded bytes to the core (and re-paint off the placeholder).
- */
-export function onAssetRegistered(
-  listener: (entry: RegisteredAsset) => void,
-): () => void {
-  registrationListeners.add(listener);
-  return () => {
-    registrationListeners.delete(listener);
-  };
-}
-
-/** Every registered asset (src + bytes) — the initial-push source. */
-export function getAllRegisteredAssets(): readonly RegisteredAsset[] {
-  const out: RegisteredAsset[] = [];
-  for (const [src, bytes] of registry) out.push({ src, bytes });
-  return out;
-}
-
-/** True when bytes for `src` are already registered. */
-export function hasAsset(src: string): boolean {
-  return registry.has(src);
-}
-
-/**
- * Load (fetch/decode) the encoded bytes for `src` and register them, exactly
- * ONCE per src. A `data:` URL is decoded inline (no network); any other URL
- * (http(s), blob:, object URL) is fetched. Concurrent calls for the same src
- * share one in-flight promise. A failed load is swallowed (the node keeps its
- * placeholder) — this is best-effort, never throwing into the render loop.
+ * Encoded image bytes owned by one render engine.
  *
- * No-op when the src is empty or already registered.
+ * The registry deliberately outlives page switches because the engine's wire
+ * asset ids and native resource pool do too. It does not outlive the engine:
+ * `dispose()` releases bytes, listeners and pending-load identities together,
+ * so opening more workspaces cannot retain every image seen by this process.
  */
-export async function ensureAssetLoaded(src: string): Promise<void> {
-  if (!src || registry.has(src)) return;
-  const pending = inFlight.get(src);
-  if (pending) return pending;
+export class AssetRegistry {
+  private readonly cacheScope = createCacheScope();
+  private readonly entries = this.cacheScope.map<string, Uint8Array>();
+  private readonly registrationListeners =
+    this.cacheScope.set<(entry: RegisteredAsset) => void>();
+  private readonly inFlight = this.cacheScope.map<string, Promise<void>>();
+  private readonly resolveBytes: AssetByteResolver | null;
 
-  const work = (async (): Promise<void> => {
-    try {
-      const bytes = await loadBytes(src);
-      if (bytes) registerAsset(src, bytes);
-    } catch (e) {
-      console.warn('assetRegistry: failed to load asset bytes', src, e);
-    } finally {
-      inFlight.delete(src);
-    }
-  })();
-
-  inFlight.set(src, work);
-  return work;
-}
-
-/** Drop every registered asset + in-flight load. Tests + workspace teardown. */
-export function clearAssetRegistry(): void {
-  registry.clear();
-  inFlight.clear();
-  assetByteResolver = null;
-}
-
-// ---------- internals ----------
-
-/** Decode a `data:` URL or fetch a remote/object URL into raw bytes. */
-async function loadBytes(src: string): Promise<Uint8Array | null> {
-  const resolved = assetByteResolver?.(src) ?? null;
-  if (resolved) return resolved;
-  if (src.startsWith('data:')) {
-    const r = decodeDataUrl(src);
-    return r.ok ? r.bytes : null;
+  constructor(resolveBytes: AssetByteResolver | null = null) {
+    this.resolveBytes = resolveBytes;
   }
-  const res = await fetch(src);
-  if (!res.ok) return null;
-  const buf = await res.arrayBuffer();
-  return new Uint8Array(buf);
+
+  /** Register or replace bytes and notify the engine's resource push channel. */
+  register(src: string, bytes: Uint8Array): void {
+    if (this.cacheScope.disposed) return;
+    this.entries.set(src, bytes);
+    const entry: RegisteredAsset = { src, bytes };
+    for (const listener of this.registrationListeners) {
+      try {
+        listener(entry);
+      } catch (error) {
+        console.warn('AssetRegistry registration listener threw', error);
+      }
+    }
+  }
+
+  /** Subscribe to bytes registered after the initial resource push. */
+  subscribe(listener: (entry: RegisteredAsset) => void): () => void {
+    if (this.cacheScope.disposed) return () => undefined;
+    this.registrationListeners.add(listener);
+    return () => this.registrationListeners.delete(listener);
+  }
+
+  /** Snapshot every loaded entry for initial push or context restoration. */
+  all(): readonly RegisteredAsset[] {
+    const out: RegisteredAsset[] = [];
+    for (const [src, bytes] of this.entries) out.push({ src, bytes });
+    return out;
+  }
+
+  has(src: string): boolean {
+    return this.entries.has(src);
+  }
+
+  /**
+   * Resolve encoded bytes once per source. Concurrent callers share one load.
+   * A clear/dispose token prevents a late fetch from repopulating a retired
+   * engine, and the identity check prevents its `finally` from deleting a newer
+   * load for the same source.
+   */
+  async ensureLoaded(src: string): Promise<void> {
+    if (!src || this.cacheScope.disposed || this.entries.has(src)) return;
+    const pending = this.inFlight.get(src);
+    if (pending) return pending;
+
+    const generation = this.cacheScope.capture();
+    const work = this.loadBytes(src)
+      .then((bytes) => {
+        if (bytes && this.cacheScope.isCurrent(generation))
+          this.register(src, bytes);
+      })
+      .catch((error: unknown) => {
+        if (this.cacheScope.isCurrent(generation)) {
+          console.warn('AssetRegistry failed to load asset bytes', src, error);
+        }
+      });
+
+    this.inFlight.set(src, work);
+    try {
+      await work;
+    } finally {
+      if (this.inFlight.get(src) === work) this.inFlight.delete(src);
+    }
+  }
+
+  dispose(): void {
+    this.cacheScope.dispose();
+  }
+
+  private async loadBytes(src: string): Promise<Uint8Array | null> {
+    const resolved = this.resolveBytes?.(src) ?? null;
+    if (resolved) return resolved;
+    if (src.startsWith('data:')) {
+      const result = decodeDataUrl(src);
+      return result.ok ? result.bytes : null;
+    }
+    const response = await fetch(src);
+    if (!response.ok) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  }
 }

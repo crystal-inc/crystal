@@ -13,7 +13,6 @@ use render_core::render::paint::paint_export_roots;
 use render_core::render::{EmptyImageProvider, EmptyTextLayoutProvider};
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::{apply_delta_v2, ShapesPool};
-use render_core::text::fonts::FontStore;
 use skia_safe::image::CachingHint;
 use skia_safe::{surfaces, AlphaType, Color, ColorType, ImageInfo, Matrix};
 
@@ -49,7 +48,6 @@ fn transformed_auto_layout_bulk_raster_touches_each_reserved_edge_once() {
         &Modifiers::new(),
         &EmptyImageProvider,
         &EmptyInstanceProvider,
-        &FontStore::new(),
         &EmptyTextLayoutProvider,
         pool.roots(),
         &Matrix::new_identity(),

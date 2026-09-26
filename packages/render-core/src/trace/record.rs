@@ -11,6 +11,8 @@ pub enum FrameCommitOutcome {
     Superseded = 2,
     Unpainted = 3,
     Unsupported = 4,
+    /// Applied; the presentation result is claimed separately with `ticket`.
+    Pending = 5,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +29,8 @@ pub struct FrameCommitReply {
     pub status: i32,
     pub outcome: FrameCommitOutcome,
     pub presented: Option<PresentedVisualIdentity>,
+    /// Present only on `Pending`: the host ticket that resolves to the final reply.
+    pub ticket: Option<u64>,
 }
 
 impl FrameCommitReply {
@@ -35,6 +39,16 @@ impl FrameCommitReply {
             status,
             outcome,
             presented: None,
+            ticket: None,
+        }
+    }
+
+    pub fn pending(status: i32, ticket: u64) -> Self {
+        Self {
+            status,
+            outcome: FrameCommitOutcome::Pending,
+            presented: None,
+            ticket: Some(ticket),
         }
     }
 
@@ -50,6 +64,9 @@ impl FrameCommitReply {
             out[28..36].copy_from_slice(&value.scene_revision.to_le_bytes());
             out[36..44].copy_from_slice(&value.viewport_revision.to_le_bytes());
             out[44..52].copy_from_slice(&value.presented_at_ms.to_le_bytes());
+        }
+        if let Some(ticket) = self.ticket {
+            out[12..20].copy_from_slice(&ticket.to_le_bytes());
         }
         out
     }
@@ -68,6 +85,7 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
         2 => FrameCommitOutcome::Superseded,
         3 => FrameCommitOutcome::Unpainted,
         4 => FrameCommitOutcome::Unsupported,
+        5 => FrameCommitOutcome::Pending,
         _ => return None,
     };
     let status = i32::from_le_bytes(bytes[8..12].try_into().ok()?);
@@ -91,10 +109,20 @@ pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
     } else {
         None
     };
+    let ticket = if outcome == FrameCommitOutcome::Pending {
+        let ticket = u64::from_le_bytes(bytes[12..20].try_into().ok()?);
+        if ticket == 0 {
+            return None;
+        }
+        Some(ticket)
+    } else {
+        None
+    };
     Some(FrameCommitReply {
         status,
         outcome,
         presented,
+        ticket,
     })
 }
 

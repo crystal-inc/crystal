@@ -40,7 +40,7 @@ export interface InvalidNodeProblem {
 export interface ResourceLimitProblem {
   readonly kind: 'resource-limit';
   readonly pageIndex: number;
-  readonly resource: 'nodes' | 'roots';
+  readonly resource: 'nodes';
   readonly actual: number;
   readonly limit: number;
 }
@@ -95,7 +95,6 @@ export interface IllegalParentingProblem {
 
 export const SOURCE_IMPORT_LIMITS = {
   maxNodesPerPage: 10_000,
-  maxRootsPerPage: 256,
   maxGeometryMagnitude: MAX_FLEX_MAGNITUDE,
 } as const;
 
@@ -123,7 +122,7 @@ export type SourceIRValidationResult =
  *   - every parent→child edge is `canAcceptChild`-legal.
  *   - layout/transform numbers are finite and bounded, and required geometry
  *     components are complete,
- *   - node/root counts stay within the import budget.
+ *   - node counts stay within the import budget.
  *
  * Mirrors the token store's off-document preflight
  * (`preflightCompleteImportPlan`), but returns TYPED problems instead of
@@ -222,15 +221,6 @@ function validatePage(
       resource: 'nodes',
       actual: page.nodes.length,
       limit: SOURCE_IMPORT_LIMITS.maxNodesPerPage,
-    });
-  }
-  if (page.rootIds.length > SOURCE_IMPORT_LIMITS.maxRootsPerPage) {
-    problems.push({
-      kind: 'resource-limit',
-      pageIndex,
-      resource: 'roots',
-      actual: page.rootIds.length,
-      limit: SOURCE_IMPORT_LIMITS.maxRootsPerPage,
     });
   }
 

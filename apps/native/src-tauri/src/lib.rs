@@ -493,6 +493,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::frame_commit,
+            commands::frame_presentation,
             commands::read_presentation_state,
             commands::resize_surface,
             commands::set_debug_tiles,

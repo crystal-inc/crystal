@@ -336,7 +336,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_text_lineheight: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_text_lineheight: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -366,7 +369,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_text_decoration: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_text_decoration: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -624,7 +630,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_selection: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_selection: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -688,7 +697,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_snap_guides: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_snap_guides: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -795,7 +807,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_pathedit: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_pathedit: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -830,7 +845,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_layout_grids: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_layout_grids: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1005,7 +1023,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_measure: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_measure: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1036,7 +1057,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_equal_spacing: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_equal_spacing: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1067,7 +1091,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_alt_measure: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_alt_measure: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1102,7 +1129,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_chrome_cursors: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_chrome_cursors: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1132,7 +1162,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_background_color: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_background_color: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1161,7 +1194,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_background_dot_grid: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_background_dot_grid: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1257,7 +1293,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_background_blur: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_background_blur: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1288,7 +1327,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_gradient_rotated: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_gradient_rotated: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1320,7 +1362,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_gradient_radial: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_gradient_radial: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1350,7 +1395,10 @@ mod metal_golden {
         if render_core::testing::golden_update_requested() {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
-            eprintln!("golden_gradient_sheared: wrote baseline to {}", path.display());
+            eprintln!(
+                "golden_gradient_sheared: wrote baseline to {}",
+                path.display()
+            );
             return;
         }
 
@@ -1400,8 +1448,7 @@ mod metal_golden {
         // Create the offscreen Metal context + surface via the shared path. If no
         // Metal device is available (a truly headless CI box with no GPU access),
         // skip rather than fail — the harness still proves it links/compiles.
-        let Some((mut ctx, mut surface)) =
-            render_core::platform::metal::offscreen_pair(SIZE, SIZE)
+        let Some((mut ctx, mut surface)) = render_core::platform::metal::offscreen_pair(SIZE, SIZE)
         else {
             eprintln!(
                 "golden_metal_smoke: no system-default Metal device available; \
@@ -1457,8 +1504,8 @@ mod render_state_native {
 
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-        OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+        OFFSET_OPACITY, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
     };
     use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
@@ -1609,8 +1656,8 @@ mod render_state_native {
 mod render_state_metrics {
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-        OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+        OFFSET_OPACITY, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, UPSERT_CORE_SIZE,
     };
     use render_core::metrics::frame_metrics;
     use render_core::render::{InstantClock, RenderState, Viewport};
@@ -1679,7 +1726,10 @@ mod render_state_metrics {
         // rasterized; no hits. The paint walk visits both root rects (≥ node count).
         let _ = state.render(16.0, &clock);
         let cold = frame_metrics();
-        assert!(cold.tiles_painted > 0, "cold frame painted at least one tile");
+        assert!(
+            cold.tiles_painted > 0,
+            "cold frame painted at least one tile"
+        );
         assert!(cold.cache_misses > 0, "cold frame is all cache misses");
         assert_eq!(cold.cache_hits, 0, "no cache hits on the cold first frame");
         assert_eq!(
@@ -1698,11 +1748,12 @@ mod render_state_metrics {
             "frame_type is the 0/1 wire byte, got {}",
             cold.frame_type
         );
-        // delta_apply_us was reset at this frame's start, so it reflects no apply
-        // THIS frame (the apply ran before render); a later apply would show > 0.
-        assert_eq!(
-            cold.delta_apply_us, 0,
-            "no apply_deltas ran during the render frame itself"
+        // The apply ran between frames and this is the first frame that can make
+        // it visible, so its pending time is consumed here instead of being lost
+        // by the frame-start reset.
+        assert!(
+            cold.delta_apply_us > 0,
+            "the first consuming frame carries pre-render delta time"
         );
 
         // WARM frame: re-dirty rect 1's tiles WITHOUT evicting their textures. A
@@ -1716,6 +1767,10 @@ mod render_state_metrics {
         let clock2 = InstantClock::new();
         let _ = state.render(16.0, &clock2);
         let warm = frame_metrics();
+        assert_eq!(
+            warm.delta_apply_us, 0,
+            "pending delta time is consumed by exactly one frame"
+        );
         assert!(
             warm.tiles_painted > 0,
             "warm frame re-baked the re-dirtied tiles"
@@ -1765,9 +1820,9 @@ mod top_band_isolation {
 
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
-        UPSERT_CORE_SIZE,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
     };
     use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
@@ -1898,7 +1953,10 @@ mod top_band_isolation {
         settle_to_full(&mut state);
 
         let rgba = state.read_screen_rgba_for_test();
-        assert!(!rgba.is_empty(), "native screen read-back returned no pixels");
+        assert!(
+            !rgba.is_empty(),
+            "native screen read-back returned no pixels"
+        );
 
         // The rect maps to device x ∈ [0, 160), y ∈ [0, 80). Sample inside the
         // x-span, at the TOP rows — the band the SSIM gate flagged.
@@ -1962,7 +2020,10 @@ mod top_band_isolation {
         settle_to_full(&mut state);
 
         let rgba = state.read_screen_rgba_for_test();
-        assert!(!rgba.is_empty(), "BottomLeft surface read-back returned no pixels");
+        assert!(
+            !rgba.is_empty(),
+            "BottomLeft surface read-back returned no pixels"
+        );
 
         // Top band (device y near 0) is the rect → read-back is TOP-LEFT space even
         // on a BottomLeft surface (Skia flips internally). A non-flipping read would
@@ -2000,9 +2061,9 @@ mod warmup_isolation {
 
     use render_core::delta::generated_layout_v2::{
         BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
-        UPSERT_CORE_SIZE,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+        OFFSET_OPACITY, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+        SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
     };
     use render_core::render::{InstantClock, RenderState, Viewport};
 

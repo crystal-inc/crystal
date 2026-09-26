@@ -1,4 +1,9 @@
-import type { DevTraceChannel, DevTraceEntry, DevTraceStore } from '@repo/shared';
+import {
+  bytesToHex,
+  type DevTraceChannel,
+  type DevTraceEntry,
+  type DevTraceStore,
+} from '@repo/shared';
 
 export const TRACE_RECORDING_CAPACITY = 10_000;
 export const TRACE_COMPLETED_CAPACITY = 10;
@@ -78,7 +83,7 @@ function uuidFromRandomValues(randomSource: Pick<Crypto, 'getRandomValues'>): st
   const bytes = randomSource.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  const hex = bytesToHex(bytes);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 

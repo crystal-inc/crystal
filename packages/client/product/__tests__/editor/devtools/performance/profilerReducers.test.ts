@@ -12,6 +12,7 @@ import {
   passMicros,
   computePassBreakdown,
   computeFrameTimeStats,
+  computePresentedFrameTimeStats,
   captureSpike,
   pushBounded,
   serializeNdjson,
@@ -102,7 +103,11 @@ function paint(over: Partial<PaintBreakdown> = {}): PaintBreakdown {
   return { ...PAINT_BREAKDOWN_ZERO, ...over };
 }
 
-function frame(over: Partial<FrameMetricsSnapshot>, timestampMs = 0, deltaMs = 0): ProfilerFrame {
+function frame(
+  over: Partial<FrameMetricsSnapshot>,
+  timestampMs = 0,
+  deltaMs = 0,
+): ProfilerFrame {
   return { snapshot: snap(over), timestampMs, deltaMs };
 }
 
@@ -117,7 +122,8 @@ function ts(over: Partial<TsEngineTiming> = {}): TsEngineTiming {
   const pollMs = over.pollMs ?? 0;
   const flushMs = over.flushMs ?? 0;
   const systems = over.systems ?? [];
-  const systemsMs = over.systemsMs ?? systems.reduce((total, s) => total + s.ms, 0);
+  const systemsMs =
+    over.systemsMs ?? systems.reduce((total, s) => total + s.ms, 0);
   const sum =
     graphBindMs +
     pollMs +
@@ -168,7 +174,12 @@ function lane(over: Partial<WorkerLaneSnapshot> = {}): WorkerLaneSnapshot {
 
 describe('passMicros', () => {
   it('reads a render-pass µs field', () => {
-    expect(passMicros(snap({ tilePaintUs: 1234 }), PASS_DESCRIPTORS.find((p) => p.label === 'tile_paint')!)).toBe(1234);
+    expect(
+      passMicros(
+        snap({ tilePaintUs: 1234 }),
+        PASS_DESCRIPTORS.find((p) => p.label === 'tile_paint')!,
+      ),
+    ).toBe(1234);
   });
 
   it('maps the synthetic delta_apply key to deltaApplyUs', () => {
@@ -193,7 +204,10 @@ describe('computePassBreakdown', () => {
   });
 
   it('sums µs across multiple frames (rolling average input)', () => {
-    const bd = computePassBreakdown([snap({ tilePaintUs: 1000 }), snap({ tilePaintUs: 3000 })]);
+    const bd = computePassBreakdown([
+      snap({ tilePaintUs: 1000 }),
+      snap({ tilePaintUs: 3000 }),
+    ]);
     const tile = bd.segments.find((seg) => seg.label === 'tile_paint')!;
     expect(tile.micros).toBe(4000);
     expect(bd.totalMicros).toBe(4000);
@@ -208,7 +222,9 @@ describe('computePassBreakdown', () => {
   });
 
   it('includes delta_apply as a segment alongside the render passes', () => {
-    const bd = computePassBreakdown([snap({ tilePaintUs: 1000, deltaApplyUs: 1000 })]);
+    const bd = computePassBreakdown([
+      snap({ tilePaintUs: 1000, deltaApplyUs: 1000 }),
+    ]);
     const delta = bd.segments.find((seg) => seg.label === 'delta_apply')!;
     expect(delta.micros).toBe(1000);
     expect(delta.fraction).toBeCloseTo(0.5, 5);
@@ -249,7 +265,10 @@ describe('computeFrameTimeStats', () => {
   });
 
   it('respects a custom budget', () => {
-    const frames = [frame({ tilePaintUs: 9_000 }), frame({ tilePaintUs: 12_000 })];
+    const frames = [
+      frame({ tilePaintUs: 9_000 }),
+      frame({ tilePaintUs: 12_000 }),
+    ];
     expect(computeFrameTimeStats(frames, 10).overBudgetCount).toBe(1);
   });
 
@@ -258,6 +277,57 @@ describe('computeFrameTimeStats', () => {
     expect(ft.frameMs).toEqual([]);
     expect(ft.stats.count).toBe(0);
     expect(ft.overBudgetCount).toBe(0);
+  });
+});
+
+describe('computePresentedFrameTimeStats', () => {
+  const nativePresent = (
+    presentedFrames: number,
+    presentToPresentMs: number,
+  ) => ({
+    presentToPresentMs,
+    betweenFramesMs: 0,
+    nextDrawableMs: 0,
+    renderMs: 0,
+    presentMs: 0,
+    presentedFrames,
+    missedDrawables: 0,
+  });
+
+  it('reports the cadence of frames actually presented by the native canvas', () => {
+    const frames = [
+      frame({ nativePresent: nativePresent(1, 16) }),
+      frame({ nativePresent: nativePresent(2, 120) }),
+      frame({ nativePresent: nativePresent(3, 20) }),
+    ];
+
+    const stats = computePresentedFrameTimeStats(frames);
+
+    expect(stats.frameMs).toEqual([16, 120, 20]);
+    expect(stats.stats.p95).toBeCloseTo(110, 5);
+    expect(stats.overBudgetCount).toBe(2);
+  });
+
+  it('deduplicates one presented frame observed by multiple shell ticks', () => {
+    const presented = nativePresent(7, 80);
+    const stats = computePresentedFrameTimeStats([
+      frame({ nativePresent: presented }),
+      frame({ nativePresent: presented }),
+    ]);
+
+    expect(stats.frameMs).toEqual([80]);
+    expect(stats.renderedCount).toBe(1);
+    expect(stats.tickCount).toBe(2);
+  });
+
+  it('does not turn an unsupported host or first native frame into a zero-cost sample', () => {
+    const stats = computePresentedFrameTimeStats([
+      frame({}),
+      frame({ nativePresent: nativePresent(1, 0) }),
+    ]);
+
+    expect(stats.frameMs).toEqual([]);
+    expect(stats.stats.count).toBe(0);
   });
 });
 
@@ -273,7 +343,13 @@ describe('captureSpike', () => {
 
   it('captures an over-budget frame with relative seconds + dominant passes', () => {
     const f = frame(
-      { totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000, decodeUs: 9_000, reindexUs: 5_000 },
+      {
+        totalFrameUs: 98_400,
+        tilePaintUs: 70_000,
+        blitVisibleUs: 12_000,
+        decodeUs: 9_000,
+        reindexUs: 5_000,
+      },
       12_300, // 12.3s after origin 0
     );
     const cap = captureSpike(f, 0);
@@ -292,13 +368,21 @@ describe('captureSpike', () => {
   });
 
   it('respects a custom threshold + topN', () => {
-    const f = frame({ totalFrameUs: 25_000, tilePaintUs: 10_000, blitVisibleUs: 8_000, flushSubmitUs: 5_000 });
+    const f = frame({
+      totalFrameUs: 25_000,
+      tilePaintUs: 10_000,
+      blitVisibleUs: 8_000,
+      flushSubmitUs: 5_000,
+    });
     // Below 30ms threshold → null.
     expect(captureSpike(f, 0, 30)).toBeNull();
     // Above 20ms threshold, topN = 2 → only the two biggest passes.
     const cap = captureSpike(f, 0, 20, 2);
     expect(cap!.topPasses).toHaveLength(2);
-    expect(cap!.topPasses.map((p) => p.label)).toEqual(['tile_paint', 'blit_visible']);
+    expect(cap!.topPasses.map((p) => p.label)).toEqual([
+      'tile_paint',
+      'blit_visible',
+    ]);
   });
 
   it('clamps relativeSeconds to 0 for a frame before the origin', () => {
@@ -393,7 +477,11 @@ describe('whole-frame ts timing', () => {
 
     const rows = computeSystemBreakdown(frames);
 
-    expect(rows.map((r) => r.name)).toEqual(['sceneGeometry', 'spatialIndex', 'lod']);
+    expect(rows.map((r) => r.name)).toEqual([
+      'sceneGeometry',
+      'spatialIndex',
+      'lod',
+    ]);
     expect(rows[0]!.ms).toBe(10);
     expect(rows[0]!.fraction).toBeCloseTo(10 / 11.5, 10);
   });
@@ -410,10 +498,9 @@ describe('whole-frame ts timing', () => {
       }),
     );
 
-    expect(computeGeometryStageBreakdown([withStages]).map((r) => r.name)).toEqual([
-      'text-intrinsic',
-      'auto-fit',
-    ]);
+    expect(
+      computeGeometryStageBreakdown([withStages]).map((r) => r.name),
+    ).toEqual(['text-intrinsic', 'auto-fit']);
     expect(computeGeometryStageBreakdown([frameTs({}, ts({}))])).toEqual([]);
   });
 
@@ -496,7 +583,9 @@ describe('export/overlay parity', () => {
     expect(summarizePaintBreakdown([restored.snapshot])).toEqual(
       summarizePaintBreakdown([populated.snapshot]),
     );
-    expect(loafStats(restored.loaf ?? [])).toEqual(loafStats(populated.loaf ?? []));
+    expect(loafStats(restored.loaf ?? [])).toEqual(
+      loafStats(populated.loaf ?? []),
+    );
   });
 });
 
@@ -504,7 +593,11 @@ describe('idle ticks', () => {
   it('are counted, but never charged with the frame whose snapshot they carry', () => {
     const painted = frame({ totalFrameUs: 8_000, tilePaintUs: 8_000 }, 100, 16);
     // The same snapshot, one tick later, having rendered nothing.
-    const idle: ProfilerFrame = { ...painted, timestampMs: 116, rendered: false };
+    const idle: ProfilerFrame = {
+      ...painted,
+      timestampMs: 116,
+      rendered: false,
+    };
 
     const stats = computeFrameTimeStats([painted, idle]);
 
@@ -545,7 +638,11 @@ describe('a host that does not measure the renderer', () => {
 
   it('reports the renderer cost as absent, never as zero', () => {
     const f: ProfilerFrame = {
-      ...frameTs({ totalFrameUs: 10_000, tilePaintUs: 9_000 }, ts({ serializeMs: 2 }), 16),
+      ...frameTs(
+        { totalFrameUs: 10_000, tilePaintUs: 9_000 },
+        ts({ serializeMs: 2 }),
+        16,
+      ),
       frameMetrics: ipc,
     };
 
@@ -568,17 +665,27 @@ describe('a host that does not measure the renderer', () => {
     const f: ProfilerFrame = { ...frame({}, 0, 16), frameMetrics: ipc };
 
     expect(computeFrameBudgetSplit(f).intervalMeaning).toBe('commit-cadence');
-    expect(computeFrameBudgetSplit(frame({}, 0, 16)).intervalMeaning).toBe('paint-interval');
+    expect(computeFrameBudgetSplit(frame({}, 0, 16)).intervalMeaning).toBe(
+      'paint-interval',
+    );
   });
 
   it('keeps a window average unmeasured rather than averaging a null as zero', () => {
     const frames: ProfilerFrame[] = [
-      { ...frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 16), frameMetrics: ipc },
-      { ...frameTs({ totalFrameUs: 12_000 }, ts({ serializeMs: 3 }), 16), frameMetrics: ipc },
+      {
+        ...frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 16),
+        frameMetrics: ipc,
+      },
+      {
+        ...frameTs({ totalFrameUs: 12_000 }, ts({ serializeMs: 3 }), 16),
+        frameMetrics: ipc,
+      },
     ];
 
     expect(computeAvgBudgetSplit(frames).wasmRenderMs).toBeNull();
-    expect(computeAvgBudgetSplit(frames).intervalMeaning).toBe('commit-cadence');
+    expect(computeAvgBudgetSplit(frames).intervalMeaning).toBe(
+      'commit-cadence',
+    );
   });
 });
 
@@ -624,7 +731,10 @@ describe('input→paint latency', () => {
   });
 
   it('reports the WORST crossing on a frame that resolved several', () => {
-    const f = { ...frame({}, 0, 16), latency: [confirmed(120), confirmed(260)] };
+    const f = {
+      ...frame({}, 0, 16),
+      latency: [confirmed(120), confirmed(260)],
+    };
 
     expect(latencySpikeMs(f, 100)).toBe(260);
   });
@@ -659,7 +769,10 @@ describe('partitionLoafForFrame', () => {
   });
 
   it('is empty-safe', () => {
-    expect(partitionLoafForFrame([], 10)).toEqual({ attributed: [], remaining: [] });
+    expect(partitionLoafForFrame([], 10)).toEqual({
+      attributed: [],
+      remaining: [],
+    });
   });
 });
 
@@ -679,7 +792,12 @@ describe('PASS_DESCRIPTORS', () => {
     for (const pass of PASS_DESCRIPTORS) {
       expect(Number.isFinite(passMicros(measured, pass))).toBe(true);
     }
-    expect(passMicros(measured, PASS_DESCRIPTORS.find((p) => p.key === 'tilePaintUs')!)).toBe(1_234);
+    expect(
+      passMicros(
+        measured,
+        PASS_DESCRIPTORS.find((p) => p.key === 'tilePaintUs')!,
+      ),
+    ).toBe(1_234);
   });
 
   it('exposes the budget constant', () => {
@@ -690,16 +808,19 @@ describe('PASS_DESCRIPTORS', () => {
 describe('computeFrameBudgetSplit', () => {
   it('splits dt into wasm + ts + gap, all summing back to dt', () => {
     // dt = 16, wasm = 10 (10_000µs), ts = 3 → gap = 3.
-    const f = frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2, chromeMs: 1 }), 16);
+    const f = frameTs(
+      { totalFrameUs: 10_000 },
+      ts({ serializeMs: 2, chromeMs: 1 }),
+      16,
+    );
     const split = computeFrameBudgetSplit(f);
     expect(split.dtMs).toBe(16);
     expect(split.wasmRenderMs).toBe(10);
     expect(split.tsEngineMs).toBe(3);
     expect(split.browserGapMs).toBe(3);
-    expect((split.wasmRenderMs ?? 0) + split.tsEngineMs + split.browserGapMs).toBeCloseTo(
-      split.dtMs,
-      5,
-    );
+    expect(
+      (split.wasmRenderMs ?? 0) + split.tsEngineMs + split.browserGapMs,
+    ).toBeCloseTo(split.dtMs, 5);
   });
 
   it('clamps the browser gap at 0 when wasm + ts exceed dt (measurement slop)', () => {
@@ -770,7 +891,11 @@ describe('computeTsStageBreakdown', () => {
   });
 
   it('computes per-stage ms + fractions summing to 1', () => {
-    const f = frameTs({}, ts({ serializeMs: 6, chromeMs: 3, presenceMs: 1 }), 16);
+    const f = frameTs(
+      {},
+      ts({ serializeMs: 6, chromeMs: 3, presenceMs: 1 }),
+      16,
+    );
     const bd = computeTsStageBreakdown([f]);
     expect(bd.totalMs).toBe(10);
     const serialize = bd.segments.find((s) => s.label === 'serialize')!;
@@ -812,7 +937,9 @@ describe('computeCurrentFrameSummary', () => {
   });
 
   it('reports a placeholder dominant pass when every pass is zero', () => {
-    const summary = computeCurrentFrameSummary(frame({ totalFrameUs: 1_000 }, 0, 16));
+    const summary = computeCurrentFrameSummary(
+      frame({ totalFrameUs: 1_000 }, 0, 16),
+    );
     expect(summary.dominant).toEqual({ label: '—', ms: 0 });
   });
 });
@@ -821,7 +948,9 @@ describe('isLaneBackedUp / laneReadout', () => {
   it('flags backed up at or above the threshold', () => {
     expect(isLaneBackedUp(lane({ active: 0 }))).toBe(false);
     expect(isLaneBackedUp(lane({ active: 1 }))).toBe(false);
-    expect(isLaneBackedUp(lane({ active: LANE_BACKED_UP_THRESHOLD }))).toBe(true);
+    expect(isLaneBackedUp(lane({ active: LANE_BACKED_UP_THRESHOLD }))).toBe(
+      true,
+    );
     expect(isLaneBackedUp(lane({ active: 5 }))).toBe(true);
   });
 
@@ -831,7 +960,10 @@ describe('isLaneBackedUp / laneReadout', () => {
   });
 
   it('builds a readout with the backed-up flag', () => {
-    const ro = laneReadout('image-decode', lane({ active: 3, lastDurationMs: 12 }));
+    const ro = laneReadout(
+      'image-decode',
+      lane({ active: 3, lastDurationMs: 12 }),
+    );
     expect(ro.label).toBe('image-decode');
     expect(ro.lane.lastDurationMs).toBe(12);
     expect(ro.backedUp).toBe(true);

@@ -438,6 +438,32 @@ describe('CreationHandler — authored viewport-box creation', () => {
     ).toMatchObject({ x: 10, y: 10, width: 100, height: 120 });
   });
 
+  it('settles the threshold-crossing move only once its authored insertion exists', async () => {
+    const pending = deferred();
+    h = makeHarness({
+      commitImplementation: async (_label, action, graph) => {
+        await pending.promise;
+        action(graph);
+      },
+    });
+    h.setTool('shapes', 'rect');
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    const settled = vi.fn();
+    const thresholdMove = h.handler.onPointerMove(move(60, 80), canvas);
+    expect(thresholdMove).toBeInstanceOf(Promise);
+    void thresholdMove!.then(settled);
+    expect(h.handler.onPointerMove(move(110, 130), canvas)).toBeUndefined();
+
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+
+    pending.resolve();
+    await thresholdMove;
+    expect(h.graph.getAllNodes().size).toBe(1);
+    expect(h.presence.getLocalPresence()).not.toBeNull();
+  });
+
   it('samples creation properties once at pointer-down for every node type', () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     h.handler.onPointerMove(move(60, 80), canvas);
@@ -1053,10 +1079,11 @@ describe('CreationHandler — authored viewport-box creation', () => {
     });
     h.setTool('shapes', 'line');
     h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(60, 80), canvas);
+    const thresholdMove = h.handler.onPointerMove(move(60, 80), canvas);
 
     const resolution = h.handler.onEscape(escapeContext(canvas, 60, 80));
     await expect(resolution.task).rejects.toBe(failure);
+    await expect(thresholdMove).rejects.toBe(failure);
     await h.handler.onPointerUp(up(60, 80), canvas);
 
     expect(h.commit).toHaveBeenCalledTimes(1);
@@ -1072,7 +1099,8 @@ describe('CreationHandler — authored viewport-box creation', () => {
     });
     const releaseOwner = vi.spyOn(h.localScene, 'releaseOwner');
     h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(60, 80), canvas);
+    const thresholdMove = h.handler.onPointerMove(move(60, 80), canvas);
+    await expect(thresholdMove).rejects.toThrow('creation commit rejected');
 
     await vi.waitFor(() => expect(h.commit).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(releaseOwner).toHaveBeenCalledTimes(1));
@@ -1119,6 +1147,28 @@ describe('CreationHandler — authored viewport-box creation', () => {
     // Only handing the tool back is withheld: that belongs to finishing a
     // stroke on purpose, and this pointer was taken away.
     expect(h.setActiveTool).not.toHaveBeenCalled();
+  });
+
+  it('treats a zoomed-out twitch under the screen threshold as a click', async () => {
+    const plain = makeHarness();
+    plain.setTool('shapes', 'rect');
+    plain.setViewport({ x: 0, y: 0, scale: 0.1 });
+    plain.handler.onPointerDown(down(10, 10), canvas);
+    await plain.handler.onPointerUp(up(10, 10), canvas);
+    const clicked = [...plain.graph.getAllNodes().values()][0]!;
+
+    h.setViewport({ x: 0, y: 0, scale: 0.1 });
+    h.handler.onPointerDown(down(10, 10), canvas);
+    // 3 screen px: 30 world units at 10%, far past the old one-unit threshold.
+    h.handler.onPointerMove(move(13, 10), canvas);
+    await h.handler.onPointerUp(up(13, 10), canvas);
+
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.components.transform).toMatchObject({
+      width: clicked.components.transform.width,
+      height: clicked.components.transform.height,
+    });
   });
 
   it('a plain rectangle click commits a centered dynamic box', async () => {

@@ -19,10 +19,6 @@ import {
   type ExportRequest,
   type RenderCoreExportExports,
 } from '../../src/render-core/readback/ExportChannel';
-import {
-  registerAsset,
-  clearAssetRegistry,
-} from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { LodSystem } from '../../src/systems/LodSystem';
 import { ViewportManager } from '../../src/systems/ViewportManager';
@@ -292,7 +288,6 @@ function flushFrames(n = 1): void {
 }
 
 beforeEach(() => {
-  clearAssetRegistry();
   rafQueue = [];
   resizeObserverCallback = null;
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -1368,11 +1363,10 @@ describe('RenderCoreCanvasEngine', () => {
       const src = 'img-already-loaded';
       // Bytes land in the registry BEFORE the engine binds (the common case once
       // the data-URL/fetch decode resolved).
-      registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
-
       const { core, assets, deltas } = pushRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
       flushFrames(1);
@@ -1393,7 +1387,7 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
-    it('pushes a newly-registered asset (onAssetRegistered) and re-paints', () => {
+    it('pushes a newly-registered asset through the registry subscription and re-paints', () => {
       const src = 'img-lands-late';
       const { core, assets } = pushRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
@@ -1404,7 +1398,7 @@ describe('RenderCoreCanvasEngine', () => {
       const before = assets.length;
 
       // The decode/fetch resolves LATER — bytes register after init.
-      registerAsset(src, new Uint8Array([9, 9, 9]));
+      engine.registerAsset(src, new Uint8Array([9, 9, 9]));
 
       const three = assets.find((a) => a.len === 3);
       expect(three).toBeDefined();
@@ -1482,11 +1476,10 @@ describe('RenderCoreCanvasEngine', () => {
       // NEVER runs its on-render-thread `from_encoded` decode (decodeUs ≈ 0).
       stubOffThreadDecode(3, 2);
       const src = 'img-rgba';
-      registerAsset(src, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
-
       const { core, encoded, rgba, deltas } = rgbaRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.registerAsset(src, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
       flushFrames(1);
@@ -1528,11 +1521,10 @@ describe('RenderCoreCanvasEngine', () => {
       vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
 
       const src = 'img-bad';
-      registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
-
       const { core, encoded, rgba } = rgbaRecordingCore();
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.registerAsset(src, new Uint8Array([1, 2, 3, 4, 5]));
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
       flushFrames(1);
@@ -1546,12 +1538,11 @@ describe('RenderCoreCanvasEngine', () => {
 
     it('reapplyAfterRestore re-pushes ALL fonts AND assets (empty pools after reinit_gl)', () => {
       const src = 'img-restore';
-      registerAsset(src, new Uint8Array([7, 7]));
-
       const { core, assets } = pushRecordingCore();
       const registerAssetSpy = vi.spyOn(core, 'registerAsset');
       const sp = makeStateProvider(imageGraph(src));
       const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.registerAsset(src, new Uint8Array([7, 7]));
       engine.systems.register(new SpatialIndexSystem());
       engine.init(document.createElement('div'), sp.provider, makePresence());
       flushFrames(1);
