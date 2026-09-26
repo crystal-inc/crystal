@@ -531,5 +531,20 @@ describe('applyPatch', () => {
     expect(result.rejected).toEqual([]);
     expect(fromWorkspace(doc).pages.map((p) => p.id)).toEqual(['first', 'middle', page, 'last']);
   });
+
+  it('places an added token set at its index', async () => {
+    await open('ap-token-set-index');
+    await applyPatch(
+      doc,
+      [
+        { op: 'tokenSet', action: 'add', set: { id: 'a', name: 'A', status: 'enabled', tokens: [] }, index: 0 },
+        { op: 'tokenSet', action: 'add', set: { id: 'b', name: 'B', status: 'enabled', tokens: [] }, index: 1 },
+      ],
+      { label: 'seed' },
+    );
+    const result = await applyPatch(doc, [{ op: 'tokenSet', action: 'add', set: { id: 'first', name: 'First', status: 'enabled', tokens: [] }, index: 0 }], { label: 'add first' });
+    expect(result.rejected).toEqual([]);
+    expect(fromWorkspace(doc).tokenSets.map((s) => s.id)).toEqual(['first', 'a', 'b']);
+  });
 });
 

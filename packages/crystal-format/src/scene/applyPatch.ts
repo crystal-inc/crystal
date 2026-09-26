@@ -461,8 +461,15 @@ class Writer {
   tokenSet(op: Extract<CrystalPatchOp, { op: 'tokenSet' }>): void {
     const store = this.workspace.tokenStore;
     if (op.action === 'add') {
+      const others = store.getSetOrder().filter((id) => id !== op.set.id);
       const result = store.addSet({ id: op.set.id, name: op.set.name, tokens: {} }, { status: op.set.status });
       if (!result.ok) return this.reject(op, 'engine-error', `token set "${op.set.id}": ${JSON.stringify(result)}`, op.set.id);
+      // `addSet` always appends; an earlier index is a reorder of the set list.
+      const at = Math.max(0, Math.min(op.index, others.length));
+      if (at < others.length) {
+        const reordered = store.reorderSets([...others.slice(0, at), op.set.id, ...others.slice(at)]);
+        if (!reordered.ok) this.reject(op, 'engine-error', `token set "${op.set.id}" placed at the end: ${JSON.stringify(reordered)}`, op.set.id);
+      }
       for (const token of op.set.tokens) this.token({ op: 'token', action: 'set', setId: op.set.id, token });
     } else if (op.action === 'remove') {
       store.removeSet(op.id);
