@@ -142,6 +142,7 @@ workspace-dashboard   — a workspace's landing surface
 workspace-preview     — offscreen preview baking (has its own README)
 workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
+crystal-file          — .crystal export and import
 web-import            — captured web page → design tree conversion
 design-agent          — the server-run design agent: durable design runs behind
                         the AI panel's canvas work, the on-canvas review, and
@@ -222,6 +223,29 @@ The feature is split by ownership:
 
 `@repo/product/design-agent` is the public surface. Protocol types come directly
 from `@repo/api-contracts`; the product does not forward shared contract types.
+
+## File exchange
+
+`features/crystal-file` moves a design in and out as a `.crystal` file, and
+every step of it is `@repo/crystal-format`'s. Export (`Export .crystal` in the
+editor's workspace menu and on a dashboard card) is `fromWorkspace` → `print`
+→ `collectAssets` → `pack` → `saveFile`. Import (`Import .crystal` on the
+dashboard, or a web drop on the workspace list) runs `unpack` and a strict
+`parse` first, so a refused file creates no workspace; it then populates a
+NEW workspace with `restoreAssets` and one
+`applyPatch(diff(fromWorkspace(doc), parsed))`. What the workspace could not
+take is reported, not thrown: each `ApplyRejection` becomes an `Import`
+warning, and a rounding report counts the fractional `x y w h` values the
+engine will round to whole pixels on write (types where
+`shouldWriteExactTransformByType` holds are exempt) as one `Geometry` warning.
+Both surface through the shared `ImportWarningsSummary`.
+
+Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
+loads fonts by family from its cache / CDN and the product never calls
+`addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
+supported — the native host has no read-by-path capability, so the Tauri app
+imports through the button only. A dashboard export of a workspace never
+opened on this machine seeds and saves an empty `Page 1`.
 
 ## The three layers, and the rule that keeps them apart
 
