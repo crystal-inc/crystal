@@ -7,6 +7,7 @@ describe('listScriptIds', () => {
     expect(ids).toEqual([...ids].sort());
     expect(ids).toEqual(
       expect.arrayContaining([
+        'drag-all',
         'drag-many',
         'drag-one',
         'draw-rect',
@@ -19,7 +20,7 @@ describe('listScriptIds', () => {
         'zoom',
       ]),
     );
-    expect(ids).toHaveLength(10);
+    expect(ids).toHaveLength(11);
   });
 });
 

@@ -24,9 +24,15 @@ import {
   snapshotOverlayEmit,
   type OverlayEmitState,
 } from './serializeOverlayDelta';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  createCacheScope,
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+} from '@repo/shared';
 import type { InstanceOverrideResolutionContext } from './instanceOverrideWire';
 import { coreBlendMode } from './coreBlendWire';
+import type { AssetRegistry } from '../channels/assetRegistry';
 export { CONTAINER_WIRE_KINDS, coreBlendMode } from './coreBlendWire';
 
 function dependencyKey(pageId: string, setId: string): string {
@@ -88,6 +94,7 @@ function belongsToDependency(
  */
 export class DeltaSerializerV2 {
   private readonly debugId = devTraceId('delta-serializer');
+  private readonly cacheScope = createCacheScope();
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
   private readonly instanceResolution:
@@ -95,25 +102,20 @@ export class DeltaSerializerV2 {
     | undefined;
 
   /** Revision/fingerprint of the last text UPSERT encoded for render-core. */
-  private readonly textLayoutIdentity = new Map<
+  private readonly textLayoutIdentity = this.cacheScope.map<
     string,
     { readonly revision: number; readonly fingerprint: string }
   >();
 
   /** The wire id space + structure mirror (intern tables + child-order mirror). */
-  private readonly registry = new DeltaWireRegistry((nodeId) => {
-    // A recursive REMOVE retires descendants without necessarily surfacing
-    // each one through the graph dirty pull. Their next interned wire ids start
-    // at layout revision 1, so their serializer-side identities must too.
-    this.textLayoutIdentity.delete(nodeId);
-  });
+  private readonly registry: DeltaWireRegistry;
 
   /** Current ids of nodes that own component-property definitions. Remembered
    * across incrementals so definition removal is detectable without an O(N)
    * scan on every ordinary node edit. */
-  private readonly componentDefOwnerIds = new Set<string>();
+  private readonly componentDefOwnerIds = this.cacheScope.set<string>();
   /** Page-qualified source subtrees installed outside the active scene. */
-  private readonly installedDependencies = new Map<
+  private readonly installedDependencies = this.cacheScope.map<
     string,
     {
       readonly source: ResolvedComponentSet;
@@ -121,13 +123,13 @@ export class DeltaSerializerV2 {
       readonly consumerIds: Set<string>;
     }
   >();
-  private readonly invalidatedDependencies = new Set<string>();
+  private readonly invalidatedDependencies = this.cacheScope.set<string>();
   /** Same-page instances whose effective occurrence changed through a source. */
-  private readonly invalidatedLocalConsumers = new Set<string>();
+  private readonly invalidatedLocalConsumers = this.cacheScope.set<string>();
   /** Exact overlay ids dirtied since the last successful wire frame. */
-  private readonly invalidatedOverlayIds = new Set<string>();
+  private readonly invalidatedOverlayIds = this.cacheScope.set<string>();
   /** Active-scene consumers whose exact foreign source has disappeared. */
-  private readonly blockedConsumerIds = new Set<string>();
+  private readonly blockedConsumerIds = this.cacheScope.set<string>();
   /** A failed encode may have mutated the prospective registry without
    * publishing bytes. The next successful call must therefore reseed the
    * native mirror with a BULK rather than continue that discarded delta. */
@@ -166,10 +168,23 @@ export class DeltaSerializerV2 {
     localScene: LocalScene,
     instanceResolution?: InstanceOverrideResolutionContext,
     onForeignSourceChange?: () => void,
+    assets?: AssetRegistry,
   ) {
     this.graph = graph;
     this.localScene = localScene;
     this.instanceResolution = instanceResolution;
+    this.registry = new DeltaWireRegistry((nodeId) => {
+      // A recursive REMOVE retires descendants without necessarily surfacing
+      // each one through the graph dirty pull. Their next interned wire ids
+      // start at layout revision 1, so their serializer identities must too.
+      this.textLayoutIdentity.delete(nodeId);
+    }, assets);
+    this.cacheScope.own(() => {
+      this.registry.dispose();
+      this.overlayPrev.clear();
+      this.needsBulkReseed = false;
+      this.overlayWasActive = false;
+    });
     // The overlay diff recomputes the overlay-affected set directly each frame,
     // so it does NOT need a change flag. The subscription is retained only so
     // `dispose()` has something to release (and to keep the serializer in the
@@ -215,6 +230,7 @@ export class DeltaSerializerV2 {
     }));
     this.unsubscribeOverlay();
     this.unsubscribeComponents();
+    this.cacheScope.dispose();
   }
 
   /**

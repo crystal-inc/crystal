@@ -11,6 +11,11 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 | `specializedWork` | Capability-scoped canvas delegation and evidence-backed results  |
 | `frontierRun`     | Durable design runs: admission, observation, review and commands |
 | `capture`         | Web page capture into an editable layer tree                     |
+| `profile`         | Read and update the signed-in account profile                    |
+
+`workspace-realtime` is not an RPC namespace: it publishes the workspace socket's
+subprotocol names per session carrier (current and retired) and the close codes
+both ends act on.
 
 `frontierRun` exposes the v2 protocol. Retired draft, attended and development
 route contracts are not published. Canvas generation has one durable server
@@ -25,6 +30,8 @@ src/
 ├── specialized-work/    — scoped invocation, result evidence and transport limits
 ├── frontier-run/v2/     — requests, events, snapshots, artifacts and commands
 ├── capture/             — capture contract and diagnostics
+├── profile/             — signed-in account profile contract
+├── workspace-realtime/  — workspace socket subprotocols and close codes
 ├── web-import/          — normalized editable layer tree vocabulary
 ├── plugin-network/      — broker claims and network request/response vocabulary
 └── index.ts             — public exports and namespaced RPC registry

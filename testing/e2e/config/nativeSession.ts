@@ -1,0 +1,103 @@
+import { SevereServiceError } from 'webdriverio';
+
+import {
+  signInThroughProduct,
+  signOutThroughProduct,
+} from '../harness/core/lifecycle/productAuth.ts';
+import type { E2ETarget } from '../harness/core/runtime/target.ts';
+import {
+  provisionTestAccount,
+  startAuthStack,
+} from '../services/authStack/index.ts';
+import { readE2EAccount, specEntriesNeedE2EAccount } from './e2eAccount.ts';
+import {
+  createNativeAccountLifecycle,
+  type NativeAccountLifecycle,
+} from './nativeAccount.ts';
+import { forgetNativeRefreshToken } from './nativeKeychain.ts';
+import { NATIVE_E2E_PROFILE } from './nativeE2EArtifact.ts';
+
+/**
+ * The launcher half for a macOS profile: the run's auth stack and account, with the packaged
+ * app's Keychain entry — keyed by the worktree's persistent development identifier — emptied
+ * before the app first launches and again after the run.
+ */
+export function nativeAccountLifecycle(): NativeAccountLifecycle {
+  const lifecycle = createNativeAccountLifecycle({
+    // Both macOS profiles drive an app on this machine; a cloud session is refused earlier.
+    remote: false,
+    env: process.env,
+    start: () =>
+      startAuthStack({
+        // One JSON line per request for the whole run; a failed start reports its own tail.
+        log: (line) => {
+          if (!line.startsWith('server stdout:')) console.log(`[auth stack] ${line}`);
+        },
+      }),
+    provision: provisionTestAccount,
+    forgetKeychainSession: async () => {
+      const outcome = await forgetNativeRefreshToken(NATIVE_E2E_PROFILE.identifier);
+      // Said out loud because after a run 'removed' means the product's own sign-out did not
+      // get to clear it — the backstop did.
+      console.log(
+        `[native keychain] ${NATIVE_E2E_PROFILE.identifier}: refresh token ${outcome === 'removed' ? 'removed by the backstop' : 'already absent'}`,
+      );
+    },
+  });
+  return {
+    async prepare(specs) {
+      try {
+        await lifecycle.prepare(specs);
+      } catch (error) {
+        // WDIO logs and swallows an ordinary onPrepare error and starts the workers anyway; only
+        // a SevereServiceError stops the run before every spec fails on its own.
+        throw new SevereServiceError(
+          `E2E auth stack: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    },
+    complete: () => lifecycle.complete(),
+  };
+}
+
+export interface NativeSessionWorkerHooks {
+  /** From the worker's `before`: which specs this worker runs. */
+  rememberSpecs(specs: readonly string[]): void;
+  /** From `beforeSuite`: signs in once, before the worker's first test. */
+  ensureSignedIn(): Promise<void>;
+  /** From `after`: signs out through the product, which forgets the kept token. */
+  signOut(): Promise<void>;
+}
+
+/**
+ * The worker half: the packaged app is signed in through the product itself, because only the
+ * product can keep the bearer session where the app will look for it (the Keychain, through the
+ * host). It runs from `beforeSuite` rather than `before`: WDIO runs every `before` hook
+ * concurrently, and the native runtime service registers the page-runtime commands this needs in
+ * its own `before`.
+ */
+export function nativeSessionWorkerHooks(
+  target: Readonly<E2ETarget>,
+): NativeSessionWorkerHooks {
+  let specs: readonly string[] = [];
+  let signedIn: Promise<void> | null = null;
+  return {
+    rememberSpecs(next) {
+      specs = next;
+    },
+    async ensureSignedIn() {
+      if (!specEntriesNeedE2EAccount(specs)) return;
+      signedIn ??= signInThroughProduct(target, readE2EAccount());
+      await signedIn;
+    },
+    async signOut() {
+      if (signedIn === null) return;
+      const attempt = signedIn;
+      signedIn = null;
+      // A sign-in that never completed kept nothing to sign out of; the launcher's Keychain
+      // backstop covers whatever it may have written.
+      if (!(await attempt.then(() => true, () => false))) return;
+      await signOutThroughProduct(target);
+    },
+  };
+}

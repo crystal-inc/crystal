@@ -151,6 +151,7 @@ it('includes admission and document connectivity evidence even when no run was c
       documentHead={{
         documentId: 'document-1',
         connectivity: 'offline',
+        syncFailure: null,
         generation: null,
         serverSequence: null,
         stateHash: null,

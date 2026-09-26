@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from 'react';
-import { WorkspaceDoc, type WorkspaceDocumentSnapshot } from '@repo/workspace';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
+import { WorkspaceDoc, type WorkspaceDocOptions } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
+  WorkspaceConnectionProvider,
   WorkspaceDocProvider,
   WorkspaceHeadProvider,
+  type WorkspaceConnectionActions,
 } from './WorkspaceDocContext';
 import {
   createWorkspaceRealtimeClient,
@@ -13,12 +15,21 @@ import {
 import {
   createWorkspaceHeadController,
   type WorkspaceHeadController,
+  type WorkspaceHeadStore,
 } from './workspaceHead';
 import { workspaceHeadRegistry } from './workspaceHeadRegistry';
+import { useDocumentSync } from './documentSync/DocumentSyncProvider';
+import {
+  hydrateFromAuthority,
+  WorkspaceProtocolRetiredError,
+} from './hydrateFromAuthority';
 
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
+  onFreshDocument?: WorkspaceDocOptions['onFreshDocument'];
 }) => Promise<WorkspaceDoc>;
+
+const awaitAuthority = async () => 'await-authority' as const;
 
 export type WorkspaceRealtimeProviderClientFactory = (
   options: WorkspaceRealtimeClientOptions,
@@ -31,22 +42,59 @@ export interface WorkspaceRealtimeProviderProps {
   readonly webSocketProtocols: WorkspaceRealtimeClientOptions['webSocketProtocols'];
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
+  /** A failure screen; `retry` is `null` when reopening cannot help (a retired protocol). */
+  readonly failed?: (error: Error, retry: (() => void) | null) => ReactNode;
+  /** Shown while a document that waits for its first head cannot reach the server. */
+  readonly offline?: (retry: () => void) => ReactNode;
   readonly openDocument?: WorkspaceRealtimeOpenDocument;
-  readonly prepareDocument?: (
-    snapshot: WorkspaceDocumentSnapshot,
-  ) => Promise<void>;
   readonly createClient?: WorkspaceRealtimeProviderClientFactory;
   readonly onError?: (error: unknown) => void;
-  readonly onAuthenticationRevoked?: () => void;
+  readonly reauthorizeWebSocketProtocols?: WorkspaceRealtimeClientOptions['reauthorizeWebSocketProtocols'];
+  /** Authorized document reads (snapshot and replay), forwarded to the client. */
+  readonly fetchDocument?: WorkspaceRealtimeClientOptions['fetch'];
 }
 
 type OpenResource = Readonly<{
   document: WorkspaceDoc;
   head: WorkspaceHeadController;
   client: WorkspaceRealtimeClient;
+  connection: WorkspaceConnectionActions;
   /** Retracts this document's head from the application-lifetime registry. */
   unpublishHead: () => void;
 }>;
+
+type AwaitingAuthority = Readonly<{
+  head: WorkspaceHeadStore;
+  retry: () => void;
+}>;
+
+/** The fallback while a document waits for its first head, unless the socket is offline. */
+function AwaitingAuthorityFallback({
+  awaiting,
+  fallback,
+  offline,
+}: {
+  readonly awaiting: AwaitingAuthority;
+  readonly fallback: ReactNode;
+  readonly offline: WorkspaceRealtimeProviderProps['offline'];
+}) {
+  const connectivity = useSyncExternalStore(
+    awaiting.head.subscribe,
+    () => awaiting.head.getSnapshot().connectivity,
+  );
+  if (connectivity !== 'offline') return fallback;
+  if (offline) return offline(awaiting.retry);
+  return (
+    <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+      <p className='text-title text-foreground-muted' role='status'>
+        Can&apos;t reach the server. Still trying to open this workspace…
+      </p>
+      <button type='button' onClick={awaiting.retry}>
+        Retry connection
+      </button>
+    </main>
+  );
+}
 
 interface DocumentLifecycle {
   open(factory: () => Promise<OpenResource>): Promise<OpenResource>;
@@ -88,26 +136,50 @@ function WorkspaceRealtimeDocumentProvider({
   webSocketProtocols,
   children,
   fallback = null,
+  failed,
+  offline,
   openDocument = WorkspaceDoc.open,
   createClient = createWorkspaceRealtimeClient,
-  prepareDocument,
   retryOpening,
   onError,
-  onAuthenticationRevoked,
+  reauthorizeWebSocketProtocols,
+  fetchDocument,
 }: WorkspaceRealtimeProviderProps & {
   readonly lifecycle: DocumentLifecycle;
   readonly retryOpening: () => void;
 }) {
   const [resource, setResource] = useState<OpenResource | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [awaiting, setAwaiting] = useState<AwaitingAuthority | null>(null);
+  const [failure, setFailure] = useState<Readonly<{
+    error: Error;
+    retryable: boolean;
+  }> | null>(null);
+  const sync = useDocumentSync();
 
   useMountEffect(() => {
     let cancelled = false;
+    let detachSync: (() => void) | undefined;
+    let detachAuthority: (() => void) | undefined;
+    const fail = (error: unknown) => {
+      if (cancelled) return;
+      setFailure({
+        error:
+          error instanceof Error
+            ? error
+            : new Error('Could not open this workspace.'),
+        retryable: !(error instanceof WorkspaceProtocolRetiredError),
+      });
+      onError?.(error);
+    };
     const opening = lifecycle.open(async () => {
-      const document = await openDocument({ workspaceId: documentId });
+      // Only the sync runtime can report a missing document and seed it, so
+      // without one a fresh document keeps its local seed.
+      const document = await openDocument({
+        workspaceId: documentId,
+        onFreshDocument: sync ? awaitAuthority : undefined,
+      });
       let unpublishHead: (() => void) | undefined;
       try {
-        await prepareDocument?.(document.captureSnapshot());
         const head = createWorkspaceHeadController(documentId);
         // Publish before the socket starts: anything composed at application
         // lifetime reads the head through the registry, and must observe the
@@ -119,9 +191,27 @@ function WorkspaceRealtimeDocumentProvider({
           endpoint,
           webSocketProtocols,
           head,
-          onAuthenticationRevoked,
+          reauthorizeWebSocketProtocols,
+          fetch: fetchDocument,
+          enqueueLargeUpdate: sync?.enqueueLargeUpdate,
+          waitForPendingUpdates: sync
+            ? (signal) => sync.waitForPendingUpdates(documentId, signal)
+            : undefined,
         });
-        return Object.freeze({ document, head, client, unpublishHead });
+        const connection = {
+          retry: () => {
+            void client.retryConnection().catch((error: unknown) => {
+              onError?.(error);
+            });
+          },
+        };
+        return Object.freeze({
+          document,
+          head,
+          client,
+          connection,
+          unpublishHead,
+        });
       } catch (error) {
         unpublishHead?.();
         await document.destroy();
@@ -132,42 +222,74 @@ function WorkspaceRealtimeDocumentProvider({
     void opening
       .then((opened) => {
         if (cancelled) return;
-        setResource(opened);
-        void opened.client.start().catch((error: unknown) => {
-          if (!cancelled) onError?.(error);
-        });
+        if (opened.document.isAwaitingAuthority())
+          setAwaiting({
+            head: opened.head.store,
+            retry: opened.connection.retry,
+          });
+        detachAuthority = hydrateFromAuthority(
+          opened.document,
+          opened.head.store,
+          fail,
+        );
+        opened.document.whenHydrated().then(
+          () => {
+            if (!cancelled) setResource(opened);
+          },
+          () => undefined,
+        );
+        let connecting = false;
+        const connect = () => {
+          if (cancelled || connecting) return;
+          connecting = true;
+          void opened.client.start().catch((error: unknown) => {
+            connecting = false;
+            if (!cancelled) onError?.(error);
+          });
+        };
+        if (sync) detachSync = sync.ensureConnected(opened.document, connect);
+        else connect();
       })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setFailure(
-            error instanceof Error
-              ? error.message
-              : 'Could not open this workspace.',
-          );
-          onError?.(error);
-        }
-      });
+      .catch(fail);
 
     return () => {
       cancelled = true;
+      detachAuthority?.();
+      detachSync?.();
       void lifecycle.drain(opening);
     };
   });
 
-  if (failure)
+  if (failure) {
+    if (failed)
+      return failed(failure.error, failure.retryable ? retryOpening : null);
     return (
       <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
-        <p role='alert'>{failure}</p>
-        <button type='button' onClick={retryOpening}>
-          Retry connection
-        </button>
+        <p role='alert'>{failure.error.message}</p>
+        {failure.retryable ? (
+          <button type='button' onClick={retryOpening}>
+            Retry connection
+          </button>
+        ) : null}
       </main>
     );
-  if (!resource) return fallback;
+  }
+  if (!resource)
+    return awaiting ? (
+      <AwaitingAuthorityFallback
+        awaiting={awaiting}
+        fallback={fallback}
+        offline={offline}
+      />
+    ) : (
+      fallback
+    );
   return (
     <WorkspaceDocProvider value={resource.document}>
       <WorkspaceHeadProvider value={resource.head.store}>
-        {children}
+        <WorkspaceConnectionProvider value={resource.connection}>
+          {children}
+        </WorkspaceConnectionProvider>
       </WorkspaceHeadProvider>
     </WorkspaceDocProvider>
   );

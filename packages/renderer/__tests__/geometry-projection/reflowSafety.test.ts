@@ -393,6 +393,9 @@ it('[AL-E2E-SAFE-004] executes cold/warm cache and sync/worker requests identica
   const warmAgain = projectSceneGeometry(graph, projectionRequest);
   expect(warm).toEqual(cold);
   expect(warmAgain).toEqual(cold);
+  cache.set('owned-result', cold);
+  cache.dispose();
+  expect(cache.get('owned-result')).toBeUndefined();
 });
 
 it('[AL-E2E-TEXT-004] fails closed when the worker font resource revision differs from the request', () => {

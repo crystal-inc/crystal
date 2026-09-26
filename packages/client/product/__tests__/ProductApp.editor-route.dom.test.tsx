@@ -10,6 +10,7 @@ import {
   fakeTeamId,
   fakeUserId,
 } from './features/workspace-catalog/_fakeCatalog';
+import { signedInProductAuth } from './features/auth/_testProductRuntime';
 
 /**
  * The editor route, composed by `ProductApp` itself.
@@ -32,8 +33,21 @@ vi.mock('@/features/editor/templates/primary', async () => {
   };
 });
 
+// The editor always opens over the realtime document now, and opening it is a socket this test
+// is not about: the route's own chrome contexts are. Passing the children straight through keeps
+// the route synchronous, as the editor is once its document is open.
+vi.mock('@/features/editor/core/workspace/WorkspaceRealtimeProvider', () => ({
+  WorkspaceRealtimeProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));
+
 vi.mock('@repo/ui-kit/feedback/Toaster', () => ({
   Toaster: () => null,
+}));
+
+// The route's context/lifecycle contract does not require a WASM/GL renderer.
+vi.mock('@/features/workspace-preview/generation/previewRenderer', () => ({
+  createWorkspacePreviewRenderer: () => null,
 }));
 
 const workspaceId = 'workspace-1';
@@ -65,6 +79,7 @@ function renderEditorRoute(
       composition={{
         screens: {},
         services: {
+          auth: signedInProductAuth(),
           conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
@@ -89,6 +104,7 @@ afterEach(() => {
   cleanup();
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('ProductApp editor route composition', () => {

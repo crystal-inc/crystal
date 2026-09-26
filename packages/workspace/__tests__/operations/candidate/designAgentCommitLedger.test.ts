@@ -11,6 +11,36 @@ import {
 import { WorkspaceTesting } from '../../../src/testing';
 
 describe('design agent commit ledger', () => {
+  it('keeps the 8 MiB raw update default and allows an explicit seed limit', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'design-agent-large-seed-inspection',
+    });
+    const source = new Y.Doc();
+    try {
+      source.getMap('pluginData').set('large', 'x'.repeat(9 * 1024 * 1024));
+      const update = Y.encodeStateAsUpdate(source);
+      expect(update.byteLength).toBeGreaterThan(8 * 1024 * 1024);
+      expect(
+        inspectRawWorkspaceUpdateProtection(workspace, update),
+      ).toMatchObject({
+        ok: false,
+        code: 'INVALID_WORKSPACE_UPDATE',
+      });
+      expect(
+        inspectRawWorkspaceUpdateProtection(
+          workspace,
+          update,
+          128 * 1024 * 1024,
+        ),
+      ).toEqual({
+        ok: true,
+      });
+    } finally {
+      source.destroy();
+      await workspace.destroy();
+    }
+  });
+
   it('binds the sole additive server-write-only root on fresh and hydrated workspaces', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'design-agent-ledger-root',

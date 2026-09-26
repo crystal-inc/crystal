@@ -1,8 +1,6 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
-import type {
-  WorkspaceCatalog,
-  WorkspaceDocumentSnapshot,
-} from '@repo/workspace';
+import type { WorkspaceCatalog } from '@repo/workspace';
+import type { DocumentSyncFactory } from './features/editor/core/workspace/documentSync/DocumentSyncProvider';
 import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
@@ -14,6 +12,7 @@ import type {
 } from './shared/types/productDataOptions';
 import type { DesignRunProductRuntimeV2 } from './features/design-agent/composition/DesignRunWorkspaceProvider';
 import type { BrowserAuthSession } from './features/auth/authSession';
+import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
 
 export type { ConversationService } from './features/conversations/service';
 export type {
@@ -53,20 +52,22 @@ export interface WorkspacePreviewService {
 
 export interface ProductAuthService {
   readonly session: BrowserAuthSession;
-  /** Exact configured provider start URL; absent fails closed in the sign-in surface. */
-  readonly signInHref?: string;
+  /**
+   * The password endpoints, supplied beside the session so the two always speak to the same
+   * server: a sign-in sent to one origin and a session read from another would leave nobody
+   * signed in.
+   */
+  readonly api: PasswordAuthApi;
 }
 
 export interface ProductServices {
   /**
-   * The authenticated product stack: a browser session the whole product is
-   * gated on, and the realtime document it opens the editor over. Absent on a
-   * host that runs the local, unauthenticated composition — the editor then
-   * opens its documents locally exactly as before.
+   * The browser session the whole product is gated on, and the realtime document the editor
+   * opens over. Every composition supplies it: there is no unauthenticated product.
    */
-  auth?: ProductAuthService;
-  /** Optional host capability that connects a hydrated local draft before realtime joins. */
-  connectLocalDocument?: (snapshot: WorkspaceDocumentSnapshot) => Promise<void>;
+  auth: ProductAuthService;
+  /** Application-lifetime authenticated sync, independent of editor navigation. */
+  createDocumentSync?: DocumentSyncFactory;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   conversations: ConversationService;

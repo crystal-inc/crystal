@@ -55,6 +55,8 @@ describe('recording host', () => {
     host.render(0, 8);
     host.setViewport(0, 0, 1, 100, 100, 1);
     host.setModifier(1, 2, 3);
+    host.setModifierGroup?.(new Uint32Array([2, 3, 4, 5]), 6, 7);
+    host.updateModifierGroup?.(8, 9);
     host.setModifierBox(1, 0, 0, 10, 10, 0, 0, false);
     host.setModifierCorner(1, 1, 1, 1, 1);
     host.cleanModifiers();
@@ -67,7 +69,8 @@ describe('recording host', () => {
       chromeBytes: 5,
       renderCalls: 1,
       viewportPushes: 1,
-      modifierPushes: 3,
+      modifierPushes: 5,
+      modifierIds: 7,
       modifierCleans: 1,
     });
 
@@ -82,6 +85,7 @@ describe('recording host', () => {
       renderCalls: 0,
       viewportPushes: 0,
       modifierPushes: 0,
+      modifierIds: 0,
       modifierCleans: 0,
     });
   });

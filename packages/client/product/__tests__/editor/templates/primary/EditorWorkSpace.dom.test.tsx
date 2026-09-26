@@ -230,6 +230,7 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useSceneRootIds: () => sceneRootIds.current,
   useCanvasTokensRequested: () => false,
   useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
+  useWorkspaceSyncStatus: () => null,
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({

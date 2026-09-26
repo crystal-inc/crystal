@@ -87,8 +87,10 @@ function hostWithPicker(
   hostPickFiles: ClientHost['files']['pickFiles'],
 ): ClientHost {
   return {
+    sessionCarrier: { kind: 'cookie' },
     navigation: {
       currentPath: () => '/',
+      currentQuery: () => '',
       push: () => {},
       back: () => {},
       forward: () => {},

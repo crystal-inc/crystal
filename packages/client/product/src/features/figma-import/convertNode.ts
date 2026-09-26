@@ -1,4 +1,5 @@
 import {
+  bytesToHex,
   encodeImageDataUrl,
   generateId,
   mapCornerValue,
@@ -497,9 +498,7 @@ function resolveImageSrc(
 
   // Try ZIP images first (modern .fig format) — match by image hash
   if (imgPaint.image?.hash) {
-    const hashHex = Array.from(imgPaint.image.hash)
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
+    const hashHex = bytesToHex(imgPaint.image.hash);
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
       return { src: encodeImageDataUrl(imgBytes), fit, ...extras };

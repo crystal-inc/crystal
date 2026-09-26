@@ -1,102 +1,97 @@
-import { describe, expect, it, vi } from 'vitest';
-import fc from 'fast-check';
-import { createLocalDocumentConnection } from '@/features/editor/core/workspace/connectLocalDocument';
+import { expect, it, vi } from 'vitest';
+import type { RequestAuthorization } from '@/features/auth/authSession';
+import {
+  bearerAuthorization,
+  cookieAuthorization,
+  stubRequestSession,
+} from '../../../features/auth/_requestAuthorization';
+import { createDocumentProbe } from '@/features/editor/core/workspace/connectLocalDocument';
 
-const snapshot = {
-  workspaceId: 'local-document',
-  revision: '1',
-  update: new Uint8Array([1, 2, 3]),
-};
-const session = () => ({
-  getCsrfToken: async () => 'test-csrf',
-  invalidate: vi.fn(),
-});
-describe('authenticated local document connection', () => {
-  it('retries after credential rotation without revoking the replacement session', async () => {
-    let proof = 'old';
-    const invalidate = vi.fn();
-    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-      if (new Headers(init?.headers).get('x-crystal-csrf') === 'old') {
-        proof = 'new';
-        return new Response(null, { status: 401 });
-      }
-      return Response.json({ connected: true });
-    });
-    await createLocalDocumentConnection({
-      baseUrl: 'http://localhost:5172',
-      session: { getCsrfToken: async () => proof, invalidate },
-      fetch,
-    })(snapshot);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(invalidate).not.toHaveBeenCalled();
-  });
-
-  it('preserves arbitrary snapshot bytes and sends credentials plus CSRF', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.uint8Array({ maxLength: 100_000 }),
-        async (update) => {
-          const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
-            expect(init?.credentials).toBe('include');
-            expect(init?.headers).toEqual({
-              'content-type': 'application/json',
-              'x-crystal-csrf': 'test-csrf',
-            });
-            const body = JSON.parse(String(init?.body));
-            expect(
-              new Uint8Array(Buffer.from(body.snapshot, 'base64')),
-            ).toEqual(update);
-            expect(body.documentId).toBe(snapshot.workspaceId);
-            return Response.json({ connected: true });
-          });
-          await createLocalDocumentConnection({
-            baseUrl: 'http://localhost:5172',
-            session: session(),
-            fetch,
-          })({ ...snapshot, update });
-        },
-      ),
-      { numRuns: 30 },
-    );
-  });
-  it.each([401, 403])(
-    'invalidates authentication for session/CSRF failures (%s)',
-    async (status) => {
-      const auth = session();
-      const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-        Response.json(
-          { error: status === 403 ? 'AUTH_REQUEST_FORBIDDEN' : 'UNAUTHORIZED' },
-          { status },
-        ),
-      );
-      await expect(
-        createLocalDocumentConnection({
-          baseUrl: 'http://localhost:5172',
-          session: auth,
-          fetch,
-        })(snapshot),
-      ).rejects.toThrow('Sign in');
-      expect(auth.invalidate).toHaveBeenCalledOnce();
-    },
+function fixture(initial: RequestAuthorization = cookieAuthorization('proof')) {
+  const session = stubRequestSession(initial);
+  const fetch = vi.fn(async (_request: Request) =>
+    Response.json({ status: 'existing', generation: 1 }),
   );
-  it('distinguishes document permission from authentication and network failures', async () => {
-    const auth = session();
-    const fetch = vi
-      .fn<typeof globalThis.fetch>()
-      .mockResolvedValueOnce(
-        Response.json(
-          { error: 'LOCAL_DOCUMENT_ACCESS_DENIED' },
-          { status: 403 },
-        ),
-      )
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const connect = createLocalDocumentConnection({
-      baseUrl: 'http://localhost:5172',
-      session: auth,
+  const getAccountId = vi.fn(() => 'account-a');
+  return {
+    session,
+    fetch,
+    getAccountId,
+    probe: createDocumentProbe({
+      baseUrl: 'https://server',
+      session,
+      getAccountId,
       fetch,
-    });
-    await expect(connect(snapshot)).rejects.toThrow('edit access');
-    await expect(connect(snapshot)).rejects.toThrow('local server is running');
-    expect(auth.invalidate).not.toHaveBeenCalled();
+    }),
+  };
+}
+
+it('probes identity with the cookie credential and no snapshot body', async () => {
+  const f = fixture();
+  await expect(
+    f.probe('document/id', new AbortController().signal),
+  ).resolves.toEqual({ status: 'existing', generation: 1 });
+  const sent = f.fetch.mock.calls[0]![0];
+  expect(sent.url).toBe('https://server/rpc/documents/document%2Fid/probe');
+  expect(sent.method).toBe('GET');
+  expect(sent.credentials).toBe('include');
+  expect(sent.headers.get('x-crystal-csrf')).toBe('proof');
+  expect(sent.body).toBeNull();
+});
+
+it('probes a native bearer session with an Authorization header and no cookie', async () => {
+  const f = fixture(bearerAuthorization('access-1'));
+  await f.probe('document', new AbortController().signal);
+  const sent = f.fetch.mock.calls[0]![0];
+  expect(sent.credentials).toBe('omit');
+  expect(sent.headers.get('authorization')).toBe('Bearer access-1');
+  expect(sent.headers.has('x-crystal-csrf')).toBe(false);
+});
+
+it('retries a rotated credential without revoking the replacement session', async () => {
+  const f = fixture();
+  f.fetch.mockImplementationOnce(async () => {
+    f.session.rotate(cookieAuthorization('new-proof'));
+    return new Response(null, { status: 401 });
   });
+  await f.probe('document', new AbortController().signal);
+  expect(f.fetch).toHaveBeenCalledTimes(2);
+  expect(f.fetch.mock.calls[1]![0].headers.get('x-crystal-csrf')).toBe(
+    'new-proof',
+  );
+  expect(f.session.invalidate).not.toHaveBeenCalled();
+});
+
+it('hands a rejected current credential to the session', async () => {
+  const f = fixture();
+  f.fetch.mockResolvedValue(new Response(null, { status: 401 }));
+  await expect(
+    f.probe('document', new AbortController().signal),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(f.session.reauthorize).toHaveBeenCalledOnce();
+  expect(f.session.invalidate).toHaveBeenCalledOnce();
+});
+
+it.each([['LOCAL_DOCUMENT_ACCESS_DENIED'], ['AUTH_REQUEST_FORBIDDEN']])(
+  'reports a 403 (%s) without ending the session',
+  async (error) => {
+    const f = fixture();
+    f.fetch.mockResolvedValue(Response.json({ error }, { status: 403 }));
+    await expect(
+      f.probe('document', new AbortController().signal),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(f.session.invalidate).not.toHaveBeenCalled();
+  },
+);
+
+it('fences an account switch while waiting for credentials', async () => {
+  const f = fixture();
+  f.session.getRequestAuthorization.mockImplementation(async () => {
+    f.getAccountId.mockReturnValue('account-b');
+    return cookieAuthorization('proof-b');
+  });
+  await expect(
+    f.probe('document', new AbortController().signal),
+  ).rejects.toThrow('account changed');
+  expect(f.fetch).not.toHaveBeenCalled();
 });

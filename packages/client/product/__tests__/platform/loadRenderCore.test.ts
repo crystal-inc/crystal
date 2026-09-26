@@ -16,6 +16,7 @@ afterEach(() => {
 const requiredCapabilities = {
   navigation: {
     currentPath: () => '/',
+    currentQuery: () => '',
     push: () => {},
     back: () => {},
     forward: () => {},
@@ -26,6 +27,7 @@ const requiredCapabilities = {
     pickFiles: async () => ({ status: 'cancelled' as const }),
   },
   configureViewport: () => () => {},
+  sessionCarrier: { kind: 'cookie' as const },
   detachedRenderer: {
     createSession(): never {
       throw new Error('detached renderer is not used by this test');

@@ -70,6 +70,7 @@ import {
   type TextMeasurementAdmission,
 } from '../text-metrics/types';
 import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLayoutMetricsProvider';
+import { createCacheScope } from '@repo/shared';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 export type {
@@ -787,6 +788,7 @@ export class SceneGeometrySystem implements EngineSystem {
   private graph: SceneGraphLike | null = null;
   private version = -1;
   private geometryDeferred = false;
+  private readonly cacheScope = createCacheScope();
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
@@ -809,6 +811,10 @@ export class SceneGeometrySystem implements EngineSystem {
     projection: SceneGeometryProjection = new SceneGeometryProjection(),
   ) {
     this.projection = projection;
+    this.cacheScope.own(() => {
+      this.previousContainerSizes.clear();
+      this.constraintTokens.clear();
+    });
   }
 
   init(context: SharedEngineContext): void {
@@ -925,8 +931,7 @@ export class SceneGeometrySystem implements EngineSystem {
 
   destroy(): void {
     this.graph = null;
-    this.previousContainerSizes.clear();
-    this.constraintTokens.clear();
+    this.cacheScope.dispose();
     this.diagnostics = [];
     this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
     this.measureStages = false;

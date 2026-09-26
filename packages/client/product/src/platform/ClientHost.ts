@@ -69,6 +69,12 @@ export type LocalFileDragEvent =
 
 export interface NavigationHost {
   currentPath(): string;
+  /**
+   * The current address's raw query string, leading `?` included, or empty. A mailed auth link
+   * lands with its token here, so the router has to read it from the host rather than assume a
+   * path is the whole address.
+   */
+  currentQuery(): string;
   push(path: string): void;
   /** Step one entry back in the host's history stack. */
   back(): void;
@@ -214,6 +220,26 @@ export interface ProfileRecordingHost {
   stopTrace?(sessionId: string): Promise<void>;
 }
 
+/** Development-only timing for one command crossing the native IPC queue. */
+export interface NativeInvokeTimingSample {
+  readonly command: string;
+  readonly invocationSeq: number;
+  readonly phase: 'dispatch' | 'fulfilled' | 'rejected' | 'closed';
+  readonly queueWaitMs: number;
+  readonly survivorWaitMs: number;
+  readonly serviceMs?: number;
+  readonly totalMs: number;
+  readonly backlogAtEnqueue: number;
+  readonly pendingAtDispatch: number;
+  readonly coalescedTotal: number;
+}
+
+export interface PerformanceDiagnosticsHost {
+  subscribeNativeInvokeTiming(
+    listener: (sample: NativeInvokeTimingSample) => void,
+  ): () => void;
+}
+
 export interface ProfileTraceSessionContext {
   advertisedHeartbeatIntervalMs: number;
 }
@@ -295,14 +321,52 @@ export type RendererHost =
       }): NativeRenderCoreHost;
     };
 
+/**
+ * How this host carries the signed-in session to the server.
+ *
+ * `cookie` — the HttpOnly cookie pair plus the CSRF proof: the browser attaches the cookie on its
+ * own, which is exactly why every request also has to prove it was made on purpose.
+ *
+ * `bearer` — a host whose document the server does not hand cookies to (a packaged shell served
+ * from its own scheme). The access token is attached deliberately and lives only in memory; the
+ * refresh token is kept by the HOST, in storage the webview's script cannot enumerate (the macOS
+ * Keychain), because the webview's own storage — `localStorage`, `sessionStorage`, IndexedDB — is
+ * readable by any script that ever runs in the page. The host decides which carrier applies; the
+ * product never infers it from the platform.
+ */
+export type SessionCarrier =
+  | Readonly<{ kind: 'cookie' }>
+  | Readonly<{
+      kind: 'bearer';
+      loadRefreshToken(): Promise<string | null>;
+      /** Replaces whatever token was kept before: only the newest one is ever valid. */
+      saveRefreshToken(token: string): Promise<void>;
+      clearRefreshToken(): Promise<void>;
+      /**
+       * Runs a provider sign-in outside the app: opens `startUrl` in the system browser — where
+       * the user's own password manager and passkeys work and the app never sees the provider
+       * credential — and resolves with the one-time code the server hands back through the
+       * app's deep link. `null` when no code came back: the attempt was aborted through `signal`
+       * or superseded by a newer one. The code is useless on its own; only the PKCE verifier
+       * the product kept can redeem it.
+       */
+      openProviderSignIn(
+        startUrl: string,
+        signal: AbortSignal,
+      ): Promise<Readonly<{ code: string }> | null>;
+    }>;
+
 export interface ClientHost {
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
+  sessionCarrier: SessionCarrier;
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */
   profileRecording?: ProfileRecordingHost;
+  /** Present only in development hosts that expose native IPC timings. */
+  performanceDiagnostics?: PerformanceDiagnosticsHost;
 }

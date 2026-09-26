@@ -92,7 +92,13 @@ export {
   sha256,
   sha256Bytes,
 } from './canonicalJson';
+export { bytesToHex, sha256Async } from './utils/digest';
 export { hasMod } from './utils/modifiers';
+export {
+  createCacheScope,
+  type CacheScope,
+  type CacheSlot,
+} from './utils/cacheScope';
 export {
   SVG_MIME,
   isSvgFile,

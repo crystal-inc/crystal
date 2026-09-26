@@ -24,18 +24,6 @@ use objc2_web_kit::{
 use crate::{NewWindowFeatures, NewWindowResponse, WryWebView};
 
 #[cfg(target_os = "macos")]
-unsafe fn retain_open_panel_or_cancel(
-  panel: *mut NSOpenPanel,
-  handler: &Block<dyn Fn(*const NSArray<NSURL>)>,
-) -> Option<Retained<NSOpenPanel>> {
-  let Some(panel) = Retained::retain(panel) else {
-    handler.call((null_mut(),));
-    return None;
-  };
-  Some(panel)
-}
-
-#[cfg(target_os = "macos")]
 struct NewWindow {
   #[allow(dead_code)]
   ns_window: Retained<objc2_app_kit::NSWindow>,
@@ -118,23 +106,28 @@ define_class!(
     ) {
       unsafe {
         if let Some(_mtm) = MainThreadMarker::new() {
-          // AppKit can return nil here; the generated non-null binding aborts
-          // before WebKit receives its completion callback.
-          let panel: *mut NSOpenPanel = msg_send![NSOpenPanel::class(), openPanel];
-          let Some(open_panel) = retain_open_panel_or_cancel(panel, handler) else {
-            return;
-          };
-          open_panel.setCanChooseFiles(true);
-          let allow_multi = open_panel_params.allowsMultipleSelection();
-          open_panel.setAllowsMultipleSelection(allow_multi);
-          let allow_dir = open_panel_params.allowsDirectories();
-          open_panel.setCanChooseDirectories(allow_dir);
-          let ok: NSModalResponse = open_panel.runModal();
-          if ok == NSModalResponseOK {
-            let url = open_panel.URLs();
-            (*handler).call((Retained::as_ptr(&url),));
-          } else {
-            (*handler).call((null_mut(),));
+          // AppKit throws when the remote panel service cannot start; answer
+          // WebKit as cancelled instead of aborting on the uncaught exception.
+          let picked = objc2::exception::catch(std::panic::AssertUnwindSafe(|| {
+            // AppKit can return nil here; the generated non-null binding aborts
+            // before WebKit receives its completion callback.
+            let panel: *mut NSOpenPanel = msg_send![NSOpenPanel::class(), openPanel];
+            let open_panel = Retained::retain(panel)?;
+            open_panel.setCanChooseFiles(true);
+            let allow_multi = open_panel_params.allowsMultipleSelection();
+            open_panel.setAllowsMultipleSelection(allow_multi);
+            let allow_dir = open_panel_params.allowsDirectories();
+            open_panel.setCanChooseDirectories(allow_dir);
+            let ok: NSModalResponse = open_panel.runModal();
+            (ok == NSModalResponseOK).then(|| open_panel.URLs())
+          }))
+          .unwrap_or_else(|exception| {
+            eprintln!("wry: the file upload panel failed to start: {exception:?}");
+            None
+          });
+          match picked {
+            Some(urls) => (*handler).call((Retained::as_ptr(&urls),)),
+            None => (*handler).call((null_mut(),)),
           }
         }
       }
@@ -295,30 +288,5 @@ impl WryWebViewUIDelegate {
         new_windows: Rc::new(RefCell::new(vec![])),
       });
     unsafe { msg_send![super(delegate), init] }
-  }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-  use std::{cell::Cell, ptr::null_mut, rc::Rc};
-
-  use block2::StackBlock;
-  use objc2_app_kit::NSOpenPanel;
-  use objc2_foundation::{NSArray, NSURL};
-
-  use super::retain_open_panel_or_cancel;
-
-  #[test]
-  fn nil_open_panel_cancels_the_webkit_upload() {
-    let cancelled = Rc::new(Cell::new(false));
-    let cancelled_in_handler = cancelled.clone();
-    let handler = StackBlock::new(move |urls: *const NSArray<NSURL>| {
-      cancelled_in_handler.set(urls.is_null());
-    });
-
-    let panel = unsafe { retain_open_panel_or_cancel(null_mut::<NSOpenPanel>(), &handler) };
-
-    assert!(panel.is_none());
-    assert!(cancelled.get());
   }
 }

@@ -102,6 +102,27 @@ pub extern "C" fn set_modifier(id: u32, tx: f32, ty: f32) {
     });
 }
 
+#[no_mangle]
+pub extern "C" fn set_modifier_group(ids: *const u32, len: usize, tx: f32, ty: f32) {
+    if ids.is_null() || len == 0 {
+        return;
+    }
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.set_modifier_group(unsafe { std::slice::from_raw_parts(ids, len) }, tx, ty);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn update_modifier_group(tx: f32, ty: f32) {
+    with_state_mut(|state| {
+        if let Some(state) = state {
+            state.update_modifier_group(tx, ty);
+        }
+    });
+}
+
 /// `flip_horizontal` rides as `u32` because the C ABI has no bool: any non-zero
 /// value is a mirror, matching the `on ? 1 : 0` shape every other boolean export
 /// takes from JS.

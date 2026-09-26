@@ -307,9 +307,31 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     );
   });
 
+  it('skips repairing a document still awaiting its authoritative state', async () => {
+    const awaiting = {
+      isAwaitingAuthority: vi.fn(() => true),
+      captureSnapshot: vi.fn(() => checkpoint().snapshot),
+      getPages: vi.fn(() => {
+        throw new Error('roots unavailable');
+      }),
+      destroy: vi.fn(async () => undefined),
+    };
+    const f = fixture();
+    vi.mocked(f.source.open).mockResolvedValueOnce(awaiting as never);
+
+    await expect(
+      f.generator.repair('workspace-1' as never),
+    ).resolves.toBeUndefined();
+
+    expect(awaiting.captureSnapshot).not.toHaveBeenCalled();
+    expect(f.renderer.render).not.toHaveBeenCalled();
+    expect(awaiting.destroy).toHaveBeenCalledOnce();
+  });
+
   it('serializes repairs at concurrency one and always releases opened documents', async () => {
     let releaseFirst: (() => void) | undefined;
     const openedDocument = (revision: string) => ({
+      isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint(revision).snapshot),
       getPages: vi.fn(() => [{ id: 'page-1' }]),
       destroy: vi.fn(async () => undefined),
@@ -351,11 +373,13 @@ describe('DefaultWorkspacePreviewGenerator', () => {
   it('closes idempotently, rejects queued repairs before opening documents, and releases the active document', async () => {
     let finishRender!: () => void;
     const activeDocument = {
+      isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint('active').snapshot),
       getPages: vi.fn(() => [{ id: 'page-1' }]),
       destroy: vi.fn(async () => undefined),
     };
     const queuedDocument = {
+      isAwaitingAuthority: vi.fn(() => false),
       captureSnapshot: vi.fn(() => checkpoint('queued').snapshot),
       getPages: vi.fn(() => [{ id: 'page-1' }]),
       destroy: vi.fn(async () => undefined),

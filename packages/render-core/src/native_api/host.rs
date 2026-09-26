@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -211,7 +212,19 @@ pub struct RenderHost {
     dead: AtomicBool,
     control: Arc<RenderHostControl>,
     render_drive: RenderDrivePolicy,
+    presentations: Mutex<PresentationTickets>,
 }
+
+/// Unclaimed presentation results of applied frame commits, oldest first.
+/// Bounded so a caller that stops claiming cannot grow it; an evicted ticket
+/// answers `Superseded`, as a commit replaced before it was shown does.
+#[derive(Default)]
+struct PresentationTickets {
+    next: u64,
+    waiting: VecDeque<(u64, Receiver<crate::trace::FrameCommitReply>)>,
+}
+
+const MAX_PRESENTATION_TICKETS: usize = 16;
 
 impl RenderHost {
     pub fn spawn<F>(build: F, config: HostConfig) -> Result<RenderHost, SpawnError>
@@ -336,6 +349,7 @@ impl RenderHost {
                 dead: AtomicBool::new(false),
                 control,
                 render_drive,
+                presentations: Mutex::new(PresentationTickets::default()),
             }),
             Ok(Err(error)) => {
                 let _ = join.join();
@@ -435,11 +449,53 @@ impl RenderHost {
         let context = _decoded.context;
         #[cfg(not(debug_assertions))]
         let context = None;
-        let reply = self.request(|reply| Msg::FrameCommitPresented {
+        let (presented, presentation) = mpsc::sync_channel(1);
+        let status = self.request(|ack| Msg::FrameCommitPresented {
             buf,
             context,
-            reply,
+            ack,
+            presented,
         })?;
+        // The render thread settles `presented` before it acknowledges, so an
+        // immediate result is already here; anything else waits for a present.
+        let reply = match presentation.try_recv() {
+            Ok(reply) => reply,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.mark_dead();
+                return Err(HostDead);
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                let mut tickets = lock_presentations(&self.presentations);
+                tickets.next += 1;
+                let ticket = tickets.next;
+                if tickets.waiting.len() == MAX_PRESENTATION_TICKETS {
+                    tickets.waiting.pop_front();
+                }
+                tickets.waiting.push_back((ticket, presentation));
+                crate::trace::FrameCommitReply::pending(status, ticket)
+            }
+        };
+        Ok(reply.pack().to_vec())
+    }
+
+    /// Wait for the presentation result of a `Pending` frame commit. A ticket
+    /// that is unknown (already claimed, or evicted) answers `Superseded`.
+    pub fn frame_presentation(&self, ticket: u64) -> Result<Vec<u8>, HostDead> {
+        let receiver = {
+            let mut tickets = lock_presentations(&self.presentations);
+            let index = tickets.waiting.iter().position(|(id, _)| *id == ticket);
+            index.and_then(|index| tickets.waiting.remove(index)).map(|(_, rx)| rx)
+        };
+        let reply = match receiver {
+            Some(receiver) => receiver.recv().map_err(|_| {
+                self.mark_dead();
+                HostDead
+            })?,
+            None => crate::trace::FrameCommitReply::terminal(
+                0,
+                crate::trace::FrameCommitOutcome::Superseded,
+            ),
+        };
         Ok(reply.pack().to_vec())
     }
 
@@ -797,6 +853,12 @@ impl RenderHost {
     }
 }
 
+fn lock_presentations(
+    tickets: &Mutex<PresentationTickets>,
+) -> MutexGuard<'_, PresentationTickets> {
+    tickets.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 impl Drop for RenderHost {
     fn drop(&mut self) {
         self.shutdown();
@@ -833,6 +895,7 @@ mod tests {
                 work_finished: Condvar::new(),
             }),
             render_drive: RenderDrivePolicy::Autonomous,
+            presentations: Mutex::new(PresentationTickets::default()),
         });
         let shutting_down = Arc::clone(&host);
         let shutdown = std::thread::spawn(move || shutting_down.shutdown());

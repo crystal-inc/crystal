@@ -8,6 +8,7 @@
  */
 
 import * as Y from 'yjs';
+import { createCacheScope } from '@repo/shared';
 import { SYS_INDEX, SYS_PARENT_ID } from './keys';
 import { indexAfter, indexBetween } from '../crdt/FractionalIndex';
 import type { NodeIndex } from './NodeIndex';
@@ -25,16 +26,18 @@ export class BatchSiblingAllocator {
    *  helper that increments it (`runNested`). */
   private nestedTxDepth = 0;
 
+  private readonly cacheScope = createCacheScope();
+
   /** One live scan seeds ALL parent groups on first use in a transaction.
    *  Seeding each parent separately makes a nested import quadratic even when
    *  every parent has only a handful of children. Mutators maintain the groups
    *  incrementally; only an explicit reorder needs its own group refreshed. */
-  private batchSiblingsTx: unknown = null;
-  private batchSiblingsCache = new Map<
+  private readonly batchSiblingsTx = this.cacheScope.slot<unknown>(null);
+  private readonly batchSiblingsCache = this.cacheScope.map<
     string | null,
     { id: string; sysIndex: string }[]
   >();
-  private reorderedParents = new Set<string>();
+  private readonly reorderedParents = this.cacheScope.set<string>();
 
   constructor(
     ydoc: Y.Doc,
@@ -115,10 +118,9 @@ export class BatchSiblingAllocator {
   private batchSiblingsOf(
     parentId: string | null,
   ): { id: string; sysIndex: string }[] {
-    if (this.batchSiblingsTx !== this.ydoc._transaction) {
-      this.batchSiblingsTx = this.ydoc._transaction;
-      this.batchSiblingsCache = new Map();
-      this.reorderedParents.clear();
+    if (this.batchSiblingsTx.current !== this.ydoc._transaction) {
+      this.cacheScope.clear();
+      this.batchSiblingsTx.current = this.ydoc._transaction;
       for (const [id, yNode] of this.yNodes) {
         const parent = (yNode.get(SYS_PARENT_ID) as string | null) ?? null;
         let siblings = this.batchSiblingsCache.get(parent);
@@ -159,7 +161,7 @@ export class BatchSiblingAllocator {
    *  `batchSiblingsOf` re-seeds from live `yNodes`. */
   private isLive(): boolean {
     return (
-      this.batchSiblingsTx === this.ydoc._transaction &&
+      this.batchSiblingsTx.current === this.ydoc._transaction &&
       this.ydoc._transaction != null
     );
   }
@@ -209,5 +211,14 @@ export class BatchSiblingAllocator {
     if (this.isLive()) {
       this.reorderedParents.add(parentId);
     }
+  }
+
+  /** A batch cache is useful only until its Yjs transaction is observed. */
+  clear(): void {
+    this.cacheScope.clear();
+  }
+
+  dispose(): void {
+    this.cacheScope.dispose();
   }
 }
