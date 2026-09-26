@@ -2,7 +2,7 @@ import { generateId } from '@repo/shared';
 import type { NodeType } from '@repo/engine/nodes';
 import type { TokenSetStatus } from '@repo/engine/tokens';
 import { ATTR_BY_NAME, componentsFromAttrs, type AttrDiagnostic } from '../model/attrs';
-import { emptyDocument, withNode } from '../model/document';
+import { nodeParentKey } from '../model/document';
 import { canonicalizeValue } from '../model/numbers';
 import { nodeTypeForTag } from '../model/tags';
 import type { CrystalAttrValue, CrystalAttrs, CrystalDocument, CrystalNode, CrystalTextDoc, CrystalThemeGroup, CrystalTokenSet, CrystalTheme } from '../model/types';
@@ -48,7 +48,11 @@ const STATUSES: readonly TokenSetStatus[] = ['enabled', 'reference-only', 'disab
 export function parse(text: string, options: ParseOptions): ParseResult {
   const lenient = options.mode === 'lenient';
   const diagnostics: ParseDiagnostic[] = [];
-  let doc = emptyDocument();
+  // Built in place and assembled once at the end: folding through `withNode` copied both
+  // Maps per node, which made a parse quadratic in the node count.
+  const nodes = new Map<string, CrystalNode>();
+  const childOrder = new Map<string, string[]>();
+  let baseFontSize = 16;
   const tokenSets: CrystalTokenSet[] = [];
   const themeGroups: CrystalThemeGroup[] = [];
   const pages: { id: string; name: string }[] = [];
@@ -143,7 +147,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     }
     if (attrs.name === undefined) attrs.name = name;
     const node: CrystalNode = { id, type, pageId: at.pageId, parentId: at.parentId, attrs: attrs as CrystalAttrs, text: type === 'text' ? (textDoc ?? emptyTextDoc()) : null };
-    doc = withNode(doc, node);
+    nodes.set(id, node);
+    const key = nodeParentKey(node);
+    const siblings = childOrder.get(key);
+    if (siblings) siblings.push(id);
+    else childOrder.set(key, [id]);
     seenIds.add(id);
     produced += 1;
     return id;
@@ -245,7 +253,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     switch (tag.name) {
       case 'Crystal': {
         const base = tag.attrs.baseFontSize;
-        if (typeof base === 'number' && base > 0) doc = { ...doc, baseFontSize: base };
+        if (typeof base === 'number' && base > 0) baseFontSize = base;
         if (inFragment) report('structure', '<Crystal> inside a fragment', tag.start);
         if (tag.kind === 'open') stack.push({ kind: 'crystal' });
         break;
@@ -345,7 +353,7 @@ export function parse(text: string, options: ParseOptions): ParseResult {
         const id = addNode(tag, type, textDoc);
         if (tag.kind === 'open' && !consumedClose) {
           if (id !== null) {
-            const node = doc.nodes.get(id)!;
+            const node = nodes.get(id)!;
             stack.push({ kind: 'node', tag: tag.name, rejected: false, pageId: node.pageId, nodeId: id });
           } else {
             stack.push({ kind: 'node', tag: tag.name, rejected: true });
@@ -361,8 +369,11 @@ export function parse(text: string, options: ParseOptions): ParseResult {
     reportUnclosed(frame, text.length);
   }
 
-  doc = {
-    ...doc,
+  const doc: CrystalDocument = {
+    version: 1,
+    baseFontSize,
+    nodes,
+    childOrder,
     tokenSets: options.fragment ? [] : tokenSets,
     themeGroups: options.fragment ? [] : themeGroups,
     pages: options.fragment ? [] : pages,
