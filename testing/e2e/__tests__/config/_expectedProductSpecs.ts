@@ -71,6 +71,10 @@ export const FILE_SPECS = [
   'specs/editor/file/crystal-round-trip.e2e.ts',
 ] as const;
 
+export const AUTOCOMPLETE_SPECS = [
+  'specs/editor/autocomplete/tab-accepts-ghost.e2e.ts',
+] as const;
+
 export const RENDERER_SPECS = [
   'specs/renderer/candidate-render.exact-png.e2e.ts',
 ] as const;
@@ -93,6 +97,7 @@ export const ORDINARY_PRODUCT_SPECS = [
   ...TRANSFORM_SPECS,
   ...TOKENS_SPECS,
   ...FILE_SPECS,
+  ...AUTOCOMPLETE_SPECS,
 ].toSorted();
 
 export const ALL_PRODUCT_SPECS = [
