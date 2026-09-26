@@ -87,6 +87,17 @@ class Writer {
    * lives in a different namespace entirely.
    */
   readonly notCreated = new Set<string>();
+  /**
+   * Per-op state left by `prepareTokenSetRenames` for a `tokenSet update` op
+   * that carries a `name`: the set's ORIGINAL name (to restore if the FINAL
+   * rename below is rejected — the document must never keep the set parked
+   * on a `crystal-tmp-…` placeholder) and whether the pre-pass's OWN attempt
+   * to park it there failed. Keyed by the exact op object (`applyPatch`'s
+   * `patch` array is walked by both the pre-pass and the main loop without
+   * ever being copied), so two update ops on the same set id in one patch —
+   * unusual, but not excluded by the type — cannot be confused with each other.
+   */
+  readonly renamePreps = new Map<CrystalPatchOp, { readonly originalName: string; readonly tempRenameFailed: boolean }>();
   applied = 0;
 
   constructor(
@@ -219,7 +230,11 @@ class Writer {
     if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
     const index = Math.max(0, op.index);
     if (target === found.graph) {
-      found.graph.moveNode(op.id, op.parentId, Math.min(index, found.graph.getChildIds(op.parentId).length));
+      try {
+        found.graph.moveNode(op.id, op.parentId, Math.min(index, found.graph.getChildIds(op.parentId).length));
+      } catch (error) {
+        return this.reject(op, 'engine-error', String(error), op.id);
+      }
     } else {
       // Cross-page: clone the whole subtree losslessly (the engine's own BaseNode shadow,
       // never a round trip through the Crystal attrs model — see `cloneNodeForMove`), add
@@ -280,6 +295,21 @@ class Writer {
   }
 
   /**
+   * A temp name guaranteed unique against every set name that currently
+   * exists — a real set could already be named `crystal-tmp-<id>` (this
+   * happened in review: a swap collided with a pre-existing set that had
+   * that exact name and the collision was swallowed). Counts up from the
+   * plain form until `getSets()` has no set holding the candidate.
+   */
+  uniqueTempName(id: string): string {
+    const store = this.workspace.tokenStore;
+    const taken = new Set([...store.getSets().values()].map((s) => s.name));
+    let candidate = `crystal-tmp-${id}`;
+    for (let n = 1; taken.has(candidate); n += 1) candidate = `crystal-tmp-${id}-${n}`;
+    return candidate;
+  }
+
+  /**
    * A patch that swaps two Token Set names emits two independent `tokenSet
    * update` ops, each naming the OTHER set's CURRENT name — applying them in
    * patch order would have the first collide with a name the second set
@@ -287,17 +317,51 @@ class Writer {
    * different set). Renaming every set that IS about to be renamed to a
    * temporary, per-id-unique name up front frees every target name before
    * any of the real renames run, so the FINAL names still land in patch
-   * order once the main loop reaches each op. Best-effort: if a temp rename
-   * itself fails for some other reason, the real rename below will fail the
-   * same way and be reported through the normal `engine-error` path.
+   * order once the main loop reaches each op.
+   *
+   * Records, per op, the set's ORIGINAL name (so a later-rejected FINAL
+   * rename can restore it — see `applyTokenSetRename`) and whether the temp
+   * rename itself failed. A failed temp rename is NOT swallowed: the set
+   * never left its original name, `applyTokenSetRename` reports it as an
+   * `engine-error` and skips the final rename outright.
    */
   prepareTokenSetRenames(patch: CrystalPatch): void {
     const store = this.workspace.tokenStore;
     for (const op of patch) {
-      if (op.op === 'tokenSet' && op.action === 'update' && op.name !== undefined && store.getSet(op.id)) {
-        store.updateSet(op.id, { name: `crystal-tmp-${op.id}` });
+      if (op.op !== 'tokenSet' || op.action !== 'update' || op.name === undefined) continue;
+      const set = store.getSet(op.id);
+      if (!set) continue;
+      const result = store.updateSet(op.id, { name: this.uniqueTempName(op.id) });
+      this.renamePreps.set(op, { originalName: set.name, tempRenameFailed: !result.ok });
+    }
+  }
+
+  /**
+   * Applies the FINAL name for a `tokenSet update` op whose rename pre-pass
+   * parked the set on a temporary name. If the pre-pass's OWN temp rename
+   * failed, the set never left its original name and this rejects outright
+   * without touching it again. If the FINAL rename is rejected (duplicate or
+   * invalid name), the set is restored to the ORIGINAL name `prepareTokenSetRenames`
+   * captured — the document must never keep a `crystal-tmp-…` name — and a
+   * SECOND `engine-error` names the set if that restore also fails.
+   */
+  applyTokenSetRename(op: Extract<CrystalPatchOp, { op: 'tokenSet'; action: 'update' }>, name: string): boolean {
+    const store = this.workspace.tokenStore;
+    const prep = this.renamePreps.get(op);
+    if (prep?.tempRenameFailed) {
+      this.reject(op, 'engine-error', `token set "${op.id}": could not park it on a temporary name before renaming`, op.id);
+      return false;
+    }
+    const result = store.updateSet(op.id, { name });
+    if (result.ok) return true;
+    this.reject(op, 'engine-error', `token set "${op.id}": ${JSON.stringify(result)}`, op.id);
+    if (prep) {
+      const restore = store.updateSet(op.id, { name: prep.originalName });
+      if (!restore.ok) {
+        this.reject(op, 'engine-error', `token set "${op.id}": restoring "${prep.originalName}" after a failed rename also failed: ${JSON.stringify(restore)}`, op.id);
       }
     }
+    return false;
   }
 
   /**
@@ -314,8 +378,12 @@ class Writer {
    * write below has cleared active Themes: with no Theme left to derive from,
    * that set's "effective" status already equals its own persisted value, so
    * re-asserting it is a same-value write regardless of iteration order.
+   * `setActiveTokenTheme` THROWS rather than returning a result when a
+   * captured group/theme pairing is no longer valid, so each restore is its
+   * own try/catch; a failure there is reported rather than left to escape
+   * the atomic. Returns `false` (having rejected `op`) if any restore fails.
    */
-  setManualTokenSetStatus(id: string, status: TokenSetStatus): void {
+  setManualTokenSetStatus(op: CrystalPatchOp, id: string, status: TokenSetStatus): boolean {
     const store = this.workspace.tokenStore;
     const activeThemes = store.getActiveTokenThemes();
     const manualStatuses = new Map(store.getSetOrder().map((setId) => [setId, store.getManualTokenSetStatus(setId)] as const));
@@ -323,7 +391,16 @@ class Writer {
     for (const [setId, manual] of manualStatuses) {
       if (setId !== id) store.setTokenSetStatus(setId, manual);
     }
-    for (const [groupId, themeId] of activeThemes) store.setActiveTokenTheme(groupId, themeId);
+    let ok = true;
+    for (const [groupId, themeId] of activeThemes) {
+      try {
+        store.setActiveTokenTheme(groupId, themeId);
+      } catch (error) {
+        this.reject(op, 'engine-error', `restoring active theme "${themeId}" for group "${groupId}" after a status update: ${String(error)}`, groupId);
+        ok = false;
+      }
+    }
+    return ok;
   }
 
   tokenSet(op: Extract<CrystalPatchOp, { op: 'tokenSet' }>): void {
@@ -335,11 +412,8 @@ class Writer {
     } else if (op.action === 'remove') {
       store.removeSet(op.id);
     } else if (op.action === 'update') {
-      if (op.name !== undefined) {
-        const result = store.updateSet(op.id, { name: op.name });
-        if (!result.ok) return this.reject(op, 'engine-error', `token set "${op.id}": ${JSON.stringify(result)}`, op.id);
-      }
-      if (op.status !== undefined) this.setManualTokenSetStatus(op.id, op.status);
+      if (op.name !== undefined && !this.applyTokenSetRename(op, op.name)) return;
+      if (op.status !== undefined && !this.setManualTokenSetStatus(op, op.id, op.status)) return;
     } else {
       const result = store.reorderSets(op.order);
       if (!result.ok) return this.reject(op, 'engine-error', `token set reorder: ${JSON.stringify(result)}`);
@@ -370,6 +444,19 @@ class Writer {
     this.applied += 1;
   }
 
+  /**
+   * A rejected group or theme write used to `return` immediately, silently
+   * abandoning every LATER group in `op.groups` — including their active
+   * Theme selections — for the sake of one earlier failure. Every group is
+   * now attempted regardless of an earlier one's outcome; a failure is
+   * recorded and the loop moves on (`continue`), and the whole op counts as
+   * applied only when nothing was rejected. A group whose OWN record failed
+   * skips its themes and active-Theme entirely — nothing in it can be
+   * trusted without that record — and a group whose active Theme is one of
+   * the themes that failed to write skips ONLY the active-Theme selection
+   * (`setActiveTokenTheme` throws for a theme id the store doesn't have),
+   * leaving whatever was active before untouched rather than crashing.
+   */
   themes(op: Extract<CrystalPatchOp, { op: 'themes' }>): void {
     const store = this.workspace.tokenStore;
     const wanted = new Map<string, CrystalThemeGroup>(op.groups.map((g) => [g.id, g]));
@@ -378,23 +465,33 @@ class Writer {
       for (const themeId of group.themeIds) store.removeTokenTheme(themeId);
       store.removeTokenThemeGroup(id);
     }
+    let ok = true;
     for (const group of op.groups) {
       const themeIds = group.themes.map((t) => t.id);
       const groupResult = store.getTokenThemeGroup(group.id)
         ? store.updateTokenThemeGroup(group.id, { name: group.name, themeIds })
         : store.addTokenThemeGroup({ id: group.id, name: group.name, themeIds });
-      if (!groupResult.ok) return this.reject(op, 'engine-error', `theme group "${group.id}": ${JSON.stringify(groupResult)}`, group.id);
+      if (!groupResult.ok) {
+        this.reject(op, 'engine-error', `theme group "${group.id}": ${JSON.stringify(groupResult)}`, group.id);
+        ok = false;
+        continue;
+      }
+      const failedThemeIds = new Set<string>();
       for (const theme of group.themes) {
         const sets = Object.entries(theme.sets).map(([setId, status]) => ({ setId, status }));
         const themeResult = store.getTokenTheme(theme.id)
           ? store.updateTokenTheme(theme.id, { name: theme.name, groupId: group.id, sets })
           : store.addTokenTheme({ id: theme.id, name: theme.name, groupId: group.id, sets });
-        if (!themeResult.ok) return this.reject(op, 'engine-error', `theme "${theme.id}": ${JSON.stringify(themeResult)}`, theme.id);
+        if (!themeResult.ok) {
+          this.reject(op, 'engine-error', `theme "${theme.id}": ${JSON.stringify(themeResult)}`, theme.id);
+          ok = false;
+          failedThemeIds.add(theme.id);
+        }
       }
       if (group.activeThemeId === null) store.clearActiveTokenTheme(group.id);
-      else store.setActiveTokenTheme(group.id, group.activeThemeId);
+      else if (!failedThemeIds.has(group.activeThemeId)) store.setActiveTokenTheme(group.id, group.activeThemeId);
     }
-    this.applied += 1;
+    if (ok) this.applied += 1;
   }
 }
 
