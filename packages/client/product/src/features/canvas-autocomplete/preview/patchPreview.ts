@@ -1,10 +1,18 @@
-import { ATTR_BY_NAME, baseNodeFromCrystalNode, type CrystalNode } from '@repo/crystal-format';
+import {
+  ATTR_BY_NAME,
+  baseNodeFromCrystalNode,
+  childrenOf,
+  nodeParentKey,
+  type CrystalDocument,
+  type CrystalNode,
+} from '@repo/crystal-format';
 import type { NodeComponents } from '@repo/engine/nodes';
-import type {
-  LocalSceneComponentPatch,
-  LocalSceneSize,
-  LocalSceneView,
-  OwnedLocalScene,
+import {
+  indexBetween,
+  type LocalSceneComponentPatch,
+  type LocalSceneSize,
+  type LocalSceneView,
+  type OwnedLocalScene,
 } from '@repo/engine/scene';
 import type { ValidCompletion } from '../types';
 
@@ -47,16 +55,55 @@ const sameSize = (a: LocalSceneSize, b: LocalSceneSize): boolean =>
   a.hidden === b.hidden &&
   a.reorders === b.reorders;
 
-function install(capability: OwnedLocalScene, completion: ValidCompletion): void {
+/**
+ * The fractional sibling key that puts an added node where the candidate document has it:
+ * right after its nearest preceding candidate sibling the overlay already shows, else right
+ * before its nearest following one, else after every sibling. Neighbours are looked up by id
+ * rather than by the op's numeric index, so siblings the window never carried cannot shift it.
+ */
+function ghostSiblingIndex(scene: LocalSceneView, doc: CrystalDocument, node: CrystalNode): string {
+  const entries = scene.getEffectiveChildEntries(node.parentId);
+  const position = new Map(entries.map((entry, at) => [entry.id, at]));
+  const order = childrenOf(doc, nodeParentKey(node));
+  const at = order.indexOf(node.id);
+  let lo = -1;
+  let hi = -1;
+  for (let i = at - 1; i >= 0 && at >= 0; i--) {
+    const found = position.get(order[i]!);
+    if (found !== undefined) {
+      lo = found;
+      hi = found + 1;
+      break;
+    }
+  }
+  for (let i = at + 1; lo < 0 && at >= 0 && i < order.length; i++) {
+    const found = position.get(order[i]!);
+    if (found !== undefined) {
+      lo = found - 1;
+      hi = found;
+      break;
+    }
+  }
+  if (hi < 0) {
+    lo = entries.length - 1;
+    hi = entries.length;
+  }
+  return indexBetween(entries[lo]?.index ?? null, entries[hi]?.index ?? null);
+}
+
+function install(scene: LocalSceneView, capability: OwnedLocalScene, completion: ValidCompletion): void {
   const added = new Set(completion.addedIds);
   capability.batch(() => {
     for (const op of completion.patch) {
       if (op.op === 'add') {
+        // Validation only admits a candidate whose nodes convert without diagnostics.
         const ghost = baseNodeFromCrystalNode(op.node).node;
         ghost.components.appearance.locked = true;
         const topOfAddedSubtree = op.node.parentId === null || !added.has(op.node.parentId);
         if (topOfAddedSubtree) ghost.components.appearance.opacity *= GHOST_OPACITY;
-        capability.addGhost(ghost, op.node.parentId);
+        // Placement is pre-order, so earlier ghosts are already among the siblings measured here.
+        const index = ghostSiblingIndex(scene, completion.candidateDoc, op.node);
+        capability.addGhost(ghost, op.node.parentId, index);
       } else if (op.op === 'set' && !added.has(op.id)) {
         const candidate = completion.candidateDoc.nodes.get(op.id);
         if (candidate) capability.overrideNode(op.id, componentPatchFor(candidate, [...Object.keys(op.attrs), ...op.unset]));
@@ -98,13 +145,21 @@ export function createPatchPreview(getScene: () => LocalSceneView | null): Patch
     },
     isAvailable,
     show(completion) {
-      if (installed?.completion === completion && isAvailable()) return true;
-      clear();
       const scene = getScene();
+      // Still on screen exactly as installed: same scene, our state intact, nobody else in it.
+      if (
+        installed !== null &&
+        installed.completion === completion &&
+        installed.scene === scene &&
+        !installed.capability.isEmpty() &&
+        sameSize(scene.size(), installed.size)
+      )
+        return true;
+      clear();
       if (!scene || !scene.isEmpty()) return false;
       const capability = scene.forOwner(PREVIEW_OWNER);
       try {
-        install(capability, completion);
+        install(scene, capability, completion);
       } catch (error) {
         capability.clear();
         throw error;

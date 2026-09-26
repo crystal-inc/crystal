@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CrystalPatch } from '@repo/crystal-format';
+import { withNode, type CrystalPatch } from '@repo/crystal-format';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
@@ -9,7 +9,7 @@ import {
   createPatchPreview,
   PREVIEW_OWNER,
 } from '@/features/canvas-autocomplete/preview/patchPreview';
-import { editCompletion, insertCompletion, node } from './_previewFixtures';
+import { completionFrom, editCompletion, insertCompletion, node, rowDocument } from './_previewFixtures';
 
 function scene() {
   const graph = createStandaloneSceneGraph();
@@ -56,6 +56,7 @@ describe('createPatchPreview', () => {
     expect(local.getEffectiveNode('label')!.components.appearance.opacity).toBe(1);
     expect(local.getEffectiveNode('label')!.components.appearance.locked).toBe(true);
     expect(local.getEffectiveNode('label')!.parentId).toBe('card');
+    expect(local.getEffectiveChildEntries('f1').map((entry) => entry.id)).toEqual(['a', 'b', 'c', 'card']);
   });
 
   it('overrides changed components for set ops', () => {
@@ -103,6 +104,47 @@ describe('createPatchPreview', () => {
     expect(preview.show(completion)).toBe(false);
     expect(preview.shown).toBeNull();
     expect(local.getEffectiveNode('d')).toBeUndefined();
+  });
+
+  it('re-installs the same completion into a scene that replaced the one it was shown in', () => {
+    const first = scene().local;
+    const second = scene().local;
+    let current = first;
+    const preview = createPatchPreview(() => current);
+    const completion = insertCompletion();
+    expect(preview.show(completion)).toBe(true);
+    current = second;
+    expect(preview.show(completion)).toBe(true);
+    expect(second.size().ghosts).toBe(1);
+    expect(second.getEffectiveNode('d')).toBeDefined();
+    expect(first.isEmpty()).toBe(true);
+  });
+
+  it('re-installs the same completion after its own overlay state was emptied externally', () => {
+    const { local } = scene();
+    const preview = createPatchPreview(() => local);
+    const completion = insertCompletion();
+    expect(preview.show(completion)).toBe(true);
+    local.clearAll();
+    expect(preview.show(completion)).toBe(true);
+    expect(local.size().ghosts).toBe(1);
+  });
+
+  it('places an appended ghost after its siblings, at the patch index', () => {
+    const { local } = scene();
+    expect(createPatchPreview(() => local).show(insertCompletion())).toBe(true);
+    expect(local.getEffectiveChildEntries('f1').map((entry) => entry.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('places a ghost inserted between siblings between them, and nested ghosts in their own order', () => {
+    const { local } = scene();
+    const base = rowDocument();
+    let candidate = withNode(base, node('m', 'frame', 'f1', { x: 110, y: 0, w: 5, h: 5 }), 1);
+    candidate = withNode(candidate, node('m1', 'rect', 'm', { x: 0, y: 0, w: 1, h: 1 }));
+    candidate = withNode(candidate, node('m2', 'rect', 'm', { x: 2, y: 0, w: 1, h: 1 }));
+    expect(createPatchPreview(() => local).show(completionFrom(base, candidate))).toBe(true);
+    expect(local.getEffectiveChildEntries('f1').map((entry) => entry.id)).toEqual(['a', 'm', 'b', 'c']);
+    expect(local.getEffectiveChildEntries('m').map((entry) => entry.id)).toEqual(['m1', 'm2']);
   });
 
   it('is available but shows nothing when no scene is live', () => {
