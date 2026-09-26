@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { rowDocument } from '../_fixtures';
+import { emptyDocument, withNode, type CrystalDocument } from '@repo/crystal-format';
+import { node, rowDocument } from '../_fixtures';
 import { buildInsertRequest } from '@/features/canvas-autocomplete/window/buildInsertRequest';
 import { buildEditRequest, CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { composeEditText, composeInsertText } from '@/features/canvas-autocomplete/window/composeCandidateText';
@@ -40,6 +41,24 @@ describe('validateCompletion — insert', () => {
     // Filling the hole AND escaping it spreads the adds over two sibling lists.
     const split = rect('d', 360) + '  </Frame>\n  <Rect id="e" name="e" x={600} y={400} w={10} h={10} />\n  <Frame id="f9" name="f9" x={1000} y={1000} w={1} h={1}>\n';
     expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: composeInsertText(request, split), authored: new Set() })).toMatchObject({ kind: 'rejected', reason: 'out-of-window' });
+  });
+
+  it('with the request anchor, rejects an early close even when the text reads as an insertion one level up', () => {
+    // `f1` is the LAST child of `o`, so closing `f1` and continuing is byte-identical to inserting at the end of `o`.
+    let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
+    doc = withNode(doc, node('o', 'frame', null, { x: 0, y: 0, w: 1000, h: 1000 }));
+    doc = withNode(doc, node('f1', 'frame', 'o', { x: 0, y: 0, w: 400, h: 100 }));
+    doc = withNode(doc, node('a', 'rect', 'f1', { x: 0, y: 0, w: 100, h: 80 }));
+    doc = withNode(doc, node('b', 'rect', 'f1', { x: 120, y: 0, w: 100, h: 80 }));
+    const request = buildInsertRequest(doc, { pageId: 'p1', focusIds: ['b'], maxChars: 100_000 })!;
+    expect(request.parentId).toBe('f1');
+    const text = composeInsertText(request, '    </Frame>\n    <Rect id="d" name="d" x={500} y={500} w={10} h={10} />\n    <Frame id="f9" name="f9" x={700} y={700} w={1} h={1}>\n');
+    // Without the anchor the text alone reads as an insertion at the end of `o`.
+    expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: text, authored: new Set() }).kind).toBe('patch');
+    expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: text, authored: new Set(), parentId: request.parentId })).toMatchObject({ kind: 'rejected', reason: 'out-of-window' });
+    // The anchor does not get in the way of a completion that stays in the hole, nor of nested adds.
+    const inside = '      <Frame id="g" name="g" x={240} y={0} w={100} h={80}>\n        <Rect id="h" name="h" x={0} y={0} w={10} h={10} />\n      </Frame>\n';
+    expect(validateCompletion({ shape: 'insert', window: request.window, candidateText: composeInsertText(request, inside), authored: new Set(), parentId: request.parentId })).toMatchObject({ kind: 'patch', addedIds: ['g', 'h'] });
   });
 
   it('rejects an invalid value on a window node as invalid-attrs instead of silently unsetting it', () => {

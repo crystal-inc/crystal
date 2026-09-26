@@ -23,6 +23,11 @@ export interface ValidationInput {
   readonly candidateText: string;
   /** `nodeId:attr` pairs the user authored this session — a model may not overwrite them. */
   readonly authored: ReadonlySet<string>;
+  /**
+   * The insert hole's parent (`InsertRequest.parentId`); ignored for edit. When given, every
+   * top-level add must land in exactly this parent — the one case the text alone cannot decide.
+   */
+  readonly parentId?: string | null;
 }
 
 const ALLOWED_OPS: Record<AutocompleteShape, ReadonlySet<CrystalPatchOp['op']>> = {
@@ -46,11 +51,20 @@ function engineNode(node: CrystalNode): BaseNode | null {
  * adds at top level lands in that one list, after every sibling the window already had. A
  * completion that closes its parent early ("`</Frame>` then new siblings") lands its nodes in an
  * enclosing list in front of that list's remaining window siblings — or in a second list — and is
- * out of the window it was given. Residual, stated rather than hidden: when the focus parent is
- * itself the last child of its own parent, a completion that closes it and continues is
- * text-identical to an insertion at the enclosing list's end and reads as one.
+ * out of the window it was given. When the focus parent is itself the last child of its own parent,
+ * a completion that closes it and continues is text-identical to an insertion at the enclosing
+ * list's end; only the request's anchor (`anchorParentId`) tells the two apart.
  */
-function escapesHole(view: WindowView, candidateDoc: CrystalDocument, topAdds: readonly CrystalNode[]): string | null {
+function escapesHole(
+  view: WindowView,
+  candidateDoc: CrystalDocument,
+  topAdds: readonly CrystalNode[],
+  anchorParentId: string | null | undefined,
+): string | null {
+  if (anchorParentId !== undefined) {
+    const stray = topAdds.find((node) => node.parentId !== anchorParentId);
+    if (stray) return stray.id;
+  }
   const keys = new Set(topAdds.map((node) => parentKey(node.pageId, node.parentId)));
   if (keys.size > 1) return topAdds[0]!.id;
   const [key] = keys;
@@ -90,7 +104,7 @@ export function validateCompletion(input: ValidationInput): CompletionVerdict {
     }
   }
   const topAdds = patch.flatMap((op) => (op.op === 'add' && (op.node.parentId === null || !added.has(op.node.parentId)) ? [op.node] : []));
-  const escaped = escapesHole(input.window, candidateDoc, topAdds);
+  const escaped = escapesHole(input.window, candidateDoc, topAdds, input.shape === 'insert' ? input.parentId : undefined);
   if (escaped !== null) return reject('out-of-window', escaped);
   if (added.size > MAX_ADDED_NODES) return reject('budget', `${added.size} added nodes`);
   if (patch.filter((op) => op.op === 'set').length > MAX_SET_OPS) return reject('budget', 'set ops');
