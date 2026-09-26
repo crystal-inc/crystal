@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { buildCheckpoints } from './fixtures';
 import { summarize, type EvaluationRow } from './metrics';
 import type {
-  CanvasAutocompleteDecision,
+  CanvasAutocompleteLegacyDecision,
   CanvasAutocompleteRequest,
 } from '../../packages/server/api-contracts/src/canvas-autocomplete/contract';
 
@@ -28,7 +28,7 @@ async function main() {
     | ((
         request: CanvasAutocompleteRequest,
         signal: AbortSignal,
-      ) => Promise<CanvasAutocompleteDecision>)
+      ) => Promise<CanvasAutocompleteLegacyDecision>)
     | undefined;
   if (live) {
     const key = process.env.TYPESAFE_API_KEY?.trim();
@@ -81,7 +81,7 @@ async function main() {
     }
     const candidate = checkpoint.candidate;
     const started = performance.now();
-    let decision: CanvasAutocompleteDecision;
+    let decision: CanvasAutocompleteLegacyDecision;
     try {
       decision = await select(
         {

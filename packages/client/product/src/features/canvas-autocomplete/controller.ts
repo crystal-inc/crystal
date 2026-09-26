@@ -1,5 +1,5 @@
 import type {
-  CanvasAutocompleteDecision,
+  CanvasAutocompleteLegacyDecision,
   CanvasAutocompleteRequest,
 } from '@repo/api-contracts';
 import type { CanvasComposition } from './actionSpace';
@@ -24,7 +24,7 @@ export interface CanvasAutocompleteSnapshot {
   readonly status: CanvasAutocompleteStatus;
   readonly suggestion: CanvasSuggestion | null;
   readonly suggestions: readonly CanvasSuggestion[];
-  readonly decision: CanvasAutocompleteDecision | null;
+  readonly decision: CanvasAutocompleteLegacyDecision | null;
   readonly continuing: boolean;
 }
 
@@ -36,7 +36,7 @@ export interface CanvasAutocompleteControllerOptions {
   readonly select: (
     request: CanvasAutocompleteRequest,
     signal: AbortSignal,
-  ) => Promise<CanvasAutocompleteDecision>;
+  ) => Promise<CanvasAutocompleteLegacyDecision>;
   readonly apply: (
     candidate: CanvasSuggestion,
     isCurrent: () => boolean,
@@ -61,7 +61,7 @@ export interface CanvasAutocompleteControllerOptions {
 }
 
 function decisionStatus(
-  decision: CanvasAutocompleteDecision,
+  decision: CanvasAutocompleteLegacyDecision,
 ): CanvasAutocompleteStatus {
   if (decision.kind !== 'none') return 'abstained';
   if (decision.reason === 'unavailable' || decision.reason === 'rate-limited')
