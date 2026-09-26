@@ -24,6 +24,21 @@ describe('agent step labels', () => {
     expect(heard).toEqual(['Agent: insert Hero']);
   });
 
+  it('holds at most 10 000 labels, evicting the oldest; a republished label counts as new', () => {
+    publishAgentStepLabel('doc-bound', 0, 'Agent: first');
+    publishAgentStepLabel('doc-bound', 1, 'Agent: second');
+    // Republishing row 0 moves it behind row 1 in eviction order.
+    publishAgentStepLabel('doc-bound', 0, 'Agent: first');
+    for (let row = 2; row < 10_000; row += 1)
+      publishAgentStepLabel('doc-fill', row, `Agent: ${row}`);
+    publishAgentStepLabel('doc-bound', 10_000, 'Agent: newest');
+
+    expect(agentStepLabel('doc-bound', 10_000)).toBe('Agent: newest');
+    expect(agentStepLabel('doc-bound', 0)).toBe('Agent: first');
+    // Evicted: falls back to the default label rather than growing without bound.
+    expect(agentStepLabel('doc-bound', 1)).toBe('Agent');
+  });
+
   it('forgets a listener that unsubscribed', () => {
     const heard: string[] = [];
     const stop = whenAgentStepLabelPublished('doc-5', 1, (label) =>
