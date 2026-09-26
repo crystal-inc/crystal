@@ -10,14 +10,6 @@ on:
       - ".github/workflows/deploy-landing.yml"
       # prettier-ignore
       - "scripts/verify-landing-deploy-workflow.mjs"
-      # prettier-ignore
-      - "package.json"
-      # prettier-ignore
-      - "pnpm-lock.yaml"
-      # prettier-ignore
-      - "pnpm-workspace.yaml"
-      # prettier-ignore
-      - "turbo.json"
   push:
     branches: [main]
     paths:
@@ -27,14 +19,6 @@ on:
       - ".github/workflows/deploy-landing.yml"
       # prettier-ignore
       - "scripts/verify-landing-deploy-workflow.mjs"
-      # prettier-ignore
-      - "package.json"
-      # prettier-ignore
-      - "pnpm-lock.yaml"
-      # prettier-ignore
-      - "pnpm-workspace.yaml"
-      # prettier-ignore
-      - "turbo.json"
 
 permissions:
   contents: read
