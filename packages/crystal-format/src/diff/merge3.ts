@@ -6,7 +6,7 @@ import type { CrystalPatch, CrystalPatchOp } from './patch';
 
 export interface MergePolicy { readonly sameAttr: 'ours' | 'theirs' }
 export interface MergeConflict {
-  readonly kind: 'attr' | 'text' | 'move' | 'reorder' | 'removed' | 'id-collision' | 'token' | 'themes' | 'page' | 'baseFontSize';
+  readonly kind: 'attr' | 'text' | 'move' | 'cycle' | 'reorder' | 'removed' | 'id-collision' | 'token' | 'themes' | 'page' | 'baseFontSize';
   readonly id?: string;
   readonly attr?: string;
   readonly resolvedWith: 'ours' | 'theirs';
@@ -234,38 +234,86 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
   }
 
   /**
-   * The verdict on one ours `move`, from the settled pre-scan: kept, or dropped with the
-   * conflict to report — `removed` when the node or its destination is gone, `move` when both
-   * sides moved it differently and the policy picks theirs (also reported, as `move`/`ours`,
-   * when ours wins). Pure, so the escape check below and the main loop cannot disagree.
+   * A re-add group member's `add` actually replaces the node only when its old copy is
+   * destroyed by its top's `remove` first — i.e. the top is `id` itself or its ancestor in
+   * theirs; otherwise the `add` meets an existing id and does nothing.
    */
-  const resolveMove = (op: MoveOp): { readonly keep: boolean; readonly report: 'removed' | 'move' | null } => {
+  const reAddReplaces = (id: string): boolean => {
+    const topId = groupOf.get(id);
+    if (topId === undefined) return false;
+    for (let cursor: string | null = id; cursor !== null; cursor = theirs.nodes.get(cursor)?.parentId ?? null) if (cursor === topId) return true;
+    return false;
+  };
+
+  /**
+   * Each node's parent at the moment the next ours placement op is applied on top of theirs:
+   * the placement ours emitted for it so far, else theirs' own. Filled in patch order by the
+   * verdict pass below, so a move's cycle check walks exactly the tree the patch meets.
+   */
+  const placedParent = new Map<string, string | null>();
+  const parentWhenApplied = (id: string): string | null => (placedParent.has(id) ? placedParent.get(id)! : (theirs.nodes.get(id)?.parentId ?? null));
+  /** Every node either side can place — a bound on any acyclic ancestor walk. */
+  const maxDepth = theirs.nodes.size + oursAddPlacement.size;
+
+  /**
+   * Would placing `id` under `parentId` put it inside its own subtree? `applyPatchToModel`
+   * refuses such a move silently, so it is not an escape. A walk that outruns every node is
+   * itself a cycle and is refused the same way rather than looping.
+   */
+  const wouldCycle = (id: string, parentId: string | null): boolean => {
+    let steps = 0;
+    for (let cursor = parentId; cursor !== null; cursor = parentWhenApplied(cursor)) {
+      if (cursor === id || ++steps > maxDepth) return true;
+    }
+    return false;
+  };
+
+  type MoveVerdict = { readonly keep: boolean; readonly report: 'removed' | 'move' | 'cycle' | null };
+  /**
+   * The verdict on one ours `move`, from the settled pre-scan: kept, or dropped with the
+   * conflict to report — `removed` when the node or its destination is gone, `cycle` when the
+   * destination sits under the moved node by the time the move applies, `move` when both sides
+   * moved it differently and the policy picks theirs (also reported, as `move`/`ours`, when ours
+   * wins).
+   */
+  const judgeMove = (op: MoveOp): MoveVerdict => {
     if (t.removed.has(op.id) || !placementAlive(op.parentId, op.pageId)) return { keep: false, report: 'removed' };
+    // Not an escape but a cycle: the move is dropped and reported, and nothing downstream may
+    // count on the node having left.
+    if (wouldCycle(op.id, op.parentId)) return { keep: false, report: 'cycle' };
     if (!t.moved.has(op.id)) return { keep: true, report: null };
     const theirsNode = theirs.nodes.get(op.id);
     if (theirsNode !== undefined && theirsNode.pageId === op.pageId && theirsNode.parentId === op.parentId) return { keep: false, report: null }; // Minor 6: already there
     return { keep: oursWins, report: 'move' };
   };
-  const oursMoves = new Map<string, MoveOp>();
-  for (const op of oursOps) if (op.op === 'move') oursMoves.set(op.id, op);
+
+  /**
+   * Every ours `move`'s verdict, settled in patch order so each cycle check sees the placements
+   * ours emits before it. Settled once, so the escape check below and the main loop cannot
+   * disagree.
+   */
+  const moveVerdicts = new Map<string, MoveVerdict>();
+  for (const op of oursOps) {
+    if (op.op === 'add') {
+      const id = op.node.id;
+      if (!droppedAdds.has(id) && (!theirs.nodes.has(id) || reAddReplaces(id))) placedParent.set(id, op.node.parentId);
+    } else if (op.op === 'move') {
+      const verdict = judgeMove(op);
+      moveVerdicts.set(op.id, verdict);
+      if (verdict.keep) placedParent.set(op.id, op.parentId);
+    }
+  }
 
   /**
    * Does ours' surviving placement take `id` out of whatever ours removes around it? A `move`
-   * does unless it is dropped or lost (a Minor-6 "theirs already put it there" counts as out).
-   * A group member's `add` does when it is emitted AND its old copy is actually destroyed by
-   * its top's `remove` first — i.e. the top is `id` itself or its ancestor in theirs;
-   * otherwise the `add` meets an existing id and does nothing.
+   * does unless it is dropped or lost (a Minor-6 "theirs already put it there" counts as out;
+   * a `cycle` does not — the node never left). A group member's `add` does when it is emitted
+   * AND actually replaces the old copy (`reAddReplaces`).
    */
   const oursPlacesOut = (id: string): boolean => {
-    const move = oursMoves.get(id);
-    if (move) {
-      const verdict = resolveMove(move);
-      return verdict.keep || verdict.report === null; // not kept and nothing to report = theirs already put it there
-    }
-    const topId = groupOf.get(id);
-    if (topId === undefined || droppedAdds.has(id)) return false;
-    for (let cursor: string | null = id; cursor !== null; cursor = theirs.nodes.get(cursor)?.parentId ?? null) if (cursor === topId) return true;
-    return false;
+    const verdict = moveVerdicts.get(id);
+    if (verdict) return verdict.keep || verdict.report === null; // not kept and nothing to report = theirs already put it there
+    return !droppedAdds.has(id) && reAddReplaces(id);
   };
 
   /**
@@ -433,8 +481,9 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
         break;
       }
       case 'move': {
-        const { keep, report } = resolveMove(op);
+        const { keep, report } = moveVerdicts.get(op.id)!;
         if (report === 'removed') pushRemovedConflict(op.id, 'theirs');
+        else if (report === 'cycle') conflicts.push({ kind: 'cycle', id: op.id, resolvedWith: 'theirs' });
         else if (report === 'move') conflicts.push({ kind: 'move', id: op.id, resolvedWith: oursWins ? 'ours' : 'theirs' });
         if (keep) patch.push(op);
         break;

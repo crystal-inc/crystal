@@ -546,5 +546,20 @@ describe('applyPatch', () => {
     expect(result.rejected).toEqual([]);
     expect(fromWorkspace(doc).tokenSets.map((s) => s.id)).toEqual(['first', 'a', 'b']);
   });
-});
 
+  it('agent authority owns a root it creates in the same call and may edit inside it', async () => {
+    const { page } = await open('ap-agent-created-root');
+    const result = await applyPatch(
+      doc,
+      [
+        { op: 'add', node: { id: 'hero', type: 'frame', pageId: page, parentId: null, attrs: { name: 'Hero', x: 0, y: 0, w: 100, h: 100 }, text: null }, index: 0 },
+        { op: 'add', node: { id: 'title', type: 'rect', pageId: page, parentId: 'hero', attrs: { name: 'T', x: 0, y: 0, w: 10, h: 10 }, text: null }, index: 0 },
+        { op: 'set', id: 'title', attrs: { x: 5 }, unset: [] },
+      ],
+      { label: 'Agent', authority: { kind: 'agent', ownedRoots: new Set() } },
+    );
+    expect(result.rejected).toEqual([]);
+    expect(result.createdRootIds).toEqual(['hero']);
+    expect(doc.getPage(page)?.sceneGraph.getNode('title')?.components.transform.x).toBe(5);
+  });
+});
