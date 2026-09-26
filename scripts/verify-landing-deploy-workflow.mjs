@@ -24,15 +24,18 @@ for (const requiredPath of [
   'apps/landing/**',
   '.github/workflows/deploy-landing.yml',
   'scripts/verify-landing-deploy-workflow.mjs',
-  'package.json',
-  'pnpm-lock.yaml',
-  'pnpm-workspace.yaml',
-  'turbo.json',
 ]) {
   assert.equal(
     source.split(`- "${requiredPath}"`).length - 1,
     2,
     `${requiredPath} must be present in pull_request and push filters`,
+  );
+}
+
+for (const unrelatedPath of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'turbo.json']) {
+  assert.ok(
+    !source.includes(`- "${unrelatedPath}"`),
+    `${unrelatedPath} must not trigger the landing workflow`,
   );
 }
 
