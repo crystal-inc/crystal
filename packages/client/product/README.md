@@ -180,7 +180,8 @@ it as a durable, server-owned design run (`frontierRun` v2).
 writes a candidate into the document. The run is bound once per open document
 by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
 
-The decision is taken on the canvas. `DesignRunCanvasReview` sits over the
+For a candidate run — today only the devtools start path creates one — the
+decision is taken on the canvas. `DesignRunCanvasReview` sits over the
 work surface and offers the choice, the approval and the discard next to the
 projected checkpoint; an approval is gated on the checkpoint the canvas is
 showing being the candidate the verified review binds
