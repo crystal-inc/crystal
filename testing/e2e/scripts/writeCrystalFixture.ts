@@ -8,9 +8,15 @@
  *
  *   pnpm --filter e2e exec tsx scripts/writeCrystalFixture.ts
  *
- * `testing/e2e` does not depend on `@repo/crystal-format`, so the package is
- * imported by path (as `scripts/resumableSyncBrowser.mjs` does for product
- * modules); its own imports resolve from its own workspace.
+ * Regenerate only when `SOURCE` changes: fflate stamps each zip entry with
+ * the current time, so a re-run rewrites the committed bytes even when the
+ * design is identical.
+ *
+ * The relative import of `@repo/crystal-format` is deliberate: `testing/e2e`
+ * does not depend on the package (a dependency would mean a lockfile change
+ * for one generator), so it is imported by path, as
+ * `scripts/resumableSyncBrowser.mjs` does for product modules; its own imports
+ * resolve from its own workspace.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
