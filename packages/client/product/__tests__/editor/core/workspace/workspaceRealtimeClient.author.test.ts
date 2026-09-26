@@ -51,6 +51,11 @@ class FakeSocket implements WorkspaceRealtimeSocket {
     this.emit('open', {});
   }
 
+  serverClose(code = 1006, reason = ''): void {
+    this.readyState = 3;
+    this.emit('close', { code, reason });
+  }
+
   message(value: unknown): void {
     this.emit('message', { data: JSON.stringify(value) });
   }
@@ -297,6 +302,58 @@ describe('author-aware realtime apply', () => {
     });
     await vi.waitFor(() => expect(head.store.getSnapshot().serverSequence).toBe(6));
     expect(doc.undo.peekUndoLabel()).toBe('Agent: binary step');
+    await client.dispose();
+  });
+  it('tracks a resume handshake row by its author: the initiating user gets the step, another user does not', async () => {
+    const doc = await openDoc();
+    const { client, head, socket } = await connect(doc, 'user-1');
+    socket.serverClose();
+    const mine = await peerRectUpdate(doc, 'mine');
+    const theirs = await peerRectUpdate(doc, 'theirs');
+    const mineHash = nextStateHash(digest('a'), mine);
+    const theirsHash = nextStateHash(mineHash, theirs);
+    publishAgentStepLabel(doc.id, 6, 'Agent: resumed step');
+    publishAgentStepLabel(doc.id, 7, 'Agent: someone else');
+    const stackBefore = doc.undo.manager.undoStack.length;
+    const reconnect = client.retryConnection();
+    socket.open();
+    socket.message({
+      kind: 'missingUpdates',
+      access: 'editor',
+      documentId: doc.id,
+      generation: 3,
+      currentServerSeq: 7,
+      stateHash: theirsHash,
+      updates: [
+        {
+          documentId: doc.id,
+          generation: 3,
+          updateId: 'server-6',
+          update: toBase64(mine),
+          serverSeq: 6,
+          stateHash: mineHash,
+          author: AGENT_FOR_USER_1,
+        },
+        {
+          documentId: doc.id,
+          generation: 3,
+          updateId: 'server-7',
+          update: toBase64(theirs),
+          serverSeq: 7,
+          stateHash: theirsHash,
+          author: { kind: 'agent', runId: 'run-2', onBehalfOf: 'user-2' },
+        },
+      ],
+    });
+    await reconnect;
+    expect(head.store.getSnapshot().serverSequence).toBe(7);
+    expect(doc.getPages()[0]!.sceneGraph.getNode('theirs')).toBeDefined();
+    expect(doc.undo.manager.undoStack.length).toBe(stackBefore + 1);
+    expect(doc.undo.peekUndoLabel()).toBe('Agent: resumed step');
+    expect(socket.updateFrames()).toEqual([]);
+    doc.undo.undo();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('mine')).toBeUndefined();
+    expect(doc.getPages()[0]!.sceneGraph.getNode('theirs')).toBeDefined();
     await client.dispose();
   });
 });

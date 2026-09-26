@@ -85,6 +85,8 @@ const authoritativeUpdateSchema = z
     update: documentBinarySchema,
     serverSeq: sequenceSchema,
     stateHash: digestSchema,
+    /** Who wrote the row; absent (an older server) means a user author. */
+    author: RealtimeAuthorSchema.optional(),
   })
   .strict();
 
@@ -1418,7 +1420,7 @@ export function createWorkspaceRealtimeClient(
         );
       }
       for (const update of frame.updates) {
-        if (applyAuthoritativeUpdate(update) === 'gap') break;
+        if (applyAuthoritativeUpdate(update, update.author) === 'gap') break;
       }
       const applied = options.head.store.getSnapshot();
       if (
