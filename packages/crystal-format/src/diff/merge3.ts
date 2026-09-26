@@ -150,6 +150,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
    *   is kept, one conflict resolved `ours`.
    */
   function resolveNodeRemoval(topId: string): boolean {
+    if (cancelledTops.has(topId)) return false; // the group pre-scan already cancelled this re-add
     if (t.removed.has(topId)) {
       if (oursAdded.has(topId)) {
         pushRemovedConflict(topId, 'theirs');
@@ -189,7 +190,9 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
    * ours' remove (conflict `theirs`); theirs' edits alone keep it (conflict `ours`); theirs
    * removing the page already drops ours' remove silently — UNLESS a base node of that page
    * still exists in theirs (moved to another page), in which case that escapee survives and
-   * is reported individually (conflict `theirs`, keyed by the escaped node's own id).
+   * is reported individually (conflict `theirs`, keyed by the escaped node's own id) — UNLESS
+   * ours also kept that same node alive elsewhere, in which case it is ours' own escapee too
+   * and gets no conflict (mirrors `resolveNodeRemoval`'s escapee exclusion).
    */
   function resolvePageRemoval(pageId: string): boolean {
     if (t.pagesRemoved.has(pageId)) {
@@ -197,7 +200,7 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
       while (stack.length) {
         const current = stack.pop()!;
         for (const child of base.childOrder.get(`node:${current}`) ?? []) stack.push(child);
-        if (theirs.nodes.has(current)) conflicts.push({ kind: 'page', id: current, resolvedWith: 'theirs' });
+        if (theirs.nodes.has(current) && !ours.nodes.has(current)) conflicts.push({ kind: 'page', id: current, resolvedWith: 'theirs' });
       }
       return false;
     }
@@ -222,6 +225,45 @@ export function merge3(base: CrystalDocument, ours: CrystalDocument, theirs: Cry
     }
     if (touched) conflicts.push({ kind: 'page', id: pageId, resolvedWith: 'ours' });
     return true;
+  }
+
+  /**
+   * A re-add group — a re-added top's own `remove` + `add`, plus every `add` whose a-side
+   * (base) ancestor chain passes through that top — is all-or-nothing. Deciding this per op
+   * as it is emitted let a group member whose own target parent had vanished (removed by
+   * theirs, or itself unplaceable) get silently dropped by `parentAlive` while the top's
+   * `remove` and its OTHER members still went through — destroying a node both `ours` and
+   * `theirs` had kept, just because ours also relocated it or the top itself. So the whole
+   * group's fate is decided BEFORE any op in it is emitted: if every member's own target
+   * parent is reachable (in `theirs`, or is another member of the SAME group — a group
+   * survives or fails together, so an inter-group parent link is not tested against `theirs`
+   * at all) the group proceeds untouched by this pre-scan; otherwise the whole group is
+   * cancelled here, exactly as `resolveNodeRemoval`'s own cancellation branches do (one
+   * `removed`/`theirs` conflict for the top, marked in `cancelledTops` + `droppedAdds` so the
+   * top's own `add` and every group member's `add` are cancelled when the main loop reaches
+   * them). A top theirs already removed is skipped — `resolveNodeRemoval`'s own branch for
+   * that case already cancels the whole group unconditionally, with its own single conflict.
+   */
+  for (const removeOp of oursOps) {
+    if (removeOp.op !== 'remove' || !oursAdded.has(removeOp.id)) continue;
+    const topId = removeOp.id;
+    if (t.removed.has(topId)) continue;
+    const groupTargets = new Map<string, { parentId: string | null; pageId: string }>();
+    for (const op of oursOps) {
+      if (op.op !== 'add' || !base.nodes.has(op.node.id)) continue;
+      if (op.node.id !== topId && !isUnderBaseSubtree(op.node.id, topId)) continue;
+      groupTargets.set(op.node.id, { parentId: op.node.parentId, pageId: op.node.pageId });
+    }
+    let viable = true;
+    for (const { parentId, pageId } of groupTargets.values()) {
+      const alive = parentId === null ? theirs.pages.some((p) => p.id === pageId) : theirs.nodes.has(parentId) || groupTargets.has(parentId);
+      if (!alive) { viable = false; break; }
+    }
+    if (!viable) {
+      pushRemovedConflict(topId, 'theirs');
+      cancelledTops.add(topId);
+      droppedAdds.add(topId);
+    }
   }
 
   for (const op of oursOps) {

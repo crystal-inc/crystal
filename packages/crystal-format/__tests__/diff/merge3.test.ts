@@ -224,7 +224,7 @@ describe('merge3', () => {
     expect(merged.nodes.has('b')).toBe(true);
   });
 
-  it('D: a re-added descendant is not cancelled by an unrelated dropped add (cancelledTops walks base ancestry, droppedAdds does not)', () => {
+  it('D: a re-add group is all-or-nothing — one unplaceable member cancels the whole group, losing no node either side kept', () => {
     let d: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
     for (const n of [node('f1', null), node('g', 'f1'), node('h', 'g'), node('c', null)]) d = withNode(d, n);
 
@@ -234,10 +234,33 @@ describe('merge3', () => {
 
     const theirs = withoutNode(d, 'c');
     const { patch, conflicts } = merge3(d, ours, theirs, { sameAttr: 'theirs' });
-    expect(conflicts).toEqual([{ kind: 'removed', id: 'g', resolvedWith: 'theirs' }]);
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'f1', resolvedWith: 'theirs' }]);
+    expect(patch).toEqual([]);
     const merged = applyPatchToModel(theirs, patch);
-    expect(merged.nodes.get('h')?.parentId).toBe(null);
-    expect(merged.nodes.has('g')).toBe(false);
+    expect(merged.nodes.get('f1')?.type).toBe('frame');
+    expect(merged.nodes.get('g')?.parentId).toBe('f1');
+    expect(merged.nodes.get('h')?.parentId).toBe('g');
+  });
+
+  it("D2: a re-added top moved under a parent theirs removed cancels the whole group — theirs' state is kept", () => {
+    const b = base();
+    // Retype f1 -> section AND move it under 'c', while leaving a/b as f1's own (untouched)
+    // children — a direct childOrder edit rather than withoutNode/withNode, since withoutNode
+    // would cascade-remove a/b along with f1 instead of moving f1 alone.
+    const nodes = new Map(b.nodes).set('f1', { ...b.nodes.get('f1')!, type: 'section', parentId: 'c' } as CrystalNode);
+    const childOrder = new Map(b.childOrder);
+    childOrder.set('page:p1', (b.childOrder.get('page:p1') ?? []).filter((id) => id !== 'f1'));
+    childOrder.set('node:c', [...(b.childOrder.get('node:c') ?? []), 'f1']);
+    const ours: CrystalDocument = { ...b, nodes, childOrder };
+    const theirs = withoutNode(b, 'c');
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([{ kind: 'removed', id: 'f1', resolvedWith: 'theirs' }]);
+    expect(patch).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('f1')?.type).toBe('frame');
+    expect(merged.nodes.get('f1')?.parentId).toBe(null);
+    expect(merged.nodes.get('a')?.parentId).toBe('f1');
+    expect(merged.nodes.get('b')?.parentId).toBe('f1');
   });
 
   it("E: ours removes a token set theirs edited a token inside — ours' removal wins", () => {
@@ -260,6 +283,20 @@ describe('merge3', () => {
     expect(patch.some((op) => op.op === 'page' && op.action === 'remove')).toBe(false);
     const merged = applyPatchToModel(theirs, patch);
     expect(merged.nodes.get('q')?.pageId).toBe('p1');
+  });
+
+  it("Minor 3: a page escapee ours also kept elsewhere is not reported as theirs' escapee", () => {
+    const b = twoPageBase();
+    const movedQ = { id: 'q', type: 'rect' as const, pageId: 'p1', parentId: null, attrs: { name: 'q', x: 0, y: 0, w: 10, h: 10 }, text: null };
+    let ours = withNode(withoutNode(b, 'q'), movedQ, 0);
+    ours = removePage(ours, 'p2');
+    let theirs = withNode(withoutNode(b, 'q'), movedQ, 0);
+    theirs = removePage(theirs, 'p2');
+    const { patch, conflicts } = merge3(b, ours, theirs, { sameAttr: 'theirs' });
+    expect(conflicts).toEqual([]);
+    const merged = applyPatchToModel(theirs, patch);
+    expect(merged.nodes.get('q')?.pageId).toBe('p1');
+    expect(merged.pages.some((p) => p.id === 'p2')).toBe(false);
   });
 
   it('Minor 5: a single removed conflict for a node touched three ways, when theirs removed it', () => {
