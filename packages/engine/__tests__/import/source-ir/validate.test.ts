@@ -300,6 +300,16 @@ describe('validateSourceIR — parenting legality', () => {
 });
 
 describe('validateSourceIR — resource limits', () => {
+  it('accepts a page whose layers all sit at the top level', () => {
+    const nodes = Array.from({ length: 10_000 }, (_, index) =>
+      node(`top-${index}`, 'rect', null),
+    );
+
+    expect(validateSourceIR(ir({ pages: [page({ nodes })] }))).toEqual({
+      ok: true,
+    });
+  });
+
   it('continues collecting the full problem list after a page exceeds its node budget', () => {
     const nodes = Array.from({ length: 10_001 }, (_, index) =>
       node(`oversized-${index}`, 'rect', null),
@@ -321,7 +331,15 @@ describe('validateSourceIR — resource limits', () => {
     if (!result.ok) {
       expect(
         result.problems.filter((problem) => problem.kind === 'resource-limit'),
-      ).toHaveLength(2);
+      ).toEqual([
+        {
+          kind: 'resource-limit',
+          pageIndex: 0,
+          resource: 'nodes',
+          actual: 10_001,
+          limit: 10_000,
+        },
+      ]);
     }
   });
 });
