@@ -4,7 +4,12 @@ import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { requireFreePort } from './native-dev-ports.js';
+import {
+  describeDevStack,
+  devStackEnv,
+  parseSlotArgument,
+  resolveLauncherStack,
+} from './dev-stack.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const children = [];
@@ -36,7 +41,7 @@ function stop(code) {
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
-function start(command, args, env = {}) {
+function start(command, args, env) {
   const child = spawn(command, args, {
     cwd: root,
     env: { ...process.env, ...env },
@@ -79,31 +84,40 @@ async function main() {
   if (links.error) throw links.error;
   if (links.status !== 0) throw new Error('Workspace links are not ready.');
 
+  const stack = await resolveLauncherStack(
+    'native',
+    parseSlotArgument(process.argv.slice(2)),
+  );
+  const stackEnv = devStackEnv(stack);
+  console.log(
+    `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
+  );
+
   const privateLauncher = 'apps/server/local/native-dev.sh';
   if (existsSync(resolve(root, privateLauncher))) {
-    start('bash', [privateLauncher]);
+    start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
     return;
   }
 
   // Older server checkouts expose local RPC but do not mount auth/documents.
   // Use the product's existing local composition for this standalone session.
-  await requireFreePort(3011);
-  await requireFreePort(5172);
   console.log(
-    '[native:dev] Local documents · API :3011 · frontend :5172. Ctrl+C stops this session.',
+    '[native:dev] Local documents only: this server checkout has no auth launcher.',
   );
   start('pnpm', ['--filter', 'server', 'dev:canvas-autocomplete'], {
-    PORT: '3011',
-    CORS_ORIGINS: 'http://localhost:5172',
+    ...stackEnv,
+    PORT: String(stack.apiPort),
+    CORS_ORIGINS: stack.nativeOrigin,
   });
-  await waitFor('http://localhost:3011/health');
+  await waitFor(`${stack.apiOrigin}/health`);
   if (stopping) return;
   start('pnpm', ['--filter', 'native', 'dev:macos'], {
-    VITE_API_URL: 'http://localhost:5172',
+    ...stackEnv,
+    VITE_API_URL: stack.nativeOrigin,
     VITE_LOCAL_DOCUMENT_CONNECTION: 'false',
   });
-  await waitFor('http://localhost:5172');
-  if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native']);
+  await waitFor(stack.nativeOrigin);
+  if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native'], stackEnv);
 }
 
 main().catch((error) => {

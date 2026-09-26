@@ -8,9 +8,14 @@ import {
   e2eBuildFlagPlugin,
   viteExtensions,
 } from '../../packages/tooling/platform-resolution/src/index';
+import { currentDevStack } from '../../scripts/dev-stack.js';
 
 export default defineConfig({
-  server: { host: '127.0.0.1' },
+  server: {
+    host: '127.0.0.1',
+    port: currentDevStack().webPort,
+    strictPort: true,
+  },
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {

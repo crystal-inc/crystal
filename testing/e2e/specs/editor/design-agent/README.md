@@ -36,9 +36,10 @@ durable events to verify the deployed model and diagnose failures.
 Before running:
 
 - Start the isolated local API, database, object storage and identity provider.
-  The supported native local setup serves the frontend at
-  `http://localhost:5172`, proxies API routes to `http://localhost:3011` and uses
-  the identity provider at `http://localhost:5556`.
+  The supported native local setup (`pnpm native:dev --slot 0`) serves the
+  frontend at `http://localhost:5172`, proxies API routes to
+  `http://localhost:3011` and uses the identity provider at
+  `http://localhost:5556`.
 - Export `CRYSTAL_LIVE_AI=1`, `CRYSTAL_LIVE_AI_APP_URL=http://localhost:5172`,
   `CRYSTAL_LIVE_AI_AUTH_ORIGIN=http://localhost:5556`, `CRYSTAL_LIVE_AI_LOGIN` and
   `CRYSTAL_LIVE_AI_PASSWORD` from the local test environment. Use the isolated

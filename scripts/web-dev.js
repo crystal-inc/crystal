@@ -13,6 +13,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  describeDevStack,
+  devStackEnv,
+  parseSlotArgument,
+  resolveLauncherStack,
+} from './dev-stack.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let stopping = false;
@@ -36,7 +42,7 @@ function stop(code) {
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
-function main() {
+async function main() {
   const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
     cwd: root,
     stdio: 'inherit',
@@ -56,8 +62,14 @@ function main() {
     return;
   }
 
-  child = spawn('bash', [privateLauncher], {
+  const stack = await resolveLauncherStack(
+    'web',
+    parseSlotArgument(process.argv.slice(2)),
+  );
+  console.log(`${describeDevStack(stack, 'web')}. Ctrl+C stops this session.`);
+  child = spawn('bash', [privateLauncher, '--slot', String(stack.slot)], {
     cwd: root,
+    env: { ...process.env, ...devStackEnv(stack) },
     stdio: 'inherit',
     detached: true,
   });
@@ -71,4 +83,7 @@ function main() {
   });
 }
 
-main();
+main().catch((error) => {
+  console.error(`[web:dev] ${error.message}`);
+  process.exitCode = 1;
+});

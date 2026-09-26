@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -10,15 +10,38 @@ import {
   viteExtensions,
   type PlatformTarget,
 } from '../../packages/tooling/platform-resolution/src/index';
+import { currentDevStack } from '../../scripts/dev-stack.js';
 
+const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export const nativeDevServer = {
   host: 'localhost',
-  port: 5172,
+  port: devStack.nativePort,
   strictPort: true,
 } as const;
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
+
+/** Browser preview talks to its own origin (the proxy below) and to local documents. */
+export const browserPreviewEnv = {
+  VITE_API_URL: devStack.nativeOrigin,
+  VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+} as const;
+
+// Defaults only for `vite` dev serving: process env and .env files still win,
+// and builds (native.ts passes its own env) never see them.
+function browserPreviewEnvPlugin(): Plugin {
+  return {
+    name: 'crystal-native-browser-preview-env',
+    config(config, { command, mode }) {
+      if (command !== 'serve' || mode !== 'development') return;
+      const loaded = loadEnv(mode, config.envDir || __dirname, 'VITE_');
+      for (const [key, value] of Object.entries(browserPreviewEnv)) {
+        if (loaded[key] === undefined) process.env[key] = value;
+      }
+    },
+  };
+}
 
 export default defineConfig({
   server: {
@@ -35,7 +58,7 @@ export default defineConfig({
     // Keep auth on the app origin, including the callback's relative redirect.
     proxy: {
       '/auth': {
-        target: 'http://localhost:3011',
+        target: devStack.apiOrigin,
         configure(proxy) {
           proxy.on('proxyReq', (proxyRequest, request) => {
             // Same-origin GET fetches omit Origin. Supply it only with the browser's
@@ -60,8 +83,8 @@ export default defineConfig({
           });
         },
       },
-      '/rpc': { target: 'http://localhost:3011' },
-      '/realtime': { target: 'http://localhost:3011', ws: true },
+      '/rpc': { target: devStack.apiOrigin },
+      '/realtime': { target: devStack.apiOrigin, ws: true },
     },
   },
   resolve: {
@@ -73,6 +96,7 @@ export default defineConfig({
     extensions: viteExtensions(nativePlatformTarget),
   },
   plugins: [
+    browserPreviewEnvPlugin(),
     e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),
