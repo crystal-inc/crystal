@@ -59,11 +59,6 @@ export interface CollectContainerLabelsChromeInputs {
   selectedIds: Set<string>;
   hoveredId: string | null;
   theme: 'light' | 'dark';
-  /**
-   * The theme selection accent, 0xRRGGBBAA straight (chrome-wire format).
-   * The name label has its own color, independent of the outline accent.
-   */
-  selectionColor: number;
   /** Drives the LOD gate — labels vanish when `showContainerLabels` is false. */
   lodFlags: LodFlags;
   /**

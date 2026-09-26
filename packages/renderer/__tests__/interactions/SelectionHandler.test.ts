@@ -2333,25 +2333,36 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.handler.destroy();
     },
   );
+  // Inward (dx, dy) per side: the knob follows the pointer on every side.
   it.each([
-    ['horizontal', 'right', 690, 500, 1, 0],
-    ['horizontal', 'bottom', 550, 590, 0, 1],
+    ['horizontal', 'right', 690, 500, -1, 0],
+    ['horizontal', 'bottom', 550, 590, 0, -1],
     ['horizontal', 'left', 410, 500, 1, 0],
     ['horizontal', 'top', 550, 410, 0, 1],
-    ['vertical', 'right', 690, 500, 1, 0],
-    ['vertical', 'bottom', 550, 590, 0, 1],
+    ['vertical', 'right', 690, 500, -1, 0],
+    ['vertical', 'bottom', 550, 590, 0, -1],
     ['vertical', 'left', 410, 500, 1, 0],
     ['vertical', 'top', 550, 410, 0, 1],
   ] as const)(
-    '%s layout increases %s padding in the positive local direction and decreases it in reverse',
+    '%s layout increases %s padding when dragged inward and decreases it outward',
     async (direction, side, x, y, dx, dy) => {
       const t = spacing(20, direction);
+      const knob = () =>
+        resolveAutoLayoutCanvasState(t.ctx, {
+          x: 550,
+          y: 500,
+        })!.geometry.paddingHandles.find((handle) => handle.side === side)!
+          .position;
+      const before = knob();
       await send(t, 'pointerdown', x, y);
       expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
         `padding:${side}`,
       );
       await send(t, 'pointermove', x + dx * 14, y + dy * 14);
       expect(padding(t)[side]).toBe(34);
+      const after = knob();
+      expect(Math.sign(after.x - before.x)).toBe(dx);
+      expect(Math.sign(after.y - before.y)).toBe(dy);
       expect(
         t.graph.getNode('f')!.components.children!.flexLayout!.padding[side],
       ).toBe(20);
@@ -2390,6 +2401,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
       { altKey: true, shiftKey: true },
       { top: 34, right: 34, bottom: 34, left: 34 },
     ],
+    [{ shiftKey: true }, { top: 20, right: 20, bottom: 20, left: 30 }],
   ])('edits padding sides with modifiers %j', async (modifiers, expected) => {
     const t = spacing();
     await send(t, 'pointerdown', 410, 500, modifiers);
@@ -2398,6 +2410,19 @@ describe('SelectionHandler Auto Layout spacing', () => {
     await send(t, 'pointercancel', 424, 500);
     expect(padding(t).left).toBe(20);
     expect(t.undo!.undoStack).toHaveLength(0);
+    t.handler.destroy();
+  });
+  it('opens a text field with its value selected so typing replaces it', async () => {
+    const t = spacing();
+    await send(t, 'pointerdown', 410, 500);
+    await send(t, 'pointerup', 410, 500);
+    const input = t.ctx.interactionSurface!.querySelector('input')!;
+    expect(input.type).toBe('text');
+    expect(input.inputMode).toBe('decimal');
+    expect([input.selectionStart, input.selectionEnd]).toEqual([
+      0,
+      input.value.length,
+    ]);
     t.handler.destroy();
   });
   it('clicks padding to type, Enter commits and deselection closes the input', async () => {
@@ -2422,6 +2447,85 @@ describe('SelectionHandler Auto Layout spacing', () => {
     await send(t, 'pointerup', 415.625, 500);
     t.state.clearSelection();
     expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+    t.handler.destroy();
+  });
+  it.each([
+    [{ altKey: true }, { top: 20, right: 31, bottom: 20, left: 31 }],
+    [
+      { altKey: true, shiftKey: true },
+      { top: 31, right: 31, bottom: 31, left: 31 },
+    ],
+  ])(
+    'a click with %j types into the same padding sides a drag edits',
+    async (modifiers, expected) => {
+      const t = spacing();
+      await send(t, 'pointerdown', 410, 500, modifiers);
+      await send(t, 'pointerup', 410, 500);
+      const input = t.ctx.interactionSurface!.querySelector('input')!;
+      input.value = '31';
+      input.dispatchEvent(new Event('input'));
+      expect(padding(t)).toEqual(expected);
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      await t.ctx.interactionTasks.beginReset();
+      t.ctx.interactionTasks.endReset();
+      expect(
+        t.graph.getNode('f')!.components.children!.flexLayout!.padding,
+      ).toEqual(expected);
+      t.handler.destroy();
+    },
+  );
+  it.each(['blur', 'canvas press'])(
+    'commits a typed padding value exactly once on %s',
+    async (reason) => {
+      const t = spacing();
+      await send(t, 'pointerdown', 410, 500);
+      await send(t, 'pointerup', 410, 500);
+      const input = t.ctx.interactionSurface!.querySelector('input')!;
+      input.value = '27';
+      input.dispatchEvent(new Event('input'));
+      if (reason === 'blur') input.dispatchEvent(new Event('blur'));
+      else await send(t, 'pointerdown', 550, 500);
+      input.dispatchEvent(new Event('blur'));
+      await t.ctx.interactionTasks.beginReset();
+      t.ctx.interactionTasks.endReset();
+      expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+      expect(
+        t.graph.getNode('f')!.components.children!.flexLayout!.padding.left,
+      ).toBe(27);
+      expect(t.undo!.undoStack).toHaveLength(1);
+      t.handler.destroy();
+    },
+  );
+  it('Enter commits once even when removal later blurs the input', async () => {
+    const t = spacing();
+    await send(t, 'pointerdown', 410, 500);
+    await send(t, 'pointerup', 410, 500);
+    const input = t.ctx.interactionSurface!.querySelector('input')!;
+    input.value = '26';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+    input.dispatchEvent(new Event('blur'));
+    await t.ctx.interactionTasks.beginReset();
+    t.ctx.interactionTasks.endReset();
+    expect(
+      t.graph.getNode('f')!.components.children!.flexLayout!.padding.left,
+    ).toBe(26);
+    expect(t.undo!.undoStack).toHaveLength(1);
+    t.handler.destroy();
+  });
+  it('blur without a typed value cancels the inline padding input', async () => {
+    const t = spacing();
+    await send(t, 'pointerdown', 410, 500, { altKey: true });
+    await send(t, 'pointerup', 410, 500);
+    const input = t.ctx.interactionSurface!.querySelector('input')!;
+    input.dispatchEvent(new Event('blur'));
+    expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+    expect(t.ctx.localScene.isEmpty()).toBe(true);
+    expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
   it.each([20, 0, -20])(
@@ -2488,6 +2592,23 @@ describe('SelectionHandler Auto Layout spacing', () => {
     await send(t, 'pointermove', end.x, end.y);
     expect(padding(t).left).toBe(34);
     await send(t, 'pointercancel', end.x, end.y);
+    const rightStart = mapAffinePoint(matrix, { x: 290, y: 100 });
+    const rightEnd = mapAffinePoint(matrix, { x: 276, y: 100 });
+    await send(t, 'pointerdown', rightStart.x, rightStart.y);
+    await send(t, 'pointermove', rightEnd.x, rightEnd.y);
+    expect(padding(t).right).toBe(34);
+    await send(t, 'pointercancel', rightEnd.x, rightEnd.y);
+    t.handler.destroy();
+  });
+  it('snaps a Shift gap drag to whole multiples of 10', async () => {
+    const t = spacing(13);
+    await send(t, 'pointerdown', 496.5, 450);
+    await send(t, 'pointermove', 500.5, 450, { shiftKey: true });
+    expect(
+      t.ctx.localScene.getEffectiveNode('f')!.components.children!.flexLayout!
+        .distribution.gap,
+    ).toBe(20);
+    await send(t, 'pointercancel', 500.5, 450);
     t.handler.destroy();
   });
   it('rounds Shift gap drags to larger steps', async () => {
@@ -2579,7 +2700,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
     expect(t.undo!.undoStack).toHaveLength(0);
     t.handler.destroy();
   });
-  it('Auto gaps stay read-only and plain numeric gap clicks open no input', async () => {
+  it('Auto gaps stay read-only, leave the press to the body and plain gap clicks open no input', async () => {
     const t = spacing();
     await send(t, 'pointerdown', 500, 450);
     await send(t, 'pointerup', 500, 450);
@@ -2593,16 +2714,25 @@ describe('SelectionHandler Auto Layout spacing', () => {
     const hit = resolveAutoLayoutCanvasState(t.ctx, { x: 550, y: 450 })!
       .geometry.gapHandles[0]!;
     expect(hit.value).toBe('Auto');
+    expect(
+      resolveAutoLayoutCanvasState(t.ctx, hit.position)!.editHit,
+    ).toBeNull();
     await send(t, 'pointerdown', hit.position.x, hit.position.y);
+    expect(t.handler.autoLayoutPointer?.activeHit).toBeNull();
     await send(t, 'pointerup', hit.position.x, hit.position.y);
     expect(t.ctx.interactionSurface!.querySelector('input')).toBeNull();
+    // The press falls through to the ordinary body drag of the selected frame.
+    const { x, y } = t.graph.getNode('f')!.components.transform;
     await send(t, 'pointerdown', hit.position.x, hit.position.y);
     await send(t, 'pointermove', hit.position.x + 20, hit.position.y);
     await send(t, 'pointerup', hit.position.x + 20, hit.position.y);
     expect(
       t.graph.getNode('f')!.components.children!.flexLayout!.distribution,
     ).toEqual({ mode: 'between', gap: 20 });
-    expect(t.undo!.undoStack).toHaveLength(0);
+    expect(t.graph.getNode('f')!.components.transform).toMatchObject({
+      x: x + 20,
+      y,
+    });
     t.handler.destroy();
   });
   it('rejects locked and read-only controls', async () => {
@@ -2831,6 +2961,7 @@ describe('SelectionHandler Auto Layout spacing', () => {
       t.pressKeydown(
         new KeyboardEvent('keydown', { key: changedKey, ...initial }),
       );
+      // Alt+Shift picks every side but keeps 1px steps: no rounding to 40.
       expect(padding(t).right).toBe(44);
       if (changedKey === 'Shift') expect(padding(t).top).toBe(44);
       t.pressKeyup(new KeyboardEvent('keyup', { key: changedKey, ...final }));

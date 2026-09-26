@@ -440,7 +440,15 @@ describe('contextual Auto Layout chrome', () => {
     f.children.forEach((child, index) =>
       f.graph.updateComponent(child.id, 'transform', { x: 12 + index * 88 }),
     );
-    expect(f.collect(76, 27).labels.map((l) => l.text)).toEqual(['Auto']);
+    const result = f.collect(76, 27);
+    expect(result.labels.map((l) => l.text)).toEqual(['Auto']);
+    // Computed gaps keep their hover band but paint no draggable knob.
+    expect(result.marks.some((m) => m.kind === 'gap-band')).toBe(true);
+    expect(result.marks.some((m) => m.kind === 'gap-handle')).toBe(false);
+    expect(result.marks.some((m) => m.kind === 'padding-handle')).toBe(true);
+    const state = resolveAutoLayoutCanvasState(f.ctx, { x: 76, y: 27 });
+    expect(state?.hit?.handle.value).toBe('Auto');
+    expect(state?.editHit).toBeNull();
   });
   it.each([0, 1])('keeps padding with %i children and omits gaps', (count) => {
     const f = fixture({}, count);

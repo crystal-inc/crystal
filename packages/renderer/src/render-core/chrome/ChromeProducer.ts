@@ -343,7 +343,6 @@ export class ChromeProducer {
             graph: useLocalGeometry ? resolvedGraph : graph,
             presence,
             worldTransformCache: chromeTransformCache,
-            selectionColor,
             editingNodeId: ctx.state.getEditingState().nodeId,
             hoveredId,
             targetContexts,
@@ -635,7 +634,7 @@ export class ChromeProducer {
     const selection = ctx.state.getSelection();
     const selectedIds = new Set(selectedNodeIds(selection));
     const hoveredId = hoveredNodeId(selection);
-    const { theme, selectionColor } = ctx.state.getTheme();
+    const { theme } = ctx.state.getTheme();
     const graph =
       preparedGraph ??
       effectiveInstanceRootGraph({
@@ -651,7 +650,6 @@ export class ChromeProducer {
       selectedIds,
       hoveredId,
       theme,
-      selectionColor,
       lodFlags: ctx.lodFlags,
       measure: this.measure,
     };

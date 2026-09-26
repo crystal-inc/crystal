@@ -561,6 +561,9 @@ export class SelectionHandler extends BaseInputHandler {
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (this.terminalTask !== null) return;
+    // Pressing the canvas settles an open inline spacing value; the press
+    // only dismisses it, since its commit gates the rest of this stream.
+    if (this.spacingInteraction.settleInput()) return;
     // A new press supersedes whatever the previous one had earned but never
     // collected, so an abandoned stream can never settle onto this one.
     this.pendingGuardedEntry = null;
@@ -608,6 +611,7 @@ export class SelectionHandler extends BaseInputHandler {
       worldPoint,
     )?.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
+    const pressedLabelId = labelHitId;
     if (spacingHit) {
       spacingWinner = this.resolveSpacingWinner(
         spacingHit,
@@ -643,9 +647,12 @@ export class SelectionHandler extends BaseInputHandler {
         this.activeInteraction = interaction;
         return;
       }
-      // Auto gaps are read-only canvas controls; a press is consumed without
-      // allowing it to turn into a child drag or a numeric spacing intent.
-      if (spacingWinner === 'spacing') return;
+      // A spacing control that declined the press leaves it to the ordinary
+      // label, control and body dispatch below.
+      if (spacingWinner === 'spacing') {
+        spacingWinner = null;
+        labelHitId = pressedLabelId;
+      }
     }
 
     // 3. Label hit short-circuits drill: clicking a container's name label

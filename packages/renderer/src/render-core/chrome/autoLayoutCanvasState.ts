@@ -19,6 +19,7 @@ import {
 } from '@repo/engine/scene';
 import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
+import type { CanvasStateProvider } from '../../types';
 import {
   createEffectiveTransformFrame,
   projectAuthoredEditNode,
@@ -62,15 +63,36 @@ export interface AutoLayoutCanvasState {
   readonly childQuads: readonly AutoLayoutCanvasQuad[];
   readonly handles: readonly AutoLayoutCanvasHandle[];
   readonly hit: AutoLayoutCanvasHit | null;
-  /** Only the small painted knob and its hit allowance can start an edit. */
+  /** Only the small painted knob and its hit allowance can start an edit.
+   * An Auto gap is computed, paints no knob and never claims a press. */
   readonly editHit: AutoLayoutCanvasHit | null;
   readonly scale: number;
   readonly worldAffine: Affine2D;
   readonly direction: 'horizontal' | 'vertical';
 }
 
+/** What the resolver reads; the accessibility mirror supplies a settled subset. */
+export type AutoLayoutCanvasContext = Pick<
+  SharedEngineContext,
+  'presence' | 'localScene' | 'worldTransformCache'
+> & {
+  readonly state: Pick<
+    CanvasStateProvider,
+    | 'getSelection'
+    | 'getActiveTool'
+    | 'getEditingPathId'
+    | 'getEditingState'
+    | 'getGraph'
+    | 'getActivePageId'
+    | 'getComponentIndex'
+    | 'getViewport'
+  >;
+};
+
 const HANDLE_CLEARANCE_PX = 12;
-const HIT_RADIUS_PX = 8;
+/** CSS pixels from a knob within which a press starts its edit. */
+export const AUTO_LAYOUT_HANDLE_HIT_RADIUS_PX = 8;
+const HIT_RADIUS_PX = AUTO_LAYOUT_HANDLE_HIT_RADIUS_PX;
 
 function childBorderQuad(
   node: BaseNode,
@@ -105,6 +127,13 @@ export function visibleAutoLayoutHandles(
             HANDLE_CLEARANCE_PX,
       ),
   );
+}
+
+/** A numeric value the canvas may drag or type; Auto gaps are read-only. */
+export function isEditableAutoLayoutHandle(
+  handle: AutoLayoutCanvasHandle,
+): boolean {
+  return handle.value !== 'Auto';
 }
 
 function segmentDistance(point: Point, a: Point, b: Point): number {
@@ -196,16 +225,33 @@ export function hitAutoLayoutHandles(
 
 /** Bounded by one selected/hovered frame, its children and ancestor chain. */
 export function resolveAutoLayoutCanvasState(
-  context: SharedEngineContext,
+  context: AutoLayoutCanvasContext,
   point: Point | null,
   readOnly = false,
   activeHit: AutoLayoutCanvasHit | null = null,
+): AutoLayoutCanvasState | null {
+  return point ? resolveCanvasState(context, point, readOnly, activeHit) : null;
+}
+
+/** The selected frame's controls at rest. The pointer decides only when chrome
+ * paints them, never which controls exist or where they sit. */
+export function resolveSelectedAutoLayoutCanvasState(
+  context: AutoLayoutCanvasContext,
+  readOnly = false,
+): AutoLayoutCanvasState | null {
+  return resolveCanvasState(context, null, readOnly, null);
+}
+
+function resolveCanvasState(
+  context: AutoLayoutCanvasContext,
+  point: Point | null,
+  readOnly: boolean,
+  activeHit: AutoLayoutCanvasHit | null,
 ): AutoLayoutCanvasState | null {
   const { state, worldTransformCache } = context;
   const selection = state.getSelection();
   const presence = context.presence.getLocalPresence();
   if (
-    !point ||
     readOnly ||
     selection.targets.size > 1 ||
     state.getActiveTool().activeTool !== 'move' ||
@@ -353,7 +399,7 @@ export function resolveAutoLayoutCanvasState(
       )
         return null;
     }
-    if (selected && !activeHit) {
+    if (point && selected && !activeHit) {
       let local: Point;
       try {
         local = mapAffinePoint(invertAffine(worldAffine), point);
@@ -402,7 +448,14 @@ export function resolveAutoLayoutCanvasState(
       geometry,
       childQuads,
       handles,
-      editHit: hitAutoLayoutHandles(target, handles, point, scale),
+      editHit: point
+        ? hitAutoLayoutHandles(
+            target,
+            handles.filter(isEditableAutoLayoutHandle),
+            point,
+            scale,
+          )
+        : null,
       hit: activeHit
         ? {
             ...activeHit,
@@ -411,17 +464,19 @@ export function resolveAutoLayoutCanvasState(
                 (handle) => handle.id === activeHit.handle.id,
               ) ?? activeHit.handle,
           }
-        : hitAutoLayoutHandles(target, handles, point, scale, [
-            ...geometry.gapBands,
-            ...geometry.paddingBands,
-          ]),
+        : point
+          ? hitAutoLayoutHandles(target, handles, point, scale, [
+              ...geometry.gapBands,
+              ...geometry.paddingBands,
+            ])
+          : null,
       scale,
     };
   };
   const selectedState = selectedTarget
     ? resolveTarget(selectedTarget, true)
     : null;
-  if (selectedState) return selectedState;
+  if (selectedState || !point) return selectedState;
   const hoveredTarget = selection.hoveredTarget;
   if (
     !hoveredTarget ||

@@ -2119,7 +2119,6 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
       selectedIds: new Set<string>(),
       hoveredId: null,
       theme: 'light',
-      selectionColor: 0x0d99ffff,
       lodFlags: { ...FULL_DETAIL },
       measure,
     });

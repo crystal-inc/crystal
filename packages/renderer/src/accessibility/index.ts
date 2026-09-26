@@ -9,5 +9,6 @@ export {
   projectPathVertexControls,
   projectCornerRadiusControls,
   projectResolvedCornerRadiusControls,
+  projectAutoLayoutSpacingControls,
   COMBINED_SELECTION_OWNER_ID,
 } from './contextualControls';

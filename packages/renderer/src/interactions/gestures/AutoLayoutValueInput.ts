@@ -3,19 +3,23 @@ import type { Point } from '@repo/engine/geometry';
 /** Short-lived canvas-local editor. Its owner owns preview/commit/cancel. */
 export class AutoLayoutValueInput {
   private readonly input: HTMLInputElement;
+  private edited = false;
+  /** Set once the owner has been told to commit or cancel; later events are inert. */
+  private settled = false;
   constructor(options: {
     surface: HTMLElement;
     position: Point;
     value: number;
     preview(value: number): void;
-    commit(): void;
+    commit(value: number): void;
     cancel(): void;
   }) {
     const input = document.createElement('input');
     this.input = input;
-    input.type = 'number';
-    input.step = 'any';
-    input.min = '0';
+    // A text field like the panel's: WebKit's number input ignores selection
+    // and caret editing (select-all, Backspace), so its value can't be replaced.
+    input.type = 'text';
+    input.inputMode = 'decimal';
     input.setAttribute('aria-label', 'Auto layout padding');
     input.value = String(options.value);
     Object.assign(input.style, {
@@ -27,27 +31,47 @@ export class AutoLayoutValueInput {
       zIndex: '1',
     });
     input.addEventListener('pointerdown', (event) => event.stopPropagation());
+    const settle = (finish: () => void): void => {
+      if (this.settled) return;
+      this.settled = true;
+      finish();
+    };
     input.addEventListener('input', () => {
-      if (input.value !== '' && Number.isFinite(input.valueAsNumber))
-        options.preview(input.valueAsNumber);
+      this.edited = true;
+      const value = this.value();
+      if (value !== null) options.preview(value);
     });
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
       if (event.key === 'Enter') {
         event.preventDefault();
-        if (input.value !== '' && Number.isFinite(input.valueAsNumber))
-          options.commit();
+        const value = this.value();
+        if (value !== null) settle(() => options.commit(value));
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        options.cancel();
+        settle(options.cancel);
       }
     });
-    input.addEventListener('blur', options.cancel);
+    input.addEventListener('blur', () => {
+      const value = this.pendingValue();
+      settle(() => (value === null ? options.cancel() : options.commit(value)));
+    });
     options.surface.append(input);
     input.focus();
     input.select();
   }
+  /** The typed value worth keeping on blur, or null when untouched/invalid. */
+  pendingValue(): number | null {
+    return this.edited ? this.value() : null;
+  }
+  private value(): number | null {
+    const { input } = this;
+    const text = input.value.trim();
+    const value = Number(text);
+    return text !== '' && Number.isFinite(value) ? value : null;
+  }
   destroy(): void {
+    this.settled = true;
     this.input.remove();
   }
 }

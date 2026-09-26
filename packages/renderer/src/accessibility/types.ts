@@ -17,7 +17,8 @@ export type ContextualControlKind =
   | 'path-vertex'
   | 'path-handle'
   | 'connector-endpoint'
-  | 'corner-radius-handle';
+  | 'corner-radius-handle'
+  | 'auto-layout-spacing-handle';
 
 export interface AccessibleContextualControl {
   /** The scene node this control belongs to. */
