@@ -7,13 +7,20 @@ import {
   resolveDesignRunDraft,
   type DesignRunComposerV2,
 } from './designRunComposer';
-import type { DesignRunSessionV2 } from '../runtime/designRunSession';
+import type {
+  DesignRunCommandIntentV2,
+  DesignRunSessionV2,
+} from '../runtime/designRunSession';
+import type { DesignRunViewStateV2 } from '../runtime/designRunReducer';
+import { useCrystalRunAuthoring } from '../composition/useCrystalRunAuthoring';
 import { useDesignRun } from './useDesignRun';
 import { useDesignRunCommands } from './useDesignRunCommands';
 import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';
 import { DesignRunControls } from './DesignRunControls';
 import { DesignRunDetails } from './DesignRunDetails';
+import { DesignRunOwnership } from './DesignRunOwnership';
+import { DesignRunTimeline } from './DesignRunTimeline';
 import { DesignRunReview } from './DesignRunReview';
 import { DesignRunStatus } from './DesignRunStatus';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
@@ -104,6 +111,52 @@ function Choice({
         ))}
       </select>
     </label>
+  );
+}
+
+/**
+ * A crystal run writes straight into the document, so in place of candidates
+ * and a review it shows the steps it wrote and the frames it may write to.
+ */
+function CrystalRunAuthoring({
+  view,
+  grantAllowed,
+  disabled,
+  dispatch,
+}: Readonly<{
+  view: DesignRunViewStateV2;
+  grantAllowed: boolean;
+  disabled: boolean;
+  dispatch(intent: DesignRunCommandIntentV2): Promise<boolean>;
+}>) {
+  const authoring = useCrystalRunAuthoring(view);
+  const [keptSteps, setKeptSteps] = useState(0);
+  return (
+    <>
+      <DesignRunOwnership
+        ownedRootIds={view.ownedRootIds}
+        candidateRootIds={authoring.candidateRootIds}
+        onGrant={(rootIds) =>
+          void dispatch({ kind: 'GRANT_OWNERSHIP', rootIds })
+        }
+        disabled={disabled || !grantAllowed}
+      />
+      <DesignRunTimeline
+        steps={view.steps}
+        undoAvailable={authoring.undoAvailable}
+        onUndoRun={() =>
+          void authoring
+            .undoRun()
+            .then(({ remaining }) => setKeptSteps(remaining))
+        }
+      />
+      {keptSteps > 0 && authoring.undoAvailable ? (
+        <p role='status' className='text-label text-foreground-secondary'>
+          Kept {keptSteps} of this run’s steps that sit under your later edits.
+          Undo your edits first to reach them.
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -458,14 +511,23 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
         ))}
         {view ? (
           <>
-            <DesignRunCandidates
-              view={view}
-              allowedCommands={allowed}
-              partialAcceptance={review?.partialAcceptance}
-              disabled={commandDisabled}
-              dispatch={dispatch}
-              availability={session.commandAvailability}
-            />
+            {view.authoring === 'crystal' ? (
+              <CrystalRunAuthoring
+                view={view}
+                grantAllowed={allowed.has('GRANT_OWNERSHIP')}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+              />
+            ) : (
+              <DesignRunCandidates
+                view={view}
+                allowedCommands={allowed}
+                partialAcceptance={review?.partialAcceptance}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+                availability={session.commandAvailability}
+              />
+            )}
             {view.status === 'CONFLICT' || review?.conflict !== undefined ? (
               <DesignRunConflict
                 conflict={review?.conflict}
@@ -475,7 +537,7 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                 availability={session.commandAvailability}
               />
             ) : null}
-            {reviewNeeded ? (
+            {reviewNeeded && view.authoring !== 'crystal' ? (
               <DesignRunReview
                 review={review}
                 reviewArtifacts={reviewArtifacts}

@@ -175,6 +175,10 @@ export class Undo {
         const historyOrigin = popped?.meta.get('origin');
         if (historyOrigin !== undefined) {
           event.stackItem.meta.set('origin', historyOrigin);
+        } else if (extractLabel(event.origin) !== undefined) {
+          // Yjs keeps no origin on a stack item. A labelled origin is one a
+          // caller can address its entries by (`peekUndoOrigin`).
+          event.stackItem.meta.set('origin', event.origin);
         }
         const sidecar = popped ? this.sidecars.get(popped) : undefined;
         if (popped && sidecar) {
@@ -443,6 +447,37 @@ export class Undo {
     const top = this.manager.undoStack[this.manager.undoStack.length - 1] as
       UndoStackItem | undefined;
     return top?.meta.get('label') as string | undefined;
+  }
+
+  /** Origin the top undo entry was written under, when it was a labelled one. */
+  peekUndoOrigin(): unknown {
+    const stack = this.manager.undoStack;
+    return stack[stack.length - 1]?.meta.get('origin');
+  }
+
+  /** How many undo entries were written under an origin `matches` accepts. */
+  countUndoEntries(matches: (origin: unknown) => boolean): number {
+    let count = 0;
+    for (const item of this.manager.undoStack) {
+      if (matches(item.meta.get('origin'))) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * Undo entries while the top one's origin `matches`; resolves with how many.
+   * The check and the undos run as ONE history action, so behind an in-flight
+   * atomic the top is read only once that atomic has landed.
+   */
+  async undoWhile(matches: (origin: unknown) => boolean): Promise<number> {
+    let undone = 0;
+    await this.scheduleHistoryAction(() => {
+      while (this.canUndo() && matches(this.peekUndoOrigin())) {
+        this.runHistoryAction('undo');
+        undone += 1;
+      }
+    });
+    return undone;
   }
 
   /** Label of the item currently at the top of the redo stack. */
