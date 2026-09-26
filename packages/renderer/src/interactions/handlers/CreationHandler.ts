@@ -486,6 +486,10 @@ export class CreationHandler extends BaseInputHandler {
           parentId ?? undefined,
           insertionPreview?.structuralIndex,
         );
+        // The node now occupies its slot; the pre-placement line would sit at
+        // a stale offset under center/end, space-between or wrap.
+        if (this.authoredCreation === lifecycle)
+          publishAutoLayoutInsertion(this.context, null);
         if (containedSiblingCaptureActivation) {
           overlay.overrideNode(nodeId, { fills: { fills: [] } });
         }

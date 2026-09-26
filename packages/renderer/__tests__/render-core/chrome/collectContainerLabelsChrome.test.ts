@@ -217,7 +217,6 @@ describe('collectContainerLabelsChrome', () => {
       inputs({
         graph,
         selectedIds: new Set(['a']),
-        selectionColor: 0x0d99ffff,
       }),
     );
     expect(labels[0]!.color).toBe(((0x0273d7 << 8) | 0xff) >>> 0);

@@ -185,8 +185,6 @@ function projectDecodedLabel(
   };
 }
 
-const SELECTION_COLOR = 0x3b82f6ff;
-
 /** The one size badge `collectSelectionChrome` emits for a lone selected node. */
 function badgeFor(box: SceneBox): FlatChromeLabel {
   const graph = makeGraph({ a: makeNode('a', box) });
@@ -196,7 +194,6 @@ function badgeFor(box: SceneBox): FlatChromeLabel {
     graph,
     presence: noPresence,
     worldTransformCache: new WorldTransformCache(),
-    selectionColor: SELECTION_COLOR,
   });
   expect(sizeBadges).toHaveLength(1);
   return sizeBadges[0]!;

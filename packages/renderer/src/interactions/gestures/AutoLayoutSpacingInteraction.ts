@@ -37,7 +37,7 @@ const bindings = {
 export function spacingIntents(
   hit: AutoLayoutCanvasHit,
   value: number,
-  modifiers: { altKey: boolean; shiftKey: boolean },
+  modifiers: SpacingModifiers,
 ): LayoutEditIntent[] {
   if (!Number.isFinite(value) || hit.handle.value === 'Auto') return [];
   const { target, handle } = hit;
@@ -98,8 +98,12 @@ export function spacingIntents(
   ];
 }
 
+type SpacingModifiers = { altKey: boolean; shiftKey: boolean };
+
 interface SpacingGesture {
   hit: AutoLayoutCanvasHit;
+  /** Held at the press; a click's inline value edits the same sides. */
+  modifiers: SpacingModifiers;
   session: LayoutLiveEditSession;
   inverse: Affine2D;
   start: Point;
@@ -140,6 +144,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     _canvasRect: DOMRect,
     picked?: AutoLayoutCanvasHit,
   ): boolean {
+    this.settleInput();
     this.cancel();
     const state = resolveAutoLayoutCanvasState(this.context, point);
     const hit = state?.editHit;
@@ -167,6 +172,7 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
       session,
       inverse,
       start: mapAffinePoint(inverse, point),
+      modifiers: { altKey: event.altKey, shiftKey: event.shiftKey },
       lastPoint: point,
       screenStart: { x: event.clientX, y: event.clientY },
       moved: false,
@@ -221,17 +227,27 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
     const gesture = this.gesture;
     if (!gesture) return;
     const local = mapAffinePoint(gesture.inverse, point);
-    const delta = gesture.horizontal
-      ? local.x - gesture.start.x
-      : local.y - gesture.start.y;
     const handle = gesture.hit.handle;
-    const step = !('side' in handle) && event.shiftKey ? 10 : 1;
-    this.preview(Number(handle.value) + Math.round(delta / step) * step, event);
+    // Right/bottom padding grows toward the local origin, so the knob follows the pointer.
+    const sign =
+      'side' in handle && (handle.side === 'right' || handle.side === 'bottom')
+        ? -1
+        : 1;
+    const delta =
+      sign *
+      (gesture.horizontal
+        ? local.x - gesture.start.x
+        : local.y - gesture.start.y);
+    // Shift alone lands on multiples of 10 (13 → 20 → 30); Alt+Shift picks
+    // the sides and keeps 1px steps.
+    const step = event.shiftKey && !event.altKey ? 10 : 1;
+    const raw = Number(handle.value) + delta;
+    this.preview(Math.round(raw / step) * step, event);
   }
 
   private preview(
     value: number,
-    modifiers = { altKey: false, shiftKey: false },
+    modifiers: SpacingModifiers = { altKey: false, shiftKey: false },
   ): void {
     if (!this.gesture) return;
     this.gesture.session.preview(
@@ -280,12 +296,27 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
           surfaceRect.top,
       },
       value: gesture.hit.handle.value,
-      preview: (value) => this.preview(value),
-      commit: () => {
-        this.trackInputCommit(this.commit());
-      },
+      preview: (value) => this.preview(value, gesture.modifiers),
+      commit: (value) => this.commitInput(value),
       cancel: () => this.cancel(),
     });
+  }
+
+  /** Commits a typed inline value (else cancels); true when one was open. */
+  settleInput(): boolean {
+    const input = this.input;
+    if (!input) return false;
+    const value = input.pendingValue();
+    if (value === null) this.cancel();
+    else this.commitInput(value);
+    return true;
+  }
+
+  private commitInput(value: number): void {
+    const gesture = this.gesture;
+    if (!gesture || !this.input) return;
+    this.preview(value, gesture.modifiers);
+    this.trackInputCommit(this.commit());
   }
 
   private async commit(): Promise<void> {

@@ -1000,12 +1000,6 @@ describe('CreationHandler — authored viewport-box creation', () => {
     h.setTool('frame');
 
     h.handler.onPointerDown(down(10, 10), canvas);
-    h.handler.onPointerMove(move(100, 100), canvas);
-
-    const created = h.graph
-      .getChildren(autoLayout.id)
-      .find((node) => node.id !== sibling.id)!;
-    expect(created.type).toBe('frame');
     const marker = readAutoLayoutInsertion(h.context);
     expect(marker).toMatchObject({
       parentId: autoLayout.id,
@@ -1016,9 +1010,17 @@ describe('CreationHandler — authored viewport-box creation', () => {
       collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
         .marks,
     ).toContainEqual(expect.objectContaining({ kind: 'insertion-slot' }));
+    h.handler.onPointerMove(move(100, 100), canvas);
+
+    const created = h.graph
+      .getChildren(autoLayout.id)
+      .find((node) => node.id !== sibling.id)!;
+    expect(created.type).toBe('frame');
     expect(h.graph.getChildIds(autoLayout.id)[marker!.structuralIndex]).toBe(
       created.id,
     );
+    // The node itself now shows the slot; the pre-placement line is withdrawn.
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
     expect(
       h.localScene.getEffectiveNode(created.id)?.components.fills?.fills,
     ).toHaveLength(1);
@@ -1035,6 +1037,51 @@ describe('CreationHandler — authored viewport-box creation', () => {
     ]);
     expect(h.graph.getNode(sibling.id)?.parentId).toBe(autoLayout.id);
     expect(h.graph.getChildren(created.id)).toEqual([]);
+  });
+
+  it('withdraws a center-aligned insertion line once the drawn node is in flow', async () => {
+    const parent = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 300, height: 100, rotation: 0 },
+        children: {
+          flexLayout: {
+            ...DEFAULT_FLEX_LAYOUT,
+            sizing: { horizontal: 'fixed', vertical: 'fixed' },
+            alignment: { horizontal: 'center', vertical: 'center' },
+          },
+        },
+      }),
+      id: 'centered-parent',
+    };
+    const sibling = {
+      ...createNode('rect', {
+        transform: { x: 130, y: 30, width: 40, height: 40, rotation: 0 },
+      }),
+      id: 'centered-sibling',
+    };
+    h.graph.addNode(parent);
+    h.graph.addNode(sibling, parent.id);
+    h.setTool('frame');
+
+    h.handler.onPointerDown(down(200, 50), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toMatchObject({
+      parentId: parent.id,
+      flowSlot: 1,
+    });
+    h.handler.onPointerMove(move(240, 80), canvas);
+
+    const created = h.graph
+      .getChildren(parent.id)
+      .find((node) => node.id !== sibling.id)!;
+    expect(h.graph.getChildIds(parent.id)).toEqual([sibling.id, created.id]);
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
+    expect(
+      collectAutoLayoutCanvasChrome({ context: h.context, pointer: null })
+        .marks,
+    ).not.toContainEqual(expect.objectContaining({ kind: 'insertion-slot' }));
+
+    await h.handler.onPointerUp(up(240, 80), canvas);
+    expect(readAutoLayoutInsertion(h.context)).toBeNull();
   });
 
   it.each([
@@ -1119,13 +1166,13 @@ describe('CreationHandler — authored viewport-box creation', () => {
       h.setTool('frame');
 
       h.handler.onPointerDown(down(pointerX, 100), canvas);
+      const marker = readAutoLayoutInsertion(h.context)!;
       h.handler.onPointerMove(move(pointerX + 20, 120), canvas);
 
       const created = h.graph
         .getChildren(parent.id)
         .find((node) => !expected.includes(node.id))!;
       expect(created).toBeDefined();
-      const marker = readAutoLayoutInsertion(h.context)!;
       expect(marker.structuralIndex).toBe(expected.indexOf('created'));
       await h.handler.onPointerUp(up(pointerX + 20, 120), canvas);
       expect(h.graph.getChildIds(parent.id)[marker.structuralIndex]).toBe(

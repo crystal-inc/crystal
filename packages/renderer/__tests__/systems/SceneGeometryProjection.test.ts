@@ -159,6 +159,28 @@ describe('LayoutLiveEditSession', () => {
     expect(localScene.isEmpty()).toBe(true);
   });
 
+  it('survives store notifications before its first preview and after a no-op one', async () => {
+    const { graph, frame, second, localScene, state, commit, notify } = setup();
+    const session = new LayoutLiveEditSession({
+      state,
+      localScene,
+      owner: Symbol('layout'),
+    });
+    session.begin();
+    // A hover change lands between the press and the first drag sample.
+    notify();
+    session.preview([setLayoutGap(frame.id, 8)]);
+    notify();
+    session.preview([setLayoutGap(frame.id, 20)]);
+
+    expect(localScene.getEffectiveNode(second.id)?.components.transform.x).toBe(
+      30,
+    );
+    await session.commit('Edit gap');
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
+  });
+
   it('recomputes from the latest canonical node and preserves a remote sibling-field update', async () => {
     const { graph, frame, first, localScene, state, notify } = setup();
     const session = new LayoutLiveEditSession({

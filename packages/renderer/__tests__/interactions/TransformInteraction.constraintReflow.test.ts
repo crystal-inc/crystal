@@ -417,9 +417,9 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const p = getPresence()!;
     // The frame's own box still resizes…
     expect(p.overrides.get('af')!.transform!.width).toBe(200);
-    // …but the auto-layout frame's child gets NO constraint override
-    // (the auto-layout projection stage owns those children).
-    expect(p.overrides.get('ac')).toBeUndefined();
+    // …but its child is placed by the auto-layout reflow, not its constraint
+    // (a `max` constraint would have moved it to x = 160).
+    expect(p.overrides.get('ac')!.transform).toMatchObject({ x: 10, y: 10 });
   });
 });
 

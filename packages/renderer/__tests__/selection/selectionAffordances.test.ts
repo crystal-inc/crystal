@@ -133,7 +133,6 @@ describe('resolveSelectionAffordances', () => {
       graph,
       presence,
       worldTransformCache,
-      selectionColor: 0x3b82f6ff,
       targetContexts: targets,
     });
     const hit = buildSelectionHitGeometry({
@@ -199,7 +198,6 @@ describe('resolveSelectionAffordances', () => {
       graph,
       presence,
       worldTransformCache,
-      selectionColor: 0x3b82f6ff,
     });
     const hit = buildSelectionHitGeometry({
       selectedIds,
@@ -274,7 +272,6 @@ describe('resolveSelectionAffordances', () => {
       graph,
       presence,
       worldTransformCache,
-      selectionColor: 0x3b82f6ff,
       editingNodeId: text.id,
     });
     const hit = buildSelectionHitGeometry({

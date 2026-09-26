@@ -12,6 +12,7 @@ import type { FlatAutoLayoutMark, FlatChromeLabel } from './encodeChrome';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import { presenceSceneGraph } from '../../rendering/helpers/presenceSceneGraph';
 import {
+  isEditableAutoLayoutHandle,
   resolveAutoLayoutCanvasState,
   type AutoLayoutCanvasHandle,
   type AutoLayoutCanvasHit,
@@ -172,6 +173,7 @@ export function collectAutoLayoutCanvasChrome(
     );
   }
   for (const handle of handles) {
+    if (!isEditableAutoLayoutHandle(handle)) continue;
     const padding = handle.id.startsWith('padding:');
     const [a, b] = handle.segment;
     result.marks.push({
