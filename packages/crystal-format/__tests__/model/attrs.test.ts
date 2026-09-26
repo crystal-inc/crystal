@@ -183,6 +183,46 @@ describe('componentsFromAttrs', () => {
     ]);
   });
 
+  it('reports an invalid layout or stroke companion under its own name and keeps the primary', () => {
+    const layout = componentsFromAttrs('frame', { name: 'F', x: 0, y: 0, w: 10, h: 10, layout: 'column', gap: 'big' }, null);
+    expect(layout.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'gap']]);
+    expect(layout.components.children?.flexLayout?.direction).toBe('vertical');
+    const stroke = componentsFromAttrs('rect', { name: 'R', x: 0, y: 0, w: 10, h: 10, stroke: '#ff0000', strokeWidth: -2, strokeAlign: 'inside' }, null);
+    expect(stroke.diagnostics.map((d) => [d.code, d.attr])).toEqual([['invalid-attr', 'strokeWidth']]);
+    expect(stroke.components.strokes?.strokes[0]).toMatchObject({ position: 'inside', weight: uniformValue(1) });
+  });
+
+  it('rejects malformed paints, unknown blend modes and unknown effect types (minimal shape check)', () => {
+    const bad = componentsFromAttrs(
+      'rect',
+      {
+        name: 'R', x: 0, y: 0, w: 10, h: 10,
+        fill: [{ foo: 1 }],
+        blend: 'nope',
+        stroke: [{ paint: { type: 'plaid' }, opacity: 1, visible: true, weight: { kind: 'uniform', value: 1 }, position: 'center' }],
+        effects: [{ type: 'glow', visible: true, radius: 4 }],
+      },
+      null,
+    );
+    expect(bad.diagnostics.map((d) => [d.code, d.attr])).toEqual([
+      ['invalid-attr', 'blend'],
+      ['invalid-attr', 'fill'],
+      ['invalid-attr', 'stroke'],
+      ['invalid-attr', 'effects'],
+    ]);
+    const gradient = {
+      paint: { type: 'linear-gradient', angle: 90, stops: [{ id: 's0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } }, { id: 's1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } }] },
+      opacity: 1,
+      visible: true,
+    };
+    const good = componentsFromAttrs(
+      'rect',
+      { name: 'R', x: 0, y: 0, w: 10, h: 10, fill: [gradient], blend: 'multiply', effects: [{ type: 'dropShadow', visible: true, radius: 4, color: { r: 0, g: 0, b: 0, a: 0.25 }, offset: { x: 0, y: 2 }, spread: 0 }] },
+      null,
+    );
+    expect(good.diagnostics).toEqual([]);
+  });
+
   it('hydrates a text node document from the text argument', () => {
     const doc = {
       type: 'doc',

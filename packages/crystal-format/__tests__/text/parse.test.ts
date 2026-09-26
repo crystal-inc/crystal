@@ -158,3 +158,24 @@ describe('parse (structure diagnostics)', () => {
     expect(diagnostics.some((d) => d.code === 'structure')).toBe(true);
   });
 });
+
+describe('lenient repair re-validates after dropping', () => {
+  const wrap = (body: string) => `<Crystal version="1" baseFontSize={16}>\n  <Page id="p1" name="Home">\n${body}\n  </Page>\n</Crystal>\n`;
+
+  it('drops only a bad companion and keeps the node and its children', () => {
+    const { doc, diagnostics } = parse(wrap('    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>'), { mode: 'lenient' });
+    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr])).toEqual([['invalid-attr', 'f', 'gap']]);
+    expect(doc.nodes.get('f')?.attrs).toMatchObject({ layout: 'column' });
+    expect(doc.nodes.get('f')?.attrs).not.toHaveProperty('gap');
+    expect(childrenOf(doc, 'node:f')).toEqual(['c']);
+  });
+
+  it('drops companions orphaned by a dropped primary, each reported once', () => {
+    const { doc, diagnostics } = parse(wrap('    <Frame id="f" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />'), { mode: 'lenient' });
+    expect(diagnostics.map((d) => d.attr).sort()).toEqual(['gap', 'layout', 'padding']);
+    const attrs = doc.nodes.get('f')!.attrs;
+    expect(attrs).not.toHaveProperty('layout');
+    expect(attrs).not.toHaveProperty('gap');
+    expect(attrs).not.toHaveProperty('padding');
+  });
+});

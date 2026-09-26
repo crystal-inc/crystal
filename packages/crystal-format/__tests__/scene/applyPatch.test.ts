@@ -438,4 +438,22 @@ describe('applyPatch', () => {
     }
     expect(result.rejected.map((r) => [r.id, r.reason])).toEqual([['g', 'engine-error']]);
   });
+
+  it('applies a lenient parse whose node lost only a bad companion, with zero rejections', async () => {
+    const { page, model } = await open('ap-lenient-companion');
+    const text = `<Crystal version="1" baseFontSize={16}>\n  <Page id="${page}" name="Page 1">\n    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>\n  </Page>\n</Crystal>\n`;
+    const parsed = parse(text, { mode: 'lenient' });
+    const result = await applyPatch(doc, diff(model, parsed.doc), { label: 'lenient' });
+    expect(result.rejected).toEqual([]);
+    expect(childrenOf(fromWorkspace(doc), 'node:f')).toEqual(['c']);
+    expect(fromWorkspace(doc).nodes.get('f')?.attrs.layout).toBe('column');
+  });
+
+  it('rejects a set whose paint or blend mode is malformed', async () => {
+    const { page, model } = await open('ap-bad-paint');
+    await applyPatch(doc, diff(model, withNode({ ...model }, node('r', page, null))), { label: 'seed' });
+    const result = await applyPatch(doc, [{ op: 'set', id: 'r', attrs: { fill: [{ foo: 1 }], blend: 'nope' }, unset: [] }], { label: 'bad' });
+    expect(result.rejected.map((r) => r.reason)).toEqual(['invalid-attrs']);
+    expect(fromWorkspace(doc).nodes.get('r')?.attrs).not.toHaveProperty('blend');
+  });
 });
