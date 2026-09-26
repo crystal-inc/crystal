@@ -78,7 +78,11 @@ describe('canvas preferences', () => {
     expect(updateListener).not.toHaveBeenCalled();
     expect(doc.undo.undoStackLength).toBe(undoLength);
     expect(JSON.parse(window.localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.canvasPreferences}`)!))
-      .toEqual({ background: { pattern: 'plain', color: '#112233' } });
+      .toEqual({
+        background: { pattern: 'plain', color: '#112233' },
+        autocomplete: 'off',
+        autocompletePropagation: false,
+      });
 
     const peer = new Y.Doc();
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(doc.ydoc));
