@@ -2,6 +2,7 @@ import {
   boundCanvasWorkReport,
   canvasWorkVerificationReport,
   type CanvasWorkReport,
+  type RunStartPolicyV1,
 } from '@repo/api-contracts';
 import {
   bindDesignRunConversation,
@@ -45,6 +46,11 @@ export type DesignRunCanvasGenerationOptions = Readonly<{
 const DEFAULT_READINESS_TIMEOUT_MS = 30_000;
 
 type ForcedTerminal = 'failed' | 'cancelled' | 'timed-out' | 'disconnected';
+
+/** Whether the published start policy admits crystal authoring; absent means it does not. */
+function admitsCrystalAuthoring(policy: RunStartPolicyV1): boolean {
+  return policy.authoringOptions?.includes('crystal') === true;
+}
 
 function startable(phase: DesignRunSessionStateV2['phase']): boolean {
   return phase === 'IDLE' || phase === 'TERMINAL' || phase === 'FAILED';
@@ -528,9 +534,13 @@ export function createDesignRunCanvasGeneration(
           requestedModel: model,
           ...(canvasTargetId ? { logicalPageId: canvasTargetId } : {}),
           applicationMode: approvalMode === 'full' ? 'LIVE' : 'REVIEW',
-          // Canvas work from the conversation always authors `.crystal`
-          // patches; the server ignores `applicationMode` for such a run.
-          authoring: 'crystal',
+          // Canvas work from the conversation authors `.crystal` patches
+          // wherever the deployment admits them (the server then ignores
+          // `applicationMode`); elsewhere it is a candidate run, routed to
+          // the requested model like every run before crystal authoring.
+          ...(admitsCrystalAuthoring(snapshot.startOptions.policy)
+            ? { authoring: 'crystal' as const }
+            : {}),
           destination: destination.destination,
           evidenceIds: snapshot.evidence.selected.map(
             (item) => item.evidenceId,

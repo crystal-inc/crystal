@@ -10,9 +10,15 @@ import type { DesignRunStartOptionsV2 } from '@/features/design-agent/ui/types';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 
-function startOptions(): DesignRunStartOptionsV2 {
+/** `authoringOptions` null: a policy published before crystal authoring. */
+function startOptions(
+  authoringOptions:
+    | DesignRunStartOptionsV2['policy']['authoringOptions']
+    | null = ['candidate', 'crystal'],
+): DesignRunStartOptionsV2 {
   return {
     policy: {
+      ...(authoringOptions ? { authoringOptions } : {}),
       schemaVersion: 1,
       policyVersion: 4,
       policyHash: digest('b'),
@@ -103,6 +109,7 @@ function source(
   options: {
     readiness?: 'READY' | 'LOADING' | 'POLICY_FAILED' | 'DOCUMENT_UNAVAILABLE';
     start?: (input: unknown) => boolean | Promise<boolean>;
+    options?: DesignRunStartOptionsV2;
   } = {},
 ) {
   const start = vi.fn(options.start ?? (() => true));
@@ -115,7 +122,7 @@ function source(
           status: options.readiness ?? ('READY' as const),
           message: null,
         },
-        startOptions: startOptions(),
+        startOptions: options.options ?? startOptions(),
         evidence: {
           selected: [],
           available: [],
@@ -958,11 +965,35 @@ describe('crystal canvas work', () => {
     return { fake, generation, result, start };
   }
 
-  it('starts every canvas-work run as a crystal-authoring run', async () => {
+  it('starts canvas work as a crystal-authoring run where the deployment admits it', async () => {
     const { start, generation } = await started();
     expect(start.mock.calls[0]![0]).toMatchObject({ authoring: 'crystal' });
     generation.terminate('cancelled');
   });
+
+  it.each([
+    ['publishes candidate authoring only', startOptions(['candidate'])],
+    ['predates crystal authoring', startOptions(null)],
+  ])(
+    'falls back to a candidate run, routed to the requested model, when the policy %s',
+    async (_label, options) => {
+      const fake = fakeSession();
+      const { source: run, start } = source(fake, { options });
+      const generation = createDesignRunCanvasGeneration(run);
+      void generation.execute({
+        prompt: 'Add a footer',
+        model: 'provider-model',
+      });
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      const input = start.mock.calls[0]![0] as Record<string, unknown>;
+      expect(input).not.toHaveProperty('authoring');
+      expect(input).toMatchObject({
+        requestedModel: 'provider-model',
+        applicationMode: 'REVIEW',
+      });
+      generation.terminate('cancelled');
+    },
+  );
 
   it('reports a completed crystal run as committed at its last applied row', async () => {
     const { fake, result } = await started();
