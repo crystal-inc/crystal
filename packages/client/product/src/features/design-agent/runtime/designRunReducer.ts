@@ -44,6 +44,20 @@ export type DesignRunCommandViewV2 = Readonly<{
   reason: PayloadOf<'COMMAND_REJECTED'>['reason'] | null;
 }>;
 
+/** One `.crystal` patch a crystal-authoring run wrote to the document. */
+export type DesignRunStepViewV2 = Readonly<{
+  sequence: number;
+  stepId: string;
+  tool: PayloadOf<'PATCH_APPLIED'>['tool'];
+  label: string;
+  affectedIds: readonly string[];
+  createdRootIds: readonly string[];
+  /** The canonical row the step landed as. */
+  serverSequence: number;
+  /** Attributes the user overrode since, which the step no longer owns. */
+  overriddenByUser: readonly Readonly<{ nodeId: string; attr: string }>[];
+}>;
+
 export type DesignRunActivityV2 = Readonly<{
   progress?: DesignRunProgressV1;
   fresh: boolean;
@@ -60,6 +74,15 @@ export type DesignRunViewStateV2 = Readonly<{
   requestId: string;
   workspaceId: string;
   documentId: string;
+  /**
+   * `crystal` runs write their patches straight into the document; they
+   * publish no checkpoint, so they never carry an active one.
+   */
+  authoring: 'candidate' | 'crystal';
+  /** Page roots a crystal run may currently write. */
+  ownedRootIds: readonly string[];
+  /** The patches this view has observed, in durable order. */
+  steps: readonly DesignRunStepViewV2[];
   status: RunStatusV1;
   fences: RunEventFencesV1;
   lastDurableSequence: number;
@@ -133,7 +156,8 @@ function freezeState(state: DesignRunViewStateV2): DesignRunViewStateV2 {
 function checkpointFromSnapshot(
   snapshot: RunSnapshotV1,
 ): DesignRunCheckpointViewV2 | null {
-  if (snapshot.activeCheckpoint === null) return null;
+  if (snapshot.activeCheckpoint === null || snapshot.authoring === 'crystal')
+    return null;
   return Object.freeze({
     sequence: snapshot.lastCheckpointSequence ?? snapshot.snapshotSequence,
     liveApplication: snapshot.activeCheckpoint.liveApplication,
@@ -155,6 +179,9 @@ export function createDesignRunViewState(
     requestId: snapshot.requestId,
     workspaceId: snapshot.workspaceId,
     documentId: snapshot.documentId,
+    authoring: snapshot.authoring ?? 'candidate',
+    ownedRootIds: Object.freeze([...snapshot.ownedRootIds]),
+    steps: Object.freeze([]),
     status: snapshot.status,
     fences: Object.freeze({ ...snapshot.fences }),
     lastDurableSequence: snapshot.snapshotSequence,
@@ -247,6 +274,8 @@ export function reduceDesignRunEvent(
   let allowedCommands = state.allowedCommands;
   let reviewArtifacts = state.reviewArtifacts;
   let outcome = state.outcome;
+  let ownedRootIds = state.ownedRootIds;
+  let steps = state.steps;
 
   // Every carried view belongs to its published authority. Historical checkpoints
   // remain available, but an event can revoke which one is current before a new snapshot arrives.
@@ -288,6 +317,7 @@ export function reduceDesignRunEvent(
       status = payload.status;
       break;
     case 'SEMANTIC_CHECKPOINT_READY': {
+      if (state.authoring === 'crystal') break;
       activeCheckpoint = Object.freeze({
         sequence: event.sequence,
         liveApplication: payload.liveApplication,
@@ -402,6 +432,24 @@ export function reduceDesignRunEvent(
       allowedCommands = payload.allowedCommands;
       reviewArtifacts = payload.reviewArtifacts;
       break;
+    case 'PATCH_APPLIED':
+      steps = Object.freeze([
+        ...steps,
+        Object.freeze({
+          sequence: event.sequence,
+          stepId: payload.stepId,
+          tool: payload.tool,
+          label: payload.label,
+          affectedIds: Object.freeze([...payload.affectedIds]),
+          createdRootIds: Object.freeze([...payload.createdRootIds]),
+          serverSequence: payload.serverSequence,
+          overriddenByUser: Object.freeze([...payload.overriddenByUser]),
+        }),
+      ]);
+      break;
+    case 'OWNERSHIP_CHANGED':
+      ownedRootIds = Object.freeze([...payload.ownedRootIds]);
+      break;
     case 'RUN_TERMINATED':
       outcome = payload.outcome;
       allowedCommands = allowedCommands.filter((kind) => kind === 'RECONNECT');
@@ -446,6 +494,8 @@ export function reduceDesignRunEvent(
     allowedCommands,
     reviewArtifacts,
     outcome,
+    ownedRootIds,
+    steps,
   });
 }
 

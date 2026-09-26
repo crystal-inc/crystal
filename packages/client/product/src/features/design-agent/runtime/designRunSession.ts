@@ -11,6 +11,7 @@ import {
   type RunCommandV1,
   type StartRunInputV1,
 } from '@repo/api-contracts';
+import { publishAgentStepLabel } from '@/features/editor/core/workspace/agentStepLabels';
 import type { DesignRunDependenciesV2 } from './designRunDependencies';
 import type {
   DesignRunConnectionStatusV2,
@@ -80,7 +81,8 @@ export type DesignRunCommandIntentV2 =
       kind: 'REQUEST_ROLLBACK';
       requestedEntityIds: readonly string[];
       reason: string;
-    }>;
+    }>
+  | Readonly<{ kind: 'GRANT_OWNERSHIP'; rootIds: readonly string[] }>;
 
 export type DesignRunCommandBindingReasonV2 =
   | 'RUN_UNAVAILABLE'
@@ -255,6 +257,7 @@ function availabilityFor(
     case 'CANCEL':
     case 'RECONNECT':
     case 'CANONICAL_DEPENDENCY_CHANGED':
+    case 'GRANT_OWNERSHIP':
       return ENABLED;
     default:
       return assertNever(intent);
@@ -477,6 +480,13 @@ async function buildCommand(
         reason: intent.reason,
       };
       break;
+    case 'GRANT_OWNERSHIP':
+      candidate = {
+        ...common,
+        kind: intent.kind,
+        rootIds: [...intent.rootIds],
+      };
+      break;
     default:
       return assertNever(intent);
   }
@@ -667,7 +677,22 @@ function createSession(
       gateway: dependencies.gateway,
       initialSnapshot,
       connectionId,
-      onReplayableEvent: dependencies.projection.applyReplayableEvent,
+      onReplayableEvent: (event, nextState, signal) => {
+        // The realtime client labels the undo entry of an agent-authored row
+        // from here, so the label is published before anything else observes
+        // the step.
+        if (event.payload.kind === 'PATCH_APPLIED')
+          publishAgentStepLabel(
+            scope.documentId,
+            event.payload.serverSequence,
+            event.payload.label,
+          );
+        return dependencies.projection.applyReplayableEvent(
+          event,
+          nextState,
+          signal,
+        );
+      },
       onSnapshot: async (snapshot, signal) => {
         if (current(owner)) observeSnapshotMode(snapshot);
         await dependencies.projection.reconcileSnapshot(snapshot, signal);

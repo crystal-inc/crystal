@@ -204,6 +204,7 @@ function runtimeInput(
       getSnapshot: () => ({
         requestedScope: { mode: 'GREENFIELD', entityIds: [] },
         selectedEntityIds: [],
+        ownedRootIds: [],
         gestureInputs: [],
         references: [],
         protectedEntityIds: [],

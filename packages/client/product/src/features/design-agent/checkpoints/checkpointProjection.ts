@@ -833,6 +833,8 @@ export function createCheckpointProjection(
     signal: AbortSignal,
   ): Promise<void> => {
     if (signal.aborted || discardRejectedReview(runSnapshot)) return;
+    // A crystal run writes the document itself; there is no ghost to install.
+    if (runSnapshot.authoring === 'crystal') return;
     const checkpoint = runSnapshot.activeCheckpoint;
     if (checkpoint === null) return;
     const sequence =
@@ -893,6 +895,7 @@ export function createCheckpointProjection(
       signal: AbortSignal,
     ) => {
       if (signal.aborted || discardRejectedReview(nextState)) return;
+      if (nextState.authoring === 'crystal') return;
       if (event.payload.kind !== 'SEMANTIC_CHECKPOINT_READY') return;
       // Snapshot reconciliation has already projected the current REVIEW view.
       // Historical delivery still earns its ACK, but cannot replace that view.
