@@ -92,8 +92,9 @@ pnpm e2e:macos --profile embedded
 pnpm e2e:macos --profile mac2
 ```
 
-The native E2E build uses the same persistent application profile as ordinary
-development in its current Git worktree (`com.crystal.design.dev.w<digest>`).
+The native E2E build uses a persistent application profile of its current Git
+worktree (`com.crystal.design.dev.w<digest>`), independent of the slot
+`native:dev` happens to run on.
 It is built through the native lifecycle script using the normal optimized
 Tauri/Cargo release profile plus the explicit `e2e-runtime` instrumentation and
 E2E capability overlay. Its WebView is still incognito, so browser storage
@@ -204,8 +205,8 @@ out, which is how a spec checks the session — through the product, never a raw
 tauri configurations set no CSP (`csp: null`), so nothing in the webview blocks the requests
 to `http://localhost:3021` or the realtime websocket.
 
-The E2E app runs under the worktree's persistent development identifier, so its Keychain
-entry is the developer's. A run therefore empties it before the app first launches, signs out
+The E2E app runs under the worktree's persistent identifier, so its Keychain entry lives in
+the developer's login Keychain. A run therefore empties it before the app first launches, signs out
 through the product when a worker ends (the app's own `clear_refresh_token`), and empties it
 again in `onComplete` as the backstop for a crashed app or a killed worker
 (`config/nativeKeychain.ts`, `/usr/bin/security`). A run never leaves a session behind.

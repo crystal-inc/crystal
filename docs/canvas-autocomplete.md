@@ -112,7 +112,7 @@ Canvas continuation offers to finish a repetitive change you have already starte
 
 ## Native development
 
-Run `pnpm native:dev` from the repository root. If the private server checkout provides its full native launcher, that launcher is used. Otherwise the command starts the standalone canvas experiment: the Jev backend on localhost:3011, the native Vite frontend on localhost:5172, and the existing Tauri development profile. This fallback uses local documents and does not enable sign-in, document sync, or server-run design generation. It reads `apps/server/.env.local` on the backend only. Ctrl+C stops the processes started by this command; occupied ports are reported rather than taking over another session.
+Run `pnpm native:dev` from the repository root. If the private server checkout provides its full native launcher, that launcher is used. Otherwise the command starts the standalone canvas experiment on the dev-stack slot it picked (printed at startup; slot 0 is the Jev backend on localhost:3011 and the native Vite frontend on localhost:5172) with that slot's Tauri development profile. This fallback uses local documents and does not enable sign-in, document sync, or server-run design generation. It reads `apps/server/.env.local` on the backend only. Ctrl+C stops the processes started by this command; a busy slot is skipped rather than taken over, and `--slot N` forces one.
 
 Frontend changes reload through Vite. The standalone Jev backend does not watch source files: restart `pnpm native:dev` after changing the selector or server environment. This iteration changes that backend and therefore requires a restart.
 
