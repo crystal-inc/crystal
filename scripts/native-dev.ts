@@ -1,5 +1,4 @@
-#!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,25 +8,25 @@ import {
   devStackEnv,
   parseSlotArgument,
   resolveLauncherStack,
-} from './dev-stack.js';
+} from './dev-stack.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const children = [];
+const children: ChildProcess[] = [];
 let stopping = false;
 
-function signalChildren(signal) {
+function signalChildren(signal: NodeJS.Signals): void {
   for (const child of children) {
     if (!child.pid) continue;
     try {
       process.kill(-child.pid, signal);
     } catch (error) {
-      if (error.code !== 'ESRCH')
-        console.error(`[native:dev] ${error.message}`);
+      const { code, message } = error as NodeJS.ErrnoException;
+      if (code !== 'ESRCH') console.error(`[native:dev] ${message}`);
     }
   }
 }
 
-function stop(code) {
+function stop(code: number): void {
   if (stopping) return;
   stopping = true;
   signalChildren('SIGTERM');
@@ -41,7 +40,11 @@ function stop(code) {
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
-function start(command, args, env) {
+function start(
+  command: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+): void {
   const child = spawn(command, args, {
     cwd: root,
     env: { ...process.env, ...env },
@@ -61,7 +64,7 @@ function start(command, args, env) {
   });
 }
 
-async function waitFor(url) {
+async function waitFor(url: string): Promise<void> {
   const deadline = Date.now() + 180_000;
   while (!stopping && Date.now() < deadline) {
     try {
@@ -76,7 +79,7 @@ async function waitFor(url) {
   if (!stopping) throw new Error(`Timed out waiting for ${url}`);
 }
 
-async function main() {
+async function main(): Promise<void> {
   const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
     cwd: root,
     stdio: 'inherit',
@@ -120,7 +123,9 @@ async function main() {
   if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native'], stackEnv);
 }
 
-main().catch((error) => {
-  console.error(`[native:dev] ${error.message}`);
+main().catch((error: unknown) => {
+  console.error(
+    `[native:dev] ${error instanceof Error ? error.message : String(error)}`,
+  );
   stop(1);
 });

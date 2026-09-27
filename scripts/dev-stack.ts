@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // The one owner of local dev-stack ports, origins and native dev identity.
 // Slot n moves every port by 100·n; slot 0 is the historical 3011/5172/5173.
 import { createServer } from 'node:net';
@@ -6,10 +5,26 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
+export type DevStackMode = 'native' | 'web';
+
+export interface DevStack {
+  readonly slot: number;
+  readonly apiPort: number;
+  readonly apiOrigin: string;
+  readonly nativePort: number;
+  readonly nativeOrigin: string;
+  readonly webPort: number;
+  readonly webOrigin: string;
+  readonly nativeAuthScheme: string;
+  readonly nativeAppName: string;
+}
+
+type Env = Readonly<Record<string, string | undefined>>;
+
 /** Internal handoff from the root launchers to their children. Never set by hand. */
 export const DEV_STACK_ENV = 'CRYSTAL_DEV_STACK';
 export const MAX_DEV_SLOT = 19;
-export const DEV_STACK_MODES = ['native', 'web'];
+export const DEV_STACK_MODES: readonly DevStackMode[] = ['native', 'web'];
 
 const API_PORT = 3011;
 const NATIVE_PORT = 5172;
@@ -17,9 +32,9 @@ const WEB_PORT = 5173;
 const SLOT_STRIDE = 100;
 const LOCAL_TENANT_ID = 'tenant-local-1';
 
-const origin = (port) => `http://localhost:${port}`;
+const origin = (port: number): string => `http://localhost:${port}`;
 
-function requireSlot(slot) {
+function requireSlot(slot: number): number {
   if (!Number.isInteger(slot) || slot < 0 || slot > MAX_DEV_SLOT) {
     throw new Error(
       `Dev-stack slot must be an integer from 0 to ${MAX_DEV_SLOT}, got ${String(slot)}.`,
@@ -28,16 +43,16 @@ function requireSlot(slot) {
   return slot;
 }
 
-function requireMode(mode) {
-  if (!DEV_STACK_MODES.includes(mode)) {
+function requireMode(mode: unknown): DevStackMode {
+  if (!DEV_STACK_MODES.includes(mode as DevStackMode)) {
     throw new Error(
       `Dev-stack mode must be native or web, got ${String(mode)}.`,
     );
   }
-  return mode;
+  return mode as DevStackMode;
 }
 
-export function devStack(slot) {
+export function devStack(slot: number): DevStack {
   const offset = requireSlot(slot) * SLOT_STRIDE;
   const apiPort = API_PORT + offset;
   const nativePort = NATIVE_PORT + offset;
@@ -55,33 +70,38 @@ export function devStack(slot) {
   };
 }
 
-export function frontendPort(stack, mode) {
+export function frontendPort(stack: DevStack, mode: DevStackMode): number {
   return requireMode(mode) === 'native' ? stack.nativePort : stack.webPort;
 }
 
-export function frontendOrigin(stack, mode) {
+export function frontendOrigin(stack: DevStack, mode: DevStackMode): string {
   return origin(frontendPort(stack, mode));
 }
 
-export function nativeDevIdentifier(stack, canonicalIdentifier) {
+export function nativeDevIdentifier(
+  stack: DevStack,
+  canonicalIdentifier: string,
+): string {
   return `${canonicalIdentifier}.dev.s${stack.slot}`;
 }
 
-export function devStackEnv(stack) {
+export function devStackEnv(
+  stack: DevStack,
+): Record<typeof DEV_STACK_ENV, string> {
   return { [DEV_STACK_ENV]: JSON.stringify(stack) };
 }
 
 /** The stack a launcher handed down, or slot 0 for a bare package command. */
-export function currentDevStack(env = process.env) {
+export function currentDevStack(env: Env = process.env): DevStack {
   const serialized = env[DEV_STACK_ENV];
   if (serialized === undefined || serialized === '') return devStack(0);
-  let slot;
+  let slot: unknown;
   try {
-    slot = JSON.parse(serialized).slot;
+    slot = (JSON.parse(serialized) as { slot?: unknown }).slot;
   } catch {
     slot = undefined;
   }
-  const stack = Number.isInteger(slot) ? devStack(slot) : undefined;
+  const stack = Number.isInteger(slot) ? devStack(slot as number) : undefined;
   if (stack === undefined || JSON.stringify(stack) !== serialized) {
     throw new Error(
       `${DEV_STACK_ENV} is set internally by pnpm native:dev / web:dev and is not valid here. Unset it and use --slot N on the launcher instead.`,
@@ -91,13 +111,13 @@ export function currentDevStack(env = process.env) {
 }
 
 /** Host where the port is taken, or null when both loopback addresses are free. */
-async function occupiedOn(port) {
+async function occupiedOn(port: number): Promise<string | null> {
   // On macOS a wildcard bind can succeed while a loopback listener already
   // owns this port. Probe the exact addresses Fastify/Vite use for localhost.
   for (const host of ['127.0.0.1', '::1']) {
     const probe = createServer();
-    const busy = await new Promise((resolvePort, reject) => {
-      probe.once('error', (error) =>
+    const busy = await new Promise<boolean>((resolvePort, reject) => {
+      probe.once('error', (error: NodeJS.ErrnoException) =>
         error.code === 'EADDRINUSE' ? resolvePort(true) : reject(error),
       );
       probe.listen({ port, host }, () => probe.close(() => resolvePort(false)));
@@ -107,7 +127,7 @@ async function occupiedOn(port) {
   return null;
 }
 
-export async function requireFreePort(port) {
+export async function requireFreePort(port: number): Promise<void> {
   const host = await occupiedOn(port);
   if (host !== null) {
     throw new Error(
@@ -116,14 +136,15 @@ export async function requireFreePort(port) {
   }
 }
 
-function stackPorts(stack, mode) {
+function stackPorts(stack: DevStack, mode: DevStackMode): number[] {
   return [stack.apiPort, frontendPort(stack, mode)];
 }
 
 export async function findFreeSlot(
-  mode,
-  isFree = async (port) => (await occupiedOn(port)) === null,
-) {
+  mode: DevStackMode,
+  isFree: (port: number) => Promise<boolean> = async (port) =>
+    (await occupiedOn(port)) === null,
+): Promise<DevStack> {
   requireMode(mode);
   for (let slot = 0; slot <= MAX_DEV_SLOT; slot += 1) {
     const stack = devStack(slot);
@@ -142,7 +163,10 @@ export async function findFreeSlot(
 }
 
 /** A forced --slot must be free as a whole; without one the first free slot wins. */
-export async function resolveLauncherStack(mode, slot) {
+export async function resolveLauncherStack(
+  mode: DevStackMode,
+  slot: number | undefined,
+): Promise<DevStack> {
   if (slot === undefined) return findFreeSlot(mode);
   const stack = devStack(slot);
   for (const port of stackPorts(stack, mode)) {
@@ -156,7 +180,7 @@ export async function resolveLauncherStack(mode, slot) {
   return stack;
 }
 
-export function describeDevStack(stack, mode) {
+export function describeDevStack(stack: DevStack, mode: DevStackMode): string {
   const parts = [
     `[${requireMode(mode)}:dev] slot ${stack.slot}`,
     `API :${stack.apiPort}`,
@@ -166,13 +190,13 @@ export function describeDevStack(stack, mode) {
   return parts.join(' · ');
 }
 
-function rewriteOidcProviders(json, stack) {
-  const providers = JSON.parse(json);
+function rewriteOidcProviders(json: string, stack: DevStack): string {
+  const providers: unknown = JSON.parse(json);
   if (!Array.isArray(providers)) {
     throw new Error('AUTH_OIDC_PROVIDERS_JSON must be a JSON array.');
   }
   return JSON.stringify(
-    providers.map((provider) =>
+    providers.map((provider: { provider?: unknown } | null) =>
       provider?.provider === 'local'
         ? {
             ...provider,
@@ -184,9 +208,13 @@ function rewriteOidcProviders(json, stack) {
 }
 
 /** The server process env for one stack; the frontend origin feeds CORS and mailed links. */
-export function serverEnv(stack, mode, env = process.env) {
+export function serverEnv(
+  stack: DevStack,
+  mode: DevStackMode,
+  env: Env = process.env,
+): Record<string, string> {
   const frontend = frontendOrigin(stack, mode);
-  const values = {
+  const values: Record<string, string> = {
     PORT: String(stack.apiPort),
     BIND_ADDRESS: '127.0.0.1',
     CORS_ORIGINS: frontend,
@@ -208,16 +236,17 @@ export function serverEnv(stack, mode, env = process.env) {
   return { ...values, ...devStackEnv(stack) };
 }
 
-const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+const shellQuote = (value: string): string =>
+  `'${value.replaceAll("'", "'\\''")}'`;
 
-export function shellExports(values) {
+export function shellExports(values: Readonly<Record<string, string>>): string {
   return Object.entries(values)
     .map(([key, value]) => `export ${key}=${shellQuote(value)}\n`)
     .join('');
 }
 
 /** Parses `--slot N` / `--slot=N`; other arguments are left to the caller. */
-export function parseSlotArgument(args) {
+export function parseSlotArgument(args: readonly string[]): number | undefined {
   const { values } = parseArgs({
     args: [...args],
     options: { slot: { type: 'string' } },
@@ -230,7 +259,7 @@ export function parseSlotArgument(args) {
   return requireSlot(Number(values.slot));
 }
 
-function cliStack(slot, env) {
+function cliStack(slot: number | undefined, env: Env): DevStack {
   const handedDown = currentDevStack(env);
   if (slot === undefined) return handedDown;
   if (env[DEV_STACK_ENV] && handedDown.slot !== slot) {
@@ -242,10 +271,10 @@ function cliStack(slot, env) {
 }
 
 const USAGE = `Usage:
-  node scripts/dev-stack.js shell --mode native|web [--slot N]
-  node scripts/dev-stack.js describe --mode native|web [--slot N]`;
+  tsx scripts/dev-stack.ts shell --mode native|web [--slot N]
+  tsx scripts/dev-stack.ts describe --mode native|web [--slot N]`;
 
-export function runCli(argv, env = process.env) {
+export function runCli(argv: readonly string[], env: Env = process.env): string {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
     args: rest,

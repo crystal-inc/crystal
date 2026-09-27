@@ -26,7 +26,7 @@ Run against a local `pnpm web:dev` stack; `--slot N` targets a stack started wit
 the same slot (default: slot 0, or the stack the launcher handed down):
 
 ```
-node testing/e2e/scripts/resumableSyncBrowser.js [--slot N]
+pnpm exec tsx testing/e2e/scripts/resumableSyncBrowser.js [--slot N]
 ```
 
 Baseline tracing attributed a 386 ms task to IndexedDB reserializing 127 MiB for a

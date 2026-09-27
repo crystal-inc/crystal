@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { devStack, devStackEnv } from '../../../scripts/dev-stack.js';
+import { devStack, devStackEnv } from '../../../scripts/dev-stack.ts';
 import {
   assertNativeE2EArtifact,
   createNativeDevProfile,

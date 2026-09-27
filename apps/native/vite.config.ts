@@ -10,7 +10,7 @@ import {
   viteExtensions,
   type PlatformTarget,
 } from '../../packages/tooling/platform-resolution/src/index';
-import { currentDevStack } from '../../scripts/dev-stack.js';
+import { currentDevStack } from '../../scripts/dev-stack.ts';
 
 const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };

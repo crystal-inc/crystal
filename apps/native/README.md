@@ -45,7 +45,7 @@ launcher picks the first slot whose ports are free and prints it, for example
 `pnpm native:dev --slot 1` forces a slot and fails if its ports are busy. So a
 second worktree runs beside the first without configuration. (Two stacks of one
 worktree share its Cargo build directory: start the second once the first app
-has opened.) `scripts/dev-stack.js` owns these values and hands the chosen stack
+has opened.) `scripts/dev-stack.ts` owns these values and hands the chosen stack
 to every child process.
 
 The development app's identity follows the slot. The checked-in

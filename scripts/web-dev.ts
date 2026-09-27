@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // `pnpm web:dev` used to run the web app and the server's own (unauthenticated)
 // `dev` script in parallel. The whole product now sits behind sign-in (see the
 // unified-auth spec §8), and the server's plain `dev` mode never mounts the auth
@@ -6,10 +5,10 @@
 // session" and nothing past it. Delegate to the private crystal-server launcher,
 // which boots the same real infrastructure (Postgres, Redis, MinIO, Dex, Mailpit)
 // and the production-composed server `native:dev` uses, pointed at the web app's
-// origin instead of native's. Unlike `native-dev.js`, there is no older-checkout
+// origin instead of native's. Unlike `native-dev.ts`, there is no older-checkout
 // fallback: a client with no server to authenticate against is not a smaller
 // version of this product, so refuse rather than pretend it works.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,13 +17,13 @@ import {
   devStackEnv,
   parseSlotArgument,
   resolveLauncherStack,
-} from './dev-stack.js';
+} from './dev-stack.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 let stopping = false;
-let child;
+let child: ChildProcess | undefined;
 
-function stop(code) {
+function stop(code: number): void {
   if (stopping) return;
   stopping = true;
   if (child?.pid) {
@@ -33,7 +32,8 @@ function stop(code) {
       // own descendants (server watcher, Vite) are stopped too, not just the shell.
       process.kill(-child.pid, 'SIGTERM');
     } catch (error) {
-      if (error.code !== 'ESRCH') console.error(`[web:dev] ${error.message}`);
+      const { code: errorCode, message } = error as NodeJS.ErrnoException;
+      if (errorCode !== 'ESRCH') console.error(`[web:dev] ${message}`);
     }
   }
   setTimeout(() => process.exit(code), 1500);
@@ -42,7 +42,7 @@ function stop(code) {
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
-async function main() {
+async function main(): Promise<void> {
   const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
     cwd: root,
     stdio: 'inherit',
@@ -83,7 +83,9 @@ async function main() {
   });
 }
 
-main().catch((error) => {
-  console.error(`[web:dev] ${error.message}`);
+main().catch((error: unknown) => {
+  console.error(
+    `[web:dev] ${error instanceof Error ? error.message : String(error)}`,
+  );
   process.exitCode = 1;
 });
