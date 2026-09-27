@@ -179,7 +179,7 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     expect(turned.lastCursor()).not.toBe(flat);
   });
 
-  it('exposes the shared frame handle and no obsolete member-box handle', () => {
+  it('exposes the shared frame edge and no obsolete member-box handle', () => {
     const { interaction, lastCursor } = setupScopes();
     // A is (0,0)..(100,100). B is a rotated square centred at (650,450).
     const halfExtent = 50 * (Math.cos(35 * Math.PI / 180) + Math.sin(35 * Math.PI / 180));
@@ -188,8 +188,11 @@ describe('TransformInteraction.onHover — resize cursor', () => {
       rotation: 0, skew: 0,
     };
     // The old B-only east control sits inside the shared frame's edge.
-    interaction.onHover(hoverAt(box.width, 450), RECT);
+    const rad = 35 * Math.PI / 180;
+    interaction.onHover(hoverAt(650 + 50 * Math.cos(rad), 450 + 50 * Math.sin(rad)), RECT);
     expect(lastCursor()).toBeUndefined();
+    interaction.onHover(hoverAt(box.width, 450), RECT);
+    expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
     interaction.onHover(hoverAt(box.width, box.height / 2), RECT);
     expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
   });
@@ -205,4 +208,13 @@ describe('TransformInteraction.onHover — resize cursor', () => {
     interaction.onHover(hoverAt(150, 90), RECT);
     expect(resetCount()).toBe(1);
   });
+});
+
+
+it('uses the resize cursor and arbitration distance along the whole edge', () => {
+  const { interaction, lastCursor } = setup([{ id: 'a', x: 100, y: 50, width: 100, height: 80 }]);
+  interaction.onHover(hoverAt(200, 70), RECT);
+  expect(lastCursor()).toBe(resizeCursorForWorldBox('e', { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 }, VIEWPORT));
+  expect(interaction.hitDistance(200, 70)).toBe(0);
+  expect(interaction.hitDistance(203, 70)).toBe(3);
 });

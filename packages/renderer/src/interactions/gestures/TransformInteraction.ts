@@ -1,5 +1,4 @@
-import { SELECTION_HANDLE_SIZE } from '../../config';
-import { rotationControlScreenPoint } from '../helpers/chromeHitTest';
+import { resizeControlDistance, rotationControlScreenPoint } from '../helpers/chromeHitTest';
 import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
@@ -498,11 +497,7 @@ export class TransformInteraction implements CanvasInteraction {
         (item) =>
           item.position === hit.position && item.scopeIndex === hit.scopeIndex,
       )!;
-      const half = SELECTION_HANDLE_SIZE / 2;
-      return Math.hypot(
-        Math.max(0, Math.abs(screenX - handle.screenX) - half),
-        Math.max(0, Math.abs(screenY - handle.screenY) - half),
-      );
+      return resizeControlDistance(screenX, screenY, handle);
     }
     return Math.min(
       ...geometry.corners
