@@ -587,12 +587,13 @@ export class CreationHandler extends BaseInputHandler {
     worldPoint =
       this.snapSession?.snap(worldPoint, this.snapBypass) ?? worldPoint;
     if (this.config?.interaction.kind !== 'linear-segment') {
-      const patch = this.boxGeometryPatch(worldPoint);
-      if (this.config)
-        patch.transform = normalizeTransformForWrite(
-          this.config.type,
-          patch.transform,
-        );
+      const rawPatch = this.boxGeometryPatch(worldPoint);
+      const patch = {
+        ...rawPatch,
+        transform: this.config
+          ? normalizeTransformForWrite(this.config.type, rawPatch.transform)
+          : rawPatch.transform,
+      };
       const origin = this.localCreationPoint({ x: 0, y: 0 });
       this.snapSession?.publishFinalBounds({
         ...patch.transform,
