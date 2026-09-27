@@ -2388,6 +2388,28 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
  * drag consults `prepareDuplicateForest` and `canAcceptChild`.
  */
 describe('CanvasNodeDragSession — Duplicate semantics and placement legality', () => {
+  it('keeps a moved variant in its set beyond the old set bounds, in preview and on release', async () => {
+    const s = setup({ componentSet: true, select: ['v1'] });
+    const second = {
+      ...createNode('frame', {
+        transform: { x: 130, y: 20, width: 100, height: 100, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'v2',
+    };
+    s.graph.addNode(second, 'cs');
+    const session = startSession(s, 'v1', { x: 150, y: 100 });
+
+    session.sample(inMode('Move', 510, 300));
+    expect(s.localScene.getEffectiveParentId('v1')).toBe('cs');
+    const outcome = await session.finish();
+
+    expect(outcome).toMatchObject({ kind: 'committed', operation: 'Move' });
+    expect(s.graph.getNode('v1')!.parentId).toBe('cs');
+    expect(s.graph.getNode('v1')!.components.componentVariant).toBeDefined();
+    expect(s.graph.getChildIds('cs')).toEqual(['v1', 'v2']);
+  });
+
   it('Option-drags a direct variant out as an INSTANCE of that exact set and variant', async () => {
     const s = setup({ componentSet: true, select: ['v1'] });
     const session = startSession(s, 'v1', { x: 150, y: 100 });
