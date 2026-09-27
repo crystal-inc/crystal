@@ -18,8 +18,8 @@ outline only; its interior is pass-through.
 **A selected element's box is a grab surface.** Clicking inside it but beside the
 shape keeps the selection. With nothing selected, the same click selects nothing.
 
-**Stable selection.** A selected element takes precedence over its ancestors for
-body clicks and hover. Clicking a descendant may enter it.
+**Stable selection.** Clicking or hovering a selected element never targets its
+ancestors. Clicking a descendant may select it.
 
 **Containers.** A container's body is hit when it is empty or already entered;
 otherwise its children are, and the container is taken by its name. A name is
