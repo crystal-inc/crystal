@@ -7,6 +7,8 @@ import type { CanvasAutocompleteCompleteResponse } from '@repo/api-contracts';
 import insertFixture from './__fixtures__/inception/insert-sibling.json';
 import { renderWithDoc } from '../../_test-utils';
 import { CanvasAutocomplete } from '@/features/canvas-autocomplete/CanvasAutocomplete';
+import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
+import { useSelectionShortcuts } from '@/features/editor/core/hooks/useSelectionShortcuts';
 import { setAutocompleteTransport, type AutocompleteTransport } from '@/features/canvas-autocomplete/runtime/transport';
 import { CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -17,6 +19,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { RouterProvider } from '@/navigation/RouterProvider';
 
 afterEach(() => {
   cleanup();
@@ -29,7 +32,19 @@ afterEach(() => {
 
 type Complete = AutocompleteTransport['complete'];
 
-async function setup(options: { complete?: Complete; propagation?: boolean; focus?: string; awaitCaption?: boolean } = {}) {
+function SelectionShortcuts() {
+  useSelectionShortcuts();
+  return null;
+}
+
+async function setup(options: {
+  complete?: Complete;
+  propagation?: boolean;
+  focus?: string;
+  awaitCaption?: boolean;
+  devtools?: boolean;
+  blockingOverlay?: 'dialog' | 'menu' | 'listbox';
+} = {}) {
   const complete = vi.fn<Complete>(options.complete ?? (async () => insertFixture as CanvasAutocompleteCompleteResponse));
   const report = vi.fn(async () => undefined);
   setAutocompleteTransport({ complete, report });
@@ -39,6 +54,15 @@ async function setup(options: { complete?: Complete; propagation?: boolean; focu
   const result = await renderWithDoc(
     <>
       <CanvasAutocomplete />
+      {options.devtools && (
+        <>
+          <RouterProvider><EditorDevtools /></RouterProvider>
+          <SelectionShortcuts />
+        </>
+      )}
+      {options.blockingOverlay && (
+        <div role={options.blockingOverlay} aria-modal={options.blockingOverlay === 'dialog' ? true : undefined}>Overlay</div>
+      )}
       <input aria-label='Inspector value' />
     </>,
     {
@@ -81,6 +105,45 @@ describe('CanvasAutocomplete', () => {
     expect(doc.undo.peekUndoLabel()).toBe('Autocomplete');
     expect(local.isEmpty()).toBe(true);
     expect([...sceneSelectionNodeIds(useSelectionStore.getState().selection)]).toEqual(['m1']);
+  });
+
+  it('Tab accepts from the canvas while the nonmodal editor devtools is open', async () => {
+    const { user, doc, page, local, report } = await setup({ devtools: true });
+    await user.keyboard('{Meta>}{Shift>}P{/Shift}{/Meta}');
+    expect(screen.getByRole('dialog', { name: 'Editor devtools' })).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    await user.keyboard('{Tab}');
+    await waitFor(() => expect(page.sceneGraph.getNode('m1')).toBeDefined());
+    expect(doc.undo.peekUndoLabel()).toBe('Autocomplete');
+    expect(local.isEmpty()).toBe(true);
+    expect([...sceneSelectionNodeIds(useSelectionStore.getState().selection)]).toEqual(['m1']);
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ decision: 'accepted' }));
+  });
+
+  it('Escape dismisses from the canvas while the nonmodal editor devtools is open', async () => {
+    const { user, local, report } = await setup({ devtools: true });
+    await user.keyboard('{Meta>}{Shift>}P{/Shift}{/Meta}');
+    expect(screen.getByRole('dialog', { name: 'Editor devtools' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(local.isEmpty()).toBe(true);
+    expect(screen.queryByText('Tab · Esc')).toBeNull();
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ decision: 'dismissed' }));
+  });
+
+  it('Tab with focus inside editor devtools does not accept the suggestion', async () => {
+    const { user, page, report } = await setup({ devtools: true });
+    await user.keyboard('{Meta>}{Shift>}P{/Shift}{/Meta}');
+    screen.getByRole('button', { name: 'Close editor devtools' }).focus();
+    await user.keyboard('{Tab}');
+    expect(page.sceneGraph.getNode('m1')).toBeUndefined();
+    expect(report).not.toHaveBeenCalledWith(expect.objectContaining({ decision: 'accepted' }));
+  });
+
+  it.each(['dialog', 'menu', 'listbox'] as const)('Tab does not accept while a blocking %s is open', async (blockingOverlay) => {
+    const { user, page, local } = await setup({ blockingOverlay });
+    await user.keyboard('{Tab}');
+    expect(local.size().ghosts).toBe(1);
+    expect(page.sceneGraph.getNode('m1')).toBeUndefined();
   });
 
   it('Escape dismisses and the caption disappears', async () => {
