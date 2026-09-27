@@ -1,7 +1,7 @@
 // packages/renderer/src/systems/CursorManager.ts
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
-import { CREATION_CURSOR } from '../interactions/cursors/creationCursor';
+import { CREATION_CURSOR } from '../interactions/cursors';
 
 const CREATION_TOOLS = new Set(['frame', 'shapes', 'pen', 'text']);
 

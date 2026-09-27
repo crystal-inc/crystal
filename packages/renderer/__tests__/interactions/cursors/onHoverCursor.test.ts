@@ -14,6 +14,7 @@ import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../../src/interactions/gestures/TransformInteraction';
 import { resizeCursorForWorldBox } from '../../../src/interactions/cursors/resizeCursor';
+import { ROTATE_CURSOR } from '../../../src/interactions/cursors/rotateCursor';
 import { nodeSelection } from '../../_sceneSelection';
 import { testCanvasStateProvider } from '../_testCanvasStateProvider';
 
@@ -21,7 +22,11 @@ const RECT = { left: 0, top: 0 } as DOMRect;
 const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 function hoverAt(x: number, y: number): PointerEvent {
-  return { clientX: x, clientY: y, type: 'pointermove' } as unknown as PointerEvent;
+  return {
+    clientX: x,
+    clientY: y,
+    type: 'pointermove',
+  } as unknown as PointerEvent;
 }
 
 interface NodeSpec {
@@ -72,7 +77,8 @@ function setup(specs: readonly NodeSpec[]) {
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence: { getLocalPresence: () => null, setLocalPresence: () => {} },
-    getPlugin: (name: string) => (name === 'cursorManager' ? cursorManager : undefined),
+    getPlugin: (name: string) =>
+      name === 'cursorManager' ? cursorManager : undefined,
   } as unknown as SharedEngineContext;
 
   return {
@@ -133,14 +139,29 @@ function setupScopes() {
     presence: { getLocalPresence: () => null, setLocalPresence: () => {} },
     getPlugin: (name: string) =>
       name === 'cursorManager'
-        ? { setTemporary: (c: string) => cursors.push(c), resetTemporary: () => {} }
+        ? {
+            setTemporary: (c: string) => cursors.push(c),
+            resetTemporary: () => {},
+          }
         : undefined,
   } as unknown as SharedEngineContext;
 
-  return { interaction: new TransformInteraction(ctx), lastCursor: () => cursors.at(-1) };
+  return {
+    interaction: new TransformInteraction(ctx),
+    lastCursor: () => cursors.at(-1),
+  };
 }
 
 describe('TransformInteraction.onHover — resize cursor', () => {
+  it('uses a drawn rotate cursor at an off-corner rotation control', () => {
+    const { interaction, lastCursor } = setup([
+      { id: 'a', x: 100, y: 50, width: 100, height: 80 },
+    ]);
+    interaction.onHover(hoverAt(93, 43), RECT);
+    expect(lastCursor()).toBe(ROTATE_CURSOR);
+    expect(lastCursor()).toMatch(/^url\("data:image\/svg\+xml,/);
+  });
+
   it('hands the drawn cursor to the cursor manager, not a bare keyword', () => {
     // A 100×80 rect at (100,50); its `e` handle midpoint is world/screen (200,90).
     const { interaction, lastCursor } = setup([
@@ -158,7 +179,9 @@ describe('TransformInteraction.onHover — resize cursor', () => {
   });
 
   it('turns the cursor with the element, which is the whole point', () => {
-    const upright = setup([{ id: 'a', x: 100, y: 50, width: 100, height: 100 }]);
+    const upright = setup([
+      { id: 'a', x: 100, y: 50, width: 100, height: 100 },
+    ]);
     upright.interaction.onHover(hoverAt(200, 100), RECT);
     const flat = upright.lastCursor();
 
@@ -182,14 +205,22 @@ describe('TransformInteraction.onHover — resize cursor', () => {
   it('exposes the shared frame edge and no obsolete member-box handle', () => {
     const { interaction, lastCursor } = setupScopes();
     // A is (0,0)..(100,100). B is a rotated square centred at (650,450).
-    const halfExtent = 50 * (Math.cos(35 * Math.PI / 180) + Math.sin(35 * Math.PI / 180));
+    const halfExtent =
+      50 * (Math.cos((35 * Math.PI) / 180) + Math.sin((35 * Math.PI) / 180));
     const box = {
-      x: 0, y: 0, width: 650 + halfExtent, height: 450 + halfExtent,
-      rotation: 0, skew: 0,
+      x: 0,
+      y: 0,
+      width: 650 + halfExtent,
+      height: 450 + halfExtent,
+      rotation: 0,
+      skew: 0,
     };
     // The old B-only east control sits inside the shared frame's edge.
-    const rad = 35 * Math.PI / 180;
-    interaction.onHover(hoverAt(650 + 50 * Math.cos(rad), 450 + 50 * Math.sin(rad)), RECT);
+    const rad = (35 * Math.PI) / 180;
+    interaction.onHover(
+      hoverAt(650 + 50 * Math.cos(rad), 450 + 50 * Math.sin(rad)),
+      RECT,
+    );
     expect(lastCursor()).toBeUndefined();
     interaction.onHover(hoverAt(box.width, 450), RECT);
     expect(lastCursor()).toBe(resizeCursorForWorldBox('e', box, VIEWPORT));
@@ -210,11 +241,18 @@ describe('TransformInteraction.onHover — resize cursor', () => {
   });
 });
 
-
 it('uses the resize cursor and arbitration distance along the whole edge', () => {
-  const { interaction, lastCursor } = setup([{ id: 'a', x: 100, y: 50, width: 100, height: 80 }]);
+  const { interaction, lastCursor } = setup([
+    { id: 'a', x: 100, y: 50, width: 100, height: 80 },
+  ]);
   interaction.onHover(hoverAt(200, 70), RECT);
-  expect(lastCursor()).toBe(resizeCursorForWorldBox('e', { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 }, VIEWPORT));
+  expect(lastCursor()).toBe(
+    resizeCursorForWorldBox(
+      'e',
+      { x: 100, y: 50, width: 100, height: 80, rotation: 0, skew: 0 },
+      VIEWPORT,
+    ),
+  );
   expect(interaction.hitDistance(200, 70)).toBe(0);
   expect(interaction.hitDistance(203, 70)).toBe(3);
 });

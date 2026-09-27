@@ -358,6 +358,7 @@ export class SelectionHandler extends BaseInputHandler {
    * the long-lived TransformInteraction's captured terminal state.
    */
   private terminalTask: Promise<void> | null = null;
+  private disposed = false;
   private transformInteraction!: TransformInteraction;
   private rotationSession!: SelectionRotationSession;
   private unsubscribeRotationSession: (() => void) | null = null;
@@ -1302,6 +1303,32 @@ export class SelectionHandler extends BaseInputHandler {
       deferred,
       guardedEntry,
     });
+    if (
+      interaction &&
+      this.controlInteractions.includes(interaction) &&
+      event.type !== 'pointercancel'
+    ) {
+      const canvasRect = canvas.getBoundingClientRect();
+      this.lastHoverPoint = {
+        canvasX: event.clientX - canvasRect.left,
+        canvasY: event.clientY - canvasRect.top,
+      };
+      return this.trackTerminalTask(
+        Promise.resolve(task).then(() => {
+          if (this.disposed || this.activeInteraction !== null) return;
+          const point = this.lastHoverPoint;
+          if (!point) return;
+          const rect = canvas.getBoundingClientRect();
+          this.onPointerMove(
+            new PointerEvent('pointermove', {
+              clientX: rect.left + point.canvasX,
+              clientY: rect.top + point.canvasY,
+            }),
+            canvas,
+          );
+        }),
+      );
+    }
     return this.trackTerminalTask(task);
   }
 
@@ -1501,6 +1528,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.disposed = true;
     this.autoLayoutCanvasPoint = null;
     this.autoLayoutVisualDwell.cancel();
     this.autoLayoutVisualHitKey = null;
