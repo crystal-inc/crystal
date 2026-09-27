@@ -1,4 +1,5 @@
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
+import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
 import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
 import { useDesignRunWorkspacePanel } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { useDesignRunConversationBinding } from '@/features/design-agent/runtime/designRunConversationOwnership';
@@ -512,9 +513,10 @@ export function AiChatSpace({
         <AiChatInput
           id='editor-ai-chat-composer'
           attachmentActions={
-            <DesignApprovalModeSelect
-              disabled={runStarted || submissionKind !== null || childSelected}
-            />
+            <div className='flex items-center gap-1'>
+              <DesignAuthoringModeSelect />
+              <DesignApprovalModeSelect />
+            </div>
           }
           value={value}
           previousValue={latestUserMessage(task)}

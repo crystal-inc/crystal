@@ -49,7 +49,7 @@ describe('specialized work public request and terminal contract', () => {
     expect(boundCanvasWorkReport(bounded.report)).toEqual(bounded.report);
   });
 
-  it('keeps generic ownership outside the sole V1 canvas-generation payload', () => {
+  it('keeps generic ownership outside both scoped canvas invocation payloads', () => {
     expect(
       SpecializedWorkInvocationRequestSchema.parse({
         invocationId: 'invocation-1',
@@ -60,6 +60,15 @@ describe('specialized work public request and terminal contract', () => {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
+    });
+    expect(SpecializedWorkInvocationRequestSchema.parse({
+      invocationId: 'invocation-2',
+      kind: 'canvas-root-authoring',
+      prompt: 'Design the current page directly',
+    })).toEqual({
+      invocationId: 'invocation-2',
+      kind: 'canvas-root-authoring',
+      prompt: 'Design the current page directly',
     });
 
     for (const claimedIdentity of [
@@ -263,9 +272,13 @@ describe('specialized work public request and terminal contract', () => {
       }).success,
     ).toBe(false);
     expect(Object.keys(specializedWorkContract).sort()).toEqual([
+      'beginRootAuthoring',
       'invoke',
+      'nextRootAuthoringTurn',
       'observe',
+      'rootAuthoringImage',
       'settle',
+      'submitRootAuthoringDecision',
     ]);
   });
 });

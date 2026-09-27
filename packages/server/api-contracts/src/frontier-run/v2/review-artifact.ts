@@ -85,6 +85,7 @@ export const RunReviewDataSchema = z
             referenceId: IdSchema,
             use: text,
             status: z.enum(['VERIFIED', 'UNCERTAIN', 'UNKNOWN']),
+            sourceUrl: z.string().url().optional(),
           })
           .strict(),
       )

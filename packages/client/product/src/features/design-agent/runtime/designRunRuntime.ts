@@ -4,6 +4,7 @@ import {
   type DesignRunPreviewRendererV2,
 } from '../review/decisionPreview';
 import { createDesignRunComposer } from '../ui/designRunComposer';
+import { useDesignAuthoringMode } from '../ui/designAuthoringMode';
 import {
   loadDesignRunReviewArtifact,
   designRunReviewBindingMatches,
@@ -935,6 +936,8 @@ export function createDesignRunProductRuntime(
     const start = async (
       startInput: DesignRunStartInputV2,
     ): Promise<boolean> => {
+      const authoringMode =
+        startInput.authoringMode ?? useDesignAuthoringMode.getState().preferred;
       if (!input.authority.isAuthenticated()) {
         throw new DesignRunStartBlockedError('NOT_AUTHENTICATED');
       }
@@ -978,6 +981,7 @@ export function createDesignRunProductRuntime(
 
       const request = buildRunRequest(
         {
+          authoringMode,
           requestId: evidence.requestId,
           canvasInvocation: startInput.canvasInvocation,
           applicationMode: startInput.applicationMode,
@@ -1007,7 +1011,10 @@ export function createDesignRunProductRuntime(
           explicitConstraints: observation.explicitConstraints,
           autonomy: startInput.autonomy,
           latencyPriority: startInput.latencyPriority,
-          requestedDiversity: startInput.requestedDiversity,
+          requestedDiversity:
+            authoringMode === 'SINGLE' || authoringMode === 'ROOT'
+              ? 'NONE'
+              : startInput.requestedDiversity,
           explanationDepth: startInput.explanationDepth,
           ...(startInput.requestedModel === undefined
             ? {}
