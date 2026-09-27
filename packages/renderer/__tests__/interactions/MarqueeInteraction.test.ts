@@ -17,6 +17,7 @@ import { createNode, NODE_TYPES, type NodeType } from '@repo/engine/nodes';
 import {
   SpatialIndex,
   getNodeVisualBounds,
+  getNodeRotatedVisualBounds,
   getIntersectionArea,
   marqueeOverlapsOutline,
   type Bounds,
@@ -266,4 +267,57 @@ describe('MarqueeInteraction — spatial-index-backed selection', () => {
     const selected = drag({ x: -10, y: -10, width: 120, height: 120 }, true); // covers 'a'
     expect(selected).toEqual(new Set(['a', 'c']));
   });
+});
+
+describe('MarqueeInteraction — coincident parent entry matches hover', () => {
+  function coincident(childWidth = 200, childX = 0) {
+    return setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+      }), id: 'parent' });
+      graph.addNode({ ...createNode('rect', {
+        transform: { x: childX, y: 0, width: childWidth, height: 200, rotation: 0 },
+      }), id: 'child' }, 'parent');
+    });
+  }
+
+  it('takes the frame when only part of its coincident child is covered', () => {
+    const { drag } = coincident();
+    expect(drag({ x: 790, y: -10, width: 30, height: 30 })).toEqual(new Set(['parent']));
+    expect(drag({ x: 820, y: 20, width: -30, height: -30 })).toEqual(new Set(['parent']));
+  });
+
+  it.each([[199, 0], [200, 1], [201, 0]])(
+    'keeps a child that has a different box (%s wide, x%s)', (width, x) => {
+      const { drag } = coincident(width, x);
+      expect(drag({ x: 790, y: -10, width: 30, height: 30 })).toEqual(new Set(['child']));
+    },
+  );
+
+  it('preserves a previously entered child during Shift marquee', () => {
+    const { drag, selectedIds } = coincident();
+    selectedIds.add('child');
+    expect(drag({ x: 790, y: -10, width: 30, height: 30 }, true)).toEqual(new Set(['child']));
+  });
+});
+
+it('applies coincident entry after shared rotation, one parent level at a time', () => {
+  const { graph, drag } = setup((graph) => {
+    graph.addNode({ ...createNode('frame', {
+      transform: { x: 800, y: 0, width: 200, height: 200, rotation: 45 },
+    }), id: 'outer' });
+    graph.addNode({ ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    }), id: 'inner' }, 'outer');
+    graph.addNode({ ...createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    }), id: 'child' }, 'inner');
+  });
+  const bounds = getNodeRotatedVisualBounds(graph, 'child');
+  expect(drag({
+    x: bounds.x + bounds.width / 2 - 10,
+    y: bounds.y + bounds.height / 2 - 10,
+    width: 20, height: 20,
+  })).toEqual(new Set(['inner']));
+  expect(drag({ x: bounds.x - 1, y: bounds.y - 1, width: bounds.width + 2, height: bounds.height + 2 })).toEqual(new Set(['outer']));
 });

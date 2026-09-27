@@ -6,7 +6,7 @@
  * surface claimed ahead of this one (see `SelectionHandler`). Under Shift the
  * box is not offered, so a shift-press inside it still rubber-bands from here.
  * Tracks the drag rectangle in world space. Childless nodes need overlap;
- * nodes with children require full enclosure.
+ * nodes with children require full enclosure, except coincident parent entry.
  * Shift-click preserves the existing selection.
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
@@ -31,6 +31,7 @@ import {
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { exceedsDragThreshold } from '../helpers/DragTracker';
+import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
 import { instanceAwareNodeBounds } from '../../selection/projectSceneSelection';
 
 export interface MarqueeState {
@@ -159,7 +160,7 @@ export class MarqueeInteraction implements CanvasInteraction {
         : resolveSceneTarget({ ...input, target }) !== undefined,
     );
     const prior = new Set(this.previousSelection.map(sceneTargetKey));
-    const selected = collectTopLevelSceneTargets(
+    const hits = collectTopLevelSceneTargets(
       graph,
       [...this.previousSelection, ...nodeSceneTargets(candidateIds)],
       (target) => {
@@ -184,6 +185,14 @@ export class MarqueeInteraction implements CanvasInteraction {
         return getIntersectionArea(nodeBounds(target.nodeId), marqueeBounds) > 0;
       },
     );
+    // Only actual top-level marquee hits need the same coincident parent entry
+    // as hover; enclosed containers already carry their covered descendants.
+    const guardedHits = hits.map((target) => {
+      if (target.kind === 'node' && !graph.getNode(target.nodeId)?.parentId)
+        return target;
+      return resolveGuardedBodyTarget(target, input, prior).target;
+    });
+    const selected = collectTopLevelSceneTargets(graph, guardedHits, () => true);
     const onlyPriorTargets =
       prior.size > 0 &&
       selected.every((target) => prior.has(sceneTargetKey(target)));
