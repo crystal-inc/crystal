@@ -61,6 +61,7 @@ import { SelectionRotationSession } from '../../src/interactions/SelectionRotati
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 import { resizeCursorValue } from '../../src/interactions/cursors/arrowPairGlyph';
+import { ROTATE_CURSOR } from '../../src/interactions/cursors/rotateCursor';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
@@ -637,6 +638,124 @@ function dragOrigin(
 }
 
 describe('SelectionHandler — rotation session ownership', () => {
+  it('keeps the rotate cursor after releasing at the same off-corner point', async () => {
+    const t = setup(['a']);
+    let cursor: string | null = null;
+    const originalPlugin = t.ctx.getPlugin;
+    t.ctx.getPlugin = (name) =>
+      name === 'cursorManager'
+        ? ({
+            setTemporary: (value: string) => {
+              cursor = value;
+            },
+            resetTemporary: () => {
+              cursor = null;
+            },
+          } as never)
+        : originalPlugin(name);
+    const geometry = buildSelectionHitGeometry({
+      selectedIds: t.selectedIds,
+      graph: t.graph,
+      presence: t.ctx.presence,
+      worldTransformCache: t.ctx.worldTransformCache,
+      viewport: t.ctx.state.getViewport(),
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const point = rotationControlScreenPoint(geometry.corners[0]!);
+    const event = (type: 'pointermove' | 'pointerdown' | 'pointerup') =>
+      pointerEvent(type, { clientX: point.x, clientY: point.y });
+
+    t.handler.onPointerMove(event('pointermove'), t.canvas);
+    expect(cursor).toBe(ROTATE_CURSOR);
+    t.handler.onPointerDown(event('pointerdown'), t.canvas);
+    await t.handler.onPointerUp(event('pointerup'), t.canvas);
+    expect(cursor).toBe(ROTATE_CURSOR);
+    t.handler.destroy();
+  });
+
+  it('also restores the resize cursor after releasing a side handle', async () => {
+    const t = setup(['a']);
+    let cursor: string | null = null;
+    const originalPlugin = t.ctx.getPlugin;
+    t.ctx.getPlugin = (name) =>
+      name === 'cursorManager'
+        ? ({
+            setTemporary: (value: string) => {
+              cursor = value;
+            },
+            resetTemporary: () => {
+              cursor = null;
+            },
+          } as never)
+        : originalPlugin(name);
+    const event = (type: 'pointermove' | 'pointerdown' | 'pointerup') =>
+      pointerEvent(type, { clientX: 100, clientY: 50 });
+
+    t.handler.onPointerMove(event('pointermove'), t.canvas);
+    expect(cursor).toMatch(/^url\(/);
+    t.handler.onPointerDown(event('pointerdown'), t.canvas);
+    await t.handler.onPointerUp(event('pointerup'), t.canvas);
+    expect(cursor).toMatch(/^url\(/);
+    t.handler.destroy();
+  });
+
+  it('does not restore a stale rotate cursor if the pointer moves while rotation settles', async () => {
+    const t = setup(['a']);
+    let cursor: string | null = null;
+    const originalPlugin = t.ctx.getPlugin;
+    t.ctx.getPlugin = (name) =>
+      name === 'cursorManager'
+        ? ({
+            setTemporary: (value: string) => {
+              cursor = value;
+            },
+            resetTemporary: () => {
+              cursor = null;
+            },
+          } as never)
+        : originalPlugin(name);
+    const geometry = buildSelectionHitGeometry({
+      selectedIds: t.selectedIds,
+      graph: t.graph,
+      presence: t.ctx.presence,
+      worldTransformCache: t.ctx.worldTransformCache,
+      viewport: t.ctx.state.getViewport(),
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    const point = rotationControlScreenPoint(geometry.corners[0]!);
+    let releaseCommit!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      releaseCommit = resolve;
+    });
+    const commit = t.state.commit;
+    t.state.commit = async (label, finalize) => {
+      await commit(label, finalize);
+      await pending;
+    };
+    const event = (
+      type: 'pointermove' | 'pointerdown' | 'pointerup',
+      x: number,
+      y: number,
+    ) => pointerEvent(type, { clientX: x, clientY: y });
+
+    t.handler.onPointerMove(event('pointermove', point.x, point.y), t.canvas);
+    t.handler.onPointerDown(event('pointerdown', point.x, point.y), t.canvas);
+    t.handler.onPointerMove(
+      event('pointermove', point.x + 16, point.y),
+      t.canvas,
+    );
+    const settled = t.handler.onPointerUp(
+      event('pointerup', point.x + 16, point.y),
+      t.canvas,
+    );
+    t.handler.onPointerMove(event('pointermove', 300, 300), t.canvas);
+    releaseCommit();
+    await settled;
+    expect(cursor).toBeNull();
+    t.handler.destroy();
+  });
   it('subscribes once for its lifetime and releases the observer on destroy', () => {
     const { handler, stateSubscriberCount } = setup(['a', 'b']);
 

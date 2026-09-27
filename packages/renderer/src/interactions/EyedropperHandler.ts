@@ -5,6 +5,7 @@ import {
   type EscapeResolution,
 } from './InteractionLayer';
 import type { InteractionMode } from '../types';
+import type { CursorManager } from '../systems/CursorManager';
 
 /**
  * Reads the RGBA of a single DEVICE pixel at top-left screen-space `(x, y)` off
@@ -46,10 +47,7 @@ export class EyedropperHandler extends BaseInputHandler {
     return true;
   }
 
-  activate(
-    onPick: (color: RGBA) => void,
-    onCancel: () => void,
-  ): void {
+  activate(onPick: (color: RGBA) => void, onCancel: () => void): void {
     this.deactivate();
     this.onPick = onPick;
     this.cancelCallback = onCancel;
@@ -73,7 +71,9 @@ export class EyedropperHandler extends BaseInputHandler {
   }
 
   onPointerMove(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
-    this.context.state.setCursor('crosshair');
+    this.context
+      .getPlugin<CursorManager>('cursorManager')
+      ?.setTemporary('crosshair');
   }
 
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
@@ -89,7 +89,10 @@ export class EyedropperHandler extends BaseInputHandler {
     this.cancel();
   }
 
-  private async pickColor(clientX: number, clientY: number): Promise<RGBA | null> {
+  private async pickColor(
+    clientX: number,
+    clientY: number,
+  ): Promise<RGBA | null> {
     const canvas = this.context.canvas;
     const rect = canvas.getBoundingClientRect();
     // CSS → DEVICE pixel. The same mapping for both painters: render-core paints
@@ -108,7 +111,7 @@ export class EyedropperHandler extends BaseInputHandler {
   private deactivate(): void {
     this.onPick = null;
     this.cancelCallback = null;
-    this.context.state.setCursor('default');
+    this.context.getPlugin<CursorManager>('cursorManager')?.resetTemporary();
   }
 
   cancel(): void {

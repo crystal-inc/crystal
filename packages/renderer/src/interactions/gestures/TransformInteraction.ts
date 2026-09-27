@@ -1,4 +1,7 @@
-import { resizeControlDistance, rotationControlScreenPoint } from '../helpers/chromeHitTest';
+import {
+  resizeControlDistance,
+  rotationControlScreenPoint,
+} from '../helpers/chromeHitTest';
 import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
@@ -60,7 +63,7 @@ import {
   type SelectionHitGeometry,
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import { resizeCursorForWorldBox } from '../cursors/resizeCursor';
+import { resizeCursorForWorldBox, ROTATE_CURSOR } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { normalizeCanvasModifiers } from '@repo/shared';
@@ -1470,7 +1473,7 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary('alias');
+      cursorManager?.setTemporary(ROTATE_CURSOR);
       this.cursorSet = true;
     } else if (this.cursorSet) {
       cursorManager?.resetTemporary();
