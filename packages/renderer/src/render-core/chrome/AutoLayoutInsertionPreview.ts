@@ -18,6 +18,7 @@ import {
   isInertContainer,
   type BaseNode,
 } from '@repo/engine/nodes';
+import { getSnapTarget } from '@repo/engine/snapping';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import {
@@ -99,6 +100,7 @@ export function autoLayoutWorldAffine(
 }
 
 interface CanvasInsertionTargetOptions {
+  readonly pointTolerance?: number;
   readonly excluded?: ReadonlySet<string>;
   readonly draggedBounds?: Bounds;
   readonly overlapThreshold?: number;
@@ -146,16 +148,20 @@ export function findCanvasInsertionTarget(
       return null;
     if (!options.draggedBounds && isInertContainer(node)) return null;
     if (!node.components.children?.flexLayout) {
+      const tolerance =
+        getSnapTarget(graph, id)?.kind === 'frame'
+          ? (options.pointTolerance ?? 0)
+          : 0;
       const hit = options.draggedBounds
         ? overlapsFrame(
             options.draggedBounds,
             { x: worldX, y: worldY, width, height },
             options.overlapThreshold ?? 0,
           )
-        : point.x >= worldX &&
-          point.y >= worldY &&
-          point.x <= worldX + width &&
-          point.y <= worldY + height;
+        : point.x >= worldX - tolerance &&
+          point.y >= worldY - tolerance &&
+          point.x <= worldX + width + tolerance &&
+          point.y <= worldY + height + tolerance;
       return hit ? id : null;
     }
     try {
@@ -199,6 +205,7 @@ export function autoLayoutInsertionInput(
     excluded = new Set(),
     layout,
   }: {
+    readonly pointTolerance?: number;
     readonly excluded?: ReadonlySet<string>;
     readonly layout?: AutoLayoutInsertionLayout;
   } = {},

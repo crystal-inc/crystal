@@ -31,6 +31,7 @@ import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import { readAutoLayoutInsertion } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { SnapGuideStore } from '../../../src/render-core/chrome/SnapGuideStore';
+import { resolveCreationStart } from '../../../src/interactions/helpers/resolveCreationStart';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -2475,5 +2476,128 @@ describe('CreationHandler — drawing alignment boundaries', () => {
       width: 150,
       height: 100,
     });
+  });
+});
+
+describe('creation start snapping', () => {
+  it.each([
+    [1, -4, -3, 0, 0, true],
+    [1, -4, 100, 0, 100, true],
+    [1, -6, 100, -6, 100, false],
+    [4, -2, 100, 0, 100, true],
+    [4, -2.01, 100, -2.01, 100, false],
+  ])(
+    'resolves start and parent at scale%s raw(%s,%s)',
+    async (scale, x, y, expectedX, expectedY, child) => {
+      const h = makeHarness();
+      const canvas = canvasWithRect();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      h.setViewport({ x: 0, y: 0, scale });
+      h.handler.onPointerDown(down(x * scale, y * scale), canvas);
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      await h.handler.onPointerMove(move(200 * scale, 150 * scale), canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== frame.id,
+      )!;
+      expect(created.parentId).toBe(child ? frame.id : null);
+      const live = h.presence
+        .getLocalPresence()
+        ?.overrides.get(created.id)?.transform;
+      expect(live?.x).toBeCloseTo(Math.round(expectedX), 8);
+      expect(live?.y).toBeCloseTo(expectedY, 8);
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      await h.handler.onPointerUp(up(200 * scale, 150 * scale), canvas);
+      expect(created.components.transform.x).toBeCloseTo(
+        Math.round(expectedX),
+        8,
+      );
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+    },
+  );
+  it.each(['hidden', 'locked'])(
+    'does not adopt a %s frame from outside',
+    async (state) => {
+      const h = makeHarness(),
+        canvas = canvasWithRect();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      h.graph.updateComponent(
+        frame.id,
+        'appearance',
+        state === 'hidden' ? { visible: false } : { locked: true },
+      );
+      h.handler.onPointerDown(down(-4, 100), canvas);
+      await h.handler.onPointerMove(move(200, 150), canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== frame.id,
+      )!;
+      expect(created.parentId).toBe(null);
+      await h.handler.onPointerUp(up(200, 150), canvas);
+    },
+  );
+  it('retains anchored guides through reverse drawing and clears on release', async () => {
+    const h = makeHarness(),
+      canvas = canvasWithRect();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    h.handler.onPointerDown(down(-4, -3), canvas);
+    await h.handler.onPointerMove(move(-100, -80), canvas);
+    expect(h.snapGuideStore.getGuides()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 0 }),
+        expect.objectContaining({ axis: 'y', value: 0 }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(-100, -80), canvas);
+    expect(h.snapGuideStore.getGuides()).toEqual([]);
+  });
+});
+
+describe('resolveCreationStart eligibility', () => {
+  it('preserves a raw outside anchor before the node write policy rounds it', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    h.setViewport({ x: 0, y: 0, scale: 4 });
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -2.01, y: 100 },
+        createNode('rect'),
+        false,
+      ),
+    ).toMatchObject({ anchor: { x: -2.01, y: 100 }, parentId: null });
+  });
+  it('preserves root-only insertion and bypass', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -4, y: 100 },
+        createNode('rect'),
+        true,
+      ),
+    ).toMatchObject({ anchor: { x: -4, y: 100 }, parentId: null, guides: [] });
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -4, y: 100 },
+        createNode('slice'),
+        false,
+      ).parentId,
+    ).toBe(null);
   });
 });

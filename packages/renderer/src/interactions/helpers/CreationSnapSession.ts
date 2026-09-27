@@ -1,7 +1,9 @@
-import type { Point } from '@repo/engine/geometry';
+import type { Bounds, Point } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   getSnapTargetsForParent,
+  reconcileSnapGuides,
+  type SnapLine,
   getObjectSnapThreshold,
   SnapTargetIndex,
 } from '@repo/engine/snapping';
@@ -11,6 +13,8 @@ import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 /** Aligns a drawing endpoint without moving its fixed pointer-down anchor. */
 export class CreationSnapSession {
   private graphVersion = -1;
+  private feedback: SnapLine[] = [];
+  private readonly anchor: Point | null;
   private targetIndex = new SnapTargetIndex([]);
 
   private readonly context: SharedEngineContext;
@@ -23,16 +27,25 @@ export class CreationSnapSession {
     graph: SceneGraphLike,
     parentId: string | null,
     nodeId: string,
+    anchor: Point | null = null,
   ) {
     this.context = context;
     this.graph = graph;
     this.parentId = parentId;
     this.nodeId = nodeId;
+    this.anchor = anchor;
+  }
+
+  publishFinalBounds(bounds: Bounds): void {
+    this.context
+      .getPlugin<SnapGuideStore>('snap')
+      ?.setGuides(reconcileSnapGuides(bounds, this.feedback));
   }
 
   snap(point: Point, bypass: boolean): Point {
     const guides = this.context.getPlugin<SnapGuideStore>('snap');
     if (bypass) {
+      this.feedback = [];
       guides?.clearGuides();
       return point;
     }
@@ -46,7 +59,14 @@ export class CreationSnapSession {
       { ...point, width: 0, height: 0 },
       getObjectSnapThreshold(this.context.state.getViewport()),
     );
-    guides?.setGuides(result.guides);
+    this.feedback = [
+      ...result.guides,
+      ...(this.anchor
+        ? this.targetIndex.compute({ ...this.anchor, width: 0, height: 0 }, 0)
+            .guides
+        : []),
+    ];
+    guides?.setGuides(this.feedback);
     return { x: result.x, y: result.y };
   }
 }
