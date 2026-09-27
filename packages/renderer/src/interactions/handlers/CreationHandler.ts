@@ -44,11 +44,18 @@ import {
 } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
+import { CreationSnapSession } from '../helpers/CreationSnapSession';
+import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { DragTracker } from '../helpers/DragTracker';
 import { parentPlacement } from '../helpers/parentPlacement';
 import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+  normalizeCanvasModifiers,
+} from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
 import {
@@ -182,6 +189,8 @@ export class CreationHandler extends BaseInputHandler {
 
   private readonly tracker = new DragTracker();
   private config: ElementConfig | null = null;
+  private snapSession: CreationSnapSession | null = null;
+  private snapBypass = false;
   private startX = 0;
   private startY = 0;
   private authoredCreation: AuthoredCreationLifecycle | null = null;
@@ -239,6 +248,7 @@ export class CreationHandler extends BaseInputHandler {
     this.interactionId = devTraceId('create');
     this.pointerMoveCount = 0;
 
+    this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
     devTrace('creation.pointer-down', () => ({
@@ -271,6 +281,7 @@ export class CreationHandler extends BaseInputHandler {
   ): void | Promise<void> {
     if (!this.config || !this.tracker.isActive) return;
 
+    this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
     this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
     const drag = this.tracker.update(
@@ -448,6 +459,12 @@ export class CreationHandler extends BaseInputHandler {
       : null;
     publishAutoLayoutInsertion(this.context, this.insertionPreview);
 
+    this.snapSession = new CreationSnapSession(
+      this.context,
+      graph,
+      this.parentFrameId,
+      node.id,
+    );
     const initialPatch = this.authoredGeometryPatch(worldPoint);
     node.components.transform = initialPatch.transform;
     if (initialPatch.points) node.components.points = initialPatch.points;
@@ -556,6 +573,8 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private authoredGeometryPatch(worldPoint: Point): AuthoredGeometryPatch {
+    worldPoint =
+      this.snapSession?.snap(worldPoint, this.snapBypass) ?? worldPoint;
     if (this.config?.interaction.kind !== 'linear-segment') {
       return this.boxGeometryPatch(worldPoint);
     }
@@ -1059,6 +1078,9 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private reset(): void {
+    this.snapSession = null;
+    this.snapBypass = false;
+    this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     publishAutoLayoutInsertion(this.context, null);
     this.insertionPreview = null;
     if (this.interactionId !== null) {

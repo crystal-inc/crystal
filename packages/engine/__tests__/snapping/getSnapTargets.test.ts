@@ -3,7 +3,10 @@ import type { SceneGraph } from '../../src/scene';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { setIdGenerator } from '@repo/shared';
-import { getSnapTargets } from '../../src/snapping/getSnapTargets';
+import {
+  getSnapTargets,
+  getSnapTargetsForParent,
+} from '../../src/snapping/getSnapTargets';
 
 let counter = 0;
 beforeEach(() => {
@@ -215,5 +218,18 @@ describe('getSnapTargets', () => {
       );
       expect(getSnapTargets(g, [a.id]).map((t) => t.id)).toEqual([b.id]);
     });
+  });
+});
+
+describe('getSnapTargetsForParent', () => {
+  it('offers an empty parent as an alignment target before a node is inserted', () => {
+    const graph = makeGraph();
+    const parent = createNode('frame', {
+      transform: { x: 100, y: 100, width: 400, height: 300, rotation: 0 },
+    });
+    graph.addNode(parent);
+    expect(getSnapTargetsForParent(graph, parent.id)).toEqual([
+      { id: parent.id, bounds: { x: 100, y: 100, width: 400, height: 300 } },
+    ]);
   });
 });
