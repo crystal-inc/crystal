@@ -11,6 +11,11 @@ export const AgentModelSummarySchema = z
     unavailableReason: AiAvailabilityDiagnosticCodeSchema.optional(),
     displayName: z.string().min(1),
     continuationFamily: z.string().min(1).optional(),
+    deviceModel: z.object({
+      adapterId: z.enum(['codex-cli', 'claude-code-cli']),
+      runtimeModelId: z.string().min(1).max(128),
+      capabilities: z.object({ streaming: z.boolean(), tools: z.boolean(), structuredOutput: z.boolean(), vision: z.boolean() }).strict(),
+    }).strict().optional(),
   })
   .strict()
 
@@ -166,6 +171,7 @@ export const CompleteConversationTurnInputSchema = z
     conversationTitle: z.string().trim().min(1),
     workspaceId: z.string().trim().min(1).max(512),
     canvasTargetId: CrystalIdentitySchema,
+    documentId: CrystalIdentitySchema.optional(),
     turnId: CrystalIdentitySchema,
     selectedModel: z.string().trim().min(1).max(128),
     continuationReference: OpaqueContinuationReferenceSchema.nullable(),

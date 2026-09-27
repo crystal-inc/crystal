@@ -321,6 +321,7 @@ export const LocalAiAssignmentSchema = z
     deviceId: LocalAiIdSchema,
     offeringId: AiOfferingIdSchema,
     command: LocalAiCommandSchema,
+    settlementOnly: z.literal(true).optional(),
   })
   .strict();
 export type LocalAiAssignment = z.infer<typeof LocalAiAssignmentSchema>;
