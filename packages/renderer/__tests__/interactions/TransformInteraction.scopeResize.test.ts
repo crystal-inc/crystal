@@ -719,6 +719,54 @@ describe('TransformInteraction resize — Hug parent transitions', () => {
     expect(commits).toEqual(['Resize to Hug']);
   });
 
+  it('keeps a cross-axis Fill child when a fixed sibling gives Hug its extent', async () => {
+    const graph = createStandaloneSceneGraph();
+    addAutoLayoutFrame(graph, 'parent', {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+    });
+    addRect(
+      graph,
+      {
+        id: 'a',
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 100,
+        layoutChild: {
+          ...DEFAULT_FLEX_ITEM_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fill' },
+        },
+      },
+      'parent',
+    );
+    addRect(graph, { id: 'b', x: 40, y: 0, width: 40, height: 50 }, 'parent');
+    const selectedIds = new Set(['parent']);
+    const { ctx, commits } = makeCtx(graph, selectedIds);
+    const grab = handlePoint(graph, ctx, selectedIds, 's');
+    const interaction = new TransformInteraction(ctx);
+
+    expect(
+      interaction.onPointerDown(
+        ptr('pointerdown', grab.x, grab.y, { detail: 2 }),
+        grab,
+        RECT,
+      ),
+    ).toBe(true);
+    await Promise.resolve();
+
+    expect(
+      graph.getNode('parent')?.components.children?.flexLayout?.sizing
+        .vertical,
+    ).toBe('hug');
+    expect(graph.getNode('a')?.components.layoutChild?.sizing.vertical).toBe(
+      'fill',
+    );
+    expect(commits).toEqual(['Resize to Hug']);
+  });
+
   it('recognizes two completed edge clicks when PointerEvent.detail never increments', async () => {
     const graph = createStandaloneSceneGraph();
     addAutoLayoutFrame(graph, 'parent', {
@@ -1244,6 +1292,13 @@ describe('TransformInteraction resize — full-affine live geometry', () => {
       rotation: -23,
       skew: -19,
     });
+    // A group's box is its children's union; the span keeps it at 460 × 360
+    // so the live refit and the commit describe the same group.
+    addRect(
+      graph,
+      { id: 'span', x: 0, y: 0, width: 460, height: 360 },
+      'selected',
+    );
     addRect(
       graph,
       {

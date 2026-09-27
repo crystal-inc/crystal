@@ -15,8 +15,8 @@
 // `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
 // `measureLineCount` measureLineRecords, `remoteSelectionCount`
 // remoteSelectionRecords, `penGuideCount` penGuideRecords, `layoutGridCount`
-// layoutGridRecords, `componentSetOutlineCount` componentSetOutlineRecords, then
-// ONE trailing UTF-8 blob holding each label's text then
+// layoutGridRecords, `componentSetOutlineCount` componentSetOutlineRecords,
+// `autoLayoutMarkCount` auto-layout mark records, then ONE trailing UTF-8 blob holding each label's text then
 // each cursor's name in record order (each slice = its `textByteLen` /
 // `nameByteLen`). Corner-handle, path-vertex, measure-line, remote-selection,
 // pen-guide, layout-grid, and Component Set outline records carry NO blob

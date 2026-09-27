@@ -1,4 +1,10 @@
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
 import {
@@ -77,7 +83,12 @@ interface SourceablePropertyInputProps {
   affordance?: ReactNode;
   /** Domain-owned lifecycle for semantic previews such as text marks. */
   editBinding?: NumberEditBinding;
-  /** Presence gesture used for this field's owned scrub session. */
+  /** Position fields discard invalid edits; other fields retain diagnostics. */
+  invalidSourcePolicy?: 'retain' | 'discard';
+  /** Text shown while idle; focusing still edits the authored numeric value. */
+  displayValueOverride?: string;
+  /** Domain command such as Auto, handled before numeric/source parsing. */
+  onSpecialTextCommit?: (text: string) => boolean;
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -96,6 +107,7 @@ type ScrubAwareValueSourceInputProps = Omit<
   precision: number;
   /** The selection disagrees about this value — see the blanking below. */
   mixed?: boolean;
+  displayValueOverride?: string;
 };
 
 function ScrubAwareValueSourceInput({
@@ -103,6 +115,7 @@ function ScrubAwareValueSourceInput({
   draft,
   precision,
   mixed,
+  displayValueOverride,
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
@@ -122,7 +135,15 @@ function ScrubAwareValueSourceInput({
   return (
     <ValueSourceInput
       {...props}
-      text={focused ? draft : mixed ? '' : displayText}
+      text={
+        focused
+          ? draft
+          : mixed
+            ? ''
+            : state.scrubbing
+              ? displayText
+              : (displayValueOverride ?? displayText)
+      }
     />
   );
 }
@@ -183,6 +204,9 @@ export function SourceablePropertyInput({
   inputId: suppliedInputId,
   affordance,
   editBinding,
+  invalidSourcePolicy = 'retain',
+  displayValueOverride,
+  onSpecialTextCommit,
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
@@ -211,6 +235,7 @@ export function SourceablePropertyInput({
 
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
+  const initialDraft = useRef('');
   const [error, setError] = useState(false);
 
   // Discard an in-progress edit when the field switches to a DIFFERENT node /
@@ -238,8 +263,9 @@ export function SourceablePropertyInput({
   function seedDraftOnFocus() {
     // Seed the editable draft from the stored source string, or the formatted
     // px when there's no entry.
-    const initialDraft = entrySource ?? pxText;
-    setDraft(initialDraft);
+    const valueOnFocus = entrySource ?? pxText;
+    initialDraft.current = valueOnFocus;
+    setDraft(valueOnFocus);
     setError(false);
     setFocused(true);
   }
@@ -251,7 +277,19 @@ export function SourceablePropertyInput({
     if (!focused) return;
     setFocused(false);
     setDraft('');
+    if (
+      (invalidSourcePolicy === 'discard' ||
+        displayValueOverride !== undefined) &&
+      committed === initialDraft.current
+    ) {
+      setError(false);
+      return;
+    }
     const trimmed = committed.trim();
+    if (onSpecialTextCommit?.(trimmed)) {
+      setError(false);
+      return;
+    }
     const numericValue = Number(trimmed);
     if (editBinding && trimmed.length > 0 && Number.isFinite(numericValue)) {
       // A domain-owned binding must also own direct keyboard commits, not
@@ -300,6 +338,7 @@ export function SourceablePropertyInput({
         sceneTarget,
         target,
         text: authoredSource,
+        invalidSourcePolicy,
       });
       setError(!result.ok);
       return;
@@ -417,6 +456,7 @@ export function SourceablePropertyInput({
             draft={draft}
             precision={precision}
             mixed={mixed}
+            displayValueOverride={displayValueOverride}
             onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
@@ -449,7 +489,7 @@ export function SourceablePropertyInput({
         </Input.Root>
       </Input.Provider>
 
-      {error && (
+      {error && invalidSourcePolicy === 'retain' && (
         <div
           role='alert'
           className='absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70'

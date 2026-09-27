@@ -4,13 +4,12 @@
  * writes the document until the one-shot terminal.
  */
 import {
-  getParentWorldOffset,
   getWorldTransform,
+  type Affine2D,
   type Bounds,
   type Point,
 } from '@repo/engine/geometry';
 import {
-  findDropTargetContainer,
   indexBetween,
   nodeSceneTargets,
   sceneTargetKey,
@@ -37,7 +36,6 @@ import {
   createRuntimeFlexState,
   isCurrentFlexFlowChild,
   resolveFlexLayout,
-  type FlexLayout,
 } from '@repo/engine/layout';
 import type { CanvasModifiers } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
@@ -45,13 +43,23 @@ import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { DragTracker } from '../../helpers/DragTracker';
+import { parentPlacement } from '../../helpers/parentPlacement';
 import type { InteractionCancelReason } from '../../InteractionLayer';
 import type { NodeDragOrigin } from './NodeDragOrigin';
-import { FrameEnterDwell } from './FrameEnterDwell';
+import { DwellTimer } from '../../helpers/DwellTimer';
 import { DropHighlight } from './DropHighlight';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper, type DragSnapSession } from './DragSnapHelper';
-import { resolveAutoLayoutInsertionIndex } from './autoLayoutInsertion';
+import {
+  autoLayoutInsertionInput,
+  autoLayoutWorldAffine,
+  canInsertAutoLayoutChild,
+  carriedAutoLayoutInsertion,
+  chooseAutoLayoutInsertion,
+  findCanvasInsertionTarget,
+  publishAutoLayoutInsertion,
+} from '../../../render-core/chrome/AutoLayoutInsertionPreview';
+import type { AutoLayoutCanvasInput } from '../../../render-core/chrome/autoLayoutCanvasGeometry';
 import {
   buildDragPlacementPlan,
   type DragMode,
@@ -196,12 +204,14 @@ interface DragActive {
   siblingReflow: Map<string, Point>;
   /** Pointer world position at pointerdown — the axis-lock delta origin. */
   cursorStartWorld: Point;
+  /** The last applied sample, replayed when a dwell enters a new parent. */
+  lastSample: DragSample | null;
 }
 
 class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly context: SharedEngineContext;
   private readonly dropHighlight: DropHighlight;
-  private readonly dwell: FrameEnterDwell;
+  private readonly dwell: DwellTimer;
   private readonly multiSelect = new MultiSelectDrag();
   private readonly snap: DragSnapHelper;
   /** Snap targets prepared once per gesture and mode (Duplicate excludes nothing). */
@@ -229,15 +239,22 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.snap = new DragSnapHelper(context);
     this.beginGraph = context.state.getGraph();
     this.beginPageId = context.state.getActivePageId();
-    this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) => {
-      // Dwell fired — preview-only reparent; the real one waits for commit.
-      if (!this.active) return;
-      this.setPreviewParent(frameId);
-      this.publishPreview();
-      this.dropHighlight.set(frameId);
-    });
+    this.dwell = new DwellTimer(FRAME_ENTER_DELAY, (frameId) =>
+      this.enterPreviewParent(frameId),
+    );
 
     this.beginDrag(origin);
+  }
+
+  /** Dwell expiry and release-before-expiry share one preview-only reparent. */
+  private enterPreviewParent(frameId: string): void {
+    const active = this.active;
+    if (!active) return;
+    this.setPreviewParent(frameId);
+    // Re-apply with the held keys so an Auto Layout parent places the node.
+    const sample = active.lastSample;
+    if (!sample || this.applySample(sample)) this.publishPreview();
+    this.dropHighlight.set(active.previewParentId);
   }
 
   sample(sample: DragSample): void {
@@ -302,10 +319,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
     // A pending dwell fires on release, so dropping inside a frame still enters it.
     const flushedFrame = this.dwell.flush();
-    if (flushedFrame !== null) {
-      this.setPreviewParent(flushedFrame);
-      this.publishPreview();
-    }
+    if (flushedFrame !== null) this.enterPreviewParent(flushedFrame);
     this.dwell.cancel();
 
     const effectiveGraph = this.effectiveGraph();
@@ -319,15 +333,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // ZERO-DISTANCE GUARD: an unchanged write would still re-bake tiles and push
     // a spurious undo entry. For a Duplicate the ghosts sit on their sources, so
     // a copy dropped onto its original writes nothing either.
+    const autoLayoutAffine = (parentId: string) =>
+      autoLayoutWorldAffine(this.context, effectiveGraph, parentId);
     const moved = [...plan.worldTargets].some(([id, target]) => {
       const node = effectiveGraph.getNode(id);
       const transform = node?.components.transform;
       if (!transform) return true; // node gone — let the commit path handle it
-      const offset = getParentWorldOffset(effectiveGraph, node.parentId);
-      return (
-        target.x !== transform.x + offset.x ||
-        target.y !== transform.y + offset.y
-      );
+      const world = parentPlacement(
+        effectiveGraph,
+        node.parentId,
+        autoLayoutAffine,
+      ).toWorld(transform, transform);
+      return target.x !== world.x || target.y !== world.y;
     });
     // Read before `release()` ends the tracker.
     const travelled = this.cursor.hasCrossedThreshold;
@@ -364,6 +381,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
             state,
             nodeId,
             originalParentId: active.originalParentId,
+            autoLayoutAffine,
             materializeDuplicates: frame
               ? (target) => {
                   const result = frame.forest.materialize(
@@ -579,6 +597,8 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private applySample(sample: DragSample): boolean {
     const active = this.active;
     if (!active) return false;
+    publishAutoLayoutInsertion(this.context, null);
+    active.lastSample = sample;
 
     const { nodeStartWorldX, nodeStartWorldY, cursorStartWorld } = active;
     const carriedId = this.carriedPrimaryId();
@@ -642,14 +662,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (parentLayout && isFlowChild) {
       candidateParentId = this.duplicateVisible
         ? node.parentId
-        : this.findDropTarget(draggedBounds, active.excludeIds);
+        : this.findDropTarget(draggedBounds, active.excludeIds, lockedCursor);
       if (candidateParentId === node.parentId) {
+        // The locked cursor, not the node's box, picks the insertion slot.
         this.reorderInAutoLayout(
           carriedId,
-          targetWorldX,
-          targetWorldY,
+          lockedCursor.x,
+          lockedCursor.y,
           node.parentId!,
-          parentLayout,
           graph,
         );
         return true;
@@ -661,7 +681,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.reorderIntent = null;
       active.siblingReflow.clear();
     }
-    candidateParentId ??= this.findDropTarget(draggedBounds, active.excludeIds);
+    candidateParentId ??= this.findDropTarget(
+      draggedBounds,
+      active.excludeIds,
+      lockedCursor,
+    );
 
     // Dwell: entering a frame waits FRAME_ENTER_DELAY, leaving to root is instant.
     const current = active.previewParentId;
@@ -716,11 +740,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     }
 
     // Reflowed siblings are parent-local; lift them to WORLD.
+    const autoLayoutAffine = (parentId: string) =>
+      autoLayoutWorldAffine(this.context, graph, parentId);
     for (const [id, position] of active.siblingReflow) {
       const node = graph.getNode(id);
-      if (!node) continue;
-      const offset = getParentWorldOffset(graph, node.parentId);
-      setTarget(id, position.x + offset.x, position.y + offset.y);
+      if (!node?.parentId) continue;
+      const world = parentPlacement(
+        graph,
+        node.parentId,
+        autoLayoutAffine,
+      ).toWorld(position, node.components.transform);
+      setTarget(id, world.x, world.y);
     }
 
     const reorder: DragReorderPlacement | null = active.reorderIntent
@@ -737,6 +767,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active,
       worldTargets,
       reorder,
+      autoLayoutAffine,
     );
 
     return buildDragPlacementPlan({
@@ -760,6 +791,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active: DragActive,
     worldTargets: ReadonlyMap<string, Point>,
     reorder: DragReorderPlacement | null,
+    autoLayoutAffine: (parentId: string) => Affine2D,
   ): ReadonlyMap<string, DuplicateRootPlacement> {
     const placements = new Map<string, DuplicateRootPlacement>();
     const frame = this.duplicateVisible ? this.duplicate : null;
@@ -774,10 +806,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         isPrimary && reparented
           ? active.previewParentId
           : (frame.defaultParentByResult.get(resultId) ?? null);
-      const offset = getParentWorldOffset(graph, parentId);
+      const transform = parentPlacement(
+        graph,
+        parentId,
+        autoLayoutAffine,
+      ).toLocal(target, graph.getNode(resultId)?.components.transform);
       placements.set(resultId, {
         parentId,
-        transform: { x: target.x - offset.x, y: target.y - offset.y },
+        transform,
         ...(isPrimary && primaryIndex !== undefined && primaryIndex >= 0
           ? { index: primaryIndex }
           : {}),
@@ -866,19 +902,23 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private findDropTarget(
     draggedBounds: Bounds,
     excludeIds: Set<string>,
+    pointer: Point,
   ): string | null {
-    const graph = this.context.state.getGraph();
+    if (draggedBounds.width * draggedBounds.height <= 0) return null;
     const { isEscapeLocked } = this.context.state.getLocks();
-    // The SOURCE answers `canAcceptChild` in both modes: a ghost copy is not in
-    // the graph, and would otherwise be accepted anywhere.
-    return findDropTargetContainer(
-      graph,
+    const nodeId = this.active?.nodeId;
+    // The SOURCE answers `canAcceptChild` in both modes; the copies themselves
+    // are drawn in the searched scene, so they can never be their own target.
+    const dragged = nodeId ? this.effectiveGraph().getNode(nodeId) : null;
+    const copies = this.duplicateVisible ? (this.duplicate?.rootIds ?? []) : [];
+    return findCanvasInsertionTarget(this.context, pointer, {
+      excluded: new Set([...excludeIds, ...copies]),
       draggedBounds,
-      excludeIds,
-      DROP_OVERLAP_THRESHOLD,
-      isEscapeLocked,
-      this.active?.nodeId,
-    );
+      overlapThreshold: DROP_OVERLAP_THRESHOLD,
+      blocked: (id) => !!nodeId && isEscapeLocked(nodeId, id),
+      accepts: (target, graph) =>
+        !dragged || canAcceptChildInGraph(graph, target, dragged),
+    });
   }
 
   /**
@@ -890,15 +930,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     worldX: number,
     worldY: number,
     parentId: string,
-    layout: FlexLayout,
     graph: SceneGraphLike,
   ): void {
     const parent = graph.getNode(parentId);
-    if (!parent || !hasComponent(parent, 'children')) return;
+    if (
+      !parent ||
+      !hasComponent(parent, 'children') ||
+      !canInsertAutoLayoutChild(this.effectiveGraph(), parentId)
+    )
+      return;
 
     const entries = this.context.localScene.getEffectiveChildEntries(parentId);
     const siblings = entries.map((entry) => entry.id);
-    const parentOffset = getParentWorldOffset(graph, parentId);
 
     // Only a duplicate's primary is reordered; a Move reorders its whole run.
     const selected = new Set(
@@ -910,30 +953,41 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     });
     const flowIdSet = new Set(flowIds);
     const draggedIds = flowIds.filter((id) => selected.has(id));
-    const candidates = siblings
-      .filter((id) => flowIdSet.has(id) && !selected.has(id))
-      .flatMap((id) => {
-        const sibling = this.context.localScene.getEffectiveNode(id);
-        return sibling ? [{ id, ...sibling.components.transform }] : [];
-      });
-    const normalizedInsertAt = resolveAutoLayoutInsertionIndex(
-      candidates,
-      worldX - parentOffset.x,
-      worldY - parentOffset.y,
-      layout.direction,
-      layout.wrap === true,
+    const decision = chooseAutoLayoutInsertion(
+      this.context,
+      parentId,
+      { x: worldX, y: worldY },
+      selected,
     );
-    const flowOrder = candidates.map(({ id }) => id);
-    flowOrder.splice(normalizedInsertAt, 0, ...draggedIds);
+    if (!decision) return;
+    const flowOrder = flowIds.filter((id) => !selected.has(id));
+    flowOrder.splice(decision.flowSlot, 0, ...draggedIds);
     let flowCursor = 0;
+    const active = this.active!;
+    const enteringParent = active.originalParentId !== parentId;
     // Non-flow siblings keep their slots; only flow slots are refilled.
-    const newOrder = siblings.map((id) =>
-      flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
-    );
+    const newOrder = enteringParent
+      ? siblings.filter((id) => !draggedIds.includes(id))
+      : siblings.map((id) =>
+          flowIdSet.has(id) ? flowOrder[flowCursor++]! : id,
+        );
+    if (enteringParent) {
+      // A new child takes the decided structural slot, not its inherited
+      // index; the commit replays the order because moveNode appends.
+      newOrder.splice(decision.structuralIndex, 0, ...draggedIds);
+      active.reorderIntent = { parentId, order: newOrder };
+    }
 
-    // Re-publish only when the structural order is already identical.
+    // The reflow already holds the carried run at `flowSlot`; its seam is the slot.
+    const publishSlot = (input: AutoLayoutCanvasInput | null) => {
+      const preview =
+        input &&
+        carriedAutoLayoutInsertion(input, decision, newOrder.indexOf(nodeId));
+      if (preview) publishAutoLayoutInsertion(this.context, preview);
+    };
+    // Re-publish even when the structural order is already identical.
     if (newOrder.every((id, index) => siblings[index] === id)) {
-      this.publishSiblingReflow(parentId, graph);
+      publishSlot(this.publishSiblingReflow(parentId, graph));
       return;
     }
 
@@ -953,44 +1007,54 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       const nextIndex = end < newOrder.length ? indexOf(newOrder[end]!) : null;
       for (let index = start; index < end; index++) {
         const fractional = indexBetween(prevIndex, nextIndex);
-        structureOverlay.reorder(newOrder[index]!, fractional);
+        const id = newOrder[index]!;
+        // Reparent claims own their index; write to the channel the merged view reads.
+        if (enteringParent && draggedIds.includes(id)) {
+          structureOverlay.reparent(id, parentId, fractional);
+        } else {
+          structureOverlay.reorder(id, fractional);
+        }
         prevIndex = fractional;
       }
       start = end;
     }
-    this.active!.reorderIntent = { parentId, order: newOrder };
+    active.reorderIntent = { parentId, order: newOrder };
 
-    this.publishSiblingReflow(parentId, graph);
+    publishSlot(this.publishSiblingReflow(parentId, graph));
   }
 
   /**
    * Lay out the merged (reorder-aware) child order and record displaced
    * siblings' parent-local positions. Carried nodes are skipped so they keep
-   * floating; the frame's own size is not overridden mid-drag.
+   * floating; the frame's own size is not overridden mid-drag. Returns that
+   * order's insertion input, so the slot is drawn where the carried run sits.
    */
-  private publishSiblingReflow(parentId: string, graph: SceneGraphLike): void {
+  private publishSiblingReflow(
+    parentId: string,
+    graph: SceneGraphLike,
+  ): AutoLayoutCanvasInput | null {
     const active = this.active;
-    if (!active) return;
+    if (!active) return null;
     const frame = graph.getNode(parentId);
-    if (!frame || !hasComponent(frame, 'children')) return;
+    if (!frame || !hasComponent(frame, 'children')) return null;
 
-    const mergedEntries =
-      this.context.localScene.getEffectiveChildEntries(parentId);
-    const authored = createRuntimeFlexState(
-      frame,
-      mergedEntries.map((entry) => entry.node),
-      { surface: 'drag-preview', revision: 'crystal-flex-1' },
-    );
-    if (!authored) return;
+    const children = this.context.localScene
+      .getEffectiveChildEntries(parentId)
+      .map((entry) => entry.node);
+    const authored = createRuntimeFlexState(frame, children, {
+      surface: 'drag-preview',
+      revision: 'crystal-flex-1',
+    });
+    if (!authored) return null;
     const canonical = canonicalizeFlexState(authored);
     if (
       canonical.diagnostics.length > 0 ||
       canonical.truncatedDiagnosticCount > 0
     ) {
-      return;
+      return null;
     }
     const resolution = resolveFlexLayout(canonical.state);
-    if (resolution.diagnostics.length > 0) return;
+    if (resolution.diagnostics.length > 0) return null;
 
     const carried = new Set(this.carriedRootIds());
     const reflow = new Map<string, Point>();
@@ -1000,9 +1064,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reflow.set(childId, { x: result.x, y: result.y });
     }
     active.siblingReflow = reflow;
+    return autoLayoutInsertionInput(this.context, parentId, {
+      layout: { children, resolution },
+    });
   }
 
   private setPreviewParent(parentId: string | null): void {
+    publishAutoLayoutInsertion(this.context, null);
     const active = this.active;
     if (!active) return;
     const structureOverlay = this.structureOverlay();
@@ -1019,6 +1087,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
   /** Release everything the gesture holds. Idempotent; every exit lands here. */
   private release(): void {
+    publishAutoLayoutInsertion(this.context, null);
     // Before the projection goes, so a ghost is never left selected.
     this.restoreSourceSelection();
     // Nulls the presence frame and releases the session's reparent/reorder
@@ -1078,6 +1147,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       reorderIntent: null,
       siblingReflow: new Map(),
       cursorStartWorld: { x: worldPoint.x, y: worldPoint.y },
+      lastSample: null,
     };
 
     // Seeded with the Move selection, so a pure Move never writes a selection.
@@ -1111,6 +1181,8 @@ function applyDragPlacementPlan(
     readonly state: SharedEngineContext['state'];
     readonly nodeId: string;
     readonly originalParentId: string | null;
+    /** An Auto Layout parent's full world affine, read from the drawn scene. */
+    readonly autoLayoutAffine: (parentId: string) => Affine2D;
     /** Writes the copies, or `null` for a Move. Returns whether it succeeded. */
     readonly materializeDuplicates: ((graph: SceneGraphLike) => boolean) | null;
   },
@@ -1135,11 +1207,12 @@ function applyDragPlacementPlan(
     if (plan.rootPlacements.has(id)) continue;
     const node = graph.getNode(id);
     if (!node) continue;
-    const offset = getParentWorldOffset(graph, node.parentId);
-    state.updateComponent(id, 'transform', {
-      x: target.x - offset.x,
-      y: target.y - offset.y,
-    });
+    const { x, y } = parentPlacement(
+      graph,
+      node.parentId,
+      input.autoLayoutAffine,
+    ).toLocal(target, node.components.transform);
+    state.updateComponent(id, 'transform', { x, y });
   }
   // 4. Apply the recorded auto-layout reorder (if the parent still holds exactly
   //    the recorded sibling set — guards against a stale order).

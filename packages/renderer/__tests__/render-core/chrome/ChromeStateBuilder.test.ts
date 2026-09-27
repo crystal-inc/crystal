@@ -1,3 +1,8 @@
+import { serializeChrome } from '../../../src/render-core/chrome/encodeChrome';
+import {
+  readAutoLayoutMarks,
+  readChromeLabels,
+} from './invariants/_chromeWireReader';
 import { describe, it, expect } from 'vitest';
 import { buildChromeState } from '../../../src/render-core/chrome/ChromeStateBuilder';
 import type { FlatChromeLabel } from '../../../src/render-core/chrome/encodeChrome';
@@ -399,6 +404,7 @@ describe('buildChromeState', () => {
     const state = buildChromeState({
       selection: null,
       hover: null,
+      autoLayoutMarks: [],
       componentSetOutlines: outlines,
       marquee: null,
       snapLines: [],
@@ -409,4 +415,48 @@ describe('buildChromeState', () => {
 
     expect(state.componentSetOutlines).toEqual(outlines);
   });
+});
+
+it('keeps signed spacing and Auto text in the shared label channel alongside marks', () => {
+  const state = buildChromeState({
+    selection: null,
+    hover: null,
+    marquee: null,
+    snapLines: [],
+    theme: 'light',
+    selectionColor: 0x0d99ffff,
+    componentSelectionColor: 0x7b61ffff,
+    autoLayoutMarks: [
+      {
+        kind: 'gap-handle',
+        state: 'emphasized',
+        color: 0xff55aaff,
+        points: [
+          { x: 10, y: 20 },
+          { x: 10, y: 40 },
+          { x: 10, y: 20 },
+          { x: 10, y: 40 },
+        ],
+      },
+    ],
+    autoLayoutLabels: ['-8', 'Auto'].map((text) => ({
+      anchorX: 10,
+      anchorY: 30,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: 1,
+      gapPx: 4,
+      fontSize: 11,
+      color: 0xff55aaff,
+      align: 'center',
+      text,
+    })),
+  });
+  const bytes = serializeChrome(state);
+  expect(readAutoLayoutMarks(bytes)).toEqual(state.autoLayoutMarks);
+  expect(readChromeLabels(bytes).labels.map((label) => label.text)).toEqual([
+    '-8',
+    'Auto',
+  ]);
 });

@@ -7,7 +7,7 @@ use std::{
 };
 
 use objc2::{
-    runtime::{AnyClass, Imp, Sel},
+    runtime::{AnyClass, Imp, NSObjectProtocol, Sel},
     sel, ClassType, MainThreadMarker,
 };
 use objc2_app_kit::{
@@ -509,6 +509,16 @@ fn webview_responder_selector(native_type: NSEventType) -> Option<Sel> {
     }
 }
 
+/// WKWebView no longer implements `-mouseMoved:`: button-less moves reach it
+/// only through its tracking area, which a synthetic event never drives. Its
+/// `-_simulateMouseMove:` test hook forwards to the same handler instead.
+fn delivery_selector(native_type: NSEventType, simulate_move_available: bool) -> Option<Sel> {
+    if native_type == NSEventType::MouseMoved && simulate_move_available {
+        return Some(sel!(_simulateMouseMove:));
+    }
+    webview_responder_selector(native_type)
+}
+
 fn pressed_mouse_buttons_mask(pressed_buttons: &[PointerButton]) -> usize {
     pressed_buttons.iter().fold(0, |mask, button| {
         mask | match button {
@@ -739,7 +749,9 @@ fn dispatch_event(
     let first_responder_set = window.makeFirstResponder(Some(webview));
     let pressed_buttons_mask = pressed_mouse_buttons_mask(&event.pressed_buttons);
     set_pressed_mouse_buttons_override(pressed_buttons_mask)?;
-    let selector = webview_responder_selector(native_type).ok_or_else(|| {
+    let simulate_move_available =
+        webview.respondsToSelector(sel!(_simulateMouseMove:));
+    let selector = delivery_selector(native_type, simulate_move_available).ok_or_else(|| {
         Box::new(dispatch_error(
             InputErrorCode::NativeDispatchFailed,
             "AppKit pointer event has no WKWebView responder selector",
@@ -944,6 +956,22 @@ mod tests {
                 | CGEventFlags::MaskCommand
         );
         assert_eq!(cg_modifier_flags(&[]), CGEventFlags::empty());
+    }
+
+    #[test]
+    fn delivers_button_less_moves_through_the_webview_simulation_hook() {
+        assert_eq!(
+            delivery_selector(NSEventType::MouseMoved, true),
+            Some(sel!(_simulateMouseMove:))
+        );
+        assert_eq!(
+            delivery_selector(NSEventType::MouseMoved, false),
+            Some(sel!(mouseMoved:))
+        );
+        assert_eq!(
+            delivery_selector(NSEventType::LeftMouseDragged, true),
+            Some(sel!(mouseDragged:))
+        );
     }
 
     #[test]

@@ -457,8 +457,8 @@ test('adds a layer-tree row to the current selection with a real Shift click', a
   );
   const input = noopInput();
   const clicks: unknown[] = [];
-  input.clickBounds = async (bounds, options) => {
-    clicks.push({ bounds, options });
+  input.clickControl = async (element, options) => {
+    clicks.push({ elementId: element.elementId, options });
     layer.selected = true;
   };
 
@@ -468,12 +468,17 @@ test('adds a layer-tree row to the current selection with a real Shift click', a
     input,
   ).addLayerPathToSelection([layer.name]);
 
-  assert.deepEqual(clicks, [
-    {
-      bounds: { x: 100, y: 200, width: 200, height: 28 },
-      options: { whileHolding: ['Shift'] },
-    },
-  ]);
+  // Scrolled into the layer tree first, then pressed with Shift held.
+  assert.equal(clicks.length, 1);
+  assert.deepEqual(
+    (clicks[0] as { elementId: string; options: { whileHolding: unknown } })
+      .elementId,
+    row.elementId,
+  );
+  assert.deepEqual(
+    (clicks[0] as { options: { whileHolding: unknown } }).options.whileHolding,
+    ['Shift'],
+  );
 });
 
 test('renames the selected logical layer through the visible Inspector UI', async () => {

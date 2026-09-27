@@ -117,6 +117,36 @@ const PROPERTY_VALUE_REPLACEMENT = {
   'appium-touch': 'explicit-clear',
 } as const satisfies Record<InputAdapterKey, 'selection' | 'explicit-clear'>;
 
+/**
+ * Empty the focused text field so the next typing replaces its value. Native
+ * macOS key injection inserts at the caret without replacing a selection, so
+ * those adapters delete the text explicitly after selecting it.
+ */
+export async function clearFocusedField(
+  input: Pick<Input, 'keyboard'>,
+  adapter: InputAdapterKey,
+  read: () => Promise<string>,
+  observe: () => Promise<WaitObservation<string>>,
+  description: string,
+): Promise<void> {
+  await input.keyboard.press('Meta+a');
+  if (PROPERTY_VALUE_REPLACEMENT[adapter] !== 'explicit-clear') return;
+  await input.keyboard.press('Backspace');
+  const remainder = await read();
+  if (remainder.length === 0) return;
+  const characterCount = [...remainder].length;
+  await input.keyboard.pressSequence(
+    [
+      ...Array.from({ length: characterCount }, () => 'ArrowRight'),
+      ...Array.from({ length: characterCount }, () => 'Backspace'),
+    ],
+    { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
+  );
+  await waitUntilValue(observe, (visible) => visible.length === 0, {
+    description: `${description} to clear before replacement`,
+  });
+}
+
 async function filterWebInteractiveElements(
   elements: readonly WebdriverIO.Element[],
   tags: ReadonlySet<string>,
@@ -558,32 +588,13 @@ export async function createPropertyControl(
       activateForEditing,
       scope,
     );
-    await input.keyboard.press('Meta+a');
-    const replacement =
-      PROPERTY_VALUE_REPLACEMENT[
-        inputAdapterKey(target, automationProfile, 'pointer')
-      ];
-    if (replacement === 'explicit-clear') {
-      await input.keyboard.press('Backspace');
-      const remainder = await readValue(target, automationProfile, name, scope);
-      if (remainder.length > 0) {
-        const characterCount = [...remainder].length;
-        await input.keyboard.pressSequence(
-          [
-            ...Array.from({ length: characterCount }, () => 'ArrowRight'),
-            ...Array.from({ length: characterCount }, () => 'Backspace'),
-          ],
-          { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
-        );
-        await waitUntilValue(
-          () => observeValue(target, automationProfile, name, scope),
-          (visible) => visible.length === 0,
-          {
-            description: `property ${JSON.stringify(name)} to clear before replacement`,
-          },
-        );
-      }
-    }
+    await clearFocusedField(
+      input,
+      inputAdapterKey(target, automationProfile, 'pointer'),
+      () => readValue(target, automationProfile, name, scope),
+      () => observeValue(target, automationProfile, name, scope),
+      `property ${JSON.stringify(name)}`,
+    );
     await input.keyboard.type(value, {
       intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS,
     });

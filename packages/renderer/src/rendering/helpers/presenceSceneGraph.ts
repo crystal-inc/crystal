@@ -1,6 +1,6 @@
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { SceneGraphLike } from '@repo/engine/scene';
+import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { GesturePresence } from '../../core/PresenceProvider';
 import {
   createEffectiveTransformFrame,
@@ -42,10 +42,9 @@ import { projectedSceneGraph } from './projectedSceneGraph';
  * Topology is untouched — presence overrides components of nodes that already
  * exist, and never adds, removes or reparents one. Preview HIERARCHY is
  * `LocalScene`'s business, so a consumer that wants both composes
- * `effectiveSceneGraph` underneath this. Pointing deliberately does NOT: a hit
- * test over the overlay would return ghost ids, and a ghost has no identity
- * outside the overlay for a selection to hold or an outline to be measured
- * from. That boundary predates this change and is unmoved by it.
+ * `effectiveSceneGraph` underneath this. Pointing uses the narrower component
+ * view in `drawnScene`, retaining committed identities and topology so ghosts
+ * cannot become selectable.
  *
  * LOCAL, and only local, because local is all that is DRAWN. Remote presence
  * reaches nothing that paints: `collectHoverChrome`, the selection collectors
@@ -97,6 +96,27 @@ export function presenceSceneGraph(
   });
 }
 
+/** Local component previews retain committed topology and selectable identities. */
+function localPointingGraph(
+  graph: SceneGraphLike,
+  localScene: LocalScene,
+): SceneGraphLike {
+  const nodes = new Map<string, BaseNode | undefined>();
+  return projectedSceneGraph(graph, (id) => {
+    if (nodes.has(id)) return nodes.get(id);
+    const committed = graph.getNode(id);
+    const effective = committed ? localScene.getEffectiveNode(id) : undefined;
+    const node =
+      committed && effective
+        ? effective.parentId === committed.parentId
+          ? effective
+          : { ...effective, parentId: committed.parentId }
+        : undefined;
+    nodes.set(id, node);
+    return node;
+  });
+}
+
 /** The scene as drawn, plus the search that finds what the index misfiles. */
 export interface DrawnScene {
   readonly graph: SceneGraphLike;
@@ -106,22 +126,35 @@ export interface DrawnScene {
 /**
  * Everything a pointing question needs in order to be asked of the scene as it
  * is DRAWN: the graph above, and the stand-in index for the nodes a gesture has
- * carried away from where the real one files them.
+ * or a semantic layout preview carried away from the committed index.
  *
- * The two come back TOGETHER, from ONE reading of presence, because a graph
- * projected from one gesture frame and a candidate set built from another would
+ * The two come back together from the same presence and LocalScene read, because
+ * a graph projected from one preview and candidates built from another would
  * be the same two-pictures fault again in miniature. They are also useless
  * apart: the projection alone is never OFFERED the moved node, and the search
  * alone has nowhere to measure it.
  *
- * With nothing in flight the graph IS the input graph and the search is absent,
- * so pointing costs and answers exactly what it did before.
+ * With neither Presence overrides nor LocalScene previews, the input graph is
+ * returned unchanged and the extra candidate search is absent.
  */
 export function drawnScene(
   graph: SceneGraphLike,
   worldTransformCache: WorldTransformCache,
   presence: GesturePresence | null,
+  localScene?: LocalScene,
 ): DrawnScene {
-  const drawn = presenceSceneGraph(graph, worldTransformCache, presence);
-  return { graph: drawn, unindexed: liveGestureCandidates(drawn, presence) };
+  // Presence decodes transforms against their committed base. LocalScene also
+  // carries its rendering projection, so layering it underneath would apply a
+  // gesture twice. Semantic layout edits have no Presence and use local data.
+  const local =
+    !presence?.overrides.size && localScene && !localScene.isEmpty()
+      ? localScene
+      : undefined;
+  const drawn = local
+    ? localPointingGraph(graph, local)
+    : presenceSceneGraph(graph, worldTransformCache, presence);
+  return {
+    graph: drawn,
+    unindexed: liveGestureCandidates(drawn, presence, local?.overriddenIds()),
+  };
 }

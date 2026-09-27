@@ -14,6 +14,7 @@ import {
 } from '@test/_sceneTargetTestUtils';
 import { renderWithDoc } from '../../../../_test-utils';
 import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
+import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -106,16 +107,20 @@ describe('Auto Layout Properties multi-selection', () => {
         .getAttribute('aria-pressed'),
     ).toBe('false');
     expect(
-      screen.getByRole('button', { name: /Width sizing: Mixed/i }),
-    ).toBeTruthy();
+      screen.getByRole('combobox', { name: 'Width sizing' }).textContent,
+    ).toContain('Mixed');
     expect(
-      screen.getByRole('button', { name: /Height sizing: Mixed/i }),
-    ).toBeTruthy();
+      screen.getByRole('combobox', { name: 'Height sizing' }).textContent,
+    ).toContain('Mixed');
     expect((screen.getByLabelText('Gap') as HTMLInputElement).placeholder).toBe(
       'Mixed',
     );
     expect(
-      (screen.getByLabelText('Padding shorthand') as HTMLInputElement)
+      (screen.getByLabelText('Padding left and right') as HTMLInputElement)
+        .placeholder,
+    ).toBe('Mixed');
+    expect(
+      (screen.getByLabelText('Padding top and bottom') as HTMLInputElement)
         .placeholder,
     ).toBe('Mixed');
     expect(screen.getByRole('group', { name: 'Mixed alignment' })).toBeTruthy();
@@ -125,16 +130,35 @@ describe('Auto Layout Properties multi-selection', () => {
     expect(topLeft.getAttribute('aria-pressed')).toBe('false');
     expect((topLeft as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Wrap' })).toBeNull();
-    await user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
+    ).toBeNull();
     expect(
-      screen.getByRole('combobox', { name: 'Canvas stacking' }).textContent,
-    ).toContain('Mixed');
+      screen.queryByRole('combobox', { name: 'Canvas stacking' }),
+    ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Per-side padding' }));
+    expect(screen.queryByLabelText('Padding left and right')).toBeNull();
+    expect(screen.queryByLabelText('Padding top and bottom')).toBeNull();
+    const sideInputs = Array.from(
+      screen.getByText('Padding').parentElement!.querySelectorAll('input'),
+    ).filter((input) =>
+      input.getAttribute('aria-label')?.startsWith('Padding '),
+    );
+    expect(sideInputs.map((input) => input.getAttribute('aria-label'))).toEqual(
+      ['Padding left', 'Padding right', 'Padding top', 'Padding bottom'],
+    );
+    expect(sideInputs[0]!.parentElement!.parentElement).toBe(
+      sideInputs[1]!.parentElement!.parentElement,
+    );
+    expect(sideInputs[2]!.parentElement!.parentElement).toBe(
+      sideInputs[3]!.parentElement!.parentElement,
+    );
+    expect(sideInputs[0]!.parentElement!.parentElement).not.toBe(
+      sideInputs[2]!.parentElement!.parentElement,
+    );
     expect(
       (screen.getByLabelText('Padding top') as HTMLInputElement).placeholder,
     ).toBe('Mixed');
@@ -184,6 +208,25 @@ describe('Auto Layout Properties multi-selection', () => {
           .left,
       ).toBe(15);
     });
+
+    doc.undo.stopCapturing();
+    const beforePair = doc.undo.undoStackLength;
+    await user.click(screen.getByRole('button', { name: 'Combined padding' }));
+    const horizontalPair = screen.getByLabelText('Padding left and right');
+    expect(screen.queryByLabelText('Padding left')).toBeNull();
+    expect(screen.queryByLabelText('Padding right')).toBeNull();
+    expect(screen.queryByLabelText('Padding top')).toBeNull();
+    expect(screen.queryByLabelText('Padding bottom')).toBeNull();
+    await user.type(horizontalPair, '22{Enter}');
+    await waitFor(() => {
+      expect(
+        graph.getNode('horizontal')?.components.children?.flexLayout?.padding,
+      ).toEqual({ top: 10, right: 22, bottom: 10, left: 22 });
+      expect(
+        graph.getNode('vertical')?.components.children?.flexLayout?.padding,
+      ).toEqual({ top: 20, right: 22, bottom: 20, left: 22 });
+    });
+    expect(doc.undo.undoStackLength).toBe(beforePair + 1);
   });
 
   it('edits physical child sizing consistently across different parent directions', async () => {
@@ -245,19 +288,18 @@ describe('Auto Layout Properties multi-selection', () => {
     const undoBefore = doc.undo.undoStackLength;
 
     expect(
-      screen.getByRole('combobox', {
-        name: 'Layout child width sizing',
-      }).textContent,
+      screen.getByRole('combobox', { name: 'Width sizing' }).textContent,
     ).toContain('Fill');
-    expect(
-      screen.getByRole('combobox', {
-        name: 'Layout child height sizing',
-      }).textContent,
-    ).toContain('Fixed');
-
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
+    expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+      'Fill',
     );
+    // The wrapping horizontal parent makes cross-axis Fill unavailable, which
+    // leaves Height with only Fixed and so no sizing chevron at all.
+    expect(
+      screen.queryByRole('combobox', { name: 'Height sizing' }),
+    ).toBeNull();
+
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     await user.click(screen.getByRole('option', { name: 'Fixed' }));
 
     await waitFor(() => {
@@ -287,23 +329,23 @@ describe('Auto Layout Properties multi-selection', () => {
     ).toBe(40);
     expect(doc.undo.undoStackLength).toBe(undoBefore + 1);
 
+    // Rect children cannot Hug, so the second edit returns both to Fill.
     doc.undo.stopCapturing();
-    const beforeHug = doc.undo.undoStackLength;
-    await user.click(
-      screen.getByRole('combobox', { name: 'Layout child width sizing' }),
-    );
-    await user.click(screen.getByRole('option', { name: 'Hug' }));
+    const beforeFill = doc.undo.undoStackLength;
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
+    expect(screen.queryByRole('option', { name: 'Hug' })).toBeNull();
+    await user.click(screen.getByRole('option', { name: 'Fill' }));
     await waitFor(() => {
       expect(
         graph.getNode('horizontal-child')?.components.layoutChild?.sizing
           .horizontal,
-      ).toBe('hug');
+      ).toBe('fill');
       expect(
         graph.getNode('vertical-child')?.components.layoutChild?.sizing
           .horizontal,
-      ).toBe('hug');
+      ).toBe('fill');
     });
-    expect(doc.undo.undoStackLength).toBe(beforeHug + 1);
+    expect(doc.undo.undoStackLength).toBe(beforeFill + 1);
 
     doc.undo.stopCapturing();
     const beforeMin = doc.undo.undoStackLength;
@@ -373,5 +415,96 @@ describe('Auto Layout Properties multi-selection', () => {
       screen.queryByRole('button', { name: 'Horizontal layout' }),
     ).toBeNull();
     expect(screen.queryByRole('button', { name: 'No layout' })).toBeNull();
+  });
+});
+
+async function renderSpacingPair(
+  first: FlexLayout['distribution'],
+  second: FlexLayout['distribution'],
+) {
+  const utils = await renderWithDoc(
+    <PropertyPanelSelectionHarness
+      ids={['first', 'second']}
+      component={AutoLayoutDetails}
+    />,
+    {
+      setup: (workspace) => {
+        const graph = attachLiveTestScene(workspace).sceneGraph;
+        for (const [id, distribution] of [
+          ['first', first],
+          ['second', second],
+        ] as const) {
+          graph.addNode({
+            ...createTestNode('frame', {
+              children: {
+                clipContent: true,
+                flexLayout: { ...horizontal, wrap: false, distribution },
+              },
+            }),
+            id,
+          });
+        }
+      },
+    },
+  );
+  const graph = utils.doc.getPages()[0]!.sceneGraph;
+  const readModes = () =>
+    ['first', 'second'].map(
+      (id) =>
+        graph.getNode(id)?.components.children?.flexLayout?.distribution.mode,
+    );
+  return { ...utils, readModes };
+}
+
+describe('Auto Layout multi-selection gap spacing', () => {
+  it.each([
+    [
+      'equal fixed gaps',
+      { mode: 'packed', gap: 8 },
+      { mode: 'packed', gap: 8 },
+    ],
+    [
+      'mixed fixed gaps',
+      { mode: 'packed', gap: 8 },
+      { mode: 'packed', gap: 12 },
+    ],
+    ['mixed gap modes', { mode: 'packed', gap: 8 }, { mode: 'around', gap: 8 }],
+  ] as const)(
+    'typing Auto into Gap switches every frame to auto spacing (%s)',
+    async (_case, first, second) => {
+      const { user, readModes } = await renderSpacingPair(first, second);
+      const input = screen.getByLabelText('Gap') as HTMLInputElement;
+
+      await user.click(input);
+      await waitFor(() => expect(document.activeElement).toBe(input));
+      await user.clear(input);
+      await user.type(input, 'Auto');
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => expect(readModes()).toEqual(['between', 'between']));
+    },
+  );
+
+  it('shows Auto gap when every frame auto-spaces with different modes', async () => {
+    await renderSpacingPair(
+      { mode: 'between', gap: 8 },
+      { mode: 'around', gap: 12 },
+    );
+
+    const gap = screen.getByLabelText('Gap') as HTMLInputElement;
+    expect(gap.value).toBe('Auto');
+    expect(gap.placeholder).not.toBe('Mixed');
+    expect(
+      screen.getByRole('combobox', { name: 'Gap mode' }).textContent,
+    ).toContain('Auto');
+    expect(
+      screen.getByRole('combobox', { name: 'Spacing' }).textContent,
+    ).toContain('Mixed');
+    const grid = screen.getByRole('group', { name: /alignment/i });
+    expect(
+      Array.from(grid.querySelectorAll('button')).map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Top alignment', 'Center alignment', 'Bottom alignment']);
   });
 });

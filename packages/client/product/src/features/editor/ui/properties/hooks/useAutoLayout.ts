@@ -208,6 +208,10 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
     setGap: (gap: number) =>
       write(editLabelFor('gap'), { distribution: { gap } }),
     gapEdit: liveEdit.binding('gap', (gap) => ({ distribution: { gap } })),
+    counterAxisGapEdit: counterAxisLiveEdit.binding(
+      'counterAxisSpacing',
+      (gap) => ({ counterAxis: { gap } }),
+    ),
     setWrap: (wrap: boolean) => write(editLabelFor('wrap'), { wrap }),
     setCounterAxisSpacing: (gap: number | undefined) =>
       counterAxisLiveEdit.write(editLabelFor('counterAxisSpacing'), {
@@ -225,6 +229,12 @@ export function useAutoLayout(targets: readonly ResolvedSceneTarget[]) {
       write(editLabelFor('stacking'), { stacking }),
     setPaddingTop: (top: number) =>
       write(editLabelFor('paddingTop'), { padding: { top } }),
+    paddingHorizontalEdit: liveEdit.binding('padding', (value) => ({
+      padding: { left: value, right: value },
+    })),
+    paddingVerticalEdit: liveEdit.binding('padding', (value) => ({
+      padding: { top: value, bottom: value },
+    })),
     paddingTopEdit: liveEdit.binding('paddingTop', (top) => ({
       padding: { top },
     })),

@@ -867,3 +867,66 @@ fn selection_contour_uses_hover_vertex_layout_without_shifting_later_records() {
     bytes.truncate(at+CHROME_HOVER_VERTEX_RECORD_SIZE-1);
     assert_eq!(decode_chrome(&bytes),Err(DeltaError::Truncated));
 }
+
+#[test]
+fn auto_layout_marks_decode_all_kinds_and_reject_truncation() {
+    let mut bytes = vec![0; 40];
+    bytes[36..38].copy_from_slice(&5u16.to_le_bytes());
+    for kind in 0..5u8 {
+        for value in [-10.5f32, 20.0, 5.0, -7.25, 9.0, 11.0, -3.0, 8.0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0x0d99ffffu32.to_le_bytes());
+        bytes.extend_from_slice(&[kind, kind % 2, 0, 0]);
+    }
+    let state = decode_chrome(&bytes).unwrap();
+    assert_eq!(state.auto_layout_marks.len(), 5);
+    for (i, mark) in state.auto_layout_marks.iter().enumerate() {
+        assert_eq!(
+            mark.points,
+            [(-10.5, 20.0), (5.0, -7.25), (9.0, 11.0), (-3.0, 8.0)]
+        );
+        assert_eq!(mark.color, 0x0d99ffff);
+        assert_eq!(mark.emphasized, i % 2 == 1);
+        assert_eq!(
+            mark.kind,
+            [
+                ChromeAutoLayoutMarkKind::ContentDash,
+                ChromeAutoLayoutMarkKind::GapBand,
+                ChromeAutoLayoutMarkKind::GapHandle,
+                ChromeAutoLayoutMarkKind::PaddingHandle,
+                ChromeAutoLayoutMarkKind::InsertionSlot
+            ][i]
+        );
+    }
+    bytes.pop();
+    assert!(matches!(decode_chrome(&bytes), Err(DeltaError::Truncated)));
+}
+
+#[test]
+fn auto_layout_discards_unknown_and_nonfinite_marks_without_losing_later_marks() {
+    let mut bytes = vec![0; 40];
+    bytes[36..38].copy_from_slice(&3u16.to_le_bytes());
+    for kind in [255u8, 0, 4] {
+        for value in [
+            if kind == 0 { f32::NAN } else { 1.0 },
+            2.0,
+            3.0,
+            4.0,
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+        ] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0x0d99ffffu32.to_le_bytes());
+        bytes.extend_from_slice(&[kind, 1, 0, 0]);
+    }
+    let state = decode_chrome(&bytes).unwrap();
+    assert_eq!(state.auto_layout_marks.len(), 1);
+    assert_eq!(
+        state.auto_layout_marks[0].kind,
+        ChromeAutoLayoutMarkKind::InsertionSlot
+    );
+}

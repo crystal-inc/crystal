@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { Properties } from '../index';
 
 const IOS_SMOOTHING = 60;
 
@@ -25,7 +26,7 @@ export function SmoothingSlider({
   return (
     <div className='px-1 pt-3'>
       <div className='mb-2 flex items-center justify-between'>
-        <span className='text-label text-foreground-muted'>Smoothing</span>
+        <Properties.Label>Smoothing</Properties.Label>
         <span className='text-label tabular-nums text-foreground'>
           {value}%
         </span>

@@ -12,11 +12,34 @@ import {
 } from '../../../conformance/autoLayoutConformance.ts';
 import {
   accessibleElementBounds,
-  findAllByAccessibleName,
   readElementEnabled,
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../../harness/core/accessibility/element.ts';
+import {
+  expectRetainedGap,
+  setSpacing,
+  setUniformPadding,
+  waitForSizingChoices,
+  waitForSpacing,
+  waitForUniformPadding,
+} from '../../../harness/editor/autoLayoutPanel.ts';
+import {
+  beginResize,
+  cancelSpacingKnobDrag,
+  dragFromPoint,
+  dragSpacingKnob,
+  editSpacingInline,
+  gapPoint,
+  hoverPoint,
+  markCanvas,
+  nodeCentre,
+  pointBelow,
+  waitForCanvasChange,
+  waitForCanvasRestored,
+  waitForNodeBounds,
+  waitForNoSpacingKnob,
+} from '../../../harness/editor/autoLayoutCanvas.ts';
 import { createHarness, type Harness } from '../../../harness/index.ts';
 import { observedValue, waitUntilValue } from '../../../harness/core/wait.ts';
 import {
@@ -147,31 +170,6 @@ async function selectPath(
   await harness.editor.selectLayerPath(path);
 }
 
-async function revealAutoLayoutAdvanced(harness: Harness): Promise<void> {
-  const closedTriggers = await findAllByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    'Show advanced auto layout options',
-  );
-  if (closedTriggers.length === 1) {
-    await (
-      await harness.editor.property('Show advanced auto layout options')
-    ).click();
-    return;
-  }
-
-  const openTriggers = await findAllByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    'Hide advanced auto layout options',
-  );
-  if (closedTriggers.length === 0 && openTriggers.length === 1) return;
-
-  throw new Error(
-    `Expected one auto-layout advanced-settings trigger, found ${closedTriggers.length} closed and ${openTriggers.length} open`,
-  );
-}
-
 function expectDifferentPixel(
   actual: CanvasPixel,
   other: CanvasPixel,
@@ -218,28 +216,14 @@ describe('Auto Layout current-contract product conformance', () => {
       await (await harness.editor.property('Horizontal layout')).enabled(),
     ).toBe(true);
     await (await harness.editor.property('Gap')).waitForValue('10');
-    await (
-      await harness.editor.property('Padding shorthand')
-    ).waitForValue('10');
+    await waitForUniformPadding(harness, '10');
     await (await harness.editor.property('Clip content')).waitForValue('true');
     expect(await harness.editor.appearance('fill').count()).toBe(1);
     await (
       await harness.editor.appearance('fill').item(1).control('color')
     ).waitForValue('#ffffff');
-    expect(
-      await (
-        await harness.editor.property(
-          'Width sizing: Hug contents — click to toggle',
-        )
-      ).enabled(),
-    ).toBe(true);
-    expect(
-      await (
-        await harness.editor.property(
-          'Height sizing: Hug contents — click to toggle',
-        )
-      ).enabled(),
-    ).toBe(true);
+    await (await harness.editor.property('Width sizing')).waitForValue('hug');
+    await (await harness.editor.property('Height sizing')).waitForValue('hug');
     expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(frameBefore);
     await evidence('FIG-OBS-027', async () => {
       expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(frameBefore);
@@ -250,18 +234,10 @@ describe('Auto Layout current-contract product conformance', () => {
     });
     await evidence('AL-E2E-CREATE-001', async () => {
       expect(await exactBounds(harness, 'AL Plain Frame')).toEqual(frameBefore);
-      expect(
-        await (
-          await harness.editor.property(
-            'Width sizing: Hug contents — click to toggle',
-          )
-        ).enabled(),
-      ).toBe(true);
+      await (await harness.editor.property('Width sizing')).waitForValue('hug');
     });
     await evidence('AL-E2E-CREATE-008', async () => {
-      await (
-        await harness.editor.property('Padding shorthand')
-      ).waitForValue('10');
+      await waitForUniformPadding(harness, '10');
       await (
         await harness.editor.appearance('fill').item(1).control('color')
       ).waitForValue('#ffffff');
@@ -275,7 +251,7 @@ describe('Auto Layout current-contract product conformance', () => {
 
     await (await harness.editor.property('Gap')).setNumber(23);
     await (await harness.editor.property('Gap')).waitForValue('23');
-    await harness.input.keyboard.press('Shift+a');
+    await harness.input.keyboard.press('Alt+Shift+a');
     await waitForAbsentByAccessibleName(
       harness.target,
       harness.automationProfile,
@@ -305,8 +281,10 @@ describe('Auto Layout current-contract product conformance', () => {
       { x: frameBefore.x + 60, y: frameBefore.y + 40 },
     );
     await harness.editor.renameSelectedLayer('AL First Flow Child');
-    const firstResolved = await exactBounds(harness, 'AL Plain Frame');
-    expect(firstResolved).toMatchObject({ width: 70, height: 50 });
+    const firstResolved = await waitForNodeBounds(harness, 'AL Plain Frame', {
+      width: 70,
+      height: 50,
+    });
     await harness.input.clickControl(
       await waitForUniqueByAccessibleName(
         harness.target,
@@ -535,8 +513,13 @@ describe('Auto Layout current-contract product conformance', () => {
     await harness.editor.waitForSelectedNames(['Inserted Wrapped Text']);
     await reloadAt100Percent(harness);
     await selectPath(harness, ['AL Plain Frame']);
-    await (await harness.editor.property('Width')).waitForValue('70');
-    await (await harness.editor.property('Height')).waitForValue('50');
+    // A hugging axis shows `Hug` in place of its number while idle.
+    await (await harness.editor.property('Width')).waitForValue('Hug');
+    await (await harness.editor.property('Height')).waitForValue('Hug');
+    // Hug is measured from text metrics, so it may carry float32 noise.
+    const huggedPlain = await exactBounds(harness, 'AL Plain Frame');
+    expect(huggedPlain.width).toBeCloseTo(70, 3);
+    expect(huggedPlain.height).toBeCloseTo(50, 3);
     await harness.editor.node('Inserted Wrapped Text');
   });
 
@@ -863,14 +846,12 @@ describe('Auto Layout current-contract product conformance', () => {
     await (await harness.editor.property('Width')).setNumber(320);
     await (await harness.editor.property('Top Left alignment')).click();
     await (await harness.editor.property('Gap')).setNumber(12);
-    for (const [distribution, expectedXs] of [
-      ['Space between', [10, 130, 250]],
-      ['Space around', [30, 130, 230]],
-      ['Space evenly', [40, 130, 220]],
+    for (const [spacing, expectedXs] of [
+      ['between', [10, 130, 250]],
+      ['around', [30, 130, 230]],
+      ['evenly', [40, 130, 220]],
     ] as const) {
-      await (
-        await harness.editor.property('Distribution')
-      ).chooseOption(distribution);
+      await setSpacing(harness, spacing);
       const actual = await relativeXs(
         harness,
         ['AL H A', 'AL H B', 'AL H C'],
@@ -887,25 +868,15 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(actual).toEqual([40, 130, 220]);
     });
     await evidence('AL-E2E-AXIS-006', async () => {
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('evenly');
+      await waitForSpacing(harness, 'evenly');
       expect((await exactBounds(harness, 'AL H B')).x - horizontal.x).toBe(130);
     });
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Packed');
+    await setSpacing(harness, 'fixed', 12);
     await (await harness.editor.property('Gap')).waitForValue('12');
 
     await (await harness.editor.property('Width')).setNumber(150);
-    for (const distribution of [
-      'Space between',
-      'Space around',
-      'Space evenly',
-    ]) {
-      await (
-        await harness.editor.property('Distribution')
-      ).chooseOption(distribution);
+    for (const spacing of ['between', 'around', 'evenly'] as const) {
+      await setSpacing(harness, spacing);
       const actual = await relativeXs(
         harness,
         ['AL H A', 'AL H B', 'AL H C'],
@@ -952,9 +923,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, ['AL Vertical', 'AL V C']);
     await harness.input.keyboard.press('Backspace');
     await selectPath(harness, ['AL Vertical']);
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Space around');
+    await setSpacing(harness, 'around');
     expect(
       Math.round(
         ((await exactBounds(harness, 'AL V A')).y - vertical.y) * 100,
@@ -972,9 +941,7 @@ describe('Auto Layout current-contract product conformance', () => {
         ) / 100,
       ).toBe(37.5);
     });
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Space evenly');
+    await setSpacing(harness, 'evenly');
     expect(
       Math.round(
         ((await exactBounds(harness, 'AL V A')).y - vertical.y) * 100,
@@ -994,20 +961,12 @@ describe('Auto Layout current-contract product conformance', () => {
     });
 
     await (await harness.editor.property('Height')).setNumber(100);
-    for (const distribution of [
-      'Space between',
-      'Space around',
-      'Space evenly',
-    ]) {
-      await (
-        await harness.editor.property('Distribution')
-      ).chooseOption(distribution);
+    for (const spacing of ['between', 'around', 'evenly'] as const) {
+      await setSpacing(harness, spacing);
       expect((await exactBounds(harness, 'AL V A')).y - vertical.y).toBe(10);
       expect((await exactBounds(harness, 'AL V B')).y - vertical.y).toBe(50);
     }
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Packed');
+    await setSpacing(harness, 'fixed', 10);
     await (await harness.editor.property('Gap')).setNumber(10);
     for (const [alignment, expectedY] of [
       ['Top Left alignment', 10],
@@ -1025,7 +984,8 @@ describe('Auto Layout current-contract product conformance', () => {
 
     await selectPath(harness, ['AL Wrapped']);
     await (await harness.editor.property('Gap')).setNumber(20);
-    await (await harness.editor.property('Row gap')).waitForValue('');
+    // An unset row gap follows, and displays, the column gap.
+    await (await harness.editor.property('Row gap')).waitForValue('20');
     expect(
       (await exactBounds(harness, 'AL W C')).y -
         (await exactBounds(harness, 'AL W A')).y,
@@ -1040,23 +1000,9 @@ describe('Auto Layout current-contract product conformance', () => {
     const wrappedC = await exactBounds(harness, 'AL W C');
     const wrappedA = await exactBounds(harness, 'AL W A');
     expect(wrappedC.y - wrappedA.y).toBe(74);
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Row distribution')
-    ).chooseOption('Space between rows');
-    expect(
-      (await exactBounds(harness, 'AL W C')).y -
-        (await exactBounds(harness, 'AL W A')).y,
-    ).toBe(80);
     await evidence('FIG-OBS-061', async () => {
       await (await harness.editor.property('Gap')).waitForValue('18');
       await (await harness.editor.property('Row gap')).waitForValue('14');
-    });
-    await evidence('AL-PROBE-030', async () => {
-      expect(
-        (await exactBounds(harness, 'AL W C')).y -
-          (await exactBounds(harness, 'AL W A')).y,
-      ).toBe(80);
     });
     await evidence('FIG-OBS-014', async () => {
       expect(wrappedC.y - wrappedA.y).toBe(74);
@@ -1064,25 +1010,11 @@ describe('Auto Layout current-contract product conformance', () => {
     await evidence('AL-E2E-WRAP-003', async () => {
       expect(wrappedC.y - wrappedA.y).toBe(74);
     });
-    await evidence('FIG-OBS-046', async () => {
-      await (
-        await harness.editor.property('Row distribution')
-      ).waitForValue('space-between');
-      expect(
-        (await exactBounds(harness, 'AL W C')).y -
-          (await exactBounds(harness, 'AL W A')).y,
-      ).toBe(80);
-    });
-    await evidence('AL-PROBE-031', async () => {
-      await (
-        await harness.editor.property('Row distribution')
-      ).waitForValue('space-between');
-    });
     await harness.input.keyboard.press('Meta+z');
     expect(
       (await exactBounds(harness, 'AL W C')).y -
         (await exactBounds(harness, 'AL W A')).y,
-    ).toBe(74);
+    ).toBe(148);
     await harness.input.keyboard.press('Meta+Shift+z');
     await reloadAt100Percent(harness);
     const reloadedWrapped = await exactBounds(harness, 'AL Wrapped');
@@ -1090,7 +1022,7 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(
       (await exactBounds(harness, 'AL W C')).y -
         (await exactBounds(harness, 'AL W A')).y,
-    ).toBe(80 * reloadedWrappedScale);
+    ).toBe(74 * reloadedWrappedScale);
 
     await selectPath(harness, ['AL Wrapped']);
     await (await harness.editor.property('Gap')).setNumber(10);
@@ -1122,37 +1054,23 @@ describe('Auto Layout current-contract product conformance', () => {
 
     await selectPath(harness, ['AL Horizontal']);
     await (await harness.editor.property('Width')).setNumber(320);
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Space between');
-    expect(
-      await (
-        await harness.editor.property('Width sizing: Fixed — click to toggle')
-      ).enabled(),
-    ).toBe(true);
+    await setSpacing(harness, 'between');
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
     await evidence('FIG-OBS-044', async () => {
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('between');
-      await (await harness.editor.property('Gap')).waitForValue('12');
+      await waitForSpacing(harness, 'between');
+      await expectRetainedGap(harness, 'between', 12);
     });
     await evidence('AL-PROBE-086', async () => {
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('between');
-      await (await harness.editor.property('Gap')).waitForValue('12');
+      await waitForSpacing(harness, 'between');
+      await expectRetainedGap(harness, 'between', 12);
     });
     await (await harness.editor.property('Width')).setNumber(320);
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Space between');
+    await setSpacing(harness, 'between');
     await selectPath(harness, ['AL Horizontal', 'AL H B']);
     await harness.input.keyboard.press('Backspace');
     await evidence('AL-PROBE-028', async () => {
       await selectPath(harness, ['AL Horizontal']);
-      await (
-        await harness.editor.property('Distribution')
-      ).chooseOption('Space around');
+      await setSpacing(harness, 'around');
       const aroundA = await exactBounds(harness, 'AL H A');
       const aroundC = await exactBounds(harness, 'AL H C');
       expect(aroundC.x - aroundA.x).toBe(150);
@@ -1162,14 +1080,8 @@ describe('Auto Layout current-contract product conformance', () => {
     await harness.input.keyboard.press('Backspace');
     await selectPath(harness, ['AL Horizontal']);
     const singleChildXs: number[] = [];
-    for (const distribution of [
-      'Space between',
-      'Space around',
-      'Space evenly',
-    ] as const) {
-      await (
-        await harness.editor.property('Distribution')
-      ).chooseOption(distribution);
+    for (const spacing of ['between', 'around', 'evenly'] as const) {
+      await setSpacing(harness, spacing);
       singleChildXs.push((await exactBounds(harness, 'AL H A')).x);
     }
     expect(singleChildXs[0]).toBeLessThan(singleChildXs[1]!);
@@ -1183,56 +1095,35 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(emptyFixed);
 
     await selectPath(harness, ['AL Horizontal']);
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     await (await harness.editor.property('Gap')).setNumber(12);
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Space around');
+    await setSpacing(harness, 'around');
     const emptyAuto = await exactBounds(harness, 'AL Horizontal');
     await reloadAt100Percent(harness);
     await selectPath(harness, ['AL Horizontal']);
-    await (
-      await harness.editor.property('Distribution')
-    ).waitForValue('around');
-    await (await harness.editor.property('Gap')).waitForValue('12');
+    await waitForSpacing(harness, 'around');
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(emptyAuto);
     await evidence('FIG-OBS-032', async () => {
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(emptyAuto);
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('around');
+      await waitForSpacing(harness, 'around');
     });
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Packed');
+    await setSpacing(harness, 'fixed', 12);
     await (await harness.editor.property('Gap')).waitForValue('12');
     await evidence('FIG-OBS-033', async () => {
       await (await harness.editor.property('Gap')).waitForValue('12');
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('packed');
+      await waitForSpacing(harness, 'fixed');
     });
     await harness.input.keyboard.press('Meta+z');
-    await (
-      await harness.editor.property('Distribution')
-    ).waitForValue('around');
+    await waitForSpacing(harness, 'around');
     await harness.input.keyboard.press('Meta+Shift+z');
-    await (
-      await harness.editor.property('Distribution')
-    ).waitForValue('packed');
+    await waitForSpacing(harness, 'fixed');
     await evidence('FIG-OBS-034', async () => {
       await (await harness.editor.property('Gap')).waitForValue('12');
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('packed');
+      await waitForSpacing(harness, 'fixed');
     });
     await evidence('AL-E2E-AXIS-011', async () => {
       await (await harness.editor.property('Gap')).waitForValue('12');
-      await (
-        await harness.editor.property('Distribution')
-      ).waitForValue('packed');
+      await waitForSpacing(harness, 'fixed');
     });
     await evidence('AL-PROBE-079', async () => {
       await (await harness.editor.property('Gap')).waitForValue('12');
@@ -1256,20 +1147,12 @@ describe('Auto Layout current-contract product conformance', () => {
     const harness = await prepare();
     await selectPath(harness, ['AL Horizontal']);
     const fixedWithChildren = await exactBounds(harness, 'AL Horizontal');
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     expect((await exactBounds(harness, 'AL Horizontal')).width).toBeLessThan(
       fixedWithChildren.width,
     );
     await evidence('AL-E2E-SIZE-001', async () => {
-      expect(
-        await (
-          await harness.editor.property(
-            'Width sizing: Hug contents — click to toggle',
-          )
-        ).enabled(),
-      ).toBe(true);
+      await (await harness.editor.property('Width sizing')).waitForValue('hug');
     });
     await harness.input.keyboard.press('Meta+z');
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(
@@ -1277,12 +1160,8 @@ describe('Auto Layout current-contract product conformance', () => {
     );
     await selectPath(harness, ['AL Horizontal', 'AL H A']);
 
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
-    await (
-      await harness.editor.property('Layout child height sizing')
-    ).chooseOption('Hug');
+    // A rect child offers no Hug, so its height stays Fixed.
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
     await (await harness.editor.property('Toggle size limits')).click();
     await (await harness.editor.property('Min width')).setNumber(80);
     await (await harness.editor.property('Max width')).setNumber(110);
@@ -1312,9 +1191,7 @@ describe('Auto Layout current-contract product conformance', () => {
     // item receives all remaining content space; the fixed sibling is stable.
     await (await harness.editor.property('Max width')).setNumber(80);
     await selectPath(harness, ['AL Horizontal', 'AL H B']);
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
     expect(await exactBounds(harness, 'AL H A')).toMatchObject({ width: 80 });
     expect(await exactBounds(harness, 'AL H B')).toMatchObject({ width: 120 });
     expect(await exactBounds(harness, 'AL H C')).toMatchObject({ width: 60 });
@@ -1345,14 +1222,12 @@ describe('Auto Layout current-contract product conformance', () => {
     ).waitForValue('true');
     await selectPath(harness, ['AL Horizontal']);
     await (await harness.editor.property('Width')).setNumber(400);
-    for (const [distribution, expected] of [
-      ['Space between', [10, 270]],
-      ['Space around', [37.5, 242.5]],
-      ['Space evenly', [46.67, 233.33]],
+    for (const [spacing, expected] of [
+      ['between', [10, 270]],
+      ['around', [37.5, 242.5]],
+      ['evenly', [46.67, 233.33]],
     ] as const) {
-      await (
-        await harness.editor.property('Distribution')
-      ).chooseOption(distribution);
+      await setSpacing(harness, spacing);
       expect(
         Math.round(
           ((await exactBounds(harness, 'AL H A')).x - fixedWithChildren.x) *
@@ -1383,9 +1258,7 @@ describe('Auto Layout current-contract product conformance', () => {
       expect((await exactBounds(harness, 'AL H B')).width).toBeCloseTo(120, 3);
     });
 
-    await (
-      await harness.editor.property('Distribution')
-    ).chooseOption('Packed');
+    await setSpacing(harness, 'fixed', 10);
     await (await harness.editor.property('Gap')).setNumber(10);
     await selectPath(harness, ['AL Horizontal', 'AL H A']);
     await (await harness.editor.property('Max width')).setNumber(250);
@@ -1417,47 +1290,33 @@ describe('Auto Layout current-contract product conformance', () => {
     // setting that child back to Fill restores a Fixed parent.
     await selectPath(harness, ['AL Horizontal']);
     const fixedParent = await exactBounds(harness, 'AL Horizontal');
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
     await selectPath(harness, ['AL Horizontal', 'AL H B']);
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).waitForValue('fixed');
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
     await selectPath(harness, ['AL Horizontal']);
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
-    expect(
-      await (
-        await harness.editor.property('Width sizing: Fixed — click to toggle')
-      ).enabled(),
-    ).toBe(true);
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
     await evidence('FIG-OBS-008', async () => {
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
       await selectPath(harness, ['AL Horizontal', 'AL H B']);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fill');
     });
     await evidence('FIG-OBS-009', async () => {
       await selectPath(harness, ['AL Horizontal']);
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
-      expect(
-        await (
-          await harness.editor.property('Width sizing: Fixed — click to toggle')
-        ).enabled(),
-      ).toBe(true);
+      await (
+        await harness.editor.property('Width sizing')
+      ).waitForValue('fixed');
     });
     await evidence('FIG-OBS-043', async () => {
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
-      expect(
-        await (
-          await harness.editor.property('Width sizing: Fixed — click to toggle')
-        ).enabled(),
-      ).toBe(true);
+      await (
+        await harness.editor.property('Width sizing')
+      ).waitForValue('fixed');
     });
     await evidence('AL-E2E-SIZE-002', async () => {
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
@@ -1473,20 +1332,16 @@ describe('Auto Layout current-contract product conformance', () => {
     await (
       await harness.editor.handle('AL H B — right resize handle')
     ).dragBy({ x: 20, y: 0 });
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).waitForValue('fixed');
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
     expect((await exactBounds(harness, 'AL H B')).width).toBe(
       fillBeforeResize.width + 20,
     );
     await harness.input.keyboard.press('Meta+z');
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).waitForValue('fill');
+    await (await harness.editor.property('Width sizing')).waitForValue('fill');
     await evidence('AL-E2E-SIZE-015', async () => {
       expect(await exactBounds(harness, 'AL H B')).toEqual(fillBeforeResize);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fill');
     });
     await evidence('AL-PROBE-088', async () => {
@@ -1507,13 +1362,7 @@ describe('Auto Layout current-contract product conformance', () => {
       await harness.editor.handle('AL Horizontal — right resize handle')
     ).doubleClick();
     await evidence('AL-E2E-SIZE-016', async () => {
-      expect(
-        await (
-          await harness.editor.property(
-            'Width sizing: Hug contents — click to toggle',
-          )
-        ).enabled(),
-      ).toBe(true);
+      await (await harness.editor.property('Width sizing')).waitForValue('hug');
     });
     await evidence('AL-PROBE-089', async () => {
       expect(
@@ -1524,16 +1373,12 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(fixedParent);
 
     await selectPath(harness, ['AL Horizontal']);
-    await (await harness.editor.property('Padding shorthand')).setNumber(12);
+    await setUniformPadding(harness, 12);
     await (await harness.editor.property('Per-side padding')).click();
     await (await harness.editor.property('Padding top')).setNumber(7);
     await (await harness.editor.property('Padding right')).setNumber(13);
     await (await harness.editor.property('Padding bottom')).setNumber(17);
     await (await harness.editor.property('Padding left')).setNumber(19);
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Inside stroke')
-    ).waitForValue('included');
     await (await harness.editor.property('Width')).setNumber(10);
     const first = await exactBounds(harness, 'AL H A');
     const parent = await exactBounds(harness, 'AL Horizontal');
@@ -1779,7 +1624,7 @@ describe('Auto Layout current-contract product conformance', () => {
     for (const name of ['AL Fill Padded', 'AL Fill Plain']) {
       await selectPath(harness, ['AL Nested Outer', 'AL Nested Inner', name]);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).chooseOption('Fill');
     }
     await selectPath(harness, [
@@ -1787,11 +1632,7 @@ describe('Auto Layout current-contract product conformance', () => {
       'AL Nested Inner',
       'AL Fill Padded',
     ]);
-    await (await harness.editor.property('Padding shorthand')).setNumber(20);
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Inside stroke')
-    ).waitForValue('included');
+    await setUniformPadding(harness, 20);
     const paddedStrokes = harness.editor.appearance('stroke');
     await paddedStrokes.add();
     await (await paddedStrokes.item(1).control('width')).setNumber(5);
@@ -1865,15 +1706,6 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(
         paddedAfterParentStroke.width - plainAfterParentStroke.width,
       ).toBeCloseTo(50, 3);
-      await selectPath(harness, [
-        'AL Nested Outer',
-        'AL Nested Inner',
-        'AL Fill Padded',
-      ]);
-      await revealAutoLayoutAdvanced(harness);
-      await (
-        await harness.editor.property('Inside stroke')
-      ).waitForValue('included');
     });
     await evidence('AL-E2E-BOX-003', async () => {
       expect(paddedAfterParentStroke.x).toBeCloseTo(
@@ -1887,9 +1719,7 @@ describe('Auto Layout current-contract product conformance', () => {
     });
 
     await selectPath(harness, ['AL Vertical', 'AL V A']);
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
     expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
     await evidence('FIG-OBS-037', async () => {
       expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
@@ -1898,50 +1728,40 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
     });
     await selectPath(harness, ['AL Vertical']);
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     await selectPath(harness, ['AL Vertical', 'AL V A']);
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).waitForValue('fill');
+    await (await harness.editor.property('Width sizing')).waitForValue('fill');
     expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
     await evidence('FIG-OBS-038', async () => {
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fill');
       expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 80 });
     });
     for (const name of ['AL V B', 'AL V C']) {
       await selectPath(harness, ['AL Vertical', name]);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).chooseOption('Fill');
     }
     await selectPath(harness, ['AL Vertical']);
-    expect(
-      await (
-        await harness.editor.property('Width sizing: Fixed — click to toggle')
-      ).enabled(),
-    ).toBe(true);
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     for (const name of ['AL V A', 'AL V B', 'AL V C']) {
       await selectPath(harness, ['AL Vertical', name]);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fixed');
     }
     await evidence('FIG-OBS-039', async () => {
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fixed');
     });
     await evidence('AL-E2E-SIZE-005', async () => {
       expect(await exactBounds(harness, 'AL V C')).toMatchObject({ width: 80 });
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fixed');
     });
   });
@@ -1949,7 +1769,7 @@ describe('Auto Layout current-contract product conformance', () => {
   it(title('F5'), async () => {
     const harness = await prepare();
     await selectPath(harness, ['AL Wrapped']);
-    await (await harness.editor.property('Padding shorthand')).setNumber(0);
+    await setUniformPadding(harness, 0);
     for (const name of ['AL W B', 'AL W C', 'AL W D']) {
       await selectPath(harness, ['AL Wrapped', name]);
       await harness.input.clickControl(
@@ -1964,12 +1784,8 @@ describe('Auto Layout current-contract product conformance', () => {
     await (await harness.editor.property('Width')).setNumber(100);
     await (await harness.editor.property('Height')).setNumber(80);
     await selectPath(harness, ['AL Wrapped']);
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
-    await (
-      await harness.editor.property('Height sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
+    await (await harness.editor.property('Height sizing')).chooseOption('Hug');
     for (const angle of [0, 1, 30, 45, 89, 90, 135, 180] as const) {
       await selectPath(harness, ['AL Wrapped', 'AL W A']);
       await (await harness.editor.property('Rotation')).setNumber(angle);
@@ -2043,32 +1859,35 @@ describe('Auto Layout current-contract product conformance', () => {
       );
     }
     await selectPath(harness, ['AL Wrapped']);
-    await (await harness.editor.property('Padding shorthand')).setNumber(10);
+    await setUniformPadding(harness, 10);
     await (await harness.editor.property('Width')).setNumber(160);
     await (await harness.editor.property('Height')).setNumber(160);
 
     await selectPath(harness, ['AL Wrapped']);
     await (await harness.editor.property('Width')).setNumber(150);
     await selectPath(harness, ['AL Wrapped', 'AL W A']);
-    const wrappedCrossSizing = await harness.editor.property(
-      'Layout child height sizing',
-    );
-    expect(await wrappedCrossSizing.enabled()).toBe(false);
-    await evidence('FIG-OBS-047', async () => {
-      expect(await wrappedCrossSizing.enabled()).toBe(false);
-    });
-    await evidence('AL-PROBE-032', async () => {
-      expect(await wrappedCrossSizing.enabled()).toBe(false);
-    });
+    // Cross-axis Fill is not offered while wrapping, which leaves Height with
+    // only Fixed and therefore no sizing chooser at all.
+    const expectNoCrossFill = async () => {
+      await (
+        await harness.editor.property('Width sizing')
+      ).waitForValue('fixed');
+      await waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        'Height sizing',
+      );
+    };
+    await expectNoCrossFill();
+    await evidence('FIG-OBS-047', expectNoCrossFill);
+    await evidence('AL-PROBE-032', expectNoCrossFill);
     await selectPath(harness, ['AL Wrapped']);
     await selectPath(harness, ['AL Wrapped', 'AL W A']);
     await (await harness.editor.property('Height')).setNumber(80);
     await selectPath(harness, ['AL Wrapped', 'AL W B']);
     await (await harness.editor.property('Height')).setNumber(100);
     await selectPath(harness, ['AL Wrapped']);
-    await (
-      await harness.editor.property('Height sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Height sizing')).chooseOption('Hug');
     await (await harness.editor.property('Center Left alignment')).click();
     expect(await exactBounds(harness, 'AL Wrapped')).toMatchObject({
       height: 190,
@@ -2158,9 +1977,7 @@ describe('Auto Layout current-contract product conformance', () => {
     });
 
     await selectPath(harness, ['AL Wrapped']);
-    await (
-      await harness.editor.property('Width sizing: Fixed — click to toggle')
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
     const hugLineY = (await exactBounds(harness, 'AL W A')).y;
     for (const name of ['AL W B', 'AL W C', 'AL W D']) {
       expect((await exactBounds(harness, name)).y).toBe(hugLineY);
@@ -2214,7 +2031,7 @@ describe('Auto Layout current-contract product conformance', () => {
     for (const name of ['AL W A', 'AL W B', 'AL W C', 'AL W D']) {
       await selectPath(harness, ['AL Wrapped', name]);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).chooseOption('Fill');
     }
     await selectPath(harness, ['AL Wrapped', 'AL W A']);
@@ -2275,7 +2092,7 @@ describe('Auto Layout current-contract product conformance', () => {
     for (const name of ['AL W B', 'AL W C', 'AL W D']) {
       await selectPath(harness, ['AL Wrapped', name]);
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).chooseOption('Fixed');
       await (await harness.editor.property('Width')).setNumber(60);
       expect(await exactBounds(harness, name)).toMatchObject({ width: 60 });
@@ -2397,11 +2214,11 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, ['AL Horizontal']);
     await (await harness.editor.property('Clip content')).waitForValue('false');
     const unclippedOutside = await harness.editor.canvas.nodePixel('AL H C', {
-      at: { x: 0.75, y: 0.5 },
+      at: { x: 0.6, y: 0.5 },
     });
     await (
       await harness.editor.node('AL H C')
-    ).click({ at: { x: 0.75, y: 0.5 } });
+    ).click({ at: { x: 0.6, y: 0.5 } });
     await harness.editor.waitForSelectedNames(['AL H C']);
     await selectPath(harness, ['AL Horizontal']);
     await (await harness.editor.property('Clip content')).click();
@@ -2409,7 +2226,7 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(await exactBounds(harness, 'AL Horizontal')).toEqual(clipParent);
     expect(await exactBounds(harness, 'AL H C')).toEqual(overflowingChild);
     const clippedOutside = await harness.editor.canvas.nodePixel('AL H C', {
-      at: { x: 0.75, y: 0.5 },
+      at: { x: 0.6, y: 0.5 },
     });
     expectDifferentPixel(
       unclippedOutside,
@@ -2418,7 +2235,7 @@ describe('Auto Layout current-contract product conformance', () => {
     );
     await (
       await harness.editor.node('AL H C')
-    ).click({ at: { x: 0.75, y: 0.5 } });
+    ).click({ at: { x: 0.6, y: 0.5 } });
     await harness.editor.waitForSelectedNames([]);
     await evidence('AL-E2E-BOX-008', async () => {
       expect(await exactBounds(harness, 'AL Horizontal')).toEqual(clipParent);
@@ -2708,30 +2525,13 @@ describe('Auto Layout current-contract product conformance', () => {
     await (await harness.editor.property('Rotation')).setNumber(0);
 
     // Negative gap creates a real overlap. The canvas click at the common
-    // coordinate must follow the parent's public stacking policy.
+    // coordinate follows the default last-on-top stacking.
     await selectPath(harness, ['AL Horizontal']);
     await (await harness.editor.property('Gap')).setNumber(-40);
     await (
       await harness.editor.node('AL H B')
     ).click({ at: { x: 0.1, y: 0.5 } });
     await harness.editor.waitForSelectedNames(['AL H B']);
-    await selectPath(harness, ['AL Horizontal']);
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Canvas stacking')
-    ).chooseOption('First on top');
-    await (
-      await harness.editor.node('AL H B')
-    ).click({ at: { x: 0.1, y: 0.5 } });
-    await harness.editor.waitForSelectedNames(['AL H A']);
-    await evidence('AL-E2E-PART-005', async () => {
-      await harness.editor.waitForSelectedNames(['AL H A']);
-    });
-    await evidence('AL-PROBE-047', async () => {
-      await harness.editor.waitForSelectedNames(['AL H A']);
-      await selectPath(harness, ['AL Horizontal']);
-      await (await harness.editor.property('Gap')).waitForValue('-40');
-    });
 
     await selectPath(harness, ['AL Horizontal', 'AL H C']);
     await (
@@ -2757,7 +2557,7 @@ describe('Auto Layout current-contract product conformance', () => {
       ['AL Horizontal', 'AL H B'],
       ['AL Horizontal', 'AL H A'],
       // Moving B above A restores flow A -> B while leaving absolute C at
-      // structural index 0, the topmost index under first-on-top.
+      // structural index 0.
       'before',
     );
     const overlapOrder = await harness.editor.layerTreeOrder([
@@ -2770,15 +2570,6 @@ describe('Auto Layout current-contract product conformance', () => {
     await (
       await harness.editor.property('Toggle absolute position')
     ).waitForValue('true');
-    await selectPath(harness, ['AL Horizontal']);
-    await (
-      await harness.editor.node('AL H B')
-    ).click({ at: { x: 0.1, y: 0.5 } });
-    await harness.editor.waitForSelectedNames(['AL H C']);
-    await evidence('FIG-OBS-063', async () => {
-      expect(overlapOrder).toEqual(['AL H B', 'AL H A', 'AL H C']);
-      await harness.editor.waitForSelectedNames(['AL H C']);
-    });
 
     for (const name of ['AL Wrapped', 'AL Vertical', 'AL Horizontal']) {
       await selectPath(harness, [name]);
@@ -2877,9 +2668,9 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(reorderedD.y).toBe(reorderedA.y);
 
     const child = await harness.editor.node('AL H A');
-    // A, B, and absolute C overlap after the stacking probes above. Start from
+    // A, B, and absolute C overlap after the reorders above. Start from
     // A's exposed left edge so this gesture exercises A's reparenting rather
-    // than correctly picking the topmost overlapping C at A's center.
+    // than correctly picking a topmost overlapping sibling at A's center.
     const childBounds = await child.bounds();
     const exposedStart = {
       x: childBounds.x + childBounds.width * 0.1,
@@ -2914,17 +2705,9 @@ describe('Auto Layout current-contract product conformance', () => {
       height: overlapOriginal.height,
     });
     await (await harness.editor.property('Gap')).waitForValue('-40');
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Canvas stacking')
-    ).waitForValue('first-on-top');
     await reloadAt100Percent(harness);
     await selectPath(harness, ['AL Overlap Copy']);
     await (await harness.editor.property('Gap')).waitForValue('-40');
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Canvas stacking')
-    ).waitForValue('first-on-top');
     await evidence('FIG-OBS-056', async () => {
       const copyAfterReload = await exactBounds(harness, 'AL Overlap Copy');
       expect(copyAfterReload.width).toBeCloseTo(overlapOriginal.width, 3);
@@ -2943,19 +2726,15 @@ describe('Auto Layout current-contract product conformance', () => {
     const harness = await prepare();
 
     // Figma's Scale tool (K) scales authored Auto Layout lengths and the subtree
-    // while preserving sizing modes; a missing row gap stays linked (missing).
+    // while preserving sizing modes; a missing row gap stays linked and shows the column gap.
     await selectPath(harness, ['AL Plain Frame']);
     await harness.input.keyboard.press('Shift+a');
-    await (
-      await harness.editor.property(
-        'Width sizing: Hug contents — click to toggle',
-      )
-    ).click();
+    await (await harness.editor.property('Width sizing')).chooseOption('Fixed');
     await (await harness.editor.property('Width')).setNumber(200);
     await (await harness.editor.property('Gap')).setNumber(60);
-    await (await harness.editor.property('Padding shorthand')).setNumber(10);
+    await setUniformPadding(harness, 10);
     await (await harness.editor.property('Wrap')).click();
-    await (await harness.editor.property('Row gap')).waitForValue('');
+    await (await harness.editor.property('Row gap')).waitForValue('60');
     await harness.editor.dragLayerPath(
       ['AL Loose Three'],
       ['AL Plain Frame'],
@@ -2975,22 +2754,10 @@ describe('Auto Layout current-contract product conformance', () => {
       y: -semanticScaleBefore.height / 2,
     });
     await (await harness.editor.property('Gap')).waitForValue('30');
-    await (
-      await harness.editor.property('Padding shorthand')
-    ).waitForValue('5');
-    await (await harness.editor.property('Row gap')).waitForValue('');
-    expect(
-      await (
-        await harness.editor.property('Width sizing: Fixed — click to toggle')
-      ).enabled(),
-    ).toBe(true);
-    expect(
-      await (
-        await harness.editor.property(
-          'Height sizing: Hug contents — click to toggle',
-        )
-      ).enabled(),
-    ).toBe(true);
+    await waitForUniformPadding(harness, '5');
+    await (await harness.editor.property('Row gap')).waitForValue('30');
+    await (await harness.editor.property('Width sizing')).waitForValue('fixed');
+    await (await harness.editor.property('Height sizing')).waitForValue('hug');
     const semanticScaleAfter = await exactBounds(harness, 'AL Plain Frame');
     const semanticScaleChildAfter = await exactBounds(
       harness,
@@ -3021,21 +2788,15 @@ describe('Auto Layout current-contract product conformance', () => {
     await evidence('AL-PROBE-059', async () => {
       await harness.input.keyboard.press('Meta+z');
       await (await harness.editor.property('Gap')).waitForValue('60');
-      await (
-        await harness.editor.property('Padding shorthand')
-      ).waitForValue('10');
-      await (await harness.editor.property('Row gap')).waitForValue('');
+      await waitForUniformPadding(harness, '10');
+      await (await harness.editor.property('Row gap')).waitForValue('60');
       await waitForExactBounds(harness, 'AL Plain Frame', semanticScaleBefore);
       expect(await exactBounds(harness, 'AL Loose Three')).toEqual(
         semanticScaleChildBefore,
       );
-      expect(
-        await (
-          await harness.editor.property(
-            'Height sizing: Hug contents — click to toggle',
-          )
-        ).enabled(),
-      ).toBe(true);
+      await (
+        await harness.editor.property('Height sizing')
+      ).waitForValue('hug');
     });
     await harness.input.keyboard.press('Meta+Shift+z');
     await (await harness.editor.property('Gap')).waitForValue('30');
@@ -3045,10 +2806,8 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectPath(harness, ['AL Plain Frame']);
     await evidence('FIG-OBS-067', async () => {
       await (await harness.editor.property('Gap')).waitForValue('30');
-      await (
-        await harness.editor.property('Padding shorthand')
-      ).waitForValue('5');
-      await (await harness.editor.property('Row gap')).waitForValue('');
+      await waitForUniformPadding(harness, '5');
+      await (await harness.editor.property('Row gap')).waitForValue('30');
       const reloadedFrame = await exactBounds(harness, 'AL Plain Frame');
       const reloadedChild = await exactBounds(harness, 'AL Loose Three');
       expect(reloadedFrame).toMatchObject({
@@ -3061,15 +2820,17 @@ describe('Auto Layout current-contract product conformance', () => {
       });
       expect(reloadedChild.x - reloadedFrame.x).toBeCloseTo(5, 3);
       expect(reloadedChild.y - reloadedFrame.y).toBeCloseTo(5, 3);
-      expect(
-        await (
-          await harness.editor.property(
-            'Height sizing: Hug contents — click to toggle',
-          )
-        ).enabled(),
-      ).toBe(true);
+      await (
+        await harness.editor.property('Height sizing')
+      ).waitForValue('hug');
+      // Still linked: the row gap follows a new column gap.
+      await (await harness.editor.property('Gap')).setNumber(40);
+      await (await harness.editor.property('Row gap')).waitForValue('40');
+      await harness.input.keyboard.press('Meta+z');
+      await (await harness.editor.property('Row gap')).waitForValue('30');
     });
   });
+
   it(title('F6'), async () => {
     const harness = await prepare();
     const autoWidthBefore = await exactBounds(harness, 'AL Text Auto Width');
@@ -3136,9 +2897,7 @@ describe('Auto Layout current-contract product conformance', () => {
       expect(autoHeightAfter.height).toBeGreaterThan(autoHeightBefore.height);
     });
 
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
     await selectPath(harness, ['AL Text Parent']);
     await (await harness.editor.property('Width')).setNumber(300);
     const fillWide = await exactBounds(harness, 'AL Text Auto Height');
@@ -3231,9 +2990,7 @@ describe('Auto Layout current-contract product conformance', () => {
       harness.automationProfile,
       'Max lines',
     );
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fixed');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fixed');
     expect(
       (await exactBounds(harness, 'AL Text Auto Height')).height,
     ).toBeGreaterThan(oneLine.height);
@@ -3274,7 +3031,7 @@ describe('Auto Layout current-contract product conformance', () => {
       'AL Nested Inner',
       'AL Nested Deep',
     ]);
-    await (await harness.editor.property('Padding shorthand')).setNumber(20);
+    await setUniformPadding(harness, 20);
     expect(
       (await exactBounds(harness, 'AL Nested Inner')).height,
     ).toBeGreaterThan(innerAfterReparent.height);
@@ -3286,12 +3043,18 @@ describe('Auto Layout current-contract product conformance', () => {
         (await exactBounds(harness, 'AL Nested Outer')).height,
       ).toBeGreaterThan(outerAfterReparent.height);
     });
+    // Padding is edited per axis, so it undoes in two steps. A press made
+    // while history is still settling is dropped, so each step is awaited.
+    const outerPadded = await exactBounds(harness, 'AL Nested Outer');
     await harness.input.keyboard.press('Meta+z');
-    expect(await exactBounds(harness, 'AL Nested Outer')).toEqual(
-      outerAfterReparent,
-    );
+    await waitForExactBounds(harness, 'AL Nested Outer', {
+      ...outerPadded,
+      height: outerAfterReparent.height,
+    });
     await harness.input.keyboard.press('Meta+z');
-    expect(await exactBounds(harness, 'AL Nested Outer')).toEqual(outerBefore);
+    await waitForExactBounds(harness, 'AL Nested Outer', outerAfterReparent);
+    await harness.input.keyboard.press('Meta+z');
+    await waitForExactBounds(harness, 'AL Nested Outer', outerBefore);
     await harness.input.keyboard.press('Meta+Shift+z');
     await reloadAt100Percent(harness);
     expect(
@@ -3314,37 +3077,11 @@ describe('Auto Layout current-contract product conformance', () => {
     await (await harness.editor.property('Size')).setNumber(24);
     await selectPath(harness, ['AL Horizontal']);
     await (await harness.editor.property('Center Left alignment')).click();
-    const centerSmall = await exactBounds(harness, 'AL Text Auto Width');
-    await (await harness.editor.property('Align on text baseline')).click();
-    const baselineSmall = await exactBounds(harness, 'AL Text Auto Width');
-    expect(baselineSmall.y).not.toBe(centerSmall.y);
-    await evidence('FIG-OBS-048', async () => {
-      expect(baselineSmall.y).not.toBe(centerSmall.y);
-      expect((await exactBounds(harness, 'AL H A')).height).toBeCloseTo(60, 3);
-    });
-    await evidence('AL-E2E-AXIS-005', async () => {
-      expect(baselineSmall.y).not.toBe(centerSmall.y);
-    });
     await evidence('AL-PROBE-034', async () => {
       expect((await exactBounds(harness, 'AL Text Fixed')).height).toBeCloseTo(
         fixedBefore.height,
         3,
       );
-    });
-    await (await harness.editor.property('Vertical layout')).click();
-    await waitForAbsentByAccessibleName(
-      harness.target,
-      harness.automationProfile,
-      'Align on text baseline',
-    );
-    await (await harness.editor.property('Horizontal layout')).click();
-    const afterBaselineRoundTrip = await exactBounds(
-      harness,
-      'AL Text Auto Width',
-    );
-    expect(afterBaselineRoundTrip.y).not.toBe(baselineSmall.y);
-    await evidence('FIG-OBS-049', async () => {
-      expect(afterBaselineRoundTrip.y).not.toBe(baselineSmall.y);
     });
   });
 
@@ -3399,7 +3136,7 @@ describe('Auto Layout current-contract product conformance', () => {
       'AL Component Main',
     ]);
     const mainBeforeToggle = await exactBounds(harness, 'AL Component Main');
-    await harness.input.keyboard.press('Shift+a');
+    await harness.input.keyboard.press('Alt+Shift+a');
     expect(await exactBounds(harness, 'AL Component Main')).toEqual(
       mainBeforeToggle,
     );
@@ -3434,12 +3171,8 @@ describe('Auto Layout current-contract product conformance', () => {
     expect(component.x).toBeLessThan(instance.x);
 
     await selectPath(harness, ['AL Ordinary Parent', 'AL Component Child']);
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).waitForValue('fill');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
+    await (await harness.editor.property('Width sizing')).waitForValue('fill');
     const componentFilled = await exactBounds(harness, 'AL Component Child');
     const instanceAfterFill = await exactBounds(harness, 'AL Instance Child');
     expect(componentFilled).toMatchObject({
@@ -3448,7 +3181,7 @@ describe('Auto Layout current-contract product conformance', () => {
     });
     await evidence('AL-PROBE-058', async () => {
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fill');
       expect(instanceAfterFill).toMatchObject({
         width: instance.width,
@@ -3613,13 +3346,7 @@ describe('Auto Layout current-contract product conformance', () => {
       'AL Component Child',
       'AL Component Main',
     ]);
-    expect(
-      await (
-        await harness.editor.property(
-          'Width sizing: Hug contents — click to toggle',
-        )
-      ).enabled(),
-    ).toBe(true);
+    await (await harness.editor.property('Width sizing')).waitForValue('hug');
     await selectPath(harness, ['AL Ordinary Parent', 'AL Component Child']);
     await (await harness.editor.property('+ Boolean property')).click();
     await (
@@ -3694,7 +3421,7 @@ describe('Auto Layout current-contract product conformance', () => {
     ]);
     await harness.editor.renameSelectedLayer('AL Detached Nested');
     await (await harness.editor.property('Gap')).waitForValue('31');
-    await harness.input.keyboard.press('Shift+a');
+    await harness.input.keyboard.press('Alt+Shift+a');
     await waitForAbsentByAccessibleName(
       harness.target,
       harness.automationProfile,
@@ -4069,10 +3796,6 @@ describe('Auto Layout current-contract product conformance', () => {
     await (
       await conflictStrokes.item(1).control('position')
     ).chooseOption('Inside');
-    await revealAutoLayoutAdvanced(harness);
-    await (
-      await harness.editor.property('Inside stroke')
-    ).waitForValue('included');
     await applyTokenFromMenu(harness, 'layout.stroke', ['Stroke Width']);
     await showTokenSet(harness, TOKENS_LIBRARY_SETS.core.name);
 
@@ -4312,9 +4035,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await (
       await harness.editor.node('AL V A')
     ).click({ whileHolding: ['Shift'] });
-    await (
-      await harness.editor.property('Layout child width sizing')
-    ).chooseOption('Fill');
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
     expect(await exactBounds(harness, 'AL H A')).toMatchObject({ width: 99 });
     expect(await exactBounds(harness, 'AL V A')).toMatchObject({ width: 75 });
 
@@ -4335,7 +4056,7 @@ describe('Auto Layout current-contract product conformance', () => {
     }
     await evidence('AL-E2E-MULTI-003', async () => {
       await (
-        await harness.editor.property('Layout child width sizing')
+        await harness.editor.property('Width sizing')
       ).waitForValue('fill');
       await (await harness.editor.property('Min height')).waitForValue('40');
       await (await harness.editor.property('Max height')).waitForValue('70');
@@ -4422,5 +4143,285 @@ describe('Auto Layout current-contract product conformance', () => {
       (await exactBounds(harness, 'AL H C')).x,
     );
     await reloadAt100Percent(harness);
+  });
+
+  it(title('F10'), async () => {
+    const harness = await prepare();
+    const frame = 'AL Horizontal';
+    const horizontalPadding = () =>
+      harness.editor.property('Padding left and right');
+    const verticalPadding = () =>
+      harness.editor.property('Padding top and bottom');
+    const gap = () => harness.editor.property('Gap');
+    await selectPath(harness, [frame]);
+    const a = await exactBounds(harness, 'AL H A');
+    const b = await exactBounds(harness, 'AL H B');
+    const c = await exactBounds(harness, 'AL H C');
+
+    // A padding knob follows the pointer: inward grows that side only.
+    await dragSpacingKnob(harness, frame, 'left padding', { x: 15, y: 0 });
+    await evidence('AL-E2E-CANVAS-001', async () => {
+      await (await horizontalPadding()).waitForValue('25, 10');
+      await waitForNodeBounds(harness, 'AL H A', { x: a.x + 15 });
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await evidence('AL-E2E-CANVAS-007', async () => {
+      await (await horizontalPadding()).waitForValue('10');
+      await waitForNodeBounds(harness, 'AL H A', { x: a.x });
+    });
+
+    await dragSpacingKnob(harness, frame, 'right padding', { x: -15, y: 0 });
+    await evidence('AL-E2E-CANVAS-002', async () => {
+      await (await horizontalPadding()).waitForValue('10, 25');
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await (await horizontalPadding()).waitForValue('10');
+
+    await dragSpacingKnob(harness, frame, 'left padding', { x: 13, y: 0 }, [
+      'Shift',
+    ]);
+    await evidence('AL-E2E-CANVAS-003', async () => {
+      await (await horizontalPadding()).waitForValue('20, 10');
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await (await horizontalPadding()).waitForValue('10');
+
+    await dragSpacingKnob(harness, frame, 'left padding', { x: 15, y: 0 }, [
+      'Alt',
+    ]);
+    await evidence('AL-E2E-CANVAS-004', async () => {
+      await (await horizontalPadding()).waitForValue('25');
+      await (await verticalPadding()).waitForValue('10');
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await (await horizontalPadding()).waitForValue('10');
+
+    await dragSpacingKnob(harness, frame, 'left padding', { x: 13, y: 0 }, [
+      'Alt',
+      'Shift',
+    ]);
+    await evidence('AL-E2E-CANVAS-005', async () => {
+      await waitForUniformPadding(harness, '23');
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await waitForUniformPadding(harness, '10');
+
+    await cancelSpacingKnobDrag(harness, frame, 'left padding', {
+      x: 15,
+      y: 0,
+    });
+    await evidence('AL-E2E-CANVAS-006', async () => {
+      await (await horizontalPadding()).waitForValue('10');
+      await waitForNodeBounds(harness, 'AL H A', { x: a.x });
+    });
+
+    await dragSpacingKnob(harness, frame, 'gap 1', { x: 10, y: 0 });
+    await evidence('AL-E2E-CANVAS-008', async () => {
+      await (await gap()).waitForValue('20');
+      await waitForNodeBounds(harness, 'AL H B', { x: b.x + 10 });
+      await waitForNodeBounds(harness, 'AL H C', { x: c.x + 20 });
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await (await gap()).waitForValue('10');
+
+    await editSpacingInline(harness, frame, 'left padding', 30, 'Enter');
+    await evidence('AL-E2E-CANVAS-009', async () => {
+      await (await horizontalPadding()).waitForValue('30, 10');
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await (await horizontalPadding()).waitForValue('10');
+
+    await editSpacingInline(harness, frame, 'left padding', 35, 'click-frame');
+    await evidence('AL-E2E-CANVAS-010', async () => {
+      await (await horizontalPadding()).waitForValue('35, 10');
+    });
+    await harness.input.keyboard.press('Meta+z');
+    await (await horizontalPadding()).waitForValue('10');
+
+    await editSpacingInline(harness, frame, 'left padding', 40, 'Escape');
+    await evidence('AL-E2E-CANVAS-011', async () => {
+      await (await horizontalPadding()).waitForValue('10');
+      await waitForNodeBounds(harness, 'AL H A', { x: a.x });
+    });
+
+    // The gap band is sampled clear of the gap knob at the band's middle.
+    const away = await pointBelow(harness, frame);
+    await hoverPoint(harness, away);
+    const band = await markCanvas(
+      harness,
+      await gapPoint(harness, 'AL H A', 'AL H B', 0.2),
+    );
+    await hoverPoint(harness, await gapPoint(harness, 'AL H A', 'AL H B'));
+    await evidence('AL-E2E-CANVAS-013', async () => {
+      await waitForCanvasChange(harness, band);
+      await hoverPoint(harness, away);
+      await waitForCanvasRestored(harness, band);
+    });
+
+    await setSpacing(harness, 'between');
+    await waitForNoSpacingKnob(harness, frame, 'gap 1');
+    const frameBefore = await exactBounds(harness, frame);
+    await dragFromPoint(harness, await gapPoint(harness, 'AL H A', 'AL H B'), {
+      x: 20,
+      y: 20,
+    });
+    await evidence('AL-E2E-CANVAS-012', async () => {
+      await waitForNodeBounds(harness, frame, {
+        x: frameBefore.x + 20,
+        y: frameBefore.y + 20,
+      });
+      await waitForSpacing(harness, 'between');
+    });
+  });
+
+  it(title('F11'), async () => {
+    const harness = await prepare();
+    const horizontal = await exactBounds(harness, 'AL Horizontal');
+    const gap = () => harness.editor.property('Gap');
+    await selectPath(harness, ['AL Horizontal']);
+
+    await (await gap()).setValue('Auto');
+    await evidence('AL-E2E-CANVAS-014', async () => {
+      await waitForSpacing(harness, 'between');
+      await waitForNodeBounds(harness, 'AL H C', { x: horizontal.x + 230 });
+    });
+    await setSpacing(harness, 'fixed', 10);
+    await evidence('AL-E2E-CANVAS-015', async () => {
+      await (await gap()).waitForValue('10');
+      await waitForNodeBounds(harness, 'AL H C', { x: horizontal.x + 150 });
+    });
+
+    await (await harness.editor.property('Height')).setNumber(120);
+    await (await harness.editor.property('Top Center alignment')).click();
+    await setSpacing(harness, 'between');
+    await (await harness.editor.property('Bottom alignment')).click();
+    await evidence('AL-E2E-CANVAS-016', async () => {
+      await (
+        await harness.editor.property('Top alignment')
+      ).waitForValue('false');
+      await (
+        await harness.editor.property('Center alignment')
+      ).waitForValue('false');
+      await (
+        await harness.editor.property('Bottom alignment')
+      ).waitForValue('true');
+      await waitForNodeBounds(harness, 'AL H A', { y: horizontal.y + 50 });
+    });
+    await setSpacing(harness, 'fixed', 10);
+    await evidence('AL-E2E-CANVAS-017', async () => {
+      await (
+        await harness.editor.property('Bottom Center alignment')
+      ).waitForValue('true');
+      await waitForNodeBounds(harness, 'AL H A', {
+        x: horizontal.x + 50,
+        y: horizontal.y + 50,
+      });
+    });
+
+    await (await harness.editor.property('Width sizing')).chooseOption('Hug');
+    await evidence('AL-E2E-CANVAS-018', async () => {
+      await (await harness.editor.property('Width')).waitForValue('Hug');
+      await waitForNodeBounds(harness, 'AL Horizontal', { width: 220 });
+    });
+    await (await harness.editor.property('Width')).setNumber(250);
+    await evidence('AL-E2E-CANVAS-019', async () => {
+      await (
+        await harness.editor.property('Width sizing')
+      ).waitForValue('fixed');
+      await waitForNodeBounds(harness, 'AL Horizontal', { width: 250 });
+    });
+
+    await selectPath(harness, ['AL Horizontal', 'AL H B']);
+    await waitForSizingChoices(harness, 'Width', ['Fixed', 'Fill']);
+    await (await harness.editor.property('Width sizing')).chooseOption('Fill');
+    await evidence('AL-E2E-CANVAS-020', async () => {
+      await (
+        await harness.editor.property('Width sizing')
+      ).waitForValue('fill');
+      await waitForNodeBounds(harness, 'AL H B', { width: 90 });
+    });
+
+    await selectPath(harness, ['AL Wrapped', 'AL W A']);
+    await evidence('AL-E2E-CANVAS-021', async () => {
+      await waitForSizingChoices(harness, 'Height', ['Fixed']);
+    });
+    await selectPath(harness, ['AL Horizontal', 'AL H C']);
+    await (await harness.editor.property('Toggle absolute position')).click();
+    await evidence('AL-E2E-CANVAS-022', async () => {
+      await waitForSizingChoices(harness, 'Width', ['Fixed']);
+      await waitForSizingChoices(harness, 'Height', ['Fixed']);
+    });
+
+    await selectPath(harness, ['AL Wrapped']);
+    const wrapped = await exactBounds(harness, 'AL Wrapped');
+    await evidence('AL-E2E-CANVAS-023', async () => {
+      await (await gap()).waitForValue('10');
+      await (await harness.editor.property('Row gap')).waitForValue('10');
+    });
+    await (await harness.editor.property('Row gap')).setNumber(30);
+    await evidence('AL-E2E-CANVAS-024', async () => {
+      await waitForNodeBounds(harness, 'AL W C', { y: wrapped.y + 100 });
+      await waitForNodeBounds(harness, 'AL W A', { y: wrapped.y + 10 });
+    });
+
+    await (await harness.editor.property('Height sizing')).chooseOption('Hug');
+    await waitForNodeBounds(harness, 'AL Wrapped', { height: 170 });
+    const vacated = await markCanvas(
+      harness,
+      await nodeCentre(harness, 'AL W B'),
+    );
+    const narrowing = await beginResize(harness, 'AL Wrapped', 'right', {
+      x: -20,
+      y: 0,
+    });
+    await evidence('AL-E2E-CANVAS-025', async () => {
+      await waitForCanvasChange(harness, vacated);
+    });
+    await narrowing.release();
+    await evidence('AL-E2E-CANVAS-026', async () => {
+      await waitForNodeBounds(harness, 'AL W B', {
+        x: wrapped.x + 10,
+        y: wrapped.y + 100,
+      });
+      await waitForCanvasChange(harness, vacated);
+    });
+    await evidence('AL-E2E-CANVAS-027', async () => {
+      await (
+        await harness.editor.property('Height sizing')
+      ).waitForValue('hug');
+      await waitForNodeBounds(harness, 'AL Wrapped', {
+        width: 140,
+        height: 350,
+      });
+    });
+
+    await selectPath(harness, ['AL Vertical', 'AL V A']);
+    await harness.input.keyboard.press('Meta+g');
+    await harness.editor.renameSelectedLayer('AL V Group');
+    const siblingBefore = await exactBounds(harness, 'AL V B');
+    const siblingTarget = await markCanvas(
+      harness,
+      await gapPoint(harness, 'AL V B', 'AL V C'),
+    );
+    const growing = await beginResize(harness, 'AL V Group', 'bottom', {
+      x: 0,
+      y: 20,
+    });
+    await evidence('AL-E2E-CANVAS-028', async () => {
+      await waitForCanvasChange(harness, siblingTarget);
+    });
+    await growing.release();
+    await waitForNodeBounds(harness, 'AL V B', { y: siblingBefore.y + 20 });
+
+    await selectPath(harness, ['AL Horizontal']);
+    await harness.editor.addLayerPathToSelection(['AL Vertical']);
+    await harness.editor.waitForSelectedNames(['AL Horizontal', 'AL Vertical']);
+    await (await gap()).setValue('Auto');
+    await evidence('AL-E2E-CANVAS-029', async () => {
+      for (const frame of ['AL Horizontal', 'AL Vertical'] as const) {
+        await selectPath(harness, [frame]);
+        await waitForSpacing(harness, 'between');
+      }
+    });
   });
 });

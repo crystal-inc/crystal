@@ -158,7 +158,6 @@ describe('effective instance-root geometry', () => {
       graph,
       presence: NO_PRESENCE,
       worldTransformCache,
-      selectionColor: 0x0000ffff,
       resolvedNodeTargets,
     });
     const hit = buildSelectionHitGeometry({

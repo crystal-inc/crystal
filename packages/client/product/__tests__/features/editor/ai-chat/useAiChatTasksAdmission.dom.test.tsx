@@ -575,7 +575,7 @@ function DraftHarness({
           task={tasks.tasks.find((task) => task.id === taskId)!}
           availableModels={MODELS}
           onSelectModel={() => undefined}
-          draft={tasks.draft(taskId)}
+          composerDraft={tasks.draft(taskId)}
           recoverySaveError={tasks.recoverySaveError}
           onReviewPendingMessage={(messageId) =>
             tasks.reviewPendingMessage(taskId, messageId)

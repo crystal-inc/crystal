@@ -719,6 +719,60 @@ export function materializeSceneGeometry(
   return result;
 }
 
+/** Whether {@link SceneGeometrySystem} writes this result (an admitted text prefix included). */
+function isWritableGeometry(result: GeometryProjectionResult): boolean {
+  return result.diagnostics.every(
+    ({ kind }) => kind === 'text-measurement-limit',
+  );
+}
+
+/**
+ * The graph geometry is projected over: instance roots resolved to the effective
+ * box that rendering, hit testing and selection expose. Narrow unit-test
+ * contexts without component resolution read the raw graph.
+ */
+function sceneGeometryReadGraph(
+  state: CanvasStateProvider,
+  graph: SceneGraphLike,
+): SceneGraphLike {
+  const pageId = state.getActivePageId?.();
+  const components = state.getComponentIndex?.();
+  return pageId === undefined || components === undefined
+    ? graph
+    : resolvedInstanceGeometryGraph({ pageId, graph, components });
+}
+
+/**
+ * What {@link SceneGeometrySystem} writes once `sourcePatches` commit, so a
+ * gesture can preview exactly it; `null` when it would write nothing.
+ */
+export function projectCommitGeometry(
+  projection: SceneGeometryProjection,
+  state: CanvasStateProvider,
+  sourcePatches: SceneGeometryPlan,
+  previousContainerSizes: ReadonlyMap<string, GeometrySize>,
+): SceneGeometryPlan | null {
+  if (sourcePatches.size === 0) return null;
+  const readGraph = sceneGeometryReadGraph(state, state.getGraph());
+  const read = patchedGeometryRead(graphGeometryRead(readGraph), sourcePatches);
+  const editingNodeId = state.getEditingState().nodeId;
+  const result = projection.project(read, {
+    invalidatedIds: [...sourcePatches.keys()],
+    previousContainerSizes,
+    ...(editingNodeId
+      ? {
+          activeTextCreationProperties: {
+            nodeId: editingNodeId,
+            value: state.getCreationProperties('text'),
+          },
+        }
+      : {}),
+  });
+  // Instances resolve lazily, so a rejection is only known once the scope is read.
+  if (instanceResolutionRejection(readGraph) !== undefined) return null;
+  return isWritableGeometry(result) ? result.patches : null;
+}
+
 /**
  * The registered name of {@link SceneGeometrySystem}. Exported because the
  * engine shell drains its per-frame counters through `getPlugin(name)` and the
@@ -839,10 +893,7 @@ export class SceneGeometrySystem implements EngineSystem {
       stages: result.stageDurations,
     };
 
-    if (
-      result.patches.size > 0 &&
-      result.diagnostics.every(({ kind }) => kind === 'text-measurement-limit')
-    ) {
+    if (result.patches.size > 0 && isWritableGeometry(result)) {
       this.context.state.commitEphemeral(() =>
         writeGeometryPlan(graph, result.patches),
       );
@@ -910,11 +961,7 @@ export class SceneGeometrySystem implements EngineSystem {
    * both methods through CanvasStateProvider.
    */
   private geometryReadGraph(graph: SceneGraphLike): SceneGraphLike {
-    const pageId = this.context.state.getActivePageId?.();
-    const components = this.context.state.getComponentIndex?.();
-    return pageId === undefined || components === undefined
-      ? graph
-      : resolvedInstanceGeometryGraph({ pageId, graph, components });
+    return sceneGeometryReadGraph(this.context.state, graph);
   }
 
   private captureContainerSizes(
@@ -967,6 +1014,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
 > {
   private readonly localScene: LocalScene;
   private readonly readLatest: () => LayoutEditRead;
+  private readonly previewMode: 'merge' | 'replace';
   private readonly geometryOwner = Symbol('scene-geometry-projection');
   private readonly geometry = new SceneGeometryProjection();
   private sourceOwner: OverlayOwner | null = null;
@@ -976,9 +1024,14 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   private sourceIds = new Set<string>();
   private derivedIds = new Set<string>();
 
-  constructor(localScene: LocalScene, readLatest: () => LayoutEditRead) {
+  constructor(
+    localScene: LocalScene,
+    readLatest: () => LayoutEditRead,
+    previewMode: 'merge' | 'replace',
+  ) {
     this.localScene = localScene;
     this.readLatest = readLatest;
+    this.previewMode = previewMode;
   }
 
   capture(): undefined {
@@ -992,24 +1045,31 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   }
 
   preview(_owner: OverlayOwner, intents: readonly LayoutEditIntent[]): void {
-    const next = new Map(this.intentsByKey);
+    const next = new Map<string, LayoutEditIntent>(
+      this.previewMode === 'replace' ? [] : this.intentsByKey,
+    );
     for (const intent of intents) {
       next.set(editIntentKey(intent), intent);
     }
     this.buildSourcePlan(this.readLatest(), [...next.values()]);
     this.intentsByKey.clear();
     for (const [key, intent] of next) this.intentsByKey.set(key, intent);
+    if (next.size === 0) {
+      this.source?.clear();
+      this.derived?.clear();
+      this.sourceIds.clear();
+      this.derivedIds.clear();
+      return;
+    }
     this.refresh(true);
   }
 
+  /** Re-derives the preview from the latest canonical state; `false` only
+   * when it can no longer be applied. No preview yet is nothing to invalidate:
+   * a gesture waits past a drag threshold before its first sample. */
   refresh(rejectInvalid = false): boolean {
-    if (
-      !this.sourceOwner ||
-      !this.source ||
-      !this.derived ||
-      this.intentsByKey.size === 0
-    )
-      return false;
+    if (!this.sourceOwner || !this.source || !this.derived) return false;
+    if (this.intentsByKey.size === 0) return true;
     let source: ReturnType<LayoutLiveEditProjection['buildSourcePlan']>;
     try {
       source = this.buildSourcePlan(this.readLatest());
@@ -1026,7 +1086,7 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     );
     if (derived.diagnostics.length > 0) return false;
     this.applyPreview(this.derived, this.derivedIds, derived.patches);
-    return source.planCount > 0;
+    return true;
   }
 
   prepareCommit(
@@ -1108,7 +1168,8 @@ class LayoutLiveEditProjection implements LiveEditProjection<
   ): void {
     owner.batch(() => {
       for (const id of previousIds)
-        if (!plan.has(id)) owner.releaseOverride(id);
+        if (this.previewMode === 'replace' || !plan.has(id))
+          owner.releaseOverride(id);
       for (const [id, patch] of plan) owner.overrideNode(id, patch);
     });
     previousIds.clear();
@@ -1133,6 +1194,8 @@ export class LayoutLiveEditSession {
     readonly state: CanvasStateProvider;
     readonly localScene: LocalScene;
     readonly owner?: OverlayOwner;
+    /** Merge supports successive panel fields; replace treats each gesture sample as complete. */
+    readonly previewMode?: 'merge' | 'replace';
   }) {
     this.state = options.state;
     const readLatest = (): LayoutEditRead => ({
@@ -1143,6 +1206,7 @@ export class LayoutLiveEditSession {
     this.projection = new LayoutLiveEditProjection(
       options.localScene,
       readLatest,
+      options.previewMode ?? 'merge',
     );
     this.session = new LiveEditSession({
       owner: options.owner ?? Symbol('layout-live-edit'),

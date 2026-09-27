@@ -213,6 +213,10 @@ export class RenderCoreGraphBinding {
     return this.chromeProducer?.hitTestLabel(x, y) ?? null;
   }
 
+  hitTestLabelDistance(x: number, y: number): number | null {
+    return this.chromeProducer?.hitTestLabelDistance(x, y) ?? null;
+  }
+
   internedId(id: string): number | undefined {
     return this.serializer?.internedId(id);
   }

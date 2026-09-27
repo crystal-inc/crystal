@@ -59,6 +59,7 @@ import { getClientHost, type NativeRenderCoreHost } from '@/platform';
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
+  readonly autoLayoutPreview: RenderCoreCanvasEngine['autoLayoutPreview'];
   markDirty(source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
@@ -227,6 +228,7 @@ export function useCanvasEngine(
     function publishResetPort(live: LiveEngine): void {
       const port: CanvasEngineResetPort = {
         id: `canvas-engine-${nextCanvasEngineId++}`,
+        autoLayoutPreview: live.autoLayoutPreview,
         beginReset: () => live.beginReset(),
         endReset: () => live.endReset(),
         resync: () => live.markDirty(),

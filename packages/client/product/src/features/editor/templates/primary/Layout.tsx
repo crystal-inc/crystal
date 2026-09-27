@@ -531,7 +531,7 @@ function PrimaryEditorBody({
                             <AiChatSpace
                               key={activeTask.id}
                               task={activeTask}
-                              draft={workSpace.draft(activeTask.id)}
+                              composerDraft={workSpace.draft(activeTask.id)}
                               recoverySaveError={workSpace.recoverySaveError}
                               onReviewPendingMessage={(messageId) =>
                                 workSpace.reviewPendingMessage(
