@@ -2,14 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { computeEqualSpacing } from '../../src/snapping/computeEqualSpacing';
 import type { SnapTarget } from '../../src/snapping/types';
 
-const target = (id: string, x: number, y: number, width: number, height: number): SnapTarget => ({
+const target = (
+  id: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): SnapTarget => ({
+  kind: 'object',
   id,
   bounds: { x, y, width, height },
 });
 
 describe('computeEqualSpacing', () => {
   it('returns nothing with no targets', () => {
-    expect(computeEqualSpacing({ x: 0, y: 0, width: 10, height: 10 }, [])).toEqual([]);
+    expect(
+      computeEqualSpacing({ x: 0, y: 0, width: 10, height: 10 }, []),
+    ).toEqual([]);
   });
 
   it('returns nothing when only one neighbor exists on an axis', () => {

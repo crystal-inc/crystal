@@ -112,6 +112,7 @@ export const NODE_TYPE_DEFINITIONS = {
         hoverBehavior: 'body-when-empty',
       },
       geometry: {
+        snapFrameCorners: true,
         alwaysPixelSnaps: true,
         supportsPerSideStroke: true,
       },

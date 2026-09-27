@@ -13,6 +13,22 @@ function deferred(): {
 }
 
 describe('InteractionTaskScope', () => {
+  it('waits for work already in flight without waiting on the shortcut that follows it', async () => {
+    const scope = new InteractionTaskScope();
+    const rotation = deferred();
+    scope.track(rotation.promise);
+    let componentStarted = false;
+    const component = scope.awaitCurrentTasks().then(() => {
+      componentStarted = true;
+    });
+    scope.track(component);
+    await Promise.resolve();
+    expect(componentStarted).toBe(false);
+    rotation.resolve();
+    await component;
+    expect(componentStarted).toBe(true);
+  });
+
   it('invalidates the previous generation, freezes new work, and drains tracked work', async () => {
     const scope = new InteractionTaskScope();
     const oldGeneration = scope.capture();

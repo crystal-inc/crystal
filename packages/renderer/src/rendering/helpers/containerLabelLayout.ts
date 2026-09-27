@@ -296,7 +296,10 @@ export function layoutPreparedContainerLabels(
     // paint a label wider than the frame it names. That is the only floor.
     if (screen.edgeLengthPx < measure(LABEL_ELLIPSIS, fontSize).width) continue;
 
-    const isSelected = selectedIds.has(id);
+    // A selected container carries its descendants, including their labels.
+    const isSelected =
+      selectedIds.has(id) ||
+      graph.getAncestors(id).some((ancestor) => selectedIds.has(ancestor.id));
     const isHovered = hoveredId === id;
     const color = resolveNodeInteractionColor(
       graph,

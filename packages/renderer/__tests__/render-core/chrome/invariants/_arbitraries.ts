@@ -107,7 +107,11 @@ export const resolvedPlacement: fc.Arbitrary<BoxLabelPlacement> = fc
     gap: gapPx,
   })
   .map(({ box, side, align, gap }) => {
-    const placement = resolveBoxLabelPlacement(box, { side, align, gapPx: gap });
+    const placement = resolveBoxLabelPlacement(box, {
+      side,
+      align,
+      gapPx: gap,
+    });
     if (placement === null) {
       throw new Error('generator produced a box with no eligible edge');
     }
@@ -169,6 +173,11 @@ const selection: fc.Arbitrary<FlatChromeSelection> = fc.record({
 const snapLine: fc.Arbitrary<FlatChromeSnapLine> = fc.record({
   axis: fc.constantFrom<0 | 1>(0, 1),
   value: coordinate,
+  from: coordinate,
+  to: coordinate,
+  contacts: fc.array(fc.record({ x: coordinate, y: coordinate }), {
+    maxLength: 4,
+  }),
 });
 
 const rect: fc.Arbitrary<FlatChromeRect> = fc.record({

@@ -1,9 +1,9 @@
 import {
   getSnapTargets,
-  SNAP_THRESHOLD,
+  getObjectSnapThreshold,
   SnapTargetIndex,
+  type SnapConstraints,
 } from '@repo/engine/snapping';
-import { screenDistanceToWorld } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
@@ -66,13 +66,18 @@ export class DragSnapSession {
   computeSnap(
     movingBounds: { x: number; y: number; width: number; height: number },
     graph: SceneGraphLike,
+    constraints?: SnapConstraints,
   ): { dx: number; dy: number } {
     if (this.graph !== graph || this.graphVersion !== graph.getVersion()) {
       this.rebuild(graph);
     }
     const viewport = this.context.state.getViewport();
-    const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
-    const snapResult = this.targetIndex.compute(movingBounds, threshold);
+    const threshold = getObjectSnapThreshold(viewport);
+    const snapResult = this.targetIndex.compute(
+      movingBounds,
+      threshold,
+      constraints,
+    );
 
     const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
     snapGuideStore?.setGuides(snapResult.guides);

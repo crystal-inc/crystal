@@ -1,6 +1,7 @@
 // packages/renderer/src/systems/CursorManager.ts
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from './SystemLayer';
+import { CREATION_CURSOR } from '../interactions/cursors';
 
 const CREATION_TOOLS = new Set(['frame', 'shapes', 'pen', 'text']);
 
@@ -30,17 +31,28 @@ export class CursorManager implements EngineSystem {
   }
 
   update(): void {
+    const { activeTool, activeSubTool } = this.context.state.getActiveTool();
+    // Creation owns the pointer even when selection still has hover feedback.
+    // Navigation can temporarily borrow it for Space/middle-button panning.
+    if (
+      CREATION_TOOLS.has(activeTool) &&
+      this.temporaryCursor !== 'grab' &&
+      this.temporaryCursor !== 'grabbing'
+    ) {
+      this.temporaryCursor = null;
+      this.write(CREATION_CURSOR);
+      return;
+    }
     if (this.temporaryCursor) {
       this.write(this.temporaryCursor);
       return;
     }
-    const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     this.write(this.getCursorForTool(activeTool, activeSubTool));
   }
 
   setTemporary(cursor: string): void {
     this.temporaryCursor = cursor;
-    this.write(cursor);
+    this.update();
   }
 
   resetTemporary(): void {
@@ -60,7 +72,7 @@ export class CursorManager implements EngineSystem {
     } else if (tool === 'move') {
       return 'default';
     } else if (CREATION_TOOLS.has(tool)) {
-      return 'crosshair';
+      return CREATION_CURSOR;
     } else {
       return 'default';
     }

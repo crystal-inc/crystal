@@ -280,3 +280,42 @@ describe('buildSelectionHitGeometry → hitTestHandles (render-agnostic handle g
     expect(hitTestHandles(60, 45, geom)).toBeNull();
   });
 });
+
+
+describe('selection edge resize', () => {
+  it.each([
+    [30, 20, 'n'], [110, 33, 'e'], [85, 70, 's'], [10, 55, 'w'],
+    [30, 15, 'n'], [115, 33, 'e'],
+  ])('resizes at screen (%s, %s) along the %s edge', (x, y, position) => {
+    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+    expect(hitTestHandles(x, y, geometry)).toEqual({ type: 'handle', position, scopeIndex: 0 });
+  });
+
+  it('keeps corners ahead of adjacent edges', () => {
+    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }) });
+    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['a'])));
+    expect(hitTestHandles(107, 22, geometry)).toEqual({ type: 'handle', position: 'ne', scopeIndex: 0 });
+    expect(hitTestHandles(30, 12, geometry)).toBeNull();
+    expect(hitTestHandles(60, 45, geometry)).toBeNull();
+  });
+
+  it('projects the entire edge through rotation and zoom', () => {
+    // Quarter-turn around (60,45): local top spans world (85,-5)..(85,95).
+    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50, rotation: 90 }) });
+    const geometry = buildSelectionHitGeometry({
+      ...inputs(graph, new Set(['a'])), viewport: { x: 5, y: 7, scale: 2 },
+    });
+    expect(hitTestHandles(175, 37, geometry)).toEqual({ type: 'handle', position: 'n', scopeIndex: 0 });
+    expect(hitTestHandles(183, 37, geometry)).toBeNull();
+  });
+
+  it('honors the text width-only resize capability along the entire side', () => {
+    const node = makeNode('t', { x: 10, y: 20, width: 100, height: 100 }, 'text');
+    node.components.text = { autoResize: 'auto-width' } as BaseNode['components']['text'];
+    const graph = makeGraph({ t: node });
+    const geometry = buildSelectionHitGeometry(inputs(graph, new Set(['t'])));
+    expect(hitTestHandles(110, 40, geometry)).toEqual({ type: 'handle', position: 'e', scopeIndex: 0 });
+    expect(hitTestHandles(35, 20, geometry)).toBeNull();
+  });
+});

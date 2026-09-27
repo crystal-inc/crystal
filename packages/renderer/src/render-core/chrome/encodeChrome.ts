@@ -39,6 +39,8 @@ import {
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_OFFSETS,
   CHROME_SNAP_LINE_RECORD_SIZE,
+  CHROME_SNAP_CONTACT_RECORD_SIZE,
+  CHROME_SNAP_CONTACT_OFFSETS,
   CHROME_THEMES,
 } from '../generated/deltaLayoutV2';
 import { assertU16Count } from '../delta/encodeSections';
@@ -173,6 +175,9 @@ export interface FlatChromeSelection {
 export interface FlatChromeSnapLine {
   axis: 0 | 1;
   value: number;
+  from: number;
+  to: number;
+  contacts: readonly { x: number; y: number }[];
 }
 
 /** A plain axis-aligned world-space rectangle. */
@@ -492,6 +497,8 @@ export function measureChrome(state: FlatChromeState): number {
   for (const selection of state.selection)
     size += (selection.contour?.length ?? 0) * CHROME_HOVER_VERTEX_RECORD_SIZE;
   size += state.snapLines.length * CHROME_SNAP_LINE_RECORD_SIZE;
+  for (const line of state.snapLines)
+    size += line.contacts.length * CHROME_SNAP_CONTACT_RECORD_SIZE;
   if (state.marquee !== null) size += CHROME_MARQUEE_RECT_SIZE;
   if (state.hover !== null)
     size += state.hover.contour.length * CHROME_HOVER_VERTEX_RECORD_SIZE;
@@ -647,9 +654,20 @@ export function encodeChrome(
   // -- snap line records -------------------------------------------------
   for (const line of state.snapLines) {
     view.setUint8(off + CHROME_SNAP_LINE_OFFSETS.axis, line.axis);
-    // _pad u8x3 @1 stays zero.
+    view.setUint16(
+      off + CHROME_SNAP_LINE_OFFSETS.contactCount,
+      assertU16Count(line.contacts.length, 'snap contacts'),
+      true,
+    );
+    view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.from, line.from, true);
+    view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.to, line.to, true);
     view.setFloat32(off + CHROME_SNAP_LINE_OFFSETS.value, line.value, true);
     off += CHROME_SNAP_LINE_RECORD_SIZE;
+    for (const point of line.contacts) {
+      view.setFloat32(off + CHROME_SNAP_CONTACT_OFFSETS.x, point.x, true);
+      view.setFloat32(off + CHROME_SNAP_CONTACT_OFFSETS.y, point.y, true);
+      off += CHROME_SNAP_CONTACT_RECORD_SIZE;
+    }
   }
 
   // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----

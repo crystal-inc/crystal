@@ -45,7 +45,18 @@ export class KeyboardHandler extends BaseInputHandler {
           if (shortcut.preventDefault !== false) {
             e.preventDefault();
           }
-          const result = shortcut.action(context, matchedKey);
+          // A release can still be committing its history item when this key
+          // arrives. Capture the current tasks before tracking this shortcut,
+          // so the shortcut never waits on itself.
+          const result = shortcut.immediate
+            ? shortcut.action(context, matchedKey)
+            : (() => {
+                const generation = context.interactionTasks.capture();
+                return context.interactionTasks.awaitCurrentTasks().then(() => {
+                  if (!context.interactionTasks.isCurrent(generation)) return;
+                  return shortcut.action(context, matchedKey);
+                });
+              })();
           if (result) {
             void context.interactionTasks.track(result).catch((error: unknown) => {
               console.error('[renderer] shortcut action failed', error);

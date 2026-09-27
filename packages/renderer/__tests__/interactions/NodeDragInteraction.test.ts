@@ -39,6 +39,7 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -401,7 +402,7 @@ function setup(
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
       name === 'snap'
-        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
         : undefined,
     requestRender: vi.fn(),
     textEditing: null,
@@ -499,6 +500,39 @@ describe('NodeDragInteraction — translation via presence', () => {
       x: 10,
       y: 10,
     });
+  });
+
+  it('keeps selection chrome through a press and twitch, hiding it only after drag starts', async () => {
+    const { drag, context, canvasRect } = setup({ select: ['r1'] });
+    const producer = new ChromeProducer(context);
+    const assertVisible = () => {
+      const chrome = producer.build();
+      expect(chrome.selection).toHaveLength(1);
+      expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    };
+
+    assertVisible();
+    press(drag, 'r1', 50, 50);
+    assertVisible();
+    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
+    assertVisible();
+    expect(await drag.finish(pup())).toEqual({ kind: 'click' });
+    assertVisible();
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    drag.onPointerMove(pmove(50, 50), { x: 50, y: 50 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    await drag.onPointerUp(pcancel());
+    assertVisible();
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    await drag.finish(pup());
+    assertVisible();
+    producer.dispose();
   });
 
   it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
@@ -1160,7 +1194,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) =>
         name === 'snap'
-          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
           : undefined,
       requestRender: vi.fn(),
       textEditing: null,
@@ -1240,7 +1274,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) =>
         name === 'snap'
-          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
           : undefined,
       requestRender: vi.fn(),
       textEditing: null,
@@ -2354,6 +2388,28 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
  * drag consults `prepareDuplicateForest` and `canAcceptChild`.
  */
 describe('CanvasNodeDragSession — Duplicate semantics and placement legality', () => {
+  it('keeps a moved variant in its set beyond the old set bounds, in preview and on release', async () => {
+    const s = setup({ componentSet: true, select: ['v1'] });
+    const second = {
+      ...createNode('frame', {
+        transform: { x: 130, y: 20, width: 100, height: 100, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'v2',
+    };
+    s.graph.addNode(second, 'cs');
+    const session = startSession(s, 'v1', { x: 150, y: 100 });
+
+    session.sample(inMode('Move', 510, 300));
+    expect(s.localScene.getEffectiveParentId('v1')).toBe('cs');
+    const outcome = await session.finish();
+
+    expect(outcome).toMatchObject({ kind: 'committed', operation: 'Move' });
+    expect(s.graph.getNode('v1')!.parentId).toBe('cs');
+    expect(s.graph.getNode('v1')!.components.componentVariant).toBeDefined();
+    expect(s.graph.getChildIds('cs')).toEqual(['v1', 'v2']);
+  });
+
   it('Option-drags a direct variant out as an INSTANCE of that exact set and variant', async () => {
     const s = setup({ componentSet: true, select: ['v1'] });
     const session = startSession(s, 'v1', { x: 150, y: 100 });

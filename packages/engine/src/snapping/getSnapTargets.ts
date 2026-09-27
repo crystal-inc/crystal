@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { SnapTarget } from './types';
-import { getNodeWorldBounds } from '../geometry/bounds';
+import { getSnapTarget } from './getSnapTarget';
 import { isInertContainer } from '../nodes/typeConfig';
 
 /**
@@ -13,44 +13,53 @@ export function getSnapTargets(
   anchorIds: string[],
   excludeIds: readonly string[] = anchorIds,
 ): SnapTarget[] {
+  const parentIds = new Set<string | null>();
+  for (const anchorId of anchorIds) {
+    const node = graph.getNode(anchorId);
+    if (node) parentIds.add(node.parentId);
+  }
+  return collectSnapTargets(graph, parentIds, excludeIds);
+}
+
+/** Siblings and parent for placement whose node is not in the graph yet. */
+export function getSnapTargetsForParent(
+  graph: SceneGraphLike,
+  parentId: string | null,
+  excludeIds: readonly string[] = [],
+): SnapTarget[] {
+  return collectSnapTargets(graph, [parentId], excludeIds);
+}
+
+function collectSnapTargets(
+  graph: SceneGraphLike,
+  parentIds: Iterable<string | null>,
+  excludeIds: readonly string[],
+): SnapTarget[] {
   const excludeSet = new Set(excludeIds);
   const targets: SnapTarget[] = [];
   const seenIds = new Set<string>();
-  const seenParentIds = new Set<string | null>();
-
-  for (const anchorId of anchorIds) {
-    const node = graph.getNode(anchorId);
-    if (!node) continue;
-    if (seenParentIds.has(node.parentId)) continue;
-    seenParentIds.add(node.parentId);
-
-    const siblingNodes = node.parentId
-      ? graph.getChildren(node.parentId)
-      : graph.getRootIds().map((id) => graph.getNode(id)!);
-
+  for (const parentId of parentIds) {
+    const siblingNodes = parentId
+      ? graph.getChildren(parentId)
+      : graph.getRootIds().flatMap((id) => {
+          const node = graph.getNode(id);
+          return node ? [node] : [];
+        });
     for (const sibling of siblingNodes) {
       if (excludeSet.has(sibling.id) || seenIds.has(sibling.id)) continue;
       if (isInertContainer(sibling)) continue;
       seenIds.add(sibling.id);
-      targets.push({
-        id: sibling.id,
-        bounds: getNodeWorldBounds(graph, sibling.id),
-      });
+      const target = getSnapTarget(graph, sibling.id);
+      if (target) targets.push(target);
     }
-
-    // A shared parent is processed once, so this is O(selected + siblings)
-    // instead of rescanning the same sibling collection for every selected node.
-    if (node.parentId && !seenIds.has(node.parentId)) {
-      const parent = graph.getNode(node.parentId);
+    if (parentId && !seenIds.has(parentId)) {
+      const parent = graph.getNode(parentId);
       if (parent && !isInertContainer(parent)) {
-        seenIds.add(node.parentId);
-        targets.push({
-          id: node.parentId,
-          bounds: getNodeWorldBounds(graph, node.parentId),
-        });
+        seenIds.add(parentId);
+        const target = getSnapTarget(graph, parentId);
+        if (target) targets.push(target);
       }
     }
   }
-
   return targets;
 }

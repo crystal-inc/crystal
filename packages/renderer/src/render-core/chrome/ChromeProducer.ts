@@ -196,8 +196,9 @@ export class ChromeProducer {
    */
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   private readonly labelPreparation: ContainerLabelPreparation;
-  private cachedLabelSource: ReturnType<ContainerLabelPreparation['read']> | null =
-    null;
+  private cachedLabelSource: ReturnType<
+    ContainerLabelPreparation['read']
+  > | null = null;
   /**
    * The viewport scale the cached labels were laid out at. A SCALE change re-runs
    * the layout (ellipsis truncation + the fits-an-ellipsis gate + collision all scale
@@ -378,10 +379,12 @@ export class ChromeProducer {
     // `resolvedTargetSelectionChrome` would suggest it honours four controls it
     // does not have.
     const resolvedSelections = selectionOutlineVisible(selectionVisibility)
-      ? resolvedSelectionTargets.map((resolved) =>
+      ? resolvedSelectionTargets.flatMap((resolved) =>
           resolvedTargetSelectionChrome(
             resolved,
             sceneSelection.primaryKey === sceneTargetKey(resolved.target),
+            this.contourCache,
+            graph.getVersion(),
           ),
         )
       : [];
@@ -523,12 +526,11 @@ export class ChromeProducer {
         nodeChangeTouches(dirty, COMPONENT_SET_OUTLINE_RELEVANT_KEYS);
     }
     if (rebuildComponentSetOutlines) {
-      this.cachedComponentSetOutlines =
-        collectComponentSetOutlinesChrome({
-          graph,
-          presence,
-          worldTransformCache: wtc,
-        });
+      this.cachedComponentSetOutlines = collectComponentSetOutlinesChrome({
+        graph,
+        presence,
+        worldTransformCache: wtc,
+      });
     }
     const componentSetOutlines = this.cachedComponentSetOutlines ?? [];
 

@@ -33,6 +33,11 @@ export class InteractionTaskScope {
     return tracked;
   }
 
+  /** Wait for tasks present now; a shortcut may itself be tracked after this call. */
+  async awaitCurrentTasks(): Promise<void> {
+    await Promise.allSettled([...this.pending]);
+  }
+
   /** Freeze input immediately so reset-owned cancellation can be queued safely. */
   freeze(): void {
     if (!this.frozen) {
