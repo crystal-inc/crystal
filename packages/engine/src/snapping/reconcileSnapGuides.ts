@@ -1,4 +1,5 @@
 import type { Bounds } from '../geometry/types';
+import { getSnapContacts } from './getSnapContacts';
 import { getSnapPoints } from './getSnapPoints';
 import { SNAP_RELATION_EPSILON } from './collectSnapRelations';
 import type { SnapLine } from './types';
@@ -18,6 +19,7 @@ export function reconcileSnapGuides(
     )
     .map((line) => ({
       ...line,
+      contacts: getSnapContacts(bounds, line.axis, line.value),
       from: Math.min(line.from, line.axis === 'x' ? bounds.y : bounds.x),
       to: Math.max(
         line.to,
