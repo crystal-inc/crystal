@@ -1,4 +1,5 @@
 import type { ResolvedSceneTarget } from '@repo/engine/scene';
+import { selectionShapeOutline } from './selectionShapeOutline';
 import { resolvedTargetCornerGeometry } from '../../selection/cornerGeometry';
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import { cornerGeometryToChrome } from './collectCornerHandlesChrome';
@@ -37,18 +38,21 @@ export function resolvedTargetCornerHandlesChrome(
 export function resolvedTargetSelectionChrome(
   target: ResolvedSceneTarget,
   isPrimary: boolean,
-): FlatChromeSelection {
-  return {
+  cache?: HoverContourCache,
+  revision = 0,
+): FlatChromeSelection[] {
+  const outline = resolvedTargetHoverChrome(target, cache, revision);
+  const selection: FlatChromeSelection = {
     bbox: resolvedTargetBox(target),
-    ...(!isPrimary
-      ? { contour: resolvedTargetHoverChrome(target)?.contour }
-      : {}),
+    ...(!isPrimary ? { contour: outline?.contour } : {}),
     usesComponentAccent: true,
     isPrimary,
     showHandles: false,
     isDropTarget: false,
     handleMask: 0,
   };
+  const shape = isPrimary ? selectionShapeOutline(selection, outline) : null;
+  return shape ? [selection, shape] : [selection];
 }
 
 /**
