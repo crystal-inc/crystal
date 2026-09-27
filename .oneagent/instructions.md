@@ -122,10 +122,10 @@ covered by that rule.
 
 ## Planning documents stay local
 
-Only `docs/superpowers/` is gitignored. Design docs, implementation plans and
-handoffs under that directory live on the author's machine and are **never
-committed**, even though the work they describe is. Other project documentation
-under `docs/` is committed normally.
+`docs/superpowers/`, `docs/research/` and `.superpowers/` are gitignored. Design
+docs, implementation plans, research notes and handoffs under them live on the
+author's machine and are **never committed**, even though the work they
+describe is. Other project documentation under `docs/` is committed normally.
 
 A planning document describes intent, tradeoffs and unshipped direction that
 nobody has decided to share. The code is the deliverable; the reasoning that
