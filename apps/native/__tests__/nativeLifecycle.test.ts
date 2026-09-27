@@ -34,7 +34,7 @@ describe('native lifecycle', () => {
       slot: 0,
       identifier: 'com.crystal.design.dev.s0',
       authScheme: 'crystal-auth-dev-s0',
-      appName: 'Crystal Dev 3011',
+      appName: 'Crystal 3011',
     });
     expect(() => createNativeDevProfile(devStack(0), 'Not An Id')).toThrow(
       /canonical bundle identifier/u,
@@ -90,7 +90,7 @@ describe('native lifecycle', () => {
             build: { devUrl: null },
             app: {
               windows: [
-                { ...mainWindow, title: 'Crystal Dev 3111 · feature/ports' },
+                { ...mainWindow, title: 'Crystal 3111 · feature/ports' },
                 otherWindow,
               ],
             },
@@ -102,12 +102,12 @@ describe('native lifecycle', () => {
       },
     ]);
     const plist = files.find((event) => event.startsWith('write /tmp/crystal-dev-app-bundles/s1/Info.plist'));
-    expect(plist).toContain('<key>CFBundleName</key><string>Crystal Dev 3111</string>');
-    expect(plist).toContain('<key>CFBundleDisplayName</key><string>Crystal Dev 3111</string>');
+    expect(plist).toContain('<key>CFBundleName</key><string>Crystal 3111</string>');
+    expect(plist).toContain('<key>CFBundleDisplayName</key><string>Crystal 3111</string>');
     expect(plist).toContain('<string>crystal-auth-dev-s1</string>');
-    expect(files).toContain('copy /workspace/crystal/apps/native/src-tauri/target/debug/bundle/macos/Crystal.app /Applications/.Crystal Dev 3111.test-install.staging.app');
-    expect(files).toContain('rename /Applications/Crystal Dev 3111.app /Applications/.Crystal Dev 3111.test-install.backup.app');
-    expect(files).toContain('rename /Applications/.Crystal Dev 3111.test-install.staging.app /Applications/Crystal Dev 3111.app');
+    expect(files).toContain('copy /workspace/crystal/apps/native/src-tauri/target/debug/bundle/macos/Crystal.app /Applications/.Crystal 3111.test-install.staging.app');
+    expect(files).toContain('rename /Applications/Crystal 3111.app /Applications/.Crystal 3111.test-install.backup.app');
+    expect(files).toContain('rename /Applications/.Crystal 3111.test-install.staging.app /Applications/Crystal 3111.app');
     expect(steps).toContainEqual({
       command: 'swift',
       args: ['/workspace/crystal/apps/native/scripts/quit-worktree-app.swift', 'com.crystal.design.dev.s1'],
@@ -115,11 +115,11 @@ describe('native lifecycle', () => {
     });
     expect(steps).toContainEqual({
       command: 'codesign',
-      args: ['--force', '--sign', 'Crystal Local Development', '/Applications/.Crystal Dev 3111.test-install.staging.app'],
+      args: ['--force', '--sign', 'Crystal Local Development', '/Applications/.Crystal 3111.test-install.staging.app'],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
     expect(steps.at(-1)).toEqual({
-      command: 'open', args: ['-W', '/Applications/Crystal Dev 3111.app'],
+      command: 'open', args: ['-W', '/Applications/Crystal 3111.app'],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
   });
@@ -148,7 +148,7 @@ describe('native lifecycle', () => {
       VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-s0',
       VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
     });
-    expect(steps.at(-1)?.args).toEqual(['-W', '/Applications/Crystal Dev 3011.app']);
+    expect(steps.at(-1)?.args).toEqual(['-W', '/Applications/Crystal 3011.app']);
   });
 
   it('keeps the installed app when the staged signature fails', async () => {
@@ -173,15 +173,15 @@ describe('native lifecycle', () => {
         return Promise.resolve();
       },
     })).rejects.toThrow('signing failed');
-    expect(files.some((event) => event.includes('remove /Applications/Crystal Dev'))).toBe(false);
+    expect(files.some((event) => event === 'remove /Applications/Crystal 3011.app')).toBe(false);
     expect(files.some((event) => event.startsWith('rename '))).toBe(false);
     expect(steps).not.toContain('swift');
   });
 
   it('restores the previous app if promotion fails', async () => {
     const files: string[] = [];
-    const app = '/Applications/Crystal Dev 3011.app';
-    const backup = '/Applications/.Crystal Dev 3011.failed-promotion.backup.app';
+    const app = '/Applications/Crystal 3011.app';
+    const backup = '/Applications/.Crystal 3011.failed-promotion.backup.app';
     await expect(runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
       readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),

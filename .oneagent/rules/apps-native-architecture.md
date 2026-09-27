@@ -48,7 +48,7 @@ pnpm native:build:ios
 and a development app. Stacks are numbered by slot, and slot `n` uses API port
 `3011 + 100n` and native Vite port `5172 + 100n` (slot 0 is 3011/5172). The
 launcher picks the first slot whose ports are free and prints it, for example
-`[native:dev] slot 1 · API :3111 · frontend :5272 · app "Crystal Dev 3111"`;
+`[native:dev] slot 1 · API :3111 · frontend :5272 · app "Crystal 3111"`;
 `pnpm native:dev --slot 1` forces a slot and fails if its ports are busy. So a
 second worktree runs beside the first without configuration. (Two stacks of one
 worktree share its Cargo build directory: start the second once the first app
@@ -60,7 +60,7 @@ The development app's identity follows the slot. The checked-in
 `com.crystal.design.dev.s<n>` so its IndexedDB, localStorage, Keychain entry
 and Tauri application data cannot overlap another stack or the normal Crystal
 profile. On macOS, `native:dev` builds a debug `.app`, installs it as
-`/Applications/Crystal Dev <API port>.app` (`Crystal Dev 3011.app` on slot 0),
+`/Applications/Crystal <API port>.app` (`Crystal 3011.app` on slot 0; the release app stays `Crystal.app`),
 and opens it; the Dock, app switcher and menu bar show that name, and the window
 title adds the branch (or worktree folder) it was built from. This lets macOS
 deliver the browser's OAuth callback to the running development app. Frontend
