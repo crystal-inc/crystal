@@ -57,7 +57,10 @@ profile. On macOS, `native:dev` builds a debug `.app`, installs it as
 and opens it; the Dock, app switcher and menu bar show that name, and the window
 title adds the branch (or worktree folder) it was built from. This lets macOS
 deliver the browser's OAuth callback to the running development app. Frontend
-changes require restarting `native:dev` to rebuild the bundle. The launcher
+changes require restarting `native:dev` to rebuild the bundle. Its frontend is
+built with `NODE_ENV=development`, so the editor devtools (`Cmd+Shift+P`) and
+native profiling capabilities are available. Release and E2E builds retain
+their production frontend. The launcher
 signs and verifies a staged app before replacing the installed one; it first
 asks the running app of this slot to quit. If Crystal cannot quit, close it and
 rerun the command. Always start it from the repository root, which starts the
