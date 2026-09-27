@@ -17,6 +17,7 @@ import {
   LocalAiIdSchema,
   LocalAiPublicationSchema,
 } from './execution';
+import { LocalAiCanvasRequestSchema } from './canvas';
 
 const counter = z.number().int().nonnegative().safe();
 const device = { deviceId: LocalAiIdSchema, connectionId: LocalAiIdSchema };
@@ -87,6 +88,9 @@ export const localAiContract = {
   disconnect: oc
     .input(z.object({ connectionId: LocalAiIdSchema }).strict())
     .output(z.boolean()),
+  canvas: oc
+    .input(LocalAiCanvasRequestSchema)
+    .output(z.unknown()),
   completeConversationTurn: oc
     .input(LocalAiConversationTurnInputSchema)
     .output(eventIterator(ConversationTurnEventSchema)),
