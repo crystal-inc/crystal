@@ -59,7 +59,7 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// Paint the full chrome over the already-composited content. Interaction sizes
 /// are in DEVICE px (`* dpr`) so they stay crisp and constant at any zoom. Draws
 /// in back-to-front order: layout grids → snap lines → marquee → hover → selection
-/// (+ handles) → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands and
+/// (+ handles) → snap contacts → remote selections → Auto Layout marks → labels → cursors. Layout-grid bands and
 /// persistent Component Set wrappers are world-scaled; interaction affordances
 /// are constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
@@ -120,7 +120,7 @@ pub(crate) fn paint_chrome_with_strokes(
         );
     }
 
-    snap_guides::draw_snap_guides(canvas, &chrome.snap_lines, viewport);
+    snap_guides::draw_snap_lines(canvas, &chrome.snap_lines, viewport);
 
     // ── MARQUEE (fill α + stroke, axis-aligned) ─────────────────────────
     if let Some(m) = &chrome.marquee {
@@ -229,6 +229,9 @@ pub(crate) fn paint_chrome_with_strokes(
             draw_handles(canvas, &corners, sel.handle_mask, accent, dpr);
         }
     }
+
+    // Contacts ride the moving box and must remain visible above its handles.
+    snap_guides::draw_snap_contacts(canvas, &chrome.snap_lines, viewport);
 
     // ── REMOTE SELECTIONS (each peer's box in their own color) ──────────
     for remote in &chrome.remote_selections {

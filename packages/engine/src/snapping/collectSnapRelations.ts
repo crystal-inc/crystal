@@ -1,4 +1,5 @@
-import type { Bounds, Point } from '../geometry/types';
+import type { Bounds } from '../geometry/types';
+import { getSnapContacts } from './getSnapContacts';
 import { getSnapPoints } from './getSnapPoints';
 import type { SnapDecision, SnapLine, SnapTarget } from './types';
 
@@ -33,20 +34,13 @@ export function collectSnapRelations(
       high,
       vertical ? bounds.y + bounds.height : bounds.x + bounds.width,
     );
-    const contact = (other: number): Point =>
-      vertical ? { x: value, y: other } : { x: other, y: value };
-    const contacts = match.targetKey.startsWith('center')
-      ? [contact((low + high) / 2)]
-      : low === high
-        ? [contact(low)]
-        : [contact(low), contact(high)];
     lines.set(key, {
       axis: match.axis,
       value,
       sourceId: target.id,
       from,
       to,
-      contacts,
+      contacts: getSnapContacts(bounds, match.axis, value),
     });
   }
   return [...lines.values()].sort(

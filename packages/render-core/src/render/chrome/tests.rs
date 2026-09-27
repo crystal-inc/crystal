@@ -2329,7 +2329,8 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
                 (100.0 / scale, 180.0 / scale),
             ],
         };
-        super::snap_guides::draw_snap_guides(surface.canvas(), &[line], &vp(scale, 1.0));
+        super::snap_guides::draw_snap_lines(surface.canvas(), &[line.clone()], &vp(scale, 1.0));
+        super::snap_guides::draw_snap_contacts(surface.canvas(), &[line], &vp(scale, 1.0));
         let image = surface.image_snapshot();
         assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);
         assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
@@ -2339,4 +2340,49 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
             assert_eq!(pixel_at(&image, 105, y + 5), [255, 255, 255, 255]);
         }
     }
+}
+
+#[test]
+fn snap_contacts_paint_above_the_moving_selection_handles() {
+    use crate::scene::chrome_state::{ChromeSelection, SnapLine};
+    let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+    surface.canvas().clear(Color::WHITE);
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            contour: Vec::new(),
+            bbox: ChromeBox {
+                x: 100.0,
+                y: 40.0,
+                w: 80.0,
+                h: 140.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: true,
+            is_drop_target: false,
+            handle_mask: 255,
+        }],
+        snap_lines: vec![SnapLine {
+            axis: 0,
+            value: 100.0,
+            from: 20.0,
+            to: 220.0,
+            contacts: vec![(100.0, 40.0), (100.0, 180.0)],
+        }],
+        ..ChromeState::default()
+    };
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::new(),
+        false,
+    );
+    let pixel = pixel_at(&surface.image_snapshot(), 102, 42);
+    assert!(
+        pixel[0] > 200 && pixel[1] < 160,
+        "contact must remain red above the white handle: {pixel:?}"
+    );
 }

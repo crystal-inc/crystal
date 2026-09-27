@@ -9,7 +9,7 @@ const buttons: SnapTarget[] = [
 const moving = { x: 10, y: 0, width: 100, height: 49 };
 
 describe('snap relationship feedback', () => {
-  it('puts markers on the aligned button boundaries and bounds the line', () => {
+  it('puts markers only on the moving box boundary and bounds the line', () => {
     const result = snapping.computeSnap(moving, buttons, 5);
     expect(result.guides.filter((g) => g.axis === 'y')).toEqual([
       {
@@ -19,8 +19,8 @@ describe('snap relationship feedback', () => {
         from: 10,
         to: 110,
         contacts: [
-          { x: 20, y: 50 },
-          { x: 40, y: 50 },
+          { x: 10, y: 50 },
+          { x: 110, y: 50 },
         ],
       },
       {
@@ -30,13 +30,13 @@ describe('snap relationship feedback', () => {
         from: 10,
         to: 110,
         contacts: [
-          { x: 80, y: 50 },
-          { x: 100, y: 50 },
+          { x: 10, y: 50 },
+          { x: 110, y: 50 },
         ],
       },
     ]);
   });
-  it('marks a center relationship at the actual target center', () => {
+  it('marks a center relationship only on the moving point', () => {
     const result = snapping.computeSnap(
       { x: 29, y: 200, width: 0, height: 0 },
       [buttons[0]!],
@@ -44,7 +44,33 @@ describe('snap relationship feedback', () => {
     );
     expect(
       result.guides.find((g) => g.axis === 'x' && g.value === 30)?.contacts,
-    ).toEqual([{ x: 30, y: 55 }]);
+    ).toEqual([{ x: 30, y: 200 }]);
+  });
+  it('places center guides on the moving outline rather than inside the box', () => {
+    const result = snapping.computeSnap(
+      { x: 19, y: 200, width: 20, height: 40 },
+      [buttons[0]!],
+      5,
+    );
+    expect(
+      result.guides.find((g) => g.axis === 'x' && g.value === 30)?.contacts,
+    ).toEqual([
+      { x: 30, y: 200 },
+      { x: 30, y: 240 },
+    ]);
+  });
+  it('rebuilds contacts on the final normalized box', () => {
+    const result = snapping.computeSnap(moving, buttons, 5);
+    const lines = snapping.reconcileSnapGuides(
+      { x: 9, y: 1, width: 102, height: 49 },
+      result.guides,
+    );
+    expect(lines).not.toEqual([]);
+    expect(
+      lines.every((line) =>
+        line.contacts.every((p) => p.y === 50 && (p.x === 9 || p.x === 111)),
+      ),
+    ).toBe(true);
   });
   it('drops a guide when final normalization no longer meets the target', () => {
     const decision = snapping.resolveSnapCandidates(moving, buttons, 5);
@@ -70,9 +96,6 @@ describe('snap relationship feedback', () => {
     );
     const lines = result.guides.filter((g) => g.axis === 'y' && g.value === 50);
     expect(lines).toHaveLength(1);
-    expect(lines[0]?.contacts).toEqual([
-      { x: 20, y: 50 },
-      { x: 40, y: 50 },
-    ]);
+    expect(lines[0]?.contacts).toEqual([{ x: 20, y: 50 }]);
   });
 });
