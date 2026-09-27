@@ -125,6 +125,11 @@ function AppRoutes({
   const { route, navigate } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
   const [documentFetch] = useState(() => createAuthorizedFetch(auth.session));
+  // Read when an update arrives, never captured: the session can change under an open editor.
+  const currentUserId = () => {
+    const snapshot = auth.session.getSnapshot();
+    return snapshot.status === 'authenticated' ? snapshot.principal.userId : null;
+  };
   const backToDashboard = () => navigate({ screen: 'dashboard' });
 
   switch (route.screen) {
@@ -147,6 +152,7 @@ function AppRoutes({
             auth.session.reauthorizeRealtimeProtocols
           }
           fetchDocument={documentFetch}
+          currentUserId={currentUserId}
           failed={(error, retry) => (
             <EditorFailureScreen
               title='Workspace failed to open'

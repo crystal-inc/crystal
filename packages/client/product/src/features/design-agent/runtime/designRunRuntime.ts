@@ -88,6 +88,8 @@ export type DesignRunDocumentObservationV2 = Readonly<{
   logicalPageId?: string;
   requestedScope: RequestedDesignScopeV1;
   selectedEntityIds: readonly string[];
+  /** The page roots the selection lives under, in page order. */
+  ownedRootIds: readonly string[];
   gestureInputs: readonly GestureInputV1[];
   references: readonly ReferenceUseRequestV1[];
   protectedEntityIds: readonly string[];
@@ -985,6 +987,12 @@ export function createDesignRunProductRuntime(
           requestId: evidence.requestId,
           canvasInvocation: startInput.canvasInvocation,
           applicationMode: startInput.applicationMode,
+          ...(startInput.authoring === 'crystal'
+            ? {
+                authoring: 'crystal' as const,
+                ownedRootIds: observation.ownedRootIds,
+              }
+            : {}),
           workspaceId: scope.workspaceId,
           ...(observation.projectId === undefined
             ? {}

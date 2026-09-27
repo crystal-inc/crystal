@@ -1,0 +1,769 @@
+import {
+  createNode,
+  createStandaloneTextFragment,
+  type NodeComponents,
+  type NodeType,
+  type TransformComponent,
+} from '@repo/engine/nodes';
+import { componentLayerId } from '@repo/engine/scene';
+import {
+  DEFAULT_FLEX_ITEM_LAYOUT,
+  DEFAULT_FLEX_LAYOUT,
+  type FlexDirection,
+  type FlexItemLayout,
+  type FlexLayout,
+} from '@repo/engine/layout';
+import {
+  createDefaultStroke,
+  hexToRgba,
+  rgbaToHex,
+  rgbaToHex8,
+  solidFill,
+  type Fill,
+  type Stroke,
+} from '@repo/paint';
+import { perCornerValue, uniformValue } from '@repo/shared';
+import { canonicalString } from './canonical';
+import { BLEND_MODE_NAMES, effectError, fillError, listError, strokeError } from './paintShape';
+import { canonicalNumber, canonicalizeValue } from './numbers';
+import type { CrystalAttrValue, CrystalAttrs, CrystalTextDoc } from './types';
+
+export interface AttrDiagnostic {
+  readonly code: 'unknown-attr' | 'invalid-attr';
+  readonly attr: string;
+  readonly message: string;
+}
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+type Draft = Mutable<NodeComponents>;
+
+export interface AttrSpec<K extends keyof NodeComponents = keyof NodeComponents> {
+  readonly attr: string;
+  readonly component: K;
+  /** Printed even when equal to the type default. */
+  readonly alwaysPrint?: boolean;
+  /**
+   * Attrs that share a group (e.g. `stroke`/`strokeWidth`/`strokeAlign`, or
+   * `layout` and its companions) are a single printing decision: if ANY member
+   * differs from its type default, the WHOLE group prints — including members
+   * that individually happen to equal their default — because a companion is
+   * meaningless (and fails to parse) without its primary. Defaults to `attr`
+   * (a singleton group), so ungrouped specs keep their independent decision.
+   */
+  readonly group?: string;
+  /** `undefined` = nothing to print for this attribute. */
+  read(components: NodeComponents): CrystalAttrValue | undefined;
+  /** Writes into `draft`; `attrs` is the whole record for multi-attribute components. Returns an error message to reject. */
+  write(value: CrystalAttrValue, draft: Draft, attrs: CrystalAttrs): string | undefined;
+}
+
+// ── value codecs ────────────────────────────────────────────────
+
+const isNum = (v: CrystalAttrValue): v is number => typeof v === 'number' && Number.isFinite(v);
+const isStr = (v: CrystalAttrValue): v is string => typeof v === 'string';
+const isBool = (v: CrystalAttrValue): v is boolean => typeof v === 'boolean';
+const isObj = (v: CrystalAttrValue): v is { readonly [key: string]: CrystalAttrValue } =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+const isArr = (v: CrystalAttrValue): v is readonly CrystalAttrValue[] => Array.isArray(v);
+const oneOf =
+  <T extends string>(values: readonly T[]) =>
+  (v: CrystalAttrValue): v is T =>
+    typeof v === 'string' && (values as readonly string[]).includes(v);
+
+/** Ensures the optional component exists on the draft, seeding it with `seed` when absent. */
+function ensure<K extends keyof NodeComponents>(
+  draft: Draft,
+  key: K,
+  seed: () => NonNullable<NodeComponents[K]>,
+): NonNullable<NodeComponents[K]> {
+  if (draft[key] === undefined) draft[key] = seed();
+  return draft[key] as NonNullable<NodeComponents[K]>;
+}
+
+/** A single field of one component with a predicate-validated primitive/JSON value. */
+function field<K extends keyof NodeComponents, F extends keyof NonNullable<NodeComponents[K]>>(
+  attr: string,
+  component: K,
+  fieldName: F,
+  guard: (v: CrystalAttrValue) => boolean,
+  seed: () => NonNullable<NodeComponents[K]>,
+  options: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean } = {},
+): AttrSpec<K> {
+  return {
+    attr,
+    component,
+    alwaysPrint: options.alwaysPrint,
+    read(components) {
+      const comp = components[component];
+      if (comp === undefined) return undefined;
+      const value = (comp as NonNullable<NodeComponents[K]>)[fieldName] as unknown;
+      if (value === undefined || options.omitWhen?.(value)) return undefined;
+      return value as CrystalAttrValue;
+    },
+    write(value, draft) {
+      if (!guard(value)) return `${attr}: unexpected value ${JSON.stringify(value)}`;
+      (ensure(draft, component, seed) as unknown as Record<string, unknown>)[fieldName as string] = value;
+      return undefined;
+    },
+  };
+}
+
+/**
+ * A field one level deeper than `field()` can address (e.g. `layoutChild.sizing.horizontal`,
+ * `layoutChild.bounds.horizontal.min`) — `get`/`set` reach into the nested shape directly.
+ */
+function nestedField<K extends keyof NodeComponents>(
+  attr: string,
+  component: K,
+  get: (comp: NonNullable<NodeComponents[K]>) => CrystalAttrValue | undefined,
+  set: (comp: NonNullable<NodeComponents[K]>, value: CrystalAttrValue) => void,
+  guard: (v: CrystalAttrValue) => boolean,
+  seed: () => NonNullable<NodeComponents[K]>,
+): AttrSpec<K> {
+  return {
+    attr,
+    component,
+    read(components) {
+      const comp = components[component];
+      if (comp === undefined) return undefined;
+      return get(comp as NonNullable<NodeComponents[K]>);
+    },
+    write(value, draft) {
+      if (!guard(value)) return `${attr}: unexpected value ${JSON.stringify(value)}`;
+      set(ensure(draft, component, seed), value);
+      return undefined;
+    },
+  };
+}
+
+// ── seeds for optional components ───────────────────────────────
+
+const seeds = {
+  children: (): NonNullable<NodeComponents['children']> => ({}),
+  layoutChild: (): NonNullable<NodeComponents['layoutChild']> => ({
+    sizing: { ...DEFAULT_FLEX_ITEM_LAYOUT.sizing },
+    participation: DEFAULT_FLEX_ITEM_LAYOUT.participation,
+    bounds: {
+      horizontal: { ...DEFAULT_FLEX_ITEM_LAYOUT.bounds.horizontal },
+      vertical: { ...DEFAULT_FLEX_ITEM_LAYOUT.bounds.vertical },
+    },
+  }),
+  constraints: () => ({ horizontal: 'min' as const, vertical: 'min' as const }),
+  arrowheads: () => ({ startArrowhead: 'none' as const, endArrowhead: 'none' as const }),
+  image: () => ({ src: '', fit: 'fill' as const }),
+  path: () => ({ subPaths: [], fillRule: 'nonzero' as const }),
+  radialShape: () => ({ pointCount: 3 }),
+  componentSet: () => ({ defaultVariantId: '', variantAxes: [] }),
+  componentVariant: () => ({ coordinates: {} }),
+  instance: () => ({ componentSetId: '', variantId: '' }),
+  instanceOverrides: () => ({ properties: [] }),
+  componentPropertyDefs: () => ({ definitions: [] }),
+  componentPropertyRefs: () => ({}),
+  componentProperties: () => ({ values: {} }),
+  valueSources: () => ({ sources: {} }),
+  themeOverrides: () => ({ overrides: {} }),
+  layoutGrids: () => ({ grids: [] }),
+  exportSettings: () => ({ settings: [] }),
+  points: () => ({ points: [] }),
+  effects: () => ({ effects: [] }),
+  fills: () => ({ fills: [] }),
+  strokes: () => ({ strokes: [] }),
+  cornerRadius: () => ({ cornerRadius: uniformValue(0) }),
+  cornerSmoothing: () => ({ cornerSmoothing: 0 }),
+  transform: (): TransformComponent => ({ x: 0, y: 0, width: 100, height: 100, rotation: 0 }),
+  appearance: () => ({ opacity: 1, visible: true, locked: false, blendMode: 'normal' as const }),
+};
+
+// ── fill / stroke shorthand ─────────────────────────────────────
+
+function isPlainSolid(item: { paint: { type: string; color?: { a: number } }; opacity: number; visible: boolean; blendMode?: string; referenceId?: string }): boolean {
+  return item.paint.type === 'solid' && item.opacity === 1 && item.visible && item.blendMode === undefined && item.referenceId === undefined;
+}
+
+function hexOf(color: { r: number; g: number; b: number; a: number }): string {
+  return color.a === 1 ? rgbaToHex(color) : rgbaToHex8(color);
+}
+
+/**
+ * `attrsFromComponents` canonicalizes every printed number to 4 decimals
+ * (`canonicalNumber`) AFTER every `AttrSpec.read` runs — including whichever
+ * branch `fillSpec`/`strokeSpec` took — so the shorthand decision below has
+ * to be judged against THAT canonicalized color: whatever `attrsFromComponents`
+ * is about to print IS what the round-trip check must run on, or the decision
+ * and the printed value can disagree.
+ */
+function canonicalColor(color: { r: number; g: number; b: number; a: number }): { r: number; g: number; b: number; a: number } {
+  return { r: canonicalNumber(color.r), g: canonicalNumber(color.g), b: canonicalNumber(color.b), a: canonicalNumber(color.a) };
+}
+
+/**
+ * `rgbaToHex`/`rgbaToHex8` quantize each channel to 8 bits, so the hex
+ * shorthand is only sound when encoding then decoding a color reproduces it
+ * exactly — otherwise printing it would silently change the node's actual
+ * color on the next parse. `color` here is already the CANONICAL (4-decimal)
+ * value the caller is about to print, and the decoded `back` value is
+ * canonicalized the SAME way before comparing: `hexToRgba('#0b1020')` is
+ * `{ r: 11/255, g: 16/255, b: 32/255 }`, none of which sits on the 4-decimal
+ * grid, so comparing it directly against its own rounded self (`0.0431` vs
+ * `0.043137254901960784`) would always fail and wrongly print this ordinary,
+ * already-hex-exact color as an array. Canonicalizing `back` too restores the
+ * question to "does encoding then decoding this canonical color reproduce the
+ * SAME canonical color" — which an ordinary hex-native color (`#0b1020`) and
+ * a color a few ulps off a clean fraction (`0.2 + Number.EPSILON`, canonical
+ * `0.2`) both answer yes to immediately, while a genuinely lossy value
+ * (`a: 0.5` — `127.5` has no exact byte) still correctly answers no.
+ */
+function hexRoundTrips(color: { r: number; g: number; b: number; a: number }): boolean {
+  const back = canonicalColor(hexToRgba(hexOf(color)));
+  return back.r === color.r && back.g === color.g && back.b === color.b && back.a === color.a;
+}
+
+const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
+const fillSpec: AttrSpec<'fills'> = {
+  attr: 'fill',
+  component: 'fills',
+  read(components) {
+    const fills = components.fills?.fills;
+    if (fills === undefined) return undefined;
+    const only = fills.length === 1 ? fills[0]! : null;
+    if (only && only.paint.type === 'solid' && isPlainSolid(only)) {
+      const canonical = canonicalColor(only.paint.color);
+      if (hexRoundTrips(canonical)) return hexOf(canonical);
+    }
+    return fills as unknown as CrystalAttrValue;
+  },
+  write(value, draft) {
+    if (isStr(value)) {
+      if (!HEX.test(value)) return `fill: not a hex color: ${value}`;
+      draft.fills = { fills: [solidFill(hexToRgba(value))] };
+      return undefined;
+    }
+    if (isArr(value)) {
+      const error = listError(value, 'fill', fillError);
+      if (error) return error;
+      draft.fills = { fills: value as unknown as Fill[] };
+      return undefined;
+    }
+    return 'fill: expected a hex string or an array of fills';
+  },
+};
+
+function isPlainStroke(stroke: Stroke): boolean {
+  return (
+    stroke.paint.type === 'solid' &&
+    isPlainSolid(stroke) &&
+    stroke.weight.kind === 'uniform' &&
+    stroke.dashPattern === undefined &&
+    stroke.dashCap === undefined &&
+    stroke.dashOffset === undefined
+  );
+}
+
+const strokeSpec: AttrSpec<'strokes'> = {
+  attr: 'stroke',
+  component: 'strokes',
+  group: 'stroke',
+  read(components) {
+    const strokes = components.strokes?.strokes;
+    if (strokes === undefined) return undefined;
+    const only = strokes.length === 1 ? strokes[0]! : null;
+    if (only && only.paint.type === 'solid' && isPlainStroke(only)) {
+      const canonical = canonicalColor(only.paint.color);
+      if (hexRoundTrips(canonical)) return hexOf(canonical);
+    }
+    return strokes as unknown as CrystalAttrValue;
+  },
+  write(value, draft, attrs) {
+    if (isStr(value)) {
+      if (!HEX.test(value)) return `stroke: not a hex color: ${value}`;
+      // An invalid companion reports under its OWN name (see `strokeCompanion`); the
+      // shorthand itself still builds, with that companion's default in its place.
+      const width = isStrokeWidth(attrs.strokeWidth) ? attrs.strokeWidth : 1;
+      const align = isStrokeAlign(attrs.strokeAlign) ? attrs.strokeAlign : 'center';
+      const stroke: Stroke = { ...createDefaultStroke(), paint: { type: 'solid', color: hexToRgba(value) }, weight: uniformValue(width), position: align };
+      draft.strokes = { strokes: [stroke] };
+      return undefined;
+    }
+    if (isArr(value)) {
+      const error = listError(value, 'stroke', strokeError);
+      if (error) return error;
+      draft.strokes = { strokes: value as unknown as Stroke[] };
+      return undefined;
+    }
+    return 'stroke: expected a hex string or an array of strokes';
+  },
+};
+
+const isStrokeWidth = (v: CrystalAttrValue | undefined): v is number => v !== undefined && isNum(v) && v >= 0;
+const isStrokeAlign = (v: CrystalAttrValue | undefined): v is Stroke['position'] => v !== undefined && oneOf(['inside', 'outside', 'center'] as const)(v);
+
+/**
+ * Companion of `stroke`: printed only for the shorthand form, consumed by `stroke`'s write.
+ * It validates its OWN value, so a bad `strokeWidth` is reported as `strokeWidth` — and a
+ * lenient parse drops exactly that attribute rather than the whole stroke.
+ */
+function strokeCompanion(
+  attr: 'strokeWidth' | 'strokeAlign',
+  pick: (s: Stroke) => CrystalAttrValue,
+  defaultValue: CrystalAttrValue,
+  valid: (v: CrystalAttrValue) => boolean,
+  expected: string,
+): AttrSpec<'strokes'> {
+  return {
+    attr,
+    component: 'strokes',
+    group: 'stroke',
+    read(components) {
+      const strokes = components.strokes?.strokes;
+      const only = strokes?.length === 1 ? strokes[0]! : null;
+      if (!only || only.paint.type !== 'solid' || !isPlainStroke(only) || !hexRoundTrips(canonicalColor(only.paint.color))) return undefined;
+      const value = pick(only);
+      return value === defaultValue ? undefined : value;
+    },
+    write(value, _draft, attrs) {
+      if (typeof attrs.stroke !== 'string') return `${attr}: requires stroke="#hex"`;
+      return valid(value) ? undefined : `${attr}: expected ${expected}`;
+    },
+  };
+}
+
+// ── corner radius ───────────────────────────────────────────────
+
+const radiusSpec: AttrSpec<'cornerRadius'> = {
+  attr: 'radius',
+  component: 'cornerRadius',
+  read(components) {
+    const value = components.cornerRadius?.cornerRadius;
+    if (value === undefined) return undefined;
+    if (value.kind === 'uniform') return value.value;
+    const { topLeft, topRight, bottomRight, bottomLeft } = value.values;
+    return [topLeft, topRight, bottomRight, bottomLeft];
+  },
+  write(value, draft) {
+    if (isNum(value) && value >= 0) {
+      draft.cornerRadius = { cornerRadius: uniformValue(value) };
+      return undefined;
+    }
+    if (isArr(value) && value.length === 4 && value.every((v) => isNum(v) && v >= 0)) {
+      const [topLeft, topRight, bottomRight, bottomLeft] = value as [number, number, number, number];
+      draft.cornerRadius = { cornerRadius: perCornerValue({ topLeft, topRight, bottomRight, bottomLeft }) };
+      return undefined;
+    }
+    return 'radius: expected a non-negative number or [tl, tr, br, bl]';
+  },
+};
+
+// ── auto layout ─────────────────────────────────────────────────
+//
+// `@repo/engine`'s `ChildrenComponent.flexLayout` is a `FlexLayout` — direction
+// + physical (horizontal/vertical) sizing & alignment + distribution + counter
+// axis + stacking + padding + strokesIncludedInLayout — NOT the flat
+// primary/cross-axis `LayoutConfig` the task brief assumed (that type does not
+// exist in this engine). `DEFAULT_FLEX_LAYOUT` / `DEFAULT_FLEX_ITEM_LAYOUT`
+// (`@repo/engine/layout`) are the engine's own canonical defaults and are what
+// "omitted when default" compares against here — see task-2-report.md for the
+// full attr mapping and the reasoning behind it.
+
+const ALIGNMENTS = ['start', 'center', 'end', 'baseline'] as const;
+const DISTRIBUTIONS = ['packed', 'between', 'around', 'evenly'] as const;
+const CONTAINER_SIZINGS = ['fixed', 'hug'] as const;
+const COUNTER_AXIS_MODES = ['auto', 'space-between'] as const;
+const ITEM_SIZINGS = ['fixed', 'hug', 'fill'] as const;
+
+function crossOf(direction: FlexDirection): FlexDirection {
+  return direction === 'horizontal' ? 'vertical' : 'horizontal';
+}
+
+const layoutSpec: AttrSpec<'children'> = {
+  attr: 'layout',
+  component: 'children',
+  group: 'layout',
+  read(components) {
+    const layout = components.children?.flexLayout;
+    if (!layout) return undefined;
+    return layout.direction === 'horizontal' ? 'row' : 'column';
+  },
+  write(value, draft, attrs) {
+    if (!oneOf(['row', 'column'] as const)(value)) return 'layout: expected "row" or "column"';
+    const direction: FlexDirection = value === 'row' ? 'horizontal' : 'vertical';
+    const cross = crossOf(direction);
+
+    // Each companion validates its OWN value and reports under its own name (see
+    // `layoutCompanion`); here an invalid companion simply falls back to its default, so a
+    // bad `gap` never costs the node its `layout` too.
+    const pick = <T extends CrystalAttrValue>(attr: string, fallback: T): T => {
+      const raw = attrs[attr];
+      return raw !== undefined && LAYOUT_COMPANION_GUARDS[attr]!(raw) ? (raw as T) : fallback;
+    };
+    const padding = pick<CrystalAttrValue>('padding', DEFAULT_FLEX_LAYOUT.padding.top);
+    const sides: [number, number, number, number] = isNum(padding) ? [padding, padding, padding, padding] : (padding as [number, number, number, number]);
+    const justify = pick<FlexLayout['alignment']['horizontal']>('justify', DEFAULT_FLEX_LAYOUT.alignment[direction]);
+    const align = pick<FlexLayout['alignment']['horizontal']>('align', DEFAULT_FLEX_LAYOUT.alignment[cross]);
+    const distribute = pick<FlexLayout['distribution']['mode']>('distribute', DEFAULT_FLEX_LAYOUT.distribution.mode);
+    const gap = pick<number>('gap', DEFAULT_FLEX_LAYOUT.distribution.gap);
+    const reverseZ = pick<boolean>('reverseZ', false);
+    const wSizing = pick<FlexLayout['sizing']['horizontal']>('wSizing', DEFAULT_FLEX_LAYOUT.sizing.horizontal);
+    const hSizing = pick<FlexLayout['sizing']['vertical']>('hSizing', DEFAULT_FLEX_LAYOUT.sizing.vertical);
+    const wrap = pick<boolean>('wrap', DEFAULT_FLEX_LAYOUT.wrap);
+    const wrapAlign = pick<FlexLayout['counterAxis']['mode']>('wrapAlign', DEFAULT_FLEX_LAYOUT.counterAxis.mode);
+    const wrapGapRaw = attrs.wrapGap;
+    const wrapGap = wrapGapRaw !== undefined && isNum(wrapGapRaw) ? wrapGapRaw : undefined;
+    const strokeInLayout = pick<boolean>('strokeInLayout', DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout);
+
+    const alignment: FlexLayout['alignment'] = { horizontal: 'start', vertical: 'start' };
+    alignment[direction] = justify;
+    alignment[cross] = align;
+
+    const children = ensure(draft, 'children', seeds.children);
+    children.flexLayout = {
+      mode: 'flex',
+      direction,
+      sizing: { horizontal: wSizing, vertical: hSizing },
+      alignment,
+      distribution: { mode: distribute, gap },
+      wrap,
+      counterAxis: wrapGap === undefined ? { mode: wrapAlign } : { mode: wrapAlign, gap: wrapGap },
+      stacking: reverseZ ? 'first-on-top' : 'last-on-top',
+      padding: { top: sides[0], right: sides[1], bottom: sides[2], left: sides[3] },
+      strokesIncludedInLayout: strokeInLayout,
+    };
+    return undefined;
+  },
+};
+
+/** What each `layout` companion accepts — its own write reports anything else under its own name. */
+const LAYOUT_COMPANION_GUARDS: Readonly<Record<string, (v: CrystalAttrValue) => boolean>> = {
+  justify: oneOf(ALIGNMENTS),
+  align: oneOf(ALIGNMENTS),
+  distribute: oneOf(DISTRIBUTIONS),
+  padding: (v) => isNum(v) || (isArr(v) && v.length === 4 && v.every(isNum)),
+  gap: isNum,
+  reverseZ: isBool,
+  wrap: isBool,
+  wrapAlign: oneOf(COUNTER_AXIS_MODES),
+  wrapGap: isNum,
+  strokeInLayout: isBool,
+  wSizing: oneOf(CONTAINER_SIZINGS),
+  hSizing: oneOf(CONTAINER_SIZINGS),
+};
+
+/** Companion of `layout`: printed when the layout exists and the value differs from the layout default. */
+function layoutCompanion(attr: string, pick: (layout: FlexLayout) => CrystalAttrValue | undefined): AttrSpec<'children'> {
+  return {
+    attr,
+    component: 'children',
+    group: 'layout',
+    read(components) {
+      const layout = components.children?.flexLayout;
+      return layout ? pick(layout) : undefined;
+    },
+    write(value, _draft, attrs) {
+      if (attrs.layout === undefined) return `${attr}: requires layout="row" or "column"`;
+      return LAYOUT_COMPANION_GUARDS[attr]!(value) ? undefined : `${attr}: unexpected value ${JSON.stringify(value)}`;
+    },
+  };
+}
+
+const justifyCompanion = layoutCompanion('justify', (l) => (l.alignment[l.direction] === 'start' ? undefined : l.alignment[l.direction]));
+const alignCompanion = layoutCompanion('align', (l) => {
+  const cross = l.alignment[crossOf(l.direction)];
+  return cross === 'start' ? undefined : cross;
+});
+const distributeCompanion = layoutCompanion('distribute', (l) => (l.distribution.mode === 'packed' ? undefined : l.distribution.mode));
+const gapCompanion = layoutCompanion('gap', (l) => (l.distribution.gap === DEFAULT_FLEX_LAYOUT.distribution.gap ? undefined : l.distribution.gap));
+const paddingCompanion = layoutCompanion('padding', (l) => {
+  const { top: t, right: r, bottom: b, left: lft } = l.padding;
+  const d = DEFAULT_FLEX_LAYOUT.padding;
+  if (t === d.top && r === d.right && b === d.bottom && lft === d.left) return undefined;
+  if (t === r && r === b && b === lft) return t;
+  return [t, r, b, lft];
+});
+const wSizingCompanion = layoutCompanion('wSizing', (l) => (l.sizing.horizontal === DEFAULT_FLEX_LAYOUT.sizing.horizontal ? undefined : l.sizing.horizontal));
+const hSizingCompanion = layoutCompanion('hSizing', (l) => (l.sizing.vertical === DEFAULT_FLEX_LAYOUT.sizing.vertical ? undefined : l.sizing.vertical));
+const reverseZCompanion = layoutCompanion('reverseZ', (l) => (l.stacking === 'first-on-top' ? true : undefined));
+const wrapCompanion = layoutCompanion('wrap', (l) => (l.wrap ? true : undefined));
+const wrapAlignCompanion = layoutCompanion('wrapAlign', (l) => (l.counterAxis.mode === DEFAULT_FLEX_LAYOUT.counterAxis.mode ? undefined : l.counterAxis.mode));
+const wrapGapCompanion = layoutCompanion('wrapGap', (l) => l.counterAxis.gap);
+const strokeInLayoutCompanion = layoutCompanion('strokeInLayout', (l) =>
+  l.strokesIncludedInLayout === DEFAULT_FLEX_LAYOUT.strokesIncludedInLayout ? undefined : l.strokesIncludedInLayout,
+);
+
+// ── auto-layout item placement (`layoutChild`) ──────────────────
+
+const absoluteSpec = nestedField<'layoutChild'>(
+  'absolute',
+  'layoutChild',
+  (c) => (c.participation === 'absolute' ? true : undefined),
+  (c, v) => {
+    c.participation = v ? 'absolute' : 'flow';
+  },
+  isBool,
+  seeds.layoutChild,
+);
+
+const sizeWSpec = nestedField<'layoutChild'>(
+  'sizeW',
+  'layoutChild',
+  (c) => (c.sizing.horizontal === DEFAULT_FLEX_ITEM_LAYOUT.sizing.horizontal ? undefined : c.sizing.horizontal),
+  (c, v) => {
+    c.sizing.horizontal = v as FlexItemLayout['sizing']['horizontal'];
+  },
+  oneOf(ITEM_SIZINGS),
+  seeds.layoutChild,
+);
+
+const sizeHSpec = nestedField<'layoutChild'>(
+  'sizeH',
+  'layoutChild',
+  (c) => (c.sizing.vertical === DEFAULT_FLEX_ITEM_LAYOUT.sizing.vertical ? undefined : c.sizing.vertical),
+  (c, v) => {
+    c.sizing.vertical = v as FlexItemLayout['sizing']['vertical'];
+  },
+  oneOf(ITEM_SIZINGS),
+  seeds.layoutChild,
+);
+
+const minWSpec = nestedField<'layoutChild'>(
+  'minW',
+  'layoutChild',
+  (c) => c.bounds.horizontal.min,
+  (c, v) => {
+    c.bounds.horizontal.min = v as number;
+  },
+  isNum,
+  seeds.layoutChild,
+);
+
+const maxWSpec = nestedField<'layoutChild'>(
+  'maxW',
+  'layoutChild',
+  (c) => c.bounds.horizontal.max,
+  (c, v) => {
+    c.bounds.horizontal.max = v as number;
+  },
+  isNum,
+  seeds.layoutChild,
+);
+
+const minHSpec = nestedField<'layoutChild'>(
+  'minH',
+  'layoutChild',
+  (c) => c.bounds.vertical.min,
+  (c, v) => {
+    c.bounds.vertical.min = v as number;
+  },
+  isNum,
+  seeds.layoutChild,
+);
+
+const maxHSpec = nestedField<'layoutChild'>(
+  'maxH',
+  'layoutChild',
+  (c) => c.bounds.vertical.max,
+  (c, v) => {
+    c.bounds.vertical.max = v as number;
+  },
+  isNum,
+  seeds.layoutChild,
+);
+
+// ── the table ───────────────────────────────────────────────────
+
+const tf = (attr: string, fieldName: keyof TransformComponent, guard: (v: CrystalAttrValue) => boolean, options?: { alwaysPrint?: boolean; omitWhen?: (v: unknown) => boolean }) =>
+  field(attr, 'transform', fieldName, guard, seeds.transform, options);
+
+export const ATTR_SPECS = [
+  // identity is handled by the caller; `name` is the first attribute
+  tf('x', 'x', isNum, { alwaysPrint: true }),
+  tf('y', 'y', isNum, { alwaysPrint: true }),
+  tf('w', 'width', (v) => isNum(v) && v >= 0, { alwaysPrint: true }),
+  tf('h', 'height', (v) => isNum(v) && v >= 0, { alwaysPrint: true }),
+  tf('rotation', 'rotation', isNum),
+  tf('skew', 'skew', isNum, { omitWhen: (v) => v === 0 }),
+  tf('flipH', 'flipHorizontal', isBool, { omitWhen: (v) => v === false }),
+  field('opacity', 'appearance', 'opacity', (v) => isNum(v) && v >= 0 && v <= 1, seeds.appearance),
+  field('visible', 'appearance', 'visible', isBool, seeds.appearance),
+  field('locked', 'appearance', 'locked', isBool, seeds.appearance),
+  field('blend', 'appearance', 'blendMode', oneOf(BLEND_MODE_NAMES), seeds.appearance),
+  fillSpec,
+  strokeSpec,
+  strokeCompanion('strokeWidth', (s) => (s.weight.kind === 'uniform' ? s.weight.value : 1), 1, isStrokeWidth, 'a non-negative number'),
+  strokeCompanion('strokeAlign', (s) => s.position, 'center', isStrokeAlign, 'inside | outside | center'),
+  {
+    attr: 'effects',
+    component: 'effects',
+    read: (components) => components.effects?.effects as CrystalAttrValue | undefined,
+    write(value, draft) {
+      if (!isArr(value)) return 'effects: expected an array of effects';
+      const error = listError(value, 'effects', effectError);
+      if (error) return error;
+      draft.effects = { effects: value as unknown as NonNullable<NodeComponents['effects']>['effects'] };
+      return undefined;
+    },
+  } satisfies AttrSpec<'effects'>,
+  radiusSpec,
+  field('smoothing', 'cornerSmoothing', 'cornerSmoothing', (v) => isNum(v) && v >= 0 && v <= 1, seeds.cornerSmoothing),
+  field('clip', 'children', 'clipContent', isBool, seeds.children),
+  layoutSpec,
+  justifyCompanion,
+  alignCompanion,
+  distributeCompanion,
+  paddingCompanion,
+  gapCompanion,
+  reverseZCompanion,
+  wrapCompanion,
+  wrapAlignCompanion,
+  wrapGapCompanion,
+  strokeInLayoutCompanion,
+  wSizingCompanion,
+  hSizingCompanion,
+  sizeWSpec,
+  sizeHSpec,
+  absoluteSpec,
+  minWSpec,
+  maxWSpec,
+  minHSpec,
+  maxHSpec,
+  field('hConstraint', 'constraints', 'horizontal', oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const), seeds.constraints),
+  field('vConstraint', 'constraints', 'vertical', oneOf(['min', 'max', 'center', 'stretch', 'scale'] as const), seeds.constraints),
+  field('grids', 'layoutGrids', 'grids', (v) => isArr(v) && v.every(isObj), seeds.layoutGrids),
+  field('autoResize', 'text', 'autoResize', oneOf(['fixed', 'auto-height', 'auto-width', 'auto-both'] as const), textSeed),
+  field('vAlign', 'text', 'verticalAlign', oneOf(['top', 'middle', 'bottom'] as const), textSeed),
+  field('truncate', 'text', 'textTruncation', oneOf(['none', 'ending'] as const), textSeed),
+  field('maxLines', 'text', 'maxLines', (v) => v === null || (isNum(v) && v >= 1), textSeed),
+  field('leadingTrim', 'text', 'leadingTrim', oneOf(['none', 'cap-height'] as const), textSeed),
+  field('hangingPunct', 'text', 'hangingPunctuation', isBool, textSeed),
+  field('hangingList', 'text', 'hangingList', isBool, textSeed),
+  field('points', 'points', 'points', (v) => isArr(v) && v.every((p) => isArr(p) && p.length === 2 && p.every(isNum)), seeds.points),
+  field('startHead', 'arrowheads', 'startArrowhead', oneOf(['none', 'arrow', 'circle'] as const), seeds.arrowheads),
+  field('endHead', 'arrowheads', 'endArrowhead', oneOf(['none', 'arrow', 'circle'] as const), seeds.arrowheads),
+  field('src', 'image', 'src', isStr, seeds.image),
+  field('fit', 'image', 'fit', oneOf(['fill', 'contain', 'cover', 'crop', 'tile'] as const), seeds.image),
+  field('adjustments', 'image', 'adjustments', isObj, seeds.image),
+  field('crop', 'image', 'cropTransform', (v) => isArr(v) && v.length === 6 && v.every(isNum), seeds.image),
+  field('tileScale', 'image', 'tileScale', (v) => isNum(v) && v > 0, seeds.image),
+  field('subPaths', 'path', 'subPaths', (v) => isArr(v) && v.every(isObj), seeds.path),
+  field('fillRule', 'path', 'fillRule', oneOf(['nonzero', 'evenodd'] as const), seeds.path),
+  field('sides', 'radialShape', 'pointCount', (v) => isNum(v) && Number.isInteger(v) && v >= 3 && v <= 60, seeds.radialShape),
+  field('innerRatio', 'radialShape', 'innerRatio', (v) => isNum(v) && v >= 0 && v <= 1, seeds.radialShape),
+  field('exports', 'exportSettings', 'settings', (v) => isArr(v) && v.every(isObj), seeds.exportSettings),
+  field('defaultVariant', 'componentSet', 'defaultVariantId', isStr, seeds.componentSet),
+  field('axes', 'componentSet', 'variantAxes', (v) => isArr(v) && v.every(isObj), seeds.componentSet),
+  field('variant', 'componentVariant', 'coordinates', isObj, seeds.componentVariant),
+  {
+    attr: 'layer',
+    component: 'componentLayer',
+    read: (components) => components.componentLayer?.id,
+    write(value, draft) {
+      if (!isStr(value) || value === '') return 'layer: expected a non-empty string';
+      draft.componentLayer = { id: componentLayerId(value) };
+      return undefined;
+    },
+  } satisfies AttrSpec<'componentLayer'>,
+  field('of', 'instance', 'variantId', isStr, seeds.instance),
+  field('ofSet', 'instance', 'componentSetId', isStr, seeds.instance),
+  field('overrides', 'instanceOverrides', 'properties', (v) => isArr(v) && v.every(isObj), seeds.instanceOverrides),
+  field('propDefs', 'componentPropertyDefs', 'definitions', (v) => isArr(v) && v.every(isObj), seeds.componentPropertyDefs),
+  {
+    attr: 'propRefs',
+    component: 'componentPropertyRefs',
+    read: (components) => components.componentPropertyRefs as CrystalAttrValue | undefined,
+    write(value, draft) {
+      if (!isObj(value)) return 'propRefs: expected an object';
+      draft.componentPropertyRefs = value as NodeComponents['componentPropertyRefs'];
+      return undefined;
+    },
+  } satisfies AttrSpec<'componentPropertyRefs'>,
+  field('props', 'componentProperties', 'values', isObj, seeds.componentProperties),
+  field('bind', 'valueSources', 'sources', isObj, seeds.valueSources),
+  field('themes', 'themeOverrides', 'overrides', isObj, seeds.themeOverrides),
+] as const satisfies readonly AttrSpec[];
+
+/** Text nodes always carry a text component from `createNode`; other types must not receive text attributes. */
+function textSeed(): never {
+  throw new Error('text attributes are only valid on Text nodes');
+}
+
+export const ATTR_BY_NAME: ReadonlyMap<string, AttrSpec> = new Map(ATTR_SPECS.map((spec) => [spec.attr, spec as AttrSpec]));
+
+// ── defaults ────────────────────────────────────────────────────
+
+const defaultsByType = new Map<NodeType, ReadonlyMap<string, string>>();
+
+/** Canonical JSON of every attribute read from a fresh `createNode(type)`, keyed by attr name. */
+function typeDefaults(type: NodeType): ReadonlyMap<string, string> {
+  let cached = defaultsByType.get(type);
+  if (cached) return cached;
+  const fresh = createNode(type).components;
+  cached = new Map(
+    ATTR_SPECS.flatMap((spec) => {
+      const value = (spec as AttrSpec).read(fresh);
+      return value === undefined ? [] : [[spec.attr, canonicalString(canonicalizeValue(value))] as const];
+    }),
+  );
+  defaultsByType.set(type, cached);
+  return cached;
+}
+
+export function attrsFromComponents(type: NodeType, name: string, components: NodeComponents): CrystalAttrs {
+  const defaults = typeDefaults(type);
+  const out: Record<string, CrystalAttrValue> = { name };
+
+  // Pass 1: read every spec once (in table order) and note whether each one's
+  // value equals the type default on its own.
+  const entries: { spec: AttrSpec; value: CrystalAttrValue; nonDefault: boolean }[] = [];
+  for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
+    const raw = spec.read(components);
+    if (raw === undefined) continue;
+    const value = canonicalizeValue(raw);
+    const nonDefault = !!spec.alwaysPrint || defaults.get(spec.attr) !== canonicalString(value);
+    entries.push({ spec, value, nonDefault });
+  }
+
+  // Pass 2: a spec's own group (attrs sharing `group`, defaulting to its own
+  // `attr` name) prints as a unit — if ANY member is non-default, every
+  // present member of that group prints, even one that individually equals
+  // its default. A companion (e.g. `strokeWidth`) is meaningless — and fails
+  // to parse — without its primary (`stroke`) alongside it.
+  const groupPrints = new Map<string, boolean>();
+  for (const { spec, nonDefault } of entries) {
+    const key = spec.group ?? spec.attr;
+    if (nonDefault) groupPrints.set(key, true);
+  }
+  for (const { spec, value } of entries) {
+    const key = spec.group ?? spec.attr;
+    if (groupPrints.get(key)) out[spec.attr] = value;
+  }
+
+  return out;
+}
+
+export function componentsFromAttrs(
+  type: NodeType,
+  attrs: CrystalAttrs,
+  text: CrystalTextDoc | null,
+): { components: NodeComponents; name: string; diagnostics: AttrDiagnostic[] } {
+  const diagnostics: AttrDiagnostic[] = [];
+  const draft = createNode(type).components as Draft;
+  if (type === 'text' && text !== null && draft.text) {
+    draft.text.doc = createStandaloneTextFragment(text);
+  }
+  for (const spec of ATTR_SPECS as readonly AttrSpec[]) {
+    const value = attrs[spec.attr];
+    if (value === undefined) continue;
+    if (spec.component === 'text' && type !== 'text') {
+      diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: `${spec.attr}: only valid on Text nodes` });
+      continue;
+    }
+    const error = spec.write(value, draft, attrs);
+    if (error) diagnostics.push({ code: 'invalid-attr', attr: spec.attr, message: error });
+  }
+  for (const key of Object.keys(attrs)) {
+    if (key !== 'name' && !ATTR_BY_NAME.has(key)) {
+      diagnostics.push({ code: 'unknown-attr', attr: key, message: `unknown attribute "${key}"` });
+    }
+  }
+  const name = typeof attrs.name === 'string' ? attrs.name : createNode(type).name;
+  return { components: draft, name, diagnostics };
+}

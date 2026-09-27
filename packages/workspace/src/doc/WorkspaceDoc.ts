@@ -804,10 +804,11 @@ export class WorkspaceDoc {
     return this._pages.getPage(id);
   }
 
-  addPage(name: string): string {
+  addPage(name: string, options: { readonly id?: string } = {}): string {
     return this._pages.addPage(
       name,
       indexAfter(lastRootIndex(this.registryPages(), this.getPageGroups())),
+      options.id,
     );
   }
 

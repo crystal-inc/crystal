@@ -102,7 +102,12 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
-  optimizeDeps: { include: ['kiwi-schema', 'pako', 'jszip'] },
+  optimizeDeps: {
+    include: ['kiwi-schema', 'pako', 'jszip'],
+    // HarfBuzz resolves its WASM beside import.meta.url. Prebundling moves the
+    // module into Vite's cache without moving that binary.
+    exclude: ['harfbuzzjs'],
+  },
   build: {
     rollupOptions: {
       output: {

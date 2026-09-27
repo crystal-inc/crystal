@@ -29,6 +29,7 @@
     "@orpc/contract": "catalog:orpc",
     "@orpc/tanstack-query": "catalog:orpc",
     "@repo/api-contracts": "workspace:*",
+    "@repo/crystal-format": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/render-core": "workspace:*",

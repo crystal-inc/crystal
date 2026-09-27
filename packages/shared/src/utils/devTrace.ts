@@ -3,6 +3,7 @@ export const DEV_TRACE_CHANNELS = Object.freeze([
   'action-queue',
   'atomic',
   'atomic-context',
+  'autocomplete',
   'bootstrap',
   'cleanup',
   'creation',

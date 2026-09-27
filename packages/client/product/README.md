@@ -135,11 +135,15 @@ workspace-dashboard   — a workspace's landing surface
 workspace-preview     — offscreen preview baking (has its own README)
 workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
+crystal-file          — .crystal export and import
 web-import            — captured web page → design tree conversion
 design-agent          — the server-run design agent: durable design runs behind
                         the AI panel's canvas work, the on-canvas review, and
                         the full run panel as a devtools tab (see below)
 canvas-work           — scoped conversation-to-design-run dispatch and cancellation
+canvas-autocomplete   — the canvas ghost: a .crystal window around the selection,
+                        voted model completions previewed in LocalScene, Tab to
+                        apply as one undo entry, Esc to dismiss (has its own README)
 e2e-fixtures          — deterministic scenarios the E2E suite prepares, including
                         candidate-render regression fixtures
 ```
@@ -179,7 +183,8 @@ it as a durable, server-owned design run (`frontierRun` v2).
 writes a candidate into the document. The run is bound once per open document
 by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
 
-The decision is taken on the canvas. `DesignRunCanvasReview` sits over the
+For a candidate run — today only the devtools start path creates one — the
+decision is taken on the canvas. `DesignRunCanvasReview` sits over the
 work surface and offers the choice, the approval and the discard next to the
 projected checkpoint; an approval is gated on the checkpoint the canvas is
 showing being the candidate the verified review binds
@@ -187,6 +192,18 @@ showing being the candidate the verified review binds
 evidence, steering, review facts, conflicts, rollback — is the **Design run**
 tab of the development-only editor devtools, reading the same bound panel
 through `currentDesignRunPanel`.
+
+Canvas work from the conversation starts a **crystal** run: the server's agent
+writes `.crystal` patches straight into the live document, and the client
+never applies an agent patch itself. The run owns the top-level page roots the
+selection lives under (`ownedRootIds`); "Give the agent this frame" hands it
+another (`GRANT_OWNERSHIP`). The initiating user's client applies the run's
+updates under one tracked `'agent'` origin per document and run
+(`agentOriginFor`), so Cmd+Z undoes them step by step. The realtime author
+carries no label: each step is named from its `PATCH_APPLIED` event
+(`agentStepLabels`), reading `Agent` until that event arrives and relabelled
+after. The run panel shows the step timeline and "Undo run", and hides the
+candidate-only surfaces (choice, approval, review) for a crystal run.
 
 The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
 the same session as the rest of the product. Every composition supplies it
@@ -215,6 +232,35 @@ The feature is split by ownership:
 
 `@repo/product/design-agent` is the public surface. Protocol types come directly
 from `@repo/api-contracts`; the product does not forward shared contract types.
+
+## File exchange
+
+`features/crystal-file` moves a design in and out as a `.crystal` file. Every
+FORMAT step is `@repo/crystal-format`'s; saving the file (`saveFile`) and
+registering the new workspace (`registerImportedWorkspace`) are this
+package's. Export (`Export .crystal` in the editor's workspace menu and on a
+dashboard card) is `fromWorkspace` → `print` → `collectAssets` → `pack` →
+`saveFile`. A dashboard export borrows the document without seeding it, so a
+workspace this device has never opened — one with no local copy — is refused
+(`CrystalExportError` `not-local`, shown as "Open this workspace once before
+exporting it.") rather than exported as an empty seed that would later merge
+into the server's document. Import (`Import .crystal` on the dashboard, or a
+web drop on the workspace list) refuses a file over `MAX_CONTAINER_BYTES`
+before reading it, then runs `unpack` and a strict `parse`, and refuses a
+design with no pages, so a refused file creates no workspace; it then
+populates a NEW workspace with `restoreAssets` and one
+`applyPatch(diff(fromWorkspace(doc), parsed))`. What the workspace could not
+take is reported, not thrown: each `ApplyRejection` becomes an `Import`
+warning, and a rounding report counts the fractional `x y w h` values the
+engine will round to whole pixels on write (types where
+`shouldWriteExactTransformByType` holds are exempt) as one `Geometry` warning.
+Both surface through the shared `ImportWarningsSummary`.
+
+Known gaps. FONTS: `restoreAssets` registers a bundle's fonts, but the editor
+loads fonts by family from its cache / CDN and the product never calls
+`addFont`, so a bundle carries zero fonts in practice. NATIVE DROP is not
+supported — the native host has no read-by-path capability, so the Tauri app
+imports through the button only.
 
 ## The three layers, and the rule that keeps them apart
 

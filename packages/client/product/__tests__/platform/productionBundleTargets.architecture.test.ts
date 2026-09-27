@@ -41,6 +41,7 @@ const expectedForbiddenMarkers = [
   'Refresh E2E editor probe',
   'Apply E2E viewport',
   'E2E pending clipboard precondition',
+  'E2E autocomplete completion',
   'profiler-trace-v2',
   'CanvasTraceRecorder',
   'ts.native.queue-timing',

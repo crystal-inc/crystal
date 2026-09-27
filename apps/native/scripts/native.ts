@@ -469,6 +469,7 @@ export async function runNativeLifecycle(
       VITE_API_URL: stack.apiOrigin,
       VITE_NATIVE_AUTH_SCHEME: profile.authScheme,
       VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+      NODE_ENV: 'development',
     },
   });
   remove(sourceBundlePath);

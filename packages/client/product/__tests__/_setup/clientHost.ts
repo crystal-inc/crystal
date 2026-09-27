@@ -9,6 +9,8 @@ export const pickFiles = vi.fn<ClientHost['files']['pickFiles']>(async () => ({
   status: 'cancelled',
 }));
 
+export const save = vi.fn<ClientHost['files']['save']>(async () => 'saved');
+
 let localFileDragListener: ((event: LocalFileDragEvent) => void) | undefined;
 
 export const subscribeLocalFileDrag = vi.fn(
@@ -42,7 +44,7 @@ const cleanupHost = installClientHost({
     },
   },
   files: {
-    save: async () => 'saved',
+    save,
     pickFiles,
     exposesLocalFileReferences: true,
     subscribeLocalFileDrag,

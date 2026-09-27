@@ -14,6 +14,7 @@ import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';
 import { DesignRunControls } from './DesignRunControls';
 import { DesignRunDetails } from './DesignRunDetails';
+import { DesignRunCrystalAuthoring } from './DesignRunCrystalAuthoring';
 import { DesignRunReview } from './DesignRunReview';
 import { DesignRunStatus } from './DesignRunStatus';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
@@ -483,14 +484,24 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
         ))}
         {view ? (
           <>
-            <DesignRunCandidates
-              view={view}
-              allowedCommands={allowed}
-              partialAcceptance={review?.partialAcceptance}
-              disabled={commandDisabled}
-              dispatch={dispatch}
-              availability={session.commandAvailability}
-            />
+            {view.authoring === 'crystal' ? (
+              <DesignRunCrystalAuthoring
+                view={view}
+                grantAllowed={allowed.has('GRANT_OWNERSHIP')}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+                availability={session.commandAvailability}
+              />
+            ) : (
+              <DesignRunCandidates
+                view={view}
+                allowedCommands={allowed}
+                partialAcceptance={review?.partialAcceptance}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+                availability={session.commandAvailability}
+              />
+            )}
             {view.status === 'CONFLICT' || review?.conflict !== undefined ? (
               <DesignRunConflict
                 conflict={review?.conflict}
@@ -500,7 +511,7 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                 availability={session.commandAvailability}
               />
             ) : null}
-            {reviewNeeded ? (
+            {reviewNeeded && view.authoring !== 'crystal' ? (
               <DesignRunReview
                 review={review}
                 reviewArtifacts={reviewArtifacts}

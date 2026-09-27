@@ -30,7 +30,11 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] }),
   ],
-  optimizeDeps: { include: ['kiwi-schema', 'pako', 'jszip'] },
+  optimizeDeps: {
+    include: ['kiwi-schema', 'pako', 'jszip'],
+    // Keep the module beside its WASM, which it resolves using import.meta.url.
+    exclude: ['harfbuzzjs'],
+  },
   build: {
     rollupOptions: {
       output: {
