@@ -50,7 +50,7 @@ Before running:
 Build the native E2E bundle from the repository root:
 
 ```sh
-VITE_API_URL=http://localhost:5172 VITE_LOCAL_DOCUMENT_CONNECTION=true VITE_AUTH_SIGN_IN_URL=http://localhost:5172/auth/oidc/local/start pnpm e2e:build:macos
+VITE_API_URL=http://localhost:5172 VITE_LOCAL_DOCUMENT_CONNECTION=true pnpm e2e:build:macos
 ```
 
 The E2E bundle permits its remote native bridge only at

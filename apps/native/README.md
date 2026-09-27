@@ -89,28 +89,30 @@ once when switching identities; choose **Always Allow** only after confirming
 the request is for this app. Use a distribution identity for shipped builds,
 never this local certificate.
 
-### Previewing a native worktree
+### Previewing a native dev app
 
-Before launching or selecting a desktop preview, identify the worktree's
-running app and frontend server:
+Every `pnpm native:dev` prints the slot it runs on, for example
+`[native:dev] slot 1 · API :3111 · frontend :5272 · app "Crystal 3111"`. That
+slot's app is `/Applications/Crystal <API port>.app` with bundle ID
+`com.crystal.design.dev.s<slot>`; its executable and process carry the same
+`Crystal <API port>` name, and the window title adds the branch it was built
+from. In desktop automation select that bundle ID or app path, never the bare
+name `Crystal`, which is also the E2E and release executable.
+
+A slot is not tied to a worktree: whichever worktree last ran `native:dev` on
+it owns the installed app. To confirm which source a running app came from,
+check its window title, or find the launcher serving its API port:
 
 ```bash
-ps -axo pid,ppid,command | rg 'cargo-tauri|/Crystal$|vite'
-lsof -nP -iTCP -sTCP:LISTEN
-lsof -a -p PID -d cwd # replace PID with the Crystal process ID
+lsof -nP -iTCP:3111 -sTCP:LISTEN   # the slot's API port
+lsof -a -p PID -d cwd              # PID of the launcher's server process
 ```
 
-Match the Crystal process's working directory and its Tauri `devUrl` to the
-intended worktree and listening frontend port. A shared `CARGO_TARGET_DIR` can
-put the executable under another worktree, so its binary path alone is not
-proof of which source tree is running. The `cargo-tauri` command contains this
-worktree's exact `com.crystal.design.dev.w<digest>` identifier; select that
-bundle ID (or its exact app path) in desktop automation, rather than the
-display name `Crystal`. Check the app inventory before binding to it: macOS
-automation can launch an app when asked for a name, path, or bundle ID. Reuse
-the matching running app; if it is absent from the inventory, investigate
-before asking automation to open it. If a stale duplicate needs to be closed,
-stop only that identified process; leave other active worktrees running.
+Reuse a running app you have matched; if it is absent, start `pnpm native:dev`
+rather than asking automation to open the app, which would run it without its
+stack. To close a stale app, quit only that bundle ID and leave other slots
+running. The E2E build is separate: it keeps the worktree identifier
+`com.crystal.design.dev.w<digest>` under `$TMPDIR/crystal-e2e-app-bundles/`.
 
 When attaching the desktop app to an already-running Vite server, run
 `pnpm --filter native prepare:wasm` first. Starting only the native process
