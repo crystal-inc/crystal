@@ -13,7 +13,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, NODE_TYPES, type NodeType } from '@repo/engine/nodes';
 import {
   SpatialIndex,
   getNodeVisualBounds,
@@ -29,7 +29,7 @@ import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInter
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { nodeIdsFromTargets, nodeSelection } from '../_sceneSelection';
 
-/** Brute-force reference: the O(n) scan the index-backed path replaced. */
+/** Overlap reference for the childless fixture, including its slice exception. */
 function bruteForceSelection(graph: SceneGraph, marquee: Bounds): Set<string> {
   const out = new Set<string>();
   for (const [id, node] of graph.getAllNodes()) {
@@ -42,7 +42,7 @@ function bruteForceSelection(graph: SceneGraph, marquee: Bounds): Set<string> {
   return out;
 }
 
-function setup() {
+function setup(configure: (graph: SceneGraph) => void = () => {}) {
   const graph = createStandaloneSceneGraph();
   graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), id: 'a' });
   graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 200, width: 50, height: 50, rotation: 0 } }), id: 'b' });
@@ -50,6 +50,7 @@ function setup() {
   // A slice (outlineOnly) to exercise the marqueeOverlapsOutline branch.
   graph.addNode({ ...createNode('slice', { transform: { x: 0, y: 300, width: 120, height: 80, rotation: 0 } }), id: 's' });
 
+  configure(graph);
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
@@ -96,11 +97,152 @@ function setup() {
   return { graph, marquee, drag, selectedIds };
 }
 
+function hierarchy(type: NodeType, rotation = 0) {
+  return setup((graph) => {
+    graph.addNode({ ...createNode(type, {
+      transform: { x: 800, y: 0, width: 200, height: 200, rotation },
+    }), id: 'parent' });
+    graph.addNode({ ...createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+    }), id: 'child' }, 'parent');
+  });
+}
+
 describe('MarqueeInteraction — spatial-index-backed selection', () => {
   it('selects a node inside the rect and excludes ones outside', () => {
     const { drag } = setup();
     const selected = drag({ x: -10, y: -10, width: 120, height: 120 }); // covers 'a' only
     expect(selected).toEqual(new Set(['a']));
+  });
+
+  it('selects a partially intersected child without selecting its frame', () => {
+    const { drag } = setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+      }), id: 'parent' });
+      graph.addNode({ ...createNode('rect', {
+        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+      }), id: 'child' }, 'parent');
+    });
+    expect(drag({ x: 840, y: 40, width: 20, height: 20 })).toEqual(new Set(['child']));
+  });
+
+  it.each(['frame', 'group', 'section'] as const)(
+    'requires full enclosure of a %s with children',
+    (type) => {
+      const { drag } = hierarchy(type);
+      expect(drag({ x: 840, y: 40, width: 20, height: 20 })).toEqual(new Set(['child']));
+      expect(drag({ x: 800, y: 0, width: 20, height: 20 })).toEqual(new Set());
+      expect(drag({ x: 800, y: 0, width: 200, height: 200 })).toEqual(new Set(['parent']));
+      expect(drag({ x: 800, y: 0, width: 199, height: 200 })).toEqual(new Set(['child']));
+      expect(drag({ x: 860, y: 60, width: -20, height: -20 })).toEqual(new Set(['child']));
+    },
+  );
+
+  it.each(NODE_TYPES.filter((type) => type !== 'slice'))(
+    'partially selects a childless %s regardless of its click policy',
+    (type) => {
+      const { drag } = setup((graph) => {
+        graph.addNode({ ...createNode(type, {
+          transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+        }), id: 'leaf' });
+      });
+      expect(drag({ x: 790, y: -10, width: 20, height: 20 })).toEqual(new Set(['leaf']));
+    },
+  );
+
+  it('reaches a nested frame without selecting its partially covered outer frame', () => {
+    const { drag } = setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+      }), id: 'outer' });
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+      }), id: 'inner' }, 'outer');
+      graph.addNode({ ...createNode('rect', {
+        transform: { x: 20, y: 20, width: 40, height: 40, rotation: 0 },
+      }), id: 'child' }, 'inner');
+    });
+    expect(drag({ x: 860, y: 60, width: 20, height: 20 })).toEqual(new Set(['child']));
+    expect(drag({ x: 850, y: 50, width: 100, height: 100 })).toEqual(new Set(['inner']));
+    expect(drag({ x: 800, y: 0, width: 200, height: 200 })).toEqual(new Set(['outer']));
+  });
+
+  it('applies the same enclosure rule to component sets and their variants', () => {
+    const { drag } = setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }), id: 'set' });
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }), id: 'variant' }, 'set');
+      graph.addNode({ ...createNode('rect', {
+        transform: { x: 20, y: 20, width: 40, height: 40, rotation: 0 },
+      }), id: 'child' }, 'variant');
+    });
+    expect(drag({ x: 860, y: 60, width: 20, height: 20 })).toEqual(new Set(['child']));
+    expect(drag({ x: 850, y: 50, width: 100, height: 100 })).toEqual(new Set(['variant']));
+    expect(drag({ x: 800, y: 0, width: 200, height: 200 })).toEqual(new Set(['set']));
+  });
+
+  it('encloses rotated containers using their actual world corners', () => {
+    const { drag } = hierarchy('frame', 45);
+    expect(drag({ x: 800, y: 0, width: 200, height: 200 })).toEqual(new Set(['child']));
+    expect(drag({ x: 750, y: -50, width: 300, height: 300 })).toEqual(new Set(['parent']));
+  });
+
+  it('includes ancestor rotation when checking full enclosure of a nested container', () => {
+    const { drag } = setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 45 },
+      }), id: 'outer' });
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+      }), id: 'inner' }, 'outer');
+      graph.addNode({ ...createNode('rect', {
+        transform: { x: 25, y: 25, width: 50, height: 50, rotation: 0 },
+      }), id: 'child' }, 'inner');
+    });
+    expect(drag({ x: 850, y: 50, width: 100, height: 100 })).toEqual(new Set(['child']));
+    expect(drag({ x: 820, y: 20, width: 160, height: 160 })).toEqual(new Set(['inner']));
+  });
+
+  it('switches to overlap after the last child is removed and back after adding one', () => {
+    const { graph, drag } = hierarchy('frame');
+    const area = { x: 840, y: 40, width: 20, height: 20 };
+    expect(drag(area)).toEqual(new Set(['child']));
+    graph.removeNode('child');
+    expect(drag(area)).toEqual(new Set(['parent']));
+    graph.addNode({ ...createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+    }), id: 'child' }, 'parent');
+    expect(drag(area)).toEqual(new Set(['child']));
+  });
+
+  it('releases the parent and selects its child as the marquee shrinks', () => {
+    const { marquee, selectedIds } = hierarchy('frame');
+    marquee.onPointerDown({ shiftKey: false } as PointerEvent, { x: 800, y: 0 }, {} as DOMRect);
+    marquee.onPointerMove({} as PointerEvent, { x: 1000, y: 200 }, {} as DOMRect);
+    expect(selectedIds).toEqual(new Set(['parent']));
+    marquee.onPointerMove({} as PointerEvent, { x: 860, y: 60 }, {} as DOMRect);
+    expect(selectedIds).toEqual(new Set(['child']));
+    marquee.onPointerUp({} as PointerEvent);
+    expect(marquee.getState()).toBeNull();
+  });
+
+  it('preserves a prior parent selection under Shift without requiring new enclosure', () => {
+    const { drag, selectedIds } = hierarchy('frame');
+    selectedIds.add('parent');
+    expect(drag({ x: 840, y: 40, width: 20, height: 20 }, true)).toEqual(new Set(['parent']));
+  });
+
+  it('keeps the configured outline-only exception for slices', () => {
+    const { drag } = setup();
+    expect(drag({ x: 20, y: 320, width: 20, height: 20 })).toEqual(new Set());
+    expect(drag({ x: -10, y: 290, width: 20, height: 20 })).toEqual(new Set(['s']));
+    expect(drag({ x: 0, y: 300, width: 120, height: 80 })).toEqual(new Set(['s']));
   });
 
   it('matches the brute-force scan for a variety of marquee rects (equivalence)', () => {

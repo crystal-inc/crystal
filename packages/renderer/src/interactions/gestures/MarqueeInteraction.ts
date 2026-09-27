@@ -5,14 +5,16 @@
  * of ELEMENTS and outside every drawn selection box, whose interior is a drag
  * surface claimed ahead of this one (see `SelectionHandler`). Under Shift the
  * box is not offered, so a shift-press inside it still rubber-bands from here.
- * Tracks the drag rectangle in world space and selects every node whose
- * world bounds intersect it. Shift-click preserves the existing selection.
+ * Tracks the drag rectangle in world space. Childless nodes need overlap;
+ * nodes with children require full enclosure.
+ * Shift-click preserves the existing selection.
  * The rectangle itself is rendered by RenderLoop via the `marquee` getter
  * on SelectionHandler.
  */
 import {
   getIntersectionArea,
   getNodeVisualBounds,
+  getNodeWorldCorners,
   marqueeOverlapsOutline,
   type Bounds,
   type Point,
@@ -165,10 +167,21 @@ export class MarqueeInteraction implements CanvasInteraction {
         if (target.kind !== 'node') return false;
         const node = graph.getNode(target.nodeId);
         if (node === undefined) return false;
-        const bounds = nodeBounds(target.nodeId);
-        return getHitTestConfig(node).outlineOnly
-          ? marqueeOverlapsOutline(bounds, marqueeBounds)
-          : getIntersectionArea(bounds, marqueeBounds) > 0;
+        if (getHitTestConfig(node).outlineOnly) {
+          return marqueeOverlapsOutline(nodeBounds(target.nodeId), marqueeBounds);
+        }
+        // A partially covered container leaves its children reachable. Its
+        // actual corners must all fit, including rotation and ancestor transforms.
+        if (graph.getChildIds(node.id).length > 0) {
+          const corners = getNodeWorldCorners(graph, node.id);
+          return (
+            corners !== null &&
+            corners.every(
+              ({ x, y }) => x >= mx && x <= mx + mw && y >= my && y <= my + mh,
+            )
+          );
+        }
+        return getIntersectionArea(nodeBounds(target.nodeId), marqueeBounds) > 0;
       },
     );
     const onlyPriorTargets =
