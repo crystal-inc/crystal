@@ -48,6 +48,7 @@ export interface CanvasWorkRun {
     model: string;
     conversationId?: string;
     canvasTargetId?: string;
+    authoringMode?: 'ROOT';
     signal?: AbortSignal;
   }): Promise<CanvasWorkOutcome>;
   terminate(

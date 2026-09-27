@@ -9,6 +9,8 @@ import {
   type Conversation,
 } from '@/features/conversations';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
+import { useDesignApprovalMode } from '@/features/design-agent/ui/designApprovalMode';
+import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { renderWithDoc } from '../../_test-utils';
 import {
   agentNode,
@@ -705,6 +707,35 @@ describe('AiChatSpace', () => {
         .querySelector('svg')
         ?.classList.contains('text-app-label-muted'),
     ).toBe(true);
+  });
+
+  it('lets the user choose authoring and approval for the next request while an agent is running', async () => {
+    useDesignAuthoringMode.setState({ preferred: 'AUTO' });
+    useDesignApprovalMode.setState({ preferred: 'accept', runs: {} });
+    const { user } = await renderWithDoc(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root', {
+          root: agentNode({ id: 'root', parentId: null, label: 'Root' }),
+        })}
+      />,
+    );
+
+    const authoring = screen.getByRole('combobox', { name: 'Design authoring mode' });
+    const approval = screen.getByRole('combobox', { name: 'Design approval mode' });
+    expect(authoring.getAttribute('aria-disabled')).toBeNull();
+    expect(approval.getAttribute('aria-disabled')).toBeNull();
+    await user.click(authoring);
+    await user.click(screen.getByRole('option', { name: 'One design author' }));
+    await user.click(approval);
+    await user.click(screen.getByRole('option', { name: 'Full' }));
+    expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
+    expect(useDesignApprovalMode.getState().preferred).toBe('full');
+    useDesignAuthoringMode.setState({ preferred: 'AUTO' });
+    useDesignApprovalMode.setState({ preferred: 'accept', runs: {} });
   });
 
   it('changes the selected model after a message exists', async () => {

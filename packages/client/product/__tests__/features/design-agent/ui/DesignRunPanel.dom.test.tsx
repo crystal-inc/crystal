@@ -22,6 +22,7 @@ import type {
   DesignRunStartOptionsV2,
 } from '@/features/design-agent/ui/types';
 import { reviewFixture } from '../_reviewFixtures';
+import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { digest, snapshot, terminalEvent } from '../_eventFixtures';
 
 function sessionState(
@@ -222,9 +223,25 @@ function renderPanel(
   return { dispatchCommand, onStart };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useDesignAuthoringMode.getState().choose('AUTO');
+});
 
 describe('DesignRunPanel', () => {
+  it('offers one author and keeps its direction count at one', async () => {
+    const user = userEvent.setup();
+    renderPanel({ state: sessionState({ phase: 'IDLE' }) });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Design run authors' }),
+      'SINGLE',
+    );
+    expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Diversity' }).value).toBe('NONE');
+    expect(screen.queryByRole('option', { name: 'Several variations', hidden: true })).toBeNull();
+  });
+
   it('starts from prompt plus selected evidence and immediately tells the truth while connecting', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

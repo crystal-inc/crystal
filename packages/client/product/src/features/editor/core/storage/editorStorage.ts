@@ -17,6 +17,7 @@ export const EDITOR_STORAGE_KEYS = {
   canvasAccessibility: 'canvasAccessibility',
   chatRecovery: 'chatRecovery',
   designApprovalMode: 'designApprovalMode',
+  designAuthoringMode: 'designAuthoringMode',
   sidebarView: 'sidebarView',
   sidebarWidth: 'panel:sidebar:width',
   sidebarTasksWidth: 'panel:sidebar:tasks:width',
