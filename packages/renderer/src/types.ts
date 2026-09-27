@@ -221,7 +221,7 @@ export interface CanvasStateProvider {
   setEditingPathId(id: string | null): void;
 
   // Component operations
-  createComponentFromSelection(): void;
+  createComponentFromSelection(): void | Promise<unknown>;
   createInstance(
     componentSetId: string,
     position: { x: number; y: number },
