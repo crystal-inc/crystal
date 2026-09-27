@@ -41,7 +41,7 @@ export interface WorkSpaceValue {
   readonly canCreateTask: boolean;
   readonly agentAvailabilityDiagnostics: readonly AgentAvailabilityDiagnostic[];
   createTask(): string | null;
-  createTaskAndSend(content: string): boolean;
+  createTaskAndSend(content: string, modelId?: string): boolean;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
@@ -106,8 +106,8 @@ export function useWorkSpaceValue({
   }, [chatTasks, ensureOpen]);
 
   const createTaskAndSend = useCallback(
-    (content: string): boolean => {
-      const taskId = chatTasks.createAndSend(content);
+    (content: string, modelId?: string): boolean => {
+      const taskId = chatTasks.createAndSend(content, modelId);
       if (taskId === null) return false;
       setView({ kind: 'chat', taskId });
       ensureOpen();

@@ -613,6 +613,7 @@ function PrimaryEditorBody({
                             <PrimaryToolbar
                               key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
                               forceAiOpen={showEmptyCanvasIntro}
+                              availableModels={availableModels}
                               onSubmitAiPrompt={workSpace.createTaskAndSend}
                             />
                           </div>

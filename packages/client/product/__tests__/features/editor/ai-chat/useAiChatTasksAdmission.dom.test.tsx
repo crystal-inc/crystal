@@ -17,6 +17,10 @@ vi.mock('@/shared/api/client', () => ({
 const MODELS: readonly AgentModelSummary[] = [
   { id: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' },
 ];
+const START_MODELS: readonly AgentModelSummary[] = [
+  { id: 'gpt-5.6-luna', displayName: 'GPT-5.6 Luna' },
+  { id: 'gpt-6-sol', displayName: 'GPT-6 Sol' },
+];
 const initialTask: AiTask = {
   id: 'conversation-1',
   title: 'Canvas conversation',
@@ -128,6 +132,49 @@ function Harness({
 afterEach(() => {
   cleanup();
   localStorage.clear();
+});
+
+it('sends the first prompt using the model chosen before task creation', async () => {
+  const persistence: EditorConversationPersistence = {
+    initialTasks: [],
+    sendMessage: vi.fn(async (task) => task),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  };
+  function StartModelHarness() {
+    const tasks = useAiChatTasks({
+      availableModels: START_MODELS,
+      conversationPersistence: persistence,
+    });
+    return (
+      <button
+        type='button'
+        onClick={() =>
+          (tasks.createAndSend as (content: string, modelId: string) => string | null)(
+            'Build a dashboard',
+            'gpt-6-sol',
+          )
+        }
+      >
+        Start with GPT-6 Sol
+      </button>
+    );
+  }
+
+  const { user } = await renderWithDoc(<StartModelHarness />);
+  await user.click(screen.getByRole('button', { name: 'Start with GPT-6 Sol' }));
+  await waitFor(() => {
+    expect(persistence.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ selectedModel: 'gpt-6-sol' }),
+      'Build a dashboard',
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(String),
+      expect.any(AbortSignal),
+      expect.any(Object),
+    );
+  });
 });
 
 describe('useAiChatTasks ready-preview admission', () => {
