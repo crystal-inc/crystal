@@ -21,8 +21,8 @@ use render_core::scene::paint_data::{
 };
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeContourVertex, ChromeCornerHandles,
-    ChromeLabelAlign, ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex,
-    ChromePenGuide, ChromeRemoteSelection, ChromeStateBox, Kind, PropValue, ShapesPool, SnapLine,
+    ChromeLabelAlign, ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex, ChromePenGuide,
+    ChromeRemoteSelection, ChromeStateBox, Kind, PropValue, ShapesPool, SnapLine,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -295,11 +295,11 @@ fn chrome_roundtrip() {
         vec![
             SnapLine {
                 axis: 0,
-                value: 12.5
+                value: 12.5, from:20.0,to:80.0,contacts:vec![(12.5,20.0),(12.5,80.0)]
             },
             SnapLine {
                 axis: 1,
-                value: 42.0
+                value: 42.0, from:0.0,to:500.0,contacts:vec![]
             },
         ]
     );
@@ -555,7 +555,7 @@ fn chrome_roundtrip() {
 
 #[test]
 fn chrome_auto_layout_marks_roundtrip() {
-    use render_core::scene::chrome_state::{ChromeAutoLayoutMarkKind as Kind, decode_chrome};
+    use render_core::scene::chrome_state::{decode_chrome, ChromeAutoLayoutMarkKind as Kind};
     let chrome = decode_chrome(include_bytes!("fixtures/chrome.bin")).unwrap();
     assert_eq!(chrome.auto_layout_marks.len(), 5);
     for (index, mark) in chrome.auto_layout_marks.iter().enumerate() {

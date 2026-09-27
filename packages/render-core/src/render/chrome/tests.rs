@@ -1,10 +1,11 @@
 use super::consts::{
     AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
     COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
-    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED, SNAP_GUIDE_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::*;
+use super::project::world_to_device;
 use crate::scene::chrome_state::{
     ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel, ChromeLabelAlign,
 };
@@ -2310,4 +2311,32 @@ fn auto_layout_one_pixel_gap_seam_stays_continuous() {
         max < 255 && max - min <= 8,
         "seam must remain continuous: {min}..{max}"
     );
+}
+
+#[test]
+fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
+    use crate::scene::chrome_state::SnapLine;
+    for scale in [1.0f32, 4.0] {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+        surface.canvas().clear(Color::WHITE);
+        let line = SnapLine {
+            axis: 0,
+            value: 100.0 / scale,
+            from: 40.0 / scale,
+            to: 180.0 / scale,
+            contacts: vec![
+                (100.0 / scale, 40.0 / scale),
+                (100.0 / scale, 180.0 / scale),
+            ],
+        };
+        super::snap_guides::draw_snap_guides(surface.canvas(), &[line], &vp(scale, 1.0));
+        let image = surface.image_snapshot();
+        assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);
+        assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
+        assert_ne!(pixel_at(&image, 100, 100), [255, 255, 255, 255]);
+        for y in [40, 180] {
+            assert_ne!(pixel_at(&image, 102, y + 2), [255, 255, 255, 255]);
+            assert_eq!(pixel_at(&image, 105, y + 5), [255, 255, 255, 255]);
+        }
+    }
 }

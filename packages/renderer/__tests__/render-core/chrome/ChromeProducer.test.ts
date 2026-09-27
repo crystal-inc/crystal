@@ -817,8 +817,8 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
       makeContext({ snapGuides: guides }),
     ).build();
     expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100 },
-      { axis: 1, value: 250 },
+      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
     ]);
   });
 
@@ -1172,8 +1172,8 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     ).build();
 
     expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100 },
-      { axis: 1, value: 250 },
+      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
     ]);
   });
 
