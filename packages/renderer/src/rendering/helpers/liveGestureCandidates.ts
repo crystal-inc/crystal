@@ -6,19 +6,21 @@ import type { GesturePresence } from '../../core/PresenceProvider';
 export type UnindexedNodeSearch = (rect: Bounds) => readonly string[];
 
 /**
- * The ids a gesture has MOVED: the overridden nodes AND their descendants,
+ * The ids a gesture or layout preview has moved: overrides and descendants,
  * because a container carries its subtree — a child of a dragged frame has no
  * override of its own and still moves the full distance its parent does.
  */
 function movedNodeIds(
   graph: SceneGraphLike,
-  presence: GesturePresence,
+  overriddenIds: Iterable<string>,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
-  for (const id of presence.overrides.keys()) {
-    if (graph.getNode(id) === undefined) continue;
+  const pending = [...overriddenIds];
+  while (pending.length > 0) {
+    const id = pending.pop()!;
+    if (ids.has(id) || graph.getNode(id) === undefined) continue;
     ids.add(id);
-    for (const descendant of graph.getDescendants(id)) ids.add(descendant.id);
+    pending.push(...graph.getChildIds(id));
   }
   return ids;
 }
@@ -57,15 +59,20 @@ function movedNodeIds(
  * then be asked the search rect mapped BACK through that one matrix, which costs
  * one query per overridden node instead of one AABB per moved node.
  *
- * `undefined` when no gesture is in flight, so an idle canvas does no work and
- * takes no branch it did not take before.
+ * LocalScene component overrides use the same search; committed graph topology
+ * excludes preview ghosts. `undefined` when neither source has changed nodes.
  */
 export function liveGestureCandidates(
   graph: SceneGraphLike,
   presence: GesturePresence | null,
+  localOverrides?: Iterable<string>,
 ): UnindexedNodeSearch | undefined {
-  if (presence === null || presence.overrides.size === 0) return undefined;
-  const ids = movedNodeIds(graph, presence);
+  if (!presence?.overrides.size && localOverrides === undefined)
+    return undefined;
+  const ids = movedNodeIds(graph, [
+    ...(presence?.overrides.keys() ?? []),
+    ...(localOverrides ?? []),
+  ]);
   if (ids.size === 0) return undefined;
   return (rect) => {
     const maxX = rect.x + rect.width;

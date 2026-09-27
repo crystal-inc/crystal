@@ -44,6 +44,7 @@ import {
 } from './instanceCollectionOverride';
 import {
   setPropertySource as setWorkspacePropertySource,
+  setPropertySources as setWorkspacePropertySources,
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { OperationResult } from '@repo/workspace/operations';
@@ -70,6 +71,7 @@ export interface SetNumericPropertySourceInput {
   readonly sceneTarget: PropertySourceSceneTarget;
   readonly target: BindingTarget;
   readonly text: string | null;
+  readonly invalidSourcePolicy?: 'retain' | 'discard';
 }
 
 /** Route every direct atomic Property through the workspace-owned edit. */
@@ -104,12 +106,35 @@ export async function setNumericPropertySource(
     input.doc,
     'Edit value',
     (mutation) => {
-      const result = setWorkspacePropertySource(input.doc, mutation, {
-        pageId: input.pageId,
-        sceneTarget: input.sceneTarget,
-        bindingTarget: input.target,
-        authoredSource: input.text,
-      }, TOKEN_GEOMETRY_PROPAGATION);
+      if (input.invalidSourcePolicy === 'discard' && input.text !== null) {
+        // The batch writer rejects invalid sources before writing either the
+        // source or its diagnostic. X/Y use it to restore the prior value.
+        const result = setWorkspacePropertySources(
+          input.doc,
+          mutation,
+          {
+            pageId: input.pageId,
+            sceneTarget: input.sceneTarget,
+            bindingTargets: [input.target],
+            authoredSource: input.text,
+          },
+          TOKEN_GEOMETRY_PROPAGATION,
+        );
+        return result.ok
+          ? { ok: true as const, value: result.value[0]! }
+          : result;
+      }
+      const result = setWorkspacePropertySource(
+        input.doc,
+        mutation,
+        {
+          pageId: input.pageId,
+          sceneTarget: input.sceneTarget,
+          bindingTarget: input.target,
+          authoredSource: input.text,
+        },
+        TOKEN_GEOMETRY_PROPAGATION,
+      );
       return result;
     },
   );

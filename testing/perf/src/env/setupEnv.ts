@@ -1,3 +1,5 @@
+import './installCanvasTheme';
+
 /**
  * Must run BEFORE the product is imported, not before each boot — a vitest `setupFiles` entry
  * rather than `bootEditor` logic. `window.localStorage` is absent in jsdom, and zustand's

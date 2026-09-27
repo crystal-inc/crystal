@@ -36,6 +36,10 @@ interface PropertyInputProps {
   /** Optional popover contents (e.g. per-node value list) shown when the input
    * is focused while `mixed` is true. Focus-transparent — never steals focus. */
   mixedDetails?: ReactNode;
+  /** Idle text for composite values; edits still start from the numeric `value`. */
+  displayValueOverride?: string;
+  /** Optional domain text command, handled before numeric/source parsing. */
+  onSpecialTextCommit?: (text: string) => boolean;
   /** Accessible name for the input element — falls back to a string `label`
    * if present. Forwarded to `<Input.Value aria-label=…>` so DOM tests can
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
@@ -43,6 +47,8 @@ interface PropertyInputProps {
   ariaLabel?: string;
   /** Domain-owned lifecycle for fields whose preview is not a node patch. */
   editBinding?: NumberEditBinding;
+  /** Discard invalid authored text without retaining a diagnostic source. */
+  invalidSourcePolicy?: 'retain' | 'discard';
 }
 
 export function PropertyInput({
@@ -63,8 +69,11 @@ export function PropertyInput({
   showUnboundTokenPicker = true,
   mixed,
   mixedDetails,
+  displayValueOverride,
+  onSpecialTextCommit,
   ariaLabel,
   editBinding,
+  invalidSourcePolicy,
 }: PropertyInputProps) {
   const inputId = useId();
   const {
@@ -160,6 +169,9 @@ export function PropertyInput({
           ariaLabel={inputAriaLabel}
           affordance={affordance}
           editBinding={editBinding}
+          invalidSourcePolicy={invalidSourcePolicy}
+          displayValueOverride={displayValueOverride}
+          onSpecialTextCommit={onSpecialTextCommit}
         />
         {picker}
       </>
@@ -184,6 +196,8 @@ export function PropertyInput({
         readOnly={readOnly}
         mixed={mixed}
         mixedDetails={mixedDetails}
+        displayValueOverride={displayValueOverride}
+        onSpecialTextCommit={onSpecialTextCommit}
       >
         <Input.Root variant={variant} className={className}>
           {label && (

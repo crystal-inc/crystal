@@ -13,10 +13,15 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import {
+  startCanvasNodeDrag,
+  type DragSample,
+} from '../../src/interactions/gestures/NodeDragInteraction/CanvasNodeDragSession';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   emptyComponentIndex,
@@ -90,13 +95,18 @@ function setup() {
   const fireKeydown = (e: Partial<KeyboardEvent>) => { for (const cb of keydownCbs) cb(e as KeyboardEvent); };
   const fireKeyup = (e: Partial<KeyboardEvent>) => { for (const cb of keyupCbs) cb(e as KeyboardEvent); };
 
-  return { drag, graph, getPresence: () => current, fireKeydown, fireKeyup };
+  return { drag, ctx, graph, getPresence: () => current, fireKeydown, fireKeyup };
 }
 
 const RECT = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
 
-function pdown(x: number, y: number, opts: { shiftKey?: boolean } = {}): PointerEvent {
-  return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, pointerId: 1, shiftKey: opts.shiftKey });
+/** Arm the gesture with an origin `SelectionHandler` would have resolved. */
+function press(drag: NodeDragInteraction, primaryId: string, x: number, y: number): boolean {
+  return drag.beginDragFor({
+    primaryId,
+    rootIds: [primaryId],
+    anchorWorld: { x, y },
+  });
 }
 function pmove(x: number, y: number, opts: { shiftKey?: boolean } = {}): PointerEvent {
   return new PointerEvent('pointermove', { clientX: x, clientY: y, pointerId: 1, shiftKey: opts.shiftKey });
@@ -105,7 +115,7 @@ function pmove(x: number, y: number, opts: { shiftKey?: boolean } = {}): Pointer
 describe('NodeDragInteraction — Shift axis-lock', () => {
   it('locks to the horizontal axis when the horizontal delta dominates', () => {
     const { drag, getPresence } = setup();
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
+    press(drag, 'r1', 50, 50);
     // Drag +40 x, +30 y WITH shift → horizontal dominates → y locked to start.
     drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
     // r1 start (10,10) + (40,0) = (50,10) local.
@@ -114,7 +124,7 @@ describe('NodeDragInteraction — Shift axis-lock', () => {
 
   it('locks to the vertical axis when the vertical delta dominates', () => {
     const { drag, getPresence } = setup();
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
+    press(drag, 'r1', 50, 50);
     // Drag +30 x, +40 y WITH shift → vertical dominates → x locked to start.
     drag.onPointerMove(pmove(80, 90, { shiftKey: true }), { x: 80, y: 90 }, RECT);
     expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 10, y: 50 });
@@ -122,7 +132,7 @@ describe('NodeDragInteraction — Shift axis-lock', () => {
 
   it('does NOT lock without shift (free move)', () => {
     const { drag, getPresence } = setup();
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
+    press(drag, 'r1', 50, 50);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, RECT);
     expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
   });
@@ -131,7 +141,7 @@ describe('NodeDragInteraction — Shift axis-lock', () => {
 describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without moving)', () => {
   it('Shift keydown mid-drag locks the axis WITHOUT a pointer move', () => {
     const { drag, getPresence, fireKeydown } = setup();
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
+    press(drag, 'r1', 50, 50);
     // Free drag to (90,80): override (50,40).
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, RECT);
     expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
@@ -143,7 +153,7 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
 
   it('Shift keyup mid-drag releases the axis lock WITHOUT a pointer move', () => {
     const { drag, getPresence, fireKeyup } = setup();
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
+    press(drag, 'r1', 50, 50);
     // Drag WITH shift held → locked override (50,10).
     drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
     expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
@@ -151,5 +161,62 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
     // Release Shift without moving → free again (50,40).
     fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
     expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
+  });
+});
+
+/**
+ * A modifier change mid-gesture is just another sample at the current pointer
+ * position, so the lock can engage without the pointer moving.
+ */
+const LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
+const sample = (x: number, y: number, locked = false): DragSample => ({
+  pointerWorld: { x, y },
+  modifiers: normalizeCanvasModifiers(locked ? LOCK_KEYS : EMPTY_MODIFIERS),
+});
+
+describe('CanvasNodeDragSession — axis lock is a property of the sample', () => {
+  it.each([
+    { name: 'horizontal', to: { x: 90, y: 80 }, expected: { x: 50, y: 10 } },
+    { name: 'vertical', to: { x: 80, y: 90 }, expected: { x: 10, y: 50 } },
+  ])('locks the dominant $name axis', ({ to, expected }) => {
+    const { ctx, getPresence } = setup();
+    const session = startCanvasNodeDrag(ctx, {
+      primaryId: 'r1',
+      rootIds: ['r1'],
+      anchorWorld: { x: 50, y: 50 },
+    });
+
+    session.sample(sample(to.x, to.y, true));
+
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject(
+      expected,
+    );
+  });
+
+  it('engages and releases the lock from a sample that did not move', () => {
+    const { ctx, getPresence } = setup();
+    const session = startCanvasNodeDrag(ctx, {
+      primaryId: 'r1',
+      rootIds: ['r1'],
+      anchorWorld: { x: 50, y: 50 },
+    });
+
+    session.sample(sample(90, 80));
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
+
+    session.sample(sample(90, 80, true));
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 10,
+    });
+
+    session.sample(sample(90, 80));
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
   });
 });

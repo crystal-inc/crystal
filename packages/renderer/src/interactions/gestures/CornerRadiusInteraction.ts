@@ -1,3 +1,4 @@
+import { CORNER_RADIUS_HANDLE_RADIUS } from '../../config';
 import {
   CORNER_KEYS,
   isPerCornerValue,
@@ -13,10 +14,7 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import { type CornerRadius } from '@repo/engine/nodes';
-import {
-  type ResolvedSceneTarget,
-  type SceneTarget,
-} from '@repo/engine/scene';
+import { type ResolvedSceneTarget, type SceneTarget } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
@@ -65,12 +63,9 @@ export class CornerRadiusInteraction implements CanvasInteraction {
    * Geometry is sourced directly from scene and viewport state, keeping the
    * gesture independent from renderer-owned draw state.
    */
-  private hitTestCorner(
-    screenX: number,
-    screenY: number,
-  ): CornerRadiusHit | null {
+  private cornerHandles() {
     const resolved = this.resolveSelectedTarget();
-    if (resolved === null) return null;
+    if (resolved === null) return [];
     const handles =
       resolved.target.kind === 'node'
         ? buildCornerRadiusHitHandles({
@@ -84,7 +79,28 @@ export class CornerRadiusInteraction implements CanvasInteraction {
             resolved,
             this.context.state.getViewport(),
           );
-    return hitTestCornerHandles(screenX, screenY, handles);
+    return handles;
+  }
+
+  private hitTestCorner(
+    screenX: number,
+    screenY: number,
+  ): CornerRadiusHit | null {
+    return hitTestCornerHandles(screenX, screenY, this.cornerHandles());
+  }
+
+  hitDistance(screenX: number, screenY: number): number | null {
+    const handles = this.cornerHandles();
+    const hit = hitTestCornerHandles(screenX, screenY, handles);
+    if (!hit) return null;
+    const handle = handles.find(
+      (item) => item.cornerIndex === hit.cornerIndex,
+    )!;
+    return Math.max(
+      0,
+      Math.hypot(screenX - handle.screenX, screenY - handle.screenY) -
+        CORNER_RADIUS_HANDLE_RADIUS,
+    );
   }
 
   private resolveSelectedTarget(): ResolvedSceneTarget | null {

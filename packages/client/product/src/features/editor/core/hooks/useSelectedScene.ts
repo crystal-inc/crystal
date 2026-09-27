@@ -1,14 +1,18 @@
 import { useMemo } from 'react';
+import { effectiveSceneGraph } from '@repo/renderer';
 import {
   resolveSceneTargets,
   sceneTargetKey,
+  type SceneGraphLike,
   type SceneTarget,
 } from '@repo/engine/scene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { resolveScenePageId } from '@/features/editor/core/engine/scenePage';
 import { useAuthoredEditProjection } from './useAuthoredEditProjection';
+import { useOverlayOnlySceneNodes } from './useEffectiveScene';
 import { useSceneSelection } from './useSelection';
 
 /** Active scene graph behind the editor's domain-hook boundary. */
@@ -24,16 +28,35 @@ export function useScenePageId() {
   return graph ? resolveScenePageId(doc, graph, activePageId) : undefined;
 }
 
-/** Resolve arbitrary exact targets against one coherent reactive scene snapshot. */
+/**
+ * Resolve targets against one reactive scene snapshot. The overlay is read only for
+ * targets the committed graph lacks (an Option-drag ghost); reading a scrub's own
+ * override back would feed a field its own preview.
+ */
 export function useResolvedSceneTargets(targets: readonly SceneTarget[]) {
   const doc = useWorkspaceDoc();
-  const graph = useSceneGraph();
+  const committedGraph = useSceneGraph();
   const version = useSceneStore((state) => state.version);
   const pageId = useActivePageStore((state) => state.activePageId);
-  const resolvedPageId = graph
-    ? resolveScenePageId(doc, graph, pageId)
+  const resolvedPageId = committedGraph
+    ? resolveScenePageId(doc, committedGraph, pageId)
     : undefined;
   const targetKey = targets.map(sceneTargetKey).join('\n');
+  const nodeIds = useMemo(
+    () =>
+      targets.flatMap((target) =>
+        target.kind === 'node' ? [target.nodeId] : [],
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- targetKey is the stable proxy for the targets array
+    [targetKey],
+  );
+  const overlayOnlyNodes = useOverlayOnlySceneNodes(nodeIds);
+  const graph = useMemo<SceneGraphLike | null>(() => {
+    if (!committedGraph) return null;
+    const localScene = getCurrentLocalScene();
+    if (!localScene || overlayOnlyNodes.length === 0) return committedGraph;
+    return effectiveSceneGraph(committedGraph, localScene);
+  }, [committedGraph, overlayOnlyNodes]);
   const canonicalTargets = useMemo(() => {
     if (!graph) return [];
     return resolveSceneTargets({

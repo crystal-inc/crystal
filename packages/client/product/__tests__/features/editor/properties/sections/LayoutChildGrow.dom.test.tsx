@@ -4,6 +4,7 @@ import { screen, cleanup } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { LayoutChildInputs } from '@/features/editor/ui/properties/sections/LayoutChildInputs';
+import { TransformInputs } from '@/features/editor/ui/properties/sections/TransformInputs';
 import {
   DEFAULT_FLEX_ITEM_LAYOUT,
   DEFAULT_FLEX_LAYOUT,
@@ -19,12 +20,14 @@ const baseLayout = {
   padding: { top: 8, right: 8, bottom: 8, left: 8 },
 };
 
-async function renderChild(primary: FlexItemSizing, wrap = false) {
+async function renderChild(
+  primary: FlexItemSizing,
+  wrap = false,
+  component: typeof LayoutChildInputs = LayoutChildInputs,
+  participation: 'flow' | 'absolute' = 'flow',
+) {
   const utils = await renderWithDoc(
-    <PropertyPanelSelectionHarness
-      ids={['child']}
-      component={LayoutChildInputs}
-    />,
+    <PropertyPanelSelectionHarness ids={['child']} component={component} />,
     {
       setup: (doc) => {
         const page = doc.getPages()[0];
@@ -45,6 +48,7 @@ async function renderChild(primary: FlexItemSizing, wrap = false) {
         page.sceneGraph.updateComponent('child', 'layoutChild', {
           ...DEFAULT_FLEX_ITEM_LAYOUT,
           sizing: { horizontal: primary, vertical: 'fixed' },
+          participation,
         });
       },
     },
@@ -65,21 +69,28 @@ describe('LayoutChildInputs — current Fill allocation', () => {
     expect(screen.queryByLabelText('Grow')).toBeNull();
   });
 
-  it('disables cross-axis Fill while horizontal wrapping is active', async () => {
-    await renderChild('fixed', true);
+  it('offers no cross-axis Fill while horizontal wrapping is active', async () => {
+    const { user } = await renderChild('fixed', true, TransformInputs);
 
-    // The visible label is the glyph-short "W" / "H" the inspector shows; the
-    // accessible name says which sizing it is, because a layer also carries a
-    // transform width and height and a one-letter name names neither.
+    await user.click(screen.getByRole('combobox', { name: 'Width sizing' }));
     expect(
-      screen
-        .getByLabelText('Layout child width sizing')
-        .getAttribute('aria-disabled'),
+      screen.getAllByRole('option').map((option) => option.textContent?.trim()),
+    ).toEqual(['Fixed', 'Fill']);
+    await user.keyboard('{Escape}');
+
+    // Height keeps only Fixed, so it has no sizing chevron to open.
+    expect(
+      screen.queryByRole('combobox', { name: 'Height sizing' }),
     ).toBeNull();
+  });
+
+  it('offers no Fill for an absolute-positioned child', async () => {
+    await renderChild('fixed', false, TransformInputs, 'absolute');
+
+    // A rect offers no Hug either, so both axes are Fixed-only and chooserless.
+    expect(screen.queryByRole('combobox', { name: 'Width sizing' })).toBeNull();
     expect(
-      screen
-        .getByLabelText('Layout child height sizing')
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
+      screen.queryByRole('combobox', { name: 'Height sizing' }),
+    ).toBeNull();
   });
 });

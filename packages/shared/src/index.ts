@@ -93,7 +93,14 @@ export {
   sha256Bytes,
 } from './canonicalJson';
 export { bytesToHex, sha256Async } from './utils/digest';
-export { hasMod } from './utils/modifiers';
+export {
+  EMPTY_MODIFIERS,
+  hasMod,
+  isApplePlatformUA,
+  normalizeCanvasModifiers,
+  type CanvasModifiers,
+  type ModifierState,
+} from './utils/modifiers';
 export {
   createCacheScope,
   type CacheScope,

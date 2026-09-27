@@ -85,9 +85,7 @@ export function ConstraintsSection({
           container; the text itself carries NO padding, it just sits flush
           inside. Regular weight — a sub-level, not a full section title. */}
       <div className='mb-1.5 pl-2'>
-        <span className='text-label text-foreground-secondary'>
-          Constraints
-        </span>
+        <Properties.Label>Constraints</Properties.Label>
       </div>
       <div className='flex items-center gap-2'>
         {/* Interactive pin — the SAME crossing-arms glyph as the header toggle,

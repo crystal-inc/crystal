@@ -255,6 +255,11 @@ const layoutGrid: fc.Arbitrary<FlatLayoutGrid> = fc.record({
   color: packedColor,
 });
 
+const markPoint = fc.record({
+  x: fc.integer({ min: -1000, max: 1000 }),
+  y: fc.integer({ min: -1000, max: 1000 }),
+});
+
 const few = <T>(item: fc.Arbitrary<T>): fc.Arbitrary<T[]> =>
   fc.array(item, { maxLength: 3 });
 
@@ -287,6 +292,20 @@ export const chromeStateWithLabels: fc.Arbitrary<FlatChromeState> = fc.record({
   remoteSelections: few(remoteSelection),
   penGuides: few(penGuide),
   layoutGrids: few(layoutGrid),
+  autoLayoutMarks: few(
+    fc.record({
+      kind: fc.constantFrom(
+        'content-dash' as const,
+        'gap-band' as const,
+        'gap-handle' as const,
+        'padding-handle' as const,
+        'insertion-slot' as const,
+      ),
+      points: fc.tuple(markPoint, markPoint, markPoint, markPoint),
+      color: packedColor,
+      state: fc.constantFrom('quiet' as const, 'emphasized' as const),
+    }),
+  ),
   componentSetOutlines: few(rect),
   selectionColor: packedColor,
   componentSelectionColor: packedColor,

@@ -645,6 +645,71 @@ test('fails unsupported and unregistered capabilities before driver access', () 
   }
 });
 
+test('embedded routes a HELD modifier drag through the native pointer, not the mixed-input error', async () => {
+  // A held Option-drag ends with button and key still down; judged as COMPLETE
+  // it would be split into pointer and keyboard adapters and wrongly refused.
+  const program = beginDragGesture(
+    viewportPoint(10, 20),
+    viewportPoint(130, 60),
+    { whileHolding: ['Alt'] },
+  );
+  const calls: unknown[] = [];
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    browserDriver({
+      async crystalBeginNativePointer(request: unknown) {
+        calls.push(request);
+        return {
+          status: 'success',
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: 'begin',
+          programId: program.id,
+          executedEventCount: 3,
+          elapsedDurationMs: 0,
+          finalPointerState: {
+            position: { x: 130, y: 60 },
+            pressedButtons: ['left'],
+            pressedModifiers: ['alt'],
+          },
+          nativeDispatchLog: [],
+        };
+      },
+    }),
+    { held: true },
+  );
+
+  assert.equal(transport.key, 'macos-native-pointer');
+  const beginHeld = transport.beginHeld;
+  assert.ok(beginHeld);
+  await beginHeld(program);
+  assert.deepEqual(calls, [encodeNativeHeldPointerProgram(program)]);
+});
+
+test('embedded still rejects a COMPLETE modifier drag that fails its own encoding', () => {
+  // `held` is not a blanket exemption: an unterminated program claiming to be
+  // complete is still refused.
+  const program = beginDragGesture(
+    viewportPoint(10, 20),
+    viewportPoint(130, 60),
+    { whileHolding: ['Alt'] },
+  );
+  const recording = inaccessibleDriver();
+
+  assert.throws(
+    () =>
+      createInputProgramTransport(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        program,
+        recording.driver,
+      ),
+    /unsupported mixed embedded input transport.*pointer.*keyboard/i,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
 test('explicitly rejects embedded native pointer plus W3C keyboard programs without driver access', () => {
   const program = createInputProgram('mixed', [
     inputTick([keyDown('Shift'), pointerMove(viewportPoint(1, 2))]),

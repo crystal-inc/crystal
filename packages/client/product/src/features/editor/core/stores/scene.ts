@@ -14,7 +14,11 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import type { SceneGraph } from '@repo/workspace';
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '@repo/engine/nodes';
+import type {
+  BaseNode,
+  NodeComponents,
+  OptionalComponentKey,
+} from '@repo/engine/nodes';
 import type { CollectionKey, CollectionItem } from '@repo/engine/scene';
 
 export interface SceneState {
@@ -202,7 +206,10 @@ export function useSceneNodes(ids: readonly string[]): readonly BaseNode[] {
         if (n) next.push(n);
       }
       const prev = cacheRef.current;
-      if (prev.length === next.length && prev.every((n, i) => Object.is(n, next[i]))) {
+      if (
+        prev.length === next.length &&
+        prev.every((n, i) => Object.is(n, next[i]))
+      ) {
         return prev;
       }
       cacheRef.current = next;
@@ -212,21 +219,37 @@ export function useSceneNodes(ids: readonly string[]): readonly BaseNode[] {
   );
 }
 
+let activeSceneGraphOwner: symbol | null = null;
+
 /**
  * Called by the workspace bootstrap after mounting a `WorkspaceDoc`.
  * Wires the active-page graph and a subscribeAll listener that bumps
  * version counters on every adapter batch.
  */
 export function attachSceneGraph(graph: SceneGraph): () => void {
+  const owner = Symbol('scene-graph-attachment');
+  activeSceneGraphOwner = owner;
   useSceneStore.setState({
     graph,
     version: graph.getVersion(),
     structuralVersion: graph.getStructuralVersion(),
   });
-  return graph.subscribeAll(() => {
+  const unsubscribe = graph.subscribeAll(() => {
+    if (
+      activeSceneGraphOwner !== owner ||
+      useSceneStore.getState().graph !== graph
+    )
+      return;
     useSceneStore.setState({
       version: graph.getVersion(),
       structuralVersion: graph.getStructuralVersion(),
     });
   });
+  return () => {
+    unsubscribe();
+    if (activeSceneGraphOwner !== owner) return;
+    activeSceneGraphOwner = null;
+    if (useSceneStore.getState().graph !== graph) return;
+    useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  };
 }

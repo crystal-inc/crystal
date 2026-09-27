@@ -14,11 +14,26 @@ export type CloneMode = 'variant' | 'independent';
 /** One component-family namespace. Layer ids are only unique within it. */
 export type ComponentLayerIdentityScope = string;
 
+/**
+ * One layer id this context regenerated. The scope matters: a layer id is only
+ * unique within its family, so a reference rewrite must match on both.
+ */
+export interface RegeneratedComponentLayerId {
+  readonly scope: ComponentLayerIdentityScope;
+  readonly sourceId: ComponentLayerId;
+  readonly resultId: ComponentLayerId;
+}
+
 export interface CloneIdentityContext {
   readonly componentLayerId: (
     scope: ComponentLayerIdentityScope,
     sourceId: ComponentLayerId,
   ) => ComponentLayerId;
+  /**
+   * Every regeneration so far, unordered; always empty in `variant` mode.
+   * It accumulates, so read it after all clones sharing the context are built.
+   */
+  readonly regeneratedComponentLayerIds: () => readonly RegeneratedComponentLayerId[];
 }
 
 /** Create one identity context for one clone operation. */
@@ -42,6 +57,15 @@ export function createCloneIdentityContext(
       const generated = generateComponentLayerId();
       independentIds.set(sourceId, generated);
       return generated;
+    },
+    regeneratedComponentLayerIds() {
+      const regenerated: RegeneratedComponentLayerId[] = [];
+      for (const [scope, ids] of independentIdsByScope) {
+        for (const [sourceId, resultId] of ids) {
+          regenerated.push({ scope, sourceId, resultId });
+        }
+      }
+      return regenerated;
     },
   };
 }

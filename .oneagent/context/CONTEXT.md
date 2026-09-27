@@ -34,6 +34,6 @@ the next click reaches inside.
 body of a frame WITH children hovers nothing, so it takes neither the frame nor
 a child; that frame is taken by its name. Exceptions are listed here; there is
 one: a child whose box is exactly its parent's — same size, turn and place —
-gives the first click to the parent and itself to a completed second. Alt-click
-skips every exception and takes the deepest element under the pointer. Text and
-Path have their own exceptions, still to be written down.
+gives the first click to the parent and itself to a completed second.
+Cmd/Ctrl-click takes the deepest element. Option/Alt-drag duplicates the resolved
+drag selection. Text and Path have their own exceptions, still to be written down.

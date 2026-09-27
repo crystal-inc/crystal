@@ -1,3 +1,4 @@
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 // packages/renderer/__tests__/render-core/RenderCoreCanvasEngine.test.ts
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -2747,4 +2748,48 @@ describe('per-frame push deduplication — the change still gets through', () =>
 
     engine.destroy();
   });
+});
+
+it('clears and repaints Auto Layout pointer chrome when the canvas is left without a hovered node', () => {
+  const graph = createStandaloneSceneGraph();
+  const frame = createNode('frame', {
+    transform: { width: 240, height: 120 },
+    children: {
+      clipContent: false,
+      flexLayout: {
+        ...DEFAULT_FLEX_LAYOUT,
+        sizing: { horizontal: 'fixed', vertical: 'fixed' },
+      },
+    },
+  });
+  graph.addNode(frame);
+  const { provider } = makeStateProvider(graph);
+  provider.getSelection = () => nodeSelection(new Set([frame.id]));
+  const { core } = recordingCore();
+  const markCounts: number[] = [];
+  core.setChrome = (bytes) =>
+    markCounts.push(
+      new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(
+        CHROME_HEADER_OFFSETS.autoLayoutMarkCount,
+        true,
+      ),
+    );
+  const canvas = makeCanvas();
+  const engine = new RenderCoreCanvasEngine(core, canvas);
+  const handler = new SelectionHandler();
+  engine.systems.register(new SpatialIndexSystem());
+  engine.interactions.register(handler);
+  engine.init(document.createElement('div'), provider, makePresence());
+  flushFrames(5);
+  handler.onPointerMove(
+    new MouseEvent('pointermove', { clientX: 120, clientY: 5 }) as PointerEvent,
+    canvas,
+  );
+  flushFrames(5);
+  expect(markCounts.at(-1)).toBe(4);
+  canvas.dispatchEvent(new Event('pointerleave'));
+  flushFrames(5);
+  expect(handler.autoLayoutPointer).toBeNull();
+  expect(markCounts.at(-1)).toBe(0);
+  engine.destroy();
 });

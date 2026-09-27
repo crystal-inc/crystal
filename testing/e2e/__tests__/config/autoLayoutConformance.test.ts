@@ -15,14 +15,14 @@ test('Auto Layout audit inventory owns every normative id exactly once', () => {
 
   assert.equal(new Set(actual).size, actual.length, 'duplicate primary owner');
   assert.deepEqual([...actual].sort(), [...expected].sort());
-  assert.equal(actual.length, 68 + 104 + 27 + 75 + 22);
+  assert.equal(actual.length, 68 + 133 + 27 + 75 + 22);
 });
 
 test('all product flows run only on the approved document-observing profiles', () => {
   const productEntries = AUTO_LAYOUT_CONFORMANCE.filter(
     ({ layer }) => layer === 'product-e2e',
   );
-  assert.equal(AUTO_LAYOUT_FLOWS.length, 10);
+  assert.equal(AUTO_LAYOUT_FLOWS.length, 12);
   for (const entry of productEntries) {
     const flow = AUTO_LAYOUT_FLOWS.find(({ coverage }) =>
       coverage.includes(entry.id),
@@ -55,7 +55,7 @@ test('each product id is declared by exactly one independently reset flow', () =
   }
 });
 
-test('the product owner is exactly ten independently prepared executable flows', () => {
+test('the product owner is exactly twelve independently prepared executable flows', () => {
   const source = readFileSync(
     new URL(
       '../../specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
@@ -70,7 +70,9 @@ test('the product owner is exactly ten independently prepared executable flows',
     declared,
     AUTO_LAYOUT_FLOWS.map(({ id }) => id),
   );
-  assert.equal((source.match(/await prepare\(\)/g) ?? []).length, 9);
+  // A skipped case prepares its own scenario but is not a registered flow.
+  const skipped = (source.match(/\bit\.skip\(/g) ?? []).length;
+  assert.equal((source.match(/await prepare\(\)/g) ?? []).length, 11 + skipped);
   assert.equal(
     (source.match(/await prepareTokensLibrary\(harness\)/g) ?? []).length,
     1,
@@ -194,12 +196,15 @@ test('product E2E owns only the approved executable browser rows', () => {
   );
   assert.equal(
     product.filter(({ id }) => id.startsWith('FIG-OBS-')).length,
-    68,
+    64,
   );
-  assert.equal(product.filter(({ id }) => id.startsWith('AL-E2E-')).length, 86);
+  assert.equal(
+    product.filter(({ id }) => id.startsWith('AL-E2E-')).length,
+    113,
+  );
   assert.equal(
     product.filter(({ id }) => id.startsWith('AL-PROBE-')).length,
-    50,
+    47,
   );
 });
 
@@ -228,7 +233,10 @@ test('coverage status never disguises an external probe or scope decision as exe
   ]);
   for (const entry of nonRuntime) {
     assert.deepEqual(entry.profiles, []);
-    assert.match(entry.owner, /^docs\/research\//);
+    assert.match(
+      entry.owner,
+      /^testing\/e2e\/conformance\/autoLayoutExternalEvidence\.md#/,
+    );
     assert.ok(
       entry.layer === 'external-probe' || entry.layer === 'out-of-scope',
     );

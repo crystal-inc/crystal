@@ -10,6 +10,8 @@ pub(super) const HAIRLINE_PX: f32 = 1.0;
 /// Hover outline width in CSS px. Kept independent from the shared hairline so
 /// hover reads more clearly without thickening selection or other chrome.
 pub(super) const HOVER_STROKE_PX: f32 = 1.5;
+/// Auto Layout content-boundary dash width in CSS px, independent of zoom.
+pub(super) const AUTO_LAYOUT_CONTENT_DASH_STROKE_PX: f32 = 0.7;
 /// Snap-guide accent (skia ARGB), the pink-red `#FF3366` snap line.
 pub(super) const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
 /// Live-measurement accent (skia ARGB) — distance red `#FF0000`. Used by
