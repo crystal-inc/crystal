@@ -382,6 +382,10 @@ export interface ComponentConfig<
    *  `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
    *  `getAutoFitPadding(node)` maxes this with the type value. Default: 0. */
   autoFitPadding: number;
+  /** This marker's children do not respond to container resize constraints. */
+  constrainsChildren: boolean;
+  /** A node carrying this marker must retain its current parent when moved. */
+  reparentable: boolean;
   /** Coarse policy for children when this component is on the parent:
    *  - 'any':  no blanket restriction (specific rules may still apply via validate)
    *  - 'none': read-only — no children accepted at all */

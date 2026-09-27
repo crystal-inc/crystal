@@ -20,6 +20,7 @@ import {
   type SceneTarget,
 } from '@repo/engine/scene';
 import {
+  canReparentNode,
   canAcceptChildInGraph,
   hasComponent,
   normalizeTransformForWrite,
@@ -697,11 +698,10 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       active.reorderIntent = null;
       active.siblingReflow.clear();
     }
-    candidateParentId ??= this.findDropTarget(
-      draggedBounds,
-      active.excludeIds,
-      lockedCursor,
-    );
+    candidateParentId = canReparentNode(node)
+      ? (candidateParentId ??
+        this.findDropTarget(draggedBounds, active.excludeIds, lockedCursor))
+      : active.originalParentId;
 
     // Dwell: entering a frame waits FRAME_ENTER_DELAY, leaving to root is instant.
     const current = active.previewParentId;

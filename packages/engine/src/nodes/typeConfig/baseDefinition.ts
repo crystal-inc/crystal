@@ -127,6 +127,8 @@ export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
   autoFitsToChildren: false,
   autoFitPadding: 0,
+  constrainsChildren: true,
+  reparentable: true,
   acceptsChildren: 'any',
   validate: null,
   allowedNodeTypes: null,
