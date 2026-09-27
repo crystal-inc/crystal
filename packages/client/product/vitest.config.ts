@@ -111,6 +111,8 @@ export default defineConfig({
             instances: [{ browser: 'chromium' }],
           },
         },
+        // Exercise the same WASM asset loading as the apps' Vite dev servers.
+        optimizeDeps: { exclude: ['harfbuzzjs'] },
       },
     ],
   },
