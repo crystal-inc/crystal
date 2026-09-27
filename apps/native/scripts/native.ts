@@ -479,6 +479,8 @@ export async function runNativeLifecycle(
       '--config',
       JSON.stringify({
         identifier: profile.identifier,
+        // The executable carries the app name too, so a process list tells slots apart.
+        mainBinaryName: profile.appName,
         build: { devUrl: null },
         ...(windows === undefined ? {} : { app: { windows } }),
         bundle: { macOS: { infoPlist: infoPlistPath } },
