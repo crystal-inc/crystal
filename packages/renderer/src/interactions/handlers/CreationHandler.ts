@@ -1,9 +1,6 @@
 import {
   canonicalLinearSegment,
-  invertAffine,
-  mapAffinePoint,
   screenToWorld,
-  getParentWorldOffset,
   type Point,
 } from '@repo/engine/geometry';
 import {
@@ -48,6 +45,7 @@ import {
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
 import { DragTracker } from '../helpers/DragTracker';
+import { parentPlacement } from '../helpers/parentPlacement';
 import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
 import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
@@ -770,14 +768,9 @@ export class CreationHandler extends BaseInputHandler {
     parentId = this.parentFrameId,
   ): Point {
     const graph = this.context.state.getGraph();
-    if (parentId && graph.getNode(parentId)?.components.children?.flexLayout) {
-      return mapAffinePoint(
-        invertAffine(autoLayoutWorldAffine(this.context, graph, parentId)),
-        point,
-      );
-    }
-    const offset = getParentWorldOffset(graph, parentId);
-    return { x: point.x - offset.x, y: point.y - offset.y };
+    return parentPlacement(graph, parentId, (id) =>
+      autoLayoutWorldAffine(this.context, graph, id),
+    ).toLocal(point);
   }
 
   /** Offset a WORLD-space node to LOCAL coords under `parentId`. */

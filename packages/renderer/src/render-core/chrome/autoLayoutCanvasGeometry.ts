@@ -12,7 +12,7 @@ import {
   classifyAutoLayoutLines,
   type AutoLayoutInsertionItem,
   type AutoLayoutInsertionSlot,
-} from '../../interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
+} from '../../rendering/helpers/autoLayoutInsertion';
 
 export type AutoLayoutCanvasSegment = readonly [Point, Point];
 export type AutoLayoutCanvasQuad = readonly [Point, Point, Point, Point];

@@ -1469,8 +1469,8 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
       select: ['r1'],
     });
 
-    // Grab r1 but never move — a pure select. `beginDrag` arms moveState on
-    // pointerdown for any hit node, so this exercises the zero-distance guard.
+    // Grab r1 but never move — a pure select. The press starts a canvas drag
+    // session for any hit node, so this exercises the zero-distance guard.
     expect(press(drag, 'r1', 50, 50)).toBe(true);
     await drag.onPointerUp(pup());
 
