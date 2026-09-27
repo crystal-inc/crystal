@@ -30,7 +30,7 @@ interface AiChatTaskCollection {
   readonly recoverySaveError: string | null;
   reviewPendingMessage(taskId: string, messageId: string): void;
   create(): string | null;
-  createAndSend(content: string): string | null;
+  createAndSend(content: string, modelId?: string): string | null;
   rename(taskId: string, title: string): void;
   duplicate(taskId: string): void;
   selectModel(taskId: string, model: string): void;
@@ -338,12 +338,15 @@ export function useAiChatTasks({
       ? selectedConversationId
       : undefined;
 
-  const createTask = useCallback(() => {
-    const task = createAiTask({
+  const createTask = useCallback((modelId?: string) => {
+    const initialTask = createAiTask({
       id: `task-${generateId()}`,
       availableModels,
     });
-    if (task === null) return null;
+    if (initialTask === null) return null;
+    const task = modelId
+      ? selectAiTaskModel(initialTask, modelId, availableModels)
+      : initialTask;
     setTasks((current) => [task, ...current]);
     return task;
   }, [availableModels, setTasks]);
@@ -709,9 +712,9 @@ export function useAiChatTasks({
   );
 
   const createAndSend = useCallback(
-    (content: string): string | null => {
+    (content: string, modelId?: string): string | null => {
       if (!content.trim() || !conversationPersistence) return null;
-      const task = createTask();
+      const task = createTask(modelId);
       if (task === null) return null;
       // The new task is not in this render's state yet. Deliver the task itself
       // through the normal persistence/runtime path in the submitting event.

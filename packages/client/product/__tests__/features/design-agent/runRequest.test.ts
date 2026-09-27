@@ -98,6 +98,18 @@ function snapshot(): DesignRunRequestSnapshotV1 {
 }
 
 describe('buildRunRequest', () => {
+  it('carries single-agent authoring and rejects multiple directions with it', () => {
+    const single = buildRunRequest(
+      { ...snapshot(), authoringMode: 'SINGLE', requestedDiversity: 'NONE' },
+      'Design a page',
+    );
+    expect(single.authoringMode).toBe('SINGLE');
+    expect(() => buildRunRequest(
+      { ...snapshot(), authoringMode: 'SINGLE' },
+      'Design a page',
+    )).toThrow();
+  });
+
   it('binds explicit live application to the run request, with old requests staying review-only', () => {
     expect(
       buildRunRequest(

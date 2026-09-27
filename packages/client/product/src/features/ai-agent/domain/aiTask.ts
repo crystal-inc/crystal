@@ -51,9 +51,7 @@ export function createAiTask(input: {
   readonly id: string;
   readonly availableModels: readonly AgentModelSummary[];
 }): AiTask | null {
-  const selectedModel =
-    input.availableModels.find((model) => model.id === 'gpt-5.6-luna')?.id ??
-    input.availableModels[0]?.id;
+  const selectedModel = defaultAiTaskModelId(input.availableModels);
   if (selectedModel === undefined) return null;
   return {
     id: input.id,
@@ -61,6 +59,15 @@ export function createAiTask(input: {
     messages: [],
     selectedModel,
   };
+}
+
+export function defaultAiTaskModelId(
+  availableModels: readonly AgentModelSummary[],
+): string | undefined {
+  return (
+    availableModels.find((model) => model.id === 'gpt-5.6-luna')?.id ??
+    availableModels[0]?.id
+  );
 }
 
 export function selectAiTaskModel(
