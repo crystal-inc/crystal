@@ -16,7 +16,7 @@ import {
   type AutoLayoutCanvasHit,
   type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
-import { resizeCursorValue } from '../cursors/arrowPairGlyph';
+import { resizeCursorValue } from '../cursors';
 import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { AutoLayoutValueInput } from './AutoLayoutValueInput';

@@ -1,13 +1,13 @@
 /**
- * Build the screen-space `SelectionHitGeometry` (8 resize handles + 4 rotate
- * corners for the shared selection frame) for the current selection — render-AGNOSTICALLY. This
+ * Build the screen-space `SelectionHitGeometry` (4 corner resize controls,
+ * 4 full-edge resize bands + 4 rotate corners) for the shared selection frame. This
  * is the geometry `hitTestHandles` (in `chromeHitTest.ts`) consumes to pick a
  * resize/rotate gesture.
  *
  * It is not merely computed from the same inputs as the drawn chrome: it rides
  * the SAME derivation. `selectionScopeBoxes` measures the boxes once, and both
  * `collectSelectionChrome` and this module read its output, so what the user can
- * grab and what the user can see are one answer rather than two that agree.
+ * grab follows the exact outline the user sees.
  *
  * Geometry stays separate from DRAWING so `TransformInteraction` can hit-test
  * handles without reading renderer-owned state.
@@ -168,10 +168,14 @@ export function buildSelectionHitGeometry(
 
     const mask = affordances.resize.handleMask;
     const pts = handlePointsFromCorners(boxCorners);
+    const [nw, ne, se, sw] = boxCorners;
+    const edges: Partial<Record<HandlePosition, readonly [Point, Point]>> = {
+      n: [nw, ne], e: [ne, se], s: [se, sw], w: [sw, nw],
+    };
     for (const position of ALL_HANDLE_POSITIONS) {
       if ((mask & HANDLE_BIT[position]) === 0) continue;
       const p = pts[position];
-      handles.push({ position, screenX: p.x, screenY: p.y, scopeIndex });
+      handles.push({ position, screenX: p.x, screenY: p.y, scopeIndex, edge: edges[position] });
     }
   }
 

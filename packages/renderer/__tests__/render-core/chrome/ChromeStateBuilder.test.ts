@@ -28,16 +28,23 @@ describe('buildChromeState', () => {
       hover: null,
       marquee: null,
       snapLines: [
-        { axis: 'x', value: 12.5, sourceId: 'a' },
-        { axis: 'y', value: 42, sourceId: 'b' },
+        {
+          axis: 'x',
+          value: 12.5,
+          sourceId: 'a',
+          from: 0,
+          to: 500,
+          contacts: [],
+        },
+        { axis: 'y', value: 42, sourceId: 'b', from: 0, to: 500, contacts: [] },
       ],
       theme: 'dark',
       selectionColor: 0,
       componentSelectionColor: 0,
     });
     expect(state.snapLines).toEqual([
-      { axis: 0, value: 12.5 },
-      { axis: 1, value: 42 },
+      { axis: 0, value: 12.5, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ]);
     expect(state.theme).toBe('dark');
   });
@@ -50,18 +57,39 @@ describe('buildChromeState', () => {
       hover: null,
       marquee: null,
       snapLines: [
-        { axis: 'x', value: 150, sourceId: 's1' }, // edge↔edge
-        { axis: 'x', value: 50, sourceId: 's1' }, // center↔center
-        { axis: 'y', value: 100, sourceId: 's2' }, // edge↔edge (other axis)
+        {
+          axis: 'x',
+          value: 150,
+          sourceId: 's1',
+          from: 0,
+          to: 500,
+          contacts: [],
+        }, // edge↔edge
+        {
+          axis: 'x',
+          value: 50,
+          sourceId: 's1',
+          from: 0,
+          to: 500,
+          contacts: [],
+        }, // center↔center
+        {
+          axis: 'y',
+          value: 100,
+          sourceId: 's2',
+          from: 0,
+          to: 500,
+          contacts: [],
+        }, // edge↔edge (other axis)
       ],
       theme: 'light',
       selectionColor: 0,
       componentSelectionColor: 0,
     });
     expect(state.snapLines).toEqual([
-      { axis: 0, value: 150 },
-      { axis: 0, value: 50 },
-      { axis: 1, value: 100 },
+      { axis: 0, value: 150, from: 0, to: 500, contacts: [] },
+      { axis: 0, value: 50, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 100, from: 0, to: 500, contacts: [] },
     ]);
   });
 
@@ -459,4 +487,77 @@ it('keeps signed spacing and Auto text in the shared label channel alongside mar
     '-8',
     'Auto',
   ]);
+});
+
+it('keeps bounded segments and deduplicates real contact points', () => {
+  const state = buildChromeState({
+    selection: null,
+    hover: null,
+    marquee: null,
+    snapLines: [
+      {
+        axis: 'x',
+        value: 10,
+        sourceId: 'frame',
+        from: 20,
+        to: 80,
+        contacts: [
+          { x: 10, y: 20 },
+          { x: 10, y: 20 },
+          { x: 10, y: 80 },
+        ],
+      },
+    ],
+    theme: 'light',
+    selectionColor: 0,
+    componentSelectionColor: 0,
+  });
+  expect(state.snapLines).toEqual([
+    {
+      axis: 0,
+      value: 10,
+      from: 20,
+      to: 80,
+      contacts: [
+        { x: 10, y: 20 },
+        { x: 10, y: 80 },
+      ],
+    },
+  ]);
+});
+
+it('sends shared snap geometry once while preserving all source relationships', async () => {
+  const { SnapTargetIndex } = await import('@repo/engine/snapping');
+  const targets = Array.from({ length: 1000 }, (_, i) => ({
+    id: `target-${i}`,
+    kind: 'object' as const,
+    bounds: { x: 100 + i * 40, y: 20, width: 20, height: 20 },
+  }));
+  const result = new SnapTargetIndex(targets).compute(
+    { x: 20, y: 21, width: 20, height: 20 },
+    5,
+  );
+  const state = buildChromeState({
+    selection: null,
+    hover: null,
+    marquee: null,
+    snapLines: result.guides,
+    theme: 'dark',
+    selectionColor: 0,
+    componentSelectionColor: 0,
+  });
+  expect(result.y).toBe(20);
+  expect(result.guides).toHaveLength(3000);
+  expect(new Set(result.guides.map((line) => line.sourceId)).size).toBe(1000);
+  expect(state.snapLines).toHaveLength(3);
+  for (const line of state.snapLines) {
+    expect(line.axis).toBe(1);
+    expect(line.from).toBe(20);
+    expect(line.to).toBe(40080);
+    expect(line.contacts).toEqual([
+      { x: 20, y: line.value },
+      { x: 40, y: line.value },
+    ]);
+  }
+  expect(serializeChrome(state).byteLength).toBe(136);
 });

@@ -43,6 +43,8 @@ import {
   CHROME_REMOTE_SELECTION_RECORD_SIZE,
   CHROME_SELECTION_RECORD_SIZE,
   CHROME_SNAP_LINE_RECORD_SIZE,
+  CHROME_SNAP_LINE_OFFSETS,
+  CHROME_SNAP_CONTACT_RECORD_SIZE,
 } from '../../../../src/render-core/generated/deltaLayoutV2';
 import type { EdgeAlign } from '../../../../src/rendering/helpers/boxLabelPlacement';
 
@@ -98,10 +100,21 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
   // -- walk forward to the label group -----------------------------------
   let off = CHROME_HEADER_SIZE;
   for (let n = 0; n < u16('selectionCount'); n++) {
-    const vertices = view.getUint16(off + CHROME_SELECTION_OFFSETS.contourVertexCount, true);
-    off += CHROME_SELECTION_RECORD_SIZE + vertices * CHROME_HOVER_VERTEX_RECORD_SIZE;
+    const vertices = view.getUint16(
+      off + CHROME_SELECTION_OFFSETS.contourVertexCount,
+      true,
+    );
+    off +=
+      CHROME_SELECTION_RECORD_SIZE + vertices * CHROME_HOVER_VERTEX_RECORD_SIZE;
   }
-  off += u16('snapLineCount') * CHROME_SNAP_LINE_RECORD_SIZE;
+  for (let i = 0; i < u16('snapLineCount'); i++) {
+    const count = view.getUint16(
+      off + CHROME_SNAP_LINE_OFFSETS.contactCount,
+      true,
+    );
+    off +=
+      CHROME_SNAP_LINE_RECORD_SIZE + count * CHROME_SNAP_CONTACT_RECORD_SIZE;
+  }
   if ((flags & CHROME_HEADER_FLAGS.HAS_MARQUEE) !== 0) {
     off += CHROME_MARQUEE_RECT_SIZE;
   }
@@ -130,7 +143,8 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
       view.getFloat32(at + CHROME_LABEL_OFFSETS[field], true);
     const alignCode = view.getUint8(at + CHROME_LABEL_OFFSETS.align);
     const align = ALIGN_BY_CODE.get(alignCode);
-    if (align === undefined) throw new Error(`unknown label align ${alignCode}`);
+    if (align === undefined)
+      throw new Error(`unknown label align ${alignCode}`);
 
     const textByteLen = view.getUint16(
       at + CHROME_LABEL_OFFSETS.textByteLen,
@@ -173,7 +187,13 @@ export function readAutoLayoutMarks(bytes: Uint8Array) {
   for (let n = 0; n < u16(0); n++) {
     off += 28 + view.getUint16(off + 26, true) * 28;
   }
-  off += u16(2) * 8 + (u16(8) & 1 ? 16 : 0) + u16(34) * 28;
+  for (let i = 0; i < u16(2); i++) {
+    off +=
+      CHROME_SNAP_LINE_RECORD_SIZE +
+      view.getUint16(off + CHROME_SNAP_LINE_OFFSETS.contactCount, true) *
+        CHROME_SNAP_CONTACT_RECORD_SIZE;
+  }
+  off += (u16(8) & 1 ? 16 : 0) + u16(34) * 28;
   off += u16(4) * 44 + u16(6) * 16 + u16(20) * 40;
   off += u16(22) * 28 + u16(24) * 20 + u16(26) * 24;
   off += u16(28) * 20 + u16(30) * 20 + u16(32) * 16;

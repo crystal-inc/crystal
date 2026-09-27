@@ -75,10 +75,11 @@ let nextCanvasEngineId = 1;
 
 export function useCanvasEngine(
   containerRef: RefObject<HTMLDivElement | null>,
+  workspaceSignal: AbortSignal,
 ): void {
   useMountEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || workspaceSignal.aborted) return;
     const renderer = getClientHost().renderer;
 
     let cancelled = false;
@@ -418,6 +419,17 @@ export function useCanvasEngine(
       }
     }
 
+    // The parent workspace unmounts before its canvas child. Stop every
+    // document consumer while the scene and current doc are still published.
+    const dispose = (): void => {
+      if (cancelled) return;
+      cancelled = true;
+      detachAccessibility();
+      resizeObserver.disconnect();
+      teardownCurrentEngine();
+    };
+    workspaceSignal.addEventListener('abort', dispose, { once: true });
+
     if (renderer.kind === 'native') {
       mountNative();
     } else {
@@ -425,10 +437,8 @@ export function useCanvasEngine(
     }
 
     return () => {
-      cancelled = true;
-      detachAccessibility();
-      resizeObserver.disconnect();
-      teardownCurrentEngine();
+      workspaceSignal.removeEventListener('abort', dispose);
+      dispose();
     };
   });
 }

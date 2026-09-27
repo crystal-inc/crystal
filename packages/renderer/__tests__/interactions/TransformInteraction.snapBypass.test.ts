@@ -123,7 +123,9 @@ describe('TransformInteraction resize snap-bypass', () => {
       axis: string;
       value: number;
     }>;
-    expect(lastSet).toContainEqual({ axis: 'x', value: 203, sourceId: 's1' });
+    expect(lastSet).toContainEqual(
+      expect.objectContaining({ axis: 'x', value: 203, sourceId: 's1' }),
+    );
     expect(clearGuides).not.toHaveBeenCalled();
   });
 
@@ -147,6 +149,8 @@ describe('TransformInteraction resize snap-bypass', () => {
       axis: string;
       value: number;
     }>;
-    expect(lastSet).toContainEqual({ axis: 'x', value: 203, sourceId: 's1' });
+    expect(lastSet).toContainEqual(
+      expect.objectContaining({ axis: 'x', value: 203, sourceId: 's1' }),
+    );
   });
 });

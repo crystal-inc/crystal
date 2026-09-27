@@ -1084,8 +1084,17 @@ function buildChromeState(): FlatChromeState {
       },
     ],
     snapLines: [
-      { axis: 0, value: 12.5 },
-      { axis: 1, value: 42 },
+      {
+        axis: 0,
+        value: 12.5,
+        from: 20,
+        to: 80,
+        contacts: [
+          { x: 12.5, y: 20 },
+          { x: 12.5, y: 80 },
+        ],
+      },
+      { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ],
     marquee: { x: 5, y: 6, w: 7, h: 8 },
     // A populated hover CONTOUR — exercises the variable-length hover group

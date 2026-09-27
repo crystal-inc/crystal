@@ -70,8 +70,10 @@ native profiling capabilities are available. Release and E2E builds retain
 their production frontend. The launcher
 signs and verifies a staged app before replacing the installed one; it first
 asks the running app of this slot to quit. If Crystal cannot quit, close it and
-rerun the command. Always start it from the repository root, which starts the
-API first. Stacks share one set of local services (database, object storage,
+rerun the command. Ctrl+C in the terminal stops the API, frontend and this
+slot's Crystal app, including an app opened through macOS LaunchServices. Other
+dev slots and shared Docker services remain running. Always start it from the
+repository root, which starts the API first. Stacks share one set of local services (database, object storage,
 identity provider, mail), so do not run two branches with diverging migrations
 side by side.
 

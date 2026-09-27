@@ -29,11 +29,13 @@ export interface RotateHit extends ScopeIndexed {
 
 export type SelectionHit = HandleHit | RotateHit | null;
 
-/** A handle's screen position + which resize handle it is, on which box. */
+/** A resize control's screen geometry and its position on the selection box. */
 export interface HandleHitInfo extends ScopeIndexed {
   position: HandlePosition;
   screenX: number;
   screenY: number;
+  /** Side controls span the whole projected edge; corner controls stay points. */
+  edge?: readonly [Point, Point];
 }
 
 /** A corner's screen position + its outward unit vector (away from box center). */
@@ -78,6 +80,25 @@ export function rotationControlScreenPoint(corner: OutwardCorner, handleSize: nu
   };
 }
 
+/** Screen distance to a resize control, shared by hit testing and press arbitration. */
+export function resizeControlDistance(screenX: number, screenY: number, handle: HandleHitInfo): number {
+  if (handle.edge) {
+    const [start, end] = handle.edge;
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const lengthSquared = dx * dx + dy * dy;
+    const projection = lengthSquared === 0 ? 0 :
+      ((screenX - start.x) * dx + (screenY - start.y) * dy) / lengthSquared;
+    const t = Math.max(0, Math.min(1, projection));
+    return Math.hypot(screenX - start.x - t * dx, screenY - start.y - t * dy);
+  }
+  const half = SELECTION_HANDLE_SIZE / 2;
+  return Math.hypot(
+    Math.max(0, Math.abs(screenX - handle.screenX) - half),
+    Math.max(0, Math.abs(screenY - handle.screenY) - half),
+  );
+}
+
 /**
  * Pick the resize handle or rotation arc under the screen point, or null. A
  * handle hit always wins over the rotate arc (handles sit inside the arc). The
@@ -87,12 +108,28 @@ export function rotationControlScreenPoint(corner: OutwardCorner, handleSize: nu
 export function hitTestHandles(screenX: number, screenY: number, geometry: SelectionHitGeometry): SelectionHit {
   const hitRadius = resizeHitRadius(SELECTION_HANDLE_SIZE);
 
+  // Corner controls have priority over their adjoining edge bands.
   for (const handle of geometry.handles) {
+    if (handle.edge) continue;
     const dx = screenX - handle.screenX;
     const dy = screenY - handle.screenY;
     if (dx * dx + dy * dy <= hitRadius * hitRadius) {
       return { type: 'handle', position: handle.position, scopeIndex: handle.scopeIndex };
     }
+  }
+
+  let closestEdge: HandleHitInfo | null = null;
+  let closestDistance = hitRadius;
+  for (const handle of geometry.handles) {
+    if (!handle.edge) continue;
+    const distance = resizeControlDistance(screenX, screenY, handle);
+    if (distance <= closestDistance) {
+      closestEdge = handle;
+      closestDistance = distance;
+    }
+  }
+  if (closestEdge) {
+    return { type: 'handle', position: closestEdge.position, scopeIndex: closestEdge.scopeIndex };
   }
 
   const rotateRadius = rotateHitRadius(SELECTION_HANDLE_SIZE);

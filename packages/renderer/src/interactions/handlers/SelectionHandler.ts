@@ -358,6 +358,7 @@ export class SelectionHandler extends BaseInputHandler {
    * the long-lived TransformInteraction's captured terminal state.
    */
   private terminalTask: Promise<void> | null = null;
+  private disposed = false;
   private transformInteraction!: TransformInteraction;
   private rotationSession!: SelectionRotationSession;
   private unsubscribeRotationSession: (() => void) | null = null;
@@ -777,7 +778,11 @@ export class SelectionHandler extends BaseInputHandler {
     const guarded =
       drilledTarget === null
         ? null
-        : resolveGuardedBodyTarget(drilledTarget, drawnSceneRead(this.context));
+        : resolveGuardedBodyTarget(
+            drilledTarget,
+            drawnSceneRead(this.context),
+            this.context.state.getSelection().targets,
+          );
     const hitTarget = guarded?.target ?? null;
     const hitNodeId = hitTarget?.kind === 'node' ? hitTarget.nodeId : null;
     const hitKey = hitTarget === null ? null : sceneTargetKey(hitTarget);
@@ -868,13 +873,8 @@ export class SelectionHandler extends BaseInputHandler {
     // modifier press, which bypasses to the child and still advances the
     // counter, would leave the next ordinary click looking like a pair's second.
     //
-    // Together those two say that entering the child ENDS the pair: the child
-    // now holds the selection, so a third click is an ordinary click on a
-    // covering child again and takes the parent, and a fourth enters once more.
-    // Alternating is the rule applied consistently rather than a special case —
-    // every ordinary click takes the parent, including one that lands on the
-    // child it just entered, which is also how the selection box behaves.
-    // Pinned by "hands a third click back to the parent".
+    // Entering the child ends the pair. The selected-aware guard then keeps
+    // subsequent ordinary clicks on that child instead of returning its parent.
     if (
       this.clickCount >= 2 &&
       guarded?.guardedChild != null &&
@@ -1229,8 +1229,11 @@ export class SelectionHandler extends BaseInputHandler {
     const next =
       drilled === null
         ? null
-        : resolveGuardedBodyTarget(drilled, drawnSceneRead(this.context))
-            .target;
+        : resolveGuardedBodyTarget(
+            drilled,
+            drawnSceneRead(this.context),
+            state.getSelection().targets,
+          ).target;
     this.setHoverTarget(next);
   }
 
@@ -1300,6 +1303,32 @@ export class SelectionHandler extends BaseInputHandler {
       deferred,
       guardedEntry,
     });
+    if (
+      interaction &&
+      this.controlInteractions.includes(interaction) &&
+      event.type !== 'pointercancel'
+    ) {
+      const canvasRect = canvas.getBoundingClientRect();
+      this.lastHoverPoint = {
+        canvasX: event.clientX - canvasRect.left,
+        canvasY: event.clientY - canvasRect.top,
+      };
+      return this.trackTerminalTask(
+        Promise.resolve(task).then(() => {
+          if (this.disposed || this.activeInteraction !== null) return;
+          const point = this.lastHoverPoint;
+          if (!point) return;
+          const rect = canvas.getBoundingClientRect();
+          this.onPointerMove(
+            new PointerEvent('pointermove', {
+              clientX: rect.left + point.canvasX,
+              clientY: rect.top + point.canvasY,
+            }),
+            canvas,
+          );
+        }),
+      );
+    }
     return this.trackTerminalTask(task);
   }
 
@@ -1499,6 +1528,7 @@ export class SelectionHandler extends BaseInputHandler {
   }
 
   destroy(): void {
+    this.disposed = true;
     this.autoLayoutCanvasPoint = null;
     this.autoLayoutVisualDwell.cancel();
     this.autoLayoutVisualHitKey = null;

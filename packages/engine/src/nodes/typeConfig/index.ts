@@ -3,6 +3,7 @@ export {
   getHitTestConfig,
   getHoverBehavior,
   getParentingConfig,
+  canReparentNode,
   getParentingConfigByType,
   getGeometryConfig,
   getExportConfig,
