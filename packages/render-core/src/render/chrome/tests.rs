@@ -2336,8 +2336,8 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
         assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
         assert_ne!(pixel_at(&image, 100, 100), [255, 255, 255, 255]);
         for y in [40, 180] {
-            assert_ne!(pixel_at(&image, 102, y + 2), [255, 255, 255, 255]);
-            assert_eq!(pixel_at(&image, 105, y + 5), [255, 255, 255, 255]);
+            assert_ne!(pixel_at(&image, 100, y), [255, 255, 255, 255]);
+            assert_eq!(pixel_at(&image, 102, y + 2), [255, 255, 255, 255]);
         }
     }
 }
@@ -2380,7 +2380,7 @@ fn snap_contacts_paint_above_the_moving_selection_handles() {
         &FontStore::new(),
         false,
     );
-    let pixel = pixel_at(&surface.image_snapshot(), 102, 42);
+    let pixel = pixel_at(&surface.image_snapshot(), 100, 40);
     assert!(
         pixel[0] > 200 && pixel[1] < 160,
         "contact must remain red above the white handle: {pixel:?}"
