@@ -168,7 +168,8 @@ export function installCanvasAutocomplete(doc: WorkspaceDoc): { session: Autocom
       isTypingInInput(active) ||
       isTypingInInput(event.target) ||
       active?.closest('button, a, [role="button"], [role="dialog"], [role="menu"]') ||
-      document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')
+      // Nonmodal panels (devtools, plugins) may stay open while the canvas owns focus.
+      document.querySelector('[role="dialog"][aria-modal="true"], [role="menu"], [role="listbox"]')
     )
       return;
     const state = session.getSnapshot();
