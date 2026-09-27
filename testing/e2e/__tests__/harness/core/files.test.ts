@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { createFileTransport } from "../../../harness/core/files.ts";
+import {
+  createFileTransport,
+  inputDocumentPath,
+} from "../../../harness/core/files.ts";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
@@ -25,7 +29,7 @@ test("web file import uses the registered upload adapter", async () => {
       },
       async $() {
         return {
-          async setValue(value: string) {
+          async addValue(value: string) {
             values.push(value);
           },
         };
@@ -52,4 +56,10 @@ test("a target without file-import capability fails before choosing an OS fallba
       error.capability === "fileImport" &&
       error.targetId === IOS_TARGET.id,
   );
+});
+
+test("the round-trip .crystal id resolves to a committed zip container", async () => {
+  const bytes = await readFile(inputDocumentPath("round-trip.crystal"));
+  // A `.crystal` file is a zip: the local file header signature `PK\x03\x04`.
+  assert.deepEqual([...bytes.subarray(0, 4)], [0x50, 0x4b, 0x03, 0x04]);
 });

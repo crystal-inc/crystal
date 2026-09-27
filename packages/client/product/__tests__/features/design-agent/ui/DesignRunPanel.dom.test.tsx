@@ -5,12 +5,13 @@ import type {
 } from '@repo/api-contracts';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
-import type {
-  DesignRunCommandIntentV2,
-  DesignRunSessionStateV2,
-  DesignRunSessionV2,
+import {
+  createDesignRunSessionRegistry,
+  type DesignRunCommandIntentV2,
+  type DesignRunSessionStateV2,
+  type DesignRunSessionV2,
 } from '@/features/design-agent/runtime/designRunSession';
 import {
   type DesignRunPanelProps,
@@ -21,8 +22,26 @@ import type {
   DesignRunReviewStateV2,
   DesignRunStartOptionsV2,
 } from '@/features/design-agent/ui/types';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  agentOriginFor,
+  releaseAgentOrigins,
+} from '@/features/editor/core/workspace/agentOrigins';
 import { reviewFixture } from '../_reviewFixtures';
+import { useDesignAuthoringMode } from '@/features/design-agent/ui/designAuthoringMode';
 import { digest, snapshot, terminalEvent } from '../_eventFixtures';
+import {
+  accepted,
+  dependencies,
+  fakeStreamFactory,
+  gateway,
+  request,
+} from '../_sessionFixtures';
 
 function sessionState(
   override: Partial<DesignRunSessionStateV2> = {},
@@ -222,9 +241,25 @@ function renderPanel(
   return { dispatchCommand, onStart };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useDesignAuthoringMode.getState().choose('AUTO');
+});
 
 describe('DesignRunPanel', () => {
+  it('offers one author and keeps its direction count at one', async () => {
+    const user = userEvent.setup();
+    renderPanel({ state: sessionState({ phase: 'IDLE' }) });
+    await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Design run authors' }),
+      'SINGLE',
+    );
+    expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Diversity' }).value).toBe('NONE');
+    expect(screen.queryByRole('option', { name: 'Several variations', hidden: true })).toBeNull();
+  });
+
   it('starts from prompt plus selected evidence and immediately tells the truth while connecting', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
@@ -1002,5 +1037,209 @@ describe('DesignRunPanel', () => {
       screen.getByText(/Compensation receipts: compensation-1/),
     ).toBeTruthy();
     expect(screen.getByText(/Residual effects: residual-1/)).toBeTruthy();
+  });
+});
+
+describe('DesignRunPanel for a crystal run', () => {
+  let doc: WorkspaceDoc;
+  let detachScene: () => void;
+
+  function frame(id: string, name: string) {
+    return {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      }),
+      id,
+      name,
+    };
+  }
+
+  /** One agent step, applied the way the realtime client applies it. */
+  function agentStep(nodeId: string) {
+    const origin = agentOriginFor(doc, 'run-1', `Agent: ${nodeId}`);
+    doc.undo.stopCapturing();
+    doc.ydoc.transact(
+      () => doc.getPages()[0]!.sceneGraph.addNode(frame(nodeId, nodeId), null),
+      origin,
+    );
+    doc.undo.stopCapturing();
+  }
+
+  const crystalState = () =>
+    sessionState({
+      viewState: createDesignRunViewState(
+        snapshot({
+          status: 'GENERATING',
+          authoring: 'crystal',
+          ownedRootIds: ['hero'],
+        }),
+      ),
+    });
+
+  beforeEach(async () => {
+    // The run's document: the one the view names, opened as the current one.
+    doc = await WorkspaceTesting.open({ workspaceId: 'document-1' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode(frame('hero', 'Hero'), null);
+    graph.addNode(frame('pricing', 'Pricing'), null);
+    graph.addNode(
+      { ...frame('title', 'Title'), parentId: 'pricing' },
+      'pricing',
+    );
+    setCurrentDoc(doc);
+    detachScene = attachSceneGraph(graph);
+  });
+
+  afterEach(async () => {
+    cleanup();
+    detachScene();
+    useSelectionStore.setState(useSelectionStore.getInitialState());
+    setCurrentDoc(null);
+    releaseAgentOrigins(doc);
+    await doc.destroy();
+  });
+
+  it('offers ownership and the timeline in place of candidates and review', () => {
+    renderPanel({
+      state: crystalState(),
+      allowedCommands: ['APPROVE', 'REJECT', 'CANCEL', 'GRANT_OWNERSHIP'],
+    });
+
+    expect(screen.getByRole('list', { name: 'Owned frames' }).textContent).toBe(
+      'Hero',
+    );
+    expect(screen.getByRole('region', { name: 'Run timeline' })).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Approve exact transaction' }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Reject candidate' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Cancel design run' }),
+    ).toBeTruthy();
+  });
+
+  it('grants the frame the selection sits in', async () => {
+    const user = userEvent.setup();
+    useSelectionStore.getState().select({ kind: 'node', nodeId: 'title' });
+    const { dispatchCommand } = renderPanel({
+      state: crystalState(),
+      allowedCommands: ['GRANT_OWNERSHIP'],
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Give the agent this frame' }),
+    );
+    expect(dispatchCommand).toHaveBeenCalledWith({
+      kind: 'GRANT_OWNERSHIP',
+      rootIds: ['pricing'],
+    });
+  });
+
+  it('refuses to hand over frames past the ownership bound, and says why', async () => {
+    const user = userEvent.setup();
+    useSelectionStore.getState().select({ kind: 'node', nodeId: 'title' });
+    const { dispatchCommand } = renderPanel({
+      state: crystalState(),
+      allowedCommands: ['GRANT_OWNERSHIP'],
+      commandAvailability: (intent) =>
+        intent.kind === 'GRANT_OWNERSHIP'
+          ? { enabled: false, reason: 'OWNERSHIP_LIMIT_REACHED' }
+          : { enabled: true, reason: null },
+    });
+
+    const grant = screen.getByRole('button', {
+      name: 'Give the agent this frame',
+    }) as HTMLButtonElement;
+    expect(grant.disabled).toBe(true);
+    expect(
+      screen.getByText(/can own at most 256 frames/).textContent,
+    ).toContain('Select fewer frames');
+    expect(grant.getAttribute('aria-describedby')).toBe(
+      screen.getByText(/can own at most 256 frames/).id,
+    );
+    await user.click(grant);
+    expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+
+  it('undoes the run down to the first edit of yours and says what it kept', async () => {
+    const user = userEvent.setup();
+    agentStep('a');
+    await doc.atomic('User edit', () =>
+      doc.getPages()[0]!.sceneGraph.updateComponent('a', 'transform', { x: 5 }),
+    );
+    agentStep('b');
+    renderPanel({ state: crystalState() });
+
+    await user.click(screen.getByRole('button', { name: 'Undo run' }));
+
+    const graph = doc.getPages()[0]!.sceneGraph;
+    expect(graph.getNode('b')).toBeUndefined();
+    expect(graph.getNode('a')?.components.transform.x).toBe(5);
+    expect(
+      (await screen.findByText(/Kept 1 of this run/)).textContent,
+    ).toContain('under your later edits');
+  });
+
+  describe('while paused', () => {
+    /** The real session's availability, so the button reflects its binding rule. */
+    async function pausedRun(authoring: 'crystal' | 'candidate') {
+      const paused = snapshot({
+        status: 'PAUSED',
+        authoring,
+        ownedRootIds: authoring === 'crystal' ? ['hero'] : [],
+        allowedCommands: ['RESUME', 'CANCEL'],
+      });
+      const session = createDesignRunSessionRegistry(
+        dependencies(
+          gateway({ start: vi.fn(async () => accepted(paused)) }),
+          fakeStreamFactory(),
+        ),
+      ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      await session.start(request());
+      const rendered = renderPanel({
+        state: sessionState({ viewState: createDesignRunViewState(paused) }),
+        allowedCommands: ['RESUME', 'CANCEL'],
+        commandAvailability: session.commandAvailability,
+      });
+      return { ...rendered, session };
+    }
+
+    it('offers an enabled Resume on a crystal run, which has no checkpoint, and dispatches it', async () => {
+      const user = userEvent.setup();
+      const { dispatchCommand, session } = await pausedRun('crystal');
+      try {
+        const resume = screen.getByRole('button', {
+          name: 'Resume design run',
+        }) as HTMLButtonElement;
+        expect(resume.disabled).toBe(false);
+        await user.click(resume);
+        expect(dispatchCommand).toHaveBeenCalledWith({ kind: 'RESUME' });
+      } finally {
+        await session.disposeApplication();
+      }
+    });
+
+    it('keeps Resume unavailable on a candidate run with no checkpoint to resume from', async () => {
+      const { session } = await pausedRun('candidate');
+      try {
+        const resume = screen.getByRole('button', {
+          name: 'Resume design run',
+        }) as HTMLButtonElement;
+        expect(resume.disabled).toBe(true);
+        expect(resume.title).toBe('CHECKPOINT_BINDING_UNAVAILABLE');
+      } finally {
+        await session.disposeApplication();
+      }
+    });
+  });
+
+  it('cannot undo a run that left nothing on the undo stack', () => {
+    renderPanel({ state: crystalState() });
+    expect(
+      (screen.getByRole('button', { name: 'Undo run' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });

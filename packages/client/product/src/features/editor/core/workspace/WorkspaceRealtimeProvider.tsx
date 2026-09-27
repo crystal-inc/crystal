@@ -52,6 +52,8 @@ export interface WorkspaceRealtimeProviderProps {
   readonly reauthorizeWebSocketProtocols?: WorkspaceRealtimeClientOptions['reauthorizeWebSocketProtocols'];
   /** Authorized document reads (snapshot and replay), forwarded to the client. */
   readonly fetchDocument?: WorkspaceRealtimeClientOptions['fetch'];
+  /** The signed-in user, forwarded to the client to track that user's agent runs in undo. */
+  readonly currentUserId?: WorkspaceRealtimeClientOptions['currentUserId'];
 }
 
 type OpenResource = Readonly<{
@@ -144,6 +146,7 @@ function WorkspaceRealtimeDocumentProvider({
   onError,
   reauthorizeWebSocketProtocols,
   fetchDocument,
+  currentUserId,
 }: WorkspaceRealtimeProviderProps & {
   readonly lifecycle: DocumentLifecycle;
   readonly retryOpening: () => void;
@@ -193,6 +196,7 @@ function WorkspaceRealtimeDocumentProvider({
           head,
           reauthorizeWebSocketProtocols,
           fetch: fetchDocument,
+          currentUserId,
           enqueueLargeUpdate: sync?.enqueueLargeUpdate,
           waitForPendingUpdates: sync
             ? (signal) => sync.waitForPendingUpdates(documentId, signal)

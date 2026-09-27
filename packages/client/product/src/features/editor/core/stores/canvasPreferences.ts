@@ -7,6 +7,7 @@ import {
 import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 
 export type CanvasBackgroundPattern = 'dots' | 'plain';
+export type CanvasAutocompleteSetting = 'off' | 'on';
 
 export interface CanvasBackgroundPreferences {
   readonly pattern: CanvasBackgroundPattern;
@@ -15,10 +16,15 @@ export interface CanvasBackgroundPreferences {
 
 export interface CanvasPreferences {
   readonly background: CanvasBackgroundPreferences;
+  readonly autocomplete: CanvasAutocompleteSetting;
+  /** Measurement flag for the edit-endpoint shape; devtools only until the numbers are in. */
+  readonly autocompletePropagation: boolean;
 }
 
 interface CanvasPreferencesStore extends CanvasPreferences {
   setBackground(background: Partial<CanvasBackgroundPreferences>): void;
+  setAutocomplete(setting: CanvasAutocompleteSetting): void;
+  setAutocompletePropagation(enabled: boolean): void;
 }
 
 export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
@@ -26,37 +32,71 @@ export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
     pattern: 'plain',
     color: DEFAULT_WORK_SURFACE_COLOR,
   },
+  autocomplete: 'off',
+  autocompletePropagation: false,
 });
+
+function persist(next: CanvasPreferences): CanvasPreferences {
+  const frozen = deepFreeze(next);
+  editorStorage.set(EDITOR_STORAGE_KEYS.canvasPreferences, frozen);
+  return frozen;
+}
+
+function preferencesOf(state: CanvasPreferences): CanvasPreferences {
+  return {
+    background: state.background,
+    autocomplete: state.autocomplete,
+    autocompletePropagation: state.autocompletePropagation,
+  };
+}
 
 export const useCanvasPreferencesStore = create<CanvasPreferencesStore>((set, get) => ({
   ...readCanvasPreferences(),
-  setBackground: (partial) => {
-    const next = deepFreeze({
-      background: {
-        ...get().background,
-        ...partial,
-      },
-    });
-    editorStorage.set(EDITOR_STORAGE_KEYS.canvasPreferences, next);
-    set(next);
-  },
+  setBackground: (partial) =>
+    set(
+      persist({
+        ...preferencesOf(get()),
+        background: { ...get().background, ...partial },
+      }),
+    ),
+  setAutocomplete: (autocomplete) =>
+    set(persist({ ...preferencesOf(get()), autocomplete })),
+  setAutocompletePropagation: (autocompletePropagation) =>
+    set(persist({ ...preferencesOf(get()), autocompletePropagation })),
 }));
 
-function readCanvasPreferences(): CanvasPreferences {
+/** The legacy `editor:canvasAutocomplete` mode (`off | local | jev`), read once and removed. */
+function migrateLegacyAutocomplete(): CanvasAutocompleteSetting | null {
+  const legacy = editorStorage.get<unknown>(EDITOR_STORAGE_KEYS.canvasAutocomplete, null);
+  if (legacy === null) return null;
+  editorStorage.remove(EDITOR_STORAGE_KEYS.canvasAutocomplete);
+  return legacy === 'jev' || legacy === 'local' ? 'on' : 'off';
+}
+
+export function readCanvasPreferences(): CanvasPreferences {
   const stored = editorStorage.get<unknown>(
     EDITOR_STORAGE_KEYS.canvasPreferences,
     null,
   );
-  if (!isCanvasPreferences(stored)) return DEFAULT_CANVAS_PREFERENCES;
-  return deepFreeze({
+  const base = isStoredPreferences(stored) ? stored : DEFAULT_CANVAS_PREFERENCES;
+  const preferences: CanvasPreferences = {
     background: {
-      pattern: stored.background.pattern,
-      color: stored.background.color,
+      pattern: base.background.pattern,
+      color: base.background.color,
     },
-  });
+    autocomplete: base.autocomplete === 'on' ? 'on' : 'off',
+    autocompletePropagation: base.autocompletePropagation === true,
+  };
+  const legacy = migrateLegacyAutocomplete();
+  // The legacy key is gone after this read, so the migrated value must land in
+  // the current key now or it would not survive the next load.
+  if (legacy !== null) return persist({ ...preferences, autocomplete: legacy });
+  return deepFreeze(preferences);
 }
 
-function isCanvasPreferences(value: unknown): value is CanvasPreferences {
+function isStoredPreferences(
+  value: unknown,
+): value is Partial<CanvasPreferences> & { readonly background: CanvasBackgroundPreferences } {
   if (value === null || typeof value !== 'object') return false;
   const background = (value as { readonly background?: unknown }).background;
   if (background === null || typeof background !== 'object') return false;

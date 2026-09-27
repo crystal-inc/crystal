@@ -42,7 +42,7 @@ describe('composer approval mode', () => {
     await user.click(screen.getByRole('option', { name: 'Accept' }));
     expect(useDesignApprovalMode.getState().preferred).toBe('accept');
   });
-  it('does not change modes when the current conversation is running', async () => {
+  it('remains inert when explicitly disabled', async () => {
     render(<DesignApprovalModeSelect disabled />);
     const trigger = screen.getByRole<HTMLButtonElement>('combobox', {
       name: 'Design approval mode',

@@ -1,11 +1,13 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { stopDevProcesses } from './dev-processes.ts';
 import {
   describeDevStack,
   devStackEnv,
+  nativeDevIdentifier,
   parseSlotArgument,
   resolveLauncherStack,
 } from './dev-stack.ts';
@@ -13,28 +15,59 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const children: ChildProcess[] = [];
 let stopping = false;
+let nativeAppIdentifier: string | undefined;
 
-function signalChildren(signal: NodeJS.Signals): void {
-  for (const child of children) {
-    if (!child.pid) continue;
-    try {
-      process.kill(-child.pid, signal);
-    } catch (error) {
-      const { code, message } = error as NodeJS.ErrnoException;
-      if (code !== 'ESRCH') console.error(`[native:dev] ${message}`);
-    }
+function stopNativeApp(): Promise<void> {
+  if (
+    process.platform !== 'darwin' ||
+    nativeAppIdentifier === undefined ||
+    children.length === 0
+  ) {
+    return Promise.resolve();
   }
+  return new Promise((resolveStop) => {
+    // LaunchServices owns the app started by open -W; it is not a descendant
+    // of this launcher. Address only this session's exact bundle identifier.
+    const quit = spawn(
+      'swift',
+      [
+        resolve(root, 'apps/native/scripts/quit-worktree-app.swift'),
+        nativeAppIdentifier,
+        '--force',
+      ],
+      {
+        stdio: ['ignore', 'ignore', 'inherit'],
+        detached: true,
+        timeout: 15_000,
+        killSignal: 'SIGKILL',
+      },
+    );
+    quit.once('error', (error) => {
+      console.error(
+        `[native:dev] Could not close the dev app: ${error.message}`,
+      );
+      resolveStop();
+    });
+    quit.once('exit', (code, signal) => {
+      if (code !== 0 || signal) {
+        console.error(
+          `[native:dev] Dev app shutdown failed (${signal ?? code}).`,
+        );
+      }
+      resolveStop();
+    });
+  });
 }
 
 function stop(code: number): void {
   if (stopping) return;
   stopping = true;
-  signalChildren('SIGTERM');
-  // Kill only process groups this launcher owns, including watch-process children.
-  setTimeout(() => {
-    signalChildren('SIGKILL');
-    process.exit(code);
-  }, 1500);
+  void Promise.all([
+    stopDevProcesses(children, (message) => {
+      console.error(`[native:dev] ${message}`);
+    }),
+    stopNativeApp(),
+  ]).then(() => process.exit(code));
 }
 
 process.on('SIGINT', () => stop(130));
@@ -92,6 +125,14 @@ async function main(): Promise<void> {
     parseSlotArgument(process.argv.slice(2)),
   );
   const stackEnv = devStackEnv(stack);
+  const configPath = resolve(root, 'apps/native/src-tauri/tauri.conf.json');
+  const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+    identifier?: unknown;
+  };
+  if (typeof config.identifier !== 'string') {
+    throw new Error('Native Tauri config requires a bundle identifier.');
+  }
+  nativeAppIdentifier = nativeDevIdentifier(stack, config.identifier);
   console.log(
     `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
   );

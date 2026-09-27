@@ -42,6 +42,7 @@ import {
   type SelectionSnapshot,
 } from './selectionSnapshot';
 import { captureSelectionSnapshot } from './captureSelection';
+import { isAgentOrigin } from './agentOrigins';
 
 interface UndoSnapshot {
   canUndo: boolean;
@@ -136,6 +137,18 @@ export function useUndo(doc: WorkspaceDoc): {
   };
 }
 
+/** The selection as it stood before the agent update now being applied. */
+let preApplySelection: SelectionSnapshot | null = null;
+
+/**
+ * Called by the realtime client right before it applies an agent-authored update. The undo
+ * entry that apply creates restores THIS selection — the one the user had before the agent
+ * wrote — rather than whatever the write left behind (a removed node already pruned from it).
+ */
+export function rememberPreApplySelection(): void {
+  preApplySelection = captureSelectionSnapshot();
+}
+
 /**
  * Attach selection-sidecar listeners. Call ONCE at the editor root.
  *
@@ -151,6 +164,11 @@ export function useUndoSelectionSidecar(doc: WorkspaceDoc): void {
       // that via the skip flag. Honour the opt-out so the global default
       // never clobbers a caller-curated snapshot.
       if (event.stackItem.meta.get(SKIP_GLOBAL_SELECTION_KEY) === true) return;
+      if (isAgentOrigin(event.origin) && preApplySelection !== null) {
+        event.stackItem.meta.set(SELECTION_KEY, preApplySelection);
+        preApplySelection = null;
+        return;
+      }
       // Snapshot the current selection so it's restored when this stack
       // item is later popped. Re-snapshotting on every add works around
       // yjs#611 — when Yjs auto-creates a redo-stack item during undo,

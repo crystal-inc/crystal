@@ -26,6 +26,7 @@ describe('devTrace', () => {
       'action-queue',
       'atomic',
       'atomic-context',
+      'autocomplete',
       'bootstrap',
       'cleanup',
       'creation',

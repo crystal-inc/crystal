@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { createNode } from '@repo/engine/nodes';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { pack, unpack } from '../../src/container/container';
+import { collectAssets, restoreAssets } from '../../src/scene/assets';
+import { fromWorkspace } from '../../src/scene/fromWorkspace';
+
+let doc: WorkspaceDoc;
+afterEach(async () => {
+  await doc?.destroy();
+});
+
+describe('container', () => {
+  it('packs and unpacks text, images and fonts with verified hashes', () => {
+    const bundle = {
+      text: '<Crystal version="1" baseFontSize={16}>\n</Crystal>\n',
+      images: new Map([['img-1', new Uint8Array([1, 2, 3])]]),
+      fonts: [{ id: 'inter-400', family: 'Inter', weight: 400, italic: false, bytes: new Uint8Array([9, 9]) }],
+    };
+    const bytes = pack(bundle);
+    const entries = unzipSync(bytes);
+    expect(Object.keys(entries).sort()).toEqual([
+      'assets/fonts/inter-400',
+      'assets/images/img-1',
+      'design.crystal',
+      'manifest.json',
+    ]);
+    const result = unpack(bytes);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.bundle.text).toBe(bundle.text);
+    expect([...result.bundle.images.get('img-1')!]).toEqual([1, 2, 3]);
+    expect(result.bundle.fonts).toEqual(bundle.fonts);
+    expect(result.manifest.images[0]?.byteLength).toBe(3);
+  });
+
+  it('rejects a tampered asset, a missing manifest and a foreign entry', () => {
+    const good = pack({ text: 'x', images: new Map([['k', new Uint8Array([1])]]), fonts: [] });
+    const entries = unzipSync(good);
+    entries['assets/images/k'] = new Uint8Array([2]);
+    expect(unpack(zipSync(entries))).toMatchObject({ ok: false, error: expect.stringContaining('k') });
+    const noManifest = { ...unzipSync(good) };
+    delete noManifest['manifest.json'];
+    expect(unpack(zipSync(noManifest))).toMatchObject({ ok: false, error: expect.stringContaining('manifest') });
+    const foreign = { ...unzipSync(good), 'evil/../x': strToU8('boo') };
+    expect(unpack(zipSync(foreign))).toMatchObject({ ok: false, error: expect.stringContaining('evil') });
+    expect(unpack(new Uint8Array([0, 1, 2]))).toMatchObject({ ok: false });
+    expect(strFromU8(unzipSync(good)['design.crystal']!)).toBe('x');
+  });
+
+  it('collects only referenced images plus every font, and restores them', async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'assets-1' });
+    doc.addImage('used', new Uint8Array([1]));
+    doc.addImage('unused', new Uint8Array([2]));
+    doc.addFont({ id: 'inter-700', family: 'Inter', weight: 700, italic: false, bytes: new Uint8Array([3]) });
+    await doc.atomic('img', () => {
+      const image = createNode('image', { transform: { x: 0, y: 0, width: 10, height: 10 }, image: { src: 'used', fit: 'fill' } });
+      image.id = 'i';
+      image.name = 'I';
+      doc.getPages()[0]!.sceneGraph.addNode(image, null);
+    });
+    const assets = collectAssets(doc, fromWorkspace(doc));
+    expect([...assets.images.keys()]).toEqual(['used']);
+    expect(assets.fonts.map((f) => f.id)).toEqual(['inter-700']);
+
+    const fresh = await WorkspaceTesting.open({ workspaceId: 'assets-2' });
+    restoreAssets(fresh, { text: '', images: assets.images, fonts: assets.fonts });
+    expect([...fresh.getImage('used')!]).toEqual([1]);
+    expect(fresh.getFont('inter-700')?.weight).toBe(700);
+    await fresh.destroy();
+  });
+
+  it('rejects a hostile manifest structurally instead of throwing', () => {
+    const design = strToU8('x');
+    const zipOf = (manifestJson: string): Uint8Array =>
+      zipSync({ 'design.crystal': design, 'manifest.json': strToU8(manifestJson) });
+
+    expect(() => unpack(zipOf('null'))).not.toThrow();
+    expect(unpack(zipOf('null'))).toMatchObject({ ok: false });
+
+    const withImages = (images: unknown): string =>
+      JSON.stringify({ formatVersion: 1, design: { sha256: 'x', byteLength: 1 }, images, fonts: [] });
+    expect(() => unpack(zipOf(withImages([null])))).not.toThrow();
+    expect(unpack(zipOf(withImages([null])))).toMatchObject({ ok: false });
+
+    const withFonts = (fonts: unknown): string =>
+      JSON.stringify({ formatVersion: 1, design: { sha256: 'x', byteLength: 1 }, images: [], fonts });
+    expect(() => unpack(zipOf(withFonts([{}])))).not.toThrow();
+    expect(unpack(zipOf(withFonts([{}])))).toMatchObject({ ok: false });
+
+    const wrongVersion = JSON.stringify({ formatVersion: 2, design: { sha256: 'x', byteLength: 1 }, images: [], fonts: [] });
+    expect(() => unpack(zipOf(wrongVersion))).not.toThrow();
+    expect(unpack(zipOf(wrongVersion))).toMatchObject({ ok: false });
+  });
+
+  it('rejects a container entry over the decompressed-size cap without inflating it', () => {
+    const bytes = pack({ text: 'x'.repeat(5000), images: new Map(), fonts: [] });
+    // The full zip is well under MAX_CONTAINER_BYTES; a tiny per-entry cap is what exercises
+    // the bound cheaply, standing in for the production MAX_ENTRY_BYTES default.
+    const result = unpack(bytes, { maxEntryBytes: 1000 });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('design.crystal') });
+  });
+
+  it('rejects an asset entry the manifest does not list', () => {
+    const good = pack({ text: 'x', images: new Map([['k', new Uint8Array([1])]]), fonts: [] });
+    const entries = unzipSync(good);
+    entries['assets/images/extra'] = new Uint8Array([9]);
+    expect(unpack(zipSync(entries))).toMatchObject({ ok: false, error: expect.stringContaining('extra') });
+  });
+});

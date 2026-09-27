@@ -2,6 +2,7 @@ import {
   boundCanvasWorkReport,
   canvasWorkVerificationReport,
   type CanvasWorkReport,
+  type RunStartPolicyV1,
 } from '@repo/api-contracts';
 import {
   bindDesignRunConversation,
@@ -45,6 +46,11 @@ export type DesignRunCanvasGenerationOptions = Readonly<{
 const DEFAULT_READINESS_TIMEOUT_MS = 30_000;
 
 type ForcedTerminal = 'failed' | 'cancelled' | 'timed-out' | 'disconnected';
+
+/** Whether the published start policy admits crystal authoring; absent means it does not. */
+function admitsCrystalAuthoring(policy: RunStartPolicyV1): boolean {
+  return policy.authoringOptions?.includes('crystal') === true;
+}
 
 function startable(phase: DesignRunSessionStateV2['phase']): boolean {
   return phase === 'IDLE' || phase === 'TERMINAL' || phase === 'FAILED';
@@ -107,7 +113,8 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
   });
   if (
     view.authoritativeCommit !== null &&
-    view.outcome?.code !== 'LIVE_APPLIED'
+    view.outcome?.code !== 'LIVE_APPLIED' &&
+    view.outcome?.code !== 'CRYSTAL_APPLIED'
   ) {
     return {
       kind: 'committed',
@@ -124,6 +131,20 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
       runId: view.runId,
       transactionId: retained.applicationId,
       committedRevision: String(retained.serverSequence),
+      report: { ...report, completion: 'partial' },
+    };
+  }
+  // A crystal run writes each step straight into the document, so a run that
+  // stops without its terminal outcome has still persisted the steps observed.
+  const lastStep =
+    view.authoring === 'crystal' && view.outcome === null
+      ? view.steps.at(-1)
+      : undefined;
+  if (lastStep && state.phase === 'FAILED') {
+    return {
+      kind: 'committed',
+      runId: view.runId,
+      committedRevision: String(lastStep.serverSequence),
       report: { ...report, completion: 'partial' },
     };
   }
@@ -155,6 +176,20 @@ function outcomeOf(state: DesignRunSessionStateV2): CanvasWorkOutcome | null {
         },
       };
     }
+    case 'CRYSTAL_APPLIED':
+      return {
+        kind: 'committed',
+        runId: view.runId,
+        transactionId: outcome.payload.stateHash,
+        committedRevision: String(outcome.payload.lastAppliedServerSequence),
+        report: {
+          ...report,
+          stopReason: outcome.payload.stopReason,
+          ...(outcome.payload.stopReason === 'completed'
+            ? {}
+            : { completion: 'partial' as const }),
+        },
+      };
     case 'COMMITTED':
       if (
         outcome.payload.kind !== 'DESIGN_COMMIT' ||
@@ -343,6 +378,7 @@ export function createDesignRunCanvasGeneration(
       model,
       conversationId,
       canvasTargetId,
+      authoringMode,
       signal,
     }) => {
       if (disposed) return { kind: 'disconnected' };
@@ -496,9 +532,17 @@ export function createDesignRunCanvasGeneration(
             ? { canvasInvocation: { invocationId, rootRunId, conversationId } }
             : {}),
           prompt: draft.prompt.trim(),
+          ...(authoringMode ? { authoringMode } : {}),
           requestedModel: model,
           ...(canvasTargetId ? { logicalPageId: canvasTargetId } : {}),
           applicationMode: approvalMode === 'full' ? 'LIVE' : 'REVIEW',
+          // Canvas work from the conversation authors `.crystal` patches
+          // wherever the deployment admits them (the server then ignores
+          // `applicationMode`); elsewhere it is a candidate run, routed to
+          // the requested model like every run before crystal authoring.
+          ...(admitsCrystalAuthoring(snapshot.startOptions.policy)
+            ? { authoring: 'crystal' as const }
+            : {}),
           destination: destination.destination,
           evidenceIds: snapshot.evidence.selected.map(
             (item) => item.evidenceId,

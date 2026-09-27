@@ -1,0 +1,34 @@
+{
+  "name": "@repo/crystal-format",
+  "sideEffects": false,
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest --watch",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0"
+  },
+  "devDependencies": {
+    "@fast-check/vitest": "catalog:testing",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
+    "fake-indexeddb": "^6.0.0",
+    "fast-check": "catalog:testing",
+    "typescript": "catalog:typescript-5",
+    "vitest": "catalog:testing"
+  },
+  "dependencies": {
+    "@repo/engine": "workspace:*",
+    "@repo/paint": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "@repo/workspace": "workspace:*",
+    "fflate": "0.8.3",
+    "yjs": "catalog:"
+  }
+}

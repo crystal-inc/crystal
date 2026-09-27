@@ -109,8 +109,9 @@ export const UserConstraintSchema = z
 
 export const RunBudgetSchema = z
   .object({
-    wallClockMs: z.number().int().positive().safe(),
-    providerAttempts: z.number().int().nonnegative().safe(),
+    /** Legacy run-wide stops. New runs omit these fields. */
+    wallClockMs: z.number().int().positive().safe().optional(),
+    providerAttempts: z.number().int().nonnegative().safe().optional(),
     generatedCandidates: z.number().int().positive().safe(),
     outputBytes: z.number().int().positive().safe(),
   })
@@ -154,6 +155,8 @@ export const RunRequestSchema = z
     userText: z.string().min(1).max(MAX_USER_TEXT_LENGTH),
     /** Native conversation model; selection remains subject to server policy. */
     requestedModel: z.string().trim().min(1).max(128).optional(),
+    /** ROOT reserves the design decisions for the owning conversation agent. */
+    authoringMode: z.enum(['AUTO', 'SINGLE', 'ROOT']).optional(),
     /** Explicit per-run grant; omission retains preview-and-review behavior. */
     applicationMode: z.enum(['REVIEW', 'LIVE']).optional(),
     selectedEntityIds: z.array(IdSchema).max(10_000),
@@ -174,9 +177,40 @@ export const RunRequestSchema = z
      * stale budget or policy ranges, so the client never invents them.
      */
     policyDefaultsHash: Sha256Schema,
+    /** `crystal`: the run reads and writes the document as `.crystal` text in its owned frames. */
+    authoring: z.enum(['candidate', 'crystal']).default('candidate'),
+    /** Page roots the user handed the run at start (crystal only). Validated against the page by the server. */
+    ownedRootIds: z.array(IdSchema).max(256).default([]),
   })
   .strict()
   .superRefine((request, context) => {
+    if (request.authoring === 'crystal' && !request.logicalPageId)
+      context.addIssue({
+        code: 'custom',
+        path: ['logicalPageId'],
+        message: 'crystal authoring needs a page',
+      });
+    if (
+      request.authoringMode === 'ROOT' &&
+      (!request.canvasInvocation || !request.logicalPageId)
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['authoringMode'],
+        message: 'Root authoring requires an owning canvas invocation and page',
+      });
+    }
+    if (
+      (request.authoringMode === 'SINGLE' ||
+        request.authoringMode === 'ROOT') &&
+      request.requestedDiversity !== 'NONE'
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['requestedDiversity'],
+        message: 'Single authoring requires one design direction',
+      });
+    }
     if (
       request.applicationMode === 'LIVE' &&
       (request.requestedDiversity !== 'NONE' ||
@@ -257,6 +291,17 @@ export const RunStartPolicySchema = z
       .max(3),
     recommendedPreferences: RunRecommendedPreferencesSchema.optional(),
     maxEvidenceCount: z.number().int().nonnegative().safe(),
+    /**
+     * The `RunRequest.authoring` values this deployment admits. `crystal` is
+     * published only where the crystal agent is composed (its model key is
+     * configured); absent means `['candidate']`, as every policy published
+     * before crystal authoring was.
+     */
+    authoringOptions: z
+      .array(z.enum(['candidate', 'crystal']))
+      .min(1)
+      .max(2)
+      .optional(),
   })
   .strict()
   .refine(
