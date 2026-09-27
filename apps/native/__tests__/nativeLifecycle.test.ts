@@ -87,6 +87,7 @@ describe('native lifecycle', () => {
           'tauri', 'build', '--debug', '--no-sign', '--config',
           JSON.stringify({
             identifier: 'com.crystal.design.dev.s1',
+            mainBinaryName: 'Crystal 3111',
             build: { devUrl: null },
             app: {
               windows: [
