@@ -28,8 +28,15 @@ describe('buildChromeState', () => {
       hover: null,
       marquee: null,
       snapLines: [
-        { axis: 'x', value: 12.5, sourceId: 'a' },
-        { axis: 'y', value: 42, sourceId: 'b' },
+        {
+          axis: 'x',
+          value: 12.5,
+          sourceId: 'a',
+          from: 0,
+          to: 500,
+          contacts: [],
+        },
+        { axis: 'y', value: 42, sourceId: 'b', from: 0, to: 500, contacts: [] },
       ],
       theme: 'dark',
       selectionColor: 0,
@@ -50,9 +57,30 @@ describe('buildChromeState', () => {
       hover: null,
       marquee: null,
       snapLines: [
-        { axis: 'x', value: 150, sourceId: 's1' }, // edge↔edge
-        { axis: 'x', value: 50, sourceId: 's1' }, // center↔center
-        { axis: 'y', value: 100, sourceId: 's2' }, // edge↔edge (other axis)
+        {
+          axis: 'x',
+          value: 150,
+          sourceId: 's1',
+          from: 0,
+          to: 500,
+          contacts: [],
+        }, // edge↔edge
+        {
+          axis: 'x',
+          value: 50,
+          sourceId: 's1',
+          from: 0,
+          to: 500,
+          contacts: [],
+        }, // center↔center
+        {
+          axis: 'y',
+          value: 100,
+          sourceId: 's2',
+          from: 0,
+          to: 500,
+          contacts: [],
+        }, // edge↔edge (other axis)
       ],
       theme: 'light',
       selectionColor: 0,

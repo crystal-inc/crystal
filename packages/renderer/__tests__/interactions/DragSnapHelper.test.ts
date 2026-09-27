@@ -57,7 +57,7 @@ describe('DragSnapHelper.computeSnap', () => {
     // Left edge 153 snaps to sibling right edge 150 → dx -3.
     expect(delta.dx).toBe(-3);
     expect(delta.dy).toBe(0);
-    expect(setGuides).toHaveBeenCalledWith([
+    expect(setGuides.mock.calls[0]?.[0]).toMatchObject([
       { axis: 'x', value: 150, sourceId: 's1' },
     ]);
   });

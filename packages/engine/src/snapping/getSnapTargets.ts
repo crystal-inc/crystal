@@ -1,6 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { SnapTarget } from './types';
-import { getNodeWorldBounds } from '../geometry/bounds';
+import { getSnapTarget } from './getSnapTarget';
 import { isInertContainer } from '../nodes/typeConfig';
 
 /**
@@ -49,19 +49,15 @@ function collectSnapTargets(
       if (excludeSet.has(sibling.id) || seenIds.has(sibling.id)) continue;
       if (isInertContainer(sibling)) continue;
       seenIds.add(sibling.id);
-      targets.push({
-        id: sibling.id,
-        bounds: getNodeWorldBounds(graph, sibling.id),
-      });
+      const target = getSnapTarget(graph, sibling.id);
+      if (target) targets.push(target);
     }
     if (parentId && !seenIds.has(parentId)) {
       const parent = graph.getNode(parentId);
       if (parent && !isInertContainer(parent)) {
         seenIds.add(parentId);
-        targets.push({
-          id: parentId,
-          bounds: getNodeWorldBounds(graph, parentId),
-        });
+        const target = getSnapTarget(graph, parentId);
+        if (target) targets.push(target);
       }
     }
   }

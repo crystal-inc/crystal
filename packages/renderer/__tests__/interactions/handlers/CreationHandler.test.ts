@@ -2276,10 +2276,10 @@ describe('CreationHandler — alignment while drawing', () => {
       width: 190,
       height: 90,
     });
-    expect(h.snapGuideStore.getGuides()).toEqual(
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
       expect.arrayContaining([
-        { axis: 'x', value: 200, sourceId: target.id },
-        { axis: 'y', value: 100, sourceId: target.id },
+        expect.objectContaining({ axis: 'x', value: 200, sourceId: target.id }),
+        expect.objectContaining({ axis: 'y', value: 100, sourceId: target.id }),
       ]),
     );
 
@@ -2290,7 +2290,7 @@ describe('CreationHandler — alignment while drawing', () => {
       width: 190,
       height: 90,
     });
-    expect(h.snapGuideStore.getGuides()).toEqual([]);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
   });
 });
 
@@ -2380,7 +2380,7 @@ describe('CreationHandler — drawing alignment boundaries', () => {
       }),
       h.canvas,
     );
-    expect(h.snapGuideStore.getGuides()).toEqual([]);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
     const created = [...h.graph.getAllNodes().values()].find(
       (node) => node.id !== h.target.id,
     )!;
@@ -2392,7 +2392,7 @@ describe('CreationHandler — drawing alignment boundaries', () => {
       h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
     ).toMatchObject({ width: 190, height: 90 });
     await h.handler.onCancel('lost-capture', up(197, 98), h.canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual([]);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
   });
 
   it('uses the screen-space threshold at high zoom and never snaps to itself', async () => {
@@ -2400,16 +2400,24 @@ describe('CreationHandler — drawing alignment boundaries', () => {
     h.setViewport({ x: 0, y: 0, scale: 4 });
     h.handler.onPointerDown(down(40, 40), h.canvas);
     await h.handler.onPointerMove(move(788, 391), h.canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual([]);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
     await h.handler.onPointerMove(move(796, 396), h.canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual(
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
       expect.arrayContaining([
-        { axis: 'x', value: 200, sourceId: h.target.id },
-        { axis: 'y', value: 100, sourceId: h.target.id },
+        expect.objectContaining({
+          axis: 'x',
+          value: 200,
+          sourceId: h.target.id,
+        }),
+        expect.objectContaining({
+          axis: 'y',
+          value: 100,
+          sourceId: h.target.id,
+        }),
       ]),
     );
     await h.handler.onPointerMove(move(720, 320), h.canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual([]);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
     await h.handler.onPointerUp(up(720, 320), h.canvas);
   });
 
@@ -2419,12 +2427,20 @@ describe('CreationHandler — drawing alignment boundaries', () => {
     await h.handler.onPointerMove(move(197, 98), h.canvas);
     h.graph.updateComponent(h.target.id, 'transform', { x: 300, y: 300 });
     await h.handler.onPointerMove(move(197, 98), h.canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual([]);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
     await h.handler.onPointerMove(move(397, 298), h.canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual(
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
       expect.arrayContaining([
-        { axis: 'x', value: 400, sourceId: h.target.id },
-        { axis: 'y', value: 300, sourceId: h.target.id },
+        expect.objectContaining({
+          axis: 'x',
+          value: 400,
+          sourceId: h.target.id,
+        }),
+        expect.objectContaining({
+          axis: 'y',
+          value: 300,
+          sourceId: h.target.id,
+        }),
       ]),
     );
     await h.handler.onPointerUp(up(397, 298), h.canvas);
@@ -2444,10 +2460,10 @@ describe('CreationHandler — drawing alignment boundaries', () => {
     const canvas = canvasWithRect();
     h.handler.onPointerDown(down(350, 250), canvas);
     await h.handler.onPointerMove(move(497, 348), canvas);
-    expect(h.snapGuideStore.getGuides()).toEqual(
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
       expect.arrayContaining([
-        { axis: 'x', value: 500, sourceId: parent.id },
-        { axis: 'y', value: 350, sourceId: parent.id },
+        expect.objectContaining({ axis: 'x', value: 500, sourceId: parent.id }),
+        expect.objectContaining({ axis: 'y', value: 350, sourceId: parent.id }),
       ]),
     );
     await h.handler.onPointerUp(up(497, 348), canvas);

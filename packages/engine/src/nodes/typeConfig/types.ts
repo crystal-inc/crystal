@@ -121,6 +121,8 @@ export interface ParentingConfig {
 }
 
 export interface GeometryConfig {
+  /** This type offers frame corners as priority snap targets in eligible world geometry. */
+  snapFrameCorners: boolean;
   /** Primitive shape representation. `'radial'` is the parametric polygon/star
    *  contour derived from the node's `radialShape` params via the kernel.
    *  `'none'` for marker-only types like slice. */
