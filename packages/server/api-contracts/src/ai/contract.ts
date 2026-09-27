@@ -1,10 +1,14 @@
 import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
+import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferingIdSchema } from '../local-ai/offering'
 import { SpecializedWorkScopeOpenedEventSchema } from '../specialized-work/contract'
 
 export const AgentModelSummarySchema = z
   .object({
-    id: z.string().min(1),
+    id: AiOfferingIdSchema,
+    executionLocation: AiExecutionLocationSchema,
+    availability: z.enum(['available', 'unavailable']),
+    unavailableReason: AiAvailabilityDiagnosticCodeSchema.optional(),
     displayName: z.string().min(1),
     continuationFamily: z.string().min(1).optional(),
   })
@@ -14,12 +18,8 @@ export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>
 
 export const AgentAvailabilityDiagnosticSchema = z
   .object({
-    code: z.enum([
-      'agent.executable-missing',
-      'agent.provider-not-authenticated',
-      'agent.process-startup-failed',
-      'agent.unsupported-version',
-    ]),
+    code: AiAvailabilityDiagnosticCodeSchema,
+    offeringId: AiOfferingIdSchema.optional(),
     message: z.string().min(1),
   })
   .strict()
