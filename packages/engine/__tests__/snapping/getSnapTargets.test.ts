@@ -221,6 +221,19 @@ describe('getSnapTargets', () => {
   });
 });
 
+describe('frame corner target eligibility', () => {
+  it('classifies ordinary axis-aligned frames but not rotated frames', () => {
+    const graph = makeGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 300, rotation: 0 },
+    });
+    graph.addNode(frame);
+    expect(getSnapTargetsForParent(graph, frame.id)[0]?.kind).toBe('frame');
+    graph.updateComponent(frame.id, 'transform', { rotation: 30 });
+    expect(getSnapTargetsForParent(graph, frame.id)[0]?.kind).toBe('object');
+  });
+});
+
 describe('getSnapTargetsForParent', () => {
   it('offers an empty parent as an alignment target before a node is inserted', () => {
     const graph = makeGraph();
@@ -229,7 +242,11 @@ describe('getSnapTargetsForParent', () => {
     });
     graph.addNode(parent);
     expect(getSnapTargetsForParent(graph, parent.id)).toEqual([
-      { id: parent.id, bounds: { x: 100, y: 100, width: 400, height: 300 } },
+      {
+        kind: 'frame',
+        id: parent.id,
+        bounds: { x: 100, y: 100, width: 400, height: 300 },
+      },
     ]);
   });
 });

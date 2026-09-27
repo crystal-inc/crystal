@@ -52,6 +52,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     hoverBehavior: 'body',
   },
   geometry: {
+    snapFrameCorners: false,
     primitive: 'rect',
     alwaysPixelSnaps: false,
     transformWritePrecision: 'rounded',

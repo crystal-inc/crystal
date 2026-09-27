@@ -27,3 +27,13 @@ export {
   snapNodeBoundsToPixelGrid,
 } from './snapToPixelGrid';
 export type { PixelGridSnapOptions } from './snapToPixelGrid';
+
+export { resolveSnapCandidates } from './resolveSnapCandidates';
+export { collectSnapRelations } from './collectSnapRelations';
+export { getSnapTarget } from './getSnapTarget';
+export type {
+  SnapConstraints,
+  SnapDecision,
+  SnapMatch,
+  SnapCornerMatch,
+} from './types';
