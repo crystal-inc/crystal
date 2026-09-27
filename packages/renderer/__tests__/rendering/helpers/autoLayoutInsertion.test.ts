@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  autoLayoutSlotBefore,
   classifyAutoLayoutLines,
-  resolveAutoLayoutInsertionIndex,
   resolveAutoLayoutInsertionSlot,
   resolveAutoLayoutStructuralIndex,
-} from '../../src/interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
+} from '../../../src/rendering/helpers/autoLayoutInsertion';
 
 const item = (id: string, x: number, y: number, width = 60, height = 40) => ({
   id,
@@ -24,13 +24,14 @@ describe('wrapped Auto Layout insertion policy', () => {
 
   it('uses the visual line before the main-axis midpoint', () => {
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 20, 70, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(wrapped, 20, 70, 'horizontal', true).index,
     ).toBe(2);
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 75, 70, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(wrapped, 75, 70, 'horizontal', true).index,
     ).toBe(3);
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 140, 70, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(wrapped, 140, 70, 'horizontal', true)
+        .index,
     ).toBe(4);
   });
 
@@ -45,13 +46,15 @@ describe('wrapped Auto Layout insertion policy', () => {
 
   it('chooses the nearest line above, between, and below line bands', () => {
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 20, -20, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(wrapped, 20, -20, 'horizontal', true)
+        .index,
     ).toBe(0);
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 20, 56, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(wrapped, 20, 56, 'horizontal', true).index,
     ).toBe(2);
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 20, 200, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(wrapped, 20, 200, 'horizontal', true)
+        .index,
     ).toBe(2);
   });
 
@@ -63,10 +66,12 @@ describe('wrapped Auto Layout insertion policy', () => {
     ];
 
     expect(
-      resolveAutoLayoutInsertionIndex(onePerRow, 20, 70, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(onePerRow, 20, 70, 'horizontal', true)
+        .index,
     ).toBe(1);
     expect(
-      resolveAutoLayoutInsertionIndex(onePerRow, 20, 120, 'horizontal', true),
+      resolveAutoLayoutInsertionSlot(onePerRow, 20, 120, 'horizontal', true)
+        .index,
     ).toBe(2);
   });
 
@@ -74,32 +79,45 @@ describe('wrapped Auto Layout insertion policy', () => {
     const overlapping = [item('a', 80, 10), item('b', 20, 10)];
 
     expect(
-      resolveAutoLayoutInsertionIndex(
-        overlapping,
-        500,
-        200,
-        'horizontal',
-        true,
-      ),
+      resolveAutoLayoutInsertionSlot(overlapping, 500, 200, 'horizontal', true)
+        .index,
     ).toBe(2);
   });
 
   it('keeps the flat midpoint policy when wrapping is disabled', () => {
     expect(
-      resolveAutoLayoutInsertionIndex(wrapped, 75, 200, 'horizontal', false),
+      resolveAutoLayoutInsertionSlot(wrapped, 75, 200, 'horizontal', false)
+        .index,
     ).toBe(1);
   });
 
   it('uses vertical midpoints for an unwrapped vertical layout', () => {
     expect(
-      resolveAutoLayoutInsertionIndex(
+      resolveAutoLayoutInsertionSlot(
         [item('a', 10, 10), item('b', 10, 60)],
         500,
         55,
         'vertical',
         false,
-      ),
+      ).index,
     ).toBe(1);
+  });
+});
+
+describe('slot before a placed item', () => {
+  const lines = classifyAutoLayoutLines(
+    [item('a', 10, 10), item('b', 80, 10), item('c', 10, 60)],
+    'horizontal',
+    true,
+  );
+
+  it("sits on the item's own line, so a Wrap row start is not the row above's end", () => {
+    expect(autoLayoutSlotBefore(lines, 2)).toEqual({ index: 2, line: 1 });
+    expect(autoLayoutSlotBefore(lines, 1)).toEqual({ index: 1, line: 0 });
+  });
+
+  it('falls back to the last line past the final item', () => {
+    expect(autoLayoutSlotBefore(lines, 3)).toEqual({ index: 3, line: 1 });
   });
 });
 
@@ -163,7 +181,8 @@ describe('shared Auto Layout visual lines', () => {
       classifyAutoLayoutLines(items, 'horizontal', true, [2]),
     ).toHaveLength(1);
     expect(
-      resolveAutoLayoutInsertionIndex(items, 100, 25, 'horizontal', true, [2]),
+      resolveAutoLayoutInsertionSlot(items, 100, 25, 'horizontal', true, [2])
+        .index,
     ).toBe(0);
   });
 

@@ -8,10 +8,7 @@ import {
   insertionSegment,
   projectAutoLayoutCanvas,
 } from '../../../src/render-core/chrome/autoLayoutCanvasGeometry';
-import {
-  resolveAutoLayoutInsertionIndex,
-  resolveAutoLayoutInsertionSlot,
-} from '../../../src/interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
+import { resolveAutoLayoutInsertionSlot } from '../../../src/rendering/helpers/autoLayoutInsertion';
 
 const item = (id: string, x: number, y: number, width = 40, height = 20) => ({
   id,
@@ -217,13 +214,13 @@ describe('Auto Layout canvas geometry', () => {
       { axis: 'counter', row: 0, slot: 2, value: 30 },
     ]);
     expect(geometry?.gapBands).toHaveLength(3);
-    const slot = resolveAutoLayoutInsertionIndex(
+    const slot = resolveAutoLayoutInsertionSlot(
       input.items,
       60,
       70,
       'horizontal',
       true,
-    );
+    ).index;
     expect(slot).toBe(3);
     expect(insertionSegment(input, slot)).toEqual([
       { x: 60, y: 60 },

@@ -338,6 +338,7 @@ function gestureOwnershipWrites(
   partial: Partial<TransformComponent>,
   mode: TransformMode,
 ): GestureOwnershipWrites {
+  // Only a constraint-less container's (group's) box drag scales now.
   const scaleFactor =
     mode === 'scale'
       ? semanticScaleFactor(node.components.transform, partial)
@@ -423,9 +424,9 @@ export class TransformInteraction implements CanvasInteraction {
   isActive = false;
 
   private readonly onKeyChange = (e: KeyboardEvent) => {
-    // shift/alt drive the transform math; mod (Ctrl/Cmd) toggles the snap
-    // bypass — all three must re-run applyTransform so the live preview + snap
-    // guides update the instant the user presses or releases the modifier.
+    // Shift/Alt drive the transform math, physical Control bypasses snapping
+    // and the primary modifier ignores constraints — each must re-run
+    // applyTransform so the preview and guides update on press AND release.
     // Keyed on the physical modifier KEY (press AND release) rather than the
     // held state: on a Shift/Alt keyUP the matching e.shiftKey/e.altKey flag is
     // already false, so a held-state check would miss the release and the

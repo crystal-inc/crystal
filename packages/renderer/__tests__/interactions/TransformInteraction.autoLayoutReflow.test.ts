@@ -3,7 +3,7 @@
  * reflows the layout LIVE in presence, and the preview equals what the
  * post-commit `SceneGeometrySystem` settles on after pointerup.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode, type NodeComponents } from '@repo/engine/nodes';
@@ -61,6 +61,16 @@ function makeCtx(graph: Graph, selectedIds: Set<string>) {
 
 const RECT = { left: 0, top: 0 } as DOMRect;
 
+// Moves hold physical Control, the snap bypass, so sibling edges cannot pull the
+// handle. An Apple UA keeps Control from also being `primary` (Ctrl elsewhere),
+// which would resize without constraints.
+beforeEach(() => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Macintosh');
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 function ptr(type: string, x: number, y: number): PointerEvent {
   return {
     clientX: x,
@@ -68,7 +78,6 @@ function ptr(type: string, x: number, y: number): PointerEvent {
     shiftKey: false,
     altKey: false,
     metaKey: false,
-    // Mod bypasses snapping mid-drag; on pointerdown it would select Scale.
     ctrlKey: type === 'pointermove',
     type,
   } as unknown as PointerEvent;

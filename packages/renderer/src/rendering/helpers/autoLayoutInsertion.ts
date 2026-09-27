@@ -92,25 +92,6 @@ export interface AutoLayoutInsertionSlot {
   readonly line: number;
 }
 
-/** The flow index of resolveAutoLayoutInsertionSlot, for order-only callers. */
-export function resolveAutoLayoutInsertionIndex(
-  items: readonly AutoLayoutInsertionItem[],
-  localX: number,
-  localY: number,
-  direction: 'horizontal' | 'vertical',
-  wrapped: boolean,
-  lineItemCounts?: readonly number[],
-): number {
-  return resolveAutoLayoutInsertionSlot(
-    items,
-    localX,
-    localY,
-    direction,
-    wrapped,
-    lineItemCounts,
-  ).index;
-}
-
 /**
  * Public gesture policy for an Auto Layout drop slot. Wrapped
  * layouts choose a visual line first, then a midpoint within that line; an
@@ -167,6 +148,18 @@ export function resolveAutoLayoutInsertionSlot(
     index: line.start + (withinLine === -1 ? line.items.length : withinLine),
     line: lineIndex,
   };
+}
+
+/** The slot directly before flow item `index`, on that item's own line: where
+ * an item already placed in the order reads as inserted, even at a Wrap start. */
+export function autoLayoutSlotBefore(
+  lines: readonly AutoLayoutVisualLine[],
+  index: number,
+): AutoLayoutInsertionSlot {
+  const line = lines.findIndex(
+    ({ start, items }) => index >= start && index < start + items.length,
+  );
+  return { index, line: line === -1 ? Math.max(0, lines.length - 1) : line };
 }
 
 /**

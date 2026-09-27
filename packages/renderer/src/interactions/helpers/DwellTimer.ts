@@ -1,14 +1,14 @@
 /**
- * Dwell timer for drag-into-frame absorption and Auto Layout spacing reveal.
+ * A keyed dwell timer: fires once the pointer has stayed on one target for
+ * `delay`. Frame dragging uses it to enter a container; Auto Layout spacing
+ * uses it to reveal chrome.
  *
  * The owner decides what counts as dwelling by choosing when to call schedule:
  * frame dragging restarts on movement; spacing reveal restarts only when the
  * pointer enters a different band. Leaving the target (cancel) is immediate.
- *
- * The timer does no graph mutation. It only notifies its owner when it fires;
- * the frame drag can then preview reparenting, while spacing can reveal chrome.
+ * The timer never mutates anything; it only notifies its owner when it fires.
  */
-export class FrameEnterDwell {
+export class DwellTimer {
   private targetKey: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 

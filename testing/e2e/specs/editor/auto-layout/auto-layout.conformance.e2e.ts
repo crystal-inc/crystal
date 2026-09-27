@@ -2823,8 +2823,14 @@ describe('Auto Layout current-contract product conformance', () => {
       await (
         await harness.editor.property('Height sizing')
       ).waitForValue('hug');
+      // Still linked: the row gap follows a new column gap.
+      await (await harness.editor.property('Gap')).setNumber(40);
+      await (await harness.editor.property('Row gap')).waitForValue('40');
+      await harness.input.keyboard.press('Meta+z');
+      await (await harness.editor.property('Row gap')).waitForValue('30');
     });
   });
+
   it(title('F6'), async () => {
     const harness = await prepare();
     const autoWidthBefore = await exactBounds(harness, 'AL Text Auto Width');

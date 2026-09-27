@@ -42,7 +42,7 @@ import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
-import { FrameEnterDwell } from '../gestures/NodeDragInteraction/FrameEnterDwell';
+import { DwellTimer } from '../helpers/DwellTimer';
 import { releasedAsClick } from '../gestures/NodeDragInteraction/CanvasNodeDragSession';
 import type { NodeDragOrigin } from '../gestures/NodeDragInteraction/NodeDragOrigin';
 import {
@@ -102,7 +102,9 @@ interface InstanceBodyHit {
   readonly target: SceneTarget;
 }
 
+/** How long the pointer rests in one spacing band before its chrome reveals. */
 const AUTO_LAYOUT_VISUAL_DWELL_MS = 40;
+
 /** What a primary-modifier press targets: the raw hit, past the drill and guard. */
 function primaryTarget(
   rawId: string,
@@ -158,8 +160,8 @@ export class SelectionHandler extends BaseInputHandler {
   private autoLayoutToolIsMove = false;
   private autoLayoutViewportKey = '';
   private autoLayoutVisualHitKey: string | null = null;
-  /** Reuses the drag-entry timer for time spent inside one spacing band. */
-  private readonly autoLayoutVisualDwell = new FrameEnterDwell(
+  /** Time spent inside one spacing band, keyed by frame and handle. */
+  private readonly autoLayoutVisualDwell = new DwellTimer(
     AUTO_LAYOUT_VISUAL_DWELL_MS,
     (key) => {
       if (
@@ -862,9 +864,9 @@ export class SelectionHandler extends BaseInputHandler {
     //
     // It also requires the parent to ALREADY hold the selection, which is what
     // a first click leaves behind — by this guard, or by the ordinary drill
-    // that bubbles to a group or an instance root. Without it an Alt press,
-    // which bypasses to the child and still advances the counter, would leave
-    // the very next ordinary click looking like the second half of a pair.
+    // that bubbles to a group or an instance root. Without it a primary-
+    // modifier press, which bypasses to the child and still advances the
+    // counter, would leave the next ordinary click looking like a pair's second.
     //
     // Together those two say that entering the child ENDS the pair: the child
     // now holds the selection, so a third click is an ordinary click on a
@@ -1290,8 +1292,9 @@ export class SelectionHandler extends BaseInputHandler {
         y: event.clientY - canvasRect.top,
       });
     }
-    // No drag ran, so nothing can have travelled: only a cancellation stops
-    // this release from being a click.
+    // A plain press or a control gesture (transform, spacing, corner, marquee):
+    // none owes a travel check, so only a cancellation stops `settleClick` from
+    // settling what the press left pending and re-deriving hover.
     this.settleClick(event.type !== 'pointercancel', canvas, {
       event,
       deferred,

@@ -11,6 +11,7 @@ import {
   isCurrentFlexFlowChild,
   resolveFlexLayout,
   resolveTransformedFlowReservation,
+  type FlexLayoutResolution,
 } from '@repo/engine/layout';
 import {
   getParentingConfig,
@@ -26,9 +27,11 @@ import {
 } from '../../core/effectiveTransform';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 import {
+  autoLayoutSlotBefore,
+  classifyAutoLayoutLines,
   resolveAutoLayoutInsertionSlot,
   resolveAutoLayoutStructuralIndex,
-} from '../../interactions/gestures/NodeDragInteraction/autoLayoutInsertion';
+} from '../../rendering/helpers/autoLayoutInsertion';
 import {
   insertionSegment,
   type AutoLayoutCanvasInput,
@@ -177,11 +180,28 @@ export function findCanvasInsertionTarget(
   return null;
 }
 
-/** Exclude dragged reservations AFTER reading the solver's row membership. */
-function autoLayoutInsertionInput(
+/** A solved child order to project instead of the drawn one, e.g. a drag's
+ * reflow with the carried items already in their slot. */
+export interface AutoLayoutInsertionLayout {
+  readonly children: readonly BaseNode[];
+  readonly resolution: FlexLayoutResolution;
+}
+
+/**
+ * The parent's canvas input for insertion. By default it solves the drawn
+ * children only for Wrap membership and excludes dragged reservations AFTER
+ * that read; an explicit `layout` supplies both order and flow positions.
+ */
+export function autoLayoutInsertionInput(
   context: SharedEngineContext,
   parentId: string,
-  excluded: ReadonlySet<string> = new Set(),
+  {
+    excluded = new Set(),
+    layout,
+  }: {
+    readonly excluded?: ReadonlySet<string>;
+    readonly layout?: AutoLayoutInsertionLayout;
+  } = {},
 ): AutoLayoutCanvasInput | null {
   const graph = effectiveSceneGraph(
     context.state.getGraph(),
@@ -197,32 +217,26 @@ function autoLayoutInsertionInput(
     presence,
     frame,
   );
-  const children = graph.getChildIds(parentId).flatMap((id) => {
-    const child = graph.getNode(id);
-    return child
-      ? [
-          excluded.has(id)
-            ? child
-            : projectAuthoredEditNode(
-                graph,
-                context.worldTransformCache,
-                child,
-                presence,
-                frame,
-              ),
-        ]
-      : [];
-  });
-  const authored = createRuntimeFlexState(node, children, {
-    surface: 'canvas-insertion',
-    revision: 'crystal-flex-1',
-  });
-  if (!authored) return null;
-  const canonical = canonicalizeFlexState(authored);
-  if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)
-    return null;
-  const resolved = resolveFlexLayout(canonical.state);
-  if (resolved.diagnostics.length) return null;
+  const children =
+    layout?.children ??
+    graph.getChildIds(parentId).flatMap((id) => {
+      const child = graph.getNode(id);
+      return child
+        ? [
+            excluded.has(id)
+              ? child
+              : projectAuthoredEditNode(
+                  graph,
+                  context.worldTransformCache,
+                  child,
+                  presence,
+                  frame,
+                ),
+          ]
+        : [];
+    });
+  const resolved = layout?.resolution ?? solveDrawnLayout(node, children);
+  if (!resolved) return null;
   const flow = children.filter(isCurrentFlexFlowChild);
   let offset = 0;
   const lineItemCounts = resolved.stats.lines
@@ -246,10 +260,29 @@ function autoLayoutInsertionInput(
       .filter((child) => !excluded.has(child.id))
       .map((child) => ({
         id: child.id,
-        ...resolveTransformedFlowReservation(child.components.transform),
+        ...resolveTransformedFlowReservation(
+          (layout ? resolved.items.get(child.id) : undefined) ??
+            child.components.transform,
+        ),
       })),
     lineItemCounts,
   };
+}
+
+function solveDrawnLayout(
+  node: BaseNode,
+  children: readonly BaseNode[],
+): FlexLayoutResolution | null {
+  const authored = createRuntimeFlexState(node, children, {
+    surface: 'canvas-insertion',
+    revision: 'crystal-flex-1',
+  });
+  if (!authored) return null;
+  const canonical = canonicalizeFlexState(authored);
+  if (canonical.diagnostics.length || canonical.truncatedDiagnosticCount)
+    return null;
+  const resolved = resolveFlexLayout(canonical.state);
+  return resolved.diagnostics.length ? null : resolved;
 }
 
 export function chooseAutoLayoutInsertion(
@@ -258,7 +291,7 @@ export function chooseAutoLayoutInsertion(
   point: Point,
   excluded: ReadonlySet<string> = new Set(),
 ) {
-  const input = autoLayoutInsertionInput(context, parentId, excluded);
+  const input = autoLayoutInsertionInput(context, parentId, { excluded });
   if (!input) return null;
   let local: Point;
   try {
@@ -288,4 +321,28 @@ export function chooseAutoLayoutInsertion(
   return segment
     ? { parentId, flowSlot: slot.index, structuralIndex, segment }
     : null;
+}
+
+/**
+ * Re-project a decided insertion onto a layout that already holds the carried
+ * items at `decision.flowSlot`: the seam directly before them, on their line.
+ */
+export function carriedAutoLayoutInsertion(
+  input: AutoLayoutCanvasInput,
+  decision: AutoLayoutInsertionPreview,
+  structuralIndex: number,
+): AutoLayoutInsertionPreview | null {
+  const layout = input.node.components.children?.flexLayout;
+  if (!layout) return null;
+  const lines = classifyAutoLayoutLines(
+    input.items,
+    layout.direction,
+    layout.wrap,
+    input.lineItemCounts,
+  );
+  const segment = insertionSegment(
+    input,
+    autoLayoutSlotBefore(lines, decision.flowSlot),
+  );
+  return segment ? { ...decision, structuralIndex, segment } : null;
 }
