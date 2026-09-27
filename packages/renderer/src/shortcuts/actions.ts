@@ -28,6 +28,7 @@ import {
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
+import { pastedPosition } from '../interactions/helpers/pastePlacement';
 import { selectedNodeIdsEligibility } from '../selection/projectSceneSelection';
 import { materializeSceneGeometry } from '../systems/SceneGeometryProjection';
 
@@ -241,7 +242,7 @@ export async function handleBooleanOp(
  * markup / images, handled by `ClipboardHandler.onPaste`).
  *
  * Variant → instance, ComponentSet → deep clone, others → deep clone.
- * Each clone is offset by (+20, +20) from its source. Returns the ids
+ * Each copy lands where `pastedPosition` puts it. Returns the ids
  * of the new top-level nodes so the caller can update selection.
  *
  * Lives here (not inline in `ClipboardHandler`) because it leans on
@@ -265,10 +266,9 @@ export function pasteInternalClipboard(
     if (item.kind === 'variant') {
       const componentSet = graph.getNode(item.componentSetId);
       if (componentSet && hasComponent(componentSet, 'componentSet')) {
-        const t = componentSet.components.transform;
         context.state.createInstance(
           componentSet.id,
-          { x: t.x + 20, y: t.y + 20 },
+          pastedPosition(componentSet.components.transform),
           item.variantId,
         );
       }
@@ -289,8 +289,7 @@ export function pasteInternalClipboard(
 
     clones[0]!.components.transform = {
       ...clones[0]!.components.transform,
-      x: clones[0]!.components.transform.x + 20,
-      y: clones[0]!.components.transform.y + 20,
+      ...pastedPosition(clones[0]!.components.transform),
     };
 
     const destinationParent =

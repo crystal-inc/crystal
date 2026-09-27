@@ -9,9 +9,9 @@ import {
 } from '@repo/engine/layout';
 import { materializeSceneGeometry } from '../../src/systems/SceneGeometryProjection';
 /**
- * SelectionHandler — shift/alt/shift-drag state machine.
+ * SelectionHandler — the shift / Option / shift-drag state machine.
  *
- * Verifies the three discrete behaviours wired into SelectionHandler:
+ * Verifies the discrete behaviours wired into SelectionHandler:
  *   - shift-click on a hit node defers the toggle to pointerup, and a no-move
  *     pointerup calls toggleSelect (NOT select).
  *   - shift-click + drag past MIN_DRAG_THRESHOLD on an unselected hit cancels
@@ -21,8 +21,8 @@ import { materializeSceneGeometry } from '../../src/systems/SceneGeometryProject
  *     preserving selection and applying the dominant-axis lock.
  *   - shift-click + pointercancel (instead of pointerup) clears the pending
  *     state without firing the toggle.
- *   - alt-click on a hit node drills to rawHitId via select([rawHitId]), and
- *     does not fire toggle or start marquee.
+ *   - Option-click on a hit node behaves as an ordinary click and leaves no
+ *     copy behind.
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -66,9 +66,11 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   InteractionLayer,
   type EscapeContext,
+  type InteractionCancelReason,
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import { uniformValue } from '@repo/shared';
+import type { NodeDragOrigin } from '../../src/interactions/gestures/NodeDragInteraction/NodeDragOrigin';
 import {
   emptyComponentIndex,
   nodeIdsFromTargets,
@@ -595,6 +597,43 @@ function findHierarchyCycle(graph: SceneGraph): string[] | null {
 async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
   await ctx.interactionTasks.beginReset();
   ctx.interactionTasks.endReset();
+}
+
+/**
+ * The drag module's arming entry, driven directly with a resolved origin: these
+ * cases are about the gesture's terminal behaviour, not what a press picks.
+ */
+interface DirectNodeDrag {
+  beginDragFor(origin: NodeDragOrigin): boolean;
+  onPointerMove(
+    event: PointerEvent,
+    point: { x: number; y: number },
+    canvasRect: DOMRect,
+  ): void;
+}
+
+function seizeNodeDrag(handler: SelectionHandler): DirectNodeDrag {
+  const nodeDrag = (handler as unknown as { nodeDrag: DirectNodeDrag })
+    .nodeDrag;
+  (handler as unknown as { activeInteraction: unknown }).activeInteraction =
+    nodeDrag;
+  return nodeDrag;
+}
+
+/**
+ * A resolved press, as `SelectionHandler` hands one to the drag. Modifiers are
+ * read per sample, so Option is set on the pointer events fed in afterwards.
+ */
+function dragOrigin(
+  primaryId: string,
+  anchorWorld: { x: number; y: number },
+  rootIds: readonly string[],
+): NodeDragOrigin {
+  return {
+    primaryId,
+    rootIds,
+    anchorWorld,
+  };
 }
 
 describe('SelectionHandler — rotation session ownership', () => {
@@ -1207,8 +1246,11 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     expect(selectedIds.has('a')).toBe(false);
   });
 
-  it('alt-click on a hit node → select(rawHitId), no toggle, no marquee', () => {
-    const { handler, state, canvas, selectedIds } = setup(['b']);
+  it('Option-click on a hit node selects it exactly as a plain click would', async () => {
+    // Option changes what a drag does, not what a press picks, so a press
+    // that never travels is an ordinary click.
+    const { graph, handler, state, canvas, selectedIds } = setup(['b']);
+    const before = new Set(graph.getAllNodes().keys());
 
     handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 50, clientY: 50, altKey: true }),
@@ -1220,13 +1262,14 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     expect(selectedIds.has('a')).toBe(true);
     expect(selectedIds.has('b')).toBe(false);
 
-    // Subsequent pointerup is a no-op for selection — there is no pending
-    // shift toggle, and no active gesture interaction.
-    handler.onPointerUp(
+    await handler.onPointerUp(
       pointerEvent('pointerup', { clientX: 50, clientY: 50, altKey: true }),
       canvas,
     );
+
+    // The copy is created by crossing the drag threshold; this press never did.
     expect(state.toggleSelect).not.toHaveBeenCalled();
+    expect(new Set(graph.getAllNodes().keys())).toEqual(before);
   });
 
   it('plain click on a hit node → no toggle (existing behaviour preserved)', () => {
@@ -1360,36 +1403,11 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
     layer.register(handler);
     layer.initAll(ctx);
 
-    const nodeDrag = (
-      handler as unknown as {
-        nodeDrag: {
-          beginDragFor(
-            event: PointerEvent,
-            nodeId: string,
-            point: { x: number; y: number },
-          ): void;
-          onPointerMove(
-            event: PointerEvent,
-            point: { x: number; y: number },
-            canvasRect: DOMRect,
-          ): void;
-        };
-        activeInteraction: unknown;
-      }
-    ).nodeDrag;
-    (
-      handler as unknown as { activeInteraction: typeof nodeDrag }
-    ).activeInteraction = nodeDrag;
+    const nodeDrag = seizeNodeDrag(handler);
 
     try {
       nodeDrag.beginDragFor(
-        pointerEvent('pointerdown', {
-          clientX: 330,
-          clientY: 120,
-          altKey: true,
-        }),
-        sourceId,
-        { x: 330, y: 120 },
+        dragOrigin(sourceId, { x: 330, y: 120 }, [sourceId]),
       );
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {
@@ -1489,26 +1507,7 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
     const layer = new InteractionLayer();
     layer.register(handler);
     layer.initAll(ctx);
-    const nodeDrag = (
-      handler as unknown as {
-        nodeDrag: {
-          beginDragFor(
-            event: PointerEvent,
-            nodeId: string,
-            point: { x: number; y: number },
-          ): void;
-          onPointerMove(
-            event: PointerEvent,
-            point: { x: number; y: number },
-            canvasRect: DOMRect,
-          ): void;
-        };
-        activeInteraction: unknown;
-      }
-    ).nodeDrag;
-    (
-      handler as unknown as { activeInteraction: typeof nodeDrag }
-    ).activeInteraction = nodeDrag;
+    const nodeDrag = seizeNodeDrag(handler);
     const beforeGesture = snapshotGraph(graph);
     const sourceBefore = sourceIds.map((id) =>
       structuredClone(graph.getNode(id)),
@@ -1518,13 +1517,7 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
 
     try {
       nodeDrag.beginDragFor(
-        pointerEvent('pointerdown', {
-          clientX: 810,
-          clientY: 150,
-          altKey: true,
-        }),
-        sourceIds[0]!,
-        { x: 810, y: 150 },
+        dragOrigin(sourceIds[0]!, { x: 810, y: 150 }, sourceIds),
       );
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {
@@ -1758,9 +1751,11 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
       const preview = vi
         .mocked(presence.setLocalPresence)
         .mock.calls.at(-1)?.[0];
+      // Pressed at (450,390), released at (650,650): the copy travels
+      // +200/+260 from the frame's (400,400), measured from the press.
       expect(preview?.overrides.get(stagedCopyId)?.transform).toMatchObject({
-        x: 580,
-        y: 640,
+        x: 600,
+        y: 660,
       });
 
       undo!.stopCapturing();
@@ -3169,5 +3164,103 @@ describe('SelectionHandler Auto Layout spacing', () => {
     ).toBe(32);
     expect(t.undo!.undoStack).toHaveLength(1);
     t.handler.destroy();
+  });
+});
+
+/**
+ * Non-pointer cancellations (blur, page hide, document swap, reset) reach a
+ * handler only through `onCancel`; these prove the cause reaches the drag.
+ */
+describe('SelectionHandler — the layer abandons a drag with the cause it named', () => {
+  interface CancellableDrag {
+    cancel(reason: InteractionCancelReason): void;
+  }
+
+  function optionDragInProgress(): {
+    harness: Setup;
+    layer: InteractionLayer;
+    drag: CancellableDrag;
+    before: ReturnType<typeof snapshotGraph>;
+  } {
+    const harness = setup(['a'], { initializeHandler: false });
+    const layer = new InteractionLayer();
+    layer.register(harness.handler);
+    layer.initAll(harness.ctx);
+    const before = snapshotGraph(harness.graph);
+
+    layer.route(
+      pointerEvent('pointerdown', {
+        clientX: 50,
+        clientY: 50,
+        altKey: true,
+      }),
+      harness.canvas,
+    );
+    layer.route(
+      pointerEvent('pointermove', {
+        clientX: 90,
+        clientY: 90,
+        altKey: true,
+      }),
+      harness.canvas,
+    );
+
+    // Precondition: the drag is in Duplicate mode — a preview-only copy is selected.
+    const copyIds = [...harness.selectedIds];
+    expect(copyIds).toHaveLength(1);
+    expect(copyIds[0]).not.toBe('a');
+    expect(harness.graph.getNode(copyIds[0]!)).toBeUndefined();
+    expect(harness.ctx.localScene.isEmpty()).toBe(false);
+
+    return {
+      harness,
+      layer,
+      drag: (harness.handler as unknown as { nodeDrag: CancellableDrag })
+        .nodeDrag,
+      before,
+    };
+  }
+
+  function expectAbandoned(
+    harness: Setup,
+    before: ReturnType<typeof snapshotGraph>,
+  ): void {
+    expect(snapshotGraph(harness.graph)).toEqual(before);
+    expect(harness.ctx.localScene.isEmpty()).toBe(true);
+    expect(harness.presence.getLocalPresence()).toBeNull();
+    expect(harness.selectedIds).toEqual(new Set(['a']));
+    expect(harness.state.commit).not.toHaveBeenCalled();
+  }
+
+  it('releases a live Option drag on a window blur, with the cause intact', () => {
+    const { harness, layer, drag, before } = optionDragInProgress();
+    const cancelSpy = vi.spyOn(drag, 'cancel');
+
+    try {
+      // Exactly what `InteractionLayer.handleWindowBlur` does.
+      layer.cancelActive('window-blur');
+
+      // The cause survives, rather than collapsing into a synthesized
+      // pointercancel.
+      expect(cancelSpy).toHaveBeenCalledWith('window-blur');
+      expectAbandoned(harness, before);
+    } finally {
+      cancelSpy.mockRestore();
+      layer.destroy();
+    }
+  });
+
+  it('releases the drag even when there is nothing to synthesize a release from', () => {
+    // No event and no canvas: a synthesized pointercancel is impossible here,
+    // yet the drag must still release its presence and overlay.
+    const { harness, layer, before } = optionDragInProgress();
+
+    try {
+      layer.cancelActive('page-hidden', undefined, null);
+
+      expectAbandoned(harness, before);
+    } finally {
+      layer.destroy();
+    }
   });
 });

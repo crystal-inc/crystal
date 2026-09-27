@@ -247,8 +247,8 @@ const FLOW_COVERAGE = {
     'AL-E2E-PART-007',
     'AL-E2E-SAFE-005',
     'AL-PROBE-038',
-    // Scale is performed here, so the row about scaling and undoing it is
-    // answered here too — F4 owns the sizing controls, not the gesture.
+    // With FIG-OBS-067, answered by the skipped `F5b scale` case until the
+    // Scale tool (K) exists; the static audit cannot see that skip.
     'AL-PROBE-059',
     'AL-PROBE-080',
     'AL-PROBE-084',

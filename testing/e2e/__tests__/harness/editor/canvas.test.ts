@@ -70,6 +70,55 @@ test("canvas root waits through a transient empty accessibility snapshot", async
   assert.equal(attempts, 2);
 });
 
+test("waitForNodeCount resolves only when the accessible name count matches", async () => {
+  // What the mirror publishes on each successive poll; the copy appears a
+  // frame after the gesture commits, so the count must be reobserved.
+  const publications = [
+    ["Copy Me", "Other"],
+    ["Copy Me", "Other"],
+    ["Copy Me", "Copy Me", "Other"],
+  ];
+  let polls = 0;
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        assert.equal(
+          selector,
+          '[role="main"][aria-label="Canvas"] [role="treeitem"]',
+        );
+        const names =
+          publications[Math.min(polls, publications.length - 1)] ?? [];
+        polls += 1;
+        return names.map((name) => ({
+          async getAttribute(attribute: string) {
+            assert.equal(attribute, "aria-label");
+            return name;
+          },
+        }));
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error("fake timeout");
+      },
+    },
+    false,
+  );
+  const canvas = createEditorCanvas(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    recordingPointerInput().input,
+    testExecution(WEB_TARGET),
+  );
+
+  await canvas.waitForNodeCount("Copy Me", 2);
+
+  // The first two polls (one node) were rejected before the third satisfied it.
+  assert.equal(polls, 3);
+});
+
 test("captureRectPng crops one fixed screen-space region from the canvas root", async () => {
   const width = 4;
   const height = 4;

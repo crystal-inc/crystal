@@ -16,19 +16,16 @@ import type { SceneGraphLike, LocalScene } from '@repo/engine/scene';
  * body exactly one frame-offset away (off-screen → the body "disappears" while the
  * chrome outline, which reads world directly, stays put). When no reparent preview
  * is active, effective == committed, so this is a no-op shift.
+ *
+ * `getEffectiveParentId` covers ghosts, reparent claims (`null` = root) and
+ * committed parents; `undefined` means the id is unknown everywhere.
  */
 export function effectiveBodyParentOffset(
   graph: SceneGraphLike,
   localScene: LocalScene,
   id: string,
 ): { x: number; y: number } {
-  const node = graph.getNode(id);
-  if (!node) return { x: 0, y: 0 };
-  // `getEffectiveParentId` returns `undefined` for NO claim (use the committed
-  // parent) but `null` for a reparent-to-ROOT claim — so `?? node.parentId` is
-  // WRONG (it would re-anchor a drag-OUT-to-root to the committed frame). Only
-  // `undefined` falls back to committed; `null` stays root.
-  const claimed = localScene.getEffectiveParentId(id);
-  const parentId = claimed === undefined ? node.parentId : claimed;
+  const parentId = localScene.getEffectiveParentId(id);
+  if (parentId === undefined) return { x: 0, y: 0 };
   return getParentWorldOffset(graph, parentId);
 }

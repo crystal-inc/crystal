@@ -15,7 +15,7 @@
  * axes and the subtree rides on it — the whole group grows by the same amount,
  * in step. TRN-SCALE-001 directly measured that a diagonal drag takes the axis
  * pushed hardest in ratio terms; the exact asymmetric result is locked through
- * the real Cmd-drag in `TransformInteraction.scopeScale.test.ts`. This file
+ * the diagonal group drag in `TransformInteraction.scopeScale.test.ts`. This file
  * retains the complementary group/subtree relationship oracle.
  */
 import { describe, it, expect, vi } from 'vitest';
