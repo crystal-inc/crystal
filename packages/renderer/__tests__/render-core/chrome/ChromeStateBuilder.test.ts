@@ -525,3 +525,39 @@ it('keeps bounded segments and deduplicates real contact points', () => {
     },
   ]);
 });
+
+it('sends shared snap geometry once while preserving all source relationships', async () => {
+  const { SnapTargetIndex } = await import('@repo/engine/snapping');
+  const targets = Array.from({ length: 1000 }, (_, i) => ({
+    id: `target-${i}`,
+    kind: 'object' as const,
+    bounds: { x: 100 + i * 40, y: 20, width: 20, height: 20 },
+  }));
+  const result = new SnapTargetIndex(targets).compute(
+    { x: 20, y: 21, width: 20, height: 20 },
+    5,
+  );
+  const state = buildChromeState({
+    selection: null,
+    hover: null,
+    marquee: null,
+    snapLines: result.guides,
+    theme: 'dark',
+    selectionColor: 0,
+    componentSelectionColor: 0,
+  });
+  expect(result.y).toBe(20);
+  expect(result.guides).toHaveLength(3000);
+  expect(new Set(result.guides.map((line) => line.sourceId)).size).toBe(1000);
+  expect(state.snapLines).toHaveLength(3);
+  for (const line of state.snapLines) {
+    expect(line.axis).toBe(1);
+    expect(line.from).toBe(20);
+    expect(line.to).toBe(40080);
+    expect(line.contacts).toEqual([
+      { x: 20, y: line.value },
+      { x: 40, y: line.value },
+    ]);
+  }
+  expect(serializeChrome(state).byteLength).toBe(136);
+});
