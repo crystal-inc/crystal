@@ -83,6 +83,20 @@ describe('DragSnapHelper.computeSnap', () => {
   });
 });
 
+describe('object snap reach after zoom changes', () => {
+  it('uses the rounded reach at the current zoom without a graph edit', () => {
+    const { graph, ctx } = setup();
+    let scale = 4;
+    ctx.state.getViewport = () => ({ x: 0, y: 0, scale });
+    const session = new DragSnapHelper(ctx).prepare(['moving'], graph);
+    const bounds = { x: 151.8, y: 300, width: 100, height: 100 };
+    expect(session.computeSnap(bounds, graph).dx).toBeCloseTo(-1.8);
+    scale = 1;
+    expect(session.computeSnap({ ...bounds, x: 155.1 }, graph).dx).toBe(0);
+    expect(session.computeSnap({ ...bounds, x: 155 }, graph).dx).toBe(-5);
+  });
+});
+
 describe('drag snap-bypass modifier', () => {
   const mods = (keys: { metaKey?: boolean; ctrlKey?: boolean }) =>
     normalizeCanvasModifiers({

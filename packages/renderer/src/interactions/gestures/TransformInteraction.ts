@@ -1,16 +1,13 @@
 import { SELECTION_HANDLE_SIZE } from '../../config';
 import { rotationControlScreenPoint } from '../helpers/chromeHitTest';
-import {
-  getParentWorldOffset,
-  screenDistanceToWorld,
-} from '@repo/engine/geometry';
+import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
   carrySubtrees,
   isSingleElementSelection,
   resolveScopes,
 } from '@repo/engine/selection';
-import { getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
+import { getSnapTargets, getObjectSnapThreshold } from '@repo/engine/snapping';
 import {
   getGeometryConfig,
   getParentingConfig,
@@ -894,8 +891,7 @@ export class TransformInteraction implements CanvasInteraction {
         snapping
           ? {
               targets: getSnapTargets(graph, [...selectedIds]),
-              threshold: screenDistanceToWorld(
-                SNAP_THRESHOLD,
+              threshold: getObjectSnapThreshold(
                 this.context.state.getViewport(),
               ),
             }
