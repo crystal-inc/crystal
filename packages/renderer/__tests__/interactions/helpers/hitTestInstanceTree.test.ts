@@ -314,5 +314,12 @@ describe('hitTestInstanceTree', () => {
         new Set([sceneTargetKey(container.target)]),
       ),
     ).toEqual(nestedChild.target);
+    expect(
+      resolveInstanceClickTarget(
+        resolvedTree,
+        nestedChild,
+        new Set([sceneTargetKey(nestedChild.target)]),
+      ),
+    ).toEqual(nestedChild.target);
   });
 });
