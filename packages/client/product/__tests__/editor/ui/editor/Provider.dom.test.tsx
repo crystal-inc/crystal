@@ -7,7 +7,6 @@ const hooks = vi.hoisted(() => ({
   useUndoKeyboard: vi.fn(),
   useUndoSelectionSidecar: vi.fn(),
   usePageChangeExitEditing: vi.fn(),
-  useDuplicateKeyboard: vi.fn(),
   useSelectionShortcuts: vi.fn(),
 }));
 
@@ -28,10 +27,6 @@ vi.mock('@/features/editor/core/workspace/useUndo', () => ({
 
 vi.mock('@/features/editor/core/workspace/usePageChangeExitEditing', () => ({
   usePageChangeExitEditing: hooks.usePageChangeExitEditing,
-}));
-
-vi.mock('@/features/editor/core/workspace/useDuplicateKeyboard', () => ({
-  useDuplicateKeyboard: hooks.useDuplicateKeyboard,
 }));
 
 vi.mock('@/features/editor/core/hooks/useSelectionShortcuts', () => ({
@@ -55,7 +50,6 @@ describe('Editor.Provider', () => {
     expect(hooks.useUndoKeyboard).toHaveBeenCalledWith(hooks.doc);
     expect(hooks.useUndoSelectionSidecar).toHaveBeenCalledWith(hooks.doc);
     expect(hooks.usePageChangeExitEditing).toHaveBeenCalledOnce();
-    expect(hooks.useDuplicateKeyboard).toHaveBeenCalledOnce();
     expect(hooks.useSelectionShortcuts).toHaveBeenCalledOnce();
   });
 });

@@ -606,4 +606,5 @@ describe('ClipboardHandler reset boundary', () => {
       copiedText,
     );
   });
+
 });

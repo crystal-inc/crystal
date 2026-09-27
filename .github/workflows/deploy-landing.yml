@@ -9,7 +9,7 @@ on:
       # prettier-ignore
       - ".github/workflows/deploy-landing.yml"
       # prettier-ignore
-      - "scripts/verify-landing-deploy-workflow.mjs"
+      - "scripts/verify-landing-deploy-workflow.js"
   push:
     branches: [main]
     paths:
@@ -18,7 +18,7 @@ on:
       # prettier-ignore
       - ".github/workflows/deploy-landing.yml"
       # prettier-ignore
-      - "scripts/verify-landing-deploy-workflow.mjs"
+      - "scripts/verify-landing-deploy-workflow.js"
 
 permissions:
   contents: read

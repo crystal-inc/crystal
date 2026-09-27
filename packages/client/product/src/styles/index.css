@@ -68,11 +68,12 @@
     ui-sans-serif, system-ui, 'Helvetica Neue', sans-serif;
   --font-display: 'Gabarito', 'Inter', ui-sans-serif, sans-serif;
 
-  /* UI text scale — 5 consolidated tiers, the SINGLE source for chrome font
+  /* UI text scale — the SINGLE source for chrome font
      sizes. Tailwind v4 turns each `--text-*` into a `text-<name>` utility, so
      labels stay equal by using the token, NEVER a bespoke pixel value.
+       property-label (9) inspector field labels
        caption       (11) secondary / meta
-       label         (12) field labels + body (default)
+       label         (12) controls + body (default)
        section-label (12) section headers
        menu-item     (14) navigation rows
        title         (14) titles / buttons / emphasis
@@ -80,6 +81,7 @@
      leaks back in:
        display    (24) ← 22, 24 (text-2xl)
        display-lg (64) ← hero empty-state */
+  --text-property-label: 9px;
   --text-caption: 11px;
   --text-label: 12px;
   --text-section-label: 12px;
@@ -94,6 +96,30 @@
      button grows the gutter one more slot (Field's flex content shrinks to
      match), so one-button rows all line up and two-button rows all line up. */
   --panel-gutter: 20px;
+}
+
+/* Coordinate fields shrink to their value, with equal padding on both sides.
+   Older WebKit keeps a compact fallback width instead of its wide default input. */
+.coordinate-input {
+  width: 56px;
+}
+
+@supports (field-sizing: content) {
+  .coordinate-input {
+    width: fit-content;
+  }
+
+  .coordinate-input > div.relative {
+    flex: none;
+    min-width: 0;
+  }
+
+  .coordinate-input input {
+    flex: none;
+    width: auto;
+    min-width: 1ch;
+    field-sizing: content;
+  }
 }
 
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
@@ -270,7 +296,7 @@
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
-  --selection: #2f5bff;
+  --selection: #0d99ff;
 
   /* Static */
   --white: #ffffff;
@@ -483,7 +509,6 @@
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
-  --selection: #2f5bff;
 
   /* Shadows */
   --shadow-glow: rgba(99, 165, 255, 0.08);

@@ -13,6 +13,7 @@ import {
   type StartRunInputV1,
 } from '@repo/api-contracts';
 import { publishAgentStepLabel } from '@/features/editor/core/workspace/agentStepLabels';
+import { orpcErrorCode } from '@/shared/api/orpcError';
 import type { DesignRunDependenciesV2 } from './designRunDependencies';
 import type {
   DesignRunConnectionStatusV2,
@@ -23,6 +24,14 @@ import {
   type DesignRunCheckpointViewV2,
   type DesignRunViewStateV2,
 } from './designRunReducer';
+
+/** Server answers that no run of this principal can reach the document. */
+const LOCATOR_REFUSALS: ReadonlySet<string> = new Set([
+  'DESIGN_RUN_AUTHENTICATION_REQUIRED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'UNAUTHORIZED',
+]);
 
 export type DesignRunDocumentScopeV2 = Readonly<{
   workspaceId: string;
@@ -568,12 +577,16 @@ function createSession(
   let applicationMode: 'LIVE' | 'REVIEW' | null = null;
   let liveApplicationObserved = false;
   let terminalObserved = false;
+  // The server refused the locator for a session that never requested a run.
+  let locatorRefused = false;
   let releaseAutomaticGeometry: (() => void) | null = null;
 
   const reconcileAutomaticGeometry = () => {
     // Transport failure cannot prove that an admitted run stopped writing.
     // An unknown restored run stays protected until its mode or terminal truth arrives.
+    // A server refusal is not a transport failure: no run of ours can write here.
     const suspended =
+      !locatorRefused &&
       (liveApplicationObserved || applicationMode !== 'REVIEW') &&
       !terminalObserved &&
       state.phase !== 'IDLE' &&
@@ -635,6 +648,7 @@ function createSession(
     attachment = owner;
     liveApplicationObserved = false;
     terminalObserved = false;
+    locatorRefused = false;
     commands.clear();
     dispatches.clear();
     receipts.clear();
@@ -956,14 +970,21 @@ function createSession(
       publish({ phase: 'LOCATING', failure: null });
       restorePromise = (async () => {
         try {
-          const raw = await dependencies.gateway.locateResumable(
-            {
-              schemaVersion: 1,
-              workspaceId: scope.workspaceId,
-              documentId: scope.documentId,
-            },
-            owner.signal,
-          );
+          const raw = await dependencies.gateway
+            .locateResumable(
+              {
+                schemaVersion: 1,
+                workspaceId: scope.workspaceId,
+                documentId: scope.documentId,
+              },
+              owner.signal,
+            )
+            .catch((error: unknown) => {
+              locatorRefused =
+                state.requestId === null &&
+                LOCATOR_REFUSALS.has(orpcErrorCode(error) ?? '');
+              throw error;
+            });
           requireOwner(owner);
           const result = ResumableRunLocatorResultSchema.parse(raw);
           if (result.kind === 'NONE') {

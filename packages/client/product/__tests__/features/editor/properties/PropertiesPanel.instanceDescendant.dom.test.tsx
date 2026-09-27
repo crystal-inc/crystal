@@ -181,13 +181,13 @@ describe('PropertiesPanel — instance descendant', () => {
         true,
       );
     }
-    await rendered.user.click(
-      screen.getByRole('button', {
+    expect(
+      screen.queryByRole('button', {
         name: 'Show advanced auto layout options',
       }),
-    );
+    ).toBeNull();
     expect(
-      isDisabled(await screen.findByRole('combobox', { name: 'Distribution' })),
+      isDisabled(await screen.findByRole('combobox', { name: 'Spacing' })),
     ).toBe(true);
     expect(
       isDisabled(await screen.findByRole('button', { name: 'Wrap' })),
@@ -219,12 +219,19 @@ describe('PropertiesPanel — instance descendant', () => {
     });
 
     const padding = screen.getByLabelText(
-      'Padding shorthand',
+      'Padding left and right',
     ) as HTMLInputElement;
     expect(isDisabled(padding)).toBe(false);
-    await rendered.user.clear(padding);
-    await rendered.user.type(padding, '16{Enter}');
-    await waitFor(() => expect(padding.value).toBe('16'));
+    await rendered.user.click(padding);
+    const paddingEdit = screen.getByLabelText('Padding left and right');
+    await rendered.user.clear(paddingEdit);
+    await rendered.user.type(paddingEdit, '16{Enter}');
+    await waitFor(() =>
+      expect(
+        (screen.getByLabelText('Padding left and right') as HTMLInputElement)
+          .value,
+      ).toBe('16'),
+    );
     expect(
       isDisabled(screen.getByRole('button', { name: 'Rename selected layer' })),
     ).toBe(false);

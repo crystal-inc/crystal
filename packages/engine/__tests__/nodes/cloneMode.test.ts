@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { cloneNode } from '../../src/nodes/clone';
-import { duplicateNodes } from '../../src/operations/duplicateNodes';
+import { prepareDuplicateForest } from '../../src/operations/duplicateNodes';
 import { componentLayerId } from '../../src/scene/componentIdentity';
 import { deepCloneSubtree } from '../../src/scene/componentHelpers';
 import { createStandaloneSceneGraph } from '../../src/testing';
@@ -125,7 +125,13 @@ describe('component-aware clone modes', () => {
   it('independent cloning remaps every logical identity once for the whole subtree', () => {
     const { graph, set, containerId, labelId } = componentFamily();
 
-    const [clonedSetId] = duplicateNodes(graph, [set.id]);
+    const prepared = prepareDuplicateForest(graph, [set.id]);
+    if (!prepared.ok) throw new Error(`prepare failed: ${prepared.error.kind}`);
+    const materialized = prepared.prepared.materialize(graph, new Map());
+    if (!materialized.ok) {
+      throw new Error(`materialize failed: ${materialized.error.kind}`);
+    }
+    const [clonedSetId] = materialized.rootIds;
     const clones = [
       graph.getNode(clonedSetId!)!,
       ...graph.getDescendants(clonedSetId!),

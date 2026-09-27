@@ -1,4 +1,5 @@
 import {
+  projectAutoLayoutSpacingControls,
   projectScopeSelectionHandleControls,
   projectConnectorEndpointControls,
   projectCornerRadiusControls,
@@ -134,6 +135,10 @@ export function projectContextualControls(
       );
     }
   }
+
+  // The selected Auto Layout frame's editable padding and gap knobs, from the
+  // same state the canvas chrome paints and hit-tests them with.
+  controls.push(...projectAutoLayoutSpacingControls(provider));
 
   // Path-edit mode exposes the editing path node's vertex + bezier-handle
   // controls. The engine helper no-ops for a non-path / absent node, so an

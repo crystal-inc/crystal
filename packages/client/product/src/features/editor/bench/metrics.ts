@@ -29,7 +29,7 @@ export function summarizeFrames(deltasMs: readonly number[]): FrameSummary {
 
 export interface BenchResult {
   sceneId: string;
-  env: { ua: string; dpr: number; date: string; commit: string };
+  env: { ua: string; dpr: number; date: string };
   openTimeMs: number;
   scenarios: { idle: FrameSummary; pan: FrameSummary; zoom: FrameSummary; drag: FrameSummary };
 }

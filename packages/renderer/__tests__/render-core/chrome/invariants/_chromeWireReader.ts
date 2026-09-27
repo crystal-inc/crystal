@@ -120,6 +120,7 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
   off += u16('layoutGridCount') * CHROME_LAYOUT_GRID_RECORD_SIZE;
   off +=
     u16('componentSetOutlineCount') * CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
+  off += u16('autoLayoutMarkCount') * 40;
   let blobAt = off;
 
   const labels: DecodedChromeLabel[] = [];
@@ -161,4 +162,38 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
   }
 
   return { labels, endOffset: blobAt };
+}
+
+/** Independent protocol walk: four world points, RGBA, kind, emphasis; no text. */
+export function readAutoLayoutMarks(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const count = view.getUint16(36, true);
+  const u16 = (offset: number) => view.getUint16(offset, true);
+  let off = 40;
+  for (let n = 0; n < u16(0); n++) {
+    off += 28 + view.getUint16(off + 26, true) * 28;
+  }
+  off += u16(2) * 8 + (u16(8) & 1 ? 16 : 0) + u16(34) * 28;
+  off += u16(4) * 44 + u16(6) * 16 + u16(20) * 40;
+  off += u16(22) * 28 + u16(24) * 20 + u16(26) * 24;
+  off += u16(28) * 20 + u16(30) * 20 + u16(32) * 16;
+  const kinds = [
+    'content-dash',
+    'gap-band',
+    'gap-handle',
+    'padding-handle',
+    'insertion-slot',
+  ];
+  return Array.from({ length: count }, (_, index) => {
+    const at = off + index * 40;
+    return {
+      points: Array.from({ length: 4 }, (_, point) => ({
+        x: view.getFloat32(at + point * 8, true),
+        y: view.getFloat32(at + point * 8 + 4, true),
+      })),
+      color: view.getUint32(at + 32, true),
+      kind: kinds[view.getUint8(at + 36)],
+      state: view.getUint8(at + 37) === 1 ? 'emphasized' : 'quiet',
+    };
+  });
 }

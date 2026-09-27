@@ -22,10 +22,11 @@ profiling overhead. Trace summaries retain events >10 ms, hence bounded small-ca
 values. All tasks overlapping the upload markers count, including a task starting
 before the first marker. No screenshots or video were captured.
 
-Run against the isolated localhost proof services:
+Run against a local `pnpm web:dev` stack; `--slot N` targets a stack started with
+the same slot (default: slot 0, or the stack the launcher handed down):
 
 ```
-TASK8_TRACE=all node testing/e2e/scripts/resumableSyncBrowser.mjs
+pnpm exec tsx testing/e2e/scripts/resumableSyncBrowser.js [--slot N]
 ```
 
 Baseline tracing attributed a 386 ms task to IndexedDB reserializing 127 MiB for a
@@ -40,8 +41,7 @@ Vite emitted `hashFrozenBlob.worker-Dly75hmj.js`. Build environment:
 
 ```
 EMSDK=/private/tmp/crystal-task8-emsdk
-VITE_API_URL=http://localhost:3012
-VITE_AUTH_SIGN_IN_URL=http://localhost:3012/auth/oidc/local/start
+VITE_API_URL=<the dev stack's API origin>
 VITE_LOCAL_DOCUMENT_CONNECTION=true
 ```
 

@@ -298,7 +298,7 @@ function pointerEvent(
 async function click(
   s: Setup,
   point: { x: number; y: number },
-  opts: { shiftKey?: boolean } = {},
+  opts: { shiftKey?: boolean; altKey?: boolean } = {},
 ): Promise<void> {
   s.handler.onPointerDown(
     pointerEvent('pointerdown', {
@@ -314,16 +314,28 @@ async function click(
   );
 }
 
-/** Press, move well past the drag threshold, release — a DRAG. */
+/**
+ * Press, move well past the drag threshold, release — a DRAG. The 2-unit
+ * lead-in crosses the threshold, so the gesture is driven by a stream of
+ * samples rather than one.
+ */
 async function drag(
   s: Setup,
   from: { x: number; y: number },
   by: { dx: number; dy: number },
-  opts: { shiftKey?: boolean } = {},
+  opts: { shiftKey?: boolean; altKey?: boolean } = {},
 ): Promise<void> {
   const to = { x: from.x + by.dx, y: from.y + by.dy };
+  const via = {
+    x: from.x + Math.sign(by.dx) * 2,
+    y: from.y + Math.sign(by.dy) * 2,
+  };
   s.handler.onPointerDown(
     pointerEvent('pointerdown', { clientX: from.x, clientY: from.y, ...opts }),
+    s.canvas,
+  );
+  s.handler.onPointerMove(
+    pointerEvent('pointermove', { clientX: via.x, clientY: via.y, ...opts }),
     s.canvas,
   );
   s.handler.onPointerMove(
@@ -478,6 +490,33 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       expect(s.state.select).not.toHaveBeenCalled();
     });
 
+    it('a nudge too short to be a drag still selects what is under the cursor', async () => {
+      // Travel under the drag threshold moves nothing, so the release gets the
+      // same answer a motionless press would.
+      const s = setup(['a', 'b']);
+      const nudged = { x: EMPTY_INSIDE_BOX.x + 0.5, y: EMPTY_INSIDE_BOX.y };
+
+      s.handler.onPointerDown(
+        pointerEvent('pointerdown', {
+          clientX: EMPTY_INSIDE_BOX.x,
+          clientY: EMPTY_INSIDE_BOX.y,
+        }),
+        s.canvas,
+      );
+      s.handler.onPointerMove(
+        pointerEvent('pointermove', { clientX: nudged.x, clientY: nudged.y }),
+        s.canvas,
+      );
+      await s.handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: nudged.x, clientY: nudged.y }),
+        s.canvas,
+      );
+
+      expect(s.rec.commits).toEqual([]);
+      // Empty space inside the box clears.
+      expect(s.selectedIds).toEqual(new Set());
+    });
+
     it('pointercancel inside the box leaves the selection alone', async () => {
       const s = setup(['a', 'b']);
 
@@ -571,6 +610,43 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
   });
 
   describe('the modifier paths keep their own semantics', () => {
+    /**
+     * The box is offered to Option (unlike Shift), because Option changes what
+     * the drag does rather than what the press selects.
+     */
+    it('Option-dragging from inside the box duplicates the selection', async () => {
+      const s = setup(['a']);
+      const before = new Set(s.graph.getAllNodes().keys());
+
+      await drag(s, ON_A, { dx: 50, dy: 50 }, { altKey: true });
+
+      const added = [...s.graph.getAllNodes().keys()].filter(
+        (id) => !before.has(id),
+      );
+      expect(added).toHaveLength(1);
+      // The source stays exactly where it was; the copy is what travelled.
+      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x, y: A.y });
+      // Exactly 50, as a Move would travel: the copy keeps the press anchor,
+      // so the 2-unit lead-in is not lost to re-anchoring.
+      expect(worldXY(s.graph, added[0]!)).toEqual({
+        x: A.x + 50,
+        y: A.y + 50,
+      });
+      // And it lands as a Duplicate in history, not as a Move.
+      expect(s.rec.commits).toEqual([{ label: 'Duplicate' }]);
+      expect(s.selectedIds).toEqual(new Set(added));
+    });
+
+    it('Option-clicking without travelling leaves no copy and selects normally', async () => {
+      const s = setup(['a', 'b']);
+      const before = new Set(s.graph.getAllNodes().keys());
+
+      await click(s, ON_A, { altKey: true });
+
+      expect([...s.graph.getAllNodes().keys()]).toEqual([...before]);
+      expect(s.selectedIds).toEqual(new Set(['a']));
+    });
+
     it('shift-click on a selected element inside the box still toggles it off', async () => {
       const s = setup(['a', 'b']);
 

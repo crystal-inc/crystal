@@ -53,8 +53,7 @@ const VIEWPORT = { x: 0, y: 0, scale: 1 };
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
 
-/** `meta: true` is what makes the drag a SCALE (and, incidentally, bypasses
- *  snapping, which this fixture has no targets for anyway). */
+/** A plain pointer; a group selection is what makes the drag a SCALE. */
 function ptr(
   type: string,
   x: number,
@@ -66,10 +65,23 @@ function ptr(
     clientY: y,
     shiftKey: false,
     altKey: mods.alt ?? false,
-    metaKey: true,
+    metaKey: false,
     ctrlKey: false,
     type,
   } as unknown as PointerEvent;
+}
+
+/** Wrap a top-level node in a same-sized group, which scales on a plain drag. */
+function wrapInGroup(graph: Graph, childId: string): string {
+  const { x, y, width, height } = graph.getNode(childId)!.components.transform;
+  const groupId = `${childId}-group`;
+  graph.addNode({
+    ...createNode('group', { transform: { x, y, width, height, rotation: 0 } }),
+    id: groupId,
+  });
+  graph.moveNode(childId, groupId);
+  graph.updateComponent(childId, 'transform', { x: 0, y: 0 });
+  return groupId;
 }
 
 function makeCtx(graph: Graph, selectedIds: Set<string>) {
@@ -249,7 +261,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       },
       'auto-frame',
     );
-    const selectedIds = new Set(['auto-frame']);
+    const selectedIds = new Set([wrapInGroup(graph, 'auto-frame')]);
     const { ctx, commits } = makeCtx(graph, selectedIds);
     const grab = handlePoint(graph, ctx, selectedIds, 'se');
     const interaction = new TransformInteraction(ctx);
@@ -385,7 +397,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       },
     });
 
-    const selectedIds = new Set(['bound-frame']);
+    const selectedIds = new Set([wrapInGroup(graph, 'bound-frame')]);
     const { ctx } = makeCtx(graph, selectedIds);
     const grab = handlePoint(graph, ctx, selectedIds, 'se');
     const target = { x: grab.x - 100, y: grab.y - 50 };
@@ -641,7 +653,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     expect(box).toMatchObject({ x: 100, y: 10, width: 200, height: 160 });
   });
 
-  it('uses the largest proportional axis change for a diagonal Cmd-drag', async () => {
+  it('uses the largest proportional axis change for a diagonal drag', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('rect', {
@@ -649,7 +661,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
       }),
       id: 'subject',
     });
-    const selectedIds = new Set(['subject']);
+    const selectedIds = new Set([wrapInGroup(graph, 'subject')]);
     const { ctx, commits } = makeCtx(graph, selectedIds);
 
     const grab = handlePoint(graph, ctx, selectedIds, 'se');
@@ -667,7 +679,7 @@ describe('TransformInteraction scale — the whole subtree rides on one factor',
     await interaction.onPointerUp(ptr('pointerup', target.x, target.y));
 
     expect(commits).toEqual(['Scale']);
-    const result = transformOf(graph, 'subject');
+    const result = transformOf(graph, 'subject-group');
     // The fixture measures the 1.2 X ratio against the 1.5 Y ratio. The larger
     // proportional change drives both axes, matching the external measurement.
     expect(result).toMatchObject({ x: 1500, y: 2250, width: 450, height: 120 });

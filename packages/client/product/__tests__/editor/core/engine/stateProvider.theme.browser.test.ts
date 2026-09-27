@@ -17,10 +17,10 @@ describe('CanvasStateProvider theme', () => {
     const provider = createStateProvider();
 
     useAppThemeStore.getState().setTheme('light');
-    expect(provider.getTheme().selectionColor).toBe(0x2f5bffff);
+    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
 
     useAppThemeStore.getState().setTheme('dark');
-    expect(provider.getTheme().selectionColor).toBe(0x2f5bffff);
+    expect(provider.getTheme().selectionColor).toBe(0x0d99ffff);
   });
 
   it('feeds the lighter dark canvas color to the native renderer', () => {

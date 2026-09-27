@@ -1,5 +1,5 @@
-import { Row } from '@repo/ui-kit/layout/Row';
 import type { ReactNode } from 'react';
+import { PropertiesLabel } from './Label';
 
 interface PropertiesRowProps {
   label: string;
@@ -8,5 +8,10 @@ interface PropertiesRowProps {
 
 /** Label + value row for a single property field. */
 export function PropertiesRow({ label, children }: PropertiesRowProps) {
-  return <Row label={label}>{children}</Row>;
+  return (
+    <div className='flex items-center justify-between'>
+      <PropertiesLabel>{label}</PropertiesLabel>
+      {children}
+    </div>
+  );
 }

@@ -213,7 +213,6 @@ function BenchHud({
           ua: navigator.userAgent,
           dpr: window.devicePixelRatio,
           date: new Date().toISOString(),
-          commit: import.meta.env.VITE_COMMIT ?? 'unknown',
         },
         openTimeMs,
         scenarios: { idle, pan, zoom, drag },

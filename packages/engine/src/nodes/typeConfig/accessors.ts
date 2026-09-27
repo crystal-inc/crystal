@@ -213,8 +213,10 @@ export function getParentingConfigByType(type: NodeType): ParentingConfig {
  *     - `'label-only'`  → always label (sections at any depth).
  *     - `'body-when-empty'` (frames):
  *         - no children          → body (empty container, leaf-like).
- *         - top-level + children → label-only (outermost container body acts
- *           as workspace background — users select via the name label).
+ *         - top-level + children + Auto Layout → body (the frame's spacing
+ *           remains a surface for hover and selection).
+ *         - top-level + children otherwise → label-only (outermost container
+ *           body acts as workspace background — users select via the name label).
  *         - nested + children    → body (nested frames are drilled into via
  *           their body, mirroring step-by-step navigation through scope).
  *
@@ -246,6 +248,7 @@ export function getHoverBehavior(
   if (cfg === 'label-only') return 'label-only';
   // 'body-when-empty'
   if (graph.getChildIds(node.id).length === 0) return 'body';
+  if (node.components.children?.flexLayout) return 'body';
   return node.parentId === null ? 'label-only' : 'body';
 }
 

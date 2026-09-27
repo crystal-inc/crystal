@@ -8,9 +8,10 @@ pub const REFRESH_TOKEN_ACCOUNT: &str = "refresh-token";
 /// The refresh token in the macOS Keychain, as a generic password.
 ///
 /// `service` is the application's bundle identifier. That is what keeps two
-/// builds apart: release is `com.crystal.design` and every development / E2E
-/// worktree is `com.crystal.design.dev.w<digest>`, so a worktree never reads —
-/// or signs out — another worktree's session, nor the installed release's.
+/// builds apart: release is `com.crystal.design`, each dev-stack slot is
+/// `com.crystal.design.dev.s<slot>` and each E2E worktree is
+/// `com.crystal.design.dev.w<digest>`, so no build reads — or signs out —
+/// another build's session, nor the installed release's.
 #[derive(Debug)]
 pub struct KeychainStore {
     service: String,

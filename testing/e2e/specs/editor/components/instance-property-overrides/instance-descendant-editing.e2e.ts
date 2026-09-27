@@ -77,7 +77,8 @@ describe('editor component instances — descendant editing', () => {
         'Rotation',
         'Flip horizontal',
         'Horizontal layout',
-        'Distribution',
+        'Gap mode',
+        'Spacing',
       ]) {
         await expectPropertyEnabled(harness, property, false);
       }
@@ -85,7 +86,11 @@ describe('editor component instances — descendant editing', () => {
       // the same pair Figma leaves editable on an instance. They are values in
       // a layout the source already decided, so overriding one cannot change
       // the structure the source owns.
-      for (const property of ['Gap', 'Padding shorthand']) {
+      for (const property of [
+        'Gap',
+        'Padding left and right',
+        'Padding top and bottom',
+      ]) {
         await expectPropertyEnabled(harness, property, true);
       }
       await expectPropertyEnabled(harness, 'Clip content', true);

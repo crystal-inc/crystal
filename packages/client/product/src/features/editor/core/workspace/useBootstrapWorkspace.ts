@@ -57,7 +57,7 @@ interface BootContext {
   doc: WorkspaceDoc;
   surface: WorkspaceSurface;
   /**
- * Tear down ONLY this bootstrap's own subscriptions + any doc it opened.
+   * Tear down ONLY this bootstrap's own subscriptions + any doc it opened.
    * Does NOT mutate shared module state (no `setActivePageId(null)`,
    * no `setCurrentDoc(null)`). Used by the loser of a StrictMode-double-mount
    * race so it doesn't trample the winner's published state.
@@ -184,8 +184,7 @@ async function bootstrapWorkspace(
 ): Promise<BootContext> {
   devTrace('bootstrap.open.begin', () => ({ bootAttemptId, workspaceId }));
   const ownsDocument = providedDocument === undefined;
-  const doc =
-    providedDocument ?? (await WorkspaceDoc.open({ workspaceId }));
+  const doc = providedDocument ?? (await WorkspaceDoc.open({ workspaceId }));
   devTrace('bootstrap.open.end', () => ({
     bootAttemptId,
     doc: devTraceObjectId(doc, 'doc'),
@@ -275,15 +274,15 @@ async function bootstrapWorkspace(
     // page so the renderer can be stress-tested from the console. Not a
     // product feature — tree-shaken out of production builds.
     if (import.meta.env.DEV) {
-      installDevSeed(doc);
+      setupCleanups.push(installDevSeed(doc));
       // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
       // library so the panel can be worked on without authoring one by hand.
-      installDevTokenLibrary(doc);
+      setupCleanups.push(installDevTokenLibrary(doc));
       // …and `?seed=tokens` on the URL does it on arrival, so the playground
       // is a link rather than a thing you have to remember to type.
       maybeSeedTokenPlaygroundFromUrl(doc, firstPage.sceneGraph);
       // Dev-only document-read hook for the headless gesture gate (Playwright).
-      installDevDebug(doc);
+      setupCleanups.push(installDevDebug(doc));
     }
 
     signal.throwIfAborted();
@@ -302,7 +301,7 @@ async function bootstrapWorkspace(
         bootAttemptId,
         doc: devTraceObjectId(doc, 'doc'),
       }));
-      // All four owned subscriptions are closure-captured to THIS bootstrap.
+      // All owned subscriptions and dev hooks are closure-captured to THIS bootstrap.
       // The handle's identity check additionally protects shared module state
       // (extractor + font-count) from loser-bootstrap teardowns.
       cleanupSetup();
@@ -361,8 +360,8 @@ declare global {
  * currently active (resolved lazily from the store at call time, so it follows
  * page switches). Guarded by `import.meta.env.DEV` at the call site.
  */
-function installDevSeed(doc: WorkspaceDoc): void {
-  window.__seed = (n: number) => {
+function installDevSeed(doc: WorkspaceDoc): () => void {
+  const seed = (n: number) => {
     const activePageId = useActivePageStore.getState().activePageId;
     const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
     if (!page) {
@@ -370,6 +369,10 @@ function installDevSeed(doc: WorkspaceDoc): void {
       return;
     }
     seedManyNodes(page.sceneGraph, n);
+  };
+  window.__seed = seed;
+  return () => {
+    if (window.__seed === seed) delete window.__seed;
   };
 }
 
@@ -415,8 +418,10 @@ function maybeSeedTokenPlaygroundFromUrl(
  * point of calling it is to go and look at the panel, and a count is the
  * cheapest confirmation that there is now something there to look at.
  */
-function installDevTokenLibrary(doc: WorkspaceDoc): void {
-  window.__seedTokens = async (options = {}) => {
+function installDevTokenLibrary(doc: WorkspaceDoc): () => void {
+  const seedTokens: NonNullable<Window['__seedTokens']> = async (
+    options = {},
+  ) => {
     const withScene = options.scene ?? true;
     const activePageId = useActivePageStore.getState().activePageId;
     const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
@@ -429,11 +434,17 @@ function installDevTokenLibrary(doc: WorkspaceDoc): void {
       });
       console.info(
         `[devTokens] seeded ${report.tokens} Tokens across ${report.sets} Sets and ${report.themes} Themes` +
-          (report.nodes > 0 ? `, plus ${report.nodes} layers to apply them to` : ''),
+          (report.nodes > 0
+            ? `, plus ${report.nodes} layers to apply them to`
+            : ''),
       );
     } catch (error: unknown) {
       console.error('[devTokens] could not seed the Token playground', error);
     }
+  };
+  window.__seedTokens = seedTokens;
+  return () => {
+    if (window.__seedTokens === seedTokens) delete window.__seedTokens;
   };
 }
 
@@ -460,8 +471,11 @@ function attachActivePageScene(
     if (!nextPage) {
       return;
     }
+    // Publish the replacement before detaching the old owner, so scene
+    // subscribers never observe a transient null graph on page switches.
+    const nextSceneUnsub = attachSceneGraph(nextPage.sceneGraph);
     sceneUnsub();
-    sceneUnsub = attachSceneGraph(nextPage.sceneGraph);
+    sceneUnsub = nextSceneUnsub;
     docObserverHandle.rewireForScene(nextPage.sceneGraph);
   });
 

@@ -19,11 +19,16 @@ export class DragSnapHelper {
     this.context = context;
   }
 
+  /**
+   * `anchorIds` must be committed nodes (ghosts have no siblings in `graph`);
+   * a Duplicate passes an empty `excludeIds` so copies can snap to their sources.
+   */
   prepare(
-    draggedIds: readonly string[],
+    anchorIds: readonly string[],
     graph: SceneGraphLike,
+    excludeIds: readonly string[] = anchorIds,
   ): DragSnapSession {
-    return new DragSnapSession(this.context, draggedIds, graph);
+    return new DragSnapSession(this.context, anchorIds, graph, excludeIds);
   }
 
   clearGuides(): void {
@@ -34,18 +39,21 @@ export class DragSnapHelper {
 /** Gesture-owned snap state. Dropping the gesture drops the entire cache. */
 export class DragSnapSession {
   private readonly context: SharedEngineContext;
-  private readonly draggedIds: readonly string[];
+  private readonly anchorIds: readonly string[];
+  private readonly excludeIds: readonly string[];
   private graph: SceneGraphLike;
   private graphVersion: number;
   private targetIndex: SnapTargetIndex;
 
   constructor(
     context: SharedEngineContext,
-    draggedIds: readonly string[],
+    anchorIds: readonly string[],
     graph: SceneGraphLike,
+    excludeIds: readonly string[],
   ) {
     this.context = context;
-    this.draggedIds = [...draggedIds];
+    this.anchorIds = [...anchorIds];
+    this.excludeIds = [...excludeIds];
     this.graph = graph;
     this.graphVersion = graph.getVersion();
     this.targetIndex = this.buildIndex(graph);
@@ -82,6 +90,8 @@ export class DragSnapSession {
   }
 
   private buildIndex(graph: SceneGraphLike): SnapTargetIndex {
-    return new SnapTargetIndex(getSnapTargets(graph, [...this.draggedIds]));
+    return new SnapTargetIndex(
+      getSnapTargets(graph, [...this.anchorIds], this.excludeIds),
+    );
   }
 }

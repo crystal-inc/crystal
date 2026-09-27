@@ -17,11 +17,11 @@ Deeper background for a group lives in a README beside its specs — currently
 The [live native gate](editor/design-agent/README.md) uses isolated local services,
 a real test account and the deployed provider. It is excluded from ordinary suites.
 
-| test | what it checks |
-| --- | --- |
-| `LIVE-AI-001 — create rect delegates and persists a native design through reload` | the normal Full-mode AI composer delegates to a real provider; a completed LIVE application has visible canonical layers and native presentation before and after reload |
-| `LIVE-AI-002 — a Netflix-like app delegates and persists a complete composed design through reload` | the same real path creates a composed design with at least ten layers; a saved partial result cannot pass |
-| `LIVE-AI-003 — cancelling real delegated work records cancellation without claiming completion` | normal cancellation produces either an uncommitted cancellation or an honestly cancelled LIVE application retaining earlier saved work |
+| test                                                                                                | what it checks                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LIVE-AI-001 — create rect delegates and persists a native design through reload`                   | the normal Full-mode AI composer delegates to a real provider; a completed LIVE application has visible canonical layers and native presentation before and after reload |
+| `LIVE-AI-002 — a Netflix-like app delegates and persists a complete composed design through reload` | the same real path creates a composed design with at least ten layers; a saved partial result cannot pass                                                                |
+| `LIVE-AI-003 — cancelling real delegated work records cancellation without claiming completion`     | normal cancellation produces either an uncommitted cancellation or an honestly cancelled LIVE application retaining earlier saved work                                   |
 
 ## editor / creation — making a shape
 
@@ -74,23 +74,28 @@ the app — rather than product behaviour.
 
 ## editor / auto-layout — current Flex contract
 
-Ten independently reset flows cover the current Auto Layout contract on both
+Twelve independently reset flows cover the current Auto Layout contract on both
 `web-chromium` and `macos-embedded`. Each flow groups related transitions so the
 suite keeps runtime short while every normative row still owns one executable
-`evidence(...)` observation.
+`evidence(...)` observation. Row spacing, canvas stacking, stroke inclusion and
+text-baseline alignment are hidden from the panel for now; their rows are held
+by engine and renderer tests instead.
 
-| test                                                           | what it checks                                                                                                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `F1 — create, wrap, and insert`                                | creating and toggling Auto Layout, inserting a freshly drawn child, visibility and absolute participation preserve the expected hierarchy and geometry |
-| `F2 — structure, clipboard, and persistence`                   | structural edits, copy/paste, undo/redo and reload retain canonical Flex state without duplicating or reordering children                              |
-| `F3 — axes, alignment, and spacing`                            | direction, physical alignment, distribution, padding and gap controls produce the same settled positions before and after axis changes                 |
-| `F4 — sizing and layout box`                                   | Fixed, Hug, Fill, min/max bounds, asymmetric padding and stroke inclusion resolve to finite deterministic layout boxes                                 |
-| `F5 — responsive canvas behavior`                              | resizing, wrapping, overflow, absolute children and live insertion update paint, hit testing and child placement together                              |
-| `F5b — responsive paint, transform, stacking, and reparenting` | transforms, stacking order, clipping, reparenting and scaling preserve paint and semantic geometry through undo and reload                             |
-| `F6 — text and nested reflow`                                  | auto-width, auto-height and fixed text edits remeasure nested Hug/Fill layouts and settle identically on web and native                                |
-| `F7 — component and instance authority`                        | components and instances participate in Auto Layout while main-component authority and occurrence geometry remain intact                               |
-| `F8 — tokens and modes`                                        | binding, editing, switching and removing layout Tokens reflow once and remain one coherent history operation                                           |
-| `F9 — atomic multi-selection`                                  | mixed selections expose honest mixed values and apply shared container and child edits atomically to every compatible target                           |
+| test                                                              | what it checks                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `F1 — create, wrap, and insert`                                   | creating and toggling Auto Layout, inserting a freshly drawn child, visibility and absolute participation preserve the expected hierarchy and geometry                                                                                                                                                                                                |
+| `F2 — structure, clipboard, and persistence`                      | structural edits, copy/paste, undo/redo and reload retain canonical Flex state without duplicating or reordering children                                                                                                                                                                                                                             |
+| `F3 — axes, alignment, and spacing`                               | direction, physical alignment, a Fixed gap or Auto spacing (Between / Around / Evenly), padding and gap controls produce the same settled positions before and after axis changes                                                                                                                                                                     |
+| `F4 — sizing and layout box`                                      | Fixed, Hug, Fill, min/max bounds, asymmetric padding and stroke inclusion resolve to finite deterministic layout boxes                                                                                                                                                                                                                                |
+| `F5 — responsive canvas behavior`                                 | resizing, wrapping, overflow, absolute children and live insertion update paint, hit testing and child placement together                                                                                                                                                                                                                             |
+| `F5b — responsive paint, transform, stacking, and reparenting`    | transforms, default last-on-top stacking, clipping and reparenting preserve paint and semantic geometry through undo and reload                                                                                                                                                                                                                       |
+| `F5b scale — the Scale tool scales Auto Layout lengths` (skipped) | with the Scale tool (K), a corner drag halves the frame, its gap, padding and subtree in one undo step, and survives reload — skipped until the tool exists                                                                                                                                                                                           |
+| `F6 — text and nested reflow`                                     | auto-width, auto-height and fixed text edits remeasure nested Hug/Fill layouts and settle identically on web and native                                                                                                                                                                                                                               |
+| `F7 — component and instance authority`                           | components and instances participate in Auto Layout while main-component authority and occurrence geometry remain intact                                                                                                                                                                                                                              |
+| `F8 — tokens and modes`                                           | binding, editing, switching and removing layout Tokens reflow once and remain one coherent history operation                                                                                                                                                                                                                                          |
+| `F9 — atomic multi-selection`                                     | mixed selections expose honest mixed values and apply shared container and child edits atomically to every compatible target                                                                                                                                                                                                                          |
+| `F10 — canvas spacing handles`                                    | dragging a padding or gap knob on the canvas edits that spacing live (Shift snaps to tens, Alt mirrors the opposite side, Alt+Shift edits all four), Escape restores, one drag is one undo, clicking a knob opens a value field that Enter or a canvas press commits and Escape cancels, Auto gaps offer no knob, and hovering a gap reveals its band |
+| `F11 — panel spacing, alignment, sizing and live reflow`          | typing Auto in Gap spreads children and Fixed restores them (also for several frames at once), Auto alignment offers only cross-axis choices and keeps the main axis, Hug and Fill show and fit, Fill is withheld where it cannot apply, and resizing a wrapping frame or a grouped child reflows its siblings while the pointer is still held        |
 
 ---
 
@@ -282,8 +287,15 @@ reads the same public document bounds while delivering native pointer events
 and keyboard modifiers; no native dialogs, file imports, or pixel comparisons
 are involved.
 
+`option-drag-duplication` owns a third: carrying a copy out from under the
+pointer with Option held.
+
 Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
-only these two public lifecycle journeys.
+only these public lifecycle journeys.
+
+| test                                                                                                          | what it checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DUP-DRAG-001 — Option-drag copies an ordinary node and an existing instance, and one Undo removes each copy` | a held Option turns one drag into a copy that is VISIBLE at the destination while the pointer is still down — sampled from the canvas mid-gesture, because every other observation here reads the committed document and so stayed true through a regression that left the copy invisible for the whole drag — and that then lands at the requested delta and ends up selected; an existing instance copies as an instance of the same variant; and each copy leaves in ONE Undo, which only holds if the gesture wrote one history entry |
 
 ---
 
@@ -483,9 +495,9 @@ application in once, before any spec: the web page with its own cookie request, 
 packaged macOS app through the product's own sign-in, which keeps the session in the
 Keychain. Design-agent specs bring their own stack and are not signed in.
 
-| test | what it checks |
-| --- | --- |
-| `survives the cheap scenario reset` | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session |
+| test                                                                     | what it checks                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `survives the cheap scenario reset`                                      | the session the application signed in with is still valid after a cold boot and a cheap scenario reset, so resetting between tests never signs the user out. The product itself proves it by refreshing the session from what it kept — the cookie jar on web, the Keychain behind the packaged macOS app — and the server answering with a session                                                            |
 | `takes a new account from sign-up to sign-out through the UI` (web only) | a visitor with no session signs up with an address and a name, opens the link the server actually mailed, chooses a password and lands in the product as that account; a display name changed on the profile is still there after a reload; signing out draws the sign-in screen and the chosen password opens the product again. Afterwards the run's own account is signed back in for the specs that follow |
 
 ## design-agent — a prompt reaching the document, and everything that can stop it

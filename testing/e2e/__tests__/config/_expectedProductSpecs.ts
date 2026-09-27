@@ -44,9 +44,14 @@ export const NATIVE_GATES = [
   'specs/editor/creation/native-pointer.gate.e2e.ts',
 ] as const;
 
-export const LIVE_AI_SPEC = "specs/editor/design-agent/live-prompt-to-commit.e2e.ts";
+export const OPTION_DRAG_DUPLICATION_SPEC =
+  'specs/editor/transforms/option-drag-duplication.e2e.ts';
+
+export const LIVE_AI_SPEC =
+  'specs/editor/design-agent/live-prompt-to-commit.e2e.ts';
 
 export const TRANSFORM_SPECS = [
+  OPTION_DRAG_DUPLICATION_SPEC,
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 

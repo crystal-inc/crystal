@@ -22,7 +22,10 @@ import { sceneSelectionNodeIds } from '../selection/sceneSelection';
  * The e2e image-paint gate reads it to assert an image
  * node painted a real bitmap (non-background) on render-core.
  */
-type SamplePixel = (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+type SamplePixel = (
+  x: number,
+  y: number,
+) => { r: number; g: number; b: number; a: number } | null;
 let samplePixelImpl: SamplePixel | null = null;
 
 /**
@@ -89,9 +92,10 @@ export interface DesignerDebug {
    * `null` before render-core loads. The image-paint gate
    * asserts a node's center pixel is a real (non-background) color.
    */
-  samplePixel: (x: number, y: number) =>
-    | { r: number; g: number; b: number; a: number }
-    | null;
+  samplePixel: (
+    x: number,
+    y: number,
+  ) => { r: number; g: number; b: number; a: number } | null;
   /**
    * Drive render-core to a fully-painted frame so the next `samplePixel` reads a
    * fresh framebuffer (the GL surface doesn't preserve the drawing buffer).
@@ -132,8 +136,8 @@ function project(node: BaseNode): DebugNode {
 }
 
 /** Install `window.__designerDebug`. Guard the call site on `import.meta.env.DEV`. */
-export function installDevDebug(doc: WorkspaceDoc): void {
-  window.__designerDebug = {
+export function installDevDebug(doc: WorkspaceDoc): () => void {
+  const debug: DesignerDebug = {
     nodeCount: () => activeGraph(doc)?.getAllNodes().size ?? 0,
     selectedIds: () => [
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
@@ -165,8 +169,19 @@ export function installDevDebug(doc: WorkspaceDoc): void {
           type: 'image',
           name: 'Debug image',
           components: {
-            transform: { x: box.x, y: box.y, width: box.width, height: box.height, rotation: 0 },
-            appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+            transform: {
+              x: box.x,
+              y: box.y,
+              width: box.width,
+              height: box.height,
+              rotation: 0,
+            },
+            appearance: {
+              opacity: 1,
+              visible: true,
+              locked: false,
+              blendMode: 'normal',
+            },
             image: { src, fit: 'fill' },
           },
         },
@@ -175,6 +190,10 @@ export function installDevDebug(doc: WorkspaceDoc): void {
     },
     samplePixel: (x, y) => samplePixelImpl?.(x, y) ?? null,
     settleRender: () => settleRenderImpl?.() ?? false,
+  };
+  window.__designerDebug = debug;
+  return () => {
+    if (window.__designerDebug === debug) delete window.__designerDebug;
   };
 }
 

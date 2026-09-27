@@ -1,3 +1,4 @@
+import { ORPCError } from '@orpc/client';
 import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
 import type { DesignRunStartOptionsV2 } from '@/features/design-agent/ui/types';
 import {
@@ -135,6 +136,38 @@ describe('DesignRunSessionV2 lifecycle', () => {
       await session.disposeApplication();
     }
   });
+
+  it.each([
+    [
+      'refused by the server',
+      new ORPCError('DESIGN_RUN_AUTHENTICATION_REQUIRED'),
+      1,
+    ],
+    ['a server error', new ORPCError('INTERNAL_SERVER_ERROR'), 0],
+    ['a transport failure', new Error('locator offline'), 0],
+  ] as const)(
+    'a first locate %s releases automatic geometry %i time(s)',
+    async (_label, failure, releases) => {
+      const release = vi.fn();
+      const suspendAutomaticGeometry = vi.fn(() => release);
+      const transport = gateway({
+        locateResumable: async () => {
+          throw failure;
+        },
+      });
+      const session = createDesignRunSessionRegistry({
+        ...dependencies(transport, fakeStreamFactory()),
+        suspendAutomaticGeometry,
+      }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+      try {
+        await expect(session.restore()).rejects.toBe(failure);
+        expect(suspendAutomaticGeometry).toHaveBeenCalledOnce();
+        expect(release).toHaveBeenCalledTimes(releases);
+      } finally {
+        await session.disposeApplication();
+      }
+    },
+  );
 
   it.each(['NONE', 'FOUND'] as const)(
     'reconciles uncertain LIVE admission before a replacement REVIEW start when locator returns %s',

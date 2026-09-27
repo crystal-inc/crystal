@@ -65,11 +65,16 @@ function isProgramInputAdapterKey(
   return Object.hasOwn(PROGRAM_TRANSPORTS, key);
 }
 
+/**
+ * `held` marks a program whose still-depressed buttons and keys the TRANSPORT
+ * releases — see {@link isNativeEmbeddedInputProgram}.
+ */
 export function createInputProgramTransport(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   program: InputProgram,
   driver: WebdriverIO.Browser,
+  { held = false }: { readonly held?: boolean } = {},
 ): InputProgramTransport {
   const capabilities = requiredCapabilities(program);
   if (capabilities.length === 0) {
@@ -81,7 +86,7 @@ export function createInputProgramTransport(
   if (
     (automationProfile.id === 'macos-embedded' ||
       automationProfile.id === 'macos-mac2') &&
-    isNativeEmbeddedInputProgram(program)
+    isNativeEmbeddedInputProgram(program, { held })
   ) {
     return createMacosEmbeddedInputTransport(
       driver,

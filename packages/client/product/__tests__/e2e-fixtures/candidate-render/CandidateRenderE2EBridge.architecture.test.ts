@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -21,18 +20,15 @@ describe('frontier render E2E bridge architecture', () => {
   });
 
   it('keeps the marker and bridge import out of every other normal production module', () => {
-    const matches = execFileSync(
-      'rg',
-      [
-        '-l',
-        '__CANDIDATE_RENDER_E2E_BRIDGE_V1__|CandidateRenderE2EBridge',
-        sourceRoot,
-      ],
-      { encoding: 'utf8' },
-    )
-      .trim()
-      .split('\n')
-      .filter(Boolean)
+    // Every source file, read directly — no dependency on a search binary.
+    const marker = /__CANDIDATE_RENDER_E2E_BRIDGE_V1__|CandidateRenderE2EBridge/;
+    const matches = readdirSync(sourceRoot, {
+      recursive: true,
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .filter((path) => marker.test(readFileSync(path, 'utf8')))
       .map((path) => path.replaceAll('\\', '/'));
     expect(matches.sort()).toEqual(
       [
