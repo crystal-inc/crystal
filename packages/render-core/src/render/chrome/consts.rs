@@ -101,5 +101,5 @@ pub(super) const CORNER_INWARD_DIRS: [(f32, f32); 4] =
 /// the TS `CORNER_FRACS`.
 pub(super) const CORNER_FRACS: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
 
-/// Snap contacts are 0.3 CSS px smaller than selection squares, at every zoom.
-pub(super) const SNAP_CONTACT_HALF_PX: f32 = (HANDLE_PX - 0.3) * 0.5;
+/// A 4.7 CSS-pixel span: its diagonal is slightly shorter than a handle's white interior.
+pub(super) const SNAP_CONTACT_HALF_PX: f32 = 2.35;
