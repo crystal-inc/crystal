@@ -1,3 +1,5 @@
+import { createTestNode } from '@repo/engine/testing';
+import { uniformValue } from '@repo/shared';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
 import { buildSelectionHitGeometry } from '../../../src/interactions/helpers/selectionHitGeometry';
@@ -108,6 +110,129 @@ function flatBoxCorners(box: FlatChromeBox): Point[] {
 const ACTIVE_LABEL_COLOR = ((CONTAINER_LABEL_ACTIVE_COLOR << 8) | 0xff) >>> 0;
 
 describe('collectSelectionChrome', () => {
+  it.each(['ellipse', 'polygon', 'star'] as const)(
+    'keeps the %s contour beside a single selection box without requiring hover',
+    (type) => {
+      const node = createTestNode(type);
+      node.id = 'shape';
+      const graph = makeGraph({ shape: node });
+      const result = collectSelectionChrome({
+        selectedIds: new Set(['shape']),
+        dropTargetFrameId: null,
+        graph,
+        presence: noPresence,
+        worldTransformCache: new WorldTransformCache(),
+      });
+      expect(result.selection).toHaveLength(2);
+      expect(
+        result.selection.filter((record) => record.isPrimary),
+      ).toHaveLength(1);
+      expect(
+        result.selection.filter((record) => record.showHandles),
+      ).toHaveLength(1);
+      const shape = result.selection.find((record) => record.contour);
+      expect(shape).toMatchObject({ isPrimary: false, showHandles: false });
+      expect(shape?.contour?.length).toBeGreaterThanOrEqual(3);
+    },
+  );
+
+  it('outlines rounded rectangles while avoiding a duplicate stroke on plain boxes', () => {
+    const plain = createTestNode('rect');
+    const rounded = createTestNode('rect', {
+      cornerRadius: { cornerRadius: uniformValue(12) },
+    });
+    for (const [node, count] of [
+      [plain, 1],
+      [rounded, 2],
+    ] as const) {
+      const result = collectSelectionChrome({
+        selectedIds: new Set([node.id]),
+        dropTargetFrameId: null,
+        graph: makeGraph({ [node.id]: node }),
+        presence: noPresence,
+        worldTransformCache: new WorldTransformCache(),
+      });
+      expect(result.selection).toHaveLength(count);
+    }
+  });
+
+  it('avoids duplicate box outlines under nested rotation, shear and mirroring', () => {
+    const parent = makeNode(
+      'parent',
+      { x: 100, y: 60, rotation: 20, skew: 35 },
+      'frame',
+    );
+    const child = {
+      ...makeNode('child', {
+        x: 40,
+        y: 30,
+        width: 120,
+        height: 80,
+        rotation: -15,
+        skew: -20,
+        flipHorizontal: true,
+      }),
+      parentId: parent.id,
+    };
+    const result = collectSelectionChrome({
+      selectedIds: new Set([child.id]),
+      dropTargetFrameId: null,
+      graph: makeGraph({ parent, child }),
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    expect(result.selection).toHaveLength(1);
+    expect(result.selection[0]?.showHandles).toBe(true);
+  });
+
+  it('keeps a crossing four-corner path outlined even though its bounds match the box', () => {
+    const node = createTestNode('path', {
+      transform: { x: 0, y: 0, width: 100, height: 50 },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: true,
+            vertices: [
+              [0, 0],
+              [100, 50],
+              [100, 0],
+              [0, 50],
+            ].map(([x, y]) => ({
+              x: x!,
+              y: y!,
+              handleIn: null,
+              handleOut: null,
+              vertexType: 'straight' as const,
+            })),
+          },
+        ],
+      },
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set([node.id]),
+      dropTargetFrameId: null,
+      graph: makeGraph({ [node.id]: node }),
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    });
+    expect(result.selection).toHaveLength(2);
+    expect(result.selection[1]?.contour).toHaveLength(4);
+  });
+
+  it('hides both the single selection box and shape contour under the move profile', () => {
+    const node = createTestNode('star');
+    const result = collectSelectionChrome({
+      selectedIds: new Set([node.id]),
+      dropTargetFrameId: null,
+      graph: makeGraph({ [node.id]: node }),
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      visibility: { outline: false, sizeBadge: false },
+    });
+    expect(result.selection).toHaveLength(0);
+  });
+
   it('checks the whole selection capability once regardless of its parent scope count', () => {
     function reads(split: boolean): number {
       const parent = makeNode('parent', {}, 'frame');
@@ -115,14 +240,20 @@ describe('collectSelectionChrome', () => {
       const b = { ...makeNode('b'), parentId: split ? parent.id : null };
       const graph = makeGraph({ parent, a, b });
       let count = 0;
-      const targetContexts = [a, b].map(node => ({
+      const targetContexts = [a, b].map((node) => ({
         target: nodeSceneTarget(node.id),
-        get node() { count++; return node; },
+        get node() {
+          count++;
+          return node;
+        },
       }));
       collectSelectionChrome({
-        selectedIds: new Set(['a','b']), graph, presence: noPresence,
+        selectedIds: new Set(['a', 'b']),
+        graph,
+        presence: noPresence,
         worldTransformCache: new WorldTransformCache(),
-        dropTargetFrameId: null, targetContexts,
+        dropTargetFrameId: null,
+        targetContexts,
       });
       return count;
     }
@@ -528,11 +659,12 @@ describe('collectSelectionChrome', () => {
         .filter((record) => record.isPrimary)
         .every((record) => !record.usesComponentAccent),
     ).toBe(true);
-    expect(result.selection.filter((record) => !record.isPrimary).map(
-      (record) => record.usesComponentAccent,
-    )).toEqual([true, false]);
+    expect(
+      result.selection
+        .filter((record) => !record.isPrimary)
+        .map((record) => record.usesComponentAccent),
+    ).toEqual([true, false]);
     expect(result.sizeBadges[0]?.color).toBe(ACTIVE_LABEL_COLOR);
-
   });
 
   it.each([
