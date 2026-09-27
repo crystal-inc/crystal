@@ -1,28 +1,32 @@
-#!/usr/bin/env node
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { requireFreePort } from './native-dev-ports.mjs';
+import {
+  describeDevStack,
+  devStackEnv,
+  parseSlotArgument,
+  resolveLauncherStack,
+} from './dev-stack.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const children = [];
+const children: ChildProcess[] = [];
 let stopping = false;
 
-function signalChildren(signal) {
+function signalChildren(signal: NodeJS.Signals): void {
   for (const child of children) {
     if (!child.pid) continue;
     try {
       process.kill(-child.pid, signal);
     } catch (error) {
-      if (error.code !== 'ESRCH')
-        console.error(`[native:dev] ${error.message}`);
+      const { code, message } = error as NodeJS.ErrnoException;
+      if (code !== 'ESRCH') console.error(`[native:dev] ${message}`);
     }
   }
 }
 
-function stop(code) {
+function stop(code: number): void {
   if (stopping) return;
   stopping = true;
   signalChildren('SIGTERM');
@@ -36,7 +40,11 @@ function stop(code) {
 process.on('SIGINT', () => stop(130));
 process.on('SIGTERM', () => stop(143));
 
-function start(command, args, env = {}) {
+function start(
+  command: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+): void {
   const child = spawn(command, args, {
     cwd: root,
     env: { ...process.env, ...env },
@@ -56,7 +64,7 @@ function start(command, args, env = {}) {
   });
 }
 
-async function waitFor(url) {
+async function waitFor(url: string): Promise<void> {
   const deadline = Date.now() + 180_000;
   while (!stopping && Date.now() < deadline) {
     try {
@@ -71,7 +79,7 @@ async function waitFor(url) {
   if (!stopping) throw new Error(`Timed out waiting for ${url}`);
 }
 
-async function main() {
+async function main(): Promise<void> {
   const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
     cwd: root,
     stdio: 'inherit',
@@ -79,34 +87,45 @@ async function main() {
   if (links.error) throw links.error;
   if (links.status !== 0) throw new Error('Workspace links are not ready.');
 
+  const stack = await resolveLauncherStack(
+    'native',
+    parseSlotArgument(process.argv.slice(2)),
+  );
+  const stackEnv = devStackEnv(stack);
+  console.log(
+    `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
+  );
+
   const privateLauncher = 'apps/server/local/native-dev.sh';
   if (existsSync(resolve(root, privateLauncher))) {
-    start('bash', [privateLauncher]);
+    start('bash', [privateLauncher, '--slot', String(stack.slot)], stackEnv);
     return;
   }
 
   // Older server checkouts expose local RPC but do not mount auth/documents.
   // Use the product's existing local composition for this standalone session.
-  await requireFreePort(3011);
-  await requireFreePort(5172);
   console.log(
-    '[native:dev] Local documents · API :3011 · frontend :5172. Ctrl+C stops this session.',
+    '[native:dev] Local documents only: this server checkout has no auth launcher.',
   );
   start('pnpm', ['--filter', 'server', 'dev:canvas-autocomplete'], {
-    PORT: '3011',
-    CORS_ORIGINS: 'http://localhost:5172',
+    ...stackEnv,
+    PORT: String(stack.apiPort),
+    CORS_ORIGINS: stack.nativeOrigin,
   });
-  await waitFor('http://localhost:3011/health');
+  await waitFor(`${stack.apiOrigin}/health`);
   if (stopping) return;
   start('pnpm', ['--filter', 'native', 'dev:macos'], {
-    VITE_API_URL: 'http://localhost:5172',
+    ...stackEnv,
+    VITE_API_URL: stack.nativeOrigin,
     VITE_LOCAL_DOCUMENT_CONNECTION: 'false',
   });
-  await waitFor('http://localhost:5172');
-  if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native']);
+  await waitFor(stack.nativeOrigin);
+  if (!stopping) start('pnpm', ['--filter', 'native', 'dev:native'], stackEnv);
 }
 
-main().catch((error) => {
-  console.error(`[native:dev] ${error.message}`);
+main().catch((error: unknown) => {
+  console.error(
+    `[native:dev] ${error instanceof Error ? error.message : String(error)}`,
+  );
   stop(1);
 });

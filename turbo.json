@@ -6,7 +6,6 @@
     "CRYSTAL_MEASURE_DRAG_PIPELINE",
     "GITHUB_REPOSITORY",
     "NODE_ENV",
-    "PERF_GATE",
     "UPDATE_FIXTURES",
     "UPDATE_GOLDEN",
     "VITE_QUERY_DEVTOOLS"
@@ -103,6 +102,9 @@
     "dev": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": [
+        "CRYSTAL_DEV_STACK"
+      ],
       "dependsOn": [
         "//#ensure:links"
       ]
@@ -110,6 +112,9 @@
     "dev:native": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": [
+        "CRYSTAL_DEV_STACK"
+      ],
       "dependsOn": [
         "//#ensure:links"
       ]
@@ -117,6 +122,9 @@
     "dev:macos": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": [
+        "CRYSTAL_DEV_STACK"
+      ],
       "dependsOn": [
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
@@ -128,6 +136,9 @@
     "dev:ios": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": [
+        "CRYSTAL_DEV_STACK"
+      ],
       "dependsOn": [
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
@@ -198,6 +209,9 @@
     "native#dev": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": [
+        "CRYSTAL_DEV_STACK"
+      ],
       "dependsOn": [
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"
@@ -209,6 +223,9 @@
     "web#dev": {
       "cache": false,
       "persistent": true,
+      "passThroughEnv": [
+        "CRYSTAL_DEV_STACK"
+      ],
       "dependsOn": [
         "//#ensure:links",
         "@repo/render-core#ensure:wasm"

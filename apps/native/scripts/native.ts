@@ -2,8 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  currentDevStack,
+  nativeDevIdentifier,
+  type DevStack,
+} from '../../../scripts/dev-stack.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -19,6 +24,14 @@ export interface NativeWorktreeProfile {
 
 interface NativeWorktreeProfileDeps {
   readonly realpath?: (path: string) => string;
+}
+
+/** The dev app's identity follows the dev-stack slot, so two stacks never share an app. */
+export interface NativeDevProfile {
+  readonly slot: number;
+  readonly identifier: string;
+  readonly authScheme: string;
+  readonly appName: string;
 }
 
 export type NativeLifecycleMode = 'dev' | 'e2e' | 'release';
@@ -55,6 +68,8 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly uniqueId?: () => string;
   readonly signingIdentities?: () => string;
   readonly writeFile?: (path: string, content: string) => void;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly worktreeLabel?: () => string;
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }
 
@@ -109,14 +124,56 @@ export function createNativeWorktreeProfile(
   };
 }
 
+export function createNativeDevProfile(
+  stack: DevStack,
+  canonicalIdentifier: string,
+): NativeDevProfile {
+  return {
+    slot: stack.slot,
+    identifier: nativeDevIdentifier(
+      stack,
+      requireCanonicalIdentifier(canonicalIdentifier),
+    ),
+    authScheme: stack.nativeAuthScheme,
+    appName: stack.nativeAppName,
+  };
+}
+
+interface NativeTauriConfig {
+  readonly identifier?: unknown;
+  readonly app?: { readonly windows?: readonly Record<string, unknown>[] };
+}
+
+function readNativeTauriConfig(
+  repoRoot: string,
+  readFile: (path: string) => string,
+): NativeTauriConfig {
+  return JSON.parse(
+    readFile(join(repoRoot, 'apps', 'native', 'src-tauri', 'tauri.conf.json')),
+  ) as NativeTauriConfig;
+}
+
 function canonicalNativeIdentifier(
   repoRoot: string,
   readFile: (path: string) => string,
 ): string {
-  const config = JSON.parse(
-    readFile(join(repoRoot, 'apps', 'native', 'src-tauri', 'tauri.conf.json')),
-  ) as { readonly identifier?: unknown };
-  return requireCanonicalIdentifier(config.identifier);
+  return requireCanonicalIdentifier(
+    readNativeTauriConfig(repoRoot, readFile).identifier,
+  );
+}
+
+function gitWorktreeLabel(repoRoot: string): string {
+  try {
+    const branch = execFileSync(
+      'git',
+      ['-C', repoRoot, 'rev-parse', '--abbrev-ref', 'HEAD'],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+    ).trim();
+    if (branch !== '' && branch !== 'HEAD') return branch;
+  } catch {
+    // Not a git checkout; the folder name still tells worktrees apart.
+  }
+  return basename(repoRoot);
 }
 
 export function resolveNativeE2EArtifact(
@@ -306,11 +363,17 @@ export async function runNativeLifecycle(
       'Crystal.app',
     );
 
+    // An explicit VITE_API_URL (a real release) passes through untouched;
+    // a local release build talks to the local dev stack.
+    const env = deps.env ?? process.env;
     await prepareFrontend();
     await deps.run({
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: nativeRoot,
+      ...(env.VITE_API_URL === undefined
+        ? { env: { VITE_API_URL: currentDevStack(env).apiOrigin } }
+        : {}),
     });
     remove(releaseBundlePath);
     await deps.run({
@@ -370,21 +433,23 @@ export async function runNativeLifecycle(
   if (mode !== 'dev') {
     throw new Error(`Unsupported native lifecycle mode: ${mode}`);
   }
-  const profile = createNativeWorktreeProfile(
-    repoRoot,
-    canonicalNativeIdentifier(
-      repoRoot,
-      deps.readFile ?? ((path) => readFileSync(path, 'utf8')),
-    ),
-    deps,
+  const stack = currentDevStack(deps.env ?? process.env);
+  const tauriConfig = readNativeTauriConfig(repoRoot, readFile);
+  const profile = createNativeDevProfile(
+    stack,
+    requireCanonicalIdentifier(tauriConfig.identifier),
+  );
+  const windowTitle = `${profile.appName} · ${(deps.worktreeLabel ?? (() => gitWorktreeLabel(repoRoot)))()}`;
+  const windows = tauriConfig.app?.windows?.map((window) =>
+    window.label === 'main' ? { ...window, title: windowTitle } : window,
   );
   const stagingDirectory = join(
     resolve(deps.tmpDirectory ?? tmpdir(), 'crystal-dev-app-bundles'),
-    profile.workspaceDigest,
+    `s${profile.slot}`,
   );
   const infoPlistPath = join(stagingDirectory, 'Info.plist');
   const sourceBundlePath = join(tauriRoot, 'target', 'debug', 'bundle', 'macos', 'Crystal.app');
-  const appBundlePath = join('/Applications', `Crystal Dev ${profile.workspaceDigest}.app`);
+  const appBundlePath = join('/Applications', `${profile.appName}.app`);
   const signingIdentities = deps.signingIdentities ?? (() =>
     execFileSync('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }));
   if (!signingIdentities().includes(`"${DEV_SIGNING_IDENTITY}"`)) {
@@ -393,7 +458,7 @@ export async function runNativeLifecycle(
   makeDirectory(stagingDirectory);
   writeFile(
     infoPlistPath,
-    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${profile.authScheme}</string><key>CFBundleURLSchemes</key><array><string>${profile.authScheme}</string></array></dict></array></dict></plist>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleName</key><string>${profile.appName}</string><key>CFBundleDisplayName</key><string>${profile.appName}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${profile.authScheme}</string><key>CFBundleURLSchemes</key><array><string>${profile.authScheme}</string></array></dict></array></dict></plist>\n`,
   );
   await prepareFrontend();
   await deps.run({
@@ -401,7 +466,7 @@ export async function runNativeLifecycle(
     args: ['build:frontend'],
     cwd: nativeRoot,
     env: {
-      VITE_API_URL: 'http://localhost:3011',
+      VITE_API_URL: stack.apiOrigin,
       VITE_NATIVE_AUTH_SCHEME: profile.authScheme,
       VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
     },
@@ -413,8 +478,11 @@ export async function runNativeLifecycle(
       'tauri', 'build', '--debug', '--no-sign',
       '--config',
       JSON.stringify({
-        ...profile.configOverlay,
+        identifier: profile.identifier,
+        // The executable carries the app name too, so a process list tells slots apart.
+        mainBinaryName: profile.appName,
         build: { devUrl: null },
+        ...(windows === undefined ? {} : { app: { windows } }),
         bundle: { macOS: { infoPlist: infoPlistPath } },
         plugins: { 'deep-link': { desktop: { schemes: [profile.authScheme] } } },
       }),
@@ -424,8 +492,8 @@ export async function runNativeLifecycle(
   // Stage and verify the new app before touching the last working installation.
   // Both temporary paths live in /Applications so promotion is a rename.
   const suffix = (deps.uniqueId ?? randomUUID)();
-  const stagedAppPath = join('/Applications', `.Crystal Dev ${profile.workspaceDigest}.${suffix}.staging.app`);
-  const backupAppPath = join('/Applications', `.Crystal Dev ${profile.workspaceDigest}.${suffix}.backup.app`);
+  const stagedAppPath = join('/Applications', `.${profile.appName}.${suffix}.staging.app`);
+  const backupAppPath = join('/Applications', `.${profile.appName}.${suffix}.backup.app`);
   let backedUp = false;
   try {
     copy(sourceBundlePath, stagedAppPath);

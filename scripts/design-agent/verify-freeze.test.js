@@ -19,7 +19,7 @@ import {
   verifyCompletionAddendum,
   verifyFreeze,
   verifyValidatorTestSummary,
-} from './verify-freeze.mjs';
+} from './verify-freeze.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const freezePath = join(
@@ -121,7 +121,7 @@ function verifySummary(output, options = {}) {
 function runVerifierCli(args) {
   return spawnSync(
     process.execPath,
-    [join(repoRoot, 'scripts/design-agent/verify-freeze.mjs'), ...args],
+    [join(repoRoot, 'scripts/design-agent/verify-freeze.js'), ...args],
     { cwd: repoRoot, encoding: 'utf8' },
   );
 }

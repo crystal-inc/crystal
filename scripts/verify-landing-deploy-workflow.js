@@ -23,7 +23,7 @@ const deployBlock = source.slice(deployIndex);
 for (const requiredPath of [
   'apps/landing/**',
   '.github/workflows/deploy-landing.yml',
-  'scripts/verify-landing-deploy-workflow.mjs',
+  'scripts/verify-landing-deploy-workflow.js',
 ]) {
   assert.equal(
     source.split(`- "${requiredPath}"`).length - 1,

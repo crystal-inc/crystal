@@ -14,13 +14,13 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { verifyFreeze } from './verify-freeze.mjs';
+import { verifyFreeze } from './verify-freeze.js';
 import {
   RuntimeAuthorizationAddendumError,
   loadVerifiedRuntimeAuthorizationAddendum,
   validateRuntimeAuthorizationAddendumSource,
   verifyRuntimeAuthorizationAddendum,
-} from './verify-runtime-authorization-addendum.mjs';
+} from './verify-runtime-authorization-addendum.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const addendumPath = join(
@@ -91,7 +91,7 @@ function runVerifierCli(args) {
     [
       join(
         repoRoot,
-        'scripts/design-agent/verify-runtime-authorization-addendum.mjs',
+        'scripts/design-agent/verify-runtime-authorization-addendum.js',
       ),
       ...args,
     ],

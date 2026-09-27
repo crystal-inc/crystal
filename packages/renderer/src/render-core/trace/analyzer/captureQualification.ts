@@ -25,8 +25,6 @@ export interface CaptureQualificationReason {
 
 export interface CaptureEnvironment {
   readonly buildMode: string | null;
-  readonly buildIdentity: string | null;
-  readonly gitIdentity: string | null;
   readonly platform: string | null;
   readonly os: string | null;
   readonly cpuClass: string | null;
@@ -115,7 +113,6 @@ interface MutableReason {
 }
 
 const KNOWN_VALUE = /^(?!unknown$|unsupported$).+/i;
-const GIT_IDENTITY = /^[0-9a-f]{7,64}$/i;
 const REQUIRED_ABSOLUTE_PROBES = new Set<number>([
   TRACE_PROBES['ts-routing'],
   TRACE_PROBES['native-cpu'],
@@ -223,8 +220,6 @@ function captureEnvironment(
   const host = isObject(qualification?.host) ? qualification.host : undefined;
   const environment: CaptureEnvironment = {
     buildMode: knownString(qualification?.buildMode),
-    buildIdentity: knownString(qualification?.buildIdentity),
-    gitIdentity: knownString(qualification?.gitIdentity),
     platform: knownString(start?.platform),
     os: knownString(host?.os),
     cpuClass: knownString(host?.cpuClass),
@@ -249,8 +244,6 @@ function captureEnvironment(
   };
 
   for (const [field, code, label] of [
-    ['buildIdentity', 'build.identity-unknown', 'Build identity'],
-    ['gitIdentity', 'build.git-identity-unknown', 'Git identity'],
     ['platform', 'environment.platform-unknown', 'Platform'],
     ['os', 'environment.os-unknown', 'Operating system'],
     ['cpuClass', 'environment.cpu-class-unknown', 'CPU class'],
@@ -301,18 +294,6 @@ function captureEnvironment(
       'build.debug-mode',
       'disqualified',
       `Build mode ${environment.buildMode} is not eligible for absolute latency.`,
-      lineNumber,
-    );
-  }
-  if (
-    environment.gitIdentity !== null &&
-    !GIT_IDENTITY.test(environment.gitIdentity)
-  ) {
-    addReason(
-      reasons,
-      'build.identity-corrupt',
-      'disqualified',
-      'Git identity is not a valid immutable commit identity.',
       lineNumber,
     );
   }

@@ -26,7 +26,7 @@
  * ## How the initial list was derived (one-time authoring step, 2026-09-01)
  *
  * Every row was classified by the registrations covering it, using the AST
- * discovery in `validate-implementation-coverage.mjs` over the default
+ * discovery in `validate-implementation-coverage.js` over the default
  * registration roots. A row qualified when EVERY registration covering it
  * resolved to a client registration root (`packages/client/product`,
  * `apps/web`, `apps/native`) and NONE resolved to a server or workspace root.
