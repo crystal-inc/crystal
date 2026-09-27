@@ -650,7 +650,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set());
   });
 
-  it('still guards an ordinary click that follows a primary-modifier bypass', async () => {
+  it('preserves the child after a primary-modifier bypass', async () => {
     const s = setup();
 
     // The bypass took the child outright. The next ordinary click is a FIRST
@@ -660,7 +660,42 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
 
     await click(s, PRESS.full);
 
-    expect(s.selectedIds).toEqual(new Set(['frame']));
+    expect(s.selectedIds).toEqual(new Set(['full']));
+  });
+
+  it.each([
+    ['full', PRESS.full],
+    ['grouped', PRESS.grouped],
+    ['inner', PRESS.inner],
+    ['cover', PRESS.variantCover],
+  ])('preserves an already selected %s inside coincident ancestors', async (id, point) => {
+    const s = setup([id]);
+    await click(s, point);
+    expect(s.selectedIds).toEqual(new Set([id]));
+  });
+
+  it('drags the entered child rather than its coincident frame', async () => {
+    const s = setup(['full']);
+    await drag(s, PRESS.full, { x: 40, y: 40 });
+    expect(s.selectedIds).toEqual(new Set(['full']));
+    expect(transformOf(s, 'full')).toMatchObject({ x: 40, y: 40 });
+    expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('keeps an entered logical layer selected on its next ordinary click', async () => {
+    const s = setup();
+    await click(s, PRESS.instanceCover);
+    await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
+    await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
+  });
+
+  it('toggles an entered child with Shift even immediately after an ordinary click', async () => {
+    const s = setup(['full']);
+    await click(s, PRESS.full);
+    await click(s, PRESS.full, { shiftKey: true });
+    expect(s.selectedIds).toEqual(new Set());
   });
 
   it('guards a single-child group the same way, before and after it opens', async () => {
@@ -854,21 +889,14 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     expect(s.selectedIds).toEqual(new Set(['group']));
   });
 
-  it('hands a third click back to the parent, and a fourth to the child again', async () => {
+  it('keeps the entered child on subsequent ordinary clicks', async () => {
     const s = setup();
-
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['frame']));
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['full']));
-
-    // Entering the child ends the pair. The next press is an ORDINARY click on
-    // a covering child again, and every ordinary click takes the parent —
-    // including the one that lands on the child it just entered. That is the
-    // same rule the selection box obeys, not an exception to it.
     await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-
+    expect(s.selectedIds).toEqual(new Set(['full']));
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['full']));
   });

@@ -131,6 +131,8 @@ export function resolveInstanceClickTarget(
   hit: ResolvedSceneTarget,
   selectedKeys: ReadonlySet<SceneTargetKey>,
 ): SceneTarget {
+  if (selectedKeys.has(sceneTargetKey(hit.target))) return hit.target;
+
   const byKey = new Map(
     tree.layers.map((layer) => [sceneTargetKey(layer.target), layer]),
   );

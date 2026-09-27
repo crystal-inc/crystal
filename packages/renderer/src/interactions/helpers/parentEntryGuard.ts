@@ -10,6 +10,8 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import {
+  sceneTargetKey,
+  type SceneTargetKey,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
   type SceneTarget,
@@ -87,8 +89,12 @@ function ownsItsSecondClick(node: BaseNode): boolean {
 export function resolveGuardedBodyTarget(
   hit: SceneTarget,
   read: GuardedBodySceneRead,
+  selectedKeys: Pick<ReadonlySet<SceneTargetKey>, 'has'>,
 ): GuardedBodyTarget {
   const unguarded: GuardedBodyTarget = { target: hit, guardedChild: null };
+
+  // Entry guards apply before entering a child, never after it is selected.
+  if (selectedKeys.has(sceneTargetKey(hit))) return unguarded;
 
   const child = countedResolveSceneTarget({ ...read, target: hit });
   if (child === undefined || child.parentTarget === null) return unguarded;
