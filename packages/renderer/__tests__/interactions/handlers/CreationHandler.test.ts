@@ -148,6 +148,18 @@ function makeHarness(options: HarnessOptions = {}) {
   const enterEditing = vi.fn();
   const textEditing = { enterEditing, exitEditing: vi.fn() };
 
+  const keydowns = new Set<(event: KeyboardEvent) => void>();
+  const keyups = new Set<(event: KeyboardEvent) => void>();
+  const keyboard = {
+    onKeydown: (fn: (event: KeyboardEvent) => void) => {
+      keydowns.add(fn);
+      return () => keydowns.delete(fn);
+    },
+    onKeyup: (fn: (event: KeyboardEvent) => void) => {
+      keyups.add(fn);
+      return () => keyups.delete(fn);
+    },
+  };
   const snapGuideStore = new SnapGuideStore();
   const ctx = {
     getPlugin: <T>(name: string): T | undefined =>
@@ -159,6 +171,7 @@ function makeHarness(options: HarnessOptions = {}) {
     spatialIndex,
     worldTransformCache: new WorldTransformCache(),
     requestRender: vi.fn(),
+    keyboard,
     textEditing,
     interactionTasks: new InteractionTaskScope(),
   };
@@ -168,6 +181,13 @@ function makeHarness(options: HarnessOptions = {}) {
 
   return {
     snapGuideStore,
+    emitKey: (type: 'keydown' | 'keyup', ctrlKey: boolean) => {
+      const event = new KeyboardEvent(type, { key: 'Control', ctrlKey });
+      for (const listener of type === 'keydown' ? keydowns : keyups)
+        listener(event);
+    },
+    keydowns,
+    keyups,
     handler,
     context: ctx as unknown as SharedEngineContext,
     graph,
@@ -2368,6 +2388,49 @@ describe('CreationHandler — drawing alignment boundaries', () => {
     },
   );
 
+  it.each([true, false])(
+    'reacts to stationary Control transitions, final bypass=%s',
+    async (bypass) => {
+      const h = setup();
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      h.emitKey('keydown', true);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== h.target.id,
+      )!;
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      expect(
+        h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+      ).toMatchObject({ width: 187, height: 88 });
+      if (!bypass) {
+        h.emitKey('keyup', false);
+        expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+      }
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      expect(h.graph.getNode(created.id)?.components.transform).toMatchObject({
+        width: bypass ? 187 : 190,
+        height: bypass ? 88 : 90,
+      });
+      expect(h.keydowns.size).toBe(0);
+      expect(h.keyups.size).toBe(0);
+    },
+  );
+
+  it.each(['remove', 'move'] as const)(
+    'invalidates stationary feedback when a target changes: %s',
+    async (change) => {
+      const h = setup();
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+      if (change === 'remove') h.graph.removeNode(h.target.id);
+      else h.graph.updateComponent(h.target.id, 'transform', { x: 400 });
+      h.snapGuideStore.update();
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+    },
+  );
+
   it('clears guides and uses raw geometry with Control, then resumes snapping', async () => {
     const h = setup();
     h.handler.onPointerDown(down(10, 10), h.canvas);
@@ -2480,6 +2543,38 @@ describe('CreationHandler — drawing alignment boundaries', () => {
 });
 
 describe('creation start snapping', () => {
+  it.each([
+    [100, 100],
+    [3, 0],
+  ])(
+    'qualifies outside parent and corner priority despite a closer protruding sibling at y%s',
+    (startY, expectedY) => {
+      const h = makeHarness();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      const sibling = createNode('rect', {
+        transform: { x: -4, y: startY, width: 30, height: 30, rotation: 0 },
+      });
+      h.graph.addNode(sibling, frame.id);
+      expect(
+        resolveCreationStart(
+          h.context,
+          { x: -4, y: startY },
+          createNode('rect'),
+          false,
+        ),
+      ).toMatchObject({
+        anchor: { x: 0, y: expectedY },
+        parentId: frame.id,
+        guides: expect.arrayContaining([
+          expect.objectContaining({ axis: 'x', value: 0, sourceId: frame.id }),
+        ]),
+      });
+    },
+  );
+
   it.each([
     [1, -4, -3, 0, 0, true],
     [1, -4, 100, 0, 100, true],

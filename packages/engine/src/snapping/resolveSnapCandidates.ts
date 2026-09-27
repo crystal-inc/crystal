@@ -55,7 +55,29 @@ export function resolveCandidateSet(
     string,
     { x: SnapCandidate[]; y: SnapCandidate[] }
   >();
-  for (const candidate of candidates) {
+  const admissible = candidates.filter((candidate) => {
+    const free = constraints?.freeEdges;
+    if (!free || candidate.movingKey.startsWith('center')) return true;
+    const horizontal = candidate.axis === 'x';
+    const extent = horizontal ? bounds.width : bounds.height;
+    const both = horizontal ? free.left && free.right : free.top && free.bottom;
+    const sign =
+      candidate.movingKey === 'left' || candidate.movingKey === 'top' ? -1 : 1;
+    const nextExtent = extent + candidate.offset * sign * (both ? 2 : 1);
+    const minimum = horizontal
+      ? constraints?.minimumSize?.width
+      : constraints?.minimumSize?.height;
+    if (nextExtent <= 0 || nextExtent < (minimum ?? 0)) return false;
+    if (constraints?.resizeCoupling === 'uniform' && extent > 0) {
+      const other = horizontal ? bounds.height : bounds.width;
+      const otherMinimum = horizontal
+        ? constraints.minimumSize?.height
+        : constraints.minimumSize?.width;
+      if ((other * nextExtent) / extent < (otherMinimum ?? 0)) return false;
+    }
+    return true;
+  });
+  for (const candidate of admissible) {
     const best = candidate.axis === 'x' ? bestX : bestY;
     if (
       !best ||
@@ -123,7 +145,7 @@ export function resolveCandidateSet(
   }
   const dx = corner?.dx ?? bestX?.offset ?? 0;
   const dy = corner?.dy ?? bestY?.offset ?? 0;
-  const matches = candidates
+  const matches = admissible
     .filter((candidate) => {
       const winner =
         candidate.axis === 'x' ? (cornerX ?? bestX) : (cornerY ?? bestY);

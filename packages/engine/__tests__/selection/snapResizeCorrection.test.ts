@@ -111,6 +111,74 @@ const NO_TARGETS: SnapTarget[] = [];
 const THRESHOLD = 6;
 
 describe('snapResizeCorrection', () => {
+  it.each([0, -2, 0.001])(
+    'rejects a corner at x%s that collapses or crosses the fixed edge',
+    (x) => {
+      const scope = scopeOf([
+        { id: 'a', x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+      ]);
+      const placements = placementsFor([scope], 'se', { x: -98, y: 0 });
+      const result = snapResizeCorrection(
+        placements,
+        getFreeEdges('se', false),
+        [
+          {
+            kind: 'object',
+            id: 'edge',
+            bounds: { x: 1, y: 200, width: 20, height: 20 },
+          },
+          {
+            kind: 'frame',
+            id: 'corner',
+            bounds: { x, y: 20, width: 50, height: 50 },
+          },
+        ],
+        5,
+      );
+      expect(landed(placements[0]!, result.correction, 'a').width).toBeCloseTo(
+        1,
+        9,
+      );
+      expect(result.guides).not.toContainEqual(
+        expect.objectContaining({ axis: 'x', sourceId: 'corner' }),
+      );
+    },
+  );
+
+  it.each(['free', 'uniform'] as const)(
+    'rejects collapse during centered %s resize',
+    (coupling) => {
+      const scope = scopeOf([
+        { id: 'a', x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      ]);
+      const placements = placementsFor(
+        [scope],
+        'se',
+        { x: -49, y: -49 },
+        'center',
+        coupling,
+      );
+      const result = snapResizeCorrection(
+        placements,
+        getFreeEdges('se', true),
+        [
+          {
+            kind: 'frame',
+            id: 'corner',
+            bounds: { x: 50, y: 50, width: 100, height: 100 },
+          },
+        ],
+        5,
+        coupling,
+      );
+      const box = landed(placements[0]!, result.correction, 'a');
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.height).toBeGreaterThan(0);
+      expect(box.x + box.width / 2).toBeCloseTo(50, 9);
+      expect(result.guides.every((guide) => guide.value === 50)).toBe(true);
+    },
+  );
+
   it('returns the identity and no guides when nothing is in range', () => {
     const scope = scopeOf([
       { id: 'a', x: 100, y: 50, width: 137, height: 61, rotation: 0 },
