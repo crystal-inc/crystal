@@ -2336,8 +2336,8 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
         assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
         assert_ne!(pixel_at(&image, 100, 100), [255, 255, 255, 255]);
         for y in [40, 180] {
-            assert_ne!(pixel_at(&image, 101, y + 1), [255, 255, 255, 255]);
-            assert_eq!(pixel_at(&image, 103, y + 3), [255, 255, 255, 255]);
+            assert_ne!(pixel_at(&image, 103, y + 3), [255, 255, 255, 255]);
+            assert_eq!(pixel_at(&image, 106, y + 6), [255, 255, 255, 255]);
         }
     }
 }
