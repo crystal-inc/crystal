@@ -193,6 +193,16 @@ export class CreationHandler extends BaseInputHandler {
   private config: ElementConfig | null = null;
   private snapSession: CreationSnapSession | null = null;
   private snapBypass = false;
+  private lastRawPoint: Point | null = null;
+  private unsubscribeKeys: (() => void)[] = [];
+
+  private readonly onModifierChange = (event: KeyboardEvent): void => {
+    const bypass = normalizeCanvasModifiers(event).snapBypass;
+    if (bypass === this.snapBypass) return;
+    this.snapBypass = bypass;
+    if (this.authoredCreation && this.lastRawPoint)
+      this.previewAuthoredGeometry(this.lastRawPoint);
+  };
   private startX = 0;
   private startY = 0;
   private authoredCreation: AuthoredCreationLifecycle | null = null;
@@ -269,6 +279,11 @@ export class CreationHandler extends BaseInputHandler {
     // Defer authored insertion until the pointer crosses the drag threshold.
     // A plain click keeps its discrete-placement behavior.
     this.tracker.begin(worldPoint);
+    this.lastRawPoint = worldPoint;
+    this.unsubscribeKeys = [
+      this.context.keyboard.onKeydown(this.onModifierChange),
+      this.context.keyboard.onKeyup(this.onModifierChange),
+    ];
     // The preview asks the commit's own placement rule about the would-be node.
     const parentId = this.resolveParent(() => this.buildCreationNode());
     this.insertionPreview = parentId
@@ -286,6 +301,7 @@ export class CreationHandler extends BaseInputHandler {
     this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
     this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
+    this.lastRawPoint = worldPoint;
     const drag = this.tracker.update(
       worldPoint,
       this.context.state.getViewport().scale,
@@ -1102,6 +1118,9 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private reset(): void {
+    for (const unsubscribe of this.unsubscribeKeys) unsubscribe();
+    this.unsubscribeKeys = [];
+    this.lastRawPoint = null;
     this.snapSession = null;
     this.snapBypass = false;
     this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();

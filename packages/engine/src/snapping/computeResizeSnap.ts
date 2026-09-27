@@ -1,5 +1,10 @@
 import type { Bounds } from '../geometry/types';
-import type { SnapTarget, FreeEdges, ResizeSnapResult } from './types';
+import type {
+  SnapTarget,
+  FreeEdges,
+  ResizeSnapResult,
+  SnapConstraints,
+} from './types';
 import { resolveSnapCandidates } from './resolveSnapCandidates';
 import { collectSnapRelations } from './collectSnapRelations';
 import { getSnapPoints } from './getSnapPoints';
@@ -10,11 +15,13 @@ export function computeResizeSnap(
   targets: SnapTarget[],
   threshold: number,
   coupling: 'free' | 'uniform' = 'free',
+  minimumSize?: SnapConstraints['minimumSize'],
 ): ResizeSnapResult {
   const movingPts = getSnapPoints(resizedBounds);
   const decision = resolveSnapCandidates(resizedBounds, targets, threshold, {
     freeEdges,
     resizeCoupling: coupling,
+    minimumSize,
   });
   const bestX = decision.matches.find((m) => m.axis === 'x') ?? null;
   const bestY = decision.matches.find((m) => m.axis === 'y') ?? null;

@@ -8,6 +8,7 @@ import {
   type Point,
 } from '../geometry';
 import { reconcileSnapGuides } from '../snapping/reconcileSnapGuides';
+import { MIN_RESIZE_SCALE } from './resizeScope';
 import { computeResizeSnap } from '../snapping/computeResizeSnap';
 import type { FreeEdges, SnapLine, SnapTarget } from '../snapping/types';
 import type { ScopePlacement } from './types';
@@ -65,6 +66,18 @@ export function snapResizeCorrection(
     targets,
     threshold,
     coupling,
+    {
+      width:
+        landed.width *
+        Math.max(
+          ...placements.map((p) => MIN_RESIZE_SCALE / Math.abs(p.matrix.a)),
+        ),
+      height:
+        landed.height *
+        Math.max(
+          ...placements.map((p) => MIN_RESIZE_SCALE / Math.abs(p.matrix.d)),
+        ),
+    },
   );
   if (coupling === 'uniform') {
     return uniformCorrection(landed, snapped.bounds, snapped.guides, freeEdges);
