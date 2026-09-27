@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { devStack, devStackEnv } from '../../../scripts/dev-stack.ts';
 import {
   assertNativeE2EArtifact,
+  createNativeDevProfile,
   createNativeWorktreeProfile,
   parseNativeLifecycleMode,
   resolveNativeE2EArtifact,
@@ -27,14 +29,33 @@ describe('native lifecycle', () => {
     });
   });
 
-  it('runs native dev with the shared worktree identity', async () => {
+  it('derives the dev app identity from the dev-stack slot', () => {
+    expect(createNativeDevProfile(devStack(0), 'com.crystal.design')).toEqual({
+      slot: 0,
+      identifier: 'com.crystal.design.dev.s0',
+      authScheme: 'crystal-auth-dev-s0',
+      appName: 'Crystal 3011',
+    });
+    expect(() => createNativeDevProfile(devStack(0), 'Not An Id')).toThrow(
+      /canonical bundle identifier/u,
+    );
+  });
+
+  it('runs native dev with the identity of its dev-stack slot', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
+    const mainWindow = { label: 'main', title: 'Crystal', width: 1200 };
+    const otherWindow = { label: 'inspector', title: 'Inspector' };
 
     await runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
-      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
-      realpath: () => '/canonical/worktree',
+      readFile: () =>
+        JSON.stringify({
+          identifier: 'com.crystal.design',
+          app: { windows: [mainWindow, otherWindow] },
+        }),
+      env: devStackEnv(devStack(1)),
+      worktreeLabel: () => 'feature/ports',
       tmpDirectory: '/tmp',
       signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
       uniqueId: () => 'test-install',
@@ -55,8 +76,8 @@ describe('native lifecycle', () => {
       {
         command: 'pnpm', args: ['build:frontend'], cwd: '/workspace/crystal/apps/native',
         env: {
-          VITE_API_URL: 'http://localhost:3011',
-          VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-898c3b4ab794',
+          VITE_API_URL: 'http://localhost:3111',
+          VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-s1',
           VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
         },
       },
@@ -65,33 +86,70 @@ describe('native lifecycle', () => {
         args: [
           'tauri', 'build', '--debug', '--no-sign', '--config',
           JSON.stringify({
-            identifier: 'com.crystal.design.dev.w898c3b4ab794',
+            identifier: 'com.crystal.design.dev.s1',
+            mainBinaryName: 'Crystal 3111',
             build: { devUrl: null },
-            bundle: { macOS: { infoPlist: '/tmp/crystal-dev-app-bundles/898c3b4ab794/Info.plist' } },
-            plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth-dev-898c3b4ab794'] } } },
+            app: {
+              windows: [
+                { ...mainWindow, title: 'Crystal 3111 · feature/ports' },
+                otherWindow,
+              ],
+            },
+            bundle: { macOS: { infoPlist: '/tmp/crystal-dev-app-bundles/s1/Info.plist' } },
+            plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth-dev-s1'] } } },
           }),
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
     ]);
-    expect(files).toContainEqual(expect.stringContaining('<string>crystal-auth-dev-898c3b4ab794</string>'));
-    expect(files).toContain('copy /workspace/crystal/apps/native/src-tauri/target/debug/bundle/macos/Crystal.app /Applications/.Crystal Dev 898c3b4ab794.test-install.staging.app');
-    expect(files).toContain('rename /Applications/Crystal Dev 898c3b4ab794.app /Applications/.Crystal Dev 898c3b4ab794.test-install.backup.app');
-    expect(files).toContain('rename /Applications/.Crystal Dev 898c3b4ab794.test-install.staging.app /Applications/Crystal Dev 898c3b4ab794.app');
+    const plist = files.find((event) => event.startsWith('write /tmp/crystal-dev-app-bundles/s1/Info.plist'));
+    expect(plist).toContain('<key>CFBundleName</key><string>Crystal 3111</string>');
+    expect(plist).toContain('<key>CFBundleDisplayName</key><string>Crystal 3111</string>');
+    expect(plist).toContain('<string>crystal-auth-dev-s1</string>');
+    expect(files).toContain('copy /workspace/crystal/apps/native/src-tauri/target/debug/bundle/macos/Crystal.app /Applications/.Crystal 3111.test-install.staging.app');
+    expect(files).toContain('rename /Applications/Crystal 3111.app /Applications/.Crystal 3111.test-install.backup.app');
+    expect(files).toContain('rename /Applications/.Crystal 3111.test-install.staging.app /Applications/Crystal 3111.app');
     expect(steps).toContainEqual({
       command: 'swift',
-      args: ['/workspace/crystal/apps/native/scripts/quit-worktree-app.swift', 'com.crystal.design.dev.w898c3b4ab794'],
+      args: ['/workspace/crystal/apps/native/scripts/quit-worktree-app.swift', 'com.crystal.design.dev.s1'],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
     expect(steps).toContainEqual({
       command: 'codesign',
-      args: ['--force', '--sign', 'Crystal Local Development', '/Applications/.Crystal Dev 898c3b4ab794.test-install.staging.app'],
+      args: ['--force', '--sign', 'Crystal Local Development', '/Applications/.Crystal 3111.test-install.staging.app'],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
     expect(steps.at(-1)).toEqual({
-      command: 'open', args: ['-W', '/Applications/Crystal Dev 898c3b4ab794.app'],
+      command: 'open', args: ['-W', '/Applications/Crystal 3111.app'],
       cwd: '/workspace/crystal/apps/native/src-tauri',
     });
+  });
+
+  it('runs a bare native dev on slot 0, the historical ports', async () => {
+    const steps: NativeProcessStep[] = [];
+    await runNativeLifecycle('dev', {
+      repoRoot: '/workspace/crystal',
+      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
+      env: {},
+      worktreeLabel: () => 'main',
+      signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
+      uniqueId: () => 'slot-zero',
+      makeDirectory: () => {},
+      writeFile: () => {},
+      copy: () => {},
+      remove: () => {},
+      rename: () => {},
+      run: (step) => {
+        steps.push(step);
+        return Promise.resolve();
+      },
+    });
+    expect(steps[1]?.env).toEqual({
+      VITE_API_URL: 'http://localhost:3011',
+      VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-s0',
+      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+    });
+    expect(steps.at(-1)?.args).toEqual(['-W', '/Applications/Crystal 3011.app']);
   });
 
   it('keeps the installed app when the staged signature fails', async () => {
@@ -102,7 +160,9 @@ describe('native lifecycle', () => {
       readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
       realpath: () => '/canonical/worktree',
       signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
+      worktreeLabel: () => 'main',
       uniqueId: () => 'failed-signature',
+      env: {},
       remove: (path) => files.push(`remove ${path}`),
       makeDirectory: () => {},
       writeFile: () => {},
@@ -114,21 +174,23 @@ describe('native lifecycle', () => {
         return Promise.resolve();
       },
     })).rejects.toThrow('signing failed');
-    expect(files.some((event) => event.includes('remove /Applications/Crystal Dev'))).toBe(false);
+    expect(files.some((event) => event === 'remove /Applications/Crystal 3011.app')).toBe(false);
     expect(files.some((event) => event.startsWith('rename '))).toBe(false);
     expect(steps).not.toContain('swift');
   });
 
   it('restores the previous app if promotion fails', async () => {
     const files: string[] = [];
-    const app = '/Applications/Crystal Dev 898c3b4ab794.app';
-    const backup = '/Applications/.Crystal Dev 898c3b4ab794.failed-promotion.backup.app';
+    const app = '/Applications/Crystal 3011.app';
+    const backup = '/Applications/.Crystal 3011.failed-promotion.backup.app';
     await expect(runNativeLifecycle('dev', {
       repoRoot: '/workspace/crystal',
       readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
       realpath: () => '/canonical/worktree',
       signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
       uniqueId: () => 'failed-promotion',
+      env: {},
+      worktreeLabel: () => 'main',
       exists: () => true,
       remove: (path) => files.push(`remove ${path}`),
       makeDirectory: () => {},
@@ -152,6 +214,7 @@ describe('native lifecycle', () => {
       readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
       realpath: () => '/canonical/worktree',
       signingIdentities: () => '0 valid identities found',
+      env: {},
       makeDirectory: () => {},
       writeFile: () => {},
       run: (step) => { steps.push(step); return Promise.resolve(); },
@@ -165,6 +228,7 @@ describe('native lifecycle', () => {
 
     await runNativeLifecycle('release', {
       repoRoot: '/workspace/crystal',
+      env: { VITE_API_URL: 'https://api.example.test' },
       readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
       realpath: () => '/canonical/worktree',
       tmpDirectory: '/tmp',
@@ -253,6 +317,30 @@ describe('native lifecycle', () => {
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
     ]);
+  });
+
+  it('points a local release build without VITE_API_URL at the dev stack', async () => {
+    const steps: NativeProcessStep[] = [];
+    await runNativeLifecycle('release', {
+      repoRoot: '/workspace/crystal',
+      env: devStackEnv(devStack(2)),
+      readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
+      realpath: () => '/canonical/worktree',
+      tmpDirectory: '/tmp',
+      remove: () => {},
+      makeDirectory: () => {},
+      copy: () => {},
+      run: (step) => {
+        steps.push(step);
+        return Promise.resolve();
+      },
+    });
+    expect(steps[1]).toEqual({
+      command: 'pnpm',
+      args: ['build:frontend'],
+      cwd: '/workspace/crystal/apps/native',
+      env: { VITE_API_URL: 'http://localhost:3211' },
+    });
   });
 
   it('describes the E2E artifact as a release build of the shared worktree profile', () => {

@@ -2,7 +2,7 @@
  * Headless Playwright gesture gate on the render-core editor (Task 9e.2b).
  *
  * Drives the REAL editor running on the forked Skia/Rust/WASM renderer
- * (`VITE_RENDER_CORE=1`) with real pointer/keyboard events and asserts each
+ * with real pointer/keyboard events and asserts each
  * committing gesture mutated the live `WorkspaceDoc`. A gesture that does NOT
  * mutate the doc is a real fork bug → the test FAILS (that's the point).
  *

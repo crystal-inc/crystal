@@ -76,7 +76,7 @@ describe('test-only embedded WebDriver', () => {
     expect(main).not.toMatch(/^import\s+['"]@wdio\/tauri-plugin['"]/m);
     expect(lib).toMatch(/config_mut\(\)[\s\S]*\.incognito\s*=\s*true/);
     expect(lib).toMatch(
-      /any\(debug_assertions, feature = "e2e-runtime"\)[\s\S]*validate_worktree_identifier/,
+      /any\(debug_assertions, feature = "e2e-runtime"\)[\s\S]*validate_runtime_identifier/,
     );
     expect(existsSync(resolve(tauriRoot, 'src/dev_runtime.rs'))).toBe(false);
     expect(existsSync(resolve(tauriRoot, 'src/e2e_runtime.rs'))).toBe(false);

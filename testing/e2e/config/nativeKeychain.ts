@@ -3,8 +3,8 @@ import { execFile } from 'node:child_process';
 /**
  * The Keychain entry the packaged app keeps its refresh token in: service = the app's bundle
  * identifier, account = this name (`tauri-plugin-crystal-credentials`, `keychain.rs`). The E2E
- * build runs under the worktree's persistent development identifier — the same one `native:dev`
- * uses — so a session a run left behind would still be in the developer's Keychain tomorrow.
+ * build runs under the worktree's persistent identifier, so a session a run left behind would
+ * still be in the developer's login Keychain tomorrow.
  */
 export const NATIVE_REFRESH_TOKEN_ACCOUNT = 'refresh-token';
 

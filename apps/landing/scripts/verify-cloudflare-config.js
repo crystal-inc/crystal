@@ -33,7 +33,7 @@ assert.equal(
 );
 assert.equal(
   packageJson.scripts['verify:cloudflare:built'],
-  'node scripts/verify-cloudflare-config.mjs --built',
+  'node scripts/verify-cloudflare-config.js --built',
 );
 assert.equal(packageJson.dependencies.vinext, '1.0.0-beta.9');
 assert.equal(packageJson.dependencies['@vinext/cloudflare'], '1.0.0-beta.7');
