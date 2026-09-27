@@ -32,7 +32,9 @@ import { DESIGN_AGENT_FIXTURE_SCENARIOS } from '../../harness/design-agent/fixtu
 import {
   ALL_PRODUCT_SPECS,
   AUTH_SPECS,
+  AUTOCOMPLETE_SPECS,
   DESIGN_AGENT_SPECS,
+  FILE_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
   LIVE_AI_SPEC,
@@ -173,6 +175,8 @@ test('creation profile metadata and explicit native gates are registered', () =>
     'specs/auth/sign-up-journey.e2e.ts',
     ...TRANSFORM_SPECS,
     'specs/editor/auto-layout/auto-layout.conformance.e2e.ts',
+    ...FILE_SPECS,
+    ...AUTOCOMPLETE_SPECS,
   ]);
 
   const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);

@@ -79,6 +79,7 @@ describe('native lifecycle', () => {
           VITE_API_URL: 'http://localhost:3111',
           VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-s1',
           VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+          NODE_ENV: 'development',
         },
       },
       {
@@ -148,6 +149,7 @@ describe('native lifecycle', () => {
       VITE_API_URL: 'http://localhost:3011',
       VITE_NATIVE_AUTH_SCHEME: 'crystal-auth-dev-s0',
       VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+      NODE_ENV: 'development',
     });
     expect(steps.at(-1)?.args).toEqual(['-W', '/Applications/Crystal 3011.app']);
   });

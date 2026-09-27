@@ -1,4 +1,5 @@
 import { DesignApprovalModeSelect } from '@/features/design-agent/ui/DesignApprovalModeSelect';
+import { DesignAuthoringModeSelect } from '@/features/design-agent/ui/DesignAuthoringModeSelect';
 import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
 import { useDesignRunWorkspacePanel } from '@/features/design-agent/composition/DesignRunWorkspaceProvider';
 import { useDesignRunConversationBinding } from '@/features/design-agent/runtime/designRunConversationOwnership';
@@ -512,9 +513,10 @@ export function AiChatSpace({
         <AiChatInput
           id='editor-ai-chat-composer'
           attachmentActions={
-            <DesignApprovalModeSelect
-              disabled={runStarted || submissionKind !== null || childSelected}
-            />
+            <div className='flex items-center gap-1'>
+              <DesignAuthoringModeSelect />
+              <DesignApprovalModeSelect />
+            </div>
           }
           value={value}
           previousValue={latestUserMessage(task)}
@@ -564,7 +566,7 @@ export function AiChatSpace({
         <div
           role='status'
           aria-label='Drop files to attach'
-          className='pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
+          className='pointer-events-none absolute inset-2 z-[70] flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
         >
           <span className='rounded-[12px] bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
             Drop files to attach

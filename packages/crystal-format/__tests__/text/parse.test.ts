@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { childrenOf } from '../../src/model/document';
+import { parse } from '../../src/text/parse';
+
+const FULL = `<Crystal version="1" baseFontSize={16}>
+  <Tokens id="core" name="Core">
+    color.brand: color = "#5b6cff"
+  </Tokens>
+  <Themes>
+    <ThemeGroup id="mode" name="Mode" active="light">
+      <Theme id="light" name="Light" sets={{"core":"enabled"}} />
+    </ThemeGroup>
+  </Themes>
+  <Page id="p1" name="Home">
+    <Frame id="hero" name="Hero" x={0} y={0} w={1440} h={720} fill="#0b1020" layout="column" gap={24} padding={48}>
+      <Text id="hero.title" name="Title" x={48} y={48} w={800} h={64}>
+        Write <b>together</b>
+      </Text>
+      <Instance id="hero.cta" name="CTA" x={48} y={160} w={160} h={48} of="Button/Primary" ofSet="Button" />
+    </Frame>
+    {/* collapsed */}
+    <Rect id="r" name="R" x={10} y={10} w={5} h={5} />
+  </Page>
+</Crystal>
+`;
+
+describe('parse (strict)', () => {
+  it('parses a full document into pages, tokens, themes and ordered nodes', () => {
+    const { doc, diagnostics, ok } = parse(FULL, { mode: 'strict' });
+    expect(diagnostics).toEqual([]);
+    expect(ok).toBe(true);
+    expect(doc.baseFontSize).toBe(16);
+    expect(doc.pages).toEqual([{ id: 'p1', name: 'Home' }]);
+    expect(doc.tokenSets).toEqual([{ id: 'core', name: 'Core', status: 'enabled', tokens: [{ path: 'color.brand', type: 'color', value: { type: 'color', source: '#5b6cff' } }] }]);
+    expect(doc.themeGroups).toEqual([{ id: 'mode', name: 'Mode', activeThemeId: 'light', themes: [{ id: 'light', name: 'Light', sets: { core: 'enabled' } }] }]);
+    expect(childrenOf(doc, 'page:p1')).toEqual(['hero', 'r']);
+    expect(childrenOf(doc, 'node:hero')).toEqual(['hero.title', 'hero.cta']);
+    const hero = doc.nodes.get('hero')!;
+    expect(hero).toMatchObject({ type: 'frame', pageId: 'p1', parentId: null, attrs: { name: 'Hero', fill: '#0b1020', layout: 'column', gap: 24, padding: 48 } });
+    expect(doc.nodes.get('hero.cta')).toMatchObject({ type: 'frame', attrs: { of: 'Button/Primary', ofSet: 'Button' } });
+    expect(doc.nodes.get('hero.title')?.text).toEqual({
+      type: 'doc',
+      content: [{ type: 'paragraph', attrs: { textAlign: 'left', paragraphSpacing: 0, paragraphIndent: 0 }, content: [
+        { type: 'text', text: 'Write ' },
+        { type: 'text', text: 'together', marks: [{ type: 'fontWeight', attrs: { value: 700, tokenRef: null } }] },
+      ] }],
+    });
+  });
+
+  it('reports unknown tags, unknown attrs, invalid attrs and duplicate ids with positions', () => {
+    const text = `<Crystal version="1"><Page id="p" name="P">
+  <Blob id="b" name="B" x={0} y={0} w={1} h={1} />
+  <Rect id="r" name="R" x={0} y={0} w={1} h={1} bogus={1} opacity="high" />
+  <Rect id="r" name="R2" x={0} y={0} w={1} h={1} />
+</Page></Crystal>`;
+    const { diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    expect(diagnostics.map((d) => [d.code, d.line])).toEqual([
+      ['unknown-tag', 2],
+      ['unknown-attr', 3],
+      ['invalid-attr', 3],
+      ['duplicate-id', 4],
+    ]);
+    expect(diagnostics[2]).toMatchObject({ nodeId: 'r', attr: 'opacity' });
+  });
+
+  it('reports token line errors with the line number', () => {
+    const text = `<Crystal version="1"><Tokens id="c" name="C">\n  color.x = "#fff"\n</Tokens></Crystal>`;
+    const { diagnostics } = parse(text, { mode: 'strict' });
+    expect(diagnostics).toEqual([expect.objectContaining({ code: 'token', line: 2 })]);
+  });
+});
+
+describe('parse (lenient)', () => {
+  it('parses a fragment against an anchor', () => {
+    const { doc, ok } = parse('<Rect id="a" x={1} y={2} w={3} h={4} />\n<Rect id="b" x={1} y={2} w={3} h={4} />', {
+      mode: 'lenient',
+      fragment: { pageId: 'p1', parentId: 'hero' },
+    });
+    expect(ok).toBe(true);
+    expect(childrenOf(doc, 'node:hero')).toEqual(['a', 'b']);
+    expect(doc.nodes.get('a')).toMatchObject({ pageId: 'p1', parentId: 'hero', attrs: { name: 'Rectangle' } });
+  });
+
+  it('keeps everything before a truncated tail and reports it', () => {
+    const { doc, diagnostics, ok } = parse('<Rect id="a" x={1} y={2} w={3} h={4} />\n<Text id="t" x={4', {
+      mode: 'lenient',
+      fragment: { pageId: 'p', parentId: null },
+    });
+    expect(ok).toBe(true);
+    expect([...doc.nodes.keys()]).toEqual(['a']);
+    expect(diagnostics.map((d) => d.code)).toContain('truncated');
+  });
+
+  it('generates missing ids, renames duplicates and drops invalid attributes', () => {
+    const { doc, diagnostics } = parse('<Rect x=1 y=2 w=3 h=4 opacity="high" /><Rect id="x" x={0} y={0} w={1} h={1} /><Rect id="x" x={0} y={0} w={1} h={1} />', {
+      mode: 'lenient',
+      fragment: { pageId: 'p', parentId: null },
+    });
+    expect(doc.nodes.size).toBe(3);
+    expect(new Set(doc.nodes.keys()).size).toBe(3);
+    const first = [...doc.nodes.values()][0]!;
+    expect(first.attrs).toEqual({ name: 'Rectangle', x: 1, y: 2, w: 3, h: 4 });
+    expect(diagnostics.map((d) => d.code).sort()).toEqual(['duplicate-id', 'invalid-attr', 'missing-id']);
+  });
+
+  it('never throws on garbage', () => {
+    expect(() => parse('<<<>>> {/* unterminated <Rect', { mode: 'lenient', fragment: { pageId: 'p', parentId: null } })).not.toThrow();
+  });
+});
+
+describe('parse (structure diagnostics)', () => {
+  it('matches a closing tag by tag name, not just frame kind, and reports every frame it force-closes along the way', () => {
+    const text = `<Crystal version="1"><Page id="p"><Frame id="f"><Rect id="r"></Frame><Rect id="s"/></Page></Crystal>`;
+    const { doc, diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    // </Frame> must close the <Frame>, not the innermost open <Rect> it happens to sit
+    // nearest to — so "s" lands as a page root, not a child of "f".
+    expect(childrenOf(doc, 'page:p')).toEqual(['f', 's']);
+    expect(diagnostics).toEqual([expect.objectContaining({ code: 'structure', message: 'unclosed <Rect>', nodeId: 'r' })]);
+  });
+
+  it('never pops a fragment anchor: a stray closing tag inside a fragment is reported and ignored', () => {
+    const { doc, diagnostics, ok } = parse('</Frame><Rect id="a" x={1} y={2} w={3} h={4} />', {
+      mode: 'lenient',
+      fragment: { pageId: 'p1', parentId: 'hero' },
+    });
+    expect(ok).toBe(true);
+    expect(childrenOf(doc, 'node:hero')).toEqual(['a']);
+    expect(diagnostics).toEqual([expect.objectContaining({ code: 'structure', message: 'unexpected </Frame>' })]);
+  });
+
+  it("does not leak a rejected node's subtree into the document under a placeholder id", () => {
+    const text = `<Crystal version="1"><Page id="p"><Frame id="a"></Frame><Frame id="a"><Rect id="c" x={0} y={0} w={1} h={1} /></Frame></Page></Crystal>`;
+    const { doc, diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    expect(doc.nodes.has('c')).toBe(false);
+    expect([...doc.childOrder.keys()].some((key) => key.startsWith('node:__rejected'))).toBe(false);
+    expect(diagnostics).toEqual([
+      expect.objectContaining({ code: 'duplicate-id', nodeId: 'a' }),
+      expect.objectContaining({ code: 'structure', message: expect.stringContaining('<Rect>') }),
+    ]);
+  });
+
+  it('reports a misnested <Page> (not directly under <Crystal>) instead of silently accepting it', () => {
+    const text = `<Frame id="f"><Page id="q"><Rect id="r"/></Page></Frame>`;
+    const { diagnostics, ok } = parse(text, { mode: 'strict' });
+    expect(ok).toBe(false);
+    expect(diagnostics.some((d) => d.code === 'structure' && d.message.includes('<Page>'))).toBe(true);
+  });
+
+  it('an open node tag with no <Page> and no fragment never throws, and is reported rather than silently dropped', () => {
+    const result = () => parse('<Rect id="x" x={0} y={0} w={1} h={1}>', { mode: 'lenient' });
+    expect(result).not.toThrow();
+    const { doc, diagnostics, ok } = result();
+    expect(doc.nodes.size).toBe(0);
+    expect(ok).toBe(false);
+    expect(diagnostics.some((d) => d.code === 'structure')).toBe(true);
+  });
+});
+
+describe('lenient repair re-validates after dropping', () => {
+  const wrap = (body: string) => `<Crystal version="1" baseFontSize={16}>\n  <Page id="p1" name="Home">\n${body}\n  </Page>\n</Crystal>\n`;
+
+  it('drops only a bad companion and keeps the node and its children', () => {
+    const { doc, diagnostics } = parse(wrap('    <Frame id="f" x={0} y={0} w={100} h={100} layout="column" gap="big">\n      <Rect id="c" x={0} y={0} w={10} h={10} />\n    </Frame>'), { mode: 'lenient' });
+    expect(diagnostics.map((d) => [d.code, d.nodeId, d.attr])).toEqual([['invalid-attr', 'f', 'gap']]);
+    expect(doc.nodes.get('f')?.attrs).toMatchObject({ layout: 'column' });
+    expect(doc.nodes.get('f')?.attrs).not.toHaveProperty('gap');
+    expect(childrenOf(doc, 'node:f')).toEqual(['c']);
+  });
+
+  it('drops companions orphaned by a dropped primary, each reported once', () => {
+    const { doc, diagnostics } = parse(wrap('    <Frame id="f" x={0} y={0} w={100} h={100} layout="diagonal" gap={4} padding={8} />'), { mode: 'lenient' });
+    expect(diagnostics.map((d) => d.attr).sort()).toEqual(['gap', 'layout', 'padding']);
+    const attrs = doc.nodes.get('f')!.attrs;
+    expect(attrs).not.toHaveProperty('layout');
+    expect(attrs).not.toHaveProperty('gap');
+    expect(attrs).not.toHaveProperty('padding');
+  });
+});
+
+describe('parse scales linearly', () => {
+  it('parses a flat 10 000-node page well under the quadratic cost (measured ~50 ms here; ~2.6 s before)', () => {
+    let body = '';
+    for (let i = 0; i < 10_000; i += 1) body += `    <Rect id="r${i}" x={${i}} y={0} w={10} h={10} />\n`;
+    const text = `<Crystal version="1" baseFontSize={16}>\n  <Page id="p" name="P">\n${body}  </Page>\n</Crystal>\n`;
+    let best = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run += 1) {
+      const started = performance.now();
+      const { doc, diagnostics } = parse(text, { mode: 'strict' });
+      best = Math.min(best, performance.now() - started);
+      expect(diagnostics).toEqual([]);
+      expect(childrenOf(doc, 'page:p')).toHaveLength(10_000);
+    }
+    expect(best).toBeLessThan(500);
+  });
+});
+

@@ -11,5 +11,6 @@ export interface WorkspaceActionItemsModel {
   onRename(): void;
   onMove(): void;
   onShowProject(): void;
+  onExport(): void;
   onTrash(): void;
 }

@@ -12,6 +12,10 @@ import {
   createClipboard,
   type ClipboardHarness,
 } from "./core/clipboard.ts";
+import {
+  createAutocomplete,
+  type AutocompleteHarness,
+} from "./core/autocomplete.ts";
 
 export { createCandidateRenderHarness } from './candidate-render/candidateRender.ts';
 
@@ -19,6 +23,7 @@ export interface Harness {
   readonly app: AppHarness;
   readonly editor: EditorHarness;
   readonly clipboard: ClipboardHarness;
+  readonly autocomplete: AutocompleteHarness;
   readonly input: Input;
   readonly target: Readonly<E2ETarget>;
   readonly automationProfile: Readonly<AutomationProfile>;
@@ -44,6 +49,7 @@ export function createHarness(): Harness {
     app: createApp(target, automationProfile, input),
     editor: createEditor(target, automationProfile, input, execution),
     clipboard: createClipboard(target, automationProfile, input),
+    autocomplete: createAutocomplete(target, automationProfile, input),
     input,
     target,
     automationProfile,

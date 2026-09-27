@@ -53,6 +53,8 @@ export function snapshot(
     requestId: 'request-1',
     workspaceId: 'workspace-1',
     documentId: 'document-1',
+    ownedRootIds: [],
+    lastAppliedServerSequence: null,
     status: 'CREATED',
     fences: fences(),
     snapshotSequence: 0,

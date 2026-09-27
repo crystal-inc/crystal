@@ -299,6 +299,31 @@ only these public lifecycle journeys.
 
 ---
 
+## editor / file — a design leaving and re-entering as .crystal
+
+Web only: the journey crosses the browser's file transport — a hidden upload
+input on the way in and a download on the way out. The committed input is
+`fixtures/documents/round-trip.crystal`, written by
+`scripts/writeCrystalFixture.ts`.
+
+| test | what it checks |
+| --- | --- |
+| `FILE-CRYSTAL-001 — a committed .crystal imports as a new workspace whose layers are selectable, and Export .crystal writes a file of that name` | importing the file from the project page opens it as a new workspace named after the file, a layer inside it can be selected, and Export .crystal from the editor's crumbs downloads a `.crystal` container under the workspace's name |
+
+---
+
+## editor / autocomplete — a suggestion becoming a layer
+
+Web only: the provider is replaced through the E2E bridge's hidden controls with
+one that answers every request with a staged reply, so the suggestion is
+deterministic and no model is called.
+
+| test | what it checks |
+| --- | --- |
+| `AUTO-001 — a staged completion appears as a ghost and Tab commits it as a sibling` | a staged provider reply is previewed as a ghost after creating a rectangle, and Tab commits it as the next sibling with its own name, selected and listed above the rectangle in the layers panel |
+
+---
+
 ## editor / tokens — every Token type, every reachable property
 
 The suite a designer's own hands would run: found a Set, write a Token, choose a

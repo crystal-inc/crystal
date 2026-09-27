@@ -13,7 +13,19 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { createNode } from '@repo/engine/nodes';
+import { createDesignRunViewState } from '@/features/design-agent/runtime/designRunReducer';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import {
+  agentOriginFor,
+  releaseAgentOrigins,
+} from '@/features/editor/core/workspace/agentOrigins';
+import { snapshot as runSnapshot } from '../_eventFixtures';
 import {
   DesignRunApplicationProvider,
   DesignRunWorkspaceProvider,
@@ -1038,7 +1050,10 @@ it('labels undispatched sections as not started even when progress is stale', ()
 it('does not duplicate Pause and Stop controls even when the server grants them', () => {
   const { dispatchCommand } = mount({
     state: state({
-      viewState: view({ status: 'GENERATING', allowedCommands: ['PAUSE', 'CANCEL'] }),
+      viewState: view({
+        status: 'GENERATING',
+        allowedCommands: ['PAUSE', 'CANCEL'],
+      }),
     }),
   });
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
@@ -1054,116 +1069,125 @@ it('does not expose Stop when the server does not grant CANCEL', () => {
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
 });
 
-it.each([undefined, 'canvas'] as const)('shows only the design progress card with native workKind %s and retains stopped sections', (workKind) => {
-  const agentRun = runningAgentRun('root', {
-    root: agentNode({
-      id: 'root',
-      parentId: null,
-      label: 'Root',
-      transcript: [
+it.each([undefined, 'canvas'] as const)(
+  'shows only the design progress card with native workKind %s and retains stopped sections',
+  (workKind) => {
+    const agentRun = runningAgentRun('root', {
+      root: agentNode({
+        id: 'root',
+        parentId: null,
+        label: 'Root',
+        transcript: [
+          {
+            kind: 'delegation',
+            id: 'delegate',
+            childNodeIds: ['canvas'],
+            label: 'Design',
+            status: 'in-progress',
+          },
+        ],
+      }),
+      canvas: {
+        ...agentNode({
+          id: 'canvas',
+          parentId: 'root',
+          label: '/root/netflix_canvas',
+        }),
+        workKind,
+      },
+    });
+    const progress = {
+      stage: 'GENERATING',
+      message: 'Building design regions',
+      completedWorkUnits: 1,
+      totalWorkUnits: 4,
+      waitingReason: null,
+      observedAt: '2026-09-20T20:42:00.000Z',
+      workUnits: [
         {
-          kind: 'delegation',
-          id: 'delegate',
-          childNodeIds: ['canvas'],
-          label: 'Design',
-          status: 'in-progress',
+          workUnitId: 'shell',
+          label: 'Page structure',
+          status: 'COMPLETED',
+          scope: 'Design',
+          branchId: 'branch',
+        },
+        {
+          workUnitId: 'nav',
+          label: 'Navigation',
+          status: 'RUNNING',
+          scope: 'Navigation',
+          branchId: 'branch',
+        },
+        {
+          workUnitId: 'hero',
+          label: 'Cinematic hero',
+          status: 'FAILED',
+          scope: 'Hero',
+          branchId: 'branch',
+        },
+        {
+          workUnitId: 'content',
+          label: 'Content rows',
+          status: 'QUEUED',
+          scope: 'Content',
+          branchId: 'branch',
         },
       ],
-    }),
-    canvas: {
-      ...agentNode({
-        id: 'canvas',
-        parentId: 'root',
-        label: '/root/netflix_canvas',
-      }),
-      workKind,
-    },
-  });
-  const progress = {
-    stage: 'GENERATING',
-    message: 'Building design regions',
-    completedWorkUnits: 1,
-    totalWorkUnits: 4,
-    waitingReason: null,
-    observedAt: '2026-09-20T20:42:00.000Z',
-    workUnits: [
-      {
-        workUnitId: 'shell',
-        label: 'Page structure',
-        status: 'COMPLETED',
-        scope: 'Design',
-        branchId: 'branch',
-      },
-      {
-        workUnitId: 'nav',
-        label: 'Navigation',
-        status: 'RUNNING',
-        scope: 'Navigation',
-        branchId: 'branch',
-      },
-      {
-        workUnitId: 'hero',
-        label: 'Cinematic hero',
-        status: 'FAILED',
-        scope: 'Hero',
-        branchId: 'branch',
-      },
-      {
-        workUnitId: 'content',
-        label: 'Content rows',
-        status: 'QUEUED',
-        scope: 'Content',
-        branchId: 'branch',
-      },
-    ],
-  };
-  const generating = view({
-    status: 'GENERATING',
-    activity: { fresh: true, stage: 'GENERATING', scope: 'Design', progress },
-  });
-  const mounted = mount({
-    conversationId: 'chat',
-    agentRun,
-    state: state({ viewState: generating }),
-  });
-  act(() =>
-    bindDesignRunConversation(mounted.session, 'run-1', 'chat', 'run-root'),
-  );
-  const card = screen.getByRole('region', { name: 'Design run activity' });
-  expect(screen.queryByText('Canvas coordinator')).toBeNull();
-  expect(screen.queryByText('/root/netflix_canvas')).toBeNull();
-  expect(
-    within(card).getByRole('list', { name: 'Section authors' }),
-  ).toBeTruthy();
-  expect(within(card).getByText('1 section author working')).toBeTruthy();
-  expect(screen.queryByRole('status', { name: '1 agent working' })).toBeNull();
-  expect(screen.getAllByText('Building design regions')).toHaveLength(1);
+    };
+    const generating = view({
+      status: 'GENERATING',
+      activity: { fresh: true, stage: 'GENERATING', scope: 'Design', progress },
+    });
+    const mounted = mount({
+      conversationId: 'chat',
+      agentRun,
+      state: state({ viewState: generating }),
+    });
+    act(() =>
+      bindDesignRunConversation(mounted.session, 'run-1', 'chat', 'run-root'),
+    );
+    const card = screen.getByRole('region', { name: 'Design run activity' });
+    expect(screen.queryByText('Canvas coordinator')).toBeNull();
+    expect(screen.queryByText('/root/netflix_canvas')).toBeNull();
+    expect(
+      within(card).getByRole('list', { name: 'Section authors' }),
+    ).toBeTruthy();
+    expect(within(card).getByText('1 section author working')).toBeTruthy();
+    expect(
+      screen.queryByRole('status', { name: '1 agent working' }),
+    ).toBeNull();
+    expect(screen.getAllByText('Building design regions')).toHaveLength(1);
 
-  act(() =>
-    mounted.updateState({
-      viewState: view({
-        ...generating,
-        outcome: {
-          code: 'LIVE_APPLIED',
-          payload: { stopReason: 'PROVIDER_DISPATCH_RUN_BUDGET_UNAVAILABLE' },
-        },
+    act(() =>
+      mounted.updateState({
+        viewState: view({
+          ...generating,
+          outcome: {
+            code: 'LIVE_APPLIED',
+            payload: { stopReason: 'PROVIDER_DISPATCH_RUN_BUDGET_UNAVAILABLE' },
+          },
+        }),
       }),
-    }),
-  );
-  const result = screen.getByRole('region', {
-    name: 'Design run result',
-  });
-  expect(
-    within(result).getByText('Work stopped · saved layers retained'),
-  ).toBeTruthy();
-  expect(within(result).getByText('Stopped')).toBeTruthy();
-  expect(within(result).getByText('Failed')).toBeTruthy();
-  expect(within(result).getByText('Not started')).toBeTruthy();
-  expect(within(result).queryByText('Working')).toBeNull();
-  expect(result.querySelector('.animate-spin')).toBeNull();
-  expect(within(result).queryByRole('button', { name: 'Dismiss' })).toBeNull();
-  expect(within(result).getByText('Canvas design').closest('details')?.open).toBe(false);
-});
+    );
+    const result = screen.getByRole('region', {
+      name: 'Design run result',
+    });
+    expect(
+      within(result).getByText('Work stopped · saved layers retained'),
+    ).toBeTruthy();
+    expect(within(result).getByText('Stopped')).toBeTruthy();
+    expect(within(result).getByText('Failed')).toBeTruthy();
+    expect(within(result).getByText('Not started')).toBeTruthy();
+    expect(within(result).queryByText('Working')).toBeNull();
+    expect(result.querySelector('.animate-spin')).toBeNull();
+    expect(
+      within(result).queryByRole('button', { name: 'Dismiss' }),
+    ).toBeNull();
+    expect(
+      within(result).getByText('Canvas design').closest('details')?.open,
+    ).toBe(false);
+  },
+);
 
 it('restores the exact native run binding after reload and removes it when the durable run changes', () => {
   const agentRun = runningAgentRun('root', {
@@ -1215,4 +1239,136 @@ it('restores the exact native run binding after reload and removes it when the d
     screen.queryByRole('region', { name: 'Design run activity' }),
   ).toBeNull();
   expect(screen.getByRole('status', { name: '1 agent working' })).toBeTruthy();
+});
+
+describe('DesignRunConversationReview for a crystal run', () => {
+  let doc: WorkspaceDoc;
+  let detachScene: () => void;
+
+  const frame = (id: string, name: string) => ({
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    }),
+    id,
+    name,
+  });
+
+  const crystalView = (overrides: Parameters<typeof runSnapshot>[0] = {}) => ({
+    ...createDesignRunViewState(
+      runSnapshot({
+        status: 'GENERATING',
+        authoring: 'crystal',
+        ownedRootIds: ['hero'],
+        allowedCommands: ['PAUSE', 'CANCEL', 'GRANT_OWNERSHIP'],
+        ...overrides,
+      }),
+    ),
+    steps: [
+      {
+        sequence: 2,
+        stepId: 'step-1',
+        tool: 'insert' as const,
+        label: 'Agent: insert Hero',
+        affectedIds: ['hero'],
+        createdRootIds: [],
+        serverSequence: 8,
+        overriddenByUser: [],
+      },
+    ],
+  });
+
+  beforeEach(async () => {
+    doc = await WorkspaceTesting.open({ workspaceId: 'document-1' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode(frame('hero', 'Hero'), null);
+    graph.addNode(frame('pricing', 'Pricing'), null);
+    setCurrentDoc(doc);
+    detachScene = attachSceneGraph(graph);
+    // One of the run's steps, on this document's undo stack.
+    const origin = agentOriginFor(doc, 'run-1', 'Agent: insert Hero');
+    doc.undo.stopCapturing();
+    doc.ydoc.transact(
+      () => graph.addNode(frame('card', 'Card'), 'hero'),
+      origin,
+    );
+    doc.undo.stopCapturing();
+  });
+
+  afterEach(async () => {
+    cleanup();
+    detachScene();
+    useSelectionStore.setState(useSelectionStore.getInitialState());
+    setCurrentDoc(null);
+    releaseAgentOrigins(doc);
+    await doc.destroy();
+  });
+
+  it('shows the timeline, grants the selected frame and undoes the run from the conversation', async () => {
+    const user = userEvent.setup();
+    useSelectionStore.getState().select({ kind: 'node', nodeId: 'pricing' });
+    const { dispatchCommand } = mount({
+      state: state({ viewState: crystalView() }),
+    });
+
+    const timeline = screen.getByRole('region', { name: 'Run timeline' });
+    expect(
+      within(timeline).getByRole('list', { name: 'Run steps' }).textContent,
+    ).toBe('Agent: insert Hero');
+    expect(screen.getByRole('list', { name: 'Owned frames' }).textContent).toBe(
+      'Hero',
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Give the agent this frame' }),
+    );
+    expect(dispatchCommand).toHaveBeenCalledWith({
+      kind: 'GRANT_OWNERSHIP',
+      rootIds: ['pricing'],
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Undo run' }));
+    expect(doc.getPages()[0]!.sceneGraph.getNode('card')).toBeUndefined();
+  });
+
+  it('keeps the timeline and Undo run once the run has ended', () => {
+    mount({
+      state: state({
+        phase: 'TERMINAL',
+        viewState: {
+          ...crystalView({ allowedCommands: [] }),
+          outcome: {
+            code: 'CRYSTAL_APPLIED',
+            payload: {
+              kind: 'CRYSTAL_APPLICATION',
+              createdRootIds: [],
+              steps: 1,
+              lastAppliedServerSequence: 8,
+              stateHash: digest('8'),
+              stopReason: 'completed',
+            },
+          },
+        } as unknown as NonNullable<DesignRunSessionStateV2['viewState']>,
+      }),
+    });
+
+    expect(screen.getByRole('region', { name: 'Run timeline' })).toBeTruthy();
+    expect(
+      (screen.getByRole('button', { name: 'Undo run' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(
+      (
+        screen.getByRole('button', {
+          name: 'Give the agent this frame',
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it('shows none of it for a candidate run', () => {
+    mount({ state: state({ viewState: view({ status: 'GENERATING' }) }) });
+    expect(screen.queryByRole('region', { name: 'Run timeline' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Run ownership' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo run' })).toBeNull();
+  });
 });

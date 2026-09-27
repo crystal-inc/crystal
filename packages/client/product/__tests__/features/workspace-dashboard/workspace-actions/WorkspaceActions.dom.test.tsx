@@ -8,18 +8,23 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { clearAllToasts } from '@repo/ui-kit/feedback/notify';
-import type {
-  MoveWorkspaceInput,
-  Project,
-  ProjectId,
-  RenameWorkspaceInput,
-  TeamId,
-  WorkspaceCatalog,
-  WorkspaceId,
-  WorkspaceQuery,
-  WorkspaceSummary,
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
+import {
+  WorkspaceDoc,
+  workspaceDbName,
+  type MoveWorkspaceInput,
+  type Project,
+  type ProjectId,
+  type RenameWorkspaceInput,
+  type TeamId,
+  type WorkspaceCatalog,
+  type WorkspaceId,
+  type WorkspaceQuery,
+  type WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -28,6 +33,7 @@ import {
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
 import { signedInProductAuth } from '../../auth/_testProductRuntime';
+import { save } from '../../../_setup/clientHost';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -38,6 +44,25 @@ const editorScreen = vi.hoisted(() =>
 vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
+
+// A spy over the REAL export: the card's call is observable, and a case can
+// still stub one outcome with `mockRejectedValueOnce`. The implementation is
+// given at creation, so `vi.restoreAllMocks()` restores it rather than
+// stripping it.
+const mocks = vi.hoisted(() => ({
+  exportCrystalWorkspace: undefined as unknown as Mock<
+    typeof import('@/features/crystal-file/exportCrystal').exportCrystalWorkspace
+  >,
+}));
+
+vi.mock('@/features/crystal-file/exportCrystal', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/features/crystal-file/exportCrystal')
+    >();
+  mocks.exportCrystalWorkspace = vi.fn(actual.exportCrystalWorkspace);
+  return { ...actual, exportCrystalWorkspace: mocks.exportCrystalWorkspace };
+});
 
 const launchId = 'launch-project' as ProjectId;
 const archiveId = 'archive-project' as ProjectId;
@@ -224,6 +249,30 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+const openedWorkspaceIds = new Set<string>();
+
+/** Opens a workspace once on this device, so it holds a local copy to export. */
+async function openOnce(workspaceId: string, workspaceName: string) {
+  openedWorkspaceIds.add(workspaceId);
+  const doc = await WorkspaceDoc.open({ workspaceId, workspaceName });
+  await doc.destroy();
+}
+
+async function deleteDatabase(name: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+}
+
+afterEach(async () => {
+  for (const id of openedWorkspaceIds) {
+    await deleteDatabase(workspaceDbName(id));
+  }
+  openedWorkspaceIds.clear();
+});
+
 afterEach(() => {
   cleanup();
   clearAllToasts();
@@ -234,6 +283,8 @@ afterEach(() => {
   });
   window.history.replaceState(null, '', '/');
   vi.restoreAllMocks();
+  mocks.exportCrystalWorkspace.mockClear();
+  save.mockClear();
 });
 
 describe('workspace collection actions', () => {
@@ -281,6 +332,7 @@ describe('workspace collection actions', () => {
       'Rename',
       'Move…',
       'Show in project',
+      'Export .crystal',
       'Move to trash',
     ]);
     expect(window.location.pathname).toBe('/');
@@ -345,7 +397,13 @@ describe('workspace collection actions', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Rename', 'Move…', 'Show in project', 'Move to trash']);
+    ).toEqual([
+      'Rename',
+      'Move…',
+      'Show in project',
+      'Export .crystal',
+      'Move to trash',
+    ]);
     // The button sits OUTSIDE the card's own context-menu trigger in the DOM,
     // so this gesture belongs to one menu and reaches no other.
     expect(screen.getAllByRole('menu')).toHaveLength(1);
@@ -425,6 +483,112 @@ describe('workspace collection actions', () => {
       screen.queryByRole('dialog', { name: 'Rename workspace' }),
     ).toBeNull();
     expect(window.location.pathname).toBe('/projects/launch-project');
+  });
+
+  it('exports the workspace from the card menu and stays quiet when the save is cancelled', async () => {
+    const user = userEvent.setup();
+    await openOnce('launch-brief', 'Launch brief');
+    save.mockResolvedValueOnce('cancelled');
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-brief', 'Launch brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    const menu = await openOverflow('Launch brief');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Rename', 'Move…', 'Export .crystal', 'Move to trash']);
+    await user.click(
+      within(menu).getByRole('menuitem', { name: 'Export .crystal' }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.exportCrystalWorkspace).toHaveBeenCalledWith(
+        'launch-brief',
+        'Launch brief',
+      ),
+    );
+    // The real export ran to the host's save dialog, which the user dismissed.
+    await expect(
+      mocks.exportCrystalWorkspace.mock.results[0]?.value,
+    ).resolves.toBe('cancelled');
+    expect(save).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      'Launch brief.crystal',
+      'application/zip',
+    );
+    // Not one toast was raised — the store, not just what is painted.
+    expect(getToastsSnapshot()).toEqual([]);
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(window.location.pathname).toBe('/projects/launch-project');
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('refuses to export a workspace this device never opened, without saving anything', async () => {
+    const user = userEvent.setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    openedWorkspaceIds.add('remote-brief');
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('remote-brief', 'Remote brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    await openOverflow('Remote brief');
+    await user.click(screen.getByRole('menuitem', { name: 'Export .crystal' }));
+
+    const toast = await screen.findByText(
+      'Open this workspace once before exporting it.',
+    );
+    expect(toast.closest('[role="status"]')).not.toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalledWith(
+      '.crystal export error:',
+      expect.anything(),
+    );
+    expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('reports an export that throws before reaching the save dialog', async () => {
+    const user = userEvent.setup();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.exportCrystalWorkspace.mockRejectedValueOnce(new Error('No pool'));
+    const state = createStatefulCatalog({
+      workspaces: [
+        workspace('launch-brief', 'Launch brief', {
+          kind: 'project',
+          teamId: fakeTeamId,
+          projectId: launchId,
+        }),
+      ],
+    });
+    renderRoute('/projects/launch-project', state.catalog);
+
+    await openOverflow('Launch brief');
+    await user.click(screen.getByRole('menuitem', { name: 'Export .crystal' }));
+
+    const toast = await screen.findByText(
+      "Couldn't export workspace. Try again.",
+    );
+    expect(toast.closest('[role="status"]')).not.toBeNull();
+    expect(logged).toHaveBeenCalledWith(
+      '.crystal export error:',
+      expect.any(Error),
+    );
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('associates a failed rename mutation with the invalid input and does not retry it', async () => {

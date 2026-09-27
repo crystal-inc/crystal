@@ -1,9 +1,10 @@
 import { Fragment, useState } from 'react';
-import { Check, ChevronDown, Pencil } from '@repo/ui-kit/icons';
+import { Check, ChevronDown, Download, Pencil } from '@repo/ui-kit/icons';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
-import type { ProjectId, TeamId } from '@repo/workspace';
+import type { ProjectId, TeamId, WorkspaceDoc } from '@repo/workspace';
 import { useNavigation } from '@/navigation/RouterProvider';
 import {
   useProjects,
@@ -14,6 +15,7 @@ import {
   useWorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
 import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { exportCrystalDocument } from '@/features/crystal-file/exportCrystal';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import {
   EDITOR_BACK_BUTTON_LEADING_OFFSET,
@@ -92,11 +94,12 @@ function WorkspaceName() {
   // No open document — a bar rendered outside the booted editor tree — means
   // there is no workspace to name; degrade to quiet bar, don't throw.
   if (availability !== 'ready' || !doc) return null;
-  return <WorkspaceCrumbs docId={doc.id} />;
+  return <WorkspaceCrumbs doc={doc} />;
 }
 
-function WorkspaceCrumbs({ docId }: { docId: string }) {
+function WorkspaceCrumbs({ doc }: { doc: WorkspaceDoc }) {
   const { navigate } = useNavigation();
+  const docId = doc.id;
   const { name, rename, project } = useWorkspaceName(docId);
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -200,6 +203,27 @@ function WorkspaceCrumbs({ docId }: { docId: string }) {
             >
               <Pencil aria-hidden='true' size={14} strokeWidth={1.75} />
               Rename workspace
+            </button>
+            <button
+              type='button'
+              role='menuitem'
+              className={MENU_ROW_CLASS_NAME}
+              onClick={() => {
+                setOpen(false);
+                // A failed save is reported by `saveFile`, a cancelled one
+                // needs no word; only a throw before it reaches here.
+                void exportCrystalDocument(doc, name).catch(
+                  (error: unknown) => {
+                    console.error('.crystal export error:', error);
+                    notify("Couldn't export workspace. Try again.", {
+                      error: true,
+                    });
+                  },
+                );
+              }}
+            >
+              <Download aria-hidden='true' size={14} strokeWidth={1.75} />
+              Export .crystal
             </button>
           </FloatingContainer>
         </Popover>

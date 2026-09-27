@@ -92,6 +92,7 @@ function outcomeLabel(state: DesignRunViewStateV2): string | null {
 
   switch (outcome.code) {
     case 'LIVE_APPLIED':
+    case 'CRYSTAL_APPLIED':
       return outcome.payload.stopReason === 'completed'
         ? 'Design saved to canvas'
         : 'Work stopped · saved layers retained';
@@ -165,6 +166,7 @@ function canonicalTruth(
   }
   if (
     state.outcome?.code === 'LIVE_APPLIED' ||
+    state.outcome?.code === 'CRYSTAL_APPLIED' ||
     state.activeCheckpoint?.liveApplication
   )
     return 'Layers saved to the document';
@@ -225,6 +227,7 @@ function primaryAction(
     }
     switch (outcome.code) {
       case 'LIVE_APPLIED':
+      case 'CRYSTAL_APPLIED':
         return 'Continue editing saved layers';
       case 'COMMITTED':
         return syncStatus === 'SYNCED'

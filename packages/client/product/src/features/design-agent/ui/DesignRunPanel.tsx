@@ -14,10 +14,12 @@ import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';
 import { DesignRunControls } from './DesignRunControls';
 import { DesignRunDetails } from './DesignRunDetails';
+import { DesignRunCrystalAuthoring } from './DesignRunCrystalAuthoring';
 import { DesignRunReview } from './DesignRunReview';
 import { DesignRunStatus } from './DesignRunStatus';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
 import { DesignRunComposerInput } from './DesignRunComposerInput';
+import { useDesignAuthoringMode } from './designAuthoringMode';
 import type { DesignRunDraftV2 } from './designRunDraft';
 import type {
   DesignRunAllowedCommandsV2,
@@ -108,6 +110,8 @@ function Choice({
 }
 
 export function DesignRunPanel(props: DesignRunPanelProps) {
+  const authoringMode = useDesignAuthoringMode((state) => state.preferred);
+  const chooseAuthoringMode = useDesignAuthoringMode((state) => state.choose);
   const {
     session,
     evidence,
@@ -346,6 +350,20 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                 {advanced ? (
                   <div className='mt-3 space-y-3 border-t border-app-line pt-3'>
                     <Choice
+                      label='Design run authors'
+                      value={authoringMode}
+                      options={[
+                        { value: 'AUTO', label: 'Auto' },
+                        { value: 'SINGLE', label: 'One design author' },
+                      ]}
+                      onChange={(value) => {
+                        if (value !== 'AUTO' && value !== 'SINGLE') return;
+                        chooseAuthoringMode(value);
+                        if (value === 'SINGLE')
+                          composer.updateDraft({ requestedDiversity: 'NONE' });
+                      }}
+                    />
+                    <Choice
                       label='Destination'
                       value={draft.destinationId}
                       options={startOptions.destinations.map((item) => ({
@@ -383,8 +401,16 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                       <Choice
                         key={key}
                         label={label}
-                        value={draft[key]}
-                        options={values.map((value) => ({
+                        value={
+                          key === 'requestedDiversity' && authoringMode === 'SINGLE'
+                            ? 'NONE'
+                            : draft[key]
+                        }
+                        options={values.filter((value) =>
+                          key !== 'requestedDiversity' ||
+                          authoringMode !== 'SINGLE' ||
+                          value === 'NONE',
+                        ).map((value) => ({
                           value,
                           label: labels[value] ?? value,
                         }))}
@@ -458,14 +484,24 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
         ))}
         {view ? (
           <>
-            <DesignRunCandidates
-              view={view}
-              allowedCommands={allowed}
-              partialAcceptance={review?.partialAcceptance}
-              disabled={commandDisabled}
-              dispatch={dispatch}
-              availability={session.commandAvailability}
-            />
+            {view.authoring === 'crystal' ? (
+              <DesignRunCrystalAuthoring
+                view={view}
+                grantAllowed={allowed.has('GRANT_OWNERSHIP')}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+                availability={session.commandAvailability}
+              />
+            ) : (
+              <DesignRunCandidates
+                view={view}
+                allowedCommands={allowed}
+                partialAcceptance={review?.partialAcceptance}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+                availability={session.commandAvailability}
+              />
+            )}
             {view.status === 'CONFLICT' || review?.conflict !== undefined ? (
               <DesignRunConflict
                 conflict={review?.conflict}
@@ -475,7 +511,7 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                 availability={session.commandAvailability}
               />
             ) : null}
-            {reviewNeeded ? (
+            {reviewNeeded && view.authoring !== 'crystal' ? (
               <DesignRunReview
                 review={review}
                 reviewArtifacts={reviewArtifacts}
