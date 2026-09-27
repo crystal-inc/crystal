@@ -12,6 +12,7 @@ import {
 } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
+  normalizeTransformForWrite,
   createNode as engineCreateNode,
   getCreationDefinitionByType,
   isTextEditable,
@@ -44,6 +45,7 @@ import {
 } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
+import { resolveCreationStart } from '../helpers/resolveCreationStart';
 import { CreationSnapSession } from '../helpers/CreationSnapSession';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { DragTracker } from '../helpers/DragTracker';
@@ -448,7 +450,15 @@ export class CreationHandler extends BaseInputHandler {
     const state = this.context.state;
     const graph = state.getGraph();
     const node = this.buildCreationNode();
-    this.parentFrameId = this.resolveParent(node);
+    const start = resolveCreationStart(
+      this.context,
+      { x: this.startX, y: this.startY },
+      node,
+      this.snapBypass,
+    );
+    this.startX = start.anchor.x;
+    this.startY = start.anchor.y;
+    this.parentFrameId = start.parentId;
     // Resolve once before insertion. Both direct and discrete creation consume
     // this stored structural index; chrome never recomputes the pointer slot.
     this.insertionPreview = this.parentFrameId
@@ -464,6 +474,7 @@ export class CreationHandler extends BaseInputHandler {
       graph,
       this.parentFrameId,
       node.id,
+      { x: this.startX, y: this.startY },
     );
     const initialPatch = this.authoredGeometryPatch(worldPoint);
     node.components.transform = initialPatch.transform;
@@ -576,7 +587,19 @@ export class CreationHandler extends BaseInputHandler {
     worldPoint =
       this.snapSession?.snap(worldPoint, this.snapBypass) ?? worldPoint;
     if (this.config?.interaction.kind !== 'linear-segment') {
-      return this.boxGeometryPatch(worldPoint);
+      const patch = this.boxGeometryPatch(worldPoint);
+      if (this.config)
+        patch.transform = normalizeTransformForWrite(
+          this.config.type,
+          patch.transform,
+        );
+      const origin = this.localCreationPoint({ x: 0, y: 0 });
+      this.snapSession?.publishFinalBounds({
+        ...patch.transform,
+        x: patch.transform.x - origin.x,
+        y: patch.transform.y - origin.y,
+      });
+      return patch;
     }
     const geometry = canonicalLinearSegment(
       { x: this.startX, y: this.startY },

@@ -37,3 +37,5 @@ export type {
   SnapMatch,
   SnapCornerMatch,
 } from './types';
+
+export { reconcileSnapGuides } from './reconcileSnapGuides';
