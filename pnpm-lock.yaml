@@ -436,6 +436,9 @@ importers:
       '@repo/api-contracts':
         specifier: workspace:*
         version: link:../../packages/server/api-contracts
+      '@repo/crystal-format':
+        specifier: workspace:*
+        version: link:../../packages/crystal-format
       '@repo/engine':
         specifier: workspace:*
         version: link:../../packages/engine
