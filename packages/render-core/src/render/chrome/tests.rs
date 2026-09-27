@@ -2336,8 +2336,8 @@ fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
         assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
         assert_ne!(pixel_at(&image, 100, 100), [255, 255, 255, 255]);
         for y in [40, 180] {
-            assert_ne!(pixel_at(&image, 100, y), [255, 255, 255, 255]);
-            assert_eq!(pixel_at(&image, 102, y + 2), [255, 255, 255, 255]);
+            assert_ne!(pixel_at(&image, 101, y + 1), [255, 255, 255, 255]);
+            assert_eq!(pixel_at(&image, 103, y + 3), [255, 255, 255, 255]);
         }
     }
 }
@@ -2385,4 +2385,32 @@ fn snap_contacts_paint_above_the_moving_selection_handles() {
         pixel[0] > 200 && pixel[1] < 160,
         "contact must remain red above the white handle: {pixel:?}"
     );
+}
+
+#[test]
+fn selection_draws_corner_squares_without_edge_midpoint_squares() {
+    for dpr in [1.0f32, 2.0] {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+        surface.canvas().clear(Color::BLACK);
+        let corners = [
+            (20.0 * dpr, 20.0 * dpr),
+            (100.0 * dpr, 20.0 * dpr),
+            (100.0 * dpr, 100.0 * dpr),
+            (20.0 * dpr, 100.0 * dpr),
+        ];
+        super::selection::draw_handles(surface.canvas(), &corners, 255, Color::BLUE, dpr);
+        let image = surface.image_snapshot();
+        for (x, y) in [(20, 20), (100, 20), (100, 100), (20, 100)] {
+            assert_eq!(
+                pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),
+                [255, 255, 255, 255]
+            );
+        }
+        for (x, y) in [(60, 20), (100, 60), (60, 100), (20, 60)] {
+            assert_eq!(
+                pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),
+                [0, 0, 0, 255]
+            );
+        }
+    }
 }
