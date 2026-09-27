@@ -118,18 +118,28 @@ where
     test,
     all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime"))
 ))]
-fn validate_worktree_identifier(actual_identifier: &str) -> Result<(), String> {
-    let expected_identifier = format!(
-        "{}.dev.w{}",
-        build_identity::CANONICAL_APP_BUNDLE_ID,
-        build_identity::WORKSPACE_DIGEST
-    );
-    if actual_identifier == expected_identifier {
+fn validate_runtime_identifier(actual_identifier: &str, e2e: bool) -> Result<(), String> {
+    let canonical = build_identity::CANONICAL_APP_BUNDLE_ID;
+    // E2E builds belong to their worktree; a dev build belongs to its dev-stack slot.
+    let accepted = if e2e {
+        actual_identifier == format!("{canonical}.dev.w{}", build_identity::WORKSPACE_DIGEST)
+    } else {
+        actual_identifier
+            .strip_prefix(&format!("{canonical}.dev.s"))
+            .is_some_and(|slot| !slot.is_empty() && slot.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    if accepted {
         return Ok(());
     }
+    let expected = if e2e {
+        format!("{canonical}.dev.w{}", build_identity::WORKSPACE_DIGEST)
+    } else {
+        format!("{canonical}.dev.s<slot>")
+    };
     Err(format!(
-        "Native macOS worktree runtime requires the isolated identifier {expected_identifier:?}, got \
-         {actual_identifier:?}. Use the package.json native lifecycle command instead of Cargo/Tauri directly."
+        "Native macOS {} runtime requires the isolated identifier {expected:?}, got \
+         {actual_identifier:?}. Use the package.json native lifecycle command instead of Cargo/Tauri directly.",
+        if e2e { "E2E" } else { "development" }
     ))
 }
 
@@ -170,35 +180,48 @@ fn bundled_resource_dir(executable: &Path) -> Result<PathBuf, String> {
 mod native_bundle_profile_tests {
     use std::path::{Path, PathBuf};
 
-    use super::{bundled_resource_dir, validate_worktree_identifier};
+    use super::{bundled_resource_dir, validate_runtime_identifier};
+
+    fn canonical() -> &'static str {
+        crate::build_identity::CANONICAL_APP_BUNDLE_ID
+    }
 
     #[test]
-    fn accepts_the_exact_worktree_identifier() {
+    fn accepts_a_dev_stack_slot_identifier_for_development() {
+        for slot in ["0", "1", "19"] {
+            let identifier = format!("{}.dev.s{slot}", canonical());
+            assert_eq!(validate_runtime_identifier(&identifier, false), Ok(()));
+        }
+    }
+
+    #[test]
+    fn accepts_only_this_worktree_identifier_for_e2e() {
         let expected = format!(
             "{}.dev.w{}",
-            crate::build_identity::CANONICAL_APP_BUNDLE_ID,
+            canonical(),
             crate::build_identity::WORKSPACE_DIGEST
         );
-
-        assert_eq!(validate_worktree_identifier(&expected), Ok(()));
+        assert_eq!(validate_runtime_identifier(&expected, true), Ok(()));
+        let other = format!("{}.dev.w000000000000", canonical());
+        assert!(validate_runtime_identifier(&other, true).is_err());
+        let slot = format!("{}.dev.s0", canonical());
+        assert!(validate_runtime_identifier(&slot, true).is_err());
     }
 
     #[test]
     fn rejects_the_canonical_product_identifier() {
-        let error = validate_worktree_identifier(crate::build_identity::CANONICAL_APP_BUNDLE_ID)
-            .unwrap_err();
-
-        assert!(error.contains("package.json native lifecycle"));
+        for e2e in [false, true] {
+            let error = validate_runtime_identifier(canonical(), e2e).unwrap_err();
+            assert!(error.contains("package.json native lifecycle"));
+        }
     }
 
     #[test]
-    fn rejects_an_identifier_from_another_worktree() {
-        let identifier = format!(
-            "{}.dev.w000000000000",
-            crate::build_identity::CANONICAL_APP_BUNDLE_ID
-        );
-
-        assert!(validate_worktree_identifier(&identifier).is_err());
+    fn rejects_a_malformed_slot_identifier_for_development() {
+        for suffix in ["s", "sx", "s1a", "w0123456789ab"] {
+            let identifier = format!("{}.dev.{suffix}", canonical());
+            assert!(validate_runtime_identifier(&identifier, false).is_err());
+        }
     }
 
     #[test]
@@ -280,7 +303,7 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime")))]
-    validate_worktree_identifier(&context.config().identifier)
+    validate_runtime_identifier(&context.config().identifier, cfg!(feature = "e2e-runtime"))
         .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
     for window in &mut context.config_mut().app.windows {
