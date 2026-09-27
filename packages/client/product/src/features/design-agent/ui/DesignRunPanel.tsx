@@ -19,6 +19,7 @@ import { DesignRunReview } from './DesignRunReview';
 import { DesignRunStatus } from './DesignRunStatus';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
 import { DesignRunComposerInput } from './DesignRunComposerInput';
+import { useDesignAuthoringMode } from './designAuthoringMode';
 import type { DesignRunDraftV2 } from './designRunDraft';
 import type {
   DesignRunAllowedCommandsV2,
@@ -109,6 +110,8 @@ function Choice({
 }
 
 export function DesignRunPanel(props: DesignRunPanelProps) {
+  const authoringMode = useDesignAuthoringMode((state) => state.preferred);
+  const chooseAuthoringMode = useDesignAuthoringMode((state) => state.choose);
   const {
     session,
     evidence,
@@ -347,6 +350,20 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                 {advanced ? (
                   <div className='mt-3 space-y-3 border-t border-app-line pt-3'>
                     <Choice
+                      label='Design run authors'
+                      value={authoringMode}
+                      options={[
+                        { value: 'AUTO', label: 'Auto' },
+                        { value: 'SINGLE', label: 'One design author' },
+                      ]}
+                      onChange={(value) => {
+                        if (value !== 'AUTO' && value !== 'SINGLE') return;
+                        chooseAuthoringMode(value);
+                        if (value === 'SINGLE')
+                          composer.updateDraft({ requestedDiversity: 'NONE' });
+                      }}
+                    />
+                    <Choice
                       label='Destination'
                       value={draft.destinationId}
                       options={startOptions.destinations.map((item) => ({
@@ -384,8 +401,16 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
                       <Choice
                         key={key}
                         label={label}
-                        value={draft[key]}
-                        options={values.map((value) => ({
+                        value={
+                          key === 'requestedDiversity' && authoringMode === 'SINGLE'
+                            ? 'NONE'
+                            : draft[key]
+                        }
+                        options={values.filter((value) =>
+                          key !== 'requestedDiversity' ||
+                          authoringMode !== 'SINGLE' ||
+                          value === 'NONE',
+                        ).map((value) => ({
                           value,
                           label: labels[value] ?? value,
                         }))}

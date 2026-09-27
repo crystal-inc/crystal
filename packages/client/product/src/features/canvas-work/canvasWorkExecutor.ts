@@ -169,6 +169,9 @@ export function createCanvasWorkExecutor(
         model: request.model,
         conversationId: request.scope.conversationId,
         canvasTargetId: request.scope.target.canvasTargetId,
+        ...(request.kind === 'canvas-root-authoring'
+          ? { authoringMode: 'ROOT' as const }
+          : {}),
         ...(signal ? { signal } : {}),
       })
       .then(
