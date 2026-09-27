@@ -4,8 +4,8 @@ import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { isFileLoadingAllowed, loadEnv, resolveConfig } from 'vite';
-import nativeViteConfig from '../../vite.config';
+import { isFileLoadingAllowed, resolveConfig } from 'vite';
+import nativeViteConfig, { browserPreviewEnv } from '../../vite.config';
 
 describe('native Vite runtime dependency boundary', () => {
   it.each(['vite.config.ts', 'vitest.config.ts'])(
@@ -90,10 +90,48 @@ describe('native Vite runtime dependency boundary', () => {
     if (typeof nativeViteConfig === 'function') {
       throw new Error('Expected a static Vite configuration');
     }
-    const env = loadEnv('development', resolve(__dirname, '../..'));
-    expect(env.VITE_API_URL).toBe('http://localhost:5172');
+    expect(browserPreviewEnv.VITE_API_URL).toBe('http://localhost:5172');
     expect(nativeViteConfig.server?.proxy?.['/auth']).toMatchObject({
       target: 'http://localhost:3011',
     });
+  });
+
+  it('defaults browser preview env only for dev serving, below explicit env', async () => {
+    const keys = Object.keys(browserPreviewEnv);
+    const saved = new Map(keys.map((key) => [key, process.env[key]]));
+    const resolveEnv = async (command: 'serve' | 'build', mode: string) =>
+      (
+        await resolveConfig(
+          {
+            configFile: resolve(__dirname, '../../vite.config.ts'),
+            root: resolve(__dirname, '../..'),
+          },
+          command,
+          mode,
+        )
+      ).env;
+    try {
+      for (const key of keys) delete process.env[key];
+      expect(await resolveEnv('serve', 'development')).toMatchObject(
+        browserPreviewEnv,
+      );
+
+      for (const key of keys) delete process.env[key];
+      process.env.VITE_API_URL = 'http://localhost:9999';
+      expect(await resolveEnv('serve', 'development')).toMatchObject({
+        VITE_API_URL: 'http://localhost:9999',
+        VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
+      });
+
+      for (const key of keys) delete process.env[key];
+      const build = await resolveEnv('build', 'production');
+      expect(build.VITE_API_URL).toBeUndefined();
+      expect(build.VITE_LOCAL_DOCUMENT_CONNECTION).toBeUndefined();
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });

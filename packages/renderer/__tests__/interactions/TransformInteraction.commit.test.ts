@@ -376,14 +376,16 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
   });
 
   it.each([
-    { mode: 'resize', mod: false, expectedLabel: 'Resize' },
-    { mode: 'scale', mod: true, expectedLabel: 'Scale' },
-  ])(
+    { mode: 'resize', type: 'rect', expectedLabel: 'Resize' },
+    // A group scales on a plain handle drag.
+    { mode: 'scale', type: 'group', expectedLabel: 'Scale' },
+  ] as const)(
     'an out-and-back $mode preserves commit semantics without capturing properties',
-    async ({ mod, expectedLabel }) => {
+    async ({ type, expectedLabel }) => {
+      const mod = false;
       const graph = createStandaloneSceneGraph();
       graph.addNode({
-        ...createNode('rect', {
+        ...createNode(type, {
           transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
         }),
         id: 'a',

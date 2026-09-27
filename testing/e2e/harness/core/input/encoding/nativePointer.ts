@@ -136,7 +136,15 @@ function encodeValidatedNativePointerProgram(
   return parse(request);
 }
 
-export function isNativeEmbeddedInputProgram(program: InputProgram): boolean {
+/**
+ * Whether the embedded native pointer can carry this program itself. `held` must
+ * come from the caller: a held prefix is indistinguishable as a value, and
+ * validating it as COMPLETE fails because its button and keys are still down.
+ */
+export function isNativeEmbeddedInputProgram(
+  program: InputProgram,
+  { held = false }: { readonly held?: boolean } = {},
+): boolean {
   const capabilities = requiredCapabilities(program);
   if (
     !capabilities.includes('keyboard') ||
@@ -147,7 +155,8 @@ export function isNativeEmbeddedInputProgram(program: InputProgram): boolean {
     return false;
   }
   try {
-    encodeNativePointerProgram(program);
+    if (held) encodeNativeHeldPointerProgram(program);
+    else encodeNativePointerProgram(program);
     return true;
   } catch {
     return false;

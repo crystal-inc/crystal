@@ -42,6 +42,7 @@ const EMBEDDED_EDITOR_SPECS = [
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',
+  'specs/editor/transforms/option-drag-duplication.e2e.ts',
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 const DIAGNOSTIC_CREATION_SPECS = [
@@ -229,5 +230,11 @@ test('global Tauri injection is enabled only by the E2E config overlay', () => {
 });
 
 test('embedded provider installs one locator transaction boundary', () => {
-  assert.equal((config.services ?? []).filter(service => Array.isArray(service) && service[0] === EmbeddedLocatorService).length, 1);
+  assert.equal(
+    (config.services ?? []).filter(
+      (service) =>
+        Array.isArray(service) && service[0] === EmbeddedLocatorService,
+    ).length,
+    1,
+  );
 });

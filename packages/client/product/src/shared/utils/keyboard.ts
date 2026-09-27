@@ -16,6 +16,8 @@
  * `ctrl` modifier means Cmd on macOS, Ctrl on Windows/Linux.
  */
 
+import { isApplePlatformUA } from '@repo/shared';
+
 export type ModifierKey = 'ctrl' | 'shift' | 'alt';
 
 /** Minimal key+modifier shape. Feature-specific shortcut types can extend this. */
@@ -24,18 +26,7 @@ export interface KeyCombo {
   modifiers?: ModifierKey[];
 }
 
-/**
- * Whether the shortcut vocabulary is Apple's (⌘/⌥) rather than Ctrl/Alt.
- *
- * The ONE place this is decided. `navigator.platform` is deprecated, so this
- * reads the user agent — good enough for picking a glyph, and deliberately NOT
- * the same question as "which OS is this shell built for", which only the
- * native host can answer (see `apps/native/src/host/nativePlatformClass.ts`).
- */
-export function isApplePlatformUA(userAgent: string): boolean {
-  return /Mac|iPhone|iPad|iPod/.test(userAgent);
-}
-
+/** Whether THIS session speaks Apple's shortcut vocabulary (⌘/⌥). */
 export const isApplePlatform = isApplePlatformUA(navigator.userAgent);
 
 /** Symbol for the "primary" modifier — Cmd on Apple, Ctrl elsewhere. */

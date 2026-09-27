@@ -102,8 +102,6 @@ const qualifiedReport = {
     reasons: [],
     environment: {
       buildMode: 'production',
-      buildIdentity: 'crystal-2026.08.25',
-      gitIdentity: '0123456789abcdef0123456789abcdef01234567',
       platform: 'native',
       os: 'macos',
       cpuClass: 'apple-silicon',
@@ -155,8 +153,6 @@ const debugReport = {
     ],
     environment: {
       buildMode: 'development',
-      buildIdentity: 'crystal-debug',
-      gitIdentity: '0123456789abcdef0123456789abcdef01234567',
       platform: 'native',
       os: 'macos',
       cpuClass: 'apple-silicon',

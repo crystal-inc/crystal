@@ -103,6 +103,7 @@ describe('hoverContourVertices', () => {
       remoteSelections: [],
       penGuides: [],
       layoutGrids: [],
+      autoLayoutMarks: [],
       componentSetOutlines: [],
       selectionColor: 0,
       componentSelectionColor: 0,

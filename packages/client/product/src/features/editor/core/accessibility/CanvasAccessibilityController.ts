@@ -23,6 +23,7 @@ export type AccessibilityStateProvider = Pick<
   | 'getEditingPathId'
   | 'getComponentIndex'
   | 'getActivePageId'
+  | 'getActiveTool'
   | 'subscribe'
 > & {
   /**
@@ -78,6 +79,7 @@ export class CanvasAccessibilityController {
   private hoveredTargetKey: string | null = null;
   private editingId: string | null = null;
   private editingPathId: string | null = null;
+  private activeTool: string | null = null;
   private started = false;
   private destroyed = false;
   private readonly buildScheduler = new AccessibilityBuildScheduler({
@@ -187,6 +189,13 @@ export class CanvasAccessibilityController {
     if (this.editingPathId !== nextEditingPathId) {
       this.editingPathId = nextEditingPathId;
       // Entering / leaving path-edit mode toggles the path-vertex controls.
+      shouldReproject = true;
+    }
+
+    // Auto Layout spacing knobs exist only under the move tool.
+    const nextActiveTool = this.provider.getActiveTool().activeTool;
+    if (this.activeTool !== nextActiveTool) {
+      this.activeTool = nextActiveTool;
       shouldReproject = true;
     }
 
@@ -343,7 +352,12 @@ export class CanvasAccessibilityController {
 
   private reprojectIfSelectionDirty(dirtyIds: ReadonlySet<string>): void {
     for (const id of dirtyIds) {
-      if (this.selectedIds.has(id)) {
+      // A child moving re-places the selected Auto Layout frame's gap knobs.
+      const parentId = this.graph?.getNode(id)?.parentId;
+      if (
+        this.selectedIds.has(id) ||
+        (parentId != null && this.selectedIds.has(parentId))
+      ) {
         this.reprojectContextualControls();
         return;
       }
@@ -443,6 +457,7 @@ export class CanvasAccessibilityController {
     this.selectedIds = selectedNodeIds(selection);
     this.editingId = this.provider.getEditingState().nodeId;
     this.editingPathId = this.provider.getEditingPathId();
+    this.activeTool = this.provider.getActiveTool().activeTool;
   }
 
   private readRuntimeState(): RuntimeState {

@@ -44,15 +44,38 @@ const cachedThemeResult = themeCacheScope.slot<ReturnType<
   CanvasStateProvider['getTheme']
 > | null>(null);
 
+// Vite replaces the text of a <style> element on CSS HMR. The theme memo must
+// be dropped then, rather than reading computed CSS on every canvas frame.
+// `?.`: the headless perf CLI imports this under plain tsx, where Vite's env is absent.
+if (
+  import.meta.env?.DEV &&
+  typeof document !== 'undefined' &&
+  typeof MutationObserver !== 'undefined'
+) {
+  const stylesheetObserver = new MutationObserver((mutations) => {
+    if (
+      mutations.some(
+        (mutation) =>
+          mutation.target instanceof HTMLStyleElement ||
+          [...mutation.addedNodes, ...mutation.removedNodes].some(
+            (node) => node instanceof HTMLStyleElement,
+          ),
+      )
+    ) {
+      themeCacheScope.clear();
+    }
+  });
+  stylesheetObserver.observe(document.head, { childList: true, subtree: true });
+  import.meta.hot?.dispose(() => stylesheetObserver.disconnect());
+}
+
 /**
  * Drop the memo above. Module-scoped, so it outlives any provider instance.
  *
- * Its cache key is `theme|pattern|color`, but the value it stores is also built
- * from `getComputedStyle(document.documentElement)` (`--canvas-dot`,
- * `--selection`), which the key does NOT cover. A process that tears one editor
- * down and stands another up — the `@repo/perf` harness measuring two runs —
- * can therefore be served colors resolved against the previous run's document,
- * and those colors ride the chrome wire and the background push.
+ * Its cache key is `theme|pattern|color`, but the value also comes from
+ * `getComputedStyle(document.documentElement)`. CSS HMR invalidates the memo
+ * above; a measurement harness that tears down one document and creates the
+ * next still needs to reset it explicitly.
  *
  * Measurement-only, and internal to this package: reached through
  * `__resetForMeasurement` in the `./testing` subpath, never by product code.
@@ -154,8 +177,10 @@ export function createStateProvider(): AppCanvasStateProvider {
       const dotColorRaw =
         style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
       const dotColor = cssToRgb24(dotColorRaw);
-      const selectionRaw =
-        style.getPropertyValue('--selection').trim() || '#2196F3';
+      const selectionRaw = style.getPropertyValue('--selection').trim();
+      if (!selectionRaw) {
+        throw new Error('Missing required --selection canvas color token');
+      }
       const canvasColor = resolveWorkSurfaceColor(canvasBg.color, theme);
       const background = cssToRgb24(canvasColor);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA

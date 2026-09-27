@@ -47,4 +47,14 @@ describe('web Vite runtime dependency boundary', () => {
       expect.arrayContaining(['react', 'react-dom']),
     );
   });
+
+  it('serves on the dev stack port and refuses to drift to another one', () => {
+    if (typeof webViteConfig === 'function') {
+      throw new Error('Expected a static Vite configuration');
+    }
+    expect(webViteConfig.server).toMatchObject({
+      port: 5173,
+      strictPort: true,
+    });
+  });
 });

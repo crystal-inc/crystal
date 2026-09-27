@@ -1,13 +1,9 @@
 import { useState, type ComponentType } from 'react';
 import { PropertyInput } from '../inputs';
-import { PaddingShorthandInput } from '../inputs/PaddingShorthandInput';
+import { PaddingPairInputs } from '../inputs/PaddingPairInputs';
 import { PropertyModeButton } from '../components/PropertyModeButton';
 import { useAutoLayout } from '../hooks/useAutoLayout';
-import {
-  type FlexAlignment,
-  type FlexCounterAxisMode,
-  type FlexDistribution,
-} from '@repo/engine/layout';
+import { type FlexDistribution } from '@repo/engine/layout';
 import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import {
@@ -20,13 +16,11 @@ import {
   PaddingBottomIcon,
   PaddingLeftIcon,
   Rows3,
-  Settings2,
   UnlinkCornersIcon,
   WrapText,
   type IconProps,
 } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
-import { Toggle } from '@repo/ui-kit/inputs/Toggle';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Properties } from '../index';
 import { AlignmentGrid } from './AlignmentGrid';
@@ -54,27 +48,10 @@ const MODE_BUTTONS: {
 /** Primary-axis distribution options. Labels follow CSS/Figma terminology,
  * while values stay in the renderer's compact current Flex vocabulary. */
 const DISTRIBUTION_OPTIONS: SelectOption[] = [
-  { value: 'packed', label: 'Packed' },
-  { value: 'between', label: 'Space between' },
-  { value: 'around', label: 'Space around' },
-  { value: 'evenly', label: 'Space evenly' },
+  { value: 'between', label: 'Between' },
+  { value: 'around', label: 'Around' },
+  { value: 'evenly', label: 'Evenly' },
 ];
-
-const COUNTER_DISTRIBUTION_OPTIONS: SelectOption[] = [
-  { value: 'auto', label: 'Packed rows' },
-  { value: 'space-between', label: 'Space between rows' },
-];
-
-const STROKE_LAYOUT_OPTIONS: SelectOption[] = [
-  { value: 'included', label: 'Included' },
-  { value: 'excluded', label: 'Excluded' },
-];
-
-const STACKING_OPTIONS: SelectOption[] = [
-  { value: 'last-on-top', label: 'Last on top' },
-  { value: 'first-on-top', label: 'First on top' },
-];
-
 export function AutoLayoutModeSelector({
   selection,
 }: {
@@ -157,7 +134,6 @@ export function AutoLayoutDetails({
   hasConstraintsGutter?: boolean;
 }) {
   const [perSidePadding, setPerSidePadding] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const {
     hasAutoLayout,
     layout,
@@ -165,10 +141,11 @@ export function AutoLayoutDetails({
     setDistribution,
     setGap,
     gapEdit,
-    setStrokesIncludedInLayout,
-    setStacking,
+    setCounterAxisSpacing,
+    counterAxisGapEdit,
     patchPadding,
-    setCounterAxisMode,
+    paddingHorizontalEdit,
+    paddingVerticalEdit,
     setPaddingTop,
     paddingTopEdit,
     setPaddingRight,
@@ -183,34 +160,68 @@ export function AutoLayoutDetails({
 
   if (!hasAutoLayout) return null;
 
+  // A numeric Gap has no active auto-spacing mode. Show Between as the default
+  // suggestion without marking it selected until the user chooses a mode.
   const distribution: string = isMixed(layout!.distribution)
     ? '__mixed__'
-    : layout!.distribution;
-  const strokesIncluded: string = isMixed(layout!.strokesIncludedInLayout)
-    ? '__mixed__'
-    : layout!.strokesIncludedInLayout
-      ? 'included'
-      : 'excluded';
-  const stacking: string = isMixed(layout!.stacking)
-    ? '__mixed__'
-    : layout!.stacking;
-  const horizontalAlignment = valueOrFallback<FlexAlignment>(
-    layout!.horizontalAlignment,
-    'start',
+    : layout!.distribution === 'packed'
+      ? ''
+      : layout!.distribution;
+  const gapMode = layout!.gapMode;
+  const autoGap = gapMode === 'auto';
+  const gapModeAvailability = selection.property(
+    PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
   );
-  const baselineActive = layout!.verticalAlignment === 'baseline';
-  const advancedButton = (
-    <PropertyModeButton
-      icon={<Settings2 size={12} />}
-      active={advancedOpen}
-      onClick={() => setAdvancedOpen((open) => !open)}
-      title={
-        advancedOpen
-          ? 'Hide advanced auto layout options'
-          : 'Show advanced auto layout options'
+  // Figma's X in the alignment box: same write as the Gap mode select.
+  const toggleAutoSpacing = () => {
+    if (isMixed(layout!.direction) || isMixed(gapMode)) return;
+    if (!gapModeAvailability.supported) return;
+    if (!gapModeAvailability.decision.enabled) return;
+    setDistribution(autoGap ? 'packed' : 'between');
+  };
+  const gapModeOptions: SelectOption[] = [
+    {
+      value: 'fixed',
+      label: isMixed(layout!.gap)
+        ? 'Mixed'
+        : String(Number(layout!.gap.toFixed(2))),
+    },
+    { value: 'auto', label: 'Auto' },
+  ];
+  // Wrap adds a row gap under the column gap; an unset one follows the gap.
+  const rowGap = isMixed(layout!.counterAxisSpacing)
+    ? layout!.counterAxisSpacing
+    : (layout!.counterAxisSpacing ?? layout!.counterAxisLinkedGap);
+  const rowGapInput = layout!.hasCounterAxis ? (
+    <InputRow
+      className={
+        hasConstraintsGutter ? 'min-w-0 gap-0' : 'min-w-0 gap-0 !px-1.5'
       }
-    />
-  );
+    >
+      <PropertyDecisionBoundary
+        availability={selection.property(
+          PROPERTY_TARGET.children.flexLayoutLeaf.counterAxis.gap,
+        )}
+      >
+        <div className='min-w-0 flex-1'>
+          <PropertyInput
+            label={<AlignVerticalDistributeCenter size={12} />}
+            ariaLabel='Row gap'
+            value={valueOrFallback<number>(rowGap, 0)}
+            mixed={isMixed(rowGap)}
+            onChange={setCounterAxisSpacing}
+            editBinding={counterAxisGapEdit}
+            precision={2}
+            nodeId={firstId}
+            target={{ kind: 'layout', field: 'counterAxisSpacing' }}
+            variant='inline'
+            className='min-w-0 gap-0 !px-0'
+          />
+        </div>
+      </PropertyDecisionBoundary>
+      <span aria-hidden='true' className='w-4 shrink-0' />
+    </InputRow>
+  ) : null;
   const gapInput = (
     <InputRow
       className={
@@ -233,8 +244,16 @@ export function AutoLayoutDetails({
             }
             ariaLabel='Gap'
             value={valueOrFallback<number>(layout!.gap, 0)}
-            mixed={isMixed(layout!.gap)}
+            mixed={
+              isMixed(gapMode) || (gapMode === 'fixed' && isMixed(layout!.gap))
+            }
+            displayValueOverride={autoGap ? 'Auto' : undefined}
             onChange={setGap}
+            onSpecialTextCommit={(text) => {
+              if (text.toLowerCase() !== 'auto') return false;
+              setDistribution('between');
+              return true;
+            }}
             editBinding={gapEdit}
             precision={2}
             nodeId={firstId}
@@ -250,14 +269,16 @@ export function AutoLayoutDetails({
         )}
       >
         <Select
-          aria-label='Distribution'
+          aria-label='Gap mode'
           appearance='plain'
-          className={`${hasConstraintsGutter ? 'w-6' : 'w-4'} shrink-0 [&>span]:sr-only`}
-          menuMinWidth={128}
-          value={distribution}
-          placeholder={isMixed(layout!.distribution) ? 'Mixed' : undefined}
-          options={DISTRIBUTION_OPTIONS}
-          onChange={(value) => setDistribution(value as FlexDistribution)}
+          className='w-4 shrink-0 [&>span]:sr-only'
+          menuMinWidth={104}
+          value={isMixed(gapMode) ? '' : gapMode}
+          placeholder='Mixed'
+          options={gapModeOptions}
+          onChange={(value) =>
+            setDistribution(value === 'auto' ? 'between' : 'packed')
+          }
         />
       </PropertyDecisionBoundary>
     </InputRow>
@@ -265,22 +286,10 @@ export function AutoLayoutDetails({
 
   return (
     <Properties.Stack gap='2'>
-      <Properties.Field
-        className='!items-start'
-        gutter={
-          hasConstraintsGutter ? (
-            <Properties.Stack gap='1'>
-              <span aria-hidden='true' className='invisible text-label'>
-                Gap
-              </span>
-              {advancedButton}
-            </Properties.Stack>
-          ) : undefined
-        }
-      >
+      <Properties.Field className='!items-start'>
         <div className='grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'>
           <Properties.Stack gap='1' className='min-w-0 pr-2'>
-            <span className='text-label text-foreground-muted'>Alignment</span>
+            <Properties.Label>Alignment</Properties.Label>
             <PropertyDecisionBoundary
               availability={selection.property(
                 PROPERTY_TARGET.children.flexLayoutLeaf.alignment.horizontal,
@@ -290,30 +299,50 @@ export function AutoLayoutDetails({
                 horizontal={layout!.horizontalAlignment}
                 vertical={layout!.verticalAlignment}
                 direction={layout!.direction}
+                autoSpacing={autoGap}
                 onChange={setAlignment}
+                onToggleAutoSpacing={toggleAutoSpacing}
               />
             </PropertyDecisionBoundary>
+            {/* The row gap must not stretch the grid: reserve its 34px row. */}
+            {rowGapInput && (
+              <div aria-hidden='true' className='h-[1.875rem] shrink-0' />
+            )}
           </Properties.Stack>
           <Properties.Stack gap='1' className='min-w-0 pl-2'>
-            <span className='text-label text-foreground-muted'>Gap</span>
-            {hasConstraintsGutter ? (
-              gapInput
-            ) : (
-              <div className='grid grid-cols-3'>
-                <div className='col-span-2 min-w-0'>{gapInput}</div>
-                <div className='flex items-center justify-center'>
-                  {advancedButton}
-                </div>
-              </div>
-            )}
+            <Properties.Label>Gap</Properties.Label>
+            <Properties.Stack gap='1.5'>
+              {gapInput}
+              {rowGapInput}
+            </Properties.Stack>
+            <Properties.Label className='mt-1'>Spacing</Properties.Label>
+            <Properties.Stack gap='1.5'>
+              <PropertyDecisionBoundary
+                availability={selection.property(
+                  PROPERTY_TARGET.children.flexLayoutLeaf.distribution.mode,
+                )}
+              >
+                <Select
+                  aria-label='Spacing'
+                  className='w-full min-w-0'
+                  menuMinWidth={128}
+                  value={distribution}
+                  placeholder={
+                    isMixed(layout!.distribution) ? 'Mixed' : 'Between'
+                  }
+                  options={DISTRIBUTION_OPTIONS}
+                  onChange={(value) =>
+                    setDistribution(value as FlexDistribution)
+                  }
+                />
+              </PropertyDecisionBoundary>
+            </Properties.Stack>
           </Properties.Stack>
         </div>
       </Properties.Field>
 
       <Properties.Stack gap='1.5'>
-        <span className='text-section-label font-medium text-foreground-secondary'>
-          Padding
-        </span>
+        <Properties.Label>Padding</Properties.Label>
         <PropertyDecisionBoundary
           availability={selection.property(
             PROPERTY_TARGET.children.flexLayoutLeaf.padding.top,
@@ -336,24 +365,23 @@ export function AutoLayoutDetails({
               </div>
             }
           >
-            <Properties.Stack gap='1.5'>
-              <PaddingShorthandInput layout={layout!} onCommit={patchPadding} />
-              {perSidePadding && (
-                <Properties.Grid className='gap-1.5'>
+            {perSidePadding ? (
+              <div className='grid min-w-0 grid-cols-2 gap-1.5'>
+                <Properties.Stack gap='1.5'>
                   {/* Each label is a glyph, so without an `ariaLabel` the field has
                     no accessible name and its Token-binding readout falls back to
                     the internal key — `layout:paddingTop` where a designer says
                     "Padding top". Same gap the whole-layer opacity had. */}
                   <PropertyInput
-                    label={<PaddingTopIcon />}
-                    ariaLabel='Padding top'
-                    mixed={isMixed(layout!.paddingTop)}
-                    value={valueOrFallback<number>(layout!.paddingTop, 0)}
-                    onChange={setPaddingTop}
-                    editBinding={paddingTopEdit}
+                    label={<PaddingLeftIcon />}
+                    ariaLabel='Padding left'
+                    value={valueOrFallback<number>(layout!.paddingLeft, 0)}
+                    mixed={isMixed(layout!.paddingLeft)}
+                    onChange={setPaddingLeft}
+                    editBinding={paddingLeftEdit}
                     min={0}
                     nodeId={firstId}
-                    target={{ kind: 'layout', field: 'paddingTop' }}
+                    target={{ kind: 'layout', field: 'paddingLeft' }}
                   />
                   <PropertyInput
                     label={<PaddingRightIcon />}
@@ -366,6 +394,19 @@ export function AutoLayoutDetails({
                     nodeId={firstId}
                     target={{ kind: 'layout', field: 'paddingRight' }}
                   />
+                </Properties.Stack>
+                <Properties.Stack gap='1.5'>
+                  <PropertyInput
+                    label={<PaddingTopIcon />}
+                    ariaLabel='Padding top'
+                    mixed={isMixed(layout!.paddingTop)}
+                    value={valueOrFallback<number>(layout!.paddingTop, 0)}
+                    onChange={setPaddingTop}
+                    editBinding={paddingTopEdit}
+                    min={0}
+                    nodeId={firstId}
+                    target={{ kind: 'layout', field: 'paddingTop' }}
+                  />
                   <PropertyInput
                     label={<PaddingBottomIcon />}
                     ariaLabel='Padding bottom'
@@ -377,129 +418,19 @@ export function AutoLayoutDetails({
                     nodeId={firstId}
                     target={{ kind: 'layout', field: 'paddingBottom' }}
                   />
-                  <PropertyInput
-                    label={<PaddingLeftIcon />}
-                    ariaLabel='Padding left'
-                    value={valueOrFallback<number>(layout!.paddingLeft, 0)}
-                    mixed={isMixed(layout!.paddingLeft)}
-                    onChange={setPaddingLeft}
-                    editBinding={paddingLeftEdit}
-                    min={0}
-                    nodeId={firstId}
-                    target={{ kind: 'layout', field: 'paddingLeft' }}
-                  />
-                </Properties.Grid>
-              )}
-            </Properties.Stack>
+                </Properties.Stack>
+              </div>
+            ) : (
+              <PaddingPairInputs
+                layout={layout!}
+                onCommit={patchPadding}
+                horizontalEdit={paddingHorizontalEdit}
+                verticalEdit={paddingVerticalEdit}
+              />
+            )}
           </Properties.Field>
         </PropertyDecisionBoundary>
       </Properties.Stack>
-
-      {advancedOpen && (
-        <>
-          <PropertyDecisionBoundary
-            availability={selection.property(
-              PROPERTY_TARGET.children.flexLayoutLeaf.strokesIncludedInLayout,
-            )}
-          >
-            <Properties.Field>
-              <Properties.Row label='Inside stroke'>
-                <Select
-                  aria-label='Inside stroke'
-                  className='min-w-0 flex-1'
-                  value={strokesIncluded}
-                  placeholder={
-                    isMixed(layout!.strokesIncludedInLayout)
-                      ? 'Mixed'
-                      : undefined
-                  }
-                  options={STROKE_LAYOUT_OPTIONS}
-                  onChange={(value) =>
-                    setStrokesIncludedInLayout(value === 'included')
-                  }
-                />
-              </Properties.Row>
-            </Properties.Field>
-          </PropertyDecisionBoundary>
-
-          <PropertyDecisionBoundary
-            availability={selection.property(
-              PROPERTY_TARGET.children.flexLayoutLeaf.stacking,
-            )}
-          >
-            <Properties.Field>
-              <Properties.Row label='Canvas stacking'>
-                <Select
-                  aria-label='Canvas stacking'
-                  className='min-w-0 flex-1'
-                  value={stacking}
-                  placeholder={isMixed(layout!.stacking) ? 'Mixed' : undefined}
-                  options={STACKING_OPTIONS}
-                  onChange={(value) =>
-                    setStacking(
-                      value === 'first-on-top' ? 'first-on-top' : 'last-on-top',
-                    )
-                  }
-                />
-              </Properties.Row>
-            </Properties.Field>
-          </PropertyDecisionBoundary>
-
-          {layout!.direction === 'horizontal' && (
-            <PropertyDecisionBoundary
-              availability={selection.property(
-                PROPERTY_TARGET.children.flexLayoutLeaf.alignment.vertical,
-              )}
-            >
-              <Properties.Field>
-                <Properties.Row label='Text baseline'>
-                  <Toggle
-                    aria-label='Text baseline alignment'
-                    checked={baselineActive}
-                    mixed={isMixed(layout!.verticalAlignment)}
-                    disabled={isMixed(layout!.horizontalAlignment)}
-                    onChange={(checked) =>
-                      setAlignment(
-                        horizontalAlignment,
-                        checked ? 'baseline' : 'start',
-                      )
-                    }
-                  />
-                </Properties.Row>
-              </Properties.Field>
-            </PropertyDecisionBoundary>
-          )}
-
-          {layout!.hasCounterAxis && (
-            <PropertyDecisionBoundary
-              availability={selection.property(
-                PROPERTY_TARGET.children.flexLayoutLeaf.counterAxis.mode,
-              )}
-            >
-              <Properties.Field>
-                <Properties.Row label='Row spacing'>
-                  <Select
-                    aria-label='Row distribution'
-                    className='min-w-0 flex-1'
-                    value={
-                      isMixed(layout!.counterAxisMode)
-                        ? '__mixed__'
-                        : layout!.counterAxisMode
-                    }
-                    placeholder={
-                      isMixed(layout!.counterAxisMode) ? 'Mixed' : undefined
-                    }
-                    options={COUNTER_DISTRIBUTION_OPTIONS}
-                    onChange={(value) =>
-                      setCounterAxisMode(value as FlexCounterAxisMode)
-                    }
-                  />
-                </Properties.Row>
-              </Properties.Field>
-            </PropertyDecisionBoundary>
-          )}
-        </>
-      )}
     </Properties.Stack>
   );
 }

@@ -51,6 +51,7 @@ export function snapResizeCorrection(
   freeEdges: FreeEdges,
   targets: SnapTarget[],
   threshold: number,
+  coupling: 'free' | 'uniform' = 'free',
 ): { readonly correction: Affine2D; readonly guides: SnapLine[] } {
   if (placements.length === 0 || !placements.every(isWorldAxisAligned)) {
     return NO_CORRECTION;
@@ -58,6 +59,9 @@ export function snapResizeCorrection(
 
   const landed = landedBounds(placements);
   const snapped = computeResizeSnap(landed, freeEdges, targets, threshold);
+  if (coupling === 'uniform') {
+    return uniformCorrection(landed, snapped.bounds, snapped.guides, freeEdges);
+  }
 
   // An axis with no extent has no ratio to grow from and keeps its factor at 1;
   // its origin can still be moved, which is what a centre or edge snap on the
@@ -124,4 +128,63 @@ function landedBounds(placements: readonly ScopePlacement[]): Bounds {
     }
   }
   return boundsFromPoints(points);
+}
+
+/**
+ * A proportional resize can honour only one axis's snap: the nearer one wins,
+ * and its factor scales both axes about the point the resize anchors on.
+ */
+function uniformCorrection(
+  landed: Bounds,
+  snapped: Bounds,
+  guides: SnapLine[],
+  freeEdges: FreeEdges,
+): { readonly correction: Affine2D; readonly guides: SnapLine[] } {
+  const moveX = guides.some((g) => g.axis === 'x')
+    ? axisSnapMove(landed.x, landed.width, snapped.x, snapped.width)
+    : null;
+  const moveY = guides.some((g) => g.axis === 'y')
+    ? axisSnapMove(landed.y, landed.height, snapped.y, snapped.height)
+    : null;
+  const axis =
+    moveX !== null && (moveY === null || moveX <= moveY) ? 'x'
+      : moveY !== null ? 'y'
+        : null;
+  if (axis === null || (axis === 'x' ? landed.width : landed.height) === 0) {
+    return NO_CORRECTION;
+  }
+
+  const factor = axis === 'x' ? snapped.width / landed.width : snapped.height / landed.height;
+  const fixedX = fixedOnAxis(landed.x, landed.width, freeEdges.left, freeEdges.right);
+  const fixedY = fixedOnAxis(landed.y, landed.height, freeEdges.top, freeEdges.bottom);
+  return {
+    correction: {
+      a: factor,
+      b: 0,
+      c: 0,
+      d: factor,
+      tx: fixedX - fixedX * factor,
+      ty: fixedY - fixedY * factor,
+    },
+    guides: guides.filter((guide) => guide.axis === axis),
+  };
+}
+
+/** How far a snap moved this axis's edges; 0 when it already sat on the target. */
+function axisSnapMove(
+  start: number,
+  size: number,
+  snappedStart: number,
+  snappedSize: number,
+): number {
+  return Math.max(
+    Math.abs(snappedStart - start),
+    Math.abs(snappedStart + snappedSize - (start + size)),
+  );
+}
+
+/** The coordinate a resize holds still on one axis: the opposite edge, or the centre. */
+function fixedOnAxis(start: number, size: number, lowFree: boolean, highFree: boolean): number {
+  if (lowFree === highFree) return start + size / 2;
+  return highFree ? start : start + size;
 }

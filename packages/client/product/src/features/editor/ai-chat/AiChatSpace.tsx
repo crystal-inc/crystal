@@ -61,7 +61,7 @@ export interface AiChatSpaceProps {
   task: AiTask;
   recoverySaveError?: string | null;
   onReviewPendingMessage?(messageId: string): void;
-  draft?: AiChatDraft;
+  composerDraft?: AiChatDraft;
   onDraftChange?(update: SetStateAction<AiChatDraft>): void;
   readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
@@ -81,7 +81,7 @@ export function AiChatSpace({
   task,
   recoverySaveError,
   onReviewPendingMessage,
-  draft,
+  composerDraft,
   onDraftChange,
   pendingMessages = [],
   availableModels,
@@ -93,7 +93,7 @@ export function AiChatSpace({
     text: '',
     attachments: [],
   });
-  const { text: value, attachments } = draft ?? localDraft;
+  const { text: value, attachments } = composerDraft ?? localDraft;
   const unsupportedAttachments = attachments.length > 0;
   const updateDraft = onDraftChange ?? setLocalDraft;
   const setValue = (update: SetStateAction<string>) =>
@@ -491,12 +491,12 @@ export function AiChatSpace({
             {recoverySaveError}
           </p>
         ) : null}
-        {draft?.attachmentNotice ? (
+        {composerDraft?.attachmentNotice ? (
           <p
             role='status'
             className='pb-3 text-label leading-5 text-foreground-muted'
           >
-            {draft.attachmentNotice}
+            {composerDraft.attachmentNotice}
           </p>
         ) : null}
         {unsupportedAttachments ? (

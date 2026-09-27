@@ -46,8 +46,6 @@ const completeCompatibilityInventories = {
 
 const completeQualification = {
   buildMode: 'production',
-  buildIdentity: 'crystal-2026.08.25',
-  gitIdentity: '0123456789abcdef0123456789abcdef01234567',
   viewport: {
     deviceWidth: 2880,
     deviceHeight: 1800,
@@ -168,8 +166,6 @@ describe('qualifyCapture', () => {
     expect(qualification.reasons).toEqual([]);
     expect(qualification.environment).toMatchObject({
       buildMode: 'production',
-      buildIdentity: 'crystal-2026.08.25',
-      gitIdentity: '0123456789abcdef0123456789abcdef01234567',
       gpuAdapter: 'Apple M3 Max',
       rendererBackend: 'metal',
       viewportDeviceWidth: 2880,
@@ -539,11 +535,6 @@ describe('qualifyCapture', () => {
       'debug build mode',
       { ...completeQualification, buildMode: 'development' },
       'build.debug-mode',
-    ],
-    [
-      'corrupt git identity',
-      { ...completeQualification, gitIdentity: '../not-a-commit' },
-      'build.identity-corrupt',
     ],
     [
       'explicit unsupported present probe',
