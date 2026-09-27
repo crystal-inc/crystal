@@ -66,7 +66,7 @@ export function devStack(slot: number): DevStack {
     webPort,
     webOrigin: origin(webPort),
     nativeAuthScheme: `crystal-auth-dev-s${slot}`,
-    nativeAppName: `Crystal Dev ${apiPort}`,
+    nativeAppName: `Crystal ${apiPort}`,
   };
 }
 
