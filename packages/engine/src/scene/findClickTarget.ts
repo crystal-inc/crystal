@@ -5,14 +5,15 @@ import type { SceneGraphLike } from './SceneGraphLike';
  * Walk up from `rawHitId` to find the node that a single click (or hover)
  * should target. Implements step-by-step drill navigation:
  *
- *   - A parent is "open" when it's in `selectedIds` OR it's a top-level
- *     CLICK-INTO container (`acceptsChildren` with no parent, and NOT a
- *     `selectsAsUnit` container). Open means "its direct children are
- *     reachable".
+ *   - A parent is "open" when it's in `selectedIds`, holds a selected node
+ *     (the user is already inside it), OR it's a top-level CLICK-INTO
+ *     container (`acceptsChildren` with no parent, and NOT a `selectsAsUnit`
+ *     container). Open means "its direct children are reachable".
  *   - A `selectsAsUnit` container (a group) is NEVER auto-open, even at the
  *     document root: it is an atomic selection unit, so a hit on its
- *     descendant bubbles up to the group. It opens ONLY once it's already in
- *     `selectedIds` (you ENTER it), so nested groups drill one level per click.
+ *     descendant bubbles up to the group. It opens ONLY once it or something
+ *     inside it is selected (you ENTER it), so nested groups drill one level
+ *     per click.
  *   - The target is the first ancestor (including `rawHitId`) whose parent
  *     is open AND whose own `getHoverBehavior` is `'body'`.
  *   - Label-only nodes (sections at any depth, ordinary top-level frames with
@@ -29,6 +30,7 @@ export function findClickTarget(
   rawHitId: string,
   selectedIds: ReadonlySet<string>,
 ): string | null {
+  const entered = enteredContainers(graph, selectedIds);
   let currentId: string | null = rawHitId;
   while (currentId !== null) {
     const current = graph.getNode(currentId);
@@ -54,11 +56,33 @@ export function findClickTarget(
       parent.parentId === null &&
       parentParenting.acceptsChildren &&
       !parentParenting.selectsAsUnit;
-    const parentOpen = selectedIds.has(parentId) || parentIsTopLevelContainer;
+    const parentOpen =
+      selectedIds.has(parentId) ||
+      entered.has(parentId) ||
+      parentIsTopLevelContainer;
 
     if (parentOpen) return current.id;
 
     currentId = parentId;
   }
   return null;
+}
+
+/**
+ * Containers the user is already inside: every ancestor of a selected node.
+ * Their children are reachable directly, like the children of a selected one.
+ */
+function enteredContainers(
+  graph: SceneGraphLike,
+  selectedIds: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const entered = new Set<string>();
+  for (const id of selectedIds) {
+    let parentId = graph.getNode(id)?.parentId ?? null;
+    while (parentId !== null && !entered.has(parentId)) {
+      entered.add(parentId);
+      parentId = graph.getNode(parentId)?.parentId ?? null;
+    }
+  }
+  return entered;
 }

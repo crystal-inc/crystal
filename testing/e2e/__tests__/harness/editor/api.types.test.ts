@@ -305,6 +305,7 @@ type CanvasKeys = AssertTrue<
     keyof CanvasHarness,
     | 'bounds'
     | 'point'
+    | 'waitForNodeCount'
     | 'matchVisual'
     | 'captureEvidence'
     | 'capturePng'
@@ -314,6 +315,8 @@ type CanvasKeys = AssertTrue<
     | 'waitForNodePixel'
     | 'canvasPixel'
     | 'pointPixel'
+    | 'rectPixel'
+    | 'waitForRectPixel'
     | keyof PointerTargetActions
   >
 >;
@@ -335,6 +338,12 @@ type CanvasActions = AssertTrue<
 >;
 type CanvasPoint = AssertTrue<
   Exact<CanvasHarness['point'], (relative?: RelativePoint) => Promise<Point>>
+>;
+type CanvasWaitForNodeCount = AssertTrue<
+  Exact<
+    CanvasHarness['waitForNodeCount'],
+    (name: string, expected: number) => Promise<void>
+  >
 >;
 type CanvasVisual = AssertTrue<
   Exact<CanvasHarness['matchVisual'], (tag: string) => Promise<void>>

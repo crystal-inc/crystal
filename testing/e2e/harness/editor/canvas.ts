@@ -3,6 +3,7 @@ import { browser } from '@wdio/globals';
 import type { ExecutionContext } from '../../config/executionProfile.ts';
 import {
   elementBounds,
+  findAllByAccessibleName,
   findAllElements,
   findUniqueByAccessibleName,
   isRetryableElementLookupError,
@@ -80,6 +81,25 @@ function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
     throw new Error('Canvas sample point must be inside the 0..1 range');
   }
   return point;
+}
+
+/**
+ * Both sampling paths divide by the rect, so a degenerate one is rejected here
+ * rather than surfacing as a crop error two layers down.
+ */
+function assertSampleableRect(rect: Rect): void {
+  if (
+    !Number.isFinite(rect.x) ||
+    !Number.isFinite(rect.y) ||
+    !Number.isFinite(rect.width) ||
+    !Number.isFinite(rect.height) ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    throw new Error(
+      `Canvas sample rect must be finite with a positive size, got ${JSON.stringify(rect)}`,
+    );
+  }
 }
 
 async function sampleNativeRendererPixel(
@@ -240,25 +260,23 @@ export async function resolveCanvasNode(
   return result.element;
 }
 
-async function queryCanvasNode(
+/**
+ * EVERY scene node answering to this accessible name. Names are NOT assumed
+ * unique: a duplicate keeps its source's name.
+ */
+async function queryCanvasNodes(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
-): Promise<
-  | { readonly kind: 'found'; readonly element: WebdriverIO.Element }
-  | { readonly kind: 'missing' }
-> {
+): Promise<readonly WebdriverIO.Element[]> {
   const adapter = accessibilityAdapterKey(target, automationProfile);
   if (adapter !== 'web-aria') {
-    return {
-      kind: 'found',
-      element: await findUniqueByAccessibleName(
-        target,
-        automationProfile,
-        name,
-        await resolveCanvasRoot(target, automationProfile),
-      ),
-    } as const;
+    return findAllByAccessibleName(
+      target,
+      automationProfile,
+      name,
+      await resolveCanvasRoot(target, automationProfile),
+    );
   }
 
   // WebKit can return a fresh element reference for the same ARIA root and then
@@ -273,7 +291,50 @@ async function queryCanvasNode(
       readAccessibleName(target, automationProfile, element),
     ),
   );
-  const matches = treeItems.filter((_, index) => names[index] === name);
+  return treeItems.filter((_, index) => names[index] === name);
+}
+
+/**
+ * Wait until exactly `expected` scene nodes answer to `name`. Polls, because
+ * the mirror is rebuilt a frame after the document write lands.
+ */
+export async function waitForCanvasNodeCount(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  expected: number,
+): Promise<void> {
+  if (!Number.isInteger(expected) || expected < 0) {
+    throw new Error('Canvas node count must be a non-negative integer');
+  }
+  await waitUntilValue(
+    async () => {
+      try {
+        return observedValue(
+          (await queryCanvasNodes(target, automationProfile, name)).length,
+        );
+      } catch (error: unknown) {
+        // A reference can go stale while the mirror is being rebuilt.
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (count) => count === expected,
+    { description: `${expected} canvas nodes named ${JSON.stringify(name)}` },
+  );
+}
+
+async function queryCanvasNode(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<
+  | { readonly kind: 'found'; readonly element: WebdriverIO.Element }
+  | { readonly kind: 'missing' }
+> {
+  const matches = await queryCanvasNodes(target, automationProfile, name);
 
   // AMBIGUOUS is fatal and NOT-YET is not. Two nodes answering to one name is a
   // scene the test cannot mean, and no amount of waiting resolves it; zero is
@@ -291,6 +352,11 @@ async function queryCanvasNode(
 }
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
+  /**
+   * Wait until exactly `expected` scene nodes carry this accessible name — the
+   * one lookup that tolerates a shared name, since a copy keeps its source's.
+   */
+  waitForNodeCount(name: string, expected: number): Promise<void>;
   matchVisual(tag: string): Promise<void>;
   /** Save non-baseline visual evidence under this execution's artifact root. */
   captureEvidence(tag: string): Promise<void>;
@@ -356,10 +422,22 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
    */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
   /**
-   * The colour rendered at one fixed SCREEN point, on every profile. For a
-   * place no node names — a gap between siblings, or where a node stood before
-   * a live gesture moved it — which `nodePixel` cannot address because it
-   * re-resolves the node's current box.
+   * The colour inside one SCREEN-SPACE rectangle, for content with no node to
+   * name (e.g. a preview ghost mid-gesture). Same profile split as `nodePixel`.
+   */
+  rectPixel(screenRect: Rect, at?: CanvasSamplePoint): Promise<CanvasPixel>;
+  /**
+   * {@link rectPixel} sampled until it matches `expected`, as `waitForNodePixel`
+   * does: a single sample can catch the compositor mid-transition.
+   */
+  waitForRectPixel(
+    screenRect: Rect,
+    expected: CanvasPixel,
+    options?: { at?: CanvasSamplePoint; tolerance?: number },
+  ): Promise<CanvasPixel>;
+  /**
+   * The colour at one fixed SCREEN point — a place no node names, such as a gap
+   * between siblings or where a node stood before a live gesture moved it.
    */
   pointPixel(point: Point): Promise<CanvasPixel>;
 }
@@ -431,6 +509,8 @@ export function createEditorCanvas(
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
+    waitForNodeCount: (name: string, expected: number) =>
+      waitForCanvasNodeCount(target, automationProfile, name, expected),
     async matchVisual(tag: string): Promise<void> {
       await matchCanvasVisual(
         target,
@@ -554,29 +634,45 @@ export function createEditorCanvas(
         cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
       );
     },
-    async pointPixel(point: Point): Promise<CanvasPixel> {
-      if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
-        throw new Error('Canvas pixel point must be finite');
-      }
+    async rectPixel(
+      screenRect: Rect,
+      at?: CanvasSamplePoint,
+    ): Promise<CanvasPixel> {
+      assertSampleableRect(screenRect);
       if (automationProfile.id === 'macos-embedded') {
         const rootBounds = await elementBounds(
           await resolveCanvasRoot(target, automationProfile),
         );
-        return await sampleNativeRendererPixel(rootBounds, {
-          x: point.x,
-          y: point.y,
-          width: 0,
-          height: 0,
-        });
+        return await sampleNativeRendererPixel(rootBounds, screenRect, at);
       }
-      return readCanvasPixel(
-        await this.captureRectPng({
-          x: point.x - 1,
-          y: point.y - 1,
-          width: 2,
-          height: 2,
-        }),
+      return readCanvasPixel(await this.captureRectPng(screenRect), at);
+    },
+    async waitForRectPixel(
+      screenRect: Rect,
+      expected: CanvasPixel,
+      options: { at?: CanvasSamplePoint; tolerance?: number } = {},
+    ): Promise<CanvasPixel> {
+      const tolerance = options.tolerance ?? DEFAULT_PIXEL_TOLERANCE;
+      if (!Number.isFinite(tolerance) || tolerance < 0) {
+        throw new Error(
+          'Canvas pixel tolerance must be finite and non-negative',
+        );
+      }
+      return waitUntilValue(
+        async () => observedValue(await this.rectPixel(screenRect, options.at)),
+        (pixel) => channelDistance(pixel, expected) <= tolerance,
+        {
+          description: `screen rect ${JSON.stringify(screenRect)} to render ${formatPixel(expected)} within ${tolerance} per channel`,
+        },
       );
+    },
+    async pointPixel(point: Point): Promise<CanvasPixel> {
+      return this.rectPixel({
+        x: point.x - 1,
+        y: point.y - 1,
+        width: 2,
+        height: 2,
+      });
     },
   });
 }

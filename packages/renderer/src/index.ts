@@ -37,6 +37,8 @@ export {
   getEffectiveWorldCorners,
   projectAuthoredEditNode,
 } from './core/effectiveTransform';
+// Read-only projection of committed graph + LocalScene overlay.
+export { effectiveSceneGraph } from './rendering/helpers/effectiveSceneGraph';
 export type {
   InputHandler,
   InteractionCancelReason,

@@ -4,20 +4,22 @@ import { getNodeWorldBounds } from '../geometry/bounds';
 import { isInertContainer } from '../nodes/typeConfig';
 
 /**
- * Collects snap targets for given node IDs: siblings + parent frame.
- * Excludes the nodes themselves and inert containers from results.
+ * Snap targets: siblings and parents of each anchor, minus `excludeIds` and
+ * inert containers. A move passes one list; a duplicate passes the sources with
+ * an empty exclude set. Only the sibling walk consults `excludeIds`.
  */
 export function getSnapTargets(
   graph: SceneGraphLike,
-  nodeIds: string[],
+  anchorIds: string[],
+  excludeIds: readonly string[] = anchorIds,
 ): SnapTarget[] {
-  const excludeSet = new Set(nodeIds);
+  const excludeSet = new Set(excludeIds);
   const targets: SnapTarget[] = [];
   const seenIds = new Set<string>();
   const seenParentIds = new Set<string | null>();
 
-  for (const nodeId of nodeIds) {
-    const node = graph.getNode(nodeId);
+  for (const anchorId of anchorIds) {
+    const node = graph.getNode(anchorId);
     if (!node) continue;
     if (seenParentIds.has(node.parentId)) continue;
     seenParentIds.add(node.parentId);
