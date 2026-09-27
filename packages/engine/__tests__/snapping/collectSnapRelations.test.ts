@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as contactsModule from '../../src/snapping/getSnapContacts';
 import * as snapping from '../../src/snapping';
 import type { SnapTarget } from '../../src/snapping';
 
@@ -98,4 +99,41 @@ describe('snap relationship feedback', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]?.contacts).toEqual([{ x: 20, y: 50 }]);
   });
+});
+
+it('computes moving-box contacts once per guide coordinate, independent of sources', () => {
+  const contactCalls = vi.spyOn(contactsModule, 'getSnapContacts');
+  try {
+    const targets: SnapTarget[] = Array.from({ length: 1000 }, (_, i) => ({
+      id: `source-${i}`,
+      kind: 'object',
+      bounds: { x: 100 + i * 40, y: 20, width: 20, height: 20 },
+    }));
+    const result = snapping.computeSnap(
+      { x: 20, y: 21, width: 20, height: 20 },
+      targets,
+      5,
+    );
+    expect(result.y).toBe(20);
+    expect(result.guides).toHaveLength(3000);
+    expect(new Set(result.guides.map((line) => line.sourceId)).size).toBe(1000);
+    expect(contactCalls).toHaveBeenCalledTimes(3);
+    expect(result.guides.every((line) => line.contacts.length === 2)).toBe(
+      true,
+    );
+    contactCalls.mockClear();
+    const final = snapping.reconcileSnapGuides(
+      { x: 19, y: 20, width: 22, height: 20 },
+      result.guides,
+    );
+    expect(final).toHaveLength(3000);
+    expect(contactCalls).toHaveBeenCalledTimes(3);
+    expect(
+      final.every(
+        (line) => line.contacts[0]?.x === 19 && line.contacts[1]?.x === 41,
+      ),
+    ).toBe(true);
+  } finally {
+    contactCalls.mockRestore();
+  }
 });

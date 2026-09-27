@@ -1,5 +1,5 @@
 import type { Bounds } from '../geometry/types';
-import { getSnapContacts } from './getSnapContacts';
+import { createSnapContactCollector } from './createSnapContactCollector';
 import { getSnapPoints } from './getSnapPoints';
 import type { SnapDecision, SnapLine, SnapTarget } from './types';
 
@@ -17,6 +17,7 @@ export function collectSnapRelations(
     : (targets as ReadonlyMap<string, SnapTarget>);
   const moving = getSnapPoints(bounds);
   const lines = new Map<string, SnapLine>();
+  const contactsFor = createSnapContactCollector(bounds);
   for (const match of decision.matches) {
     const target = byId.get(match.sourceId);
     if (!target) continue;
@@ -40,7 +41,7 @@ export function collectSnapRelations(
       sourceId: target.id,
       from,
       to,
-      contacts: getSnapContacts(bounds, match.axis, value),
+      contacts: contactsFor(match.axis, value),
     });
   }
   return [...lines.values()].sort(

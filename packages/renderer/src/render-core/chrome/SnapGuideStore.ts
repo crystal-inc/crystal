@@ -3,6 +3,7 @@ import {
   type SnapLine,
   type SnapTarget,
 } from '@repo/engine/snapping';
+import { createCacheScope } from '@repo/shared';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { EngineSystem } from '../../systems/SystemLayer';
 
@@ -24,7 +25,13 @@ export class SnapGuideStore implements EngineSystem {
   private graph: ReturnType<SharedEngineContext['state']['getGraph']> | null =
     null;
   private graphVersion = -1;
-  private targets = new Map<string, SnapTarget | null>();
+  // Owned by this store, bounded by current guide sources; refreshed on publish,
+  // revalidated on graph identity/version changes, released on clear/destroy.
+  private readonly sourceSnapshots = createCacheScope();
+  private readonly targets = this.sourceSnapshots.map<
+    string,
+    SnapTarget | null
+  >();
 
   init(context: SharedEngineContext): void {
     this.context = context;
@@ -65,19 +72,21 @@ export class SnapGuideStore implements EngineSystem {
     this.guides = guides;
     this.graph = this.context?.state.getGraph() ?? null;
     this.graphVersion = this.graph?.getVersion() ?? -1;
-    this.targets = new Map(
-      guides.map((guide) => [
+    this.sourceSnapshots.clear();
+    for (const guide of guides) {
+      if (this.targets.has(guide.sourceId)) continue;
+      this.targets.set(
         guide.sourceId,
         this.graph ? getSnapTarget(this.graph, guide.sourceId) : null,
-      ]),
-    );
+      );
+    }
     this.context?.requestRender();
   }
 
   clearGuides(): void {
     if (this.guides.length === 0) return;
     this.guides = [];
-    this.targets.clear();
+    this.sourceSnapshots.clear();
     this.context?.requestRender();
   }
 
@@ -91,6 +100,6 @@ export class SnapGuideStore implements EngineSystem {
     this.guides = [];
     this.context = null;
     this.graph = null;
-    this.targets.clear();
+    this.sourceSnapshots.dispose();
   }
 }

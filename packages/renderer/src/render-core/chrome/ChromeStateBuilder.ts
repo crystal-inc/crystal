@@ -13,6 +13,7 @@ import type {
   FlatPenGuide,
   FlatRemoteSelection,
 } from './encodeChrome';
+import { projectSnapLines } from './projectSnapLines';
 import type { CollectedSelectionChrome } from './collectSelectionChrome';
 
 /**
@@ -152,17 +153,7 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
   return {
     autoLayoutMarks: inputs.autoLayoutMarks ? [...inputs.autoLayoutMarks] : [],
     selection: inputs.selection?.selection ?? [],
-    snapLines: inputs.snapLines.map((line) => ({
-      axis: line.axis === 'x' ? 0 : 1,
-      value: line.value,
-      from: line.from,
-      to: line.to,
-      contacts: [
-        ...new Map(
-          line.contacts.map((point) => [`${point.x}:${point.y}`, point]),
-        ).values(),
-      ],
-    })),
+    snapLines: projectSnapLines(inputs.snapLines),
     marquee:
       inputs.marquee !== null
         ? {
