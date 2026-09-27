@@ -5,7 +5,7 @@ import {
   currentDevStack,
   devStack,
   parseSlotArgument,
-} from '../../../scripts/dev-stack.js';
+} from '../../../scripts/dev-stack.ts';
 
 // Targets the running `pnpm web:dev` stack: the handed-down one, `--slot N`, or slot 0.
 const slot = parseSlotArgument(process.argv.slice(2));

@@ -8,7 +8,7 @@ import {
   e2eBuildFlagPlugin,
   viteExtensions,
 } from '../../packages/tooling/platform-resolution/src/index';
-import { currentDevStack } from '../../scripts/dev-stack.js';
+import { currentDevStack } from '../../scripts/dev-stack.ts';
 
 export default defineConfig({
   server: {

@@ -8,7 +8,7 @@ import {
   currentDevStack,
   nativeDevIdentifier,
   type DevStack,
-} from '../../../scripts/dev-stack.js';
+} from '../../../scripts/dev-stack.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
