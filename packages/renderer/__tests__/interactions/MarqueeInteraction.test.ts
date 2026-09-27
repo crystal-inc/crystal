@@ -294,6 +294,50 @@ describe('MarqueeInteraction — coincident parent entry matches hover', () => {
     },
   );
 
+  it.each(['text', 'path'] as const)(
+    'preserves the %s child exception even with coincident boxes', (type) => {
+      const { drag } = setup((graph) => {
+        graph.addNode({ ...createNode('frame', {
+          transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+        }), id: 'parent' });
+        graph.addNode({ ...createNode(type, {
+          transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+        }), id: 'child' }, 'parent');
+      });
+      expect(drag({ x: 790, y: -10, width: 30, height: 30 })).toEqual(new Set(['child']));
+    },
+  );
+
+  it('does not promote a coincident variant into its inert component set', () => {
+    const { drag } = setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }), id: 'set' });
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }), id: 'variant' }, 'set');
+    });
+    expect(drag({ x: 790, y: -10, width: 30, height: 30 })).toEqual(new Set(['variant']));
+    expect(drag({ x: 800, y: 0, width: 200, height: 200 })).toEqual(new Set(['set']));
+  });
+
+  it('does not climb coincident ancestors above a smaller hit child', () => {
+    const { drag } = setup((graph) => {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 800, y: 0, width: 200, height: 200, rotation: 0 },
+      }), id: 'outer' });
+      graph.addNode({ ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }), id: 'inner' }, 'outer');
+      graph.addNode({ ...createNode('rect', {
+        transform: { x: 50, y: 50, width: 100, height: 100, rotation: 0 },
+      }), id: 'child' }, 'inner');
+    });
+    expect(drag({ x: 840, y: 40, width: 30, height: 30 })).toEqual(new Set(['child']));
+  });
+
   it('preserves a previously entered child during Shift marquee', () => {
     const { drag, selectedIds } = coincident();
     selectedIds.add('child');
