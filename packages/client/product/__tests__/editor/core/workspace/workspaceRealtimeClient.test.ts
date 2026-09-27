@@ -1275,6 +1275,15 @@ describe('authenticated WorkspaceDoc realtime client', () => {
     const state = createStateProvider();
     const system = new SceneGeometrySystem(
       new SceneGeometryProjection({
+        textLayoutMetrics: {
+          // Canonical sizing seam; deterministic metrics independent of installed fonts.
+          internFont: () => 0,
+          measureText: (request) => ({
+            revision: request.revision,
+            logicalSize: { width: 74.5, height: 24 },
+            firstLine: { blockSize: 24, baselineFromTop: 19.2 },
+          }),
+        },
         environment: {
           // Reproduce the client's subpixel font measurement independently of installed fonts.
           createMeasureContext: () => ({

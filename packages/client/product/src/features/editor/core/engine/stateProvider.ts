@@ -393,16 +393,22 @@ export function createStateProvider(): AppCanvasStateProvider {
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.
     subscribe: (listener) => {
+      // Parent bootstrap cleanup detaches the graph before React cleans up
+      // the canvas children. Renderer listeners require a live graph, so
+      // teardown store writes must not wake them during that window.
+      const notify = () => {
+        if (useSceneStore.getState().graph !== null) listener();
+      };
       const unsubs = [
-        useSceneStore.subscribe(listener),
-        useSelectionStore.subscribe(listener),
-        useViewportStore.subscribe(listener),
-        useToolStore.subscribe(listener),
-        useAppThemeStore.subscribe(listener),
-        useFrameLockStore.subscribe(listener),
-        useActivePageStore.subscribe(listener),
-        useEditingStore.subscribe(listener),
-        useCanvasPreferencesStore.subscribe(listener),
+        useSceneStore.subscribe(notify),
+        useSelectionStore.subscribe(notify),
+        useViewportStore.subscribe(notify),
+        useToolStore.subscribe(notify),
+        useAppThemeStore.subscribe(notify),
+        useFrameLockStore.subscribe(notify),
+        useActivePageStore.subscribe(notify),
+        useEditingStore.subscribe(notify),
+        useCanvasPreferencesStore.subscribe(notify),
       ];
       return () => unsubs.forEach((u) => u());
     },
