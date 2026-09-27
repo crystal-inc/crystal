@@ -46,6 +46,7 @@ function stableOrder(a: SnapCandidate, b: SnapCandidate): number {
 export function resolveCandidateSet(
   bounds: Bounds,
   candidates: readonly SnapCandidate[],
+  constraints?: SnapConstraints,
 ): SnapDecision {
   const points = getSnapPoints(bounds);
   let bestX: SnapCandidate | null = null;
@@ -84,6 +85,24 @@ export function resolveCandidateSet(
   for (const axes of cornerAxes.values()) {
     for (const x of axes.x)
       for (const y of axes.y) {
+        if (constraints?.resizeCoupling === 'uniform') {
+          const free = constraints.freeEdges;
+          const widthDelta =
+            x.offset *
+            (x.movingKey === 'left' ? -1 : 1) *
+            (free?.left && free.right ? 2 : 1);
+          const heightDelta =
+            y.offset *
+            (y.movingKey === 'top' ? -1 : 1) *
+            (free?.top && free.bottom ? 2 : 1);
+          if (
+            !bounds.width ||
+            !bounds.height ||
+            Math.abs(widthDelta / bounds.width - heightDelta / bounds.height) >
+              1e-6
+          )
+            continue;
+        }
         const distance = x.offset * x.offset + y.offset * y.offset;
         const tie = cornerX
           ? stableOrder(x, cornerX) || stableOrder(y, cornerY!)
@@ -157,5 +176,5 @@ export function resolveSnapCandidates(
       }
     }
   }
-  return resolveCandidateSet(bounds, candidates);
+  return resolveCandidateSet(bounds, candidates, constraints);
 }

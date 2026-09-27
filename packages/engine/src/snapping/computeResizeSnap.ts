@@ -9,10 +9,12 @@ export function computeResizeSnap(
   freeEdges: FreeEdges,
   targets: SnapTarget[],
   threshold: number,
+  coupling: 'free' | 'uniform' = 'free',
 ): ResizeSnapResult {
   const movingPts = getSnapPoints(resizedBounds);
   const decision = resolveSnapCandidates(resizedBounds, targets, threshold, {
     freeEdges,
+    resizeCoupling: coupling,
   });
   const bestX = decision.matches.find((m) => m.axis === 'x') ?? null;
   const bestY = decision.matches.find((m) => m.axis === 'y') ?? null;
