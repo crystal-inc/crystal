@@ -15,6 +15,17 @@
  * production homes of `WorkspaceDoc.atomic` / `attachAtomic`. Every UI, renderer,
  * operation, import, plugin, and token writer commits through the runner.
  *
+ * There is exactly ONE second class of authorised writer: a text-format patch
+ * applier that owns one whole labelled action per call. Today that is
+ * `@repo/crystal-format`'s `applyPatch` (`packages/crystal-format/src/scene/
+ * applyPatch.ts`): one `workspace.atomic(label, …)` around its entire op loop,
+ * with its own per-op ownership and `canAcceptChildInGraph` checks. It bypasses
+ * `WorkspaceActionRunner` deliberately for stage 1 — so it carries no action
+ * origin and fires no runner commit listeners — because the runner's origin and
+ * commit-listener semantics are exactly what agent authorship (stage 4)
+ * redesigns; stage 2 import and stage 4 agent writes must decide on a runner
+ * seam before either ships. Its allowlist entry is in the `.atomic(` case below.
+ *
  * Precedent in this program: the plugin-network transport is guarded by an
  * architecture test forbidding ambient network access. This is the same spirit,
  * one layer down (the document write boundary).
@@ -142,9 +153,23 @@ describe('mutation boundary architecture invariant', () => {
     // Authorized owners: the atomic MECHANISM (`attachAtomic` installs
     // `doc.atomic`; `atomicWithStackItemMeta` is the stack-item-meta variant)
     // and the runner. Everything else commits through `WorkspaceActionRunner`.
+    //
+    // `@repo/crystal-format`'s `applyPatch.ts` is a second, narrowly-scoped
+    // exception: it is the ONE writer for the `.crystal` text format's
+    // `CrystalPatch` (agent/import/autocomplete edits), wraps its entire op
+    // loop in exactly one `workspace.atomic(options.label, …)`, and enforces
+    // its own ownership/`canAcceptChildInGraph` checks per op — see that
+    // package's README ("applyPatch is the ONLY writer into Yjs"). It is not
+    // a UI/renderer/operation/import/plugin/token writer in the sense the
+    // runner covers, so it is authorized here rather than routed through
+    // `WorkspaceActionRunner`.
     const found = violators(
       (e) => /\.atomic\(/.test(e.code),
-      ['packages/workspace/src/atomic/', 'packages/workspace/src/mutations/'],
+      [
+        'packages/workspace/src/atomic/',
+        'packages/workspace/src/mutations/',
+        'packages/crystal-format/src/scene/applyPatch.ts',
+      ],
     );
     expect(found).toEqual([]);
   });

@@ -1,5 +1,6 @@
 import { Button } from '@repo/ui-kit/buttons/Button';
 import type { Project, TeamId, WorkspaceLocation } from '@repo/workspace';
+import { useCrystalDropZone, useCrystalImport } from '@/features/crystal-file';
 import {
   useCreateWorkspaceMutation,
   useWorkspaceCollection,
@@ -39,10 +40,21 @@ export function ProjectWorkspaces({
       onSuccess: (workspace) => openEditor(workspace.id),
     });
   };
+  const crystalImport = useCrystalImport(location, openEditor);
+  const drop = useCrystalDropZone(
+    (files) => void crystalImport.importFile(files[0]!),
+  );
+  const frameProps = {
+    'aria-label': `${project.name} workspace collection`,
+    'data-drop-active': drop.active,
+    className: drop.active ? 'ring-2 ring-accent/40' : undefined,
+    ...drop.handlers,
+  };
   const actions = (
     <ProjectWorkspaceActions
       location={location}
       createPending={createMutation.isPending}
+      crystalImport={crystalImport}
       onCreate={handleCreate}
       onImported={openEditor}
     />
@@ -50,7 +62,7 @@ export function ProjectWorkspaces({
 
   if (workspaces.isPending) {
     return (
-      <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+      <CollectionPage.Frame {...frameProps}>
         <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
           <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
             {project.name}
@@ -67,7 +79,7 @@ export function ProjectWorkspaces({
 
   if (workspaces.isError) {
     return (
-      <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+      <CollectionPage.Frame {...frameProps}>
         <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
           <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
             {project.name}
@@ -90,7 +102,7 @@ export function ProjectWorkspaces({
   );
   if (visibleWorkspaces.length === 0) {
     return (
-      <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+      <CollectionPage.Frame {...frameProps}>
         <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
           <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
             {project.name}
@@ -113,7 +125,7 @@ export function ProjectWorkspaces({
   }
 
   return (
-    <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
+    <CollectionPage.Frame {...frameProps}>
       <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
         {actions}
       </CollectionPage.Toolbar>

@@ -42,6 +42,7 @@ import {
 } from "../../../support/executionTestUtils.ts";
 import { CrystalNativeRuntimeService } from "../../../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import { FontFixtureService } from '../../../../services/fontFixture/FontFixtureServer.ts';
+import { FILE_OUTPUT_DIR } from "../../../../harness/core/files.ts";
 import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
@@ -607,6 +608,10 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
       webSocketUrl: true,
       "goog:chromeOptions": {
         args: ["--window-size=1200,800", "--force-color-profile=srgb"],
+        prefs: {
+          "download.default_directory": FILE_OUTPUT_DIR,
+          "download.prompt_for_download": false,
+        },
       },
     },
   ]);

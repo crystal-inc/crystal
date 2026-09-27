@@ -1,0 +1,584 @@
+import {
+  canAcceptChildInGraph,
+  cloneTextDocFragment,
+  createStandaloneTextFragment,
+  type BaseNode,
+  type NodeComponents,
+  type OptionalComponentKey,
+} from '@repo/engine/nodes';
+import type { CollectionItem, CollectionKey, SceneGraph } from '@repo/engine/scene';
+import type { TokenId, TokenSetStatus } from '@repo/engine/tokens';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { opNodeId, type CrystalPatch, type CrystalPatchOp } from '../diff/patch';
+import { reorderedSiblings, unmovedIds } from '../diff/reorder';
+import { ATTR_SPECS, attrsFromComponents, componentsFromAttrs } from '../model/attrs';
+import { sameCanonical as same } from '../model/canonical';
+import type { CrystalAttrs, CrystalThemeGroup } from '../model/types';
+import { baseNodeFromCrystalNode, crystalNodeFromBaseNode } from './nodeConversion';
+
+export type ApplyAuthority = { readonly kind: 'user' } | { readonly kind: 'agent'; readonly ownedRoots: ReadonlySet<string> };
+
+export interface ApplyRejection {
+  readonly op: CrystalPatchOp;
+  readonly id?: string;
+  readonly reason:
+    | 'not-owned'
+    | 'cannot-accept-child'
+    | 'missing-node'
+    | 'missing-parent'
+    | 'missing-page'
+    | 'invalid-attrs'
+    | 'id-collision'
+    | 'engine-error'
+    | 'not-allowed';
+  readonly message: string;
+}
+
+export interface ApplyResult {
+  readonly applied: number;
+  readonly rejected: readonly ApplyRejection[];
+  readonly createdRootIds: readonly string[];
+}
+
+export interface ApplyOptions {
+  readonly label: string;
+  readonly authority?: ApplyAuthority;
+}
+
+const COLLECTION_KEYS = new Set<keyof NodeComponents>(['fills', 'strokes', 'effects']);
+/** Components that change `canAcceptChild`'s answer for a node as a parent or as a child. */
+const PLACEMENT_COMPONENTS = new Set<keyof NodeComponents>(['instance', 'componentSet', 'componentVariant']);
+
+/** Reads `components[key][key]` — every collection component nests its array under its own key. */
+function collectionItemsOf<K extends CollectionKey>(components: NodeComponents, key: K): readonly CollectionItem<K>[] {
+  const container = components[key] as { readonly [P in K]?: readonly CollectionItem<K>[] } | undefined;
+  return container?.[key] ?? [];
+}
+
+/**
+ * A lossless copy of a live engine node for a cross-page move: every field as
+ * the source graph already holds it, reparented, with the ONE live Y-type a
+ * `BaseNode` shadow carries — `components.text.doc`, a `Y.XmlFragment` still
+ * attached to the SOURCE `Y.Doc` — replaced by a fresh detached clone. A
+ * `Y.XmlFragment` can have exactly one parent, so handing the source's own
+ * fragment to `target.addNode` would be wrong regardless of whether the
+ * target's text-write path happens to tolerate it today. Every other
+ * component is already a plain, structurally-shared POJO (`scene/shadow.ts`),
+ * so it needs no cloning to be written into a different `Y.Doc`.
+ */
+function cloneNodeForMove(node: BaseNode, parentId: string | null): BaseNode {
+  return {
+    ...node,
+    parentId,
+    components: node.components.text
+      ? { ...node.components, text: { ...node.components.text, doc: cloneTextDocFragment(node.components.text.doc) } }
+      : node.components,
+  };
+}
+
+class Writer {
+  readonly rejected: ApplyRejection[] = [];
+  readonly createdRoots: string[] = [];
+  /**
+   * Ids whose own `add` op in THIS patch was rejected — never created, so a
+   * later `add` naming one as `parentId` is genuinely missing its parent.
+   * Deliberately narrower than "every rejected id": a `set`/`move`/`text`/…
+   * rejection on an EXISTING node leaves that node exactly as it was, so it
+   * remains a perfectly valid parent for a later `add` and must not land
+   * here — and neither should a token's composite `setId/path` key, which
+   * lives in a different namespace entirely.
+   */
+  readonly notCreated = new Set<string>();
+  /**
+   * Per-op state left by `prepareTokenSetRenames` for a `tokenSet update` op
+   * that carries a `name`: the set's ORIGINAL name (to restore if the FINAL
+   * rename below is rejected — the document must never keep the set parked
+   * on a `crystal-tmp-…` placeholder) and whether the pre-pass's OWN attempt
+   * to park it there failed. Keyed by the exact op object (`applyPatch`'s
+   * `patch` array is walked by both the pre-pass and the main loop without
+   * ever being copied), so two update ops on the same set id in one patch —
+   * unusual, but not excluded by the type — cannot be confused with each other.
+   */
+  readonly renamePreps = new Map<CrystalPatchOp, { readonly originalName: string; readonly tempRenameFailed: boolean }>();
+  applied = 0;
+
+  private readonly workspace: WorkspaceDoc;
+  private readonly authority: ApplyAuthority;
+
+  constructor(workspace: WorkspaceDoc, authority: ApplyAuthority) {
+    this.workspace = workspace;
+    this.authority = authority;
+  }
+
+  reject(op: CrystalPatchOp, reason: ApplyRejection['reason'], message: string, id?: string): void {
+    this.rejected.push(id === undefined ? { op, reason, message } : { op, id, reason, message });
+  }
+
+  graphOf(pageId: string): SceneGraph | undefined {
+    return this.workspace.getPage(pageId)?.sceneGraph;
+  }
+
+  /** The page and graph holding `id`, searching every page. */
+  locate(id: string): { pageId: string; graph: SceneGraph; node: BaseNode } | undefined {
+    for (const page of this.workspace.getPages()) {
+      const found = page.sceneGraph.getNode(id);
+      if (found) return { pageId: page.id, graph: page.sceneGraph, node: found };
+    }
+    return undefined;
+  }
+
+  rootOf(graph: SceneGraph, id: string): string {
+    let current = id;
+    for (;;) {
+      const parent = graph.getParent(current);
+      if (!parent) return current;
+      current = parent.id;
+    }
+  }
+
+  /** Agent authority: the subtree root must be owned or created here. `null` parent = a new root, always allowed. */
+  owned(graph: SceneGraph, id: string | null): boolean {
+    if (this.authority.kind === 'user' || id === null) return true;
+    const root = this.rootOf(graph, id);
+    return this.authority.ownedRoots.has(root) || this.createdRoots.includes(root);
+  }
+
+  dispatch(op: CrystalPatchOp): void {
+    switch (op.op) {
+      case 'baseFontSize':
+        this.workspace.tokenStore.setBaseFontSize(op.value);
+        this.applied += 1;
+        return;
+      case 'page':
+        return this.page(op);
+      case 'add':
+        return this.add(op);
+      case 'remove':
+        return this.remove(op);
+      case 'set':
+        return this.set(op);
+      case 'text':
+        return this.text(op);
+      case 'move':
+        return this.move(op);
+      case 'reorder':
+        return this.reorder(op);
+      case 'tokenSet':
+        return this.tokenSet(op);
+      case 'token':
+        return this.token(op);
+      case 'themes':
+        return this.themes(op);
+    }
+  }
+
+  add(op: Extract<CrystalPatchOp, { op: 'add' }>): void {
+    const { node } = op;
+    const rejectAdd = (reason: ApplyRejection['reason'], message: string): void => {
+      this.notCreated.add(node.id);
+      this.reject(op, reason, message, node.id);
+    };
+    const graph = this.graphOf(node.pageId);
+    if (!graph) return rejectAdd('missing-page', `page "${node.pageId}" does not exist`);
+    // An id already live in SOME graph is a genuine collision — the node it names exists,
+    // so it is NOT "not created" and stays a valid parent for anything that references it.
+    if (graph.getNode(node.id) || this.locate(node.id)) return this.reject(op, 'id-collision', `node "${node.id}" already exists`, node.id);
+    const parent = node.parentId === null ? null : graph.getNode(node.parentId);
+    if (node.parentId !== null && (!parent || this.notCreated.has(node.parentId))) return rejectAdd('missing-parent', `parent "${node.parentId}" is missing`);
+    if (!this.owned(graph, node.parentId)) return rejectAdd('not-owned', `parent "${node.parentId}" is outside the agent's frames`);
+    const built = baseNodeFromCrystalNode(node);
+    if (built.diagnostics.length) return rejectAdd('invalid-attrs', built.diagnostics.map((d) => d.message).join('; '));
+    if (parent && !canAcceptChildInGraph(graph, parent, built.node)) return rejectAdd('cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain <${node.type}> "${node.id}"`);
+    try {
+      graph.addNode(built.node, node.parentId, Math.max(0, op.index));
+    } catch (error) {
+      return rejectAdd('engine-error', String(error));
+    }
+    if (node.parentId === null) this.createdRoots.push(node.id);
+    this.applied += 1;
+  }
+
+  remove(op: Extract<CrystalPatchOp, { op: 'remove' }>): void {
+    const found = this.locate(op.id);
+    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    if (!this.owned(found.graph, op.id)) return this.reject(op, 'not-owned', `"${op.id}" is outside the agent's frames`, op.id);
+    found.graph.removeNode(op.id);
+    this.applied += 1;
+  }
+
+  set(op: Extract<CrystalPatchOp, { op: 'set' }>): void {
+    const found = this.locate(op.id);
+    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    if (!this.owned(found.graph, op.id)) return this.reject(op, 'not-owned', `"${op.id}" is outside the agent's frames`, op.id);
+    const { graph, node } = found;
+    const before = crystalNodeFromBaseNode(node, found.pageId);
+    const merged: Record<string, unknown> = { ...before.attrs, ...op.attrs };
+    for (const key of op.unset) delete merged[key];
+    const built = componentsFromAttrs(node.type, merged as CrystalAttrs, null);
+    if (built.diagnostics.length) return this.reject(op, 'invalid-attrs', built.diagnostics.map((d) => d.message).join('; '), op.id);
+    const after = attrsFromComponents(node.type, built.name, built.components);
+    const dirty = new Set<keyof NodeComponents>();
+    for (const spec of ATTR_SPECS) {
+      const a = before.attrs[spec.attr];
+      const b = after[spec.attr];
+      if ((a === undefined) !== (b === undefined) || (a !== undefined && !same(a, b))) dirty.add(spec.component);
+    }
+    // A component-system marker decides where the node may sit and what it may hold, so
+    // changing one re-runs placement against the parent and every existing child.
+    if ([...dirty].some((key) => PLACEMENT_COMPONENTS.has(key))) {
+      const candidate: BaseNode = { ...node, name: built.name, components: built.components };
+      const parent = graph.getParent(op.id);
+      if (parent && !canAcceptChildInGraph(graph, parent, candidate)) {
+        return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}" after this change`, op.id);
+      }
+      const child = graph.getChildren(op.id).find((c) => !canAcceptChildInGraph(graph, candidate, c));
+      if (child) return this.reject(op, 'cannot-accept-child', `"${op.id}" cannot contain its child "${child.id}" after this change`, op.id);
+    }
+    if (built.name !== node.name) graph.updateNode(op.id, { name: built.name });
+    for (const key of dirty) {
+      const next = built.components[key];
+      if (COLLECTION_KEYS.has(key)) {
+        const collectionKey = key as CollectionKey;
+        graph.replaceCollectionItems(op.id, collectionKey, collectionItemsOf(built.components, collectionKey));
+      } else if (key === 'text') {
+        const { doc: _doc, ...container } = next as NonNullable<NodeComponents['text']>;
+        graph.updateComponent(op.id, 'text', container);
+      } else if (next === undefined) {
+        graph.removeComponent(op.id, key as OptionalComponentKey);
+      } else {
+        graph.updateComponent(op.id, key, next as never);
+      }
+    }
+    this.applied += 1;
+  }
+
+  text(op: Extract<CrystalPatchOp, { op: 'text' }>): void {
+    const found = this.locate(op.id);
+    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    if (found.node.type !== 'text') return this.reject(op, 'invalid-attrs', `"${op.id}" is not a Text node`, op.id);
+    if (!this.owned(found.graph, op.id)) return this.reject(op, 'not-owned', `"${op.id}" is outside the agent's frames`, op.id);
+    found.graph.updateComponent(op.id, 'text', { doc: createStandaloneTextFragment(op.doc) });
+    this.applied += 1;
+  }
+
+  move(op: Extract<CrystalPatchOp, { op: 'move' }>): void {
+    const found = this.locate(op.id);
+    if (!found) return this.reject(op, 'missing-node', `node "${op.id}" does not exist`, op.id);
+    const target = this.graphOf(op.pageId);
+    if (!target) return this.reject(op, 'missing-page', `page "${op.pageId}" does not exist`, op.id);
+    const parent = op.parentId === null ? null : target.getNode(op.parentId);
+    if (op.parentId !== null && !parent) return this.reject(op, 'missing-parent', `parent "${op.parentId}" is missing`, op.id);
+    if (parent && (parent.id === op.id || target.getAncestors(parent.id).some((a) => a.id === op.id))) {
+      return this.reject(op, 'missing-parent', `cannot move "${op.id}" into its own subtree`, op.id);
+    }
+    if (!this.owned(found.graph, op.id) || !this.owned(target, op.parentId)) return this.reject(op, 'not-owned', `"${op.id}" or its destination is outside the agent's frames`, op.id);
+    if (parent && !canAcceptChildInGraph(target, parent, found.node)) return this.reject(op, 'cannot-accept-child', `<${parent.type}> "${parent.id}" cannot contain "${op.id}"`, op.id);
+    const index = Math.max(0, op.index);
+    if (target === found.graph) {
+      try {
+        found.graph.moveNode(op.id, op.parentId, Math.min(index, found.graph.getChildIds(op.parentId).length));
+      } catch (error) {
+        return this.reject(op, 'engine-error', String(error), op.id);
+      }
+    } else {
+      // Cross-page: clone the whole subtree losslessly (the engine's own BaseNode shadow,
+      // never a round trip through the Crystal attrs model — see `cloneNodeForMove`), add
+      // every node into the target graph PARENTS-FIRST, and remove the source subtree only
+      // once every add has landed. A failed add rolls back whatever already reached the
+      // target (the subtree root's `removeNode` cascades to its own new children there) and
+      // leaves the source completely untouched — the atomic never commits a half-moved
+      // subtree, whether it ultimately rolls the whole action back or not.
+      const subtree: BaseNode[] = [];
+      const visit = (id: string, parentId: string | null): void => {
+        const current = found.graph.getNode(id);
+        if (!current) return;
+        subtree.push(cloneNodeForMove(current, parentId));
+        for (const child of found.graph.getChildIds(id)) visit(child, id);
+      };
+      visit(op.id, op.parentId);
+      try {
+        subtree.forEach((n, i) => target.addNode(n, n.parentId, i === 0 ? index : undefined));
+      } catch (error) {
+        target.removeNode(subtree[0]!.id);
+        return this.reject(op, 'engine-error', String(error), op.id);
+      }
+      found.graph.removeNode(op.id);
+    }
+    if (op.parentId === null) this.createdRoots.push(op.id);
+    this.applied += 1;
+  }
+
+  reorder(op: Extract<CrystalPatchOp, { op: 'reorder' }>): void {
+    const graph = this.graphOf(op.pageId);
+    if (!graph) return this.reject(op, 'missing-page', `page "${op.pageId}" does not exist`);
+    if (op.parentId !== null && !graph.getNode(op.parentId)) return this.reject(op, 'missing-parent', `parent "${op.parentId}" is missing`, op.parentId);
+    const current = graph.getChildIds(op.parentId);
+    if (this.authority.kind === 'agent' && !current.every((id) => this.owned(graph, id))) {
+      return this.reject(op, 'not-owned', "reorder touches frames outside the agent's ownership", op.parentId ?? undefined);
+    }
+    // Move only the ids outside the longest run that is already in order, each to just after
+    // its target predecessor — the fewest writes any reorder can make (moving one of 1000
+    // siblings is one `moveNode`, not 999). `live` mirrors the graph's order as the moves land.
+    // `moveNode`'s index counts the siblings WITH the moved node still among them.
+    const final = reorderedSiblings(current, op.order);
+    const unmoved = unmovedIds(current, final);
+    const live = [...current];
+    final.forEach((id, index) => {
+      if (unmoved.has(id)) return;
+      const engineIndex = index === 0 ? 0 : live.indexOf(final[index - 1]!) + 1;
+      graph.moveNode(id, op.parentId, engineIndex);
+      live.splice(live.indexOf(id), 1);
+      live.splice(index === 0 ? 0 : live.indexOf(final[index - 1]!) + 1, 0, id);
+    });
+    this.applied += 1;
+  }
+
+  page(op: Extract<CrystalPatchOp, { op: 'page' }>): void {
+    if (op.action === 'add') {
+      if (this.workspace.getPage(op.id)) return this.reject(op, 'id-collision', `page "${op.id}" already exists`, op.id);
+      const others = this.workspace.getPages().map((page) => page.id);
+      this.workspace.addPage(op.name, { id: op.id });
+      // `addPage` always appends; an earlier index is a reorder of the visible page list.
+      const at = Math.max(0, Math.min(op.index, others.length));
+      if (at < others.length) this.workspace.reorderPages([...others.slice(0, at), op.id, ...others.slice(at)]);
+    } else if (op.action === 'rename') {
+      if (!this.workspace.getPage(op.id)) return this.reject(op, 'missing-page', `page "${op.id}" does not exist`, op.id);
+      this.workspace.renamePage(op.id, op.name);
+    } else {
+      if (this.authority.kind === 'agent') return this.reject(op, 'not-allowed', 'an agent may not remove a page', op.id);
+      if (!this.workspace.getPage(op.id)) return this.reject(op, 'missing-page', `page "${op.id}" does not exist`, op.id);
+      this.workspace.removePage(op.id);
+    }
+    this.applied += 1;
+  }
+
+  /**
+   * A temp name guaranteed unique against every set name that currently
+   * exists — a real set could already be named `crystal-tmp-<id>` (this
+   * happened in review: a swap collided with a pre-existing set that had
+   * that exact name and the collision was swallowed). Counts up from the
+   * plain form until `getSets()` has no set holding the candidate.
+   */
+  uniqueTempName(id: string): string {
+    const store = this.workspace.tokenStore;
+    const taken = new Set([...store.getSets().values()].map((s) => s.name));
+    let candidate = `crystal-tmp-${id}`;
+    for (let n = 1; taken.has(candidate); n += 1) candidate = `crystal-tmp-${id}-${n}`;
+    return candidate;
+  }
+
+  /**
+   * A patch that swaps two Token Set names emits two independent `tokenSet
+   * update` ops, each naming the OTHER set's CURRENT name — applying them in
+   * patch order would have the first collide with a name the second set
+   * still holds (`store.addSet`/`updateSet` reject a name already owned by a
+   * different set). Renaming every set that IS about to be renamed to a
+   * temporary, per-id-unique name up front frees every target name before
+   * any of the real renames run, so the FINAL names still land in patch
+   * order once the main loop reaches each op.
+   *
+   * Records, per op, the set's ORIGINAL name (so a later-rejected FINAL
+   * rename can restore it — see `applyTokenSetRename`) and whether the temp
+   * rename itself failed. A failed temp rename is NOT swallowed: the set
+   * never left its original name, `applyTokenSetRename` reports it as an
+   * `engine-error` and skips the final rename outright.
+   */
+  prepareTokenSetRenames(patch: CrystalPatch): void {
+    const store = this.workspace.tokenStore;
+    for (const op of patch) {
+      if (op.op !== 'tokenSet' || op.action !== 'update' || op.name === undefined) continue;
+      const set = store.getSet(op.id);
+      if (!set) continue;
+      const result = store.updateSet(op.id, { name: this.uniqueTempName(op.id) });
+      this.renamePreps.set(op, { originalName: set.name, tempRenameFailed: !result.ok });
+    }
+  }
+
+  /**
+   * Applies the FINAL name for a `tokenSet update` op whose rename pre-pass
+   * parked the set on a temporary name. If the pre-pass's OWN temp rename
+   * failed, the set never left its original name and this rejects outright
+   * without touching it again. If the FINAL rename is rejected (duplicate or
+   * invalid name), the set is restored to the ORIGINAL name `prepareTokenSetRenames`
+   * captured — the document must never keep a `crystal-tmp-…` name — and a
+   * SECOND `engine-error` names the set if that restore also fails.
+   */
+  applyTokenSetRename(op: Extract<CrystalPatchOp, { op: 'tokenSet'; action: 'update' }>, name: string): boolean {
+    const store = this.workspace.tokenStore;
+    const prep = this.renamePreps.get(op);
+    if (prep?.tempRenameFailed) {
+      this.reject(op, 'engine-error', `token set "${op.id}": could not park it on a temporary name before renaming`, op.id);
+      return false;
+    }
+    const result = store.updateSet(op.id, { name });
+    if (result.ok) return true;
+    this.reject(op, 'engine-error', `token set "${op.id}": ${JSON.stringify(result)}`, op.id);
+    if (prep) {
+      const restore = store.updateSet(op.id, { name: prep.originalName });
+      if (!restore.ok) {
+        this.reject(op, 'engine-error', `token set "${op.id}": restoring "${prep.originalName}" after a failed rename also failed: ${JSON.stringify(restore)}`, op.id);
+      }
+    }
+    return false;
+  }
+
+  /**
+   * `store.setTokenSetStatus` is the MANUAL-OVERRIDE verb (see its own doc
+   * comment on `TokenStore`): asserting one set's override clears every
+   * active Token Theme AND rewrites every OTHER set's persisted status to
+   * whatever its Theme-derived EFFECTIVE status happened to be at that
+   * instant — silently freezing a Theme's override as a manual fallback for
+   * sets nobody asked to touch. There is no lower-level API that writes the
+   * persisted status alone (`ops/setOps.ts`'s `setTokenSetStatus` is the only
+   * writer of `ySetStatuses`), so this captures every set's manual fallback
+   * and the active Theme selections before the write, then restores both
+   * after. Restoring an unrelated set through the SAME verb is safe once the
+   * write below has cleared active Themes: with no Theme left to derive from,
+   * that set's "effective" status already equals its own persisted value, so
+   * re-asserting it is a same-value write regardless of iteration order.
+   * `setActiveTokenTheme` THROWS rather than returning a result when a
+   * captured group/theme pairing is no longer valid, so each restore is its
+   * own try/catch; a failure there is reported rather than left to escape
+   * the atomic. Returns `false` (having rejected `op`) if any restore fails.
+   */
+  setManualTokenSetStatus(op: CrystalPatchOp, id: string, status: TokenSetStatus): boolean {
+    const store = this.workspace.tokenStore;
+    const activeThemes = store.getActiveTokenThemes();
+    const manualStatuses = new Map(store.getSetOrder().map((setId) => [setId, store.getManualTokenSetStatus(setId)] as const));
+    store.setTokenSetStatus(id, status);
+    for (const [setId, manual] of manualStatuses) {
+      if (setId !== id) store.setTokenSetStatus(setId, manual);
+    }
+    let ok = true;
+    for (const [groupId, themeId] of activeThemes) {
+      try {
+        store.setActiveTokenTheme(groupId, themeId);
+      } catch (error) {
+        this.reject(op, 'engine-error', `restoring active theme "${themeId}" for group "${groupId}" after a status update: ${String(error)}`, groupId);
+        ok = false;
+      }
+    }
+    return ok;
+  }
+
+  tokenSet(op: Extract<CrystalPatchOp, { op: 'tokenSet' }>): void {
+    const store = this.workspace.tokenStore;
+    if (op.action === 'add') {
+      const others = store.getSetOrder().filter((id) => id !== op.set.id);
+      const result = store.addSet({ id: op.set.id, name: op.set.name, tokens: {} }, { status: op.set.status });
+      if (!result.ok) return this.reject(op, 'engine-error', `token set "${op.set.id}": ${JSON.stringify(result)}`, op.set.id);
+      // `addSet` always appends; an earlier index is a reorder of the set list.
+      const at = Math.max(0, Math.min(op.index, others.length));
+      if (at < others.length) {
+        const reordered = store.reorderSets([...others.slice(0, at), op.set.id, ...others.slice(at)]);
+        if (!reordered.ok) this.reject(op, 'engine-error', `token set "${op.set.id}" placed at the end: ${JSON.stringify(reordered)}`, op.set.id);
+      }
+      for (const token of op.set.tokens) this.token({ op: 'token', action: 'set', setId: op.set.id, token });
+    } else if (op.action === 'remove') {
+      store.removeSet(op.id);
+    } else if (op.action === 'update') {
+      if (op.name !== undefined && !this.applyTokenSetRename(op, op.name)) return;
+      if (op.status !== undefined && !this.setManualTokenSetStatus(op, op.id, op.status)) return;
+    } else {
+      const result = store.reorderSets(op.order);
+      if (!result.ok) return this.reject(op, 'engine-error', `token set reorder: ${JSON.stringify(result)}`);
+    }
+    this.applied += 1;
+  }
+
+  token(op: Extract<CrystalPatchOp, { op: 'token' }>): void {
+    const store = this.workspace.tokenStore;
+    const path = op.action === 'set' ? op.token.path : op.path;
+    const located = store.getTokenAtPath(op.setId, path);
+    if (located.kind === 'TokenNameConflict') return this.reject(op, 'engine-error', `token "${path}" is ambiguous in set "${op.setId}"`, `${op.setId}/${path}`);
+    if (op.action === 'remove') {
+      if (located.kind === 'Found') store.removeToken(located.tokenId);
+      this.applied += 1;
+      return;
+    }
+    const tokenId: TokenId = located.kind === 'Found' ? located.tokenId : store.allocateTokenIdentities(1)[0]!;
+    const name = path.slice(path.lastIndexOf('.') + 1);
+    const result = store.setToken(op.setId, tokenId, {
+      path,
+      name,
+      type: op.token.type,
+      value: op.token.value,
+      ...(op.token.description === undefined ? {} : { description: op.token.description }),
+    });
+    if (!result.ok) return this.reject(op, 'engine-error', `token "${path}": ${JSON.stringify(result)}`, `${op.setId}/${path}`);
+    this.applied += 1;
+  }
+
+  /**
+   * A rejected group or theme write used to `return` immediately, silently
+   * abandoning every LATER group in `op.groups` — including their active
+   * Theme selections — for the sake of one earlier failure. Every group is
+   * now attempted regardless of an earlier one's outcome; a failure is
+   * recorded and the loop moves on (`continue`), and the whole op counts as
+   * applied only when nothing was rejected. A group whose OWN record failed
+   * skips its themes and active-Theme entirely — nothing in it can be
+   * trusted without that record — and a group whose active Theme is one of
+   * the themes that failed to write skips ONLY the active-Theme selection
+   * (`setActiveTokenTheme` throws for a theme id the store doesn't have),
+   * leaving whatever was active before untouched rather than crashing.
+   */
+  themes(op: Extract<CrystalPatchOp, { op: 'themes' }>): void {
+    const store = this.workspace.tokenStore;
+    const wanted = new Map<string, CrystalThemeGroup>(op.groups.map((g) => [g.id, g]));
+    for (const [id, group] of store.getTokenThemeGroups()) {
+      if (wanted.has(id)) continue;
+      for (const themeId of group.themeIds) store.removeTokenTheme(themeId);
+      store.removeTokenThemeGroup(id);
+    }
+    let ok = true;
+    for (const group of op.groups) {
+      const themeIds = group.themes.map((t) => t.id);
+      const groupResult = store.getTokenThemeGroup(group.id)
+        ? store.updateTokenThemeGroup(group.id, { name: group.name, themeIds })
+        : store.addTokenThemeGroup({ id: group.id, name: group.name, themeIds });
+      if (!groupResult.ok) {
+        this.reject(op, 'engine-error', `theme group "${group.id}": ${JSON.stringify(groupResult)}`, group.id);
+        ok = false;
+        continue;
+      }
+      const failedThemeIds = new Set<string>();
+      for (const theme of group.themes) {
+        const sets = Object.entries(theme.sets).map(([setId, status]) => ({ setId, status }));
+        const themeResult = store.getTokenTheme(theme.id)
+          ? store.updateTokenTheme(theme.id, { name: theme.name, groupId: group.id, sets })
+          : store.addTokenTheme({ id: theme.id, name: theme.name, groupId: group.id, sets });
+        if (!themeResult.ok) {
+          this.reject(op, 'engine-error', `theme "${theme.id}": ${JSON.stringify(themeResult)}`, theme.id);
+          ok = false;
+          failedThemeIds.add(theme.id);
+        }
+      }
+      if (group.activeThemeId === null) store.clearActiveTokenTheme(group.id);
+      else if (!group.themes.some((theme) => theme.id === group.activeThemeId)) {
+        // `setActiveTokenTheme` THROWS for a theme outside the group; validate first.
+        this.reject(op, 'engine-error', `theme group "${group.id}": active theme "${group.activeThemeId}" is not one of its themes`, group.id);
+        ok = false;
+      } else if (!failedThemeIds.has(group.activeThemeId)) store.setActiveTokenTheme(group.id, group.activeThemeId);
+    }
+    if (ok) this.applied += 1;
+  }
+}
+
+export async function applyPatch(workspace: WorkspaceDoc, patch: CrystalPatch, options: ApplyOptions): Promise<ApplyResult> {
+  const writer = new Writer(workspace, options.authority ?? { kind: 'user' });
+  await workspace.atomic(options.label, () => {
+    writer.prepareTokenSetRenames(patch);
+    for (const op of patch) {
+      // One op's unexpected engine throw is that op's rejection, never the whole patch's:
+      // an escaping error would roll the entire atomic back. (A throw part-way through an
+      // op can leave that op's earlier writes in place — Yjs has no nested rollback — so
+      // each op validates before it writes, and this guard is the backstop.)
+      try {
+        writer.dispatch(op);
+      } catch (error) {
+        writer.reject(op, 'engine-error', error instanceof Error ? error.message : String(error), opNodeId(op) ?? undefined);
+      }
+    }
+  });
+  return { applied: writer.applied, rejected: writer.rejected, createdRootIds: writer.createdRoots };
+}

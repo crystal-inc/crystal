@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-crystal-format-architecture.md

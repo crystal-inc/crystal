@@ -58,6 +58,7 @@ type AuthorSurface = AssertTrue<
   Exact<
     keyof Harness,
     | "app"
+    | "autocomplete"
     | "automationProfile"
     | "clipboard"
     | "editor"

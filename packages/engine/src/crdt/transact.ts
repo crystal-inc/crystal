@@ -29,8 +29,17 @@ export function transact(ydoc: Y.Doc, origin: unknown, fn: () => void): void {
  *               does not track this origin — the gesture's pointerup handler
  *               runs a revert-then-tracked-reapply pair so the whole gesture
  *               lands as a single labeled undo entry (A→B net delta).
+ * - `agent`   — an update a design run wrote on behalf of this client's user.
+ *               Tracked by UndoManager so the user can undo it; one origin
+ *               object per run, identified by `runId`.
  */
-export type LocalOriginKind = 'local' | 'bootstrap' | 'undo' | 'remote' | 'drag';
+export type LocalOriginKind =
+  | 'local'
+  | 'bootstrap'
+  | 'undo'
+  | 'remote'
+  | 'drag'
+  | 'agent';
 
 /**
  * Structured transaction origin. Observers can discriminate on `kind` and
@@ -49,4 +58,6 @@ export interface LocalOrigin {
   label?: string;
   /** Original identity object — typically the `WorkspaceDoc`. */
   host?: unknown;
+  /** The design run that authored the write; set only for `kind: 'agent'`. */
+  runId?: string;
 }
