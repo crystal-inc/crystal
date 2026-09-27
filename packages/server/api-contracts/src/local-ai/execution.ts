@@ -242,7 +242,7 @@ export const LocalAiEventSchema = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('opened'),
       sessionHandle: LocalAiIdSchema,
-      continuationReference: LocalAiIdSchema,
+      continuationReference: LocalAiIdSchema.nullable(),
     })
     .strict(),
   z

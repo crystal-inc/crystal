@@ -127,3 +127,7 @@ it('announces the proven connection before device-scoped conversation requests',
     }),
   ).toEqual({ kind: 'connected', connectionId: 'c', generation: 1 });
 });
+
+it('preserves the absence of a durable continuation before the first provider turn', () => {
+  expect(LocalAiEventSchema.safeParse({ kind: 'opened', sessionHandle: 's', continuationReference: null }).success).toBe(true)
+})
