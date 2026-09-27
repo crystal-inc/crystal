@@ -378,6 +378,7 @@ export function createDesignRunCanvasGeneration(
       model,
       conversationId,
       canvasTargetId,
+      authoringMode,
       signal,
     }) => {
       if (disposed) return { kind: 'disconnected' };
@@ -531,6 +532,7 @@ export function createDesignRunCanvasGeneration(
             ? { canvasInvocation: { invocationId, rootRunId, conversationId } }
             : {}),
           prompt: draft.prompt.trim(),
+          ...(authoringMode ? { authoringMode } : {}),
           requestedModel: model,
           ...(canvasTargetId ? { logicalPageId: canvasTargetId } : {}),
           applicationMode: approvalMode === 'full' ? 'LIVE' : 'REVIEW',
