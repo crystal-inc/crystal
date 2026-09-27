@@ -92,7 +92,7 @@ export class SnapTargetIndex {
         }
       }
     }
-    const decision = resolveCandidateSet(bounds, candidates);
+    const decision = resolveCandidateSet(bounds, candidates, constraints);
     const final = {
       ...bounds,
       x: bounds.x + decision.dx,

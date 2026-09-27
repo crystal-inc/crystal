@@ -612,3 +612,41 @@ describe('snapResizeCorrection — uniform coupling (Shift)', () => {
     expect(box.y + box.height / 2).toBeCloseTo(member.y + member.height / 2, 9);
   });
 });
+
+it('rejects a frame corner incompatible with proportional resize before ranking closer edges', () => {
+  const member = { id: 'a', x: 0, y: 0, width: 100, height: 50, rotation: 0 };
+  const placements = placementsFor(
+    [scopeOf([member])],
+    'se',
+    { x: 0, y: 0 },
+    'opposite',
+    'uniform',
+  );
+  const targets: SnapTarget[] = [
+    {
+      kind: 'frame',
+      id: 'frame',
+      bounds: { x: 0, y: 0, width: 104, height: 54 },
+    },
+    {
+      kind: 'object',
+      id: 'near',
+      bounds: { x: 101, y: 900, width: 20, height: 20 },
+    },
+  ];
+  const result = snapResizeCorrection(
+    placements,
+    getFreeEdges('se', false),
+    targets,
+    5,
+    'uniform',
+  );
+  const box = landed(placements[0]!, result.correction, 'a');
+  expect(box.width).toBeCloseTo(101);
+  expect(box.height).toBeCloseTo(50.5);
+  expect(result.guides).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ axis: 'x', value: 101, sourceId: 'near' }),
+    ]),
+  );
+});

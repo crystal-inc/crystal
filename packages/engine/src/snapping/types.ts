@@ -31,6 +31,7 @@ export interface FreeEdges {
 export interface SnapConstraints {
   readonly allowedAxes?: readonly SnapAxis[];
   readonly freeEdges?: FreeEdges;
+  readonly resizeCoupling?: 'free' | 'uniform';
 }
 export interface SnapMatch {
   readonly axis: SnapAxis;
