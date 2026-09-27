@@ -59,7 +59,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("crystal-credentials")
         .setup(|app, _api| {
             // Read at RUN time from the running bundle's own config, so each
-            // build (release, per-worktree dev/E2E) gets its own Keychain item.
+            // build (release, per-slot dev, per-worktree E2E) gets its own Keychain item.
             let service = app.config().identifier.clone();
             app.manage(CredentialsState(Arc::new(KeychainStore::new(service))));
             // Granted here rather than in the app's capability files because
