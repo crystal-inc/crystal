@@ -10,6 +10,7 @@ import type { BindingTarget } from '@repo/engine/tokens';
 import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
+import { Properties } from '../../index';
 
 /** Line-height accepts a non-negative number (px), `<n>%` (percent), or the
  *  literal `"auto"`. Parses with a single `useDraftEditor` so transient garbage
@@ -51,7 +52,7 @@ export function LineHeightInput({
   });
   return (
     <InputRow className='group'>
-      <span className='text-foreground-muted shrink-0 text-label'>Line</span>
+      <Properties.Label className='shrink-0'>Line</Properties.Label>
       <input
         type='text'
         aria-label='Line height'

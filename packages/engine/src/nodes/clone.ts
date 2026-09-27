@@ -54,7 +54,23 @@ export function cloneNodes(
   mode: CloneMode,
   componentLayerScope: (node: BaseNode) => ComponentLayerIdentityScope,
 ): BaseNode[] {
-  const identity = createCloneIdentityContext(mode);
+  return cloneNodesWithIdentity(
+    nodes,
+    createCloneIdentityContext(mode),
+    componentLayerScope,
+  );
+}
+
+/**
+ * Clone a batch through a caller-owned identity context, so several subtrees
+ * copied together agree on what each logical layer became. The mode lives in
+ * the context, so it is not taken again here.
+ */
+export function cloneNodesWithIdentity(
+  nodes: readonly BaseNode[],
+  identity: CloneIdentityContext,
+  componentLayerScope: (node: BaseNode) => ComponentLayerIdentityScope,
+): BaseNode[] {
   return nodes.map((node) =>
     cloneNodeWithIdentity(node, identity, componentLayerScope(node)),
   );

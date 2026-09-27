@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { X } from '@repo/ui-kit/icons'
 import { Select } from '@repo/ui-kit/inputs/Select'
 import { InputRow } from '@repo/ui-kit/inputs/InputRow'
@@ -30,7 +30,7 @@ function TextField({
 }): ReactNode {
   return (
     <InputRow className={className}>
-      {label && <span className="shrink-0 text-label text-foreground-muted">{label}</span>}
+      {label && <Properties.Label className="shrink-0">{label}</Properties.Label>}
       <input
         aria-label={ariaLabel}
         value={value}
@@ -82,6 +82,7 @@ function DefaultTextField({
  * CASCADES (strips dangling refs + instance values) in the op layer.
  */
 export function ComponentPropertiesEditor({ setId }: { setId: string }) {
+  const defaultOnInputId = useId()
   const data = useComponentProperties(setId)
   const [open, setOpen] = useState<null | 'boolean' | 'text' | 'instanceSwap'>(null)
   const [name, setName] = useState('')
@@ -178,14 +179,17 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
               }}
               autoFocus
             />
-            <label className="flex items-center gap-1.5 text-label text-foreground-muted">
+            <div className="flex items-center gap-1.5">
               <Toggle
+                id={defaultOnInputId}
                 aria-label="Default value"
                 checked={defaultOn}
                 onChange={setDefaultOn}
               />
-              <span>Default on</span>
-            </label>
+              <Properties.Label htmlFor={defaultOnInputId} className="cursor-pointer">
+                Default on
+              </Properties.Label>
+            </div>
             <div className="flex gap-1.5">
               <Button variant="ghost" onClick={submitBoolean}>
                 Create

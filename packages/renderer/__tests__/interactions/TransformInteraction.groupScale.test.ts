@@ -15,7 +15,7 @@
  * axes and the subtree rides on it — the whole group grows by the same amount,
  * in step. TRN-SCALE-001 directly measured that a diagonal drag takes the axis
  * pushed hardest in ratio terms; the exact asymmetric result is locked through
- * the real Cmd-drag in `TransformInteraction.scopeScale.test.ts`. This file
+ * the diagonal group drag in `TransformInteraction.scopeScale.test.ts`. This file
  * retains the complementary group/subtree relationship oracle.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -59,9 +59,10 @@ interface Presence {
 }
 
 /**
- * Seed one container at world (100,50) 100×80 with a single child at local
- * (12,9) 50×40. `containerType` picks group (scale-on-resize) vs frame (plain
- * resize) — same geometry so the two cases are directly comparable.
+ * Seed one container at world (100,50) 100×80 with a child at local (12,9)
+ * 50×40, plus a sibling spanning the container so a group's box is its union.
+ * `containerType` picks group (scale-on-resize) vs frame (plain resize) — same
+ * geometry so the two cases are directly comparable.
  *
  * The child sits OFF its container's origin, which is the point the corner drag
  * below holds still: at (0,0) its position would be a fixed point of every
@@ -89,6 +90,17 @@ function setup(containerType: 'group' | 'frame') {
     id: 'k',
   };
   graph.addNode(child, 'c');
+  // A group's box IS the union of its children; this sibling spans the box so
+  // auto-fit agrees with the fixture while `k` stays off the origin.
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, ...CONTAINER, rotation: 0 },
+      }),
+      id: 'span',
+    },
+    'c',
+  );
 
   const selectedIds = new Set<string>(['c']);
   let lastPresence: Presence | null = null;

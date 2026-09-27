@@ -1,8 +1,11 @@
+import { collectAutoLayoutCanvasChrome } from './collectAutoLayoutCanvasChrome';
+import type { AutoLayoutPointer } from './autoLayoutCanvasState';
 import { ContainerLabelPreparation } from './ContainerLabelPreparation';
 import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import { createCacheScope } from '@repo/shared';
 import type { SnapLine } from '@repo/engine/snapping';
+import { WorldTransformCache } from '@repo/engine/geometry';
 import type { NodeComponents } from '@repo/engine/nodes';
 import {
   resolveSceneTarget,
@@ -40,6 +43,7 @@ import {
 } from './collectContainerLabelsChrome';
 import {
   hitTestLabel as pickLabelAt,
+  labelHitDistance,
   type LabelHitInfo,
 } from '../../interactions/helpers/chromeHitTest';
 import type { LabelMeasure } from '../../rendering/helpers/containerLabelLayout';
@@ -65,6 +69,7 @@ import {
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
+  readonly autoLayoutPointer?: AutoLayoutPointer | null;
   readonly marquee: MarqueeState | null;
 }
 
@@ -329,16 +334,23 @@ export class ChromeProducer {
         ? resolvedTargetContexts(resolvedTargets)
         : undefined;
 
+    // Semantic layout previews live in LocalScene without Presence. Presence
+    // gestures still need the committed graph as their transform-decoding base.
+    const useLocalGeometry = local === null && !ctx.localScene.isEmpty();
+    // Overlay views share the document version, not its cached transforms.
+    const chromeTransformCache = useLocalGeometry
+      ? new WorldTransformCache()
+      : wtc;
+
     const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
         ? collectSelectionChrome({
             contourCache: this.contourCache,
             selectedIds,
             dropTargetFrameId,
-            graph,
+            graph: useLocalGeometry ? resolvedGraph : graph,
             presence,
-            worldTransformCache: wtc,
-            selectionColor,
+            worldTransformCache: chromeTransformCache,
             editingNodeId: ctx.state.getEditingState().nodeId,
             hoveredId,
             targetContexts,
@@ -423,9 +435,9 @@ export class ChromeProducer {
             contourCache: this.contourCache,
             hoveredId,
             tool: activeTool,
-            graph,
+            graph: useLocalGeometry ? resolvedGraph : graph,
             presence,
-            worldTransformCache: wtc,
+            worldTransformCache: chromeTransformCache,
           });
 
     const resolvedCornerTarget =
@@ -583,7 +595,26 @@ export class ChromeProducer {
       this.lastScale = viewport.scale;
     }
 
+    const spacingPointer =
+      ctx.getPlugin<MarqueeSource>('selection')?.autoLayoutPointer;
+    const visualTarget = spacingPointer?.visualTarget;
+    // The collector also reads the gesture's insertion decision. Gather it on
+    // every build, including creation tools with no selection spacing pointer.
+    const autoLayout = collectAutoLayoutCanvasChrome({
+      context: ctx,
+      activeHit: spacingPointer?.activeHit,
+      hoverHit:
+        visualTarget === undefined ? spacingPointer?.target : visualTarget,
+      pointer: spacingPointer?.worldPoint ?? null,
+      occupiedLabels: [
+        ...(selection?.sizeBadges ?? []),
+        ...(this.cachedLabels ?? []),
+      ],
+    });
+
     return buildChromeState({
+      autoLayoutMarks: autoLayout.marks,
+      autoLayoutLabels: autoLayout.labels,
       selection,
       hover,
       cornerHandles: cornerHandle ? [cornerHandle] : [],
@@ -612,7 +643,7 @@ export class ChromeProducer {
     const selection = ctx.state.getSelection();
     const selectedIds = new Set(selectedNodeIds(selection));
     const hoveredId = hoveredNodeId(selection);
-    const { theme, selectionColor } = ctx.state.getTheme();
+    const { theme } = ctx.state.getTheme();
     const graph =
       preparedGraph ??
       effectiveInstanceRootGraph({
@@ -628,7 +659,6 @@ export class ChromeProducer {
       selectedIds,
       hoveredId,
       theme,
-      selectionColor,
       lodFlags: ctx.lodFlags,
       measure: this.measure,
     };
@@ -645,7 +675,7 @@ export class ChromeProducer {
    * the whole container width and never an upright box around a turned name.
    * Returns the node id under the point, or null.
    */
-  hitTestLabel(screenX: number, screenY: number): string | null {
+  private labelHitQuads(): LabelHitInfo[] {
     const source = this.context.lodFlags.showContainerLabels
       ? this.labelPreparation.read()
       : null;
@@ -660,7 +690,18 @@ export class ChromeProducer {
       const l = laid[i]!;
       quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
-    return pickLabelAt(screenX, screenY, quads);
+    return quads;
+  }
+
+  hitTestLabel(screenX: number, screenY: number): string | null {
+    return pickLabelAt(screenX, screenY, this.labelHitQuads());
+  }
+
+  hitTestLabelDistance(screenX: number, screenY: number): number | null {
+    const quads = this.labelHitQuads();
+    const id = pickLabelAt(screenX, screenY, quads);
+    const label = quads.find((item) => item.nodeId === id);
+    return label ? labelHitDistance(screenX, screenY, label.quad) : null;
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */

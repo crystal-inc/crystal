@@ -3,6 +3,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { encodeNativeSceneSnapshot } from '@repo/engine/serialization';
 import { SceneGeometryProjection } from '@repo/renderer';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -17,6 +18,7 @@ import { updateComponent } from '@/features/editor/core/operations/updateCompone
 import { updateNode } from '@/features/editor/core/operations/updateNode';
 
 import { createTestNode } from '@repo/engine/testing';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
@@ -278,6 +280,132 @@ describe('duplicateNodes (surface)', () => {
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual([cloneId]);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('duplicates every requested root in ONE undo entry and selects every result', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('rect'), id: 'a' });
+      graph.addNode({ ...createTestNode('rect'), id: 'b' });
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await duplicateNodes({ nodeIds: ['a', 'b'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data!.rootIds).toHaveLength(2);
+    for (const rootId of res.data!.rootIds) {
+      expect(graph.getNode(rootId)).toBeDefined();
+    }
+    // Originals still present alongside their copies.
+    expect(graph.getNode('a')).toBeDefined();
+    expect(graph.getNode('b')).toBeDefined();
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(res.data!.rootIds);
+    // ONE labeled undo entry for the whole multi-root duplicate.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('returns duplicate-failed without graph or selection mutation for a stale source', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'a' }));
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['a']));
+    const baseline = doc.undo.undoStackLength;
+    const nodesBefore = graph.getAllNodes().size;
+
+    const res = await duplicateNodes({ nodeIds: ['a', 'missing'] });
+
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe('duplicate-failed');
+    // No partial copy — the graph is exactly as it was.
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+    // Selection untouched by the rejected command.
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(['a']);
+    // No undo entry for a rejected op (no mutation happened).
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+
+  it('returns duplicate-failed without graph or selection mutation when the source is invalidated between prepare and materialize', async () => {
+    // Drives materialize's in-atomic preflight: prepare runs synchronously and
+    // the action body is queued behind a microtask, so removing 'a' before
+    // awaiting lands strictly between prepare and materialize.
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'a' }));
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['a']));
+
+    const resultPromise = duplicateNodes({ nodeIds: ['a'] });
+    graph.removeNode('a');
+
+    // Captured after the removal (its own undo entry) to isolate the duplicate.
+    const baseline = doc.undo.undoStackLength;
+    const nodesBefore = graph.getAllNodes().size;
+
+    const res = await resultPromise;
+
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe('duplicate-failed');
+    // No partial copy — the graph is exactly as it was, minus the removal.
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+    // Selection untouched by the rejected command (still names the removed 'a').
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(['a']);
+    // No new undo entry: the preflight fails before any graph write.
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+
+  /**
+   * A duplicate into an auto-layout parent is one undo entry, and undoing it
+   * restores the child set AND order (the parent renders in `sys:index` order).
+   */
+  it('one undo restores an auto-layout parent’s children and their order exactly', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('frame'), id: 'al' });
+      graph.updateComponent('al', 'children', {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          direction: 'horizontal',
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          distribution: { mode: 'packed', gap: 10 },
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+      });
+      graph.addNode({ ...rectAt('c1', 0, 0) }, 'al');
+      graph.addNode({ ...rectAt('c2', 20, 0) }, 'al');
+      graph.addNode({ ...rectAt('c3', 40, 0) }, 'al');
+    });
+
+    const childrenBefore = [...graph.getChildIds('al')];
+    expect(childrenBefore).toEqual(['c1', 'c2', 'c3']);
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await duplicateNodes({ nodeIds: ['c2'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const copyId = res.data!.rootIds[0]!;
+    // The copy joined the same flow, and the originals kept their order.
+    expect(graph.getNode(copyId)!.parentId).toBe('al');
+    const childrenAfter = [...graph.getChildIds('al')];
+    expect(childrenAfter).toHaveLength(4);
+    expect(childrenAfter.filter((id) => childrenBefore.includes(id))).toEqual(
+      childrenBefore,
+    );
+    // ONE entry for the whole thing — which is what makes one Undo enough.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    doc.undo.undo();
+
+    // EXACTLY as it was: same ids, same sequence, copy gone from the document.
+    expect(graph.getChildIds('al')).toEqual(childrenBefore);
+    expect(graph.getNode(copyId)).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(baseline);
   });
 
   it('reflows a current Hug parent in the same receipt and replays frozen bytes', async () => {

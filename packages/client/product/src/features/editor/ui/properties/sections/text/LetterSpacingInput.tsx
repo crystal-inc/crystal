@@ -10,6 +10,7 @@ import type { BindingTarget } from '@repo/engine/tokens';
 import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
+import { Properties } from '../../index';
 
 /** Letter-spacing accepts a number (px, negative allowed) or `<n>%` (percent,
  *  negative allowed). Empty input commits as `0 px`. MIXED displays empty
@@ -47,7 +48,7 @@ export function LetterSpacingInput({
 
   return (
     <InputRow className='group'>
-      <span className='text-foreground-muted shrink-0 text-label'>Letter</span>
+      <Properties.Label className='shrink-0'>Letter</Properties.Label>
       <input
         type='text'
         aria-label='Letter spacing'

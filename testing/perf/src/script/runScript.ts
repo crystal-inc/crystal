@@ -91,7 +91,7 @@ async function runPointer(
 /**
  * `keydown` on `window`, where `KeyboardEmitter` listens (live under `bootEditor` via
  * `engine.init`). Known gap: Cmd+D duplicate and arrow-key nudge are React hooks
- * (`useDuplicateKeyboard`) this interpreter cannot reach — see the package README.
+ * (Cmd+D lives in `useToolShortcuts`) this interpreter cannot reach — see the package README.
  */
 async function runKey(booted: BootedEditor, step: Extract<Step, { kind: 'key' }>): Promise<StepOutcome> {
   const ctrl = step.ctrl ?? false;

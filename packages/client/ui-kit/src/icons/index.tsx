@@ -476,6 +476,50 @@ export const PaddingLeftIcon = (): JSX.Element => (
   <PaddingSideIcon side='left' />
 );
 
+function PaddingPairIcon({
+  axis,
+}: {
+  axis: 'horizontal' | 'vertical';
+}): JSX.Element {
+  const horizontal = axis === 'horizontal';
+  return (
+    <svg
+      width={12}
+      height={12}
+      viewBox='0 0 24 24'
+      fill='none'
+      stroke='currentColor'
+      strokeLinecap='round'
+      aria-hidden='true'
+    >
+      <rect
+        x='4'
+        y='4'
+        width='16'
+        height='16'
+        strokeWidth={1.25}
+        opacity={0.35}
+      />
+      {horizontal ? (
+        <>
+          <path d='M4 4v16M20 4v16' strokeWidth={3} />
+        </>
+      ) : (
+        <>
+          <path d='M4 4h16M4 20h16' strokeWidth={3} />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export const PaddingHorizontalIcon = (): JSX.Element => (
+  <PaddingPairIcon axis='horizontal' />
+);
+export const PaddingVerticalIcon = (): JSX.Element => (
+  <PaddingPairIcon axis='vertical' />
+);
+
 // --- Stroke Icons ---
 
 export function StrokeWidthIcon(): JSX.Element {

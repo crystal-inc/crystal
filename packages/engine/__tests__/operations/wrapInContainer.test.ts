@@ -27,6 +27,22 @@ describe('wrapInContainer', () => {
     expect(aNew.components.transform.x + container.components.transform.x).toBe(100);
   });
 
+  it('puts the wrapper in the slot of the topmost wrapped sibling', () => {
+    const graph = createStandaloneSceneGraph();
+    const [a, b, c, d] = [0, 1, 2, 3].map((i) =>
+      createNode('rect', {
+        transform: { x: i * 60, y: 0, width: 50, height: 50, rotation: 0 },
+      }),
+    );
+    for (const node of [a!, b!, c!, d!]) graph.addNode(node);
+
+    const first = wrapInContainer(graph, [a!.id], 'group')!;
+    expect(graph.getChildIds(null)).toEqual([first, b!.id, c!.id, d!.id]);
+
+    const pair = wrapInContainer(graph, [b!.id, c!.id], 'frame')!;
+    expect(graph.getChildIds(null)).toEqual([first, pair, d!.id]);
+  });
+
   it('also works for type="section"', () => {
     const graph = createStandaloneSceneGraph();
     const a = createNode('rect', { transform: { x: 100, y: 100, width: 50, height: 50, rotation: 0 } });

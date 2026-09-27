@@ -1,4 +1,9 @@
+import type { AutoLayoutCanvasQuad } from './autoLayoutCanvasGeometry';
 import {
+  CHROME_AUTO_LAYOUT_MARK_KINDS,
+  CHROME_AUTO_LAYOUT_MARK_STATES,
+  CHROME_AUTO_LAYOUT_MARK_OFFSETS,
+  CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE,
   CHROME_COMPONENT_SET_OUTLINE_OFFSETS,
   CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE,
   CHROME_CORNER_HANDLE_OFFSETS,
@@ -58,14 +63,14 @@ import type {
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
  * records, `layoutGridCount` layout-grid records, `componentSetOutlineCount`
- * Component Set outline records, then ONE trailing UTF-8 blob
+ * Component Set outline records, auto-layout mark records, then ONE trailing UTF-8 blob
  * holding each label's text then each cursor's name in record order (slice = its
  * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
- * remote-selection, pen-guide, layout-grid, and Component Set outline records
+ * remote-selection, pen-guide, layout-grid, Component Set outline and Auto Layout records
  * carry NO blob content —
  * they sit after the cursors, before the blob (corner handles, then path
  * vertices, then measure lines, then remote selections, then pen guides, then
- * layout grids, then Component Set outlines).
+ * layout grids, then Component Set outlines, then Auto Layout marks).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -406,6 +411,17 @@ export interface FlatLayoutGrid {
   color: number;
 }
 
+/** Auto Layout chrome in WORLD space. Content-dash/gap-band use four corners.
+ * Linear kinds use points[0..1] as segment ENDPOINTS, repeated in points[2..3].
+ * Rust projects the segment and derives its midpoint for the constant CSS-pixel
+ * handle. Labels (including signed values and Auto) use FlatChromeLabel. */
+export interface FlatAutoLayoutMark {
+  kind: keyof typeof CHROME_AUTO_LAYOUT_MARK_KINDS;
+  points: AutoLayoutCanvasQuad;
+  color: number;
+  state: keyof typeof CHROME_AUTO_LAYOUT_MARK_STATES;
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   selection: FlatChromeSelection[];
@@ -430,6 +446,7 @@ export interface FlatChromeState {
   layoutGrids: FlatLayoutGrid[];
   /** Persistent dashed wrappers for Component Sets with at least two variants. */
   componentSetOutlines: FlatChromeRect[];
+  autoLayoutMarks: FlatAutoLayoutMark[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Component-family selection accent color, 0xRRGGBBAA straight. */
@@ -470,6 +487,7 @@ function utf8ByteLength(text: string): number {
 /** Total byte size of the chrome buffer for `state` (header + records + blob). */
 export function measureChrome(state: FlatChromeState): number {
   let size = CHROME_HEADER_SIZE;
+  size += state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
   size += state.selection.length * CHROME_SELECTION_RECORD_SIZE;
   for (const selection of state.selection)
     size += (selection.contour?.length ?? 0) * CHROME_HOVER_VERTEX_RECORD_SIZE;
@@ -569,6 +587,11 @@ export function encodeChrome(
     assertU16Count(state.hover?.contour.length ?? 0, 'chrome hover vertex'),
     true,
   );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.autoLayoutMarkCount,
+    assertU16Count(state.autoLayoutMarks.length, 'chrome auto layout mark'),
+    true,
+  );
   let flags = 0;
   if (state.marquee !== null) flags |= CHROME_HEADER_FLAGS.HAS_MARQUEE;
   if (state.hover !== null) flags |= CHROME_HEADER_FLAGS.HAS_HOVER;
@@ -647,6 +670,7 @@ export function encodeChrome(
   // accumulate at the tail (the same scheme as the text section).
   let blobOff =
     off +
+    state.autoLayoutMarks.length * CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE +
     state.labels.length * CHROME_LABEL_RECORD_SIZE +
     state.cursors.length * CHROME_CURSOR_RECORD_SIZE +
     state.cornerHandles.length * CHROME_CORNER_HANDLE_RECORD_SIZE +
@@ -813,7 +837,7 @@ export function encodeChrome(
     off += CHROME_LAYOUT_GRID_RECORD_SIZE;
   }
 
-  // -- Component Set outline records (last no-blob group) ----------------
+  // -- Component Set outline records ----------------
   for (const outline of state.componentSetOutlines) {
     view.setFloat32(
       off + CHROME_COMPONENT_SET_OUTLINE_OFFSETS.x,
@@ -836,6 +860,29 @@ export function encodeChrome(
       true,
     );
     off += CHROME_COMPONENT_SET_OUTLINE_RECORD_SIZE;
+  }
+
+  // -- Auto Layout marks (last no-blob group) ----------------------------
+  for (const mark of state.autoLayoutMarks) {
+    const offsets = CHROME_AUTO_LAYOUT_MARK_OFFSETS;
+    const coordinates = [
+      [offsets.x1, offsets.y1],
+      [offsets.x2, offsets.y2],
+      [offsets.x3, offsets.y3],
+      [offsets.x4, offsets.y4],
+    ] as const;
+    for (const [index, point] of mark.points.entries()) {
+      const pair = coordinates[index]!;
+      view.setFloat32(off + pair[0], point.x, true);
+      view.setFloat32(off + pair[1], point.y, true);
+    }
+    view.setUint32(off + offsets.color, mark.color >>> 0, true);
+    view.setUint8(off + offsets.kind, CHROME_AUTO_LAYOUT_MARK_KINDS[mark.kind]);
+    view.setUint8(
+      off + offsets.state,
+      CHROME_AUTO_LAYOUT_MARK_STATES[mark.state],
+    );
+    off += CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

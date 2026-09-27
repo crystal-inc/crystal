@@ -28,6 +28,8 @@ import {
   alignNodes,
   distributeNodes,
   planEditIntent,
+  prepareDuplicateForest,
+  type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 import {
   DEFAULT_FLEX_LAYOUT,
@@ -57,6 +59,9 @@ function getEffectiveNode(
 ): BaseNode | undefined {
   return localScene.getEffectiveNode(id) ?? mainScene.getNode(id);
 }
+
+/** Duplicate previews place every root at the forest's own destination. */
+const NO_PLACEMENT: DuplicateForestPlacement = new Map();
 
 /**
  * Reduces the appearance opacity of a ghost node so it reads as a preview.
@@ -286,10 +291,6 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── Group C: real-node overrides — out of scope here ──────────────────
-    // duplicateNodes + wrapVariantInComponentSet are pure node-inserts whose
-    // ghost previews land in Task 9; warn-grouped here for now so they compile.
-
     // ── Group C: real-node overrides (component patch) ────────────────────
 
     case 'updateComponent': {
@@ -516,22 +517,14 @@ export function applyOpToLocalScene(
     }
 
     case 'duplicateNodes': {
-      // Deep-clone each source subtree with fresh ids and add the clones as
-      // ghosts under the source's parent — matches the generic duplicate path
-      // (variant→instance specialisation is left to the committed op; the
-      // preview shows a plain deep clone, which renders identically).
-      for (const id of op.input.nodeIds) {
-        if (!mainScene.getNode(id)) continue;
-        const clones = deepCloneSubtree(mainScene, id, 'independent');
-        const root = clones[0];
-        if (!root) continue;
-        // deepCloneSubtree nulls the root's parentId — re-point it at the
-        // source's parent so the duplicate previews next to the original.
-        clones[0] = { ...root, parentId: mainScene.getNode(id)!.parentId };
-        for (const c of clones) {
-          localScene.addGhost(patchOpacity(c, 0.5), c.parentId ?? null);
-        }
-      }
+      // Previews the same forest the committed op writes, each root at its
+      // default destination. Preparation is all-or-nothing, so a typed failure
+      // draws nothing rather than a partial forest.
+      const prepared = prepareDuplicateForest(mainScene, op.input.nodeIds);
+      if (!prepared.ok) return;
+      prepared.prepared.project(localScene, NO_PLACEMENT, {
+        mapNode: (node) => patchOpacity(node, 0.5),
+      });
       return;
     }
 

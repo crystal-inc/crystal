@@ -28,9 +28,7 @@ import {
 } from '@testing-library/react';
 import { renderWithDoc } from '../../../../_test-utils';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import {
-  useSceneNode,
-} from '@/features/editor/core/stores/scene';
+import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';

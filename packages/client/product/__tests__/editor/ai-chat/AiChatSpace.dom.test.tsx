@@ -187,7 +187,7 @@ function AttachedDraftHarness({
       task={INITIAL_TASK}
       availableModels={AVAILABLE_MODELS}
       onSelectModel={vi.fn()}
-      draft={draft}
+      composerDraft={draft}
       onDraftChange={setDraft}
       {...props}
     />

@@ -13,6 +13,7 @@ import type { ViewportState } from '@repo/engine/geometry';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import { projectSelectionHandleControls } from '@repo/renderer/accessibility';
 import { uniformValue } from '@repo/shared';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 import { describe, expect, it } from 'vitest';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { projectContextualControls } from '@/features/editor/core/accessibility/projectContextualControls';
@@ -52,6 +53,7 @@ function makeProvider(
       selectionEnd: null,
     }),
     getEditingPathId: () => editingPathId,
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: '' }),
     subscribe: () => () => {},
   };
 }
@@ -466,6 +468,55 @@ describe('projectContextualControls', () => {
       makeProvider(graph, [], { x: 0, y: 0, scale: 1 }, null),
     );
     expect(controls.filter((c) => c.kind === 'path-vertex')).toHaveLength(0);
+  });
+
+  it("exposes the selected Auto Layout frame's editable spacing knobs by name", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      transform: { x: 0, y: 0, width: 240, height: 120 },
+      children: {
+        clipContent: false,
+        flexLayout: {
+          ...DEFAULT_FLEX_LAYOUT,
+          sizing: { horizontal: 'fixed', vertical: 'fixed' },
+          padding: { top: 12, right: 12, bottom: 12, left: 12 },
+          distribution: { mode: 'packed', gap: 12 },
+        },
+      },
+    });
+    frame.name = 'Stack';
+    graph.addNode(frame);
+    for (const x of [12, 64]) {
+      graph.addNode(
+        createTestNode('rect', {
+          transform: { x, y: 12, width: 40, height: 30 },
+        }),
+        frame.id,
+      );
+    }
+    const spacingNames = (provider: AccessibilityStateProvider) =>
+      projectContextualControls(provider)
+        .filter((c) => c.kind === 'auto-layout-spacing-handle')
+        .map((c) => c.name);
+
+    const selected = makeProvider(graph, [frame.id]);
+    expect(spacingNames(selected)).toEqual(
+      [
+        'top padding',
+        'right padding',
+        'bottom padding',
+        'left padding',
+        'gap',
+      ].map((part) => `${frame.name} — ${part} handle`),
+    );
+    expect(
+      spacingNames({
+        ...selected,
+        getActiveTool: () => ({ activeTool: 'frame', activeSubTool: '' }),
+      }),
+    ).toEqual([]);
+    const child = graph.getChildIds(frame.id)[0]!;
+    expect(spacingNames(makeProvider(graph, [frame.id, child]))).toEqual([]);
   });
 
   it('reconciles the projected controls into the mirror contextual layer by role + name', () => {

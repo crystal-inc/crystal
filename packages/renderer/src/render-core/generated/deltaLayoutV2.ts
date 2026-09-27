@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 10;
+export const DELTA_V2_VERSION = 11;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -315,10 +315,36 @@ export const CHROME_LABEL_ALIGNS = {
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
-// componentSetOutlineCount Component Set outline records, then ONE trailing
+// componentSetOutlineCount Component Set outline records, auto-layout mark records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
-export const CHROME_HEADER_SIZE = 36;
+export const CHROME_AUTO_LAYOUT_MARK_KINDS = {
+  'content-dash': 0,
+  'gap-band': 1,
+  'gap-handle': 2,
+  'padding-handle': 3,
+  'insertion-slot': 4,
+} as const;
+export const CHROME_AUTO_LAYOUT_MARK_STATES = {
+  quiet: 0,
+  emphasized: 1,
+} as const;
+export const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = 40;
+export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
+  x1: 0,
+  y1: 4,
+  x2: 8,
+  y2: 12,
+  x3: 16,
+  y3: 20,
+  x4: 24,
+  y4: 28,
+  color: 32,
+  kind: 36,
+  state: 37,
+  _pad: 38,
+} as const;
+export const CHROME_HEADER_SIZE = 40;
 export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
@@ -351,6 +377,8 @@ export const CHROME_HEADER_OFFSETS = {
   layoutGridCount: 30,
   componentSetOutlineCount: 32,
   hoverVertexCount: 34,
+  autoLayoutMarkCount: 36,
+  _pad2: 38,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
