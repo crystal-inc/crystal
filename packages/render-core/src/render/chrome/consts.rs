@@ -100,3 +100,6 @@ pub(super) const CORNER_INWARD_DIRS: [(f32, f32); 4] =
 /// Per-corner positions as fractions of (width, height): TL, TR, BR, BL. Mirrors
 /// the TS `CORNER_FRACS`.
 pub(super) const CORNER_FRACS: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+
+/// Half extent of a verified snap contact marker, in CSS pixels.
+pub(super) const SNAP_CONTACT_HALF_PX: f32 = 3.0;

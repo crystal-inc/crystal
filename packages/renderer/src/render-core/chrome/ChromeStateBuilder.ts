@@ -155,6 +155,13 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
     snapLines: inputs.snapLines.map((line) => ({
       axis: line.axis === 'x' ? 0 : 1,
       value: line.value,
+      from: line.from,
+      to: line.to,
+      contacts: [
+        ...new Map(
+          line.contacts.map((point) => [`${point.x}:${point.y}`, point]),
+        ).values(),
+      ],
     })),
     marquee:
       inputs.marquee !== null

@@ -346,7 +346,8 @@ export const CHROME_AUTO_LAYOUT_MARK_OFFSETS = {
 } as const;
 export const CHROME_HEADER_SIZE = 40;
 export const CHROME_SELECTION_RECORD_SIZE = 28;
-export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
+export const CHROME_SNAP_LINE_RECORD_SIZE = 16;
+export const CHROME_SNAP_CONTACT_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = 28;
 export const CHROME_LABEL_RECORD_SIZE = 44;
@@ -393,10 +394,18 @@ export const CHROME_SELECTION_OFFSETS = {
   contourVertexCount: 26,
 } as const;
 
+export const CHROME_SNAP_CONTACT_OFFSETS = {
+  x: 0,
+  y: 4,
+} as const;
+
 export const CHROME_SNAP_LINE_OFFSETS = {
   axis: 0,
   _pad: 1,
+  contactCount: 2,
   value: 4,
+  from: 8,
+  to: 12,
 } as const;
 
 export const CHROME_MARQUEE_OFFSETS = {

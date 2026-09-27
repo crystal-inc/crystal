@@ -132,8 +132,13 @@
       { "name": "contourVertexCount", "type": "u16" }
     ],
     "snapLineRecord": [
-      { "name": "axis", "type": "u8" }, { "name": "_pad", "type": "u8x3" },
-      { "name": "value", "type": "f32" }
+      { "name": "axis", "type": "u8" }, { "name": "_pad", "type": "u8" },
+      { "name": "contactCount", "type": "u16" },
+      { "name": "value", "type": "f32" },
+      { "name": "from", "type": "f32" }, { "name": "to", "type": "f32" }
+    ],
+    "snapContactRecord": [
+      { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" }
     ],
     "marqueeRect": [
       { "name": "x", "type": "f32" }, { "name": "y", "type": "f32" },

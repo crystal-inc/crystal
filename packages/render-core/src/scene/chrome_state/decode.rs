@@ -65,7 +65,10 @@ use crate::delta::generated_layout_v2::{
     CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK,
     CHROME_SELECTION_OFFSET_ROTATION, CHROME_SELECTION_OFFSET_SKEW, CHROME_SELECTION_OFFSET_W,
     CHROME_SELECTION_OFFSET_X, CHROME_SELECTION_OFFSET_Y, CHROME_SELECTION_RECORD_SIZE,
-    CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE, CHROME_SNAP_LINE_RECORD_SIZE,
+    CHROME_SNAP_CONTACT_OFFSET_X, CHROME_SNAP_CONTACT_OFFSET_Y, CHROME_SNAP_CONTACT_RECORD_SIZE,
+    CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT,
+    CHROME_SNAP_LINE_OFFSET_FROM, CHROME_SNAP_LINE_OFFSET_TO, CHROME_SNAP_LINE_OFFSET_VALUE,
+    CHROME_SNAP_LINE_RECORD_SIZE,
 };
 
 use super::super::apply_delta_v2::{Cursor, DeltaError};
@@ -298,9 +301,23 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     state.snap_lines.reserve(snap_line_count);
     for _ in 0..snap_line_count {
         let rec = c.take(CHROME_SNAP_LINE_RECORD_SIZE)?;
+        let count = u16_at(rec, CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT) as usize;
+        let payload = c.take(count * CHROME_SNAP_CONTACT_RECORD_SIZE)?;
+        let contacts = payload
+            .chunks_exact(CHROME_SNAP_CONTACT_RECORD_SIZE)
+            .map(|point| {
+                (
+                    f32_at(point, CHROME_SNAP_CONTACT_OFFSET_X),
+                    f32_at(point, CHROME_SNAP_CONTACT_OFFSET_Y),
+                )
+            })
+            .collect();
         state.snap_lines.push(SnapLine {
             axis: rec[CHROME_SNAP_LINE_OFFSET_AXIS],
             value: f32_at(rec, CHROME_SNAP_LINE_OFFSET_VALUE),
+            from: f32_at(rec, CHROME_SNAP_LINE_OFFSET_FROM),
+            to: f32_at(rec, CHROME_SNAP_LINE_OFFSET_TO),
+            contacts,
         });
     }
 

@@ -43,8 +43,8 @@ describe('buildChromeState', () => {
       componentSelectionColor: 0,
     });
     expect(state.snapLines).toEqual([
-      { axis: 0, value: 12.5 },
-      { axis: 1, value: 42 },
+      { axis: 0, value: 12.5, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 42, from: 0, to: 500, contacts: [] },
     ]);
     expect(state.theme).toBe('dark');
   });
@@ -87,9 +87,9 @@ describe('buildChromeState', () => {
       componentSelectionColor: 0,
     });
     expect(state.snapLines).toEqual([
-      { axis: 0, value: 150 },
-      { axis: 0, value: 50 },
-      { axis: 1, value: 100 },
+      { axis: 0, value: 150, from: 0, to: 500, contacts: [] },
+      { axis: 0, value: 50, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 100, from: 0, to: 500, contacts: [] },
     ]);
   });
 
@@ -486,5 +486,42 @@ it('keeps signed spacing and Auto text in the shared label channel alongside mar
   expect(readChromeLabels(bytes).labels.map((label) => label.text)).toEqual([
     '-8',
     'Auto',
+  ]);
+});
+
+it('keeps bounded segments and deduplicates real contact points', () => {
+  const state = buildChromeState({
+    selection: null,
+    hover: null,
+    marquee: null,
+    snapLines: [
+      {
+        axis: 'x',
+        value: 10,
+        sourceId: 'frame',
+        from: 20,
+        to: 80,
+        contacts: [
+          { x: 10, y: 20 },
+          { x: 10, y: 20 },
+          { x: 10, y: 80 },
+        ],
+      },
+    ],
+    theme: 'light',
+    selectionColor: 0,
+    componentSelectionColor: 0,
+  });
+  expect(state.snapLines).toEqual([
+    {
+      axis: 0,
+      value: 10,
+      from: 20,
+      to: 80,
+      contacts: [
+        { x: 10, y: 20 },
+        { x: 10, y: 80 },
+      ],
+    },
   ]);
 });
