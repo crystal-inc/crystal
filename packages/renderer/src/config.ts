@@ -111,6 +111,8 @@ export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.9;
+/** Selected ordinary frame/section name and its size badge; outlines use the theme accent. */
+export const CONTAINER_LABEL_ACTIVE_COLOR = 0x0273d7;
 // Component-family chrome colors in wire-straight `0xRRGGBBAA`. Selection and
 // labels intentionally use separate accents; Rust receives the selection color
 // through the chrome header rather than declaring a matching constant.

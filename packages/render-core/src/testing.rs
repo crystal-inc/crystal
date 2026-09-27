@@ -1334,6 +1334,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         // Vertical snap line at world x = 30 → device x = 60, spanning the height.
         snap_lines: vec![SnapLine { axis: 0, value: 30.0 }],
         component_set_outlines: vec![],
+        auto_layout_marks: vec![],
         // A marquee in the lower-right quadrant.
         marquee: Some(ChromeBox {
             x: 70.0,
@@ -1415,6 +1416,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         remote_selections: vec![],
         pen_guides: vec![],
         component_set_outlines: vec![],
+        auto_layout_marks: vec![],
         layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -1515,6 +1517,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             },
         ],
         component_set_outlines: vec![],
+        auto_layout_marks: vec![],
         snap_lines: vec![],
         marquee: None,
         hover: vec![],
@@ -1588,6 +1591,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         pen_guides: vec![],
         layout_grids: vec![],
         component_set_outlines: vec![],
+        auto_layout_marks: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         component_selection_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1609,6 +1613,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         pen_guides: vec![],
         layout_grids: vec![],
         component_set_outlines: vec![],
+        auto_layout_marks: vec![],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
         theme: 1,

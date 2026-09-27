@@ -1,5 +1,7 @@
+import type { AutoLayoutSizingPreviewPort } from '@repo/renderer';
 export interface CanvasEngineResetPort {
   readonly id: string;
+  readonly autoLayoutPreview?: AutoLayoutSizingPreviewPort;
   beginReset(): Promise<void>;
   endReset(): void;
   resync(): void;
@@ -19,6 +21,7 @@ export function publishCurrentCanvasEngine(
   engine: CanvasEngineResetPort | null,
 ): void {
   if (current === engine) return;
+  current?.autoLayoutPreview?.clearPreview();
   current = engine;
   for (const listener of listeners) listener();
 }

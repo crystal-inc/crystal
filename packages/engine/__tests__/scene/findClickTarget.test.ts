@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { findClickTarget } from '@repo/engine/scene';
+import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 describe('findClickTarget — step-by-step drill navigation', () => {
   it('returns the rect itself when clicking a top-level rect', () => {
@@ -24,6 +28,20 @@ describe('findClickTarget — step-by-step drill navigation', () => {
     graph.addNode(frame);
     graph.addNode(createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } }), frame.id);
     expect(findClickTarget(graph, frame.id, new Set())).toBeNull();
+  });
+
+  it('returns a top-level Auto Layout frame when clicking its body despite children', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createTestNode('frame', {
+      children: {
+        clipContent: false,
+        flexLayout: { ...DEFAULT_FLEX_LAYOUT },
+      },
+    });
+    graph.addNode(frame);
+    graph.addNode(createNode('rect'), frame.id);
+
+    expect(findClickTarget(graph, frame.id, new Set())).toBe(frame.id);
   });
 
   it('returns null at any depth when clicking a section body', () => {

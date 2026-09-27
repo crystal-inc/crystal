@@ -59,9 +59,10 @@ interface Presence {
 }
 
 /**
- * Seed one container at world (100,50) 100×80 with a single child at local
- * (12,9) 50×40. `containerType` picks group (scale-on-resize) vs frame (plain
- * resize) — same geometry so the two cases are directly comparable.
+ * Seed one container at world (100,50) 100×80 with a child at local (12,9)
+ * 50×40, plus a sibling spanning the container so a group's box is its union.
+ * `containerType` picks group (scale-on-resize) vs frame (plain resize) — same
+ * geometry so the two cases are directly comparable.
  *
  * The child sits OFF its container's origin, which is the point the corner drag
  * below holds still: at (0,0) its position would be a fixed point of every
@@ -89,6 +90,17 @@ function setup(containerType: 'group' | 'frame') {
     id: 'k',
   };
   graph.addNode(child, 'c');
+  // A group's box IS the union of its children; this sibling spans the box so
+  // auto-fit agrees with the fixture while `k` stays off the origin.
+  graph.addNode(
+    {
+      ...createNode('rect', {
+        transform: { x: 0, y: 0, ...CONTAINER, rotation: 0 },
+      }),
+      id: 'span',
+    },
+    'c',
+  );
 
   const selectedIds = new Set<string>(['c']);
   let lastPresence: Presence | null = null;

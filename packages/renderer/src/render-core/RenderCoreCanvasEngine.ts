@@ -1,3 +1,5 @@
+import { autoLayoutCanvasPreviewStore } from '../systems/AutoLayoutCanvasPreviewStore';
+import type { AutoLayoutSizingPreviewPort } from '../systems/autoLayoutSizingPreview';
 // packages/renderer/src/render-core/RenderCoreCanvasEngine.ts
 import type { CanvasStateProvider } from '../types';
 import type {
@@ -496,11 +498,13 @@ export class RenderCoreCanvasEngine {
     // the same-named provider so the shared handler needs no engine-specific branch.
     const labelHitProvider: EnginePlugin & {
       hitTestLabel(x: number, y: number): string | null;
+      hitTestLabelDistance(x: number, y: number): number | null;
     } = {
       name: 'containerLabels',
       init: () => {},
       destroy: () => {},
       hitTestLabel: (x, y) => this.graphBinding.hitTestLabel(x, y),
+      hitTestLabelDistance: (x, y) => this.graphBinding.hitTestLabelDistance(x, y),
     };
     this.plugins.set('containerLabels', labelHitProvider);
 
@@ -568,6 +572,9 @@ export class RenderCoreCanvasEngine {
   };
 
   private onPointerLeave = (): void => {
+    this.context
+      ?.getPlugin<{ clearAutoLayoutPointer?(): void }>('selection')
+      ?.clearAutoLayoutPointer?.();
     const state = this.context?.state;
     if (state && state.getSelection().hoveredTarget !== null) {
       state.setHovered(null);
@@ -1052,6 +1059,7 @@ export class RenderCoreCanvasEngine {
 
   /** Freeze input and wait for all interaction work started before reset. */
   public beginReset(): Promise<void> {
+    this.autoLayoutPreview.clearPreview();
     this.presentationResetting = true;
     this.invalidatePresentation();
     return this.interactions.beginReset();
@@ -1207,7 +1215,19 @@ export class RenderCoreCanvasEngine {
     this.markDirty('context-restore');
   }
 
+  public readonly autoLayoutPreview: AutoLayoutSizingPreviewPort = {
+    setPreview: (preview) => {
+      if (this.context)
+        autoLayoutCanvasPreviewStore(this.context).setPreview(preview);
+    },
+    clearPreview: () => {
+      if (this.context)
+        autoLayoutCanvasPreviewStore(this.context).clearPreview();
+    },
+  };
+
   destroy(): void {
+    this.autoLayoutPreview.clearPreview();
     this.destroyed = true;
     this.invalidatePresentation();
     this.presentationListeners.clear();

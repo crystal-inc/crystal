@@ -3,6 +3,7 @@ import {
   resolveInstanceTreeResult,
   type LocalScene,
   type SceneGraph,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
   canonicalizeFlexState,
@@ -25,24 +26,26 @@ function sameGeometry(left: BaseNode, right: BaseNode): boolean {
 
 /** Resolve instance roots, then settle any enclosing physical Flex islands for
  * one wire batch without persisting derived geometry into the document. */
-export interface WireAutoLayoutProjection {
+export interface WireAutoLayoutProjection<
+  Graph extends SceneGraphLike = SceneGraph,
+> {
   readonly nodes: ReadonlyMap<string, BaseNode>;
   /** Effective graph used by occurrence section collection for this batch. */
-  readonly graph: SceneGraph;
+  readonly graph: Graph;
   /** Component reader whose active-page source nodes use the effective view. */
   readonly resolution: InstanceOverrideResolutionContext | undefined;
 }
 
-export function projectWireAutoLayout(
+export function projectWireAutoLayout<Graph extends SceneGraphLike>(
   inputNodes: readonly BaseNode[],
-  graph: SceneGraph,
+  graph: Graph,
   resolution: InstanceOverrideResolutionContext | undefined,
   effectiveScene?: Pick<
     LocalScene,
     'getEffectiveNode' | 'getEffectiveParentId' | 'getEffectiveChildEntries'
   >,
   textProjection?: InstanceTextLayoutProjection,
-): WireAutoLayoutProjection {
+): WireAutoLayoutProjection<Graph> {
   const inputById = new Map(inputNodes.map((node) => [node.id, node]));
   const effectiveNode = (id: string): BaseNode | undefined => {
     const node =

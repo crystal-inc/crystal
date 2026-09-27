@@ -16,6 +16,7 @@ import {
   type SelectionVisualState,
 } from '@repo/engine/nodes';
 import {
+  LocalScene,
   sceneTargetKey,
   type ResolvedSceneTarget,
   type SceneGraphLike,
@@ -36,6 +37,14 @@ import {
   type SelectionCornerGeometry,
 } from '../selection/cornerGeometry';
 import type { PresenceProvider } from '../core/PresenceProvider';
+import {
+  AUTO_LAYOUT_HANDLE_HIT_RADIUS_PX,
+  isEditableAutoLayoutHandle,
+  resolveSelectedAutoLayoutCanvasState,
+  type AutoLayoutCanvasContext,
+  type AutoLayoutCanvasHandle,
+} from '../render-core/chrome/autoLayoutCanvasState';
+import type { AutoLayoutGapHandle } from '../render-core/chrome/autoLayoutCanvasGeometry';
 import type {
   AccessibleContextualControl,
   ContextualControlKind,
@@ -457,6 +466,72 @@ function projectCornerGeometryControls(
       handleSize,
     );
   });
+}
+
+const PADDING_LABELS = {
+  top: 'top padding',
+  right: 'right padding',
+  bottom: 'bottom padding',
+  left: 'left padding',
+} as const;
+
+/** The largest square inside the knob's hit disc: any point of it starts the edit. */
+const AUTO_LAYOUT_HANDLE_BOX_PX = AUTO_LAYOUT_HANDLE_HIT_RADIUS_PX * Math.SQRT2;
+
+/**
+ * The selected Auto Layout frame's editable spacing knobs, as screen-space
+ * controls. Resolved by the same state the canvas chrome paints and hit-tests
+ * from, so the set, order and positions cannot drift; Auto gaps paint no knob.
+ * Chrome paints them only while the pointer is over the frame — the mirror
+ * reports them at rest, and pointing at one reveals it.
+ *
+ * Names follow the other handles: `<frame> — left padding handle`, `<frame> —
+ * gap handle` (`gap N` in flow order when there are several) and `<frame> — row
+ * gap handle` for a Wrap counter-axis gap.
+ */
+export function projectAutoLayoutSpacingControls(
+  state: AutoLayoutCanvasContext['state'],
+): AccessibleContextualControl[] {
+  const canvas = resolveSelectedAutoLayoutCanvasState({
+    state,
+    presence: NO_GESTURE,
+    localScene: new LocalScene(state.getGraph()),
+    worldTransformCache: new WorldTransformCache(),
+  });
+  if (!canvas) return [];
+  const ownerId =
+    canvas.target.kind === 'node'
+      ? canvas.target.nodeId
+      : sceneTargetKey(canvas.target);
+  const ownerName =
+    state.getGraph().getNode(canvas.frameId)?.name ?? 'Auto Layout frame';
+  const viewport = state.getViewport();
+  return canvas.handles
+    .filter(isEditableAutoLayoutHandle)
+    .map((handle) =>
+      centeredControl(
+        ownerId,
+        `${ownerId}:auto-layout:${handle.id}`,
+        'auto-layout-spacing-handle',
+        `${ownerName} — ${autoLayoutHandleName(handle, canvas.geometry.gapHandles)} handle`,
+        handle.position,
+        viewport,
+        AUTO_LAYOUT_HANDLE_BOX_PX,
+      ),
+    );
+}
+
+/** Numbered by flow position among ALL gaps of the axis, so a knob hidden by a
+ * collision never renames its neighbours. */
+function autoLayoutHandleName(
+  handle: AutoLayoutCanvasHandle,
+  gaps: readonly AutoLayoutGapHandle[],
+): string {
+  if ('side' in handle) return PADDING_LABELS[handle.side];
+  const label = handle.axis === 'main' ? 'gap' : 'row gap';
+  const axisGaps = gaps.filter((gap) => gap.axis === handle.axis);
+  if (axisGaps.length === 1) return label;
+  return `${label} ${axisGaps.findIndex((gap) => gap.id === handle.id) + 1}`;
 }
 
 /** Name for the vertex at `index` of an `count`-point polyline. */

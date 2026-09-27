@@ -136,8 +136,10 @@ export function wrapInContainer(
     ]),
   );
 
+  const slot = topmostSlot(graph, nodeIds, parentId);
+
   graph.batchUpdate(() => {
-    graph.addNode(wrapper, parentId);
+    graph.addNode(wrapper, parentId, slot);
     for (const node of nodes) {
       const local = localPositions.get(node!.id)!;
       graph.moveNode(node!.id, wrapper.id);
@@ -152,6 +154,28 @@ export function wrapInContainer(
   });
 
   return wrapper.id;
+}
+
+/**
+ * Where the wrapper goes among `parentId`'s children: the slot of the topmost
+ * wrapped branch, so wrapping never reorders a flow or lifts the stacking.
+ * `undefined` (append) when no wrapped node sits under `parentId`.
+ */
+function topmostSlot(
+  graph: SceneGraphLike,
+  ids: readonly string[],
+  parentId: string | null,
+): number | undefined {
+  const siblings = graph.getChildIds(parentId);
+  let slot = -1;
+  for (const id of ids) {
+    let branch = graph.getNode(id);
+    while (branch && branch.parentId !== parentId) {
+      branch = branch.parentId ? graph.getNode(branch.parentId) : undefined;
+    }
+    if (branch) slot = Math.max(slot, siblings.indexOf(branch.id));
+  }
+  return slot < 0 ? undefined : slot;
 }
 
 /**

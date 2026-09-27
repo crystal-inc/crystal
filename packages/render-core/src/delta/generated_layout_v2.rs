@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 10;
+pub const DELTA_V2_VERSION: u16 = 11;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -254,10 +254,30 @@ pub const CHROME_LABEL_ALIGN_END: u8 = 2;
 // cornerHandleCount corner-handle records, pathVertexCount path-vertex records,
 // measureLineCount measure-line records, remoteSelectionCount remote-selection
 // records, penGuideCount pen-guide records, layoutGridCount layout-grid records,
-// componentSetOutlineCount Component Set outline records, then ONE trailing
+// componentSetOutlineCount Component Set outline records, auto-layout mark records, then ONE trailing
 // UTF-8 blob the label/cursor records index into by *ByteLen. Every record group
 // after the cursors carries no blob content and sits before that trailing blob.
-pub const CHROME_HEADER_SIZE: usize = 36;
+pub const CHROME_AUTO_LAYOUT_MARK_KIND_CONTENT_DASH: u8 = 0;
+pub const CHROME_AUTO_LAYOUT_MARK_KIND_GAP_BAND: u8 = 1;
+pub const CHROME_AUTO_LAYOUT_MARK_KIND_GAP_HANDLE: u8 = 2;
+pub const CHROME_AUTO_LAYOUT_MARK_KIND_PADDING_HANDLE: u8 = 3;
+pub const CHROME_AUTO_LAYOUT_MARK_KIND_INSERTION_SLOT: u8 = 4;
+pub const CHROME_AUTO_LAYOUT_MARK_STATE_QUIET: u8 = 0;
+pub const CHROME_AUTO_LAYOUT_MARK_STATE_EMPHASIZED: u8 = 1;
+pub const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE: usize = 40;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_X1: usize = 0;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_Y1: usize = 4;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_X2: usize = 8;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_Y2: usize = 12;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_X3: usize = 16;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_Y3: usize = 20;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_X4: usize = 24;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_Y4: usize = 28;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR: usize = 32;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_KIND: usize = 36;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET_STATE: usize = 37;
+pub const CHROME_AUTO_LAYOUT_MARK_OFFSET__PAD: usize = 38;
+pub const CHROME_HEADER_SIZE: usize = 40;
 pub const CHROME_SELECTION_RECORD_SIZE: usize = 28;
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = 8;
 pub const CHROME_MARQUEE_RECT_SIZE: usize = 16;
@@ -289,6 +309,8 @@ pub const CHROME_HEADER_OFFSET_PENGUIDECOUNT: usize = 28;
 pub const CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT: usize = 30;
 pub const CHROME_HEADER_OFFSET_COMPONENTSETOUTLINECOUNT: usize = 32;
 pub const CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT: usize = 34;
+pub const CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT: usize = 36;
+pub const CHROME_HEADER_OFFSET__PAD2: usize = 38;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -457,7 +479,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 10);
+        assert_eq!(DELTA_V2_VERSION, 11);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -517,7 +539,10 @@ mod tests {
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONCOLOR, 40);
         assert_eq!(TEXT_SPAN_OFFSET_DECORATIONOFFSET, 48);
         // CHROME channel — fixed-record sizes + key offsets + flag bits.
-        assert_eq!(CHROME_HEADER_SIZE, 36);
+        assert_eq!(CHROME_HEADER_SIZE, 40);
+        assert_eq!(CHROME_HEADER_OFFSET_AUTOLAYOUTMARKCOUNT, 36);
+        assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
+        assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);

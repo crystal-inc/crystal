@@ -414,10 +414,12 @@ export function createLayerActions(
     },
     async addLayerPathToSelection(path: LayerPath): Promise<void> {
       const row = await resolveMaterializedPath(path);
-      await input.clickBounds(
-        await accessibleElementBounds(target, automationProfile, row),
-        { whileHolding: ['Shift'] },
-      );
+      // Scrolled into view first: a row below the fold would take the click
+      // outside the window.
+      await input.clickControl(row, {
+        ...(await sidebarScrollContainer(target, automationProfile)),
+        whileHolding: ['Shift'],
+      });
       await waitForSelectedLayer(
         target,
         automationProfile,

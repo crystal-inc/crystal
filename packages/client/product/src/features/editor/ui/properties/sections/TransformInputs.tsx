@@ -1,19 +1,25 @@
+import { useAutoLayoutCanvasPreview } from '../hooks/useAutoLayoutCanvasPreview';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { RotateCw, FlipHorizontal2, FlipVertical2 } from '@repo/ui-kit/icons';
-import type { FlexContainerSizing } from '@repo/engine/layout';
+import type { FlexContainerSizing, FlexItemSizing } from '@repo/engine/layout';
 import { getAutoLayoutConfigByType } from '@repo/engine/nodes';
 import { useTransform } from '../hooks/useTransform';
-import { useAutoLayout } from '../hooks/useAutoLayout';
+import { useAutoLayout, useLayoutChild } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
-import { HugIcon } from './icons/HugIcon';
-import { FixedIcon } from './icons/FixedIcon';
+import { Select, type SelectOption } from '@repo/ui-kit/inputs/Select';
+import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { ConstraintsToggleButton } from './ConstraintsToggleButton';
 import { ConstraintsSection } from './ConstraintsSection';
 import { useConstraints } from '../hooks/useConstraints';
 import type { ConstraintValue } from '@repo/engine/nodes';
-import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
+import {
+  MIXED,
+  isMixed,
+  valueOrFallback,
+  type WithMixed,
+} from '@/features/editor/core/utils/mixed';
 import {
   MixedValuesPopover,
   type MixedValueItem,
@@ -63,38 +69,50 @@ function TransformActionButton({
   );
 }
 
-/**
- * Clickable sizing-mode toggle rendered inside a ScrubInput's label slot.
- * Cycles between hug and fixed; stops pointer propagation so the parent
- * label's scrub gesture never starts.
- */
-function SizingToggle({
-  axis,
-  mode,
-  onCycle,
+type SizingChoice = 'fixed' | 'hug' | 'fill';
+
+const SIZING_LABEL: Record<SizingChoice, string> = {
+  fixed: 'Fixed',
+  hug: 'Hug',
+  fill: 'Fill',
+};
+
+/** What W/H shows: a child's Fill wins, then the frame's own Hug, else Fixed. */
+function sizingChoice(
+  container: WithMixed<FlexContainerSizing> | undefined,
+  item: WithMixed<FlexItemSizing> | undefined,
+): WithMixed<SizingChoice> {
+  if (isMixed(container) || isMixed(item)) return MIXED;
+  if (item === 'fill') return 'fill';
+  return container === 'hug' ? 'hug' : 'fixed';
+}
+
+const INLINE_INPUT = {
+  variant: 'inline',
+  className: 'min-w-0 gap-0 !px-0',
+} as const;
+
+/** Hug and Fill replace the number while idle, as Gap shows `Auto`. */
+function sizingDisplay(choice: WithMixed<SizingChoice>): string | undefined {
+  if (choice === 'hug') return 'Hug';
+  if (choice === 'fill') return 'Fill';
+  return undefined;
+}
+
+/** A W/H field, with the sizing-mode chevron at its right edge when it has one. */
+function SizeField({
+  select,
+  children,
 }: {
-  axis: 'W' | 'H';
-  mode: FlexContainerSizing | symbol;
-  onCycle: () => void;
+  select: ReactNode;
+  children: ReactNode;
 }): ReactNode {
+  if (!select) return children;
   return (
-    <button
-      type='button'
-      onPointerDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        onCycle();
-      }}
-      aria-label={`${axis === 'W' ? 'Width' : 'Height'} sizing: ${
-        isMixed(mode) ? 'Mixed' : mode === 'hug' ? 'Hug contents' : 'Fixed'
-      } — click to ${isMixed(mode) ? 'set Fixed' : 'toggle'}`}
-      title={`${axis === 'W' ? 'Width' : 'Height'} sizing: ${
-        isMixed(mode) ? 'Mixed' : mode === 'hug' ? 'Hug contents' : 'Fixed'
-      } — click to ${isMixed(mode) ? 'set Fixed' : 'toggle'}`}
-      className='flex items-center justify-center w-4 h-4 rounded text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer'
-    >
-      {isMixed(mode) ? '–' : mode === 'hug' ? <HugIcon /> : <FixedIcon />}
-    </button>
+    <InputRow className='min-w-0 gap-0'>
+      <div className='min-w-0 flex-1'>{children}</div>
+      {select}
+    </InputRow>
   );
 }
 
@@ -132,6 +150,7 @@ export function TransformInputs({
     setWidthSizing,
     setHeightSizing,
   } = useAutoLayout(selection.targets);
+  const child = useLayoutChild(selection.targets);
   // Constraints are rarely changed, so they hide behind a toggle beside W/H.
   // `canConstrain` gates the toggle; the open-state is LOCAL because both the
   // toggle AND the revealed section live here — nothing to lift or prop-drill.
@@ -148,6 +167,7 @@ export function TransformInputs({
     : (vRaw as ConstraintValue | undefined);
   const [constraintsOpen, setConstraintsOpen] = useState(false);
   const clipContentInputId = useId();
+  const preview = useAutoLayoutCanvasPreview(selection);
   const firstId = selection.bindingNodeId;
   const singleSceneTarget =
     selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
@@ -180,36 +200,78 @@ export function TransformInputs({
     ? getAutoLayoutConfigByType(firstNodeType).hosts
     : false;
 
-  const wLabel = layout ? (
-    <SizingToggle
-      axis='W'
-      mode={layout.widthSizing}
-      onCycle={() =>
-        setWidthSizing(
-          isMixed(layout.widthSizing) || layout.widthSizing === 'hug'
-            ? 'fixed'
-            : 'hug',
-        )
+  const sizingField = (
+    axis: 'horizontal' | 'vertical',
+  ): { current: WithMixed<SizingChoice>; select: ReactNode } => {
+    const horizontal = axis === 'horizontal';
+    const containerSizing = layout
+      ? horizontal
+        ? layout.widthSizing
+        : layout.heightSizing
+      : undefined;
+    const itemSizing = child.isInsideAutoLayout
+      ? horizontal
+        ? child.values!.widthSizing
+        : child.values!.heightSizing
+      : undefined;
+    const fillUnavailable = horizontal
+      ? child.widthFillUnavailable
+      : child.heightFillUnavailable;
+    const choices: SizingChoice[] = [
+      'fixed',
+      ...(layout ? (['hug'] as const) : []),
+      // Fill needs a place in the flow; an absolute child has none.
+      ...(child.isInsideAutoLayout &&
+      child.values!.participation === 'flow' &&
+      !fillUnavailable
+        ? (['fill'] as const)
+        : []),
+    ];
+    const current = sizingChoice(containerSizing, itemSizing);
+    const options: SelectOption[] = choices.map((value) => ({
+      value,
+      label: SIZING_LABEL[value],
+    }));
+    const apply = (next: SizingChoice) => {
+      if (child.isInsideAutoLayout) {
+        // A child that hugs is its own frame hugging; Fill lives on the item.
+        const item: FlexItemSizing = next;
+        if (itemSizing !== item)
+          (horizontal ? child.setWidthSizing : child.setHeightSizing)(item);
       }
-    />
-  ) : (
-    'W'
-  );
-  const hLabel = layout ? (
-    <SizingToggle
-      axis='H'
-      mode={layout.heightSizing}
-      onCycle={() =>
-        setHeightSizing(
-          isMixed(layout.heightSizing) || layout.heightSizing === 'hug'
-            ? 'fixed'
-            : 'hug',
-        )
-      }
-    />
-  ) : (
-    'H'
-  );
+      if (layout && next !== 'fill' && containerSizing !== next)
+        (horizontal ? setWidthSizing : setHeightSizing)(next);
+    };
+    const showPreview = (next: SizingChoice) =>
+      preview.show(
+        next === 'fill' || !layout
+          ? { kind: 'child-sizing', axis, value: next }
+          : { kind: 'container-sizing', axis, value: next },
+      );
+    return {
+      current,
+      select:
+        choices.length > 1 ? (
+          <Select
+            aria-label={`${horizontal ? 'Width' : 'Height'} sizing`}
+            appearance='plain'
+            className='w-4 shrink-0 [&>span]:sr-only'
+            menuMinWidth={128}
+            value={isMixed(current) ? '' : current}
+            placeholder='Mixed'
+            options={options}
+            onChange={(value) => apply(value as SizingChoice)}
+            onOptionActivity={(value) =>
+              value === null
+                ? preview.clear()
+                : showPreview(value as SizingChoice)
+            }
+          />
+        ) : null,
+    };
+  };
+  const widthSizing = sizingField('horizontal');
+  const heightSizing = sizingField('vertical');
 
   return (
     <div
@@ -267,20 +329,26 @@ export function TransformInputs({
                       PROPERTY_TARGET.transform.width,
                     )}
                   >
-                    <PropertyInput
-                      nodeId={firstId}
-                      sceneTarget={singleSceneTarget}
-                      target={{ kind: 'transform', field: 'width' }}
-                      label={wLabel}
-                      ariaLabel='Width'
-                      value={valueOrFallback<number>(width, 0)}
-                      onChange={setWidth}
-                      editBinding={widthEdit}
-                      readOnly={isLineOrArrow}
-                      min={1}
-                      mixed={isMixed(width)}
-                      mixedDetails={popover('width')}
-                    />
+                    <SizeField select={widthSizing.select}>
+                      <PropertyInput
+                        nodeId={firstId}
+                        sceneTarget={singleSceneTarget}
+                        target={{ kind: 'transform', field: 'width' }}
+                        label='W'
+                        ariaLabel='Width'
+                        value={valueOrFallback<number>(width, 0)}
+                        onChange={setWidth}
+                        editBinding={widthEdit}
+                        readOnly={isLineOrArrow}
+                        min={1}
+                        mixed={isMixed(width)}
+                        mixedDetails={popover('width')}
+                        displayValueOverride={sizingDisplay(
+                          widthSizing.current,
+                        )}
+                        {...(widthSizing.select ? INLINE_INPUT : {})}
+                      />
+                    </SizeField>
                   </PropertyDecisionBoundary>
                 </div>
                 <div className='min-w-0 pl-2'>
@@ -289,20 +357,26 @@ export function TransformInputs({
                       PROPERTY_TARGET.transform.height,
                     )}
                   >
-                    <PropertyInput
-                      nodeId={firstId}
-                      sceneTarget={singleSceneTarget}
-                      target={{ kind: 'transform', field: 'height' }}
-                      label={hLabel}
-                      ariaLabel='Height'
-                      value={valueOrFallback<number>(height, 0)}
-                      onChange={setHeight}
-                      editBinding={heightEdit}
-                      readOnly={isLineOrArrow}
-                      min={1}
-                      mixed={isMixed(height)}
-                      mixedDetails={popover('height')}
-                    />
+                    <SizeField select={heightSizing.select}>
+                      <PropertyInput
+                        nodeId={firstId}
+                        sceneTarget={singleSceneTarget}
+                        target={{ kind: 'transform', field: 'height' }}
+                        label='H'
+                        ariaLabel='Height'
+                        value={valueOrFallback<number>(height, 0)}
+                        onChange={setHeight}
+                        editBinding={heightEdit}
+                        readOnly={isLineOrArrow}
+                        min={1}
+                        mixed={isMixed(height)}
+                        mixedDetails={popover('height')}
+                        displayValueOverride={sizingDisplay(
+                          heightSizing.current,
+                        )}
+                        {...(heightSizing.select ? INLINE_INPUT : {})}
+                      />
+                    </SizeField>
                   </PropertyDecisionBoundary>
                 </div>
               </div>
@@ -459,12 +533,12 @@ export function TransformInputs({
         >
           <Properties.Field>
             <div className='inline-flex items-center gap-1.5'>
-              <label
+              <Properties.Label
                 htmlFor={clipContentInputId}
-                className='cursor-pointer text-section-label text-foreground-muted'
+                className='cursor-pointer'
               >
                 Clip content
-              </label>
+              </Properties.Label>
               <Toggle
                 id={clipContentInputId}
                 checked={valueOrFallback(clipContent, false)}

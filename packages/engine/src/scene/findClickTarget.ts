@@ -16,7 +16,7 @@ import type { SceneGraphLike } from './SceneGraphLike';
  *     per click.
  *   - The target is the first ancestor (including `rawHitId`) whose parent
  *     is open AND whose own `getHoverBehavior` is `'body'`.
- *   - Label-only nodes (sections at any depth, top-level frames with
+ *   - Label-only nodes (sections at any depth, ordinary top-level frames with
  *     children) are skipped during the walk — their body never selects them.
  *
  * Per-type semantics live in `getHoverBehavior` and `getParentingConfig`

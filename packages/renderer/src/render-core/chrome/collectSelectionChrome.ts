@@ -24,6 +24,7 @@ import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import {
   COMPONENT_SELECTION_COLOR,
+  CONTAINER_LABEL_ACTIVE_COLOR,
   SIZE_BADGE_FONT_PX,
   SIZE_BADGE_GAP_PX,
 } from '../../config';
@@ -47,8 +48,6 @@ export interface CollectSelectionChromeInputs {
   graph: SceneGraphLike;
   presence: PresenceProvider;
   worldTransformCache: WorldTransformCache;
-  /** Theme selection accent in 0xRRGGBBAA straight wire format. */
-  selectionColor: number;
   editingNodeId?: string | null;
   hoveredId?: string | null;
   /** Complete semantic selection; scopes use its capability intersection. */
@@ -96,7 +95,6 @@ function badgeText(width: number, height: number): string {
 function sizeBadge(
   box: ChromeWorldBox,
   named: boolean,
-  selectionColor: number,
   usesComponentAccent: boolean,
 ): FlatChromeLabel | null {
   const request: BoxLabelPlacementRequest = {
@@ -117,7 +115,7 @@ function sizeBadge(
   // being the one label whose colour is chosen somewhere else.
   const rgb = usesComponentAccent
     ? COMPONENT_SELECTION_COLOR >>> 8
-    : selectionColor >>> 8;
+    : CONTAINER_LABEL_ACTIVE_COLOR;
 
   return {
     ...labelPlacementFields(placement),
@@ -138,7 +136,6 @@ export function collectSelectionChrome(
     graph,
     presence,
     worldTransformCache,
-    selectionColor,
     editingNodeId = null,
     hoveredId = null,
     targetContexts,
@@ -317,7 +314,7 @@ export function collectSelectionChrome(
       // to face each other. Eligibility alone decides it: a name hidden by the
       // LOD gate or dropped by collision is still the edge the badge is not on.
       const named = soleNode ? eligibleForLabel(soleNode, graph) : false;
-      const badge = sizeBadge(box, named, selectionColor, combinedAccent);
+      const badge = sizeBadge(box, named, combinedAccent);
       if (badge) sizeBadges.push(badge);
     }
   }

@@ -1,8 +1,17 @@
-import { useState, useRef, useEffect, useCallback, type InputHTMLAttributes } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  type InputHTMLAttributes,
+} from 'react';
 import { useInputContext } from '../context';
 import { Popover } from '../../../containers/Popover';
 
-type ValueProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'>;
+type ValueProps = Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'value' | 'onChange' | 'type'
+>;
 
 /**
  * Three rendering branches — `mixed` wins over `editing`, which wins over the
@@ -19,6 +28,8 @@ type ValueProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChang
 export function Value(props: ValueProps) {
   const { state, actions, meta } = useInputContext();
   const [editingDraft, setEditingDraft] = useState('');
+  const editingTouchedRef = useRef(false);
+  const editingStartedWithOverrideRef = useRef(false);
   const [mixedDraft, setMixedDraft] = useState('');
   const [focused, setFocused] = useState(false);
   // Mirror the MIXED draft synchronously (in render), because Enter and Escape
@@ -48,6 +59,12 @@ export function Value(props: ValueProps) {
       el.select();
     }
   }, []);
+  // Leaving editing (Enter/Escape) swaps the same <input> to the read-only
+  // display while it still holds focus; release it so canvas shortcuts such as
+  // Cmd+Z reach the editor instead of an input that can no longer be typed in.
+  const releaseDisplayFocus = useCallback((el: HTMLInputElement | null) => {
+    if (el && el === el.ownerDocument.activeElement) el.blur();
+  }, []);
   // Mirror the draft + commit fn into refs SYNCHRONOUSLY (in render), so the
   // unmount-only cleanup below reads the CURRENT draft. This must be a render
   // write, not an effect: an effect lags one render, so an input that unmounts
@@ -67,7 +84,10 @@ export function Value(props: ValueProps) {
   // unmount-only (deps []): the commit-transition never double-fires it.
   useEffect(
     () => () => {
-      if (editingDraftRef.current !== '') {
+      if (
+        editingDraftRef.current !== '' &&
+        (!editingStartedWithOverrideRef.current || editingTouchedRef.current)
+      ) {
         commitRef.current(editingDraftRef.current);
       }
     },
@@ -80,9 +100,9 @@ export function Value(props: ValueProps) {
         <input
           {...props}
           ref={setInputElRef}
-          type="text"
+          type='text'
           value={mixedDraft}
-          placeholder="Mixed"
+          placeholder='Mixed'
           onChange={(e) => setMixedDraft(e.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => {
@@ -114,10 +134,14 @@ export function Value(props: ValueProps) {
               (e.currentTarget as HTMLInputElement).blur();
             }
           }}
-          className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label placeholder:text-foreground-muted"
+          className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label placeholder:text-foreground-muted'
         />
         {focused && meta.mixedDetails && inputEl ? (
-          <Popover anchor={inputEl} onClose={() => setFocused(false)} focusTransparent>
+          <Popover
+            anchor={inputEl}
+            onClose={() => setFocused(false)}
+            focusTransparent
+          >
             {meta.mixedDetails}
           </Popover>
         ) : null}
@@ -130,43 +154,66 @@ export function Value(props: ValueProps) {
       <input
         {...props}
         ref={focusEditingInput}
-        type="text"
+        type='text'
         value={editingDraft}
-        onChange={(e) => setEditingDraft(e.target.value)}
+        onChange={(e) => {
+          editingTouchedRef.current = true;
+          setEditingDraft(e.target.value);
+        }}
         // Reset the typing draft on commit/cancel so a subsequent re-entry
         // into editing primes from displayValue rather than the stale prior
         // edit. (The mixed-branch leak that motivated this is now also
         // structurally impossible — the mixed branch reads its own
         // `mixedDraft`.)
         onBlur={() => {
-          actions.commitEdit(editingDraft);
+          if (
+            editingStartedWithOverrideRef.current &&
+            !editingTouchedRef.current
+          ) {
+            actions.cancelEdit();
+          } else {
+            actions.commitEdit(editingDraft);
+          }
+          editingTouchedRef.current = false;
           setEditingDraft('');
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
-            actions.commitEdit(editingDraft);
+            if (
+              editingStartedWithOverrideRef.current &&
+              !editingTouchedRef.current
+            ) {
+              actions.cancelEdit();
+            } else {
+              actions.commitEdit(editingDraft);
+            }
+            editingTouchedRef.current = false;
             setEditingDraft('');
           }
           if (e.key === 'Escape') {
             actions.cancelEdit();
+            editingTouchedRef.current = false;
             setEditingDraft('');
           }
         }}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
+        className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
       />
     );
   }
 
   const startEditing = () => {
     if (state.readOnly) return;
-    setEditingDraft(state.displayValue);
+    editingTouchedRef.current = false;
+    editingStartedWithOverrideRef.current = state.hasDisplayOverride;
+    setEditingDraft(state.editValue);
     actions.setEditing(true);
   };
 
   return (
     <input
       {...props}
-      type="text"
+      ref={releaseDisplayFocus}
+      type='text'
       readOnly
       value={state.displayValue}
       onFocus={startEditing}
@@ -174,7 +221,7 @@ export function Value(props: ValueProps) {
       onChange={() => {
         /* read-only — intercepted into edit-mode via onFocus */
       }}
-      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-label tabular-nums focus:outline-none"
+      className='flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-label tabular-nums focus:outline-none'
     />
   );
 }

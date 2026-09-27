@@ -22,6 +22,7 @@ import {
 } from '../core/wait.ts';
 import {
   getActiveHeldDragBounds,
+  type Point,
   type PointerInput,
   type Rect,
 } from '../core/input/input.ts';
@@ -434,6 +435,11 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     expected: CanvasPixel,
     options?: { at?: CanvasSamplePoint; tolerance?: number },
   ): Promise<CanvasPixel>;
+  /**
+   * The colour at one fixed SCREEN point — a place no node names, such as a gap
+   * between siblings or where a node stood before a live gesture moved it.
+   */
+  pointPixel(point: Point): Promise<CanvasPixel>;
 }
 
 export function createEditorCanvas(
@@ -659,6 +665,14 @@ export function createEditorCanvas(
           description: `screen rect ${JSON.stringify(screenRect)} to render ${formatPixel(expected)} within ${tolerance} per channel`,
         },
       );
+    },
+    async pointPixel(point: Point): Promise<CanvasPixel> {
+      return this.rectPixel({
+        x: point.x - 1,
+        y: point.y - 1,
+        width: 2,
+        height: 2,
+      });
     },
   });
 }
