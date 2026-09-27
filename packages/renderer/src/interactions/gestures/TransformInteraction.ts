@@ -1,13 +1,18 @@
 import { SELECTION_HANDLE_SIZE } from '../../config';
 import { rotationControlScreenPoint } from '../helpers/chromeHitTest';
-import { getParentWorldOffset } from '@repo/engine/geometry';
+import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
   carrySubtrees,
   isSingleElementSelection,
   resolveScopes,
 } from '@repo/engine/selection';
-import { getSnapTargets, getObjectSnapThreshold } from '@repo/engine/snapping';
+import {
+  getSnapTargets,
+  getObjectSnapThreshold,
+  reconcileSnapGuides,
+  type SnapLine,
+} from '@repo/engine/snapping';
 import {
   getGeometryConfig,
   getParentingConfig,
@@ -877,11 +882,11 @@ export class TransformInteraction implements CanvasInteraction {
 
     const graph = this.context.state.getGraph();
     let updates: Map<string, Partial<TransformComponent>>;
+    let snapFeedback: SnapLine[] = [];
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
       // Snapping is a correction composed onto the gesture's matrix. Under Shift
       // it stays proportional; the Control bypass and a scale skip it.
-      const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
       const snapping = mode === 'resize' && !snapBypass;
       const result = resizeSelectionScopes(
         scopeBoxes,
@@ -898,8 +903,7 @@ export class TransformInteraction implements CanvasInteraction {
           : null,
       );
       updates = result.updates;
-      if (result.guides.length > 0) snapGuideStore?.setGuides(result.guides);
-      else snapGuideStore?.clearGuides();
+      snapFeedback = result.guides;
     } else if (
       mode === 'rotate' &&
       rotatePivot !== null &&
@@ -1108,6 +1112,7 @@ export class TransformInteraction implements CanvasInteraction {
     // decode back to local and apply the complete parent affine; the commit keeps
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
+    const feedbackPoints: Point[] = [];
     for (const id of previewIds) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -1159,6 +1164,15 @@ export class TransformInteraction implements CanvasInteraction {
         transform.flipHorizontal = partial.flipHorizontal;
       }
 
+      if (selectedIds.has(id))
+        feedbackPoints.push(
+          { x: transform.x, y: transform.y },
+          {
+            x: transform.x + transform.width,
+            y: transform.y + transform.height,
+          },
+        );
+
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag. Constraint children ride
       // presence alongside the transformed nodes and are committed with them, in
@@ -1174,6 +1188,12 @@ export class TransformInteraction implements CanvasInteraction {
         },
       });
     }
+    const store = this.context.getPlugin<SnapGuideStore>('snap');
+    const guides = feedbackPoints.length
+      ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
+      : [];
+    if (guides.length) store?.setGuides(guides);
+    else store?.clearGuides();
   }
 
   /**
