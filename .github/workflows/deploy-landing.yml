@@ -2,7 +2,6 @@ name: Landing CI and deployment
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
     paths:
       # prettier-ignore
@@ -21,16 +20,11 @@ on:
       # prettier-ignore
       - "scripts/verify-landing-deploy-workflow.js"
 
-concurrency:
-  group: landing-ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
 
 jobs:
   validate:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Validate landing
     runs-on: ubuntu-latest
     timeout-minutes: 20
