@@ -39,6 +39,7 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -401,7 +402,7 @@ function setup(
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
       name === 'snap'
-        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
         : undefined,
     requestRender: vi.fn(),
     textEditing: null,
@@ -499,6 +500,39 @@ describe('NodeDragInteraction — translation via presence', () => {
       x: 10,
       y: 10,
     });
+  });
+
+  it('keeps selection chrome through a press and twitch, hiding it only after drag starts', async () => {
+    const { drag, context, canvasRect } = setup({ select: ['r1'] });
+    const producer = new ChromeProducer(context);
+    const assertVisible = () => {
+      const chrome = producer.build();
+      expect(chrome.selection).toHaveLength(1);
+      expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    };
+
+    assertVisible();
+    press(drag, 'r1', 50, 50);
+    assertVisible();
+    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
+    assertVisible();
+    expect(await drag.finish(pup())).toEqual({ kind: 'click' });
+    assertVisible();
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    drag.onPointerMove(pmove(50, 50), { x: 50, y: 50 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    await drag.onPointerUp(pcancel());
+    assertVisible();
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    await drag.finish(pup());
+    assertVisible();
+    producer.dispose();
   });
 
   it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
@@ -1160,7 +1194,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) =>
         name === 'snap'
-          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
           : undefined,
       requestRender: vi.fn(),
       textEditing: null,
@@ -1240,7 +1274,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) =>
         name === 'snap'
-          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
           : undefined,
       requestRender: vi.fn(),
       textEditing: null,

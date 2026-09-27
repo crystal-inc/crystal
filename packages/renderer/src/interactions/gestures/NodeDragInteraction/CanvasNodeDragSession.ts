@@ -586,8 +586,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   }
 
   private newGestureSession(overlay: OwnedLocalScene): NodeLiveEditSession {
-    // 'presence' carries WORLD-coord overrides and makes `begin` seed the frame
-    // so observers see the gesture before the first sample.
+    // 'presence' carries WORLD-coord overrides once a preview is published.
     return new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
@@ -1179,7 +1178,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const owner = Symbol('node-drag');
     const overlay = this.context.localScene.forOwner(owner);
     const gesture = this.newGestureSession(overlay);
-    gesture.begin(this.multiSelect.getAllDraggedIds());
+    // Arm ownership now, but publish no drag presence while this is still a
+    // click. The first preview after DragTracker's threshold hides the chrome.
+    gesture.begin();
 
     const parentId = node.parentId ?? null;
     this.active = {
