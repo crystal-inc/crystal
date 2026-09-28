@@ -3,6 +3,7 @@
   "ui": "tui",
   "globalEnv": [
     "CRYSTAL_LIVE_PERF_COMPARE",
+    "CRYSTAL_LOCAL_AI_NODE_BINARY",
     "CRYSTAL_MEASURE_DRAG_PIPELINE",
     "GITHUB_REPOSITORY",
     "NODE_ENV",

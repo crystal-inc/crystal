@@ -42,18 +42,34 @@ describe('provider-neutral conversation input contract', () => {
   })
 })
 describe('public agent model summary', () => {
-  it('contains only the stable id and display name needed by the selector', () => {
+  it('requires explicit execution location and availability', () => {
+    expect(AgentModelSummarySchema.safeParse({
+      id: 'device:codex:model', displayName: 'Codex',
+      executionLocation: 'device', availability: 'available',
+    }).success).toBe(true)
+    expect(AgentModelSummarySchema.safeParse({
+      id: 'ambiguous', displayName: 'Unknown',
+    }).success).toBe(false)
+  })
+
+  it('contains the explicit offering identity needed by the selector', () => {
     expect(AgentModelSummarySchema.parse({
       id: 'claude-sonnet',
       displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'available',
     })).toEqual({
       id: 'claude-sonnet',
       displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'available',
     })
 
     expect(AgentModelSummarySchema.safeParse({
       id: 'claude-sonnet',
       displayName: 'Claude Sonnet',
+      executionLocation: 'device',
+      availability: 'available',
       provider: 'claude-code',
     }).success).toBe(false)
   })
