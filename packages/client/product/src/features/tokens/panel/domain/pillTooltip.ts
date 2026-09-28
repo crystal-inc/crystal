@@ -53,7 +53,8 @@ function resolvedLine(result: ResolutionResult<ResolvedValue>): string {
   }
 }
 
-function inactiveLine(
+/** Why a pill cannot be applied, in a sentence; `null` when it can. */
+export function inactiveReasonText(
   reason: InactiveReason | null,
   setName: string,
 ): string | null {
@@ -80,7 +81,7 @@ export function pillTooltip(input: PillTooltipInput): string {
   lines.push(`Set: ${input.setName}`);
   if (input.shadowedBy !== null)
     lines.push(`Overridden by set “${input.shadowedBy}”`);
-  const inactive = inactiveLine(input.inactiveReason, input.setName);
+  const inactive = inactiveReasonText(input.inactiveReason, input.setName);
   if (inactive !== null) lines.push(inactive);
   return lines.join('\n');
 }
