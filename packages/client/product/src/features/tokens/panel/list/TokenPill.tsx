@@ -1,4 +1,4 @@
-import { useRef, type CSSProperties, type MouseEvent } from 'react';
+import { useId, useRef, type CSSProperties, type MouseEvent } from 'react';
 import { X } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -7,6 +7,7 @@ import { getLeafName } from '../../shared/domain/pathUtils';
 import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
 import { resolvePillPress } from '../domain/pillGesture';
 import type { PillPreview } from '../domain/pillPreview';
+import { inactiveReasonText } from '../domain/pillTooltip';
 import { TokenPillMenu } from './TokenPillMenu';
 import type { TokenPillActions, TokenSetOption } from './types';
 import { usePillModel } from './usePillModel';
@@ -19,6 +20,23 @@ interface TokenPillProps {
   readonly applyMenu: readonly ApplyMenuNode[];
   readonly moveTargets: readonly TokenSetOption[];
   readonly actions: TokenPillActions;
+}
+
+const FOCUS_RING_CLASS = 'outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+
+/** What a screen reader hears after the name: the states the pill shows visually. */
+function describePill(
+  entry: EffectiveTokenEntry,
+  applied: boolean,
+  unresolved: boolean,
+): string {
+  return [
+    applied ? 'Applied' : null,
+    unresolved ? 'Unresolved' : null,
+    inactiveReasonText(entry.inactiveReason, entry.setName),
+  ]
+    .filter((part) => part !== null)
+    .join('. ');
 }
 
 function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
@@ -53,7 +71,12 @@ function Leading({ preview }: { preview: PillPreview }) {
 
 function Trailing({ preview, applied }: { preview: PillPreview; applied: boolean }) {
   if (preview.kind === 'unresolved') {
-    return <span className='shrink-0 text-caption text-danger'>?</span>;
+    // Visual only: the pill's description says "Unresolved".
+    return (
+      <span aria-hidden='true' className='shrink-0 text-caption text-danger'>
+        ?
+      </span>
+    );
   }
   if (preview.kind === 'none' || preview.kind === 'swatch') return null;
   return (
@@ -85,14 +108,29 @@ export function TokenPill({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const anchor = () => buttonRef.current?.getBoundingClientRect() ?? new DOMRect();
 
-  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
-    const gesture = resolvePillPress({
+  const descriptionId = useId();
+  const description = describePill(entry, applied, unresolved);
+
+  const pressOf = (event: MouseEvent<HTMLButtonElement>) =>
+    resolvePillPress({
       hasSelection,
       applicable: entry.applicable,
       modifier: event.metaKey || event.ctrlKey,
     });
+
+  // A double-click arrives as click (detail 1), click (detail 2), dblclick.
+  // Only the first click is a press; the dblclick opens the editor unless that
+  // first press already did — so every double-click edits exactly once.
+  const onClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.detail > 1) return;
+    const gesture = pressOf(event);
     if (gesture === 'apply') actions.apply(entry);
     else if (gesture === 'edit') actions.edit(entry, event.currentTarget.getBoundingClientRect());
+  };
+
+  const onDoubleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (pressOf(event) === 'edit') return;
+    actions.edit(entry, event.currentTarget.getBoundingClientRect());
   };
 
   return (
@@ -113,15 +151,14 @@ export function TokenPill({
             ref={buttonRef}
             type='button'
             title={tooltip}
-            // Not a toggle: pressed says "this Token is on the selection".
-            aria-pressed={applied}
-            {...(entry.applicable ? {} : { 'aria-disabled': true as const })}
+            // Not a toggle and not disabled — an inert pill still opens the
+            // editor — so both states are DESCRIBED rather than asserted.
+            aria-describedby={description === '' ? undefined : descriptionId}
             onClick={onClick}
-            onDoubleClick={(event) =>
-              actions.edit(entry, event.currentTarget.getBoundingClientRect())
-            }
+            onDoubleClick={onDoubleClick}
             className={cn(
-              'flex h-full min-w-0 items-center gap-1.5 px-2',
+              'flex h-full min-w-0 items-center gap-1.5 rounded-[inherit] px-2',
+              FOCUS_RING_CLASS,
               entry.applicable
                 ? 'cursor-pointer active:scale-95 motion-reduce:active:scale-100'
                 : 'cursor-default',
@@ -131,14 +168,22 @@ export function TokenPill({
             <span className='truncate'>{getLeafName(entry.token.path)}</span>
             <Trailing preview={preview} applied={applied} />
           </button>
+          {description === '' ? null : (
+            <span id={descriptionId} className='sr-only'>
+              {description}
+            </span>
+          )}
           {applied ? (
             <button
               type='button'
               aria-label={`Unbind ${entry.token.path}`}
               onClick={() => actions.unbind(entry)}
-              className='flex h-full items-center pr-1.5 opacity-70 hover:opacity-100'
+              className={cn(
+                'flex h-full items-center rounded-[inherit] pr-1.5 opacity-70 hover:opacity-100 focus-visible:opacity-100',
+                FOCUS_RING_CLASS,
+              )}
             >
-              <X aria-hidden='true' size={10} />
+              <X aria-hidden='true' size={10} strokeWidth={1.5} />
             </button>
           ) : null}
         </span>

@@ -85,6 +85,12 @@ const anchorRect = expect.objectContaining({
   height: expect.any(Number),
 });
 
+/** The text a pill's aria-describedby points at, or null when it has none. */
+function description(element: HTMLElement): string | null {
+  const id = element.getAttribute('aria-describedby');
+  return id === null ? null : (document.getElementById(id)?.textContent ?? null);
+}
+
 function pill(leaf: string): HTMLElement {
   return screen.getByRole('button', { name: new RegExp(`^${leaf}`) });
 }
@@ -99,6 +105,7 @@ describe('TokenPill', () => {
     await renderWithDoc(<PillHarness path='space.md' actions={spyActions()} />, { setup: seed });
     const button = pill('md');
     expect(button.textContent).toContain('16');
+    expect(description(button)).toBeNull();
     expect(button.getAttribute('title')!.split('\n')[0]).toBe('space.md');
     expect(button.getAttribute('title')).toContain('Set: Core');
   });
@@ -124,6 +131,9 @@ describe('TokenPill', () => {
     await renderWithDoc(<PillHarness path='text.link' actions={spyActions()} />, { setup: seed });
     const button = pill('link');
     expect(button.textContent).toContain('?');
+    // The mark is visual; the name stays the leaf and the state is described.
+    expect(screen.getByRole('button', { name: 'link' })).toBe(button);
+    expect(description(button)).toBe('Unresolved');
     expect(button.getAttribute('title')).toContain('Resolved: unresolved');
   });
 
@@ -162,14 +172,43 @@ describe('TokenPill', () => {
     expect(withSelection.apply).not.toHaveBeenCalled();
   });
 
-  it('opens the editor on double-click', async () => {
+  it('opens the editor exactly once on a double-click with no selection', async () => {
     const actions = spyActions();
     const { user } = await renderWithDoc(<PillHarness path='space.md' actions={actions} />, {
       setup: seed,
     });
     await user.dblClick(pill('md'));
-    expect(actions.edit).toHaveBeenCalled();
-    expect(actions.edit.mock.calls.at(-1)![1]).toEqual(anchorRect);
+    expect(actions.edit).toHaveBeenCalledTimes(1);
+    expect(actions.edit.mock.calls[0]![1]).toEqual(anchorRect);
+    expect(actions.apply).not.toHaveBeenCalled();
+  });
+
+  it('applies once and then opens the editor once on a double-click with a selection', async () => {
+    const actions = spyActions();
+    const { user } = await renderWithDoc(
+      <PillHarness path='space.md' actions={actions} hasSelection />,
+      { setup: seed },
+    );
+    await user.dblClick(pill('md'));
+    expect(actions.apply).toHaveBeenCalledTimes(1);
+    expect(actions.edit).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the editor once on a double-click of an inert pill with a selection', async () => {
+    const actions = spyActions();
+    const { user } = await renderWithDoc(
+      <PillHarness path='space.md' actions={actions} hasSelection />,
+      {
+        setup: (doc) => {
+          seed(doc);
+          doc.tokenStore.setTokenSetStatus('core', 'disabled');
+          useActiveTokenSetStore.getState().filter('core');
+        },
+      },
+    );
+    await user.dblClick(pill('md'));
+    expect(actions.edit).toHaveBeenCalledTimes(1);
+    expect(actions.apply).not.toHaveBeenCalled();
   });
 
   it('renders a token of a disabled Set inert: a click with a selection does nothing', async () => {
@@ -185,7 +224,9 @@ describe('TokenPill', () => {
       },
     );
     const button = pill('md');
-    expect(button.getAttribute('aria-disabled')).toBe('true');
+    // It still opens the editor, so it is described as inert rather than disabled.
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(description(button)).toContain('is disabled');
     expect(button.getAttribute('title')).toContain('is disabled');
     await user.click(button);
     expect(actions.apply).not.toHaveBeenCalled();
@@ -212,7 +253,9 @@ describe('TokenPill', () => {
       <PillHarness path='space.md' actions={actions} applied hasSelection />,
       { setup: seed },
     );
-    expect(pill('md').getAttribute('aria-pressed')).toBe('true');
+    // Not a toggle: "applied" is a description, never a pressed state.
+    expect(pill('md').hasAttribute('aria-pressed')).toBe(false);
+    expect(description(pill('md'))).toBe('Applied');
     await user.click(screen.getByRole('button', { name: 'Unbind space.md' }));
     expect(actions.unbind).toHaveBeenCalledTimes(1);
     expect(actions.apply).not.toHaveBeenCalled();
