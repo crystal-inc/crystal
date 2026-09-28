@@ -16,13 +16,16 @@ import {
 } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { setPropertySource, type WorkspaceDoc } from '@repo/workspace';
-import { removeToken } from '@/features/editor/core/operations/values';
+import {
+  isTokenApplied,
+  removeToken,
+} from '@/features/editor/core/operations/values';
 import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { countNoun } from '../domain/countNoun';
-import { hasPropertySource } from './useApplyToken';
+import { hasPropertySource } from '../domain/hasPropertySource';
 
 export interface UnbindResult {
   readonly removed: number;
@@ -93,8 +96,15 @@ function planUnbind(
       }
     }
     // A binding the index does not carry is still removable the way the old
-    // toggle removed it: by the default (or explicit) target on the node.
-    if (!matched && sceneTarget.kind === 'node') {
+    // toggle removed it: by the default (or explicit) target on the node —
+    // but only when that key really is bound to THIS Token. `removeToken`
+    // clears keys without reading them, so an unguarded fallback would erase
+    // another Token's binding (or write to a node that carries nothing).
+    if (
+      !matched &&
+      sceneTarget.kind === 'node' &&
+      isTokenApplied(sceneTarget.nodeId, token, { target: only })
+    ) {
       steps.push({ kind: 'legacy', nodeId: sceneTarget.nodeId, target: only });
     }
   }

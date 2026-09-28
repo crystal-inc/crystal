@@ -421,6 +421,93 @@ describe('Sizing Property-source public lifecycle', () => {
     await doc.destroy();
   });
 
+  it('unbinding one Token from a node selection leaves every other Token bound and writes nothing when none carries it', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `node-unbind-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.tokenStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      tokens: {
+        'fade.a': {
+          name: 'fade.a',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.4' },
+        },
+        'fade.b': {
+          name: 'fade.b',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.6' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const detachGraph = attachSceneGraph(page.sceneGraph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const first = createNode('rect', {});
+    first.id = 'fade-a-card';
+    const second = createNode('rect', {});
+    second.id = 'fade-b-card';
+    await doc.atomic('Add cards', () => {
+      page.sceneGraph.addNode(first);
+      page.sceneGraph.addNode(second);
+    });
+    const opacity = { kind: 'appearance', field: 'opacity' } as const;
+    for (const [nodeId, text] of [
+      [first.id, '{fade.a}'],
+      [second.id, '{fade.b}'],
+    ] as const) {
+      expect(await setValueSource({ nodeId, target: opacity, text })).toMatchObject({
+        ok: true,
+      });
+    }
+    const sourceOn = (nodeId: string) =>
+      doc.valueSourceIndex.getSource({
+        pageId: page.id,
+        sceneTarget: nodeSceneTarget(nodeId),
+        bindingTarget: opacity,
+      });
+    useSelectionStore
+      .getState()
+      .setSelection([nodeSceneTarget(first.id), nodeSceneTarget(second.id)]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const unbind = renderHook(() => useUnbindToken(), { wrapper });
+
+    let removed: Awaited<ReturnType<typeof unbind.result.current>>;
+    await act(async () => {
+      removed = await unbind.result.current({ name: 'fade.a', type: 'opacity' });
+    });
+    expect(removed!).toEqual({ removed: 1, total: 2 });
+    expect(sourceOn(first.id)).toBeUndefined();
+    expect(sourceOn(second.id)).toEqual({ source: '{fade.b}' });
+    expect(doc.undo.peekUndoLabel()).toBe('Unbind fade.a');
+
+    // Nothing on the selection carries fade.a any more: the second node's
+    // fade.b binding sits on the very key a blind removal would clear.
+    const stackBefore = doc.undo.undoStackLength;
+    let yjsUpdates = 0;
+    const countUpdate = () => {
+      yjsUpdates += 1;
+    };
+    doc.ydoc.on('update', countUpdate);
+    await act(async () => {
+      removed = await unbind.result.current({ name: 'fade.a', type: 'opacity' });
+    });
+    doc.ydoc.off('update', countUpdate);
+    expect(removed!).toEqual({ removed: 0, total: 2 });
+    expect(yjsUpdates).toBe(0);
+    expect(doc.undo.undoStackLength).toBe(stackBefore);
+    expect(sourceOn(second.id)).toEqual({ source: '{fade.b}' });
+
+    unbind.unmount();
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
   /**
    * Clicking a Token whose Set withholds it changes NOTHING — not the paint,
    * and not what the Property says it is driven by.
