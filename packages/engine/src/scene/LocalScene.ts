@@ -686,6 +686,23 @@ export class LocalScene implements LocalSceneView {
     return [...this.owners.values()].every(stateIsEmpty);
   }
 
+  getEffectiveChildIds(parentId: NodeId | null): readonly NodeId[] {
+    // Transform/component previews cannot alter hierarchy or sibling order.
+    // Keep the committed graph's reference-stable child list in that common
+    // case, including a multi-selection drag with hundreds of overrides.
+    for (const state of this.owners.values()) {
+      if (
+        state.ghosts.size ||
+        state.reparents.size ||
+        state.hidden.size ||
+        state.reorders.size
+      ) {
+        return this.getEffectiveChildEntries(parentId).map(({ id }) => id);
+      }
+    }
+    return this.mainScene.getChildIds(parentId);
+  }
+
   size(): LocalSceneSize {
     const result = {
       ghosts: 0,

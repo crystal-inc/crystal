@@ -2046,6 +2046,46 @@
         "id": 303,
         "name": "function.subtree_index.max_us",
         "unit": "us"
+      },
+      {
+        "id": 304,
+        "name": "function.metatile_paint.calls",
+        "unit": "count"
+      },
+      {
+        "id": 305,
+        "name": "function.metatile_paint.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 306,
+        "name": "function.metatile_paint.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 307,
+        "name": "function.metatile_paint.max_us",
+        "unit": "us"
+      },
+      {
+        "id": 308,
+        "name": "function.metatile_slice.calls",
+        "unit": "count"
+      },
+      {
+        "id": 309,
+        "name": "function.metatile_slice.inclusive_us",
+        "unit": "us"
+      },
+      {
+        "id": 310,
+        "name": "function.metatile_slice.self_us",
+        "unit": "us"
+      },
+      {
+        "id": 311,
+        "name": "function.metatile_slice.max_us",
+        "unit": "us"
       }
     ]
   }

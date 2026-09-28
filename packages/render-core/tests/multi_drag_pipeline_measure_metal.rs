@@ -10,9 +10,10 @@ use std::time::Instant;
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_FRAME, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
+    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
+    OFFSET_Y, OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, SECTION_BIT_IMAGE,
+    UPSERT_CORE_SIZE,
 };
 use render_core::metrics::{frame_metrics, FrameMetrics};
 use render_core::render::{InstantClock, RenderState, Viewport};
@@ -75,6 +76,34 @@ fn flat_scene(count: u32) -> Vec<u8> {
         bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
         bytes.extend_from_slice(&core);
         bytes.extend_from_slice(&fills);
+    }
+    bytes
+}
+
+fn image_scene(count: u32, asset_id: u32) -> Vec<u8> {
+    let columns = (count as f64).sqrt().ceil() as u32;
+    let mut image = Vec::with_capacity(8);
+    image.extend_from_slice(&asset_id.to_le_bytes());
+    image.push(IMAGE_FIT_FILL);
+    image.extend_from_slice(&[0u8; 3]);
+    let mut bytes = Vec::with_capacity(12 + count as usize * 80);
+    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&count.to_le_bytes());
+    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    for index in 0..count {
+        let id = index + 1;
+        let x = (index % columns) as f32 * 32.0;
+        let y = (index / columns) as f32 * 32.0;
+        let mut core = core_bytes(id, x, y);
+        core[OFFSET_KIND] = KIND_IMAGE;
+        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+            .copy_from_slice(&SECTION_BIT_IMAGE.to_le_bytes());
+        bytes.push(OP_UPSERT);
+        bytes.extend_from_slice(&[0u8; 3]);
+        bytes.extend_from_slice(&((core.len() + image.len()) as u32).to_le_bytes());
+        bytes.extend_from_slice(&core);
+        bytes.extend_from_slice(&image);
     }
     bytes
 }
@@ -145,6 +174,54 @@ fn single_parent_scene(child_count: u32) -> Vec<u8> {
         let y = (index / columns) as f32 * 32.0;
         let mut core = core_bytes(id, x, y);
         core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&1u32.to_le_bytes());
+        bytes.push(OP_UPSERT);
+        bytes.extend_from_slice(&[0u8; 3]);
+        bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
+        bytes.extend_from_slice(&core);
+        bytes.extend_from_slice(&fills);
+    }
+    bytes
+}
+
+fn single_parent_with_siblings_scene(child_count: u32, sibling_roots: u32) -> Vec<u8> {
+    let columns = (child_count as f64).sqrt().ceil() as u32;
+    let rows = child_count.div_ceil(columns);
+    let fills = fills_section();
+    let record_count = child_count + sibling_roots + 1;
+    let mut bytes = Vec::with_capacity(12 + record_count as usize * 96);
+    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&record_count.to_le_bytes());
+    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+
+    let mut parent = core_bytes(1, 0.0, 0.0);
+    parent[OFFSET_KIND] = KIND_FRAME;
+    parent[OFFSET_W..OFFSET_W + 4].copy_from_slice(&(columns as f32 * 32.0).to_le_bytes());
+    parent[OFFSET_H..OFFSET_H + 4].copy_from_slice(&(rows as f32 * 32.0).to_le_bytes());
+    parent[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&0u16.to_le_bytes());
+    bytes.push(OP_UPSERT);
+    bytes.extend_from_slice(&[0u8; 3]);
+    bytes.extend_from_slice(&(parent.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&parent);
+
+    for index in 0..child_count {
+        let id = index + 2;
+        let x = (index % columns) as f32 * 32.0;
+        let y = (index / columns) as f32 * 32.0;
+        let mut core = core_bytes(id, x, y);
+        core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&1u32.to_le_bytes());
+        bytes.push(OP_UPSERT);
+        bytes.extend_from_slice(&[0u8; 3]);
+        bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
+        bytes.extend_from_slice(&core);
+        bytes.extend_from_slice(&fills);
+    }
+
+    for index in 0..sibling_roots {
+        let id = child_count + index + 2;
+        let x = (index % columns) as f32 * 32.0;
+        let y = (rows + 2 + index / columns) as f32 * 32.0;
+        let core = core_bytes(id, x, y);
         bytes.push(OP_UPSERT);
         bytes.extend_from_slice(&[0u8; 3]);
         bytes.extend_from_slice(&((core.len() + fills.len()) as u32).to_le_bytes());
@@ -339,6 +416,77 @@ fn measure_partial_selection(total: u32, selected: u32) -> serde_json::Value {
         "tilePaintMs": metric_ms(&metrics, |frame| frame.tile_paint_us),
         "tilesRerastered": counter_distribution(&metrics, |frame| frame.tiles_rerastered),
         "paintWalkNodes": counter_distribution(&metrics, |frame| frame.paint_walk_nodes),
+        "breakdownMs": {
+            "decodeAndResourcePrepare": metric_ms(&metrics, |frame| frame.decode_us),
+            "blitVisibleTotal": metric_ms(&metrics, |frame| frame.blit_visible_us),
+            "directCandidates": metric_ms(&metrics, |frame| frame.direct_candidates_us),
+            "directTree": metric_ms(&metrics, |frame| frame.direct_tree_us),
+            "directDraw": metric_ms(&metrics, |frame| frame.direct_draw_us),
+            "flushSubmit": metric_ms(&metrics, |frame| frame.flush_submit_us),
+            "unattributed": metric_ms(&metrics, |frame| frame.unattributed_frame_us),
+        },
+    })
+}
+
+fn measure_warm_image_selection(total: u32, selected: u32) -> serde_json::Value {
+    const ASSET_ID: u32 = 73;
+    const IMAGE_BYTES: &[u8] = include_bytes!("../golden/image_fit.png");
+    let (ctx, surface) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
+        .expect("image drag measurement requires a Metal device");
+    let viewport = Viewport {
+        scale: 0.25,
+        dpr: 2.0,
+        surface_w: SURFACE_W as f32,
+        surface_h: SURFACE_H as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, surface, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    state.register_asset(ASSET_ID, IMAGE_BYTES.to_vec());
+    assert_eq!(state.apply_deltas(&image_scene(total, ASSET_ID)), 0);
+    state.set_viewport(0.0, 0.0, 0.25, SURFACE_W as f32, SURFACE_H as f32, 2.0);
+    let clock = InstantClock::new();
+    for _ in 0..10 {
+        state.render(100_000.0, &clock);
+    }
+
+    let ids: Vec<u32> = (1..=selected).collect();
+    let mut total_ms = Vec::new();
+    let mut metrics = Vec::new();
+    let mut first_frame_ms = 0.0;
+    for frame in 1..=WARMUP_FRAMES + MEASURED_FRAMES {
+        let delta = frame as f32 * 0.5;
+        let started = Instant::now();
+        let changed = if frame == 1 {
+            state.set_modifier_group(&ids, delta, delta)
+        } else {
+            state.update_modifier_group(delta, delta)
+        };
+        assert!(changed);
+        state.render(100_000.0, &clock);
+        if frame == 1 {
+            first_frame_ms = started.elapsed().as_secs_f64() * 1_000.0;
+        }
+        if frame > WARMUP_FRAMES {
+            total_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
+            metrics.push(frame_metrics());
+        }
+    }
+
+    json!({
+        "scene": "warm-image-10k",
+        "nodes": total,
+        "selectedRoots": selected,
+        "firstGestureFrameMs": first_frame_ms,
+        "totalFrameMs": distribution(total_ms),
+        "paintWalkNodes": counter_distribution(&metrics, |frame| frame.paint_walk_nodes),
+        "tilePaintMs": metric_ms(&metrics, |frame| frame.tile_paint_us),
+        "tilesRerastered": counter_distribution(&metrics, |frame| frame.tiles_rerastered),
+        "breakdownMs": {
+            "directDraw": metric_ms(&metrics, |frame| frame.direct_draw_us),
+            "flushSubmit": metric_ms(&metrics, |frame| frame.flush_submit_us),
+            "assetUpgrade": metric_ms(&metrics, |frame| frame.asset_upgrade_us),
+        },
     })
 }
 
@@ -387,6 +535,85 @@ fn measure_single_parent_transport(child_count: u32) -> serde_json::Value {
         "tilePaintMs": metric_ms(&metrics, |frame| frame.tile_paint_us),
         "tilesRerastered": counter_distribution(&metrics, |frame| frame.tiles_rerastered),
         "paintWalkNodes": counter_distribution(&metrics, |frame| frame.paint_walk_nodes),
+    })
+}
+
+fn measure_hierarchy_drag(
+    child_count: u32,
+    sibling_roots: u32,
+    selected_children: u32,
+) -> serde_json::Value {
+    let (ctx, surface) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
+        .expect("hierarchy drag measurement requires a Metal device");
+    let viewport = Viewport {
+        scale: 0.25,
+        dpr: 2.0,
+        surface_w: SURFACE_W as f32,
+        surface_h: SURFACE_H as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, surface, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(
+        state.apply_deltas(&single_parent_with_siblings_scene(
+            child_count,
+            sibling_roots
+        )),
+        0
+    );
+    state.set_viewport(0.0, 0.0, 0.25, SURFACE_W as f32, SURFACE_H as f32, 2.0);
+    let clock = InstantClock::new();
+    for _ in 0..3 {
+        state.render(100_000.0, &clock);
+    }
+
+    let selected_ids = if selected_children == 0 {
+        vec![1]
+    } else {
+        (2..2 + selected_children.min(child_count)).collect()
+    };
+    let mut total_ms = Vec::new();
+    let mut metrics = Vec::new();
+    let mut first_frame_ms = 0.0;
+    let mut first_frame_metrics = FrameMetrics::default();
+    for frame in 1..=WARMUP_FRAMES + MEASURED_FRAMES {
+        let delta = frame as f32 * 0.5;
+        let started = Instant::now();
+        let changed = if frame == 1 {
+            state.set_modifier_group(&selected_ids, delta, delta)
+        } else {
+            state.update_modifier_group(delta, delta)
+        };
+        assert!(changed);
+        state.render(100_000.0, &clock);
+        if frame == 1 {
+            first_frame_ms = started.elapsed().as_secs_f64() * 1_000.0;
+            first_frame_metrics = frame_metrics();
+        }
+        if frame > WARMUP_FRAMES {
+            total_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
+            metrics.push(frame_metrics());
+        }
+    }
+
+    json!({
+        "children": child_count,
+        "siblingRoots": sibling_roots,
+        "selection": if selected_children == 0 { "frame" } else { "children" },
+        "selectedElements": selected_ids.len(),
+        "firstGestureFrameMs": first_frame_ms,
+        "firstGestureBreakdownMs": {
+            "directCandidates": first_frame_metrics.direct_candidates_us as f64 / 1_000.0,
+            "directTree": first_frame_metrics.direct_tree_us as f64 / 1_000.0,
+            "directDraw": first_frame_metrics.direct_draw_us as f64 / 1_000.0,
+        },
+        "totalFrameMs": distribution(total_ms),
+        "paintWalkNodes": counter_distribution(&metrics, |frame| frame.paint_walk_nodes),
+        "breakdownMs": {
+            "directDraw": metric_ms(&metrics, |frame| frame.direct_draw_us),
+            "flushSubmit": metric_ms(&metrics, |frame| frame.flush_submit_us),
+            "unattributed": metric_ms(&metrics, |frame| frame.unattributed_frame_us),
+        },
     })
 }
 
@@ -449,8 +676,9 @@ fn measure_mixed_fixture_drag() -> serde_json::Value {
     })
 }
 
-fn measure_partial_mixed_fixture_drag(selected: usize) -> serde_json::Value {
-    let bytes = load_fixture("mixed-10k");
+fn measure_partial_fixture_drag(name: &str, selected: usize) -> serde_json::Value {
+    let bytes = load_fixture(name);
+    let nodes = u32::from_le_bytes(bytes[6..10].try_into().unwrap());
     let roots = root_ids_from_bulk_delta(&bytes);
     let selected_ids = &roots[..selected.min(roots.len())];
     let (ctx, surface) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
@@ -473,16 +701,29 @@ fn measure_partial_mixed_fixture_drag(selected: usize) -> serde_json::Value {
 
     let mut total_ms = Vec::new();
     let mut metrics = Vec::new();
+    let mut first_frame_ms = 0.0;
+    let mut first_modifier_apply_ms = 0.0;
+    let mut first_render_ms = 0.0;
+    let mut first_frame_metrics = FrameMetrics::default();
     for frame in 1..=WARMUP_FRAMES + MEASURED_FRAMES {
         let delta = frame as f32 * 0.5;
         let started = Instant::now();
+        let modifier_started = Instant::now();
         let changed = if frame == 1 {
             state.set_modifier_group(selected_ids, delta, delta)
         } else {
             state.update_modifier_group(delta, delta)
         };
+        let modifier_elapsed = modifier_started.elapsed().as_secs_f64() * 1_000.0;
         assert!(changed);
+        let render_started = Instant::now();
         state.render(100_000.0, &clock);
+        if frame == 1 {
+            first_frame_ms = started.elapsed().as_secs_f64() * 1_000.0;
+            first_modifier_apply_ms = modifier_elapsed;
+            first_render_ms = render_started.elapsed().as_secs_f64() * 1_000.0;
+            first_frame_metrics = frame_metrics();
+        }
         if frame > WARMUP_FRAMES {
             total_ms.push(started.elapsed().as_secs_f64() * 1_000.0);
             metrics.push(frame_metrics());
@@ -490,13 +731,39 @@ fn measure_partial_mixed_fixture_drag(selected: usize) -> serde_json::Value {
     }
 
     json!({
+        "scene": name,
+        "nodes": nodes,
         "totalRoots": roots.len(),
         "selectedRoots": selected_ids.len(),
+        "firstGestureFrameMs": first_frame_ms,
+        "firstModifierApplyMs": first_modifier_apply_ms,
+        "firstRenderMs": first_render_ms,
+        "firstGestureBreakdownMs": {
+            "decodeAndResourcePrepare": first_frame_metrics.decode_us as f64 / 1_000.0,
+            "blitVisibleTotal": first_frame_metrics.blit_visible_us as f64 / 1_000.0,
+            "directCandidates": first_frame_metrics.direct_candidates_us as f64 / 1_000.0,
+            "directTree": first_frame_metrics.direct_tree_us as f64 / 1_000.0,
+            "directDraw": first_frame_metrics.direct_draw_us as f64 / 1_000.0,
+            "flushSubmit": first_frame_metrics.flush_submit_us as f64 / 1_000.0,
+        },
         "totalFrameMs": distribution(total_ms),
         "tilePaintMs": metric_ms(&metrics, |frame| frame.tile_paint_us),
         "tilesRerastered": counter_distribution(&metrics, |frame| frame.tiles_rerastered),
         "paintWalkNodes": counter_distribution(&metrics, |frame| frame.paint_walk_nodes),
+        "breakdownMs": {
+            "decodeAndResourcePrepare": metric_ms(&metrics, |frame| frame.decode_us),
+            "blitVisibleTotal": metric_ms(&metrics, |frame| frame.blit_visible_us),
+            "directCandidates": metric_ms(&metrics, |frame| frame.direct_candidates_us),
+            "directTree": metric_ms(&metrics, |frame| frame.direct_tree_us),
+            "directDraw": metric_ms(&metrics, |frame| frame.direct_draw_us),
+            "flushSubmit": metric_ms(&metrics, |frame| frame.flush_submit_us),
+            "unattributed": metric_ms(&metrics, |frame| frame.unattributed_frame_us),
+        },
     })
+}
+
+fn measure_partial_mixed_fixture_drag(selected: usize) -> serde_json::Value {
+    measure_partial_fixture_drag("mixed-10k", selected)
 }
 
 fn measure_snapshot_transport(count: u32) -> serde_json::Value {
@@ -931,11 +1198,11 @@ fn measures_native_multi_selection_drag_scaling() {
         .collect();
     let single_parent_transport = measure_single_parent_transport(10_000);
     let mixed_fixture_drag = measure_mixed_fixture_drag();
-    let partial_selections = [100, 1_000, 5_000]
+    let partial_selections = [1, 2, 10, 100, 1_000, 5_000, 10_000]
         .into_iter()
         .map(|selected| measure_partial_selection(10_000, selected))
         .collect::<Vec<_>>();
-    let partial_mixed_selections = [100, 1_000, 5_000]
+    let partial_mixed_selections = [1, 2, 10, 100, 1_000, 5_000, 10_000]
         .into_iter()
         .map(measure_partial_mixed_fixture_drag)
         .collect::<Vec<_>>();
@@ -972,4 +1239,90 @@ fn measures_partial_mixed_selection_repeatability() {
         .map(|_| measure_partial_mixed_fixture_drag(5_000))
         .collect::<Vec<_>>();
     println!("PARTIAL_MIXED_REPEAT_RESULT {}", json!(runs));
+}
+
+#[test]
+#[ignore = "manual repeated 10k partial-selection measurement"]
+fn measures_partial_mixed_10k_selection_repeatability() {
+    let runs = (0..3)
+        .map(|_| measure_partial_mixed_fixture_drag(10_000))
+        .collect::<Vec<_>>();
+    println!("PARTIAL_MIXED_10K_REPEAT_RESULT {}", json!(runs));
+}
+
+#[test]
+#[ignore = "manual repeated flat partial-selection measurement"]
+fn measures_partial_flat_selection_repeatability() {
+    let runs = (0..3)
+        .map(|_| measure_partial_selection(10_000, 5_000))
+        .collect::<Vec<_>>();
+    println!("PARTIAL_FLAT_REPEAT_RESULT {}", json!(runs));
+}
+
+#[test]
+#[ignore = "manual partial-selection scaling measurement"]
+fn measures_partial_selection_sweep() {
+    let counts = [1, 2, 10, 100, 1_000, 5_000, 10_000];
+    let flat = counts
+        .into_iter()
+        .map(|selected| measure_partial_selection(10_000, selected))
+        .collect::<Vec<_>>();
+    let mixed = counts
+        .into_iter()
+        .map(|selected| measure_partial_mixed_fixture_drag(selected as usize))
+        .collect::<Vec<_>>();
+    println!(
+        "PARTIAL_SWEEP_RESULT {}",
+        json!({ "flat": flat, "mixed": mixed })
+    );
+}
+
+#[test]
+#[ignore = "manual 100k spatial-pruning measurement"]
+fn measures_partial_selection_in_100k() {
+    let result = [1, 1_000, 50_000]
+        .into_iter()
+        .map(|selected| measure_partial_selection(100_000, selected))
+        .collect::<Vec<_>>();
+    println!("PARTIAL_100K_RESULT {}", json!(result));
+}
+
+#[test]
+#[ignore = "manual hierarchy drag comparison"]
+fn measures_hierarchy_drag_variants() {
+    let runs = [
+        measure_hierarchy_drag(10_000, 0, 0),
+        measure_hierarchy_drag(10_000, 1, 0),
+        measure_hierarchy_drag(10_000, 1, 5_000),
+        measure_hierarchy_drag(10_000, 1, 10_000),
+    ];
+    println!("HIERARCHY_DRAG_RESULT {}", json!(runs));
+}
+
+#[test]
+#[ignore = "manual cross-content drag comparison"]
+fn measures_content_kind_drag_matrix() {
+    let scenes = [
+        "gradients-2k",
+        "effects-2k",
+        "text-5k",
+        "instances-1k",
+        "mixed-10k",
+        "heavy-mixed",
+    ];
+    let runs = scenes.map(|name| {
+        let bytes = load_fixture(name);
+        let selected = root_ids_from_bulk_delta(&bytes).len().div_ceil(2);
+        measure_partial_fixture_drag(name, selected)
+    });
+    println!("CONTENT_KIND_DRAG_RESULT {}", json!(runs));
+}
+
+#[test]
+#[ignore = "manual warm image drag comparison"]
+fn measures_warm_image_drag() {
+    println!(
+        "WARM_IMAGE_DRAG_RESULT {}",
+        measure_warm_image_selection(10_000, 5_000)
+    );
 }

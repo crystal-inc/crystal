@@ -217,6 +217,10 @@ impl RenderState {
     }
 
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
+        // A direct paint plan owns structural data from one exact scene
+        // revision. Release it at the mutation boundary, including rejected
+        // deltas, so a large old scene is not retained until a later render.
+        self.direct_paint_plan = None;
         // Resolve modifier ancestry while the old graph is still intact. A delta
         // can remove/reparent its seeds, including on partial body failure.
         self.invalidate_pending_modifiers();

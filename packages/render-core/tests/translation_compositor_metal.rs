@@ -3,9 +3,9 @@
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
     BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
-    KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
-    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OFFSET__RESERVED, OP_UPSERT,
-    PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    KIND_FRAME, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
+    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
+    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{InstantClock, RenderState, Viewport};
@@ -13,9 +13,13 @@ use render_core::render::{InstantClock, RenderState, Viewport};
 const SURFACE: i32 = 512;
 
 fn rect_core(id: u32, x: f32, y: f32, color: u32) -> Vec<u8> {
+    rect_core_under(id, 0, x, y, color)
+}
+
+fn rect_core_under(id: u32, parent: u32, x: f32, y: f32, color: u32) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
-    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&0u32.to_le_bytes());
+    core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
     core[OFFSET_KIND] = KIND_RECT;
     core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
     core[OFFSET_BLENDMODE] = BLEND_NORMAL;
@@ -46,6 +50,23 @@ fn rect_core(id: u32, x: f32, y: f32, color: u32) -> Vec<u8> {
     record
 }
 
+fn frame_core(id: u32, x: f32) -> Vec<u8> {
+    let mut core = vec![0u8; UPSERT_CORE_SIZE];
+    core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+    core[OFFSET_KIND] = KIND_FRAME;
+    core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+    core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+    core[OFFSET_X..OFFSET_X + 4].copy_from_slice(&x.to_le_bytes());
+    core[OFFSET_Y..OFFSET_Y + 4].copy_from_slice(&20.0f32.to_le_bytes());
+    core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&180.0f32.to_le_bytes());
+    core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&180.0f32.to_le_bytes());
+    core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+    let mut record = vec![OP_UPSERT, 0, 0, 0];
+    record.extend_from_slice(&(core.len() as u32).to_le_bytes());
+    record.extend_from_slice(&core);
+    record
+}
+
 fn scene_positions(first_x: f32, second_x: f32) -> Vec<u8> {
     let records = [
         rect_core(1, first_x, 64.0, 0xE05252FF),
@@ -68,6 +89,41 @@ fn scene_offsets(first: f32, second: f32) -> Vec<u8> {
 
 fn scene(offset: f32) -> Vec<u8> {
     scene_offsets(offset, offset)
+}
+
+fn interleaved_scene(selected_offset: f32) -> Vec<u8> {
+    let records = [
+        rect_core(1, 48.0 + selected_offset, 96.0, 0xE05252C0),
+        rect_core(2, 96.0, 96.0, 0x356FD6FF),
+        rect_core(3, 144.0 + selected_offset, 96.0, 0x36B36AC0),
+    ];
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    for record in records {
+        bytes.extend_from_slice(&record);
+    }
+    bytes
+}
+
+fn nested_children_scene(selected_offset: f32) -> Vec<u8> {
+    let records = [
+        frame_core(10, 20.0),
+        rect_core_under(1, 10, 20.0 + selected_offset, 40.0, 0xE05252FF),
+        frame_core(20, 260.0),
+        rect_core_under(2, 20, 20.0 + selected_offset, 40.0, 0x36B36AFF),
+    ];
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&DELTA_MAGIC_BYTES);
+    bytes.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&(records.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    for record in records {
+        bytes.extend_from_slice(&record);
+    }
+    bytes
 }
 
 fn make_state() -> Option<RenderState> {
@@ -105,6 +161,132 @@ fn partial_translation_keeps_the_correct_live_raster_fallback() {
         reference.read_screen_rgba_for_test()
     );
     assert!(frame_metrics().tiles_rerastered > 0);
+}
+
+#[test]
+fn partial_group_preserves_interleaved_authored_paint_order() {
+    let Some(mut live) = make_state() else {
+        return;
+    };
+    let Some(mut reference) = make_state() else {
+        return;
+    };
+    let clock = InstantClock::default();
+    live.apply_deltas(&interleaved_scene(0.0));
+    reference.apply_deltas(&interleaved_scene(40.0));
+    settle(&mut live, &clock);
+    settle(&mut reference, &clock);
+
+    assert!(live.set_modifier_group(&[1, 3], 40.0, 0.0));
+    live.render(100_000.0, &clock);
+    assert_eq!(
+        live.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test(),
+        "selected roots on both sides of an unselected root must keep authored z-order",
+    );
+    let metrics = frame_metrics();
+    assert_eq!(metrics.tiles_rerastered, 0);
+    assert!(metrics.paint_walk_nodes > 0);
+}
+
+#[test]
+fn direct_plan_reuses_only_scalar_updates_and_rebuilds_for_structural_inputs() {
+    let Some(mut state) = make_state() else {
+        return;
+    };
+    let clock = InstantClock::default();
+    state.apply_deltas(&scene(0.0));
+    settle(&mut state, &clock);
+
+    assert!(state.set_modifier_group(&[1], 8.0, 0.0));
+    state.render(100_000.0, &clock);
+    assert_eq!(frame_metrics().direct_plan_builds, 1);
+
+    assert!(state.update_modifier_group(16.0, 0.0));
+    state.render(100_000.0, &clock);
+    assert_eq!(
+        frame_metrics().direct_plan_builds,
+        0,
+        "translation scalars must reuse the one-entry structural plan"
+    );
+
+    assert!(state.set_modifier_group(&[1], 20.0, 0.0));
+    state.render(100_000.0, &clock);
+    assert_eq!(
+        frame_metrics().direct_plan_builds,
+        0,
+        "re-sending identical membership must retain the structural plan"
+    );
+
+    state.set_viewport(-8.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    state.render(100_000.0, &clock);
+    assert_eq!(
+        frame_metrics().direct_plan_builds,
+        1,
+        "a viewport dependency change must replace the cached plan"
+    );
+
+    assert!(state.set_modifier_group(&[2], 16.0, 0.0));
+    state.render(100_000.0, &clock);
+    assert_eq!(
+        frame_metrics().direct_plan_builds,
+        1,
+        "selection membership replacement must replace the cached plan"
+    );
+    assert!(state.clean_modifiers());
+}
+
+#[test]
+fn direct_drag_defers_invisible_tile_work_and_release_resumes_it() {
+    let Some(mut state) = make_state() else {
+        return;
+    };
+    let clock = InstantClock::default();
+    state.apply_deltas(&scene(0.0));
+    settle(&mut state, &clock);
+
+    // Move the camera to an uncached region, then start a strict-subset group.
+    // Direct paint owns the visible frame, so the newly scheduled committed
+    // tiles must stay queued instead of competing with the gesture.
+    state.set_viewport(-1_024.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    assert!(state.set_modifier_group(&[1], 8.0, 0.0));
+    state.render(100_000.0, &clock);
+    let dragging = frame_metrics();
+    assert_eq!(dragging.tiles_rerastered, 0);
+    assert!(
+        dragging.tiles_pending_remaining > 0,
+        "direct paint must retain the committed-tile schedule for release"
+    );
+
+    assert!(state.clean_modifiers());
+    state.render(100_000.0, &clock);
+    assert!(
+        frame_metrics().tiles_rerastered > 0,
+        "the retained schedule must resume as soon as direct paint ends"
+    );
+}
+
+#[test]
+fn partial_group_can_translate_selected_children_under_different_parents() {
+    let Some(mut live) = make_state() else {
+        return;
+    };
+    let Some(mut reference) = make_state() else {
+        return;
+    };
+    let clock = InstantClock::default();
+    live.apply_deltas(&nested_children_scene(0.0));
+    reference.apply_deltas(&nested_children_scene(40.0));
+    settle(&mut live, &clock);
+    settle(&mut reference, &clock);
+
+    assert!(live.set_modifier_group(&[1, 2], 40.0, 0.0));
+    live.render(100_000.0, &clock);
+    assert_eq!(
+        live.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test(),
+        "independently selected children must retain both parent transform scopes",
+    );
 }
 
 #[test]
@@ -264,7 +446,7 @@ fn compositor_group_can_fall_back_to_mixed_translations_without_stale_members() 
 }
 
 #[test]
-fn replacing_a_live_raster_group_removes_pixels_from_old_members() {
+fn replacing_a_direct_group_removes_pixels_from_old_members() {
     let Some(mut live) = make_state() else {
         return;
     };
@@ -278,10 +460,12 @@ fn replacing_a_live_raster_group_removes_pixels_from_old_members() {
     settle(&mut live, &clock);
     settle(&mut reference, &clock);
 
-    // A one-root group is partial, so it first takes the exact live-raster path.
+    // A one-root group is partial, so it takes the coherent direct-viewport path.
     assert!(live.set_modifier_group(&[1], 64.0, 0.0));
     live.render(100_000.0, &clock);
-    assert!(frame_metrics().tiles_rerastered > 0);
+    let first = frame_metrics();
+    assert_eq!(first.tiles_rerastered, 0);
+    assert!(first.paint_walk_nodes > 0);
 
     // Replacing membership must restore id 1 and translate id 2 even when the
     // caller uses the lower-level API directly without an intervening clean.

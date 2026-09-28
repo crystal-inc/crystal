@@ -38,9 +38,27 @@ describe('buildBenchScene', () => {
   it('knows all bench + corpus scenes', () => {
     expect(Object.keys(BENCH_SCENES)).toEqual([
       'mixed-1k', 'mixed-10k', 'rects-50k', 'gradients-2k', 'flat-2k',
-      'text-5k', 'effects-2k', 'instances-1k', 'flat-100k', 'real-file',
+      'text-5k', 'effects-2k', 'effects-layered-1k', 'effects-backdrop-500',
+      'instances-1k', 'flat-100k', 'real-file',
       'heavy-mixed', 'parity-surface',
     ]);
+  });
+  it('keeps the effect benchmarks on their intended renderer paths', () => {
+    const layered = createStandaloneSceneGraph();
+    buildBenchScene(layered, 'effects-layered-1k');
+    const layeredNodes = [...layered.getAllNodes().values()];
+    expect(layeredNodes).toHaveLength(1000);
+    expect(layeredNodes.every((n) => n.components.fills?.fills.length === 2)).toBe(true);
+    expect(new Set(layeredNodes.map((n) => n.components.effects?.effects[0]?.radius))).toEqual(
+      new Set([32, 64]),
+    );
+
+    const backdrop = createStandaloneSceneGraph();
+    buildBenchScene(backdrop, 'effects-backdrop-500');
+    const backdropNodes = [...backdrop.getAllNodes().values()];
+    expect(backdropNodes).toHaveLength(1500);
+    expect(backdropNodes.filter((n) => n.components.effects?.effects[0]?.type === 'backgroundBlur'))
+      .toHaveLength(500);
   });
   it('S6 flat-100k: 100k flat root rects, no nesting', () => {
     const graph = createStandaloneSceneGraph();

@@ -36,8 +36,6 @@ fn main() {
 mod metal_bench {
     use std::time::Instant;
 
-    use skia_safe::gpu;
-
     use render_core::budget::VramBudget;
     use render_core::metrics::{frame_metrics, VramReport};
     use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -175,6 +173,8 @@ mod metal_bench {
         "rects-50k",
         "text-5k",
         "effects-2k",
+        "effects-layered-1k",
+        "effects-backdrop-500",
         "instances-1k",
         "flat-100k",
         "real-file",
@@ -192,8 +192,14 @@ mod metal_bench {
     /// Build an offscreen Metal `DirectContext` + render-target `Surface`, returns
     /// `None` on a headless box with no GPU (so the bench skips rather than panics).
     /// Delegates to the shared single Metal creation path.
-    fn make_metal_surface() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-        render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
+    fn make_metal_surface() -> Option<(
+        render_core::platform::metal::MetalContext,
+        skia_safe::Surface,
+    )> {
+        let mut metal = render_core::platform::metal::make_context()?;
+        let surface =
+            render_core::platform::metal::offscreen_surface(&mut metal.skia, SURFACE_W, SURFACE_H)?;
+        Some((metal, surface))
     }
 
     /// JSON-escape a `&'static str` scene/phase label — they are all simple ASCII
@@ -211,9 +217,10 @@ mod metal_bench {
         ms: f64,
         m: &render_core::metrics::FrameMetrics,
         v: &VramReport,
+        effect_bytes: usize,
     ) {
         println!(
-            "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"instance_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{}}}",
+            "{{\"scene\":\"{}\",\"frame\":{},\"phase\":\"{}\",\"ms\":{:.3},\"ft\":{},\"painted\":{},\"hits\":{},\"misses\":{},\"reraster\":{},\"evict\":{},\"walk_nodes\":{},\"save_layers\":{},\"effect_rebakes\":{},\"instance_rebakes\":{},\"image_decodes\":{},\"reindex\":{},\"pending\":{},\"vram_bytes\":{},\"vram_purgeable\":{},\"vram_count\":{},\"tile_est\":{},\"inst_est\":{},\"img_est\":{},\"text_residual\":{},\"effect_transient_bytes\":{},\"total_gpu_bytes\":{}}}",
             esc(scene),
             frame,
             esc(phase),
@@ -238,6 +245,8 @@ mod metal_bench {
             v.instance_est,
             v.image_est,
             v.text_atlas_residual,
+            effect_bytes,
+            v.resource_bytes.saturating_add(effect_bytes),
         );
     }
 
@@ -281,7 +290,7 @@ mod metal_bench {
 
     /// Run the fixed camera script over ONE scene fixture, emitting NDJSON.
     fn run_scene(scene: &str, delta: &[u8]) {
-        let Some((ctx, surface)) = make_metal_surface() else {
+        let Some((metal, surface)) = make_metal_surface() else {
             eprintln!("bench[{scene}]: no system-default Metal device — skipping");
             return;
         };
@@ -315,7 +324,12 @@ mod metal_bench {
             None => VramBudget::desktop(),
         };
         let cap_bytes = budget.cap_bytes();
-        let mut state = RenderState::with_budget(ctx, surface, viewport, budget);
+        let queue = metal.queue.clone();
+        let mut state = RenderState::with_budget(metal.skia, surface, viewport, budget);
+        assert!(
+            render_core::platform::metal::configure_renderer(&mut state, queue),
+            "native bench must exercise the same effect backend as the application"
+        );
         render_core::testing::configure_test_background(&mut state);
 
         // BULK apply OUTSIDE render. Its pending timing is consumed by the first
@@ -367,12 +381,23 @@ mod metal_bench {
                 if frame == 0 {
                     emit_apply_line(scene, m.delta_apply_us);
                 }
-                emit_frame_line(scene, frame, kf.phase, ms, &m, &v);
+                emit_frame_line(
+                    scene,
+                    frame,
+                    kf.phase,
+                    ms,
+                    &m,
+                    &v,
+                    state.effect_transient_bytes(),
+                );
 
-                // BUDGET GATE: track the peak `resource_bytes` (the GATE number —
-                // ground-truth VRAM, tiles included) across every frame.
-                if v.resource_bytes > peak_bytes {
-                    peak_bytes = v.resource_bytes;
+                // BUDGET GATE: track budgeted Skia resources plus externally
+                // allocated effect textures (without counting Skia wrappers twice) across every frame.
+                let total_gpu_bytes = v
+                    .resource_bytes
+                    .saturating_add(state.effect_transient_bytes());
+                if total_gpu_bytes > peak_bytes {
+                    peak_bytes = total_gpu_bytes;
                     peak_frame = frame;
                 }
 
@@ -396,7 +421,7 @@ mod metal_bench {
         emit_budget_gate_line(scene, cap_bytes, peak_bytes, peak_frame, pass);
         assert!(
             pass,
-            "BUDGET GATE FAIL [{scene}]: peak resource_bytes {peak_bytes} exceeded cap {cap_bytes} at frame {peak_frame}",
+            "BUDGET GATE FAIL [{scene}]: peak total GPU bytes {peak_bytes} exceeded cap {cap_bytes} at frame {peak_frame}",
         );
     }
 

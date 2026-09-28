@@ -70,7 +70,7 @@ import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
   instanceEffectiveHitBox,
   resolvedInstanceRootTargets,
-  resolveSelectedTargets,
+  resolveSelectedInstanceTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import {
@@ -259,20 +259,7 @@ export class SelectionHandler extends BaseInputHandler {
     // The wake gate reads only candidate components. Layout and instance-tree
     // resolution belong to the collector or an explicit target read, not every
     // pointer event. The previous flag lets leaving the frame erase its chrome.
-    const { state } = this.context;
-    const selection = state.getSelection();
-    const candidates = [...selection.targets.values(), selection.hoveredTarget];
-    const relevant =
-      toolIsMove &&
-      selection.targets.size <= 1 &&
-      candidates.some((target) => {
-        if (!target) return false;
-        if (target.kind === 'instance-layer') return true;
-        const node = this.context.localScene.getEffectiveNode(target.nodeId);
-        return Boolean(
-          node?.components.children?.flexLayout || node?.components.instance,
-        );
-      });
+    const relevant = this.isAutoLayoutPointerRelevant();
     // The timer belongs to a specific band, not a pointer position. Movement
     // within that band preserves both the countdown and a revealed visual.
     const hit =
@@ -296,6 +283,25 @@ export class SelectionHandler extends BaseInputHandler {
     if (relevant || this.autoLayoutPointerRelevant)
       this.context.requestRender();
     this.autoLayoutPointerRelevant = relevant;
+  }
+
+  private isAutoLayoutPointerRelevant(): boolean {
+    const { state } = this.context;
+    const selection = state.getSelection();
+    if (
+      state.getActiveTool().activeTool !== 'move' ||
+      selection.targets.size > 1
+    )
+      return false;
+    const candidates = [...selection.targets.values(), selection.hoveredTarget];
+    return candidates.some((target) => {
+      if (!target) return false;
+      if (target.kind === 'instance-layer') return true;
+      const node = this.context.localScene.getEffectiveNode(target.nodeId);
+      return Boolean(
+        node?.components.children?.flexLayout || node?.components.instance,
+      );
+    });
   }
 
   private currentAutoLayoutSelectionKey(): SceneTargetKey | null {
@@ -466,7 +472,6 @@ export class SelectionHandler extends BaseInputHandler {
       },
     );
     this.controlInteractions = [
-      this.spacingInteraction,
       new PathEditInteraction(context),
       this.cornerInteraction,
       this.transformInteraction,
@@ -475,6 +480,7 @@ export class SelectionHandler extends BaseInputHandler {
 
   private get interactions(): CanvasInteraction[] {
     return [
+      this.spacingInteraction,
       ...this.controlInteractions,
       this.nodeDrag,
       this.marqueeInteraction,
@@ -669,12 +675,12 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Arbitrate only when a visible AL control overlaps the press. Other
     // selections retain the established control/label dispatch untouched.
-    const spacingPress = this.spacingPressAt(
-      worldPoint,
-      { x: canvasX, y: canvasY },
-      rawHitId,
-      { graph, unindexed },
-    );
+    const spacingPress = this.isAutoLayoutPointerRelevant()
+      ? this.spacingPressAt(worldPoint, { x: canvasX, y: canvasY }, rawHitId, {
+          graph,
+          unindexed,
+        })
+      : null;
     const spacingHit = spacingPress?.state.editHit;
     let spacingWinner: AutoLayoutCompetitor | null = null;
     const pressedLabelId = labelHitId;
@@ -691,11 +697,10 @@ export class SelectionHandler extends BaseInputHandler {
               : null;
       const started =
         interaction === this.spacingInteraction
-          ? this.spacingInteraction.onPointerDown(
+          ? this.spacingInteraction.onResolvedPointerDown(
               event,
               worldPoint,
-              canvasRect,
-              spacingHit,
+              spacingPress.state,
             )
           : interaction?.onPointerDown(event, worldPoint, canvasRect);
       if (started && interaction) {
@@ -1035,7 +1040,7 @@ export class SelectionHandler extends BaseInputHandler {
     // The very derivation the chrome draws and the handles ride, so the surface
     // the user can grab is the box the user can see.
     const selection = this.context.state.getSelection();
-    const resolvedTargets = resolveSelectedTargets(
+    const resolvedTargets = resolveSelectedInstanceTargets(
       selection,
       drawnSceneRead(this.context),
     );
@@ -1343,7 +1348,16 @@ export class SelectionHandler extends BaseInputHandler {
     guardedEntry: SceneTarget | null,
   ): Promise<void> {
     const outcome = await this.nodeDrag.finish(event);
-    this.settleClick(releasedAsClick(outcome), canvas, {
+    const completedClick = releasedAsClick(outcome);
+    if (!completedClick && event.type === 'pointerup') {
+      // A moved node is a drag, even if its next press arrives within the
+      // double-click window. Keep the clock anchored to completed clicks only;
+      // otherwise a fast second drag can drill into one selected member.
+      this.clickCount = 0;
+      this.lastPointerDownTargetKey = null;
+      this.lastPointerDownTime = 0;
+    }
+    this.settleClick(completedClick, canvas, {
       event,
       deferred,
       guardedEntry,

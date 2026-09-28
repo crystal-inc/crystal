@@ -79,9 +79,8 @@ import {
 } from '../SelectionRotationSession';
 import {
   hoveredNodeId,
+  projectSelectedTargets,
   resolvedInstanceRootTargets,
-  resolvedTargetContexts,
-  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
@@ -467,7 +466,7 @@ export class TransformInteraction implements CanvasInteraction {
     const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0)
       return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
-    const resolvedTargets = resolveSelectedTargets(selection, {
+    const projection = projectSelectedTargets(selection, {
       pageId: this.context.state.getActivePageId(),
       graph: effectiveSceneGraph(
         this.context.state.getGraph(),
@@ -475,7 +474,6 @@ export class TransformInteraction implements CanvasInteraction {
       ),
       components: this.context.state.getComponentIndex(),
     });
-    const targetContexts = resolvedTargetContexts(resolvedTargets);
     const geometry = buildSelectionHitGeometry({
       selectedIds,
       graph: this.context.state.getGraph(),
@@ -484,8 +482,8 @@ export class TransformInteraction implements CanvasInteraction {
       viewport: this.context.state.getViewport(),
       editingNodeId: this.context.state.getEditingState().nodeId,
       hoveredId,
-      targetContexts,
-      resolvedNodeTargets: resolvedInstanceRootTargets(resolvedTargets),
+      targetContexts: projection.contexts,
+      resolvedNodeTargets: resolvedInstanceRootTargets(projection.resolvedInstances),
     });
     // The geometry travels WITH the hit: it carries the scopes the boxes were
     // measured from, and `hit.scopeIndex` points into exactly that array.

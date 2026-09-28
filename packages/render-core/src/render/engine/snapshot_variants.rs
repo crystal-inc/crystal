@@ -24,10 +24,10 @@ use skia_safe::{Image, Rect};
 /// `(variant_id, props_hash) → (Image, local rect)`. The rect is the variant box
 /// GROWN by its effect reach, so it starts at a negative offset when the variant
 /// paints outside its own box.
-type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
+pub(super) type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
 /// Per-instance `props_hash` map the walk reads back so its lookup key matches
 /// the bake key: `instance_id → props_hash`.
-type InstancePropsHashes = std::sync::Arc<std::collections::HashMap<u32, u64>>;
+pub(super) type InstancePropsHashes = std::sync::Arc<std::collections::HashMap<u32, u64>>;
 /// What one variant subtree tells the passes that read it. Every fact comes from
 /// a SINGLE walk: the subtree is the expensive part, and asking it three
 /// questions costs no more than asking it one.

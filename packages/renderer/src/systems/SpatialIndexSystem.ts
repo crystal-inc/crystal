@@ -4,7 +4,7 @@ import {
   type Bounds,
   type SpatialIndex,
 } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
+import { getParentingConfig, hasComponent } from '@repo/engine/nodes';
 import {
   componentIndexChangeInstances,
   isComponentIndexChangeSource,
@@ -15,6 +15,7 @@ import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
 import { instanceAwareNodeBounds } from '../selection/projectSceneSelection';
+import { insertionIndexBounds } from '../rendering/helpers/insertionTargetBounds';
 
 const ALL_SENTINEL = '__all__';
 
@@ -75,13 +76,14 @@ export function reconcileSpatialIndex(
   dirtyIds: ReadonlySet<string>,
   nodeBounds: (id: string) => Bounds = (id) =>
     getNodeRotatedVisualBounds(graph, id),
+  shouldIndex: (id: string) => boolean = () => true,
 ): void {
   if (dirtyIds.has(ALL_SENTINEL)) {
     const allNodes = graph.getAllNodes();
     const entries: [string, ReturnType<typeof getNodeRotatedVisualBounds>][] =
       [];
     for (const id of allNodes.keys()) {
-      entries.push([id, nodeBounds(id)]);
+      if (shouldIndex(id)) entries.push([id, nodeBounds(id)]);
     }
     index.bulkLoad(entries);
     return;
@@ -95,11 +97,13 @@ export function reconcileSpatialIndex(
       sawRemoval = true;
       continue;
     }
-    index.update(id, nodeBounds(id));
+    if (shouldIndex(id)) index.update(id, nodeBounds(id));
+    else index.remove(id);
     // Cascade: a parent move shifts descendants' world AABBs with no per-child
     // dirty signal, so re-derive each descendant's bounds from the current graph.
     for (const desc of graph.getDescendants(id)) {
-      index.update(desc.id, nodeBounds(desc.id));
+      if (shouldIndex(desc.id)) index.update(desc.id, nodeBounds(desc.id));
+      else index.remove(desc.id);
     }
   }
 
@@ -122,6 +126,25 @@ export function reconcileSpatialIndex(
       if (!allNodes.has(id)) index.remove(id);
     }
   }
+}
+
+function canBeInsertionTarget(graph: SceneGraphLike, id: string): boolean {
+  const node = graph.getNode(id);
+  return !!node && getParentingConfig(node).acceptsChildren;
+}
+
+export function reconcileInsertionIndex(
+  graph: SceneGraphLike,
+  index: SpatialIndex,
+  dirtyIds: ReadonlySet<string>,
+): void {
+  reconcileSpatialIndex(
+    graph,
+    index,
+    dirtyIds,
+    (id) => insertionIndexBounds(graph, id),
+    (id) => canBeInsertionTarget(graph, id),
+  );
 }
 
 /**
@@ -152,6 +175,13 @@ export class SpatialIndexSystem implements EngineSystem {
         (id) => getNodeRotatedVisualBounds(graph, id),
       ),
     );
+    reconcileInsertionIndex(
+      graph,
+      context.insertionIndex,
+      new Set([ALL_SENTINEL]),
+    );
+    context.insertionIndexGraph = graph;
+    context.insertionIndexVersion = graph.getVersion();
     const components = context.state.getComponentIndex();
     if (isComponentIndexChangeSource(components)) {
       this.unsubscribeComponents = components.subscribeComponentIndex(
@@ -185,11 +215,17 @@ export class SpatialIndexSystem implements EngineSystem {
         getNodeRotatedVisualBounds(graph, id),
       ),
     );
+    reconcileInsertionIndex(graph, this.context.insertionIndex, dirty.nodes);
+    this.context.insertionIndexGraph = graph;
+    this.context.insertionIndexVersion = graph.getVersion();
   }
 
   destroy(): void {
     this.unsubscribeComponents();
     this.unsubscribeComponents = () => {};
     this.context?.spatialIndex.clear();
+    this.context?.insertionIndex.clear();
+    this.context.insertionIndexGraph = null;
+    this.context.insertionIndexVersion = -1;
   }
 }

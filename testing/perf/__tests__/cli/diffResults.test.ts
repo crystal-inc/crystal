@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diffResults, rowKey } from '../../src/cli/diffResults';
+import { METRIC_LABELS } from '../../src/metrics/labels';
 import type { MeasuredPerfResult, UnavailablePerfResult } from '../../src/metrics/result';
 
 function measured(overrides: Partial<MeasuredPerfResult> = {}): MeasuredPerfResult {
@@ -9,7 +10,7 @@ function measured(overrides: Partial<MeasuredPerfResult> = {}): MeasuredPerfResu
     script: 'hover',
     phase: 'hover',
     metric: 'resolveSceneTarget',
-    label: 'raw hits resolved to a target element — input events only, never frame work',
+    label: METRIC_LABELS.resolveSceneTarget,
     unit: 'count',
     lowerIsBetter: true,
     value: 10,
