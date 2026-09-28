@@ -53,13 +53,12 @@ pub(super) fn draw_shape_fills(
     anti_alias: bool,
     path_simplify_area: f32,
     // LEAF-SOLID LAYER-BLUR FUSION (see the walk's gate): for a leaf whose
-    // only drawable is one normal solid fill (no strokes, no shadows), a layer blur equals a
-    // MASK blur of the silhouette times the constant color — mathematically
-    // EXACT by linearity (blur(c·α) = c·blur(α)) — so the blur rides the fill
-    // paint as a mask filter instead of a per-shape save_layer offscreen (the
-    // measured ~250 ms per-layer floor on dense fields), and the rect family
-    // hits Ganesh's analytic nine-patch exactly like the shadows.
-    body_mask_blur_sigma: Option<f32>,
+    // only drawable is one normal solid fill (no strokes, no shadows), a layer
+    // blur equals a blur of silhouette coverage times its constant color
+    // (blur(c·α) = c·blur(α)). It rides the fill paint instead of opening a
+    // per-shape save_layer; the effect helper chooses the mask filter while
+    // Skia can represent its sigma and an image filter for wider blurs.
+    body_fused_blur_sigma: Option<f32>,
 ) {
     if matches!(s.kind, Kind::Line | Kind::Arrow) {
         return; // stroke-only kinds — see the doc note above
@@ -101,13 +100,9 @@ pub(super) fn draw_shape_fills(
         );
         apply_user_blend(&mut paint, fill.blend_mode);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
-        if let Some(sigma) = body_mask_blur_sigma {
-            paint.set_mask_filter(skia_safe::MaskFilter::blur(
-                skia_safe::BlurStyle::Normal,
-                sigma,
-                None,
-            ));
-            // The fused mask blur IS a live filter evaluation — keep the
+        if let Some(sigma) = body_fused_blur_sigma {
+            crate::render::effects::apply_solid_blur(canvas, &mut paint, sigma);
+            // The fused blur IS a live filter evaluation — keep the
             // re-filter volume metric (`effect_rebakes`) meaningful across the
             // layered and fused routes.
             crate::metrics::bump_effect_rebakes(1);
@@ -207,7 +202,7 @@ mod tests {
         let shape = linear_burn_rect(pack(src_u));
         let eff = EffectiveLocal::from_shape(&shape);
         // world_opacity 1, no LOD flatten, AA off (clean center pixel), no
-        // path-simplify, no fused mask blur.
+        // path-simplify, no fused fill blur.
         draw_shape_fills(
             surface.canvas(),
             &shape,

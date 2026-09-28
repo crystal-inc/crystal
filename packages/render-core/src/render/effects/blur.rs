@@ -4,26 +4,86 @@
 //! it blurs what is already on the surface beneath the node rather than the
 //! node itself.
 
-use skia_safe::{canvas::SaveLayerRec, image_filters, Canvas, Paint, Rect};
+use skia_safe::{
+    canvas::SaveLayerRec, image_filters, BlurStyle, Canvas, FilterMode, ImageFilter, MaskFilter,
+    Matrix, Paint, Rect,
+};
 
 use crate::scene::paint_data::{BlendMode, EffectKind, Paint as PaintData};
 use crate::scene::shape::{Kind, Shape};
 
 use super::shadow_sigma;
 
+// Skia clamps mask blur at 128 and image blur at 532 device pixels. Evaluate a
+// wide Gaussian on a proportionally reduced input so its effective sigma stays
+// below the image-filter limit without growing work quadratically with zoom.
+const MASK_MAX_DEVICE_SIGMA: f32 = 128.0;
+const IMAGE_MAX_DEVICE_SIGMA: f32 = 400.0;
+
+fn transformed_sigma(canvas: &Canvas, sigma: f32) -> f32 {
+    let matrix = canvas.local_to_device_as_3x3();
+    matrix
+        .map_vector((sigma, 0.0))
+        .length()
+        .max(matrix.map_vector((0.0, sigma)).length())
+}
+
+fn gaussian_image_filter(sigma: f32, device_sigma: f32) -> Option<ImageFilter> {
+    if !sigma.is_finite() || !device_sigma.is_finite() || sigma <= 0.0 {
+        return None;
+    }
+    if device_sigma <= IMAGE_MAX_DEVICE_SIGMA {
+        return image_filters::blur((sigma, sigma), None, None, None);
+    }
+    // The two matrix filters cancel in document space. Between them Skia
+    // filters fewer pixels with sigma/downscale; the reconstructed Gaussian
+    // retains the authored width. Power-of-two reduction keeps the sampling
+    // lattice predictable across neighboring tiles.
+    let downscale = 2.0_f32.powf((device_sigma / IMAGE_MAX_DEVICE_SIGMA).log2().ceil());
+    let reduced = image_filters::matrix_transform(
+        &Matrix::scale((1.0 / downscale, 1.0 / downscale)),
+        FilterMode::Linear,
+        None,
+    )?;
+    let blurred = image_filters::blur(
+        (sigma / downscale, sigma / downscale),
+        None,
+        reduced,
+        None,
+    )?;
+    image_filters::matrix_transform(
+        &Matrix::scale((downscale, downscale)),
+        FilterMode::Linear,
+        blurred,
+    )
+}
+
+/// A single-color blurred silhouette: retain Skia's analytic mask path while
+/// it can represent the requested sigma, then use the same Gaussian image
+/// filter as the layered route beyond the mask's device-space limit.
+pub(crate) fn apply_solid_blur(canvas: &Canvas, paint: &mut Paint, sigma: f32) {
+    let device_sigma = transformed_sigma(canvas, sigma);
+    if device_sigma <= MASK_MAX_DEVICE_SIGMA {
+        paint.set_mask_filter(MaskFilter::blur(BlurStyle::Normal, sigma, None));
+    } else {
+        paint.set_image_filter(gaussian_image_filter(sigma, device_sigma));
+    }
+}
+
 /// LEAF-SOLID LAYER-BLUR FUSION (consumed by the paint walk). For a LEAF whose
 /// only drawable is one ordinary solid fill — no strokes, no shadow effects,
 /// exactly one visible layer blur — the blur equals a MASK blur of the
 /// silhouette times the constant fill color (linearity: blur(c·α) = c·blur(α)). The
 /// walk then skips the per-shape `save_layer` (the measured ~250 ms per-layer
-/// floor on a dense 480-leaf field) and rides the σ on the fill paint as a
-/// mask filter — where the rect family hits Ganesh's analytic nine-patch,
-/// exactly like the mask-filter shadows. Shadows are excluded because a layer
+/// floor on a dense 480-leaf field) and rides the σ on the fill paint. The
+/// analytic mask filter serves ordinary sizes; wider blurs use the image path
+/// so Skia's device-space mask limit cannot change the authored effect.
+/// Shadows are excluded because a layer
 /// blur must blur the shadow too; strokes/gradients because coverage-blur ×
 /// paint is only exact for a constant color. Returns the authored σ when
 /// eligible; `None` keeps the save_layer route.
 pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool) -> Option<f32> {
-    // The mask filter is carried only by draw_shape_fills. Text, images and
+    // The fused filter is carried only by draw_shape_fills. Text, images and
     // instances have additional body draws which it cannot filter.
     if is_container
         || !matches!(
@@ -70,9 +130,8 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool) -> Option<f32> {
     {
         return None;
     }
-    // This mask is generated from geometry, like a drop shadow. It does not
-    // sample the scratch's painted pixels, so the tile input margin must not
-    // change its sigma (and therefore its appearance at different zooms).
+    // This filter starts at the geometry draw, rather than sampling the
+    // already-painted tile. The tile margin must not change its sigma.
     Some(shadow_sigma(radius))
 }
 
@@ -113,7 +172,10 @@ pub fn push_layer_blurs(
         }
         let sigma = shadow_sigma(effect.radius).min(sigma_cap);
         let mut paint = Paint::default();
-        paint.set_image_filter(image_filters::blur((sigma, sigma), None, None, None));
+        paint.set_image_filter(gaussian_image_filter(
+            sigma,
+            transformed_sigma(canvas, sigma),
+        ));
         let mut rec = SaveLayerRec::default().paint(&paint);
         if let Some(ref b) = bounds {
             rec = rec.bounds(b);

@@ -1923,6 +1923,185 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
 }
 
 #[test]
+fn large_solid_leaf_blur_keeps_center_coverage_across_zoom() {
+    let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
+    for layered in [false, true] {
+        for radius in [64.0, 128.0, 400.0] {
+            let mut coverages = Vec::new();
+            for (scale, dpr) in [
+                (0.5, 1.0),
+                (1.0, 1.0),
+                (2.0, 1.0),
+                (4.0, 1.0),
+                (2.0, 2.0),
+                (4.0, 2.0),
+                (8.0, 2.0),
+            ] {
+                let factor = scale * dpr;
+                if layered && factor > 8.0 {
+                    // The general save-layer source path has a separate GPU
+                    // allocation limit above this size; this test pins the
+                    // fused path through the extreme case.
+                    continue;
+                }
+                let mut pool = ShapesPool::new();
+                let mut fills = vec![Fill {
+                    visible: true,
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    paint: Paint::Solid { rgba: 0xE86B19FF },
+                }];
+                if layered {
+                    // A second transparent fill forces the source-compositing
+                    // route without changing the visible source pixels.
+                    fills.push(Fill {
+                        visible: true,
+                        opacity: 0.0,
+                        blend_mode: BlendMode::Normal,
+                        paint: Paint::Solid { rgba: 0xE86B19FF },
+                    });
+                }
+                pool.upsert(Shape {
+                    id: 1,
+                    x: 256.0 / factor - 50.0,
+                    y: 256.0 / factor - 50.0,
+                    w: 100.0,
+                    h: 100.0,
+                    fills,
+                    effects: vec![Effect {
+                        kind: EffectKind::Blur,
+                        visible: true,
+                        blend_mode: BlendMode::Normal,
+                        radius,
+                        rgba: 0,
+                        offset: (0.0, 0.0),
+                        spread: 0.0,
+                    }],
+                    ..Shape::default()
+                });
+                let viewport = Viewport {
+                    scale,
+                    dpr,
+                    ..Viewport::default()
+                };
+                let mut tile = make_surface(&mut ctx, 512, 512);
+                paint_tile(
+                    tile.canvas(),
+                    (0, 0),
+                    0,
+                    &pool,
+                    &Modifiers::new(),
+                    &viewport,
+                    &EmptyImageProvider,
+                    &EmptyInstanceProvider,
+                    &EmptyTextLayoutProvider,
+                    LodFlags::default(),
+                    false,
+                    None,
+                );
+                ctx.flush_and_submit();
+                let pixels = read_tile(&mut tile);
+                coverages.push(pixels[(256 * 512 + 256) * 4 + 3]);
+            }
+            assert!(
+                coverages.iter().all(|alpha| alpha.abs_diff(coverages[0]) <= 3),
+                "one authored blur should have stable center coverage across zoom: layered={layered} radius={radius} {coverages:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn large_solid_leaf_blur_has_no_tile_seam() {
+    use skia_safe::{Color, Matrix};
+    let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
+    let scale = 16.0;
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        x: 512.0 / scale - 25.0,
+        y: 256.0 / scale - 25.0,
+        w: 50.0,
+        h: 50.0,
+        fills: vec![Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Solid { rgba: 0xE86B19FF },
+        }],
+        effects: vec![Effect {
+            kind: EffectKind::Blur,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            radius: 400.0,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            spread: 0.0,
+        }],
+        ..Shape::default()
+    });
+    let viewport = Viewport {
+        scale,
+        dpr: 1.0,
+        ..Viewport::default()
+    };
+    let mut edges = Vec::new();
+    let mut tile_pixels = Vec::new();
+    for col in [0, 1] {
+        let mut tile = make_surface(&mut ctx, 512, 512);
+        paint_tile(
+            tile.canvas(),
+            (col, 0),
+            0,
+            &pool,
+            &Modifiers::new(),
+            &viewport,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            LodFlags::default(),
+            false,
+            None,
+        );
+        ctx.flush_and_submit();
+        let pixels = read_tile(&mut tile);
+        let x = if col == 0 { 511 } else { 0 };
+        edges.push(pixels[(256 * 512 + x) * 4 + 3]);
+        tile_pixels.push(pixels);
+    }
+    assert!(edges[0].abs_diff(edges[1]) <= 1, "blur seam: {edges:?}");
+    let mut reference = make_surface(&mut ctx, 1024, 512);
+    reference.canvas().clear(Color::TRANSPARENT);
+    crate::render::paint::try_paint_export_root_slice(
+        reference.canvas(),
+        &pool,
+        &Modifiers::new(),
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
+        &[1],
+        &Matrix::scale((scale, scale)),
+        scale,
+    )
+    .unwrap();
+    ctx.flush_and_submit();
+    let mut expected = vec![0; 1024 * 512 * 4];
+    let info = ImageInfo::new((1024, 512), ColorType::RGBA8888, AlphaType::Premul, None);
+    assert!(reference.read_pixels(&info, &mut expected, 1024 * 4, (0, 0)));
+    let mut peak = 0;
+    for (col, pixels) in tile_pixels.iter().enumerate() {
+        for y in 0..512 {
+            for x in 0..512 {
+                let local = (y * 512 + x) * 4;
+                let global = (y * 1024 + col * 512 + x) * 4;
+                peak = peak.max(pixels[local + 3].abs_diff(expected[global + 3]));
+            }
+        }
+    }
+    assert!(peak <= 2, "tile blur differs from one-surface reference: peak={peak}");
+}
+
+#[test]
 fn background_blur_tile_matches_uncapped_export_across_zoom() {
     use skia_safe::{Color, Matrix};
     let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
