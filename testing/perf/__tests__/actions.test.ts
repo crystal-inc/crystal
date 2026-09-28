@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { runScenario } from '../src/metrics/collect';
@@ -77,6 +77,20 @@ describe('execution smoke test', () => {
         expect.objectContaining({ script: 'drag-many', phase: 'warm', metric: 'deltaRecords' }),
       ]),
     );
+  });
+
+  it('drag-many.json retains the group when the two gestures fit inside the double-click window', async () => {
+    const script = readScript('drag-many.json');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      await expect(runScenario({ scene: script.scene, script })).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ script: 'drag-many', phase: 'warm', metric: 'deltaRecords' }),
+        ]),
+      );
+    } finally {
+      now.mockRestore();
+    }
   });
 
   /**

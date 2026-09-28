@@ -1348,7 +1348,16 @@ export class SelectionHandler extends BaseInputHandler {
     guardedEntry: SceneTarget | null,
   ): Promise<void> {
     const outcome = await this.nodeDrag.finish(event);
-    this.settleClick(releasedAsClick(outcome), canvas, {
+    const completedClick = releasedAsClick(outcome);
+    if (!completedClick && event.type === 'pointerup') {
+      // A moved node is a drag, even if its next press arrives within the
+      // double-click window. Keep the clock anchored to completed clicks only;
+      // otherwise a fast second drag can drill into one selected member.
+      this.clickCount = 0;
+      this.lastPointerDownTargetKey = null;
+      this.lastPointerDownTime = 0;
+    }
+    this.settleClick(completedClick, canvas, {
       event,
       deferred,
       guardedEntry,
