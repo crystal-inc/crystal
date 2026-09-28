@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "icons/Assets.car": "Assets.car",
+      "resources/local-ai": "local-ai"
+    }
+  }
+}

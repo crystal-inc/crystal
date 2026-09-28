@@ -17,6 +17,10 @@ The packaged app (document served from `tauri://`) carries the session as a bear
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
+On macOS the signed app bundles a private Local AI helper and its own Node runtime. Codex CLI and Claude Code remain installed and signed in on the user's Mac; the backend receives device-scoped assignments and neutral results, never provider CLI credentials or a CLI process. `native dev`, `e2e`, and `release` build the helper from the private server source, package it as a macOS-only resource, and sign the bundled Node before signing the app. Set `CRYSTAL_LOCAL_AI_NODE_BINARY` to a standalone macOS Node 22+ binary for the target architecture when the build machine's `process.execPath` links to Homebrew libraries. The build rejects a nonportable binary. Neither web nor iOS packages this helper.
+
+The helper starts lazily under the current app profile, stores its device key and receipts in that profile's application data, and stops with the app. Provider-owned canvas work calls a loopback-only proxy that relays five typed operations through the authenticated `localAi.canvas` RPC; no server-local CLI or unauthenticated remote canvas route is involved. Disconnects can leave an assignment uncertain, which requires explicit reconciliation rather than a second provider turn.
+
 Workspace previews are the exception that proves where the rule stops. The ownership rule covers the renderer that draws ON SCREEN; the preview renderer deliberately allocates its own detached canvas, so it never touches that surface. This application therefore bakes previews through the same WebGL/WASM offscreen renderer as the browser — its build already prepares that artifact (`prepare:wasm`).
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives — `Msg::ExportRegion` exists for exactly that — not to leave the application without previews.

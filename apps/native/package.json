@@ -11,6 +11,7 @@
     "predev:ios": "pnpm prepare:wasm",
     "dev:ios": "vite",
     "native": "node --import tsx scripts/native.ts",
+    "prepare:local-ai": "node --import tsx scripts/prepareLocalAi.ts",
     "dev:native": "pnpm native dev",
     "build:native": "pnpm build:macos",
     "build:e2e:native": "pnpm native e2e",
@@ -33,6 +34,7 @@
     "check-types:ios": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@repo/api-contracts": "workspace:^",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/product": "workspace:*",

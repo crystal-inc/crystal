@@ -22,3 +22,7 @@ export function useConversationService(): ConversationService {
   }
   return service;
 }
+
+export function useOptionalConversationService(): ConversationService | null {
+  return use(ConversationContext);
+}

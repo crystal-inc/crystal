@@ -15,6 +15,7 @@ by the server. One `apiContract` registry types the RPC client with no codegen.
 | Namespace            | Responsibility                                                                |
 | -------------------- | ----------------------------------------------------------------------------- |
 | `ai`                 | Conversation turns, model discovery and native agent controls                 |
+| `localAi`            | Proven device connections, fenced execution receipts and device conversations |
 | `specializedWork`    | Capability-scoped canvas delegation and evidence-backed results               |
 | `frontierRun`        | Durable design runs: admission, observation, review and commands              |
 | `capture`            | Web page capture into an editable layer tree                                  |
@@ -46,6 +47,7 @@ outcome. The snapshot carries `authoring`, `ownedRootIds` and
 ```text
 src/
 ├── ai/                  — native conversations and agent execution
+├── local-ai/            — explicit offerings, closed device commands and execution fences
 ├── specialized-work/    — scoped invocation, result evidence and transport limits
 ├── frontier-run/v2/     — requests, events, snapshots, artifacts and commands
 ├── capture/             — capture contract and diagnostics
@@ -80,3 +82,11 @@ The server mounts namespaced procedures under `/rpc/<namespace>/<procedure>`;
 pnpm --filter @repo/api-contracts test
 pnpm --filter @repo/api-contracts check-types
 ```
+
+Model summaries declare `executionLocation` (`device` or `crystal`) and explicit
+availability. Offering IDs are opaque catalog keys. Devices accept only the
+closed local-AI command vocabulary; CLI paths, shell arguments and account
+credentials are outside the wire protocol. Protocol version 1 bounds envelopes
+to 8 MiB and emitted text chunks to 64 KiB of UTF-8. Device result publication
+uses assignment fences and monotonic sequences; acknowledgments represent
+durable downstream acceptance.

@@ -288,6 +288,26 @@ async function signMacosApp(
   });
   await run({
     command: 'codesign',
+    args: [
+      '--force',
+      '--sign',
+      identity,
+      join(appBundlePath, 'Contents', 'Resources', 'local-ai', 'bin', 'node'),
+    ],
+    cwd: tauriRoot,
+  });
+  await run({
+    command: process.execPath,
+    args: [
+      '--import',
+      'tsx',
+      join(repoRoot, 'apps', 'native', 'scripts', 'refreshLocalAiManifest.ts'),
+      appBundlePath,
+    ],
+    cwd: tauriRoot,
+  });
+  await run({
+    command: 'codesign',
     args: ['--force', '--sign', identity, appBundlePath],
     cwd: tauriRoot,
   });
@@ -350,6 +370,22 @@ export async function runNativeLifecycle(
       args: ['prepare:wasm'],
       cwd: nativeRoot,
     });
+  const prepareLocalAi = async (): Promise<void> => {
+    await deps.run({
+      command: 'pnpm',
+      args: [
+        '--dir',
+        join(repoRoot, '.private', 'crystal-server', 'apps', 'server'),
+        'build:local-ai',
+      ],
+      cwd: repoRoot,
+    });
+    await deps.run({
+      command: 'pnpm',
+      args: ['prepare:local-ai'],
+      cwd: nativeRoot,
+    });
+  };
 
   if (mode === 'release') {
     const profile = createNativeWorktreeProfile(
@@ -367,6 +403,7 @@ export async function runNativeLifecycle(
     // a local release build talks to the local dev stack.
     const env = deps.env ?? process.env;
     await prepareFrontend();
+    await prepareLocalAi();
     await deps.run({
       command: 'pnpm',
       args: ['build:frontend'],
@@ -399,6 +436,7 @@ export async function runNativeLifecycle(
     };
 
     await prepareFrontend();
+    await prepareLocalAi();
     await deps.run({
       command: 'pnpm',
       args: ['--filter', '@repo/render-core', 'build:font-oracle'],
@@ -472,6 +510,7 @@ export async function runNativeLifecycle(
       NODE_ENV: 'development',
     },
   });
+  await prepareLocalAi();
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',

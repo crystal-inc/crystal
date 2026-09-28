@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { CANVAS_WORK_MAX_RESULT_BYTES } from './transport.js';
 import { CHECKPOINT_OBSERVATION_LIMITS } from '../frontier-run/v2/checkpoint-observation';
 
-const SpecializedWorkInvocationIdSchema = z.string().trim().min(1).max(512);
+export const SpecializedWorkInvocationIdSchema = z.string().trim().min(1).max(512);
 export const SpecializedWorkInvocationCapabilitySchema = z
   .string()
   .trim()
@@ -54,7 +54,7 @@ const CanvasGenerationInvocationRequestSchema = z
     prompt: z.string().trim().min(1).max(1_000_000),
   })
   .strict();
-const CanvasRootAuthoringRequestSchema = CanvasGenerationInvocationRequestSchema
+export const CanvasRootAuthoringRequestSchema = CanvasGenerationInvocationRequestSchema
   .extend({ kind: z.literal('canvas-root-authoring') });
 export const SpecializedWorkInvocationRequestSchema = z.discriminatedUnion(
   'kind',
@@ -312,7 +312,7 @@ const SpecializedWorkExecutorCapabilityInputSchema = z
   .object({ capability: SpecializedWorkExecutorCapabilitySchema })
   .strict();
 
-const RootAuthoringDecisionSchema = z.discriminatedUnion('kind', [
+export const RootAuthoringDecisionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('finish'), summary: z.string().trim().min(1).max(4096) }).strict(),
   z.object({
     kind: z.literal('tool_call'),

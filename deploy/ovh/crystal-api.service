@@ -1,0 +1,24 @@
+[Unit]
+Description=Crystal API
+Requires=docker.service
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=crystal
+Group=crystal
+WorkingDirectory=/opt/crystal/current
+EnvironmentFile=/etc/crystal/api.env
+ExecStart=/usr/bin/env pnpm server:start
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/crystal
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
