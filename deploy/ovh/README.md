@@ -1,6 +1,6 @@
 # Crystal na jednym VPS OVH
 
-Ten zestaw uruchamia jeden proces API, PostgreSQL, Redis, MinIO i statyczny frontend. API oraz usługi danych słuchają tylko na `127.0.0.1`. Dwa publiczne hosty HTTPS prowadzą przez Cloudflare Tunnel: `app.example.com` do portu 8080 i `api.example.com` do portu 3001. Zastąp obie nazwy własnymi domenami. Serwer nie uruchamia binariów Codex ani Claude Code; te modele działają na uwierzytelnionych komputerach użytkowników. Konfiguracja przykładowa uruchamia Crystal AI przez Google Vertex z poświadczeniami aplikacji.
+Ten zestaw uruchamia jeden proces API, PostgreSQL, Redis, MinIO i statyczny frontend. API oraz usługi danych słuchają tylko na `127.0.0.1`. Dwa publiczne hosty HTTPS prowadzą przez Cloudflare Tunnel: `app.example.com` do portu 8080 i `api.example.com` do portu 3001. Zastąp obie nazwy własnymi domenami. Serwer nie uruchamia binariów Codex ani Claude Code; te modele działają na uwierzytelnionych komputerach użytkowników. Konfiguracja przykładowa uruchamia Crystal AI przez Google Vertex z poświadczeniami aplikacji i wybiera model Gemini dla serwerowego autora dokumentów.
 
 ## Przed zakupem / przekazaniem serwera
 
