@@ -38,6 +38,7 @@ import {
   type AutoLayoutCanvasInput,
   type AutoLayoutCanvasSegment,
 } from './autoLayoutCanvasGeometry';
+import { insertionIndexBounds } from '../../rendering/helpers/insertionTargetBounds';
 
 export interface AutoLayoutInsertionPreview {
   readonly parentId: string;
@@ -108,19 +109,80 @@ interface CanvasInsertionTargetOptions {
   readonly blocked?: (id: string) => boolean;
 }
 
-/** One depth/stacking traversal for every container. Auto Layout uses its
- * effective affine; ordinary frames retain the existing point/overlap policy. */
+/** Query possible containers spatially, then retain the original depth/stack
+ * traversal and exact geometry policy among those candidates. */
 export function findCanvasInsertionTarget(
   context: SharedEngineContext,
   graph: SceneGraphLike,
   point: Point,
   options: CanvasInsertionTargetOptions = {},
 ): string | null {
+  const index =
+    context.insertionIndexGraph === context.state.getGraph() &&
+    context.insertionIndexVersion === graph.getVersion()
+      ? context.insertionIndex
+      : null;
+  const pointWindow = {
+    x: point.x - (options.pointTolerance ?? 0),
+    y: point.y - (options.pointTolerance ?? 0),
+    width: 2 * (options.pointTolerance ?? 0),
+    height: 2 * (options.pointTolerance ?? 0),
+  };
+  // Both questions matter: ordinary containers use overlap with the dragged
+  // box, whereas Auto Layout uses the pointer even during a multi-node drag.
+  const candidates = index
+    ? new Set([
+        ...index.search(pointWindow),
+        ...(options.draggedBounds ? index.search(options.draggedBounds) : []),
+      ])
+    : null;
+  if (candidates) {
+    const overlaps = (bounds: Bounds, query: Bounds): boolean =>
+      bounds.x <= query.x + query.width &&
+      bounds.x + bounds.width >= query.x &&
+      bounds.y <= query.y + query.height &&
+      bounds.y + bounds.height >= query.y;
+    const presence = context.presence.getLocalPresence();
+    const liveRoots = new Set([
+      ...context.localScene.overriddenIds(),
+      ...context.localScene.reparentedIds(),
+      ...context.localScene.ghostIds(),
+      ...(presence?.overrides.keys() ?? []),
+    ]);
+    const seen = new Set<string>();
+    const visitLive = (id: string): void => {
+      if (seen.has(id) || options.excluded?.has(id)) return;
+      seen.add(id);
+      const node = graph.getNode(id);
+      if (!node) return;
+      if (getParentingConfig(node).acceptsChildren) {
+        const bounds = insertionIndexBounds(graph, id);
+        if (
+          overlaps(bounds, pointWindow) ||
+          (options.draggedBounds && overlaps(bounds, options.draggedBounds)) ||
+          presence?.overrides.has(id)
+        )
+          candidates.add(id);
+      }
+      for (const child of graph.getChildIds(id)) visitLive(child);
+    };
+    for (const id of liveRoots) visitLive(id);
+  }
+  const path = candidates === null ? null : new Set<string>();
+  if (path) {
+    for (const id of candidates ?? []) {
+      if (!graph.getNode(id)) continue;
+      path.add(id);
+      for (const ancestor of graph.getAncestors(id)) path.add(ancestor.id);
+    }
+  }
+  if (path?.size === 0) return null;
   const visit = (
     id: string,
     parentX: number,
     parentY: number,
   ): string | null => {
+    if (path && !path.has(id)) return null;
     const node = graph.getNode(id);
     if (
       !node ||
@@ -176,7 +238,8 @@ export function findCanvasInsertionTarget(
       return null;
     }
   };
-  for (const root of [...graph.getRootIds()].reverse()) {
+  const roots = graph.getRootIds();
+  for (const root of [...roots].reverse()) {
     const found = visit(root, 0, 0);
     if (found) return found;
   }

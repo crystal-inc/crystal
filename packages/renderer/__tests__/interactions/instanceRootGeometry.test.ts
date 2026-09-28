@@ -460,6 +460,7 @@ describe('effective instance-root geometry', () => {
         getComponentIndex: () => components,
       },
       spatialIndex: new SpatialIndex(),
+      insertionIndex: new SpatialIndex(),
       dirtyTracker: { markNode: (id: string) => dirtyIds.add(id) },
       requestRender,
     } as unknown as SharedEngineContext;
@@ -554,6 +555,7 @@ describe('effective instance-root geometry', () => {
         getComponentIndex: () => components,
       },
       spatialIndex: new SpatialIndex(),
+      insertionIndex: new SpatialIndex(),
       dirtyTracker: { markNode: (id: string) => dirtyIds.add(id) },
       requestRender,
     } as unknown as SharedEngineContext;

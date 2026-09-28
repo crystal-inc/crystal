@@ -410,6 +410,72 @@ fn partial_multi_drag_never_presents_mixed_selected_positions() {
     );
 }
 
+#[test]
+fn partial_400_drag_matches_a_fully_rendered_frame() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("partial_400_drag: no system-default Metal device — skipping");
+        return;
+    };
+    let mut buf = header(401, HEADER_FLAG_BULK);
+    for id in 1..=400u32 {
+        let index = id - 1;
+        let x = 50.0 + (index % 20) as f32 * 40.0;
+        let y = 50.0 + (index / 20) as f32 * 40.0;
+        write_upsert(
+            &mut buf,
+            &core_bytes(id, 0, KIND_RECT, x, y, 24.0, 24.0, SECTION_BIT_FILLS),
+            &fills_section(GREEN),
+        );
+    }
+    write_upsert(
+        &mut buf,
+        &core_bytes(
+            401,
+            0,
+            KIND_RECT,
+            5_000.0,
+            5_000.0,
+            24.0,
+            24.0,
+            SECTION_BIT_FILLS,
+        ),
+        &fills_section(RED),
+    );
+    let selected: Vec<u32> = (1..=400).collect();
+    let full = StepClock::new(0.0);
+    let mut state = fresh_state(ctx, screen);
+    assert_eq!(state.apply_deltas(&buf), 0);
+    for _ in 0..4 {
+        state.render(1_000.0, &full);
+    }
+    let committed = state.sample_pixels(0, 0, SURFACE, SURFACE);
+    assert!(state.set_modifier_group(&selected, 64.0, 0.0));
+    let starved = StepClock::new(40.0);
+    let frame = state.render(0.0, &starved);
+    assert_eq!(frame, FrameType::Partial);
+    let presented = state.sample_pixels(0, 0, SURFACE, SURFACE);
+
+    let Some((reference_ctx, reference_screen)) = make_metal() else {
+        unreachable!()
+    };
+    let mut reference = fresh_state(reference_ctx, reference_screen);
+    assert_eq!(reference.apply_deltas(&buf), 0);
+    for _ in 0..4 {
+        reference.render(1_000.0, &full);
+    }
+    assert!(reference.set_modifier_group(&selected, 64.0, 0.0));
+    for _ in 0..4 {
+        reference.render(1_000.0, &full);
+    }
+    let moved = reference.sample_pixels(0, 0, SURFACE, SURFACE);
+    assert!(different_pixels(&presented, &committed) > 0);
+    assert_eq!(
+        different_pixels(&presented, &moved),
+        0,
+        "400 roots must move together on the first partial frame"
+    );
+}
+
 /// MID-ZOOM DELTA SPACE-CONSISTENCY (the README "delta landing MID-ZOOM mixes
 /// spaces" caveat — pinned here to retire it). While a zoom sweep is IN FLIGHT
 /// (live scale ≠ the stable bake scale; no settle), an incremental delta moves
