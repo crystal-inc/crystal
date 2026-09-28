@@ -21,7 +21,7 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
-import { applyToken, removeToken, isTokenApplied } from '@/features/editor/core/operations/values';
+import { applyToken, isTokenApplied } from '@/features/editor/core/operations/values';
 import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
@@ -29,12 +29,14 @@ import {
   materializeTokenDrivenGeometry,
   TOKEN_GEOMETRY_PROPAGATION,
 } from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import { countNoun } from '../domain/countNoun';
 
 export interface ApplyResult {
   applied: number;
   skipped: number;
   total: number;
-  toggledOff: boolean;
+  /** Every default target already carried this Token; nothing was written. */
+  alreadyApplied: boolean;
 }
 
 export interface ApplyOptions {
@@ -49,7 +51,7 @@ export interface ApplyOptions {
   targets?: readonly BindingTarget[];
 }
 
-function hasPropertySource(
+export function hasPropertySource(
   doc: WorkspaceDoc,
   pageId: string,
   sceneTarget: SceneTarget,
@@ -76,13 +78,13 @@ function hasPropertySource(
 }
 
 /**
- * Apply a token to every selected node whose shape accepts it.
+ * Apply a Token to every selected node whose shape accepts it. Never
+ * unbinds: when every applicable default target is already bound to this
+ * Token the call writes nothing and reports `alreadyApplied`; otherwise it
+ * binds what is missing. Unbinding is `useUnbindToken`.
  *
  * Routes through the unified `applyToken` entry point — atomic vs
- * composite dispatch is internal. Toggle semantics:
- *  - If every applicable node is already bound to this token → unbind
- *    all (composite: removes every sub-binding).
- *  - Otherwise → bind every applicable node that isn't yet bound.
+ * composite dispatch is internal.
  *
  * Returns counts for toast display. Returns `{ applied: 0, ... }` when no
  * selection or no compatible nodes exist (caller can show a hint).
@@ -97,7 +99,7 @@ export function useApplyToken() {
       opts?: ApplyOptions,
     ): Promise<ApplyResult> => {
       if (selectedTargets.length === 0)
-        return { applied: 0, skipped: 0, total: 0, toggledOff: false };
+        return { applied: 0, skipped: 0, total: 0, alreadyApplied: false };
 
       // Filter the selection to nodes that can carry this token.
       // For atomic types: a default target (or override) must exist.
@@ -171,7 +173,7 @@ export function useApplyToken() {
           applied: 0,
           skipped: selectedTargets.length,
           total: selectedTargets.length,
-          toggledOff: false,
+          alreadyApplied: false,
         };
       }
 
@@ -196,9 +198,16 @@ export function useApplyToken() {
             : false;
         });
 
-      const label = allBound
-        ? `Unbind ${token.name}`
-        : `Apply ${token.name}`;
+      if (allBound) {
+        return {
+          applied: 0,
+          skipped: 0,
+          total: selectedTargets.length,
+          alreadyApplied: true,
+        };
+      }
+
+      const label = `Apply ${token.name}`;
       let outcome: { succeeded: Set<string>; errors: string[] };
       try {
         outcome = await runWorkspaceAction(doc, label, (mutation) => {
@@ -234,7 +243,7 @@ export function useApplyToken() {
                     pageId,
                     sceneTarget,
                     bindingTarget: target,
-                    authoredSource: allBound ? null : `{${token.name}}`,
+                    authoredSource: `{${token.name}}`,
                   },
                   TOKEN_GEOMETRY_PROPAGATION,
                 );
@@ -251,17 +260,15 @@ export function useApplyToken() {
               continue;
             }
             const nodeId = sceneTarget.nodeId;
-            const changed = allBound
-              ? removeToken(nodeId, token, { target: targetOverride })
-              : applyToken(
-                  nodeId,
-                  token,
-                  { tokenStore: doc.tokenStore },
-                  { target: targetOverride },
-                );
+            const changed = applyToken(
+              nodeId,
+              token,
+              { tokenStore: doc.tokenStore },
+              { target: targetOverride },
+            );
             if (changed) {
               succeeded.add(nodeId);
-              if (!allBound && pageId) {
+              if (pageId) {
                 resolvedConsumers.push(
                   ...targets.map((bindingTarget) => ({
                     pageId,
@@ -288,7 +295,7 @@ export function useApplyToken() {
           applied: 0,
           skipped: selectedTargets.length,
           total: selectedTargets.length,
-          toggledOff: allBound,
+          alreadyApplied: false,
         };
       }
 
@@ -299,24 +306,19 @@ export function useApplyToken() {
           applied: 0,
           skipped: selectedTargets.length,
           total: selectedTargets.length,
-          toggledOff: allBound,
+          alreadyApplied: false,
         };
       }
       if (outcome.errors.length > 0) {
         notify(outcome.errors[0]!, { error: true });
       }
-      const layers = `${n} layer${n === 1 ? '' : 's'}`;
-      notify(
-        allBound
-          ? `Removed “${token.name}” from ${layers}`
-          : `Applied “${token.name}” to ${layers}`,
-      );
+      notify(`Applied “${token.name}” to ${countNoun(n, 'layer')}`);
 
       return {
         applied: n,
         skipped: selectedTargets.length - n,
         total: selectedTargets.length,
-        toggledOff: allBound,
+        alreadyApplied: false,
       };
     },
     [selectedTargets, doc, pageId],

@@ -316,7 +316,7 @@ async function authorTheme(
 // ── The cases ───────────────────────────────────────────────────────────────
 
 describe('editor tokens — edge cases', () => {
-  it('TOK-EDGE-001 — applying the same Token to the same property a second time unbinds it', async () => {
+  it('TOK-EDGE-001 — applying the same Token a second time leaves it bound', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
 
@@ -366,9 +366,8 @@ describe('editor tokens — edge cases', () => {
 
       await applyToken(harness, BRAND_COLOUR);
 
-      // Unbinding releases the PROPERTY, not the value: the fill keeps the
-      // colour the Token last wrote, and is simply no longer driven by it.
-      await waitForTokenBinding(harness, FILL_1_COLOR, UNBOUND);
+      // A second click is not an undo: the property stays bound to the Token.
+      await waitForTokenBinding(harness, FILL_1_COLOR, BRAND_COLOUR);
       expect(await readPaint(harness, 'fill', 1)).toBe(
         librarySwatch(BRAND_COLOUR),
       );
