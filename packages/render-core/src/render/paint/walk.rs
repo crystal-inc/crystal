@@ -30,6 +30,52 @@ use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
 use super::{OverrideContext, PaintPass};
 
+const LINEAR_CYCLE_GUARD_DEPTH: usize = 32;
+
+/// Path-local cycle guard optimized for ordinary shallow documents. A linear
+/// stack avoids two hash-table mutations per painted node at normal depths; a
+/// hash set takes over beyond 32 ancestors so a valid deeply nested document
+/// never degrades to quadratic cycle checks.
+#[derive(Default)]
+pub(super) struct ActivePath {
+    stack: Vec<u32>,
+    deep: HashSet<u32>,
+}
+
+impl ActivePath {
+    pub(super) fn enter(&mut self, id: u32) -> bool {
+        if self.stack.len() < LINEAR_CYCLE_GUARD_DEPTH {
+            if self.stack.contains(&id) {
+                return false;
+            }
+        } else {
+            if self.stack.len() == LINEAR_CYCLE_GUARD_DEPTH {
+                self.deep.clear();
+                self.deep.extend(self.stack.iter().copied());
+            }
+            if !self.deep.insert(id) {
+                return false;
+            }
+        }
+        self.stack.push(id);
+        true
+    }
+
+    pub(super) fn leave(&mut self, id: u32) {
+        debug_assert_eq!(self.stack.last(), Some(&id));
+        self.stack.pop();
+        if self.stack.len() >= LINEAR_CYCLE_GUARD_DEPTH {
+            self.deep.remove(&id);
+        } else {
+            self.deep.clear();
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.stack.is_empty()
+    }
+}
+
 /// Recursion-depth cap for `paint_subtree` (P0 #13, defense-in-depth). This
 /// function recurses through the REAL Rust call stack (unlike the explicit-
 /// stack DFS in `ShapesPool::remove` / `update_subtree_tiles`), so a
@@ -45,6 +91,26 @@ pub(crate) const MAX_PAINT_DEPTH: usize = 10_000;
 pub enum PaintWalkError {
     Cycle,
     DepthLimit,
+}
+
+/// Which part of the root's existing paint scope belongs to this pass.
+/// Descendants always use Complete, including inline variant roots.
+#[derive(Clone, Copy)]
+pub(super) enum RootPaintScope {
+    Complete,
+    /// Capture the input to the root's layer blur. The caller composes its
+    /// group opacity/blend around the filtered result. Per-drawable opacity
+    /// remains governed by the ordinary group-isolation calculation below.
+    LayerBlurSource,
+}
+
+impl RootPaintScope {
+    fn captures_source(self) -> bool {
+        match self {
+            Self::Complete => false,
+            Self::LayerBlurSource => true,
+        }
+    }
 }
 
 /// Recursively paint a shape and its subtree into the tile canvas.
@@ -69,10 +135,26 @@ pub(super) fn paint_subtree(
     parent_matrix: &Matrix,
     world_opacity: f32,
     depth: usize,
-    active: &mut HashSet<u32>,
+    active: &mut ActivePath,
 ) -> Result<(), PaintWalkError> {
+    paint_subtree_scope(canvas, pass, id, parent_matrix, world_opacity, depth, active,
+        RootPaintScope::Complete).map(|_| ())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_subtree_scope(
+    canvas: &Canvas,
+    pass: &PaintPass,
+    id: u32,
+    parent_matrix: &Matrix,
+    world_opacity: f32,
+    depth: usize,
+    active: &mut ActivePath,
+    scope: RootPaintScope,
+) -> Result<Option<Paint>, PaintWalkError> {
+    let captures_source = scope.captures_source();
     let Some(source) = pass.pool.get(id) else {
-        return Ok(());
+        return Ok(None);
     };
     let overridden = pass.overrides.and_then(|ov| ov.apply_shape(id, source));
     let effective_source = overridden.as_ref().unwrap_or(source);
@@ -122,7 +204,7 @@ pub(super) fn paint_subtree(
         .map(|overrides| overrides.resolve_shape_visible(s))
         .unwrap_or(s.visible);
     if !effective_visible {
-        return Ok(());
+        return Ok(None);
     }
 
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_PAINT_DEPTH`. Bails out
@@ -212,7 +294,7 @@ pub(super) fn paint_subtree(
     // layer; any other blend (a real blend on any kind, or an explicit Normal
     // ISOLATION on a container — the deferred model-change follow-up) gets one.
     let needs_blend_layer = !matches!(s.blend_mode, BlendMode::PassThrough | BlendMode::Normal);
-    let needs_group_layer = needs_alpha_layer || needs_blend_layer;
+    let needs_group_layer = !captures_source && (needs_alpha_layer || needs_blend_layer);
     // When the group layer carries the opacity, it fades the FLATTENED result by the
     // FULL ACCUMULATED opacity (`next_opacity` = ancestor × own, set on the layer
     // below), so the body + children paint OPAQUE (1.0): overlapping children flatten
@@ -288,10 +370,10 @@ pub(super) fn paint_subtree(
     // inside the inflation), so nothing inside can paint into this tile —
     // skip the recursion.
     if clips && !intersects {
-        return Ok(());
+        return Ok(None);
     }
 
-    if !active.insert(id) {
+    if !active.enter(id) {
         return Err(PaintWalkError::Cycle);
     }
     let mut walk_error = None;
@@ -305,7 +387,7 @@ pub(super) fn paint_subtree(
     // GROUP COMPOSITION LAYER (C.4 — D2/D4): pushed OUTSIDE the blur layer so a
     // group's opacity/blend applies to the FINAL (already-blurred) result. One
     // layer carries both the alpha and any real blend.
-    if needs_group_layer {
+    let mut group_paint = if needs_alpha_layer || needs_blend_layer {
         let mut layer_paint = Paint::default();
         if needs_alpha_layer {
             layer_paint.set_alpha_f(next_opacity.clamp(0.0, 1.0));
@@ -317,7 +399,13 @@ pub(super) fn paint_subtree(
             // isolation layer — but the wire never reaches here with Normal today.)
             apply_user_blend(&mut layer_paint, s.blend_mode);
         }
-        tracked_save_layer(canvas, &layer_paint);
+        Some(layer_paint)
+    } else {
+        None
+    };
+    if needs_group_layer {
+        let paint = group_paint.take().expect("group composition paint");
+        tracked_save_layer(canvas, &paint);
     }
 
     // LAYER BLUR (C.1): one save_layer per visible blur effect, wrapping the
@@ -344,7 +432,7 @@ pub(super) fn paint_subtree(
     // LEAF-SOLID FUSION (see fused_leaf_blur_sigma): the common blurred-chip
     // case skips the save_layer entirely — the σ rides the fill paint as a
     // mask filter (exact for solid fills; analytic for the rect family).
-    let fused_blur = fused_leaf_blur_sigma(s, is_container, pass.blur_sigma_cap);
+    let fused_blur = if captures_source { None } else { fused_leaf_blur_sigma(s, is_container) };
     let blur_bounds = if !is_container || clips {
         let reach = crate::render::effects::painted_outset(s);
         Some(skia_safe::Rect::new(
@@ -356,7 +444,7 @@ pub(super) fn paint_subtree(
     } else {
         None
     };
-    let blur_layers = if fused_blur.is_some() {
+    let blur_layers = if captures_source || fused_blur.is_some() {
         0
     } else {
         push_effect_layers_at(
@@ -684,10 +772,9 @@ pub(super) fn paint_subtree(
         }
     }
 
-    let children = pass.relevant.map_or_else(
-        || pass.pool.children_of(id),
-        |tree| tree.children_of(id),
-    );
+    let children = pass
+        .relevant
+        .map_or_else(|| pass.pool.children_of(id), |tree| tree.children_of(id));
     for &child in children {
         // SUB-PIXEL LEAF SKIP (8c.2 — geometry LOD): drop a LEAF child whose
         // painted device footprint is below one device pixel at the current
@@ -744,6 +831,37 @@ pub(super) fn paint_subtree(
         canvas.restore();
     }
     canvas.restore();
-    active.remove(&id);
-    walk_error.map_or(Ok(()), Err)
+    active.leave(id);
+    walk_error.map_or_else(|| Ok(if captures_source { group_paint } else { None }), Err)
+}
+
+#[cfg(test)]
+mod active_path_tests {
+    use super::{ActivePath, LINEAR_CYCLE_GUARD_DEPTH};
+
+    #[test]
+    fn rejects_a_cycle_in_the_shallow_linear_path() {
+        let mut path = ActivePath::default();
+        assert!(path.enter(7));
+        assert!(path.enter(8));
+        assert!(!path.enter(7));
+        path.leave(8);
+        path.leave(7);
+        assert!(path.is_empty());
+    }
+
+    #[test]
+    fn deep_path_promotes_to_hash_membership_and_unwinds_cleanly() {
+        let mut path = ActivePath::default();
+        for id in 0..LINEAR_CYCLE_GUARD_DEPTH as u32 + 8 {
+            assert!(path.enter(id));
+        }
+        assert!(!path.enter(0), "a deep ancestor must still be detected");
+        for id in (0..LINEAR_CYCLE_GUARD_DEPTH as u32 + 8).rev() {
+            path.leave(id);
+        }
+        assert!(path.is_empty());
+        assert!(path.enter(0), "a completed subtree must release membership");
+        path.leave(0);
+    }
 }

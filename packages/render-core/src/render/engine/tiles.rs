@@ -1,9 +1,9 @@
+use super::paint_bounds::{PaintBoundsWalk, ProjectedNode};
 use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen};
 use super::{RenderState, RetainedTile};
-use crate::render::instances::{resolved_painted_outset, resolved_painted_outset_per_side};
+use crate::render::instances::resolved_painted_outset_per_side;
 use crate::render::text::text_paint_extent;
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::{local_affine, Affine};
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, world_to_tiles, Bounds, Tile};
 use skia_safe::Surface;
 
@@ -45,9 +45,7 @@ pub(super) fn reindex_grid(state: &mut RenderState) {
     // (Re)derive every live shape's tiles, walking each root subtree so WORLD
     // positions accumulate ancestor offsets.
     let roots: Vec<u32> = state.pool.roots().to_vec();
-    for root in roots {
-        update_subtree_tiles(state, root);
-    }
+    update_subtrees_tiles(state, &roots);
 }
 
 pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32]) {
@@ -58,33 +56,8 @@ pub(super) fn invalidate_stale_textures(state: &mut RenderState, upserted: &[u32
     // container shifts its children's world AABBs, and their baked tiles are stale
     // too (mirrors `update_subtree_tiles`' subtree sweep).
     let mut regions: Vec<Bounds> = Vec::new();
-    let mut stack: Vec<u32> = upserted.to_vec();
-    let mut hops = 0usize;
-    while let Some(id) = stack.pop() {
-        hops += 1;
-        if hops > 1_000_000 {
-            break; // guard a malformed cycle
-        }
-        if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
-            // Resolved through an instance to its variant, like the indexer
-            // below: a stale texture must be invalidated across everything the
-            // node paints, which for an instance includes its variant's reach.
-            let reach = state
-                .pool
-                .get(id)
-                .map(|shape| resolved_painted_outset(&state.pool, shape))
-                .unwrap_or(0.0);
-            let aabb = aabb.outset(reach);
-            regions.push(Bounds {
-                x: aabb.x,
-                y: aabb.y,
-                w: aabb.w,
-                h: aabb.h,
-            });
-        }
-        for &child in state.pool.children_of(id) {
-            stack.push(child);
-        }
+    for node in PaintBoundsWalk::new(&state.pool, &state.modifiers, upserted) {
+        regions.push(projected_paint_bounds(state, &node));
     }
     if regions.is_empty() {
         return;
@@ -192,6 +165,10 @@ pub(super) fn start_settle_retile(state: &mut RenderState) {
 /// instead of re-walking node→root per descendant. The grid's `update` dirties
 /// the union of each shape's old + new tiles.
 pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
+    update_subtrees_tiles(state, &[root]);
+}
+
+fn update_subtrees_tiles(state: &mut RenderState, roots: &[u32]) {
     #[cfg(debug_assertions)]
     let _scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::SubtreeIndex,
@@ -205,75 +182,43 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
     let scale = crate::tiles::grid::CANONICAL_INDEX_FACTOR;
     let dpr = 1.0;
 
-    let Some(root_parent_affine) = state.pool.parent_world_affine(root, &state.modifiers) else {
-        return;
+    for node in PaintBoundsWalk::new(&state.pool, &state.modifiers, roots) {
+        let bounds = projected_paint_bounds(state, &node);
+        state
+            .grid
+            .update(node.id, world_to_tiles(&bounds, scale, dpr));
+        state.tracked_ids.insert(node.id);
+    }
+}
+
+/// Map the complete local body reach first, then add ancestor filter support.
+/// The index and invalidation use this exact projection, including cached text
+/// ink and rotation of displaced shadows. Ancestor clips are not subtracted:
+/// the spatial index is a conservative superset of the final painted output.
+fn projected_paint_bounds(state: &RenderState, node: &ProjectedNode) -> Bounds {
+    let shape = state
+        .pool
+        .get(node.id)
+        .expect("a projected node belongs to its source");
+    let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
+        text_paint_extent(
+            shape.text.as_ref(),
+            node.local.w,
+            node.local.h,
+            state.valid_cached_text(node.id),
+        )
+    } else {
+        [0.0, 0.0, node.local.w, node.local.h]
     };
-
-    // DEFENSE-IN-DEPTH (P0 #13): `apply_delta_v2`'s `would_create_parent_cycle`
-    // guard is the primary defense against a parent-link cycle ever entering
-    // the pool; `visited` is the backstop — without it, a self-parent or
-    // A→B→A cycle's `children_of` re-discovers the same id forever, growing
-    // this stack unbounded (mirrors `ShapesPool::remove`'s same fix). A
-    // legitimate subtree never revisits an id.
-    let mut visited: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    let mut stack: Vec<(u32, Affine)> = vec![(root, root_parent_affine)];
-    while let Some((id, parent_affine)) = stack.pop() {
-        if !visited.insert(id) {
-            continue;
-        }
-        let Some(shape) = state.pool.get(id) else {
-            continue;
-        };
-        let eff = state.modifiers.effective_local(shape);
-        let world = parent_affine.concat(&local_affine(&eff));
-        // A TEXT node paints OUTSIDE its box in every direction — a swash past
-        // the right edge, a slant, a negative left side bearing, ink above the
-        // origin at a small line height, an authored underline below the block —
-        // so the AABB covers `text_paint_extent`, not the box. A tile the node is
-        // not indexed for excludes it, the paint walk prunes it there, and the
-        // overhang is cut. `text_paint_extent` falls back to the box when the
-        // layout isn't cached yet (first frame); the pre-pass re-derives this
-        // node's range once it lays out (see `layout_text_nodes`).
-        let [body_l, body_t, body_r, body_b] = if matches!(shape.kind, Kind::Text) {
-            text_paint_extent(
-                shape.text.as_ref(),
-                eff.w,
-                eff.h,
-                state.valid_cached_text(id),
-            )
-        } else {
-            [0.0, 0.0, eff.w, eff.h]
-        };
-        // PER-SIDE REACH (P3): inflate the LOCAL rect per side (the shadow
-        // offset is local — it rotates with the node), THEN map to a world
-        // AABB. Matches the per-tile cull twin in `paint/walk.rs`.
-        // Resolved through an instance to its variant: the snapshot an instance
-        // blits covers the variant's reach, so the tiles that hold its shadow have
-        // to be indexed for it.
-        let [reach_l, reach_t, reach_r, reach_b] =
-            resolved_painted_outset_per_side(&state.pool, shape);
-        let aabb = world.map_rect_aabb_ltrb(
-            body_l - reach_l,
-            body_t - reach_t,
-            body_r + reach_r,
-            body_b + reach_b,
-        );
-
-        for &child in state.pool.children_of(id) {
-            stack.push((child, world));
-        }
-
-        let range = world_to_tiles(
-            &Bounds {
-                x: aabb.x,
-                y: aabb.y,
-                w: aabb.w,
-                h: aabb.h,
-            },
-            scale,
-            dpr,
-        );
-        state.grid.update(id, range);
-        state.tracked_ids.insert(id);
+    let [l, t, r, b] = resolved_painted_outset_per_side(&state.pool, shape);
+    let aabb = node
+        .world
+        .map_rect_aabb_ltrb(body_l - l, body_t - t, body_r + r, body_b + b);
+    let [x, y] = node.ancestor_filter_support;
+    Bounds {
+        x: aabb.x - x,
+        y: aabb.y - y,
+        w: aabb.w + 2.0 * x,
+        h: aabb.h + 2.0 * y,
     }
 }

@@ -72,9 +72,9 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
                 // corners grow by the spread, sharp corners stay sharp. The
                 // grown radii go through the normal corner budget
                 // inside `rounded_rect_path`, against the OUTSET box.
-                let radii = eff
-                    .corner_radius
-                    .map(|r| if r > 0.0 { (r + spread).max(0.0) } else { 0.0 });
+                let radii =
+                    eff.corner_radius
+                        .map(|r| if r > 0.0 { (r + spread).max(0.0) } else { 0.0 });
                 if shape.corner_smoothing <= 0.0 {
                     // Mask-filter fast path (see the variant doc). Same corner
                     // budget rounded_rect_path applies, same outset box.
@@ -200,9 +200,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
                 canvas.translate(effect.offset);
                 canvas.draw_rrect(rrect, &paint);
                 canvas.restore();
-                crate::metrics::with_paint(|p| {
-                    p.drop_shadows = p.drop_shadows.saturating_add(1)
-                });
+                crate::metrics::with_paint(|p| p.drop_shadows = p.drop_shadows.saturating_add(1));
                 crate::metrics::bump_effect_rebakes(1);
                 continue;
             }
