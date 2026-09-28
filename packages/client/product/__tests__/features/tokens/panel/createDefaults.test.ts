@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import type { TokenSetStatus } from '@repo/engine/tokens';
+import { defaultCreateSetId } from '@/features/tokens/panel/domain/createDefaults';
+
+const statuses = new Map<string, TokenSetStatus>([
+  ['base', 'reference-only'],
+  ['core', 'enabled'],
+  ['acme', 'enabled'],
+]);
+const orderedSetIds = ['base', 'core', 'acme'];
+
+describe('defaultCreateSetId', () => {
+  it('prefers the narrowed filter', () => {
+    expect(
+      defaultCreateSetId({
+        filterSetId: 'acme',
+        lastUsedSetId: 'core',
+        orderedSetIds,
+        statuses,
+      }),
+    ).toBe('acme');
+  });
+  it('then the last-used Set', () => {
+    expect(
+      defaultCreateSetId({
+        filterSetId: null,
+        lastUsedSetId: 'acme',
+        orderedSetIds,
+        statuses,
+      }),
+    ).toBe('acme');
+  });
+  it('then the first enabled Set', () => {
+    expect(
+      defaultCreateSetId({
+        filterSetId: null,
+        lastUsedSetId: null,
+        orderedSetIds,
+        statuses,
+      }),
+    ).toBe('core');
+  });
+  it('then the first Set when none is enabled', () => {
+    expect(
+      defaultCreateSetId({
+        filterSetId: null,
+        lastUsedSetId: null,
+        orderedSetIds: ['base'],
+        statuses: new Map([['base', 'disabled']]),
+      }),
+    ).toBe('base');
+  });
+  it('is null with no Sets (Global is created on save)', () => {
+    expect(
+      defaultCreateSetId({
+        filterSetId: null,
+        lastUsedSetId: null,
+        orderedSetIds: [],
+        statuses: new Map(),
+      }),
+    ).toBeNull();
+  });
+  it('ignores ids that no longer exist', () => {
+    expect(
+      defaultCreateSetId({
+        filterSetId: 'gone',
+        lastUsedSetId: 'gone',
+        orderedSetIds,
+        statuses,
+      }),
+    ).toBe('core');
+  });
+});

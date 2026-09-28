@@ -25,6 +25,7 @@ import {
   useTokenActions,
   TokenEditPreconditionError,
 } from '@/features/editor/core/tokens';
+import { emptyTokenValue } from '@/features/tokens/shared/domain/emptyTokenValue';
 import { getTestToken, setTestToken } from '../../_tokenTestUtils';
 
 const SET_ID = 'draft-set';
@@ -445,5 +446,49 @@ describe('useTokenDraft', () => {
       type: 'number',
       source: '7',
     });
+  });
+});
+
+describe('useTokenDraft — create-mode type switching', () => {
+  it('switches the type and resets the value to that type’s empty value', async () => {
+    const { wrapper } = await setup();
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(SET_ID, {
+          editSetId: null,
+          editTokenId: null,
+          editPath: null,
+          defaultType: 'color',
+        }),
+      { wrapper },
+    );
+    act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
+    act(() => result.current.setType('spacing'));
+    expect(result.current.type).toBe('spacing');
+    expect(result.current.value).toEqual(emptyTokenValue('spacing'));
+  });
+
+  it('ignores a type switch in edit mode', async () => {
+    const tokenId = createTokenId();
+    const { wrapper } = await setup((doc) => {
+      setTestToken(doc.tokenStore, SET_ID, 'space.md', {
+        id: tokenId,
+        name: 'space.md',
+        type: 'spacing',
+        value: { type: 'spacing', source: '16' },
+      });
+    });
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(null, {
+          editSetId: SET_ID,
+          editTokenId: tokenId,
+          editPath: 'space.md',
+          defaultType: null,
+        }),
+      { wrapper },
+    );
+    act(() => result.current.setType('color'));
+    expect(result.current.type).toBe('spacing');
   });
 });

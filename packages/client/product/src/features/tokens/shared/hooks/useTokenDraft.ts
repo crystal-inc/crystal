@@ -86,6 +86,8 @@ export interface TokenDraft {
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
   setDescription: (description: string) => void;
+  /** CREATE mode only (a no-op in edit mode); resets the value to the new type's empty value. */
+  setType: (type: TokenType) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   save: () => Promise<{
     conflict?: boolean;
@@ -104,7 +106,8 @@ export interface TokenDraft {
  * the only type vocabulary, and a Token's applicability comes from its type's
  * Property contract, never from a stored scope.
  *
- * `defaultType` seeds the initial selection, so a type group's `+` opens the
+ * CREATE: the type is seeded by `defaultType` and may be changed with
+ * `setType`, which resets the value. A type group's `+` therefore opens the
  * form already on that type.
  *
  * Re-targeting at a different token/type is a REMOUNT: `EditTokenModal`'s
@@ -143,15 +146,16 @@ export function useTokenDraft(
           ? 'The selected Token moved while this editor was open.'
           : null;
 
-  // The type a new Token is being created AS. Not state: it is decided by the
-  // group whose `+` opened the form and cannot change while the form is open,
-  // so there is nothing for a setter to do. Re-pointing the form at a different
-  // target remounts it (the modal keys on the target), which re-reads this.
-  const createType: TokenType = init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE;
+  // The type a new Token is created AS. Seeded by the trigger (a type's `+`)
+  // and changeable in CREATE mode only, where the editor shows a type grid.
+  // Edit mode never changes a Token's type: that would replace the Token.
+  const [createType, setCreateType] = useState<TokenType>(
+    init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE,
+  );
 
   // `type` is what every downstream field (value input, validation) reads. It
   // is always a concrete registry type: fixed by the record in edit mode, and
-  // fixed by the originating group in create mode.
+  // chosen through `setType` (seeded by `defaultType`) in create mode.
   const type: TokenType = isEditMode
     ? (existing?.type ?? createType)
     : createType;
@@ -281,6 +285,17 @@ export function useTokenDraft(
     [previewDraft],
   );
 
+  const setDraftType = useCallback(
+    (nextType: TokenType) => {
+      if (isEditMode) return;
+      const empty = emptyTokenValue(nextType);
+      draftRef.current.value = empty;
+      setCreateType(nextType);
+      setValue(empty);
+    },
+    [isEditMode],
+  );
+
   const setDraftUpdateConsumers = useCallback(
     (nextUpdateConsumers: boolean) => {
       draftRef.current.updateConsumers = nextUpdateConsumers;
@@ -290,8 +305,6 @@ export function useTokenDraft(
     [previewDraft],
   );
 
-  // Choose a concrete registry type. The value ALWAYS resets to that type's
-  // registry default, so the value input never renders a stale, mismatched
   // Surface "Update X usages" only when this is a real rename (path changed
   // on an existing token) AND there are consumers to migrate.
   const usage = useUsageCount(editPath ?? '');
@@ -406,6 +419,7 @@ export function useTokenDraft(
     setName: setDraftName,
     setValue: setDraftValue,
     setDescription: setDraftDescription,
+    setType: setDraftType,
     setUpdateConsumers: setDraftUpdateConsumers,
     save,
   };
