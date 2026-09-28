@@ -71,7 +71,7 @@ describe('native lifecycle', () => {
       },
     });
 
-    expect(steps.slice(0, 3)).toEqual([
+    expect(steps.slice(0, 5)).toEqual([
       { command: 'pnpm', args: ['prepare:wasm'], cwd: '/workspace/crystal/apps/native' },
       {
         command: 'pnpm', args: ['build:frontend'], cwd: '/workspace/crystal/apps/native',
@@ -81,6 +81,20 @@ describe('native lifecycle', () => {
           VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
           NODE_ENV: 'development',
         },
+      },
+      {
+        command: 'pnpm',
+        args: [
+          '--dir',
+          '/workspace/crystal/.private/crystal-server/apps/server',
+          'build:local-ai',
+        ],
+        cwd: '/workspace/crystal',
+      },
+      {
+        command: 'pnpm',
+        args: ['prepare:local-ai'],
+        cwd: '/workspace/crystal/apps/native',
       },
       {
         command: 'cargo',
@@ -258,6 +272,20 @@ describe('native lifecycle', () => {
       },
       {
         command: 'pnpm',
+        args: [
+          '--dir',
+          '/workspace/crystal/.private/crystal-server/apps/server',
+          'build:local-ai',
+        ],
+        cwd: '/workspace/crystal',
+      },
+      {
+        command: 'pnpm',
+        args: ['prepare:local-ai'],
+        cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
         args: ['build:frontend'],
         cwd: '/workspace/crystal/apps/native',
       },
@@ -284,6 +312,26 @@ describe('native lifecycle', () => {
           '--entitlements',
           '/workspace/crystal/packages/plugins/plugin-runtime-native/macos/plugin-host.entitlements',
           '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app/Contents/XPCServices/CrystalPluginHost.xpc',
+        ],
+        cwd: '/workspace/crystal/apps/native/src-tauri',
+      },
+      {
+        command: 'codesign',
+        args: [
+          '--force',
+          '--sign',
+          '-',
+          '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app/Contents/Resources/local-ai/bin/node',
+        ],
+        cwd: '/workspace/crystal/apps/native/src-tauri',
+      },
+      {
+        command: process.execPath,
+        args: [
+          '--import',
+          'tsx',
+          '/workspace/crystal/apps/native/scripts/refreshLocalAiManifest.ts',
+          '/tmp/crystal-release-app-bundles/898c3b4ab794/Crystal.app',
         ],
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
@@ -337,7 +385,7 @@ describe('native lifecycle', () => {
         return Promise.resolve();
       },
     });
-    expect(steps[1]).toEqual({
+    expect(steps[3]).toEqual({
       command: 'pnpm',
       args: ['build:frontend'],
       cwd: '/workspace/crystal/apps/native',
@@ -400,10 +448,24 @@ describe('native lifecycle', () => {
       'mkdir /tmp/crystal-e2e-app-bundles/898c3b4ab794',
       'copy /workspace/crystal/apps/native/src-tauri/target/release/bundle/macos/Crystal.app /tmp/crystal-e2e-app-bundles/898c3b4ab794/Crystal.app',
     ]);
-    expect(steps.slice(0, 4)).toEqual([
+    expect(steps.slice(0, 6)).toEqual([
       {
         command: 'pnpm',
         args: ['prepare:wasm'],
+        cwd: '/workspace/crystal/apps/native',
+      },
+      {
+        command: 'pnpm',
+        args: [
+          '--dir',
+          '/workspace/crystal/.private/crystal-server/apps/server',
+          'build:local-ai',
+        ],
+        cwd: '/workspace/crystal',
+      },
+      {
+        command: 'pnpm',
+        args: ['prepare:local-ai'],
         cwd: '/workspace/crystal/apps/native',
       },
       {
@@ -430,10 +492,12 @@ describe('native lifecycle', () => {
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
     ]);
-    expect(steps[3]?.args).not.toContain('--debug');
-    expect(steps.slice(4).map(({ command }) => command)).toEqual([
+    expect(steps[5]?.args).not.toContain('--debug');
+    expect(steps.slice(6).map(({ command }) => command)).toEqual([
       '/usr/bin/xattr',
       'codesign',
+      'codesign',
+      process.execPath,
       'codesign',
       'codesign',
       'codesign',
