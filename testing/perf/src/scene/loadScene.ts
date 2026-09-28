@@ -74,19 +74,23 @@ export async function loadScene(
   }
   const targetGraph = targetPage.sceneGraph;
   await doc.ephemeral(() => {
-    const visited = new Set<string>();
-    const copy = (id: string): void => {
-      if (visited.has(id)) return;
-      visited.add(id);
-      const node = sourceGraph.getNode(id);
-      if (!node) {
-        throw new Error(
-          `loadScene("${sceneId}"): missing source node "${id}"`,
-        );
-      }
-      targetGraph.addNode(node, node.parentId);
-      for (const childId of sourceGraph.getChildIds(id)) copy(childId);
-    };
-    for (const rootId of sourceGraph.getRootIds()) copy(rootId);
+    // `ephemeral` excludes undo but does not group Yjs writes. One transaction
+    // lets the sibling allocator append without re-sorting every prior root.
+    targetGraph.batchUpdate(() => {
+      const visited = new Set<string>();
+      const copy = (id: string): void => {
+        if (visited.has(id)) return;
+        visited.add(id);
+        const node = sourceGraph.getNode(id);
+        if (!node) {
+          throw new Error(
+            `loadScene("${sceneId}"): missing source node "${id}"`,
+          );
+        }
+        targetGraph.addNode(node, node.parentId);
+        for (const childId of sourceGraph.getChildIds(id)) copy(childId);
+      };
+      for (const rootId of sourceGraph.getRootIds()) copy(rootId);
+    });
   });
 }

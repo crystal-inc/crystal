@@ -8,7 +8,7 @@
   },
   {
     "metric": "resolveSceneTarget",
-    "script": "hover",
+    "script": "resize",
     "scenes": ["mixed-1506", "mixed-4506"],
     "expected": "O(1)",
     "tolerance": 1.3

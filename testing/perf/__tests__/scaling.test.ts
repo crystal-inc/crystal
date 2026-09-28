@@ -273,9 +273,9 @@ describe('real scenario execution', () => {
   );
 
   it(
-    'hover: resolveSceneTarget stays flat across scene sizes — the committed gate passes on real data',
+    'resize: resolveSceneTarget stays flat across scene sizes — the committed gate passes on real data',
     async () => {
-      const script = readScript('hover');
+      const script = readScript('resize');
       const points: ScalingPoint[] = [];
       for (const scene of ['mixed-1506', 'mixed-4506']) {
         const results = await runScenario({ scene, script });
@@ -283,12 +283,12 @@ describe('real scenario execution', () => {
       }
 
       const gate = loadScalingGates(GATES_PATH).find(
-        (g) => g.metric === 'resolveSceneTarget' && g.script === 'hover',
+        (g) => g.metric === 'resolveSceneTarget' && g.script === 'resize',
       );
-      if (!gate) throw new Error('expected a resolveSceneTarget/hover gate in gates.json');
+      if (!gate) throw new Error('expected a resolveSceneTarget/resize gate in gates.json');
       const verdict = evaluateScalingSeries(gate, points);
       console.log(
-        `[scaling] resolveSceneTarget/hover: ${points.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
+        `[scaling] resolveSceneTarget/resize: ${points.map((p) => `${p.scene}=${p.value}`).join(', ')}, ratio=${verdict.checks[0]!.valueRatio.toFixed(3)}, pass=${verdict.pass}`,
       );
       expect(verdict.pass).toBe(true);
     },
