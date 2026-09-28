@@ -254,7 +254,14 @@ target's step, or one reached only by bypassing the type system — is recorded
 as an explicit `{ executed: false, skipReason }` rather than silently doing
 nothing. Silent skipping is the dangerous failure mode: a target that quietly
 skips work emits a SMALLER count, which reads as an improvement. `runScript`
-never throws.
+does not throw for an unsupported kind, but it fails an explicit
+`expectSelectionCount` contract. Put that expectation on a step when the
+number of selected targets defines the workload on the script's declared
+scene. The `drag-many` script requires 49 targets after its marquee and both
+drags on `mixed-4506`, so a run that silently drags only one cannot become a
+misleadingly cheap baseline. Exploratory `--scene` overrides do not inherit
+that count, since the same pointer path can select a different number of
+targets on another scene.
 
 ### Script naming: consequence, not mechanism — `zoom` and `pan`
 

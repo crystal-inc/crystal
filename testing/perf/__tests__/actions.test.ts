@@ -8,8 +8,8 @@ import type { Script } from '../src/script/types';
  * Most of this suite checks only the eleven committed scripts' STRUCTURE, not full execution:
  * four of them load `mixed-15006`, which costs on the order of a minute each to operate on
  * headlessly, so running all eleven through `runScenario` here would add real time to every test
- * run. `resize.json` (below) is run for real instead, to catch what a structure check can't
- * (a renamed scene id, a removed step kind, a settle-timing regression).
+ * run. `resize.json` and `drag-many.json` run for real to catch what structure checks can't:
+ * a gesture that silently stops operating on the intended selection.
  *
  * `resize`, `rotate`, `drag-one` and `drag-many` grab a handle/body at an ABSOLUTE screen
  * position, so their `warm` phase is the INVERSE of `cold` (grow then shrink, rotate +90° then
@@ -70,6 +70,15 @@ describe('action scripts', () => {
 });
 
 describe('execution smoke test', () => {
+  it('drag-many.json: both drags retain the same 49 selected targets', async () => {
+    const script = readScript('drag-many.json');
+    await expect(runScenario({ scene: script.scene, script })).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ script: 'drag-many', phase: 'warm', metric: 'deltaRecords' }),
+      ]),
+    );
+  });
+
   /**
    * Runs `resize.json` for real — the one script this suite executes end to end (see the
    * top-of-file comment). Nonzero deltaBytes/deltaRecords on BOTH cold and warm is the
