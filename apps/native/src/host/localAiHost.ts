@@ -79,7 +79,9 @@ export function createNativeLocalAiHost(
       signal.throwIfAborted();
       const assignment = LocalAiAssignmentSchema.parse(rawAssignment);
       const requestId = crypto.randomUUID();
-      let expectedSequence = 1;
+      // Durable receipts omit publications already acknowledged before a
+      // reconnect. The first replayed publication may therefore start after 1.
+      let expectedSequence: number | null = null;
       let error: Error | null = null;
       let ended = false;
       const queue: import('@repo/api-contracts').LocalAiPublication[] = [];
@@ -94,7 +96,9 @@ export function createNativeLocalAiHost(
           const frame = LocalAiEnvelopeSchema.parse(value);
           if (
             frame.requestId !== requestId ||
-            frame.sequence !== expectedSequence++
+            !Number.isSafeInteger(frame.sequence) ||
+            frame.sequence < 1 ||
+            (expectedSequence !== null && frame.sequence !== expectedSequence)
           )
             throw nativeError('FRAME_ORDER');
           if (frame.payload.kind === 'error')
@@ -106,6 +110,7 @@ export function createNativeLocalAiHost(
               JSON.stringify(assignment.fence)
           )
             throw nativeError('INVALID_PUBLICATION');
+          expectedSequence = frame.sequence + 1;
           queue.push(frame.payload.publication);
           if (frame.payload.publication.event.kind === 'completed')
             ended = true;

@@ -31,6 +31,7 @@ enum Pending {
 }
 
 struct Inner {
+    generation: u64,
     child: Option<Child>,
     stdin: Option<ChildStdin>,
     pending: HashMap<String, Pending>,
@@ -103,8 +104,12 @@ fn stop_child(mut child: Child) {
     let _ = child.wait();
 }
 
-fn fail_pending(inner: &Arc<Mutex<Inner>>, code: &str) {
+fn fail_pending(inner: &Arc<Mutex<Inner>>, code: &str, generation: Option<u64>) {
     let mut state = lock(inner);
+    if generation.is_some_and(|generation| generation != state.generation) { return; }
+    // Retire this reader before releasing the lock to stop its process group.
+    // A replacement may start while the old reader is still winding down.
+    state.generation = state.generation.wrapping_add(1);
     for (request_id, pending) in state.pending.drain() {
         match pending {
             Pending::Single(sender) => { let _ = sender.send(Err(code.to_owned())); }
@@ -120,10 +125,11 @@ fn fail_pending(inner: &Arc<Mutex<Inner>>, code: &str) {
     }
 }
 
-fn route_frame(inner: &Arc<Mutex<Inner>>, frame: Value) -> Result<(), String> {
+fn route_frame(inner: &Arc<Mutex<Inner>>, generation: u64, frame: Value) -> Result<(), String> {
     let id = frame["requestId"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?.to_owned();
     let kind = frame["payload"]["kind"].as_str().ok_or("LOCAL_AI_INVALID_FRAME")?;
     let mut state = lock(inner);
+    if generation != state.generation { return Ok(()); }
     if kind == "canvas-request" && !state.pending.contains_key(&id) {
         if let Some(channel) = &state.canvas {
             channel.send(json!({"requestId":id,"request":frame["payload"]["request"]}))
@@ -151,7 +157,7 @@ fn route_frame(inner: &Arc<Mutex<Inner>>, frame: Value) -> Result<(), String> {
     Ok(())
 }
 
-fn read_stdout(inner: Arc<Mutex<Inner>>, mut output: impl Read) {
+fn read_stdout(inner: Arc<Mutex<Inner>>, generation: u64, mut output: impl Read) {
     let mut decoder = FrameDecoder::new();
     let mut chunk = [0u8; 16 * 1024];
     loop {
@@ -160,26 +166,26 @@ fn read_stdout(inner: Arc<Mutex<Inner>>, mut output: impl Read) {
             Ok(n) => match decoder.push(&chunk[..n]) {
                 Ok(frames) => {
                     for frame in frames {
-                        if route_frame(&inner, frame).is_err() {
-                            fail_pending(&inner, "LOCAL_AI_INVALID_FRAME");
+                        if route_frame(&inner, generation, frame).is_err() {
+                            fail_pending(&inner, "LOCAL_AI_INVALID_FRAME", Some(generation));
                             return;
                         }
                     }
                 }
-                Err(_) => { fail_pending(&inner, "LOCAL_AI_INVALID_FRAME"); return; }
+                Err(_) => { fail_pending(&inner, "LOCAL_AI_INVALID_FRAME", Some(generation)); return; }
             },
             Err(_) => break,
         }
     }
     let _ = decoder.finish();
-    fail_pending(&inner, "LOCAL_AI_PREMATURE_EOF");
+    fail_pending(&inner, "LOCAL_AI_PREMATURE_EOF", Some(generation));
 }
 
 impl LocalAiProcessState {
     pub fn new(root: PathBuf, data: PathBuf) -> Self {
         Self {
             root, data,
-            inner: Arc::new(Mutex::new(Inner { child: None, stdin: None, pending: HashMap::new(), canvas: None })),
+            inner: Arc::new(Mutex::new(Inner { generation: 0, child: None, stdin: None, pending: HashMap::new(), canvas: None })),
             next_request: AtomicU64::new(1),
         }
     }
@@ -206,14 +212,16 @@ impl LocalAiProcessState {
         let stdin = child.stdin.take().ok_or("LOCAL_AI_EXECUTOR_UNAVAILABLE")?;
         state.stdin = Some(stdin);
         state.child = Some(child);
+        state.generation = state.generation.wrapping_add(1);
+        let generation = state.generation;
         let inner = Arc::clone(&self.inner);
-        std::thread::spawn(move || read_stdout(inner, stdout));
+        std::thread::spawn(move || read_stdout(inner, generation, stdout));
         std::thread::spawn(move || { let mut sink = std::io::sink(); let _ = std::io::copy(&mut stderr, &mut sink); });
         Ok(())
     }
 
     pub fn shutdown(&self) {
-        fail_pending(&self.inner, "LOCAL_AI_UNAVAILABLE");
+        fail_pending(&self.inner, "LOCAL_AI_UNAVAILABLE", None);
     }
 
     fn request_id(&self) -> String {
@@ -282,8 +290,35 @@ mod tests {
 
     #[test]
     fn wrong_request_id_fails_closed() {
-        let inner = Arc::new(Mutex::new(Inner { child: None, stdin: None, pending: HashMap::new(), canvas: None }));
+        let inner = Arc::new(Mutex::new(Inner { generation: 1, child: None, stdin: None, pending: HashMap::new(), canvas: None }));
         let frame = json!({"version":1,"requestId":"foreign","sequence":0,"payload":{"kind":"ok"}});
-        assert_eq!(route_frame(&inner, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+        assert_eq!(route_frame(&inner, 1, frame), Err("LOCAL_AI_UNCORRELATED_FRAME".into()));
+    }
+
+    #[test]
+    fn retired_reader_cannot_fail_or_route_replacement_requests() {
+        let (sender, receiver) = mpsc::channel();
+        let mut pending = HashMap::new();
+        pending.insert("new-request".into(), Pending::Single(sender));
+        let inner = Arc::new(Mutex::new(Inner { generation: 2, child: None, stdin: None, pending, canvas: None }));
+        let stale_frame = json!({"version":1,"requestId":"new-request","sequence":0,"payload":{"kind":"ok"}});
+        assert!(route_frame(&inner, 1, stale_frame).is_ok());
+        fail_pending(&inner, "LOCAL_AI_PREMATURE_EOF", Some(1));
+        assert_eq!(lock(&inner).pending.len(), 1);
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn stopping_one_helper_tree_leaves_another_profile_running() {
+        let spawn_tree = || Command::new("/bin/sh")
+            .arg("-c").arg("/bin/sleep 30 & wait")
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .process_group(0).spawn().expect("spawn isolated process group");
+        let first = spawn_tree();
+        let mut second = spawn_tree();
+        stop_child(first);
+        let second_survived = second.try_wait().expect("inspect second helper").is_none();
+        stop_child(second);
+        assert!(second_survived, "closing one app must not stop another profile");
     }
 }
