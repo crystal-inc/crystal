@@ -86,21 +86,55 @@ export function selectionHasInstanceLayers(
   return false;
 }
 
-/** Resolve the exact selected targets once for target-aware renderer consumers. */
-export function resolveSelectedTargets(
+export interface SelectedTargetProjection {
+  /** Every existing selected target, in selection order, for property policy. */
+  readonly contexts: readonly EditTargetContext[];
+  /** Targets whose instance geometry must be projected for canvas consumers. */
+  readonly resolvedInstances: readonly ResolvedSceneTarget[];
+}
+
+/**
+ * Project selection properties without calculating world geometry for ordinary
+ * concrete nodes. Instance roots and virtual layers still use the canonical
+ * resolver so their effective variant properties and placement stay intact.
+ */
+function projectSelectedTargetsInner(
   selection: RendererSceneSelection,
-  input: {
-    readonly pageId: string;
-    readonly graph: SceneGraphLike;
-    readonly components: ComponentIndexReader;
-  },
-): ResolvedSceneTarget[] {
-  const resolved: ResolvedSceneTarget[] = [];
+  input: RendererSceneRead,
+  withContexts: boolean,
+): SelectedTargetProjection {
+  const contexts: EditTargetContext[] = [];
+  const resolvedInstances: ResolvedSceneTarget[] = [];
   for (const target of selection.targets.values()) {
+    if (target.kind === 'node') {
+      const node = input.graph.getNode(target.nodeId);
+      if (!node) continue;
+      if (!hasComponent(node, 'instance')) {
+        if (withContexts) contexts.push({ target, node });
+        continue;
+      }
+    }
     const value = countedResolveSceneTarget({ ...input, target });
-    if (value) resolved.push(value);
+    if (!value) continue;
+    resolvedInstances.push(value);
+    if (withContexts) contexts.push({ target, node: value.node });
   }
-  return resolved;
+  return { contexts, resolvedInstances };
+}
+
+export function projectSelectedTargets(
+  selection: RendererSceneSelection,
+  input: RendererSceneRead,
+): SelectedTargetProjection {
+  return projectSelectedTargetsInner(selection, input, true);
+}
+
+/** Geometry-only callers do not allocate property contexts for every node. */
+export function resolveSelectedInstanceTargets(
+  selection: RendererSceneSelection,
+  input: RendererSceneRead,
+): readonly ResolvedSceneTarget[] {
+  return projectSelectedTargetsInner(selection, input, false).resolvedInstances;
 }
 
 /** Effective instance roots keyed by their concrete selected node id. */
@@ -161,13 +195,6 @@ export function instanceEffectiveHitBox(
       ? null
       : resolved;
   };
-}
-
-/** Domain-policy contexts projected from an already resolved selection. */
-export function resolvedTargetContexts(
-  targets: readonly ResolvedSceneTarget[],
-): EditTargetContext[] {
-  return targets.map(({ target, node }) => ({ target, node }));
 }
 
 /** Local projection for hover chrome that currently draws concrete nodes. */
