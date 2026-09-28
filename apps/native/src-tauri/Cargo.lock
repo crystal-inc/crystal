@@ -801,6 +801,7 @@ version = "0.1.0"
 dependencies = [
  "atomic-write-file",
  "crystal-plugin-runtime-native",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",

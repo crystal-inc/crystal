@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { Route } from '@/navigation/routes';
@@ -35,7 +35,9 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
 
   switch (snapshot.status) {
     case 'authenticated':
-      return children;
+      // Every account owns its own catalog and document runtime. A direct
+      // account switch must release the previous account's providers.
+      return <Fragment key={snapshot.principal.userId}>{children}</Fragment>;
     case 'unauthenticated':
       return <AuthScreen route={route} />;
     case 'failed':

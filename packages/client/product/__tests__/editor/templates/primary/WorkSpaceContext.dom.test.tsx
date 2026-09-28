@@ -15,8 +15,18 @@ import {
 import { renderWithDoc } from '../../../_test-utils';
 
 const MODELS: readonly AgentModelSummary[] = [
-  { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
-  { id: 'claude-opus', displayName: 'Claude Opus' },
+  {
+    id: 'claude-sonnet',
+    displayName: 'Claude Sonnet',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  },
+  {
+    id: 'claude-opus',
+    displayName: 'Claude Opus',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  },
 ];
 
 function Harness({
