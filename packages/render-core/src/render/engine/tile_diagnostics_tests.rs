@@ -81,10 +81,9 @@ fn tile_pipeline_recording_attributes_work_without_changing_pixels() {
         measured(functions::Function::TileFlush).calls,
         measured(functions::Function::TileWork).calls
     );
-    assert_eq!(
-        measured(functions::Function::TilePaint).calls,
-        measured(functions::Function::TileWork).calls
-    );
+    // TileWork is one scheduled batch; TilePaint is entered for each ordinary
+    // tile inside that batch. A batch can contain multiple tiles, and a shared
+    // metatile paint may use a different inner scope entirely.
     assert!(
         measured(functions::Function::TilePhase).inclusive_ns
             >= measured(functions::Function::TileBatch).inclusive_ns

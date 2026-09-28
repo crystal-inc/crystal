@@ -90,8 +90,8 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// blur smears into a giant blob/circle). Capping the stretch here keeps
 /// re-tiling so the stretch stays small — once the live scale runs past 2×
 /// the baked scale, re-tile to the current scale even during the gesture. The
-/// in-motion re-bake is fast-mode (no shadows/blur), which ALSO clears the blur
-/// blobs until the settle re-bake restores them sharp.
+/// in-motion re-bake keeps effects; fast-mode only reduces edge AA. The bound
+/// prevents a stale blur from stretching into a larger blob during zoom.
 const MAX_BLIT_STRETCH: f32 = 2.0;
 
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
@@ -107,9 +107,8 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 /// INTERACTION FAST-MODE viewport SUSTAIN window (B1 flicker fix / hysteresis).
 /// How many CONSECUTIVE significant-viewport-motion frames must occur before
 /// viewport fast-mode engages. Requiring >1 means a single jittery frame of
-/// motion never drops effects (no flicker on a brief interaction); a continuous
-/// pan/zoom sweep crosses it within ~2 frames (~33 ms) so ARCH-2's heavy-scene
-/// zoom still drops effects and stays smooth. Presence gestures bypass this (a
+/// motion never changes edge AA on a brief interaction; a continuous
+/// pan/zoom sweep crosses it within ~2 frames (~33 ms). Presence gestures bypass this (a
 /// transform is unambiguous intent — see `fast_presence_this_frame`).
 const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
@@ -452,7 +451,8 @@ impl RenderState {
 
         // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
         // (a pan/zoom/drag just stopped) the cached VISIBLE tiles hold fast-mode
-        // pixels (no shadows/blur/AA). Re-bake them at full fidelity THIS frame —
+        // pixels (reduced edge AA; shadows and blur stay). Re-bake them at full
+        // fidelity THIS frame —
         // but KEEP the texture (drawn at the slightly-degraded detail) and
         // `mark_tile_dirty` so the schedule re-bakes IN PLACE, never blanking the
         // tile (B2). A zoom-band settle ALSO re-bakes these (the settle re-tile

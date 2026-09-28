@@ -7,6 +7,8 @@ const SCENE_SHORTCUTS = [
     label: scene.label,
   })),
   { sceneId: 'effects-2k', label: 'Effects · 2k' },
+  { sceneId: 'effects-layered-1k', label: 'Layer blur · 1k' },
+  { sceneId: 'effects-backdrop-500', label: 'Backdrop blur · 500' },
 ];
 
 /** Small route-only entry; importing devtools does not eagerly import the fixture builder. */
