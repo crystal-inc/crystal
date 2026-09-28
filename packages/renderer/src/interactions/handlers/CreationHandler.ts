@@ -74,6 +74,7 @@ import {
   publishAutoLayoutInsertion,
   type AutoLayoutInsertionPreview,
 } from '../../render-core/chrome/AutoLayoutInsertionPreview';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -805,10 +806,11 @@ export class CreationHandler extends BaseInputHandler {
    */
   private resolveParent(child: BaseNode | (() => BaseNode)): string | null {
     const graph = this.context.state.getGraph();
-    const candidateParentId = findCanvasInsertionTarget(this.context, {
-      x: this.startX,
-      y: this.startY,
-    });
+    const candidateParentId = findCanvasInsertionTarget(
+      this.context,
+      effectiveSceneGraph(graph, this.context.localScene),
+      { x: this.startX, y: this.startY },
+    );
     const candidateParent = candidateParentId
       ? graph.getNode(candidateParentId)
       : null;

@@ -16,6 +16,27 @@ import { createNode } from '@repo/engine/nodes';
  *  - drain clears (swap-and-clear), mirroring `getRecentChangedNodeIds()`.
  */
 describe('getRecentTouchedComponents', () => {
+  it('keeps x/y-only transform writes distinct from a size change across batches', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('rect');
+    graph.addNode(node);
+    graph.getRecentChangedNodeIds();
+
+    graph.updateComponent(node.id, 'transform', { x: 10 });
+    graph.updateComponent(node.id, 'transform', { y: 20 });
+    expect(graph.getRecentTransformPositionOnly().get(node.id)).toBe(true);
+    graph.getRecentChangedNodeIds();
+
+    graph.updateComponent(node.id, 'transform', { x: 30 });
+    graph.updateComponent(node.id, 'transform', { width: 200 });
+    expect(graph.getRecentTransformPositionOnly().get(node.id)).toBe(false);
+    graph.getRecentChangedNodeIds();
+
+    graph.updateComponent(node.id, 'transform', { x: 40 });
+    graph.getRecentChangedNodeIds();
+    expect(graph.getRecentTransformPositionOnly().size).toBe(0);
+  });
+
   it('a transform edit reports exactly {transform}', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });

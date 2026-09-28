@@ -8,13 +8,15 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents } from '../nodes/types';
-import { SYS_INDEX, SYS_PARENT_ID, componentPrefixOf } from './keys';
+import { SYS_INDEX, SYS_PARENT_ID, TRANSFORM_X, TRANSFORM_Y, componentPrefixOf } from './keys';
 
 export type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
 
 export interface ObserverBatch {
   readonly nodeOps: Map<string, NodeOp>;
   readonly touched: Map<string, Set<keyof NodeComponents>>;
+  /** True only when every transform key touched for this node was x or y. */
+  readonly transformPositionOnly: Map<string, boolean>;
   readonly parentChanges: Set<string>;
   readonly reparented: Map<
     string,
@@ -46,6 +48,7 @@ export function scanEvents(
     : events;
   const nodeOps = new Map<string, NodeOp>();
   const touched = new Map<string, Set<keyof NodeComponents>>();
+  const transformPositionOnly = new Map<string, boolean>();
   const parentChanges = new Set<string>();
   const reparented = new Map<
     string,
@@ -89,6 +92,13 @@ export function scanEvents(
 
     const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
     for (const key of event.changes.keys.keys()) {
+      if (key.startsWith('transform:')) {
+        const positionKey = key === TRANSFORM_X || key === TRANSFORM_Y;
+        transformPositionOnly.set(
+          nodeId,
+          (transformPositionOnly.get(nodeId) ?? true) && positionKey,
+        );
+      }
       if (key === SYS_PARENT_ID || key === SYS_INDEX) {
         parentChanges.add(nodeId);
         // Old parent: pre-batch shadow. New parent: freshly-written yNode.
@@ -126,6 +136,7 @@ export function scanEvents(
   return {
     nodeOps,
     touched,
+    transformPositionOnly,
     parentChanges,
     reparented,
     parentsWithReorder,

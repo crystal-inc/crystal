@@ -472,6 +472,40 @@ describe('DirtyTracker', () => {
     );
   });
 
+  it('keeps a later width edit from being classified as position-only', () => {
+    let version = 0;
+    const changed = new Set<string>();
+    const positionOnly = new Map<string, boolean>();
+    const graph = {
+      getVersion: () => version,
+      getRecentTouchedComponents: () =>
+        new Map([['node_1', new Set(['transform'])]]),
+      getRecentTransformPositionOnly: () => {
+        const out = new Map(positionOnly);
+        positionOnly.clear();
+        return out;
+      },
+      getRecentChangedNodeIds: () => {
+        const out = new Set(changed);
+        changed.clear();
+        return out;
+      },
+    };
+    const tracker = new DirtyTracker(mockProvider({ getGraph: () => graph as any }));
+    tracker.flush();
+
+    version = 1;
+    changed.add('node_1');
+    positionOnly.set('node_1', true);
+    tracker.poll();
+    version = 2;
+    changed.add('node_1');
+    positionOnly.set('node_1', false);
+    tracker.poll();
+
+    expect(tracker.flush().transformPositionOnly?.get('node_1')).toBe(false);
+  });
+
   it('does not populate nodeTouches for the __all__ sentinel (page switch)', () => {
     // Page switch = fresh graph reference → __all__. Even if the new graph's
     // touched getter would return entries, the page-switch path discards them

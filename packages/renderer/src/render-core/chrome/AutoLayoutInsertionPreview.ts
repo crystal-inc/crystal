@@ -112,13 +112,10 @@ interface CanvasInsertionTargetOptions {
  * effective affine; ordinary frames retain the existing point/overlap policy. */
 export function findCanvasInsertionTarget(
   context: SharedEngineContext,
+  graph: SceneGraphLike,
   point: Point,
   options: CanvasInsertionTargetOptions = {},
 ): string | null {
-  const graph = effectiveSceneGraph(
-    context.state.getGraph(),
-    context.localScene,
-  );
   const visit = (
     id: string,
     parentX: number,
