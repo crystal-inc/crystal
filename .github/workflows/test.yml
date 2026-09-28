@@ -120,6 +120,12 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
+      - name: Install native Skia link dependencies
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfreetype-dev libfontconfig1-dev
+
       - name: Test portable effects and Gaussian planning
         if: steps.scope.outputs.run == 'true'
         run: 'cargo test --manifest-path packages/render-core/Cargo.toml --locked --lib render::effects::'
