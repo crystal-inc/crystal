@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import {
-  asPureReference,
   defaultTargetsForToken,
   type BindingTarget,
   type TokenType,
@@ -13,12 +12,10 @@ import {
 import {
   sceneTargetKey,
   type ResolvedSceneTarget,
-  type SceneTarget,
 } from '@repo/engine/scene';
 import {
   setPropertySource,
   type ConsumerAddress,
-  type WorkspaceDoc,
 } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import { applyToken, isTokenApplied } from '@/features/editor/core/operations/values';
@@ -30,6 +27,7 @@ import {
   TOKEN_GEOMETRY_PROPAGATION,
 } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import { countNoun } from '../domain/countNoun';
+import { hasPropertySource } from '../domain/hasPropertySource';
 
 export interface ApplyResult {
   applied: number;
@@ -49,32 +47,6 @@ export interface ApplyOptions {
   target?: (node: BaseNode) => BindingTarget | undefined;
   /** Apply several explicit compatible targets in one labeled transaction. */
   targets?: readonly BindingTarget[];
-}
-
-export function hasPropertySource(
-  doc: WorkspaceDoc,
-  pageId: string,
-  sceneTarget: SceneTarget,
-  target: PropertySourceTarget,
-  tokenPath: string,
-): boolean {
-  if (target.kind !== 'composite') {
-    const source = doc.valueSourceIndex.getSource({
-      pageId,
-      sceneTarget,
-      bindingTarget: target,
-    });
-    return asPureReference(source?.source ?? '') === tokenPath;
-  }
-  return doc.valueSourceIndex
-    .getConsumersForSceneTarget(pageId, sceneTarget)
-    .some((address) => {
-      const source = doc.valueSourceIndex.getSource(address);
-      return (
-        source?.subField !== undefined &&
-        asPureReference(source.source) === tokenPath
-      );
-    });
 }
 
 /**
