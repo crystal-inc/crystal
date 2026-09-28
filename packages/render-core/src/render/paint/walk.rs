@@ -431,7 +431,7 @@ pub(super) fn paint_subtree_scope(
     // (children may overflow) keep the unbounded layer.
     // LEAF-SOLID FUSION (see fused_leaf_blur_sigma): the common blurred-chip
     // case skips the save_layer entirely — the σ rides the fill paint as a
-    // mask filter (exact for solid fills; analytic for the rect family).
+    // mask or image filter (exact coverage-color relation for solid fills).
     let fused_blur = if captures_source { None } else { fused_leaf_blur_sigma(s, is_container) };
     let blur_bounds = if !is_container || clips {
         let reach = crate::render::effects::painted_outset(s);

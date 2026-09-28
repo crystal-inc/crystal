@@ -681,9 +681,9 @@ pub(crate) fn tile_bleed_bucket(
 
 /// The bleed margin one shape's own visible effects claim, in local units.
 fn margin_claimed_by(pool: &ShapesPool, shape: &Shape) -> f32 {
-    // Reuse the paint walk's exact eligibility decision. A geometric mask
-    // evaluates its own source; only image/subtree filters read neighboring
-    // scratch pixels. Ancestor filters are still budgeted by the caller.
+    // Reuse the paint walk's exact eligibility decision. A fused fill filter
+    // evaluates that draw's geometry, not previously painted scratch pixels;
+    // subtree filters read neighboring scratch pixels. Ancestors still count.
     if crate::render::effects::fused_leaf_blur_sigma(shape, !pool.children_of(shape.id).is_empty())
         .is_some()
     {
