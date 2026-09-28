@@ -346,3 +346,123 @@ fn native_layer_blur_keeps_its_authored_radius_at_high_zoom() {
     executor.backend.poll();
     assert_eq!(executor.backend.bytes(), 0, "completed page retained textures");
 }
+
+fn large_layer_blur_scene(rotation: f32) -> ShapesPool {
+    let mut pool = ShapesPool::new();
+    pool.upsert(Shape {
+        id: 1,
+        w: 128.0,
+        h: 128.0,
+        rotation,
+        fills: vec![fill(0xec256aff), fill(0x6a9dd5ff)],
+        effects: vec![Effect {
+            kind: EffectKind::Blur,
+            visible: true,
+            radius: 400.0,
+            rgba: 0,
+            blend_mode: BlendMode::Normal,
+            offset: (0.0, 0.0),
+            spread: 0.0,
+        }],
+        ..Shape::default()
+    });
+    pool
+}
+
+#[test]
+fn native_layer_blur_with_multiple_fills_remains_visible_at_extreme_zoom() {
+    let mut metal = make_context().unwrap();
+    let pool = large_layer_blur_scene(0.0);
+    let plan = RegionPaintPlan::new(&std::collections::HashSet::from([1]), &pool);
+    let mut executor = CheckedExecutor {
+        backend: GaussianExecutor::new(metal.queue.clone(), VramBudget::desktop()).unwrap(),
+        identity: false,
+        calls: 0,
+    };
+    let info = ImageInfo::new((768, 768), ColorType::RGBA8888, AlphaType::Premul, None);
+    let mut alphas = Vec::new();
+    for scale in [1.0_f32, 2.0, 4.0, 8.0, 16.0] {
+        let viewport = Viewport {
+            scale,
+            ..Viewport::default()
+        };
+        let mut surface = offscreen_surface(&mut metal.skia, 768, 768).unwrap();
+        let calls_before = executor.calls;
+        executor.begin_frame();
+        assert_eq!(
+            paint_region_root_slice_with_effects(
+                surface.canvas(), (0, 0), 1, 1, 128, &pool, &Modifiers::new(), &viewport,
+                &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+                LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
+                &mut metal.skia, &mut executor,
+            ),
+            1
+        );
+        let mut bytes = vec![0; 768 * 768 * 4];
+        assert!(surface.read_pixels(&info, &mut bytes, 768 * 4, (0, 0)));
+        let sample = (16.0 * scale) as usize;
+        let alpha = bytes[(sample * 768 + sample) * 4 + 3];
+        assert!(executor.calls > calls_before, "blur at {scale}x missed the native executor");
+        assert!(alpha >= 5, "large layered blur vanished at {scale}x: {alpha}");
+        alphas.push(alpha);
+        executor.backend.poll();
+    }
+    let min = *alphas.iter().min().unwrap();
+    let max = *alphas.iter().max().unwrap();
+    assert!(max - min <= 3, "authored blur changed opacity with zoom: {alphas:?}");
+}
+
+#[test]
+fn large_layer_blur_has_the_same_pixels_across_tile_sizes_at_extreme_zoom() {
+    let mut metal = make_context().unwrap();
+    let viewport = Viewport {
+        scale: 16.0,
+        ..Viewport::default()
+    };
+    for rotation in [0.0, 17.0] {
+        let pool = large_layer_blur_scene(rotation);
+        let plan = RegionPaintPlan::new(&std::collections::HashSet::from([1]), &pool);
+        let mut executor = CheckedExecutor {
+            backend: GaussianExecutor::new(metal.queue.clone(), VramBudget::desktop()).unwrap(),
+            identity: false,
+            calls: 0,
+        };
+        let mut group = offscreen_surface(&mut metal.skia, 1280, 1280).unwrap();
+        executor.begin_frame();
+        assert_eq!(
+            paint_region_root_slice_with_effects(
+                group.canvas(), (0, 0), 2, 2, 128, &pool, &Modifiers::new(), &viewport,
+                &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+                LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
+                &mut metal.skia, &mut executor,
+            ),
+            1
+        );
+        for tile in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let mut single = offscreen_surface(&mut metal.skia, 768, 768).unwrap();
+            executor.begin_frame();
+            assert_eq!(
+                paint_region_root_slice_with_effects(
+                    single.canvas(), tile, 1, 1, 128, &pool, &Modifiers::new(), &viewport,
+                    &EmptyImageProvider, &EmptyInstanceProvider, &EmptyTextLayoutProvider,
+                    LodFlags::default(), false, Some(&plan), 0..1, u32::MAX, true,
+                    &mut metal.skia, &mut executor,
+                ),
+                1
+            );
+            let info = ImageInfo::new((768, 768), ColorType::RGBA8888, AlphaType::Premul, None);
+            let mut group_bytes = vec![0; 768 * 768 * 4];
+            let mut single_bytes = vec![0; 768 * 768 * 4];
+            assert!(group.read_pixels(&info, &mut group_bytes, 768 * 4, (tile.0 * 512, tile.1 * 512)));
+            assert!(single.read_pixels(&info, &mut single_bytes, 768 * 4, (0, 0)));
+            let max = group_bytes
+                .iter()
+                .zip(&single_bytes)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap();
+            assert!(max <= 3, "tile {tile:?} changed a large blur at {rotation}°: max pixel difference {max}");
+            executor.backend.poll();
+        }
+    }
+}
