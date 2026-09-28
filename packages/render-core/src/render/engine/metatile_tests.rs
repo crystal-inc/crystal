@@ -1923,6 +1923,105 @@ fn geometric_leaf_blur_keeps_its_authored_radius_across_zoom_and_dpr() {
 }
 
 #[test]
+fn background_blur_tile_matches_uncapped_export_across_zoom() {
+    use skia_safe::{Color, Matrix};
+    let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
+    let modifiers = Modifiers::new();
+    for radius in [8.0, 40.0, 80.0] {
+        for scale in [1.0, 4.0] {
+            let mut pool = ShapesPool::new();
+            let background = |id, x, w, rgba| Shape {
+                id,
+                x,
+                w,
+                h: 2048.0 / scale,
+                fills: vec![Fill {
+                    visible: true,
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    paint: Paint::Solid { rgba },
+                }],
+                ..Shape::default()
+            };
+            pool.upsert(background(1, 0.0, 768.0 / scale, 0x0000FFFF));
+            pool.upsert(background(2, 768.0 / scale, 1280.0 / scale, 0xFF0000FF));
+            pool.upsert(Shape {
+                id: 3,
+                x: 640.0 / scale,
+                y: 640.0 / scale,
+                w: 256.0 / scale,
+                h: 256.0 / scale,
+                fills: vec![Fill {
+                    visible: true,
+                    opacity: 1.0,
+                    blend_mode: BlendMode::Normal,
+                    paint: Paint::Solid { rgba: 0xFFFFFF80 },
+                }],
+                effects: vec![Effect {
+                    kind: EffectKind::BackgroundBlur,
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    radius,
+                    rgba: 0,
+                    offset: (0.0, 0.0),
+                    spread: 0.0,
+                }],
+                ..Shape::default()
+            });
+            let viewport = Viewport {
+                scale,
+                dpr: 1.0,
+                ..Viewport::default()
+            };
+            let mut reference = make_surface(&mut ctx, 2048, 2048);
+            reference.canvas().clear(Color::TRANSPARENT);
+            crate::render::paint::try_paint_export_root_slice(
+                reference.canvas(),
+                &pool,
+                &modifiers,
+                &EmptyImageProvider,
+                &EmptyInstanceProvider,
+                &EmptyTextLayoutProvider,
+                &[1, 2, 3],
+                &Matrix::scale((scale, scale)),
+                scale,
+            )
+            .unwrap();
+            let margin =
+                super::tile_bleed_bucket(&pool, &HashSet::from([1, 2, 3]), scale, &modifiers);
+            let mut scratch = make_surface(&mut ctx, 512 + margin * 2, 512 + margin * 2);
+            let mut tiled = make_surface(&mut ctx, 512, 512);
+            bake_tile_with_bleed(&mut scratch, &mut tiled, margin, |canvas| {
+                paint_tile(
+                    canvas,
+                    (1, 1),
+                    margin,
+                    &pool,
+                    &modifiers,
+                    &viewport,
+                    &EmptyImageProvider,
+                    &EmptyInstanceProvider,
+                    &EmptyTextLayoutProvider,
+                    LodFlags::default(),
+                    false,
+                    None,
+                );
+            });
+            ctx.flush_and_submit();
+            let a = read_tile(&mut tiled);
+            let mut b = vec![0; 512 * 512 * 4];
+            let info = ImageInfo::new((512, 512), ColorType::RGBA8888, AlphaType::Premul, None);
+            assert!(reference.read_pixels(&info, &mut b, 512 * 4, (512, 512)));
+            let peak = a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(
+                peak <= 1,
+                "background blur must keep its authored radius at zoom {scale} (radius {radius}, bleed {margin}, max channel error {peak})"
+            );
+        }
+    }
+}
+
+#[test]
 fn geometric_blur_does_not_remove_sampling_support_of_other_filters() {
     use crate::scene::shape::Kind;
     let blur = Effect {

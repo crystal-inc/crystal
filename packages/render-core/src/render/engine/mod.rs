@@ -658,21 +658,30 @@ impl RenderState {
     }
 }
 
-/// The bounded per-bucket bleed scratch pool (audit BLOK 4 / P1): one lazily
-/// allocated 1×1 surface and one 2×2 surface per non-zero bleed bucket. The
+const RETAINED_BLEED_BUCKETS: usize = 2;
+
+/// Bounded bleed scratch pool. The two common margins keep their own surfaces;
+/// wider blurs share one replaceable slot per region size so zooming through
+/// large margins does not retain a surface for every visited zoom band. The
 /// first use pays allocation; blur-free sessions allocate nothing. Ownership
 /// stays with `RenderState`, so every surface drops with its renderer.
 #[derive(Default)]
 pub(super) struct BleedScratches {
-    /// Indexed in lockstep with `bleed::BLEED_BUCKETS`.
-    by_bucket: [Option<Surface>; crate::render::bleed::BLEED_BUCKETS.len()],
-    /// Owner-scoped and strictly bounded: at most one 2×2 scratch per finite
-    /// bleed bucket. Surfaces drop with `RenderState`; no document/id key can
-    /// grow this storage and no explicit teardown path can be missed.
-    groups_2x2: [Option<Surface>; crate::render::bleed::BLEED_BUCKETS.len()],
+    /// Slots 0/1 retain the common 64/128 margins; slot 2 replaces its surface
+    /// whenever the requested margin changes. A slot carries its own size so a
+    /// 512-margin surface cannot accidentally be reused for a 1024-margin bake.
+    by_bucket: [Option<(i32, Surface)>; RETAINED_BLEED_BUCKETS + 1],
+    groups_2x2: [Option<(i32, Surface)>; RETAINED_BLEED_BUCKETS + 1],
 }
 
 impl BleedScratches {
+    fn slot(bucket: i32) -> Option<usize> {
+        crate::render::bleed::BLEED_BUCKETS
+            .iter()
+            .position(|&b| b == bucket)
+            .map(|index| index.min(RETAINED_BLEED_BUCKETS))
+    }
+
     /// The scratch for `bucket` (one of `BLEED_BUCKETS`), allocating on first
     /// use. `None` on GPU alloc failure — the caller falls back to the direct
     /// tile bake (a possible faint blur seam beats a skipped tile).
@@ -681,14 +690,13 @@ impl BleedScratches {
         ctx: &mut gpu::DirectContext,
         bucket: i32,
     ) -> Option<&mut Surface> {
-        let slot = crate::render::bleed::BLEED_BUCKETS
-            .iter()
-            .position(|&b| b == bucket)?;
-        if self.by_bucket[slot].is_none() {
+        let slot = Self::slot(bucket)?;
+        if self.by_bucket[slot].as_ref().map(|(size, _)| *size) != Some(bucket) {
             let px = crate::render::bleed::bleed_surface_px(bucket);
-            self.by_bucket[slot] = alloc_render_target(ctx, px, px);
+            self.by_bucket[slot] =
+                alloc_render_target(ctx, px, px).map(|surface| (bucket, surface));
         }
-        self.by_bucket[slot].as_mut()
+        self.by_bucket[slot].as_mut().map(|(_, surface)| surface)
     }
 
     pub(super) fn get_2x2(
@@ -696,14 +704,13 @@ impl BleedScratches {
         ctx: &mut gpu::DirectContext,
         bucket: i32,
     ) -> Option<&mut Surface> {
-        let slot = crate::render::bleed::BLEED_BUCKETS
-            .iter()
-            .position(|&b| b == bucket)?;
-        if self.groups_2x2[slot].is_none() {
+        let slot = Self::slot(bucket)?;
+        if self.groups_2x2[slot].as_ref().map(|(size, _)| *size) != Some(bucket) {
             let px = 2 * crate::tiles::grid::TILE_SIZE as i32 + 2 * bucket;
-            self.groups_2x2[slot] = alloc_render_target(ctx, px, px);
+            self.groups_2x2[slot] =
+                alloc_render_target(ctx, px, px).map(|surface| (bucket, surface));
         }
-        self.groups_2x2[slot].as_mut()
+        self.groups_2x2[slot].as_mut().map(|(_, surface)| surface)
     }
 }
 

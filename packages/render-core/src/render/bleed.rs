@@ -21,7 +21,7 @@ use skia_safe::{
     Surface,
 };
 
-/// The historical fixed per-side bleed margin, in device pixels — now the MID
+/// The historical fixed per-side bleed margin, in device pixels — now a common
 /// bucket of the adaptive ladder (see `bleed_bucket_for`). Kept as the default
 /// the correctness probes (phantom / unit tests) bake with.
 pub const EFFECT_BLEED_PX: i32 = 128;
@@ -43,24 +43,18 @@ pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 ///
 ///   * `0` — no layer blur in reach → paint STRAIGHT into the tile surface
 ///     (no scratch, no copy-back; the overwhelmingly common tile).
-///   * `64 / 128` — the smallest bucket covering the need; one lazily
-///     allocated scratch per bucket. Need > 128 CLAMPS to 128 (the historical
-///     fixed margin): a layer blur whose 6σ sample extent exceeds 128 device px
-///     may still seam faintly at a tile edge — the pre-adaptive status quo,
-///     accepted v1 limit. A 256 bucket (1024² scratch) was measured TWICE and
-///     REJECTED both times — the second run (2026-07-04) with a properly
-///     POOLED third slot, which EXPLAINED the once-mysterious cliff: the cost
-///     is the QUADRATIC painted-area growth, not a Skia anomaly. The padded
-///     relevant re-query at margin 256 paints (512+2·256)²/(512+2·128)² ≈
-///     1.78× the pixels of the 128 scratch — content paint AND the blur pass
-///     both scale with that area, compounding on dense scenes (heavy-mixed
-///     ZOOM: 2.7× per-tile, Δp95 +61% on effects-2k). All that buys is a
-///     faint seam fix for blurs whose 6σ exceeds 128 device px — where the
-///     tile is one smear anyway, so the clamp stays.
-pub const BLEED_BUCKETS: [i32; 2] = [64, 128];
+///   * `64 / 128 / 256 / 512 / 1024` — the smallest bucket covering the need.
+///     The first two are retained independently; wider margins share a single
+///     replaceable scratch slot. Applying a wider margin to EVERY tile was
+///     measured and rejected (dense-scene zoom Δp95 +61%); selecting it only
+///     where the effect actually requires it preserves the common path. Above
+///     1024 device px the margin remains bounded, and the filter σ is capped
+///     to the pixels actually available in that scratch.
+pub const BLEED_BUCKETS: [i32; 5] = [64, 128, 256, 512, 1024];
 
 /// The smallest bleed bucket covering `need_px` (a layer-blur sample extent in
-/// device px): `0` when no blur is in reach, else 64/128/256 (clamped).
+/// device px): `0` when no blur is in reach, else the smallest available
+/// bucket (clamped at 1024).
 ///
 /// SUB-DEVICE-PIXEL GATE: a need below one device pixel cannot produce a
 /// visible seam, and returning a bucket for it is actively harmful — the walk

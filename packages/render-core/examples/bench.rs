@@ -173,6 +173,8 @@ mod metal_bench {
         "rects-50k",
         "text-5k",
         "effects-2k",
+        "effects-layered-1k",
+        "effects-backdrop-500",
         "instances-1k",
         "flat-100k",
         "real-file",
