@@ -3992,3 +3992,82 @@ fn layer_blur_source_preserves_child_effects_clips_and_opacity_without_scene_mut
         assert_eq!(pool.get(1).unwrap().opacity, 0.57);
     }
 }
+
+#[test]
+fn nested_backdrop_reads_prior_siblings_but_not_later_siblings() {
+    use crate::render::{EmptyImageProvider, EmptyInstanceProvider, EmptyTextLayoutProvider};
+    use skia_safe::Matrix;
+
+    fn sample(with_prior: bool, with_later: bool) -> [u8; 4] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(rect(1, 0, 0.0, 0.0, 64.0, 128.0, 0x123CC8FF));
+        pool.upsert(rect(2, 0, 64.0, 0.0, 64.0, 128.0, 0xE68C1EFF));
+
+        // Opacity and clipping keep this frame one non-sliceable paint scope.
+        // A future backdrop-prefix planner must stop inside it, immediately
+        // before node 5, without losing the frame's active layer and clip.
+        let mut group = frame(3, 0, 0.0, 0.0, 128.0, 128.0, 0);
+        group.opacity = 0.7;
+        group.clip_content = true;
+        pool.upsert(group);
+        if with_prior {
+            pool.upsert(rect(4, 3, 50.0, 32.0, 24.0, 64.0, 0xFF0000FF));
+        }
+        let mut pane = rect(5, 3, 40.0, 32.0, 48.0, 64.0, 0xFFFFFF33);
+        pane.effects.push(Effect {
+            kind: EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
+            visible: true,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 20.0,
+            spread: 0.0,
+        });
+        pool.upsert(pane);
+        if with_later {
+            // Outside the pane, but within the blur kernel's reach. It must
+            // never enter the pane's already-painted backdrop source.
+            pool.upsert(rect(6, 3, 90.0, 32.0, 20.0, 64.0, 0x00FF00FF));
+        }
+
+        let mut surface = surfaces::raster_n32_premul((128, 128)).unwrap();
+        surface.canvas().clear(skia_safe::Color::TRANSPARENT);
+        try_paint_export_root_slice(
+            surface.canvas(),
+            &pool,
+            &Modifiers::new(),
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            &[1, 2, 3],
+            &Matrix::new_identity(),
+            1.0,
+        )
+        .unwrap();
+        let info = skia_safe::ImageInfo::new(
+            (128, 128),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Premul,
+            None,
+        );
+        let mut pixels = vec![0; 128 * 128 * 4];
+        assert!(surface.read_pixels(&info, &mut pixels, 128 * 4, (0, 0)));
+        let offset = (64 * 128 + 82) * 4;
+        pixels[offset..offset + 4].try_into().unwrap()
+    }
+
+    let prior_and_later = sample(true, true);
+    let prior_only = sample(true, false);
+    let neither = sample(false, false);
+    assert_eq!(
+        prior_and_later, prior_only,
+        "a later sibling outside the pane must not change its backdrop pixels"
+    );
+    assert!(
+        prior_only[..3]
+            .iter()
+            .zip(&neither[..3])
+            .any(|(a, b)| a.abs_diff(*b) > 5),
+        "a prior sibling must contribute to the nested pane's blurred backdrop"
+    );
+}
