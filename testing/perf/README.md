@@ -575,15 +575,15 @@ against `mixed-1506` and `mixed-4506` (a ~2.99x node-count separation —
 | Metric | Script | Expected | Measured ratio |
 | --- | --- | --- | --- |
 | `effectiveSceneGraph` | `marquee` | `O(1)` | `12 / 12` = 1.000 |
-| `resolveSceneTarget` | `hover` | `O(1)` | `90 / 90` = 1.000 |
+| `resolveSceneTarget` | `resize` | `O(1)` | `5 / 5` = 1.000 |
 | `framesSignalled` | `pan` | `O(1)` | `12 / 12` = 1.000 |
 
 All three are genuinely flat, not merely within a wide tolerance — `tolerance:
-1.3` on every gate. `mixed-15006` is deliberately excluded from the committed
-gates: it costs 25–55s to operate on PER SCRIPT in this headless jsdom
-harness, and a
-committed gate that runs on every `pnpm --filter @repo/perf test` invocation
-has to stay in the single-digit-seconds range to be worth running by default.
+1.3` on every gate. Resize replaces hover for the resolver gate because the
+parent-entry fast path now correctly handles every hit in the hover script
+without calling that resolver. `mixed-15006` is deliberately excluded from the
+committed gates: even after batched scene loading, adding it to every scaling
+gate would materially lengthen each `pnpm --filter @repo/perf test` run.
 `marquee.json` and `hover.json` both carry their OWN baked `scene` field
 pointing at a specific size (`mixed-15006` and `mixed-4506` respectively) —
 `runScenario`'s `scene` and `script` are independent parameters, and a
@@ -630,8 +630,9 @@ not merely re-measured:
   contradicted: `MarqueeInteraction` DOES call
   `spatialIndex.search(marqueeBounds)` for candidate selection
   (`packages/renderer/src/interactions/gestures/MarqueeInteraction.ts`).
-- The `hover`/`resolveSceneTarget` gate (flat, `90 / 90`) was never a fair
-  contrast either: a point hit test structurally resolves at most ONE
+- The former `hover`/`resolveSceneTarget` gate (flat, `90 / 90` before the
+  parent-entry fast path made it zero) was never a fair contrast either: a
+  point hit test structurally resolves at most ONE
   target regardless of scene size, so it could never have shown this
   confound even if marquee's selected-fraction problem were fixed.
 
@@ -910,8 +911,8 @@ Options:
                    each script's own declared scene. Repeatable — with
                    multiple values, every selected script runs against
                    every given scene. This is the deliberately OPT-IN
-                   expensive path: mixed-15006 costs 25-55s PER SCRIPT in
-                   this headless harness.
+                   expensive path: large scenes add seconds per script even
+                   with batched scene loading.
   --repeat <n>     Run each (script, scene) pair n times and report
                    wall-clock timing (totalMs/meanMs) alongside the
                    counters. Timing is a human signal only — never gated,
