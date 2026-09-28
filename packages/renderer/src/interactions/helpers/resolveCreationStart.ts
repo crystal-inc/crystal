@@ -10,6 +10,7 @@ import {
 } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import { findCanvasInsertionTarget } from '../../render-core/chrome/AutoLayoutInsertionPreview';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
 /** Resolve insertion and alignment together, after the raw press activates a drag. */
 export function resolveCreationStart(
@@ -19,15 +20,16 @@ export function resolveCreationStart(
   bypass: boolean,
 ): { anchor: Point; parentId: string | null; guides: SnapLine[] } {
   const graph = context.state.getGraph();
+  const insertionGraph = effectiveSceneGraph(graph, context.localScene);
   const threshold = getObjectSnapThreshold(context.state.getViewport());
-  const accepts = (parent: BaseNode, effectiveGraph: typeof graph) =>
+  const accepts = (parent: BaseNode, effectiveGraph: typeof insertionGraph) =>
     canAcceptChildInGraph(effectiveGraph, parent, child);
-  const containingParentId = findCanvasInsertionTarget(context, rawStart, {
+  const containingParentId = findCanvasInsertionTarget(context, insertionGraph, rawStart, {
     accepts,
   });
   const parentId =
     containingParentId ??
-    findCanvasInsertionTarget(context, rawStart, {
+    findCanvasInsertionTarget(context, insertionGraph, rawStart, {
       pointTolerance: bypass ? 0 : threshold,
       accepts,
     });

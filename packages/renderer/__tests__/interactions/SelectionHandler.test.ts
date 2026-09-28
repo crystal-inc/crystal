@@ -77,6 +77,11 @@ import {
   nodeIdsFromTargets,
   nodeSelection,
 } from '../_sceneSelection';
+import {
+  beginInteractionOps,
+  drainInteractionOps,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 
 function makeProvider(
   graph: SceneGraph,
@@ -2340,6 +2345,23 @@ describe('SelectionHandler — Escape cancels visible gestures', () => {
 });
 
 describe('SelectionHandler Auto Layout spacing', () => {
+  it('starts a spacing edit from the already resolved press state', async () => {
+    const t = spacing();
+    setInteractionCostRecording(true);
+    beginInteractionOps();
+    await send(t, 'pointerdown', 410, 500);
+    const ops = drainInteractionOps();
+    setInteractionCostRecording(false);
+
+    // The arbitration result is handed to the spacing gesture. Resolving it
+    // again inside the gesture used to add a fifth projected scene here.
+    expect(ops.effectiveSceneGraph ?? 0).toBe(4);
+    expect(t.handler.autoLayoutPointer?.activeHit?.handle.id).toBe(
+      'padding:left',
+    );
+    t.handler.destroy();
+  });
+
   function spacing(
     gap = 20,
     direction: 'horizontal' | 'vertical' = 'horizontal',

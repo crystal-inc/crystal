@@ -186,6 +186,18 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
 export class ChromeProducer {
   private readonly contourCache = new HoverContourCache();
   private readonly cacheScope = createCacheScope();
+  private readonly utf8Encoder = new TextEncoder();
+  private readonly textBytes = this.cacheScope.boundedMap<string, Uint8Array>(
+    2048,
+  );
+  private readonly encodeText = (text: string): Uint8Array => {
+    const cached = this.textBytes.get(text);
+    if (cached) return cached;
+    const bytes = this.utf8Encoder.encode(text);
+    // One unusually long name must not pin an unbounded blob for this editor.
+    if (bytes.length <= 512) this.textBytes.set(text, bytes);
+    return bytes;
+  };
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
   /**
@@ -277,7 +289,6 @@ export class ChromeProducer {
   build(dirty?: DirtyFlags): FlatChromeState {
     const ctx = this.context;
     const sceneSelection = ctx.state.getSelection();
-    const selectedIds = new Set(selectedNodeIds(sceneSelection));
     const hoveredId = hoveredNodeId(sceneSelection);
     const { dropTargetFrameId } = sceneSelection;
     const graph = ctx.state.getGraph();
@@ -318,6 +329,12 @@ export class ChromeProducer {
      * next frame simply finds nothing in flight.
      */
     const moveActive = local?.kind === 'drag';
+    // The move profile hides every selection control. Keep the destination
+    // highlight below, but do not resolve and project thousands of selected
+    // targets whose records the profile will discard.
+    const selectedIds = moveActive
+      ? new Set<string>()
+      : new Set(selectedNodeIds(sceneSelection));
     // Which selection controls this gesture shows, from the one exhaustive
     // gesture → profile statement. `undefined` for the gestures that change
     // nothing, which is a stated answer there rather than a fall-through here.
@@ -328,7 +345,9 @@ export class ChromeProducer {
       graph: resolvedGraph,
       components: ctx.state.getComponentIndex(),
     };
-    const resolvedTargets = resolveSelectedTargets(sceneSelection, sceneRead);
+    const resolvedTargets = moveActive
+      ? []
+      : resolveSelectedTargets(sceneSelection, sceneRead);
     const resolvedNodeTargets = resolvedInstanceRootTargets(resolvedTargets);
     const targetContexts =
       resolvedTargets.length > 0
@@ -708,7 +727,7 @@ export class ChromeProducer {
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */
   serialize(dirty?: DirtyFlags): Uint8Array {
-    return serializeChrome(this.build(dirty));
+    return serializeChrome(this.build(dirty), this.encodeText);
   }
 
   /**

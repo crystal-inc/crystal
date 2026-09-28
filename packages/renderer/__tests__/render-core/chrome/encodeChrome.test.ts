@@ -221,6 +221,23 @@ describe('encodeChrome', () => {
     expect(end).toBe(measureChrome(state));
   });
 
+  it('writes identical bytes when sizing and writing reuse encoded text', () => {
+    const state = fullState();
+    const cache = new Map<string, Uint8Array>();
+    let encodes = 0;
+    const textBytes = (text: string): Uint8Array => {
+      const hit = cache.get(text);
+      if (hit) return hit;
+      encodes += 1;
+      const bytes = utf8.encode(text);
+      cache.set(text, bytes);
+      return bytes;
+    };
+    expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
+    expect(serializeChrome(state, textBytes)).toEqual(serializeChrome(state));
+    expect(encodes).toBe(new Set([...state.labels.map((label) => label.text), ...state.cursors.map((cursor) => cursor.name)]).size);
+  });
+
   it('header carries counts, flags, theme, and colors', () => {
     const state = fullState();
     const bytes = serializeChrome(state);

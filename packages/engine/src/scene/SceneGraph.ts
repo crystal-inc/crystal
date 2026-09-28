@@ -309,8 +309,8 @@ export class SceneGraph {
    * `DirtyTracker`, which runs on the next rAF tick) sees every mutation
    * even if several batches fired between polls.
    *
-   * Side effect: also clears the touched-components accumulator (see
-   * `getRecentTouchedComponents`).
+   * Side effect: also clears the touched-component and precise transform
+   * accumulators. Drain either before changed ids when needed.
    */
   getRecentChangedNodeIds(): ReadonlySet<string> {
     return this.recentChanges.drainChangedNodeIds();
@@ -335,6 +335,10 @@ export class SceneGraph {
     ReadonlySet<keyof NodeComponents>
   > {
     return this.recentChanges.drainTouchedComponents();
+  }
+
+  getRecentTransformPositionOnly(): ReadonlyMap<string, boolean> {
+    return this.recentChanges.drainTransformPositionOnly();
   }
 
   // --- Writes ---
@@ -808,6 +812,10 @@ export class SceneGraph {
           // drains. Only the `'touched'` op populates this; structural ops
           // stay absent (= full update signal).
           this.recentChanges.recordTouched(id, prefixes);
+          this.recentChanges.recordTransformPositionOnly(
+            id,
+            batch.transformPositionOnly.get(id),
+          );
           break;
         }
         default:

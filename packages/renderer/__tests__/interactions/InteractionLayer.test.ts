@@ -217,6 +217,7 @@ function context(options: ContextOptions = {}) {
     requestRender: () => {
       renderRequests += 1;
     },
+    getPlugin: () => undefined,
     keyboard: {
       onKeydown: (next: (event: KeyboardEvent) => void) => {
         keydownListener = next;
