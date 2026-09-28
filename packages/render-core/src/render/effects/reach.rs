@@ -30,7 +30,7 @@
 use crate::render::arrows::ARROWHEAD_LENGTH;
 use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
 
-use super::registry::{reach_contribution, wraps_subtree, ReachContribution};
+use super::registry::{claims_bleed_margin, reach_contribution, wraps_subtree, ReachContribution};
 use crate::scene::shape::{Kind, Shape};
 
 /// A Gaussian blur's write extent past the silhouette: 3σ at σ = radius/2 (see
@@ -39,6 +39,97 @@ use crate::scene::shape::{Kind, Shape};
 #[inline]
 fn blur_write_reach(radius: f32) -> f32 {
     radius * 1.5
+}
+
+#[cfg(test)]
+mod support_tests {
+    use super::*;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+
+    fn effect(kind: EffectKind, radius: f32, offset: (f32, f32)) -> Effect {
+        Effect {
+            kind,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0,
+            offset,
+            radius,
+            spread: 0.0,
+        }
+    }
+
+    #[test]
+    fn sequential_blurs_add_support_after_the_union_of_body_effects() {
+        let shape = Shape {
+            effects: vec![
+                effect(EffectKind::Blur, 10.0, (0.0, 0.0)),
+                effect(EffectKind::DropShadow, 4.0, (50.0, -7.0)),
+                effect(EffectKind::Blur, 20.0, (0.0, 0.0)),
+                effect(EffectKind::DropShadow, 2.0, (-8.0, 10.0)),
+            ],
+            ..Shape::default()
+        };
+        assert_eq!(
+            body_painted_outset_per_side(&shape),
+            [11.0, 13.0, 56.0, 13.0]
+        );
+        assert_eq!(subtree_effect_outset_per_side(&shape), [45.0; 4]);
+        assert_eq!(painted_outset_per_side(&shape), [56.0, 58.0, 101.0, 58.0]);
+        assert_eq!(filter_sample_reach(&shape), 90.0);
+    }
+
+    #[test]
+    fn hidden_and_zero_blurs_have_no_support() {
+        let mut hidden = effect(EffectKind::Blur, 100.0, (0.0, 0.0));
+        hidden.visible = false;
+        let shape = Shape {
+            effects: vec![
+                hidden,
+                effect(EffectKind::Blur, 0.0, (0.0, 0.0)),
+                effect(EffectKind::Blur, 8.0, (0.0, 0.0)),
+            ],
+            ..Shape::default()
+        };
+        assert_eq!(subtree_effect_outset_per_side(&shape), [12.0; 4]);
+    }
+
+    #[test]
+    fn backdrop_support_feeds_the_subtree_filters_without_stacking_backdrops() {
+        let shape = Shape {
+            effects: vec![
+                effect(EffectKind::BackgroundBlur, 8.0, (0.0, 0.0)),
+                effect(EffectKind::BackgroundBlur, 12.0, (0.0, 0.0)),
+                effect(EffectKind::Blur, 12.0, (0.0, 0.0)),
+            ],
+            ..Shape::default()
+        };
+        assert_eq!(filter_sample_reach(&shape), 72.0);
+        assert_eq!(painted_outset_per_side(&shape), [18.0; 4]);
+    }
+
+    #[test]
+    fn layer_blur_wraps_the_entire_text_stroke_support() {
+        use crate::scene::paint_data::{Paint, Stroke, StrokeCap};
+        let shape = Shape {
+            kind: Kind::Text,
+            strokes: vec![Stroke {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                position: StrokePosition::Center,
+                cap: StrokeCap::Butt,
+                opacity: 1.0,
+                width: 8.0,
+                dash: vec![],
+                dash_phase: 0.0,
+                paint: Paint::Solid { rgba: 0xFFFFFFFF },
+                border_contour: None,
+            }],
+            effects: vec![effect(EffectKind::Blur, 10.0, (0.0, 0.0))],
+            ..Shape::default()
+        };
+        assert_eq!(body_painted_outset_per_side(&shape), [8.0; 4]);
+        assert_eq!(painted_outset_per_side(&shape), [23.0; 4]);
+    }
 }
 
 /// Per-side painted reach in LOCAL units — `[left, top, right, bottom]`: how far
@@ -52,7 +143,8 @@ fn blur_write_reach(radius: f32) -> f32 {
 ///   over visible drop shadows. The offset is LOCAL (it rides inside the
 ///   node's matrix scope), so callers inflate the LOCAL rect BEFORE mapping
 ///   to a world AABB — under rotation the shadow rotates with the node.
-/// * **layer blur** — symmetric `1.5·radius` on every side (it wraps the
+/// * **layer blur** — symmetric `1.5·radius` on every side, summed over
+///   sequential filters and added after the complete body reach (it wraps the
 ///   node's whole scope).
 /// * **inner shadow / backgroundBlur** — 0 outward: an inner shadow is
 ///   SrcIn-clipped to the silhouette, and a backdrop filter draws only inside
@@ -63,10 +155,9 @@ fn blur_write_reach(radius: f32) -> f32 {
 /// * **text-stroke / arrowhead reach** — uniform, folded by max (see
 ///   [`painted_outset`]'s doc).
 ///
-/// KNOWN v1 LIMIT (unchanged): the reach is PER-NODE. A layer blur on a
-/// container pads the container's own box only — a child protruding far
-/// outside a blurred non-clipping frame can bleed its blur past the padded
-/// bounds.
+/// This is the shape's own LOCAL reach. Hierarchical indexing adds the
+/// transformed ancestor filter support to every descendant's painted bounds;
+/// callers must not use this value alone for a complete subtree footprint.
 pub fn painted_outset_per_side(shape: &Shape) -> [f32; 4] {
     painted_outset_per_side_where(shape, |_| true, true)
 }
@@ -82,6 +173,21 @@ pub fn body_painted_outset_per_side(shape: &Shape) -> [f32; 4] {
 /// node's stroke/body reach. Apply this once to the union of body + descendants.
 pub fn subtree_effect_outset_per_side(shape: &Shape) -> [f32; 4] {
     painted_outset_per_side_where(shape, wraps_subtree, false)
+}
+
+/// Sample support for the node's filter chain, in local units. Subtree filters
+/// compose sequentially; backdrop filters select their widest radius and then
+/// feed that same subtree chain. The tile scratch covers output and input
+/// support (6σ), twice the Gaussian's write support.
+pub(crate) fn filter_sample_reach(shape: &Shape) -> f32 {
+    let subtree = 2.0 * subtree_effect_outset_per_side(shape)[0];
+    let backdrop = shape
+        .effects
+        .iter()
+        .filter(|effect| effect.visible && claims_bleed_margin(effect) && !wraps_subtree(effect))
+        .map(|effect| 2.0 * blur_write_reach(effect.radius.max(0.0)))
+        .fold(0.0_f32, f32::max);
+    subtree + backdrop
 }
 
 fn painted_outset_per_side_where(
@@ -103,8 +209,10 @@ fn painted_outset_per_side_where(
         stroke_outset = stroke_outset.max(outset);
     }
 
-    // [left, top, right, bottom] effect write-extent, max over visible effects.
+    // Shadows are independent paint branches: union their support. Layer
+    // filters compose sequentially around that union, so their support adds.
     let mut fx = [0.0_f32; 4];
+    let mut filter_reach = 0.0;
     for effect in shape
         .effects
         .iter()
@@ -122,10 +230,7 @@ fn painted_outset_per_side_where(
                 fx[3] = fx[3].max((dy + grow).max(0.0));
             }
             ReachContribution::UniformBlurTail => {
-                let reach = blur_write_reach(effect.radius);
-                for side in &mut fx {
-                    *side = side.max(reach);
-                }
+                filter_reach += blur_write_reach(effect.radius.max(0.0));
             }
             // Confined to the silhouette: an inner shadow is clipped into it and
             // a backdrop filter draws only inside it. A backdrop filter READS
@@ -176,7 +281,7 @@ fn painted_outset_per_side_where(
         }
     }
 
-    reach
+    reach.map(|side| side + filter_reach)
 }
 
 /// Scalar painted reach: the max over [`painted_outset_per_side`]'s four sides.

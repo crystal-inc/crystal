@@ -505,6 +505,24 @@ describe('SceneGraph MVP', () => {
   });
 
   describe('subscribeAll', () => {
+    it('classifies only pure transform batches as transform-only', () => {
+      const { graph } = freshGraph();
+      const batches: boolean[] = [];
+      graph.subscribeAll((_dirty, info) => batches.push(info.transformOnly));
+
+      graph.addNode(makeRect('a'));
+      graph.updateComponent('a', 'transform', { x: 5 });
+      graph.updateNode('a', { name: 'Renamed' });
+      graph.updateComponent('a', 'appearance', { opacity: 0.5 });
+      graph.batchUpdate(() => {
+        graph.updateComponent('a', 'transform', { x: 6 });
+        graph.updateComponent('a', 'appearance', { opacity: 0.6 });
+      });
+      graph.removeNode('a');
+
+      expect(batches).toEqual([false, true, false, false, false, false]);
+    });
+
     it('fires once per observer batch with all dirty ids', () => {
       const { graph } = freshGraph();
       const cb = vi.fn();

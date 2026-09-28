@@ -7,7 +7,7 @@ import type {
 import type { KeyboardEmitter } from './KeyboardEmitter';
 import type { PresenceProvider } from './PresenceProvider';
 import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
-import type { LocalScene } from '@repo/engine/scene';
+import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
 import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 import type { TextCreationProperties } from '@repo/engine/nodes';
@@ -86,6 +86,13 @@ export interface SharedEngineContext {
    * O(n) brute-force scan over every node.
    */
   spatialIndex: SpatialIndex;
+  /** Broad-phase boxes for canvas insertion, including the unrotated frame box
+   * used by its exact drop policy. Maintained by SpatialIndexSystem. */
+  insertionIndex: SpatialIndex;
+  /** Commit identity indexed by insertionIndex; a just-mutated graph is searched
+   * directly until SpatialIndexSystem catches up at the next frame. */
+  insertionIndexGraph: SceneGraphLike | null;
+  insertionIndexVersion: number;
   /**
    * Ephemeral overlay scene. Always present — the engine constructs it on init().
    * Scene serialization reads the effective view through LocalScene's resolvers;

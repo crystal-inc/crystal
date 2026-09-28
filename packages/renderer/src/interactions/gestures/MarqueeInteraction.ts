@@ -23,7 +23,6 @@ import { getHitTestConfig } from '@repo/engine/nodes';
 import {
   collectTopLevelSceneTargets,
   nodeSceneTargets,
-  resolveSceneTarget,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
@@ -32,6 +31,7 @@ import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { exceedsDragThreshold } from '../helpers/DragTracker';
 import { resolveGuardedBodyTarget } from '../helpers/parentEntryGuard';
+import { countedResolveSceneTarget } from '../helpers/countedResolveSceneTarget';
 import { instanceAwareNodeBounds } from '../../selection/projectSceneSelection';
 
 export interface MarqueeState {
@@ -157,7 +157,7 @@ export class MarqueeInteraction implements CanvasInteraction {
     this.previousSelection = this.previousSelection.filter((target) =>
       target.kind === 'node'
         ? graph.getNode(target.nodeId) !== undefined
-        : resolveSceneTarget({ ...input, target }) !== undefined,
+        : countedResolveSceneTarget({ ...input, target }) !== undefined,
     );
     const prior = new Set(this.previousSelection.map(sceneTargetKey));
     const hits = collectTopLevelSceneTargets(

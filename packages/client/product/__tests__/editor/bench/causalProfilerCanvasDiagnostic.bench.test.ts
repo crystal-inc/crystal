@@ -25,6 +25,8 @@ const DIAGNOSTIC_SCENE_IDS = [
   'flat-2k',
   'text-5k',
   'effects-2k',
+  'effects-layered-1k',
+  'effects-backdrop-500',
   'instances-1k',
   'flat-100k',
   'real-file',
@@ -237,7 +239,7 @@ describe('causal profiler canvas diagnostic', () => {
         machineResult.rawSuperblocks.every(
           ({ sweeps }) =>
             sweeps.length === 2 &&
-            sweeps.every(({ cases }) => cases.length === 12),
+            sweeps.every(({ cases }) => cases.length === DIAGNOSTIC_SCENE_IDS.length),
         ),
       ).toBe(true);
 

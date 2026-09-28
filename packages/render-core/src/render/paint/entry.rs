@@ -3,6 +3,7 @@
 //! roots→children walk.
 
 use std::collections::HashSet;
+use std::ops::Range;
 
 use skia_safe::{Canvas, Color, Matrix, Rect};
 
@@ -12,12 +13,116 @@ use crate::render::lod::{path_simplify_threshold, LodFlags};
 use crate::render::text::TextLayoutProvider;
 use crate::render::viewport::Viewport;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::paint_data::BlendMode;
+use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
 use crate::tiles::grid::{Tile, TILE_SIZE};
 
-use super::cull::{is_subpixel_leaf, tile_world_rect};
-use super::walk::{paint_subtree, PaintWalkError};
+use super::cull::is_subpixel_leaf;
+use super::walk::{paint_subtree, ActivePath, PaintWalkError};
 use super::PaintPass;
+
+pub(crate) struct ViewportPaintPlan {
+    tree: super::tree::PaintTree,
+}
+
+impl ViewportPaintPlan {
+    pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
+        Self {
+            tree: super::tree::PaintTree::new(relevant, pool),
+        }
+    }
+}
+
+/// The immutable, authored-order traversal plan for one tile region. Building
+/// the induced tree is CPU work proportional to the relevant set, so resumable
+/// painting keeps this plan across slices instead of rebuilding it per frame.
+pub(crate) struct RegionPaintPlan {
+    tree: super::tree::PaintTree,
+    ancestors: Vec<RegionAncestor>,
+    units: Vec<RegionPaintUnit>,
+}
+
+struct RegionPaintUnit {
+    ancestor: Option<usize>,
+    target: u32,
+}
+
+struct RegionAncestor {
+    id: u32,
+    parent: Option<usize>,
+}
+
+impl RegionPaintPlan {
+    pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
+        let tree = super::tree::PaintTree::new(relevant, pool);
+        let mut ancestors = Vec::new();
+        let mut units = Vec::new();
+        let mut pending: Vec<_> = tree
+            .children_of(ROOT_PARENT)
+            .iter()
+            .rev()
+            .map(|&id| (id, None))
+            .collect();
+        while let Some((id, ancestor)) = pending.pop() {
+            let children = tree.children_of(id);
+            if !region_container_is_sliceable(pool, id, children) {
+                units.push(RegionPaintUnit {
+                    ancestor,
+                    target: id,
+                });
+                continue;
+            }
+
+            let next_ancestor = ancestors.len();
+            ancestors.push(RegionAncestor {
+                id,
+                parent: ancestor,
+            });
+            pending.extend(
+                children
+                    .iter()
+                    .rev()
+                    .map(|&child| (child, Some(next_ancestor))),
+            );
+        }
+        Self {
+            tree,
+            ancestors,
+            units,
+        }
+    }
+
+    pub(crate) fn unit_count(&self) -> usize {
+        self.units.len()
+    }
+
+    fn write_ancestors(&self, mut ancestor: Option<usize>, output: &mut Vec<u32>) {
+        output.clear();
+        while let Some(index) = ancestor {
+            let entry = &self.ancestors[index];
+            output.push(entry.id);
+            ancestor = entry.parent;
+        }
+        output.reverse();
+    }
+}
+
+fn region_container_is_sliceable(pool: &ShapesPool, id: u32, children: &[u32]) -> bool {
+    pool.get(id).is_some_and(|shape| {
+        shape.visible
+            && !children.is_empty()
+            && matches!(shape.kind, Kind::Frame | Kind::Section | Kind::Group)
+            && shape.opacity == 1.0
+            && shape.blend_mode == BlendMode::PassThrough
+            && shape.fills.is_empty()
+            && shape.strokes.is_empty()
+            && shape.effects.is_empty()
+            && shape.image.is_none()
+            && shape.text.is_none()
+            && shape.instance_variant.is_none()
+    })
+}
 
 /// Paint one tile of the scene into `canvas`.
 ///
@@ -52,30 +157,222 @@ pub fn paint_tile(
     fast_mode: bool,
     relevant: Option<&HashSet<u32>>,
 ) {
-    #[cfg(debug_assertions)]
-    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TileRaster);
+    paint_region(
+        canvas,
+        tile,
+        1,
+        1,
+        margin_px,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        relevant,
+    );
+}
 
+/// Paint one rectangular group of adjacent tile cells in a single ordered
+/// scene walk. The ordinary tile path calls this with 1×1; the production
+/// scheduler uses 2×2 for complete blur-bearing groups so effects crossing an
+/// internal tile edge are built and evaluated once.
+///
+/// Keeping the transform anchored to the top-left tile makes the pixels in
+/// every TILE_SIZE² sub-rect directly sliceable into the existing tile cache.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_region(
+    canvas: &Canvas,
+    origin_tile: Tile,
+    tiles_w: u32,
+    tiles_h: u32,
+    margin_px: i32,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    relevant: Option<&HashSet<u32>>,
+) {
+    let plan = relevant.map(|ids| RegionPaintPlan::new(ids, pool));
+    paint_region_root_slice(
+        canvas,
+        origin_tile,
+        tiles_w,
+        tiles_h,
+        margin_px,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        plan.as_ref(),
+        0..usize::MAX,
+        u32::MAX,
+        true,
+    );
+}
+
+/// Paint an authored-order slice of the region's independent work units. The caller
+/// owns the lifetime of `plan` and the backing surface. Passing `clear = true`
+/// starts a fresh region; later slices use `false` and accumulate onto the same
+/// surface. A unit is either a top-level root or a descendant of an empty,
+/// pass-through container. Every unit restores all of its opacity, blend, clip,
+/// and effect layers before the next one starts.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_region_root_slice(
+    canvas: &Canvas,
+    origin_tile: Tile,
+    tiles_w: u32,
+    tiles_h: u32,
+    margin_px: i32,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: Option<&RegionPaintPlan>,
+    unit_range: Range<usize>,
+    max_save_layers: u32,
+    clear: bool,
+) -> usize {
+    paint_region_root_slice_inner(
+        canvas,
+        origin_tile,
+        tiles_w,
+        tiles_h,
+        margin_px,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        plan,
+        unit_range,
+        max_save_layers,
+        clear,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_region_root_slice_with_effects(
+    canvas: &Canvas,
+    origin_tile: Tile,
+    tiles_w: u32,
+    tiles_h: u32,
+    margin_px: i32,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: Option<&RegionPaintPlan>,
+    unit_range: Range<usize>,
+    max_save_layers: u32,
+    clear: bool,
+    ctx: &mut skia_safe::gpu::DirectContext,
+    executor: &mut dyn crate::render::effects::executor::EffectExecutor,
+) -> usize {
+    paint_region_root_slice_inner(
+        canvas,
+        origin_tile,
+        tiles_w,
+        tiles_h,
+        margin_px,
+        pool,
+        modifiers,
+        viewport,
+        images,
+        instances,
+        text_layout,
+        lod,
+        fast_mode,
+        plan,
+        unit_range,
+        max_save_layers,
+        clear,
+        Some((ctx, executor)),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_region_root_slice_inner(
+    canvas: &Canvas,
+    origin_tile: Tile,
+    tiles_w: u32,
+    tiles_h: u32,
+    margin_px: i32,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: Option<&RegionPaintPlan>,
+    unit_range: Range<usize>,
+    max_save_layers: u32,
+    clear: bool,
+    filters: Option<(
+        &mut skia_safe::gpu::DirectContext,
+        &mut dyn crate::render::effects::executor::EffectExecutor,
+    )>,
+) -> usize {
+    #[cfg(debug_assertions)]
+    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::TileRaster,
+    );
+
+    debug_assert!(tiles_w > 0 && tiles_h > 0);
     let factor = viewport.factor();
-    let (col, row) = tile;
+    let (col, row) = origin_tile;
 
     // A fresh tile cell starts fully transparent so the compose blit composites
     // it over whatever is already on screen.
-    canvas.clear(Color::TRANSPARENT);
+    if clear {
+        canvas.clear(Color::TRANSPARENT);
+    }
 
     canvas.save();
     // Map world → this tile's device cell. (No pan — see module note.)
     canvas.translate((-(col as f32) * TILE_SIZE, -(row as f32) * TILE_SIZE));
     canvas.scale((factor, factor));
 
-    let tree = relevant.map(|ids| super::tree::PaintTree::new(ids, pool));
     let pass = PaintPass {
         pool,
         modifiers,
         // ADAPTIVE BLEED (P1): the cull rect covers the tile PLUS the bleed
         // margin — content in the margin band must paint into the scratch so
         // an edge-crossing layer blur samples it (margin 0 = the exact tile).
-        tile_world: tile_world_rect(tile, factor)
-            .with_outset((margin_px as f32 / factor, margin_px as f32 / factor)),
+        tile_world: {
+            let inv = 1.0 / factor;
+            Rect::new(
+                col as f32 * TILE_SIZE * inv,
+                row as f32 * TILE_SIZE * inv,
+                (col as f32 + tiles_w as f32) * TILE_SIZE * inv,
+                (row as f32 + tiles_h as f32) * TILE_SIZE * inv,
+            )
+            .with_outset((margin_px as f32 / factor, margin_px as f32 / factor))
+        },
         factor,
         // HELD LOD flags (computed once per frame in `render()` WITH hysteresis,
         // see render/lod.rs). The held flags replace the old raw per-tile
@@ -99,7 +396,7 @@ pub fn paint_tile(
         paint_slice_guides: true,
         images,
         instances,
-        relevant: tree.as_ref(),
+        relevant: plan.map(|plan| &plan.tree),
         text_layout,
         // PATH GEOMETRY LOD (8c.3): derive the world-space doubled-area threshold
         // from the held `simplify_paths` flag + this frame's device factor. 0.0
@@ -118,11 +415,45 @@ pub fn paint_tile(
     };
 
     let identity = Matrix::new_identity();
-    let roots = tree.as_ref().map_or_else(
-        || pool.children_of(ROOT_PARENT),
-        |tree| tree.children_of(ROOT_PARENT),
+    let unit_count = plan.map_or_else(
+        || pool.children_of(ROOT_PARENT).len(),
+        |plan| plan.units.len(),
     );
-    for &root in roots {
+    let start = unit_range.start.min(unit_count);
+    let end = unit_range.end.min(unit_count).max(start);
+    if let Some((ctx, executor)) = filters {
+        let next = paint_filtered_units(
+            canvas,
+            &pass,
+            plan,
+            start..end,
+            max_save_layers,
+            ctx,
+            executor,
+        );
+        canvas.restore();
+        return next;
+    }
+    let cost_start = super::save_layer_count();
+    let mut next = start;
+    // One path-local cycle set is enough for the whole ordered walk: every
+    // completed subtree removes the ids it inserted. Reusing its allocation
+    // avoids one HashSet allocation per root (thousands for flat documents).
+    let mut active = ActivePath::default();
+    let mut ancestor_ids = Vec::new();
+    for index in start..end {
+        // The cursor represents consumed authored-order work, including units
+        // that culling can prove need no pixels. Advance before any early skip
+        // so an all-subpixel slice still makes forward progress.
+        next = index + 1;
+        let root = if let Some(plan) = plan {
+            let unit = &plan.units[index];
+            plan.write_ancestors(unit.ancestor, &mut ancestor_ids);
+            unit.target
+        } else {
+            ancestor_ids.clear();
+            pool.children_of(ROOT_PARENT)[index]
+        };
         // SUB-PIXEL LEAF SKIP (8c.2) — mirrors the per-child prune in
         // `paint_subtree`: a root-level leaf below one device pixel is dropped
         // before it's visited.
@@ -131,11 +462,95 @@ pub fn paint_tile(
                 continue;
             }
         }
-        let mut active = HashSet::new();
-        let _ = paint_subtree(canvas, &pass, root, &identity, 1.0, 0, &mut active);
+        let _ = paint_region_unit(canvas, &pass, &ancestor_ids, root, &identity, &mut active);
+        debug_assert!(active.is_empty());
+        if super::save_layer_count().saturating_sub(cost_start) >= max_save_layers {
+            break;
+        }
     }
 
     canvas.restore();
+    next
+}
+
+fn paint_region_unit(
+    canvas: &Canvas,
+    pass: &PaintPass<'_>,
+    ancestors: &[u32],
+    target: u32,
+    identity: &Matrix,
+    active: &mut ActivePath,
+) -> Result<(), PaintWalkError> {
+    let Some(scope) = super::filtered::UnitScope::new(pass, ancestors, identity) else {
+        return Ok(());
+    };
+    scope.paint(canvas, pass, target, active)
+}
+
+/// Paint the visible scene directly into the screen canvas in one ordered pass.
+/// This is the coherent interactive path for a partial-root translation: unlike
+/// independently budgeted tile updates, one pass cannot expose mixed gesture
+/// generations. The ordinary paint walk still owns all clip, blend, opacity,
+/// instance, image, and text semantics.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint_viewport(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    viewport: &Viewport,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    lod: LodFlags,
+    fast_mode: bool,
+    plan: &ViewportPaintPlan,
+) {
+    let factor = viewport.factor();
+    if factor <= 0.0 {
+        return;
+    }
+    let world = Rect::from_xywh(
+        -viewport.tx,
+        -viewport.ty,
+        viewport.surface_w / factor,
+        viewport.surface_h / factor,
+    );
+    let draw_start = crate::metrics::now();
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        tile_world: world,
+        factor,
+        blur_sigma_cap: f32::INFINITY,
+        show_shadows: lod.show_shadows,
+        screen_scale: viewport.scale,
+        paint_slice_guides: true,
+        images,
+        instances,
+        relevant: Some(&plan.tree),
+        text_layout,
+        path_simplify_area: path_simplify_threshold(lod, factor),
+        fast_mode,
+        overrides: None,
+    };
+
+    canvas.save();
+    canvas.translate((viewport.tx * factor, viewport.ty * factor));
+    canvas.scale((factor, factor));
+    let identity = Matrix::new_identity();
+    let roots = plan.tree.children_of(ROOT_PARENT);
+    let mut active = ActivePath::default();
+    for &root in roots {
+        if let Some(root_shape) = pool.get(root) {
+            if is_subpixel_leaf(root_shape, pool, factor) {
+                continue;
+            }
+        }
+        let _ = paint_subtree(canvas, &pass, root, &identity, 1.0, 0, &mut active);
+        debug_assert!(active.is_empty());
+    }
+    canvas.restore();
+    crate::metrics::with_metrics(|m| m.direct_draw_us = crate::metrics::elapsed_us(draw_start));
 }
 
 /// Render ONE variant subtree into `canvas` for an instance snapshot (C.7,
@@ -215,7 +630,7 @@ pub fn snapshot_variant(
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     canvas.save();
     canvas.concat(&base);
-    let mut active = HashSet::new();
+    let mut active = ActivePath::default();
     let _ = paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0, &mut active);
     canvas.restore();
 }
@@ -401,6 +816,61 @@ pub fn try_paint_export_root_slice(
     base: &Matrix,
     factor: f32,
 ) -> Result<(), PaintWalkError> {
+    try_paint_root_slice_scope(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        text_layout,
+        roots,
+        base,
+        factor,
+        super::walk::RootPaintScope::Complete,
+    )
+    .map(|_| ())
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn try_paint_layer_blur_source(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    root: u32,
+    base: &Matrix,
+    factor: f32,
+) -> Result<Option<skia_safe::Paint>, PaintWalkError> {
+    try_paint_root_slice_scope(
+        canvas,
+        pool,
+        modifiers,
+        images,
+        instances,
+        text_layout,
+        &[root],
+        base,
+        factor,
+        super::walk::RootPaintScope::LayerBlurSource,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_paint_root_slice_scope(
+    canvas: &Canvas,
+    pool: &dyn ShapeSource,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    text_layout: &dyn TextLayoutProvider,
+    roots: &[u32],
+    base: &Matrix,
+    factor: f32,
+    scope: super::walk::RootPaintScope,
+) -> Result<Option<skia_safe::Paint>, PaintWalkError> {
     let pass = PaintPass {
         pool,
         modifiers,
@@ -450,14 +920,158 @@ pub fn try_paint_export_root_slice(
     // parent_matrix, threaded self-consistently with the canvas (never to place a
     // draw). Its absolute value is therefore inert for an export; only the canvas
     // CTM positions the paint.
-    let mut active = HashSet::new();
-    let mut result = Ok(());
+    let mut active = ActivePath::default();
+    let mut result = Ok(None);
     for &id in roots {
-        if let Err(error) = paint_subtree(canvas, &pass, id, base, 1.0, 0, &mut active) {
-            result = Err(error);
+        result =
+            super::walk::paint_subtree_scope(canvas, &pass, id, base, 1.0, 0, &mut active, scope);
+        if result.is_err() {
             break;
         }
     }
     canvas.restore();
     result
+}
+
+/// One authored-order stream serves all native inputs. Batches can only join
+/// adjacent compatible Gaussian sources; ordinary/backdrop work stays ordered.
+#[allow(clippy::too_many_arguments)]
+fn paint_filtered_units(
+    canvas: &Canvas,
+    pass: &PaintPass<'_>,
+    plan: Option<&RegionPaintPlan>,
+    range: Range<usize>,
+    max_layers: u32,
+    ctx: &mut skia_safe::gpu::DirectContext,
+    executor: &mut dyn crate::render::effects::executor::EffectExecutor,
+) -> usize {
+    use super::filtered::{Preparation, UnitScope};
+    use crate::render::effects::executor::Admission;
+    let identity = Matrix::new_identity();
+    let mut ancestors = Vec::new();
+    let mut active = ActivePath::default();
+    let mut next = range.start;
+    let cost_start = super::save_layer_count();
+    // Memory admission bounds GPU storage, not the CPU cost of recording an
+    // atlas. Yield only at an authored-unit boundary, then submit its complete
+    // prepared prefix. A root remains atomic; no partially painted subtree is
+    // ever exposed. The outer renderer retains its overall frame deadline.
+    let started = crate::metrics::now();
+    let slice_time = std::time::Duration::from_millis(2);
+    while next < range.end {
+        if next > range.start && started.elapsed() >= slice_time {
+            return next;
+        }
+        let mut sources = Vec::new();
+        let first = next;
+        let mut batch_start = next;
+        let mut cursor = next;
+        while cursor < range.end {
+            if cursor > first && started.elapsed() >= slice_time {
+                break;
+            }
+            let id = if let Some(plan) = plan {
+                let unit = &plan.units[cursor];
+                plan.write_ancestors(unit.ancestor, &mut ancestors);
+                unit.target
+            } else {
+                ancestors.clear();
+                pass.pool.children_of(ROOT_PARENT)[cursor]
+            };
+            if pass
+                .pool
+                .get(id)
+                .is_some_and(|s| is_subpixel_leaf(s, pass.pool, pass.factor))
+            {
+                if !sources.is_empty() {
+                    break;
+                }
+                next = cursor + 1;
+                cursor += 1;
+                continue;
+            }
+            let Some(scope) = UnitScope::new(pass, &ancestors, &identity) else {
+                if !sources.is_empty() {
+                    break;
+                }
+                next = cursor + 1;
+                cursor += 1;
+                continue;
+            };
+            match super::filtered::prepare(
+                canvas,
+                pass,
+                scope,
+                id,
+                ctx,
+                executor,
+                sources
+                    .first()
+                    .map(|s: &super::filtered::PreparedSource| &s.plan),
+            ) {
+                Ok(Preparation::Filtered(source)) => {
+                    if sources.is_empty() {
+                        batch_start = cursor;
+                    }
+                    sources.push(source);
+                    cursor += 1;
+                    let maximum =
+                        match executor.admit(ctx, &sources[0].plan, range.end - batch_start) {
+                            Admission::Ready(page) => page.count,
+                            _ => 1,
+                        };
+                    if sources.len() >= maximum
+                        || super::save_layer_count().saturating_sub(cost_start) >= max_layers
+                    {
+                        break;
+                    }
+                }
+                Ok(Preparation::Ordinary(scope)) => {
+                    if !sources.is_empty() {
+                        break;
+                    }
+                    let _ = scope.paint(canvas, pass, id, &mut active);
+                    next = cursor + 1;
+                    cursor += 1;
+                    if super::save_layer_count().saturating_sub(cost_start) >= max_layers {
+                        return next;
+                    }
+                }
+                Ok(Preparation::Pending | Preparation::Different) => break,
+                Err(_) => {
+                    if !sources.is_empty() {
+                        break;
+                    }
+                    next = cursor + 1;
+                    cursor += 1;
+                }
+            }
+        }
+        if !sources.is_empty() {
+            let mut used = 0;
+            while used < sources.len() {
+                let page = match executor.admit(ctx, &sources[used].plan, sources.len() - used) {
+                    Admission::Ready(page) => page,
+                    _ => return batch_start + used,
+                };
+                if !super::filtered::execute(
+                    canvas,
+                    ctx,
+                    executor,
+                    page,
+                    &sources[used..used + page.count],
+                ) {
+                    return batch_start + used;
+                }
+                used += page.count;
+                next = batch_start + used;
+            }
+            if super::save_layer_count().saturating_sub(cost_start) >= max_layers {
+                return next;
+            }
+        } else if next == first {
+            break;
+        }
+    }
+    next
 }

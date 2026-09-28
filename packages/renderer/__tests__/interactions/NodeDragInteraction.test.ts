@@ -53,6 +53,11 @@ import {
   nodeIdsFromTargets,
   nodeSelection,
 } from '../_sceneSelection';
+import {
+  beginInteractionOps,
+  drainInteractionOps,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 
 interface Recording {
   commits: { label: string }[];
@@ -791,6 +796,32 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     }
   });
 
+  it('walks drop targets once when leaving a reordered parent for root', () => {
+    const { drag, graph, context, localScene, state, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+    expect(localScene.isReordered('c1')).toBe(true);
+
+    const isEscapeLocked = vi.fn(() => false);
+    vi.spyOn(state, 'getLocks').mockReturnValue({
+      isEscapeLocked,
+      isEnterLocked: () => false,
+    });
+    drag.onPointerMove(pmove(700, 400), { x: 700, y: 400 }, canvasRect);
+
+    // Releasing a reorder only changes child order. A null target remains null,
+    // so repeating the full traversal cannot discover a newly eligible node.
+    expect(isEscapeLocked.mock.calls.length).toBeLessThanOrEqual(
+      graph.getAllNodes().size,
+    );
+    expect(localScene.isReordered('c1')).toBe(false);
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    drag.destroy();
+  });
+
   it.each(['lock', 'instance', 'instance-ancestor'] as const)(
     'suppresses structural slots for %s',
     (restriction) => {
@@ -1119,18 +1150,30 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
 
 describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    setInteractionCostRecording(false);
+  });
 
-  it('dwelling over a frame reparents via LocalScene (no graph moveNode)', () => {
+  it('reuses the sample projection while finding and entering a frame', () => {
     const { drag, localScene, graph, presence, canvasRect } = setup({
       withFrame: true,
       select: ['r1'],
     });
 
     press(drag, 'r1', 50, 50);
+    setInteractionCostRecording(true);
+    beginInteractionOps();
     // Drag r1 well into the frame f1 (at 400..700, 0..300). Move r1's box so it
     // overlaps the frame past the threshold.
     drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
+    const ops = drainInteractionOps();
+
+    // The drag sample, source lookup and insertion-target walk share one
+    // projected scene. Publishing the resulting preview intentionally builds
+    // the second view after the sample may have changed the structure overlay.
+    // Before this guard the sample paid for four projections in total.
+    expect(ops.effectiveSceneGraph ?? 0).toBe(2);
 
     // Dwell scheduled but not yet fired — no reparent claim yet.
     expect(localScene.isReparented('r1')).toBe(false);

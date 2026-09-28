@@ -31,6 +31,10 @@ pub enum FramePresentOutcome {
 
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
+    /// Install host-owned capabilities once, using the same device/queue as this
+    /// target's Skia context. Per-frame painting stays platform-independent.
+    fn initialize_renderer(&mut self, _state: &mut RenderState) {}
+
     /// Prepare the frame. Return `false` to skip it (e.g. no drawable available
     /// this instant); the loop then answers read-backs off the current content
     /// rather than spin. `OffscreenTarget` always returns `true`.

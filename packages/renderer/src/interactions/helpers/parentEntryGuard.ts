@@ -1,5 +1,7 @@
 import { countedResolveSceneTarget } from './countedResolveSceneTarget';
 import {
+  IDENTITY_AFFINE,
+  nodeLocalAffine,
   transformBoxesCoincide,
   type TransformBox,
 } from '@repo/engine/geometry';
@@ -95,6 +97,40 @@ export function resolveGuardedBodyTarget(
 
   // Entry guards apply before entering a child, never after it is selected.
   if (selectedKeys.has(sceneTargetKey(hit))) return unguarded;
+
+  if (hit.kind === 'node') {
+    const node = read.graph.getNode(hit.nodeId);
+    if (!node?.parentId || ownsItsSecondClick(node)) return unguarded;
+    const parent = read.graph.getNode(node.parentId);
+    if (!parent) return unguarded;
+    const parentTarget = { kind: 'node' as const, nodeId: parent.id };
+    if (
+      isInertContainer(parent) &&
+      !selectedKeys.has(sceneTargetKey(parentTarget))
+    )
+      return unguarded;
+    // For concrete nodes, world(child) = world(parent) × local(child).
+    // Cancel the common ancestor transform before resolving either path. An
+    // ordinary noncoincident child is the overwhelmingly common marquee/hover
+    // case; instance geometry still takes the canonical resolver below.
+    if (
+      !hasComponent(node, 'instance') &&
+      !hasComponent(parent, 'instance') &&
+      !transformBoxesCoincide(
+        {
+          worldAffine: nodeLocalAffine(node),
+          width: node.components.transform.width,
+          height: node.components.transform.height,
+        },
+        {
+          worldAffine: IDENTITY_AFFINE,
+          width: parent.components.transform.width,
+          height: parent.components.transform.height,
+        },
+      )
+    )
+      return unguarded;
+  }
 
   const child = countedResolveSceneTarget({ ...read, target: hit });
   if (child === undefined || child.parentTarget === null) return unguarded;

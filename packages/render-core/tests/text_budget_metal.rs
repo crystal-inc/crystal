@@ -7,6 +7,8 @@
 
 use std::time::Instant;
 
+use objc2::rc::Retained;
+use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
     AUTO_RESIZE_FIXED, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
@@ -15,11 +17,7 @@ use render_core::delta::generated_layout_v2::{
     SECTION_BIT_TEXT, TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE, VERTICAL_ALIGN_TOP,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{
-    Clock, FrameType, RenderState, Viewport, MAX_TEXT_LAYOUTS_PER_FRAME,
-};
-use objc2::rc::Retained;
-use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
+use render_core::render::{Clock, FrameType, RenderState, Viewport, MAX_TEXT_LAYOUTS_PER_FRAME};
 use skia_safe::{
     gpu::{self, mtl, Budgeted, SurfaceOrigin},
     AlphaType, ColorType, ImageInfo,
@@ -45,7 +43,10 @@ struct StepClock {
 }
 impl StepClock {
     fn new(step_ms: f64) -> Self {
-        Self { t: std::cell::Cell::new(0.0), step_ms }
+        Self {
+            t: std::cell::Cell::new(0.0),
+            step_ms,
+        }
     }
 }
 impl Clock for StepClock {
@@ -66,7 +67,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -101,11 +107,16 @@ fn core_bytes(id: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
 fn text_section(text: &str) -> Vec<u8> {
     let blob = text.as_bytes();
     // container header (12 B)
-    let mut b = vec![AUTO_RESIZE_FIXED, VERTICAL_ALIGN_TOP, TEXT_TRUNCATION_NONE, 0];
+    let mut b = vec![
+        AUTO_RESIZE_FIXED,
+        VERTICAL_ALIGN_TOP,
+        TEXT_TRUNCATION_NONE,
+        0,
+    ];
     b.extend_from_slice(&(-1i32).to_le_bytes()); // maxLines: none
     b.extend_from_slice(&1u16.to_le_bytes()); // paragraphCount
     b.extend_from_slice(&[0u8; 2]); // pad2
-    // paragraph header (16 B)
+                                    // paragraph header (16 B)
     b.extend_from_slice(&1u16.to_le_bytes()); // spanCount
     b.push(TEXT_ALIGN_LEFT);
     b.push(LIST_STYLE_NONE);
@@ -113,7 +124,7 @@ fn text_section(text: &str) -> Vec<u8> {
     b.extend_from_slice(&0f32.to_le_bytes()); // paragraphIndent
     b.extend_from_slice(&0u16.to_le_bytes()); // listLevel
     b.extend_from_slice(&[0u8; 2]); // pad
-    // span record (52 B — exact generated_layout_v2 offsets)
+                                    // span record (52 B — exact generated_layout_v2 offsets)
     let mut span = vec![0u8; 52];
     span[0..4].copy_from_slice(&1u32.to_le_bytes()); // fontId
     span[4..8].copy_from_slice(&0u32.to_le_bytes()); // pmStart
@@ -123,7 +134,7 @@ fn text_section(text: &str) -> Vec<u8> {
     span[20..24].copy_from_slice(&0xFF000000u32.to_le_bytes()); // color
     span[24..28].copy_from_slice(&0f32.to_le_bytes()); // letterSpacing
     span[28..32].copy_from_slice(&0f32.to_le_bytes()); // lineHeight
-    // units/fontStyle/textCase/decoration bytes stay 0 (their none/auto encodings)
+                                                       // units/fontStyle/textCase/decoration bytes stay 0 (their none/auto encodings)
     b.extend_from_slice(&span);
     b.extend_from_slice(blob);
     b
@@ -153,6 +164,66 @@ fn many_text_nodes(count: u32) -> Vec<u8> {
     buf
 }
 
+fn two_text_nodes(first_x: f32, second_x: f32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&2u32.to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+    for (id, x, text) in [(1, first_x, "selected"), (2, second_x, "stationary")] {
+        let core = core_bytes(id, x, 40.0, 180.0, 40.0);
+        let sections = text_section(text);
+        buf.extend_from_slice(&[OP_UPSERT, 0, 0, 0]);
+        buf.extend_from_slice(&((UPSERT_CORE_SIZE + sections.len()) as u32).to_le_bytes());
+        buf.extend_from_slice(&core);
+        buf.extend_from_slice(&sections);
+    }
+    buf
+}
+
+#[test]
+fn partial_drag_lays_out_offscreen_selected_text_that_enters_the_viewport() {
+    let (live_ctx, live_screen) = make_metal().expect("Metal device required");
+    let (reference_ctx, reference_screen) = make_metal().expect("Metal device required");
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut live = RenderState::with_budget(live_ctx, live_screen, viewport, VramBudget::desktop());
+    let mut reference = RenderState::with_budget(
+        reference_ctx,
+        reference_screen,
+        viewport,
+        VramBudget::desktop(),
+    );
+    render_core::testing::configure_test_background(&mut live);
+    render_core::testing::configure_test_background(&mut reference);
+    live.set_fast_mode(false);
+    reference.set_fast_mode(false);
+    assert_eq!(live.apply_deltas(&two_text_nodes(1_600.0, 2_000.0)), 0);
+    assert_eq!(reference.apply_deltas(&two_text_nodes(100.0, 2_000.0)), 0);
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
+    for _ in 0..12 {
+        live.render(1_000.0, &clock);
+        reference.render(1_000.0, &clock);
+    }
+    assert!(live.set_modifier_group(&[1], -1_500.0, 0.0));
+    for _ in 0..12 {
+        live.render(1_000.0, &clock);
+    }
+    assert!(!live.text_layout_snapshot(1).is_empty());
+    assert_eq!(
+        live.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test(),
+        "direct gesture paint and text admission must use the same selected subtrees",
+    );
+}
+
 #[test]
 fn text_layout_budget_caps_per_frame_and_drains() {
     let Some((ctx, screen)) = make_metal() else {
@@ -170,9 +241,15 @@ fn text_layout_budget_caps_per_frame_and_drains() {
     render_core::testing::configure_test_background(&mut state);
 
     const NODES: u32 = 200; // > 3 × the cap → needs ≥ 4 frames to drain
-    assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0, "delta must apply cleanly");
+    assert_eq!(
+        state.apply_deltas(&many_text_nodes(NODES)),
+        0,
+        "delta must apply cleanly"
+    );
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let mut total_laid = 0u32;
     let mut max_per_frame = 0u32;
     let mut frames = 0u32;
@@ -191,18 +268,30 @@ fn text_layout_budget_caps_per_frame_and_drains() {
             "a frame that deferred text layouts must report Partial so the loop drains \
              (frame {frames}, laid {laid}, total {total_laid})"
         );
-        assert!(frames < 32, "the drain must converge (stuck at {total_laid}/{NODES})");
+        assert!(
+            frames < 32,
+            "the drain must converge (stuck at {total_laid}/{NODES})"
+        );
     }
 
     // Pin the cap value so the assertions below are literal (a test referencing
     // only the const would trivially pass under any const value).
-    assert_eq!(MAX_TEXT_LAYOUTS_PER_FRAME, 64, "budget constant drifted — update the literals");
+    assert_eq!(
+        MAX_TEXT_LAYOUTS_PER_FRAME, 64,
+        "budget constant drifted — update the literals"
+    );
     assert!(
         max_per_frame <= 64,
         "no frame may lay out more than the budget: peak {max_per_frame} > cap 64"
     );
-    assert_eq!(total_laid, NODES, "every visible text node lays out eventually");
-    assert!(frames >= 4, "the 200-node drain spans multiple frames (got {frames})");
+    assert_eq!(
+        total_laid, NODES,
+        "every visible text node lays out eventually"
+    );
+    assert!(
+        frames >= 4,
+        "the 200-node drain spans multiple frames (got {frames})"
+    );
 }
 
 #[test]
@@ -226,7 +315,9 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
     const NODES: u32 = 40;
     assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let mut total = 0u32;
     for frame in 0..32 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -275,7 +366,10 @@ fn min_progress_is_cost_aware_not_count_blind() {
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(0.0, &slow);
     let laid = frame_metrics().text_nodes_laid_out;
-    assert!(laid >= 1, "at least one node lays out per frame (convergence)");
+    assert!(
+        laid >= 1,
+        "at least one node lays out per frame (convergence)"
+    );
     assert!(
         laid < 8,
         "with per-node cost far above the budget the pass must yield before the \

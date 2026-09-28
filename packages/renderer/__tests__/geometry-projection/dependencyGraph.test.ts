@@ -48,6 +48,38 @@ describe('geometry quantity dependency graph', () => {
     expect(geometryInvalidationsForDirty(graph, fillDirty)).toEqual([]);
   });
 
+  it('treats only a root x/y edit as an isolated translation', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame');
+    root.id = 'root';
+    const child = createNode('rect');
+    child.id = 'child';
+    graph.addNode(root);
+    graph.addNode(child, root.id);
+    const nodes = new Set([root.id]);
+    const nodeTouches = new Map([[root.id, new Set(['transform' as const])]]);
+    const transformPositionOnly = new Map([[root.id, true]]);
+    const dirty = {
+      nodes,
+      nodeTouches,
+      transformPositionOnly,
+      editing: false,
+    } as unknown as DirtyFlags;
+
+    expect(geometryInvalidationsForDirty(graph, dirty, true)).toEqual([
+      { nodeId: root.id, quantity: 'final-transform', reason: 'translation' },
+    ]);
+    expect(geometryInvalidationsForDirty(graph, dirty, false)).toHaveLength(5);
+    transformPositionOnly.set(root.id, false);
+    expect(geometryInvalidationsForDirty(graph, dirty, true)).toHaveLength(5);
+    nodes.clear();
+    nodes.add(child.id);
+    nodeTouches.delete(root.id);
+    nodeTouches.set(child.id, new Set(['transform']));
+    transformPositionOnly.set(child.id, true);
+    expect(geometryInvalidationsForDirty(graph, dirty, true)).toHaveLength(5);
+  });
+
   it('models the allocated-text back edge and closes only reachable semantic work', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', {

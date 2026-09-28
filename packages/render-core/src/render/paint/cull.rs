@@ -1,5 +1,5 @@
 //! Per-tile / per-node culling + the tile-local recursion prune set: shape
-//! local rect, sub-pixel leaf skip, AABB touch test, tile→world rect, and
+//! local rect, sub-pixel leaf skip, AABB touch test, and
 //! `relevant_ids_for_tile` (candidates ∪ ancestors).
 
 use std::collections::HashSet;
@@ -8,7 +8,6 @@ use skia_safe::Rect;
 
 use crate::scene::shape::Shape;
 use crate::scene::shapes_pool::{ShapeSource, ShapesPool, ROOT_PARENT};
-use crate::tiles::grid::{Tile, TILE_SIZE};
 
 // ── Sub-pixel node skip (8c.2 — geometry LOD) ────────────────────────────────
 // A node whose painted DEVICE footprint is below one device pixel contributes
@@ -144,18 +143,6 @@ pub(super) fn rects_touch(a: Rect, b: Rect) -> bool {
     a.left <= b.right && b.left <= a.right && a.top <= b.bottom && b.top <= a.bottom
 }
 
-/// The tile (device) cell `tile` covers, in WORLD coordinates, given the device
-/// factor. Used to AABB-cull shapes against the tile being painted.
-pub(super) fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
-    let (col, row) = tile;
-    let inv = 1.0 / factor;
-    let x0 = (col as f32 * TILE_SIZE) * inv;
-    let y0 = (row as f32 * TILE_SIZE) * inv;
-    let x1 = ((col + 1) as f32 * TILE_SIZE) * inv;
-    let y1 = ((row + 1) as f32 * TILE_SIZE) * inv;
-    Rect::new(x0, y0, x1, y1)
-}
-
 /// Build the `relevant` id set for a tile's paint walk (C.8): the `candidates`
 /// (`grid.ids_in(tile)` — every id whose reach-inflated AABB the indexer placed
 /// in this tile) UNION every ancestor of each candidate, walked up the parent
@@ -173,7 +160,9 @@ pub(super) fn tile_world_rect(tile: Tile, factor: f32) -> Rect {
 /// included (a candidate is trivially relevant). Pure over the pool; no Skia.
 pub fn relevant_ids_for_tile(candidates: &HashSet<u32>, pool: &ShapesPool) -> HashSet<u32> {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::AncestorClosure);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::AncestorClosure,
+    );
     let mut relevant: HashSet<u32> = HashSet::with_capacity(candidates.len() * 2);
     for &candidate in candidates {
         let mut id = candidate;
@@ -210,13 +199,13 @@ mod tests {
         // Perceptible: a 200-unit shape at any working zoom is far above 4 px.
         assert!(!gradient_below_perceptible(200.0, 200.0, 0.3)); // 60 px → live
         assert!(!gradient_below_perceptible(200.0, 200.0, 1.0)); // 200 px → live
-        // Even a SMALL shape stays a gradient while it's still several px on screen.
+                                                                 // Even a SMALL shape stays a gradient while it's still several px on screen.
         assert!(!gradient_below_perceptible(10.0, 10.0, 1.0)); // 10 px → live
-        // Near-dot: below ~4 device px in the largest dimension → flatten.
+                                                               // Near-dot: below ~4 device px in the largest dimension → flatten.
         assert!(gradient_below_perceptible(200.0, 200.0, 0.015)); // 3 px → flatten
         assert!(gradient_below_perceptible(2.0, 2.0, 1.0)); // 2 px dot → flatten
-        // A THIN-but-LONG shape keeps its gradient — the ramp runs along the long
-        // axis, so max(w,h) (not min) is the perceptibility measure.
+                                                            // A THIN-but-LONG shape keeps its gradient — the ramp runs along the long
+                                                            // axis, so max(w,h) (not min) is the perceptibility measure.
         assert!(!gradient_below_perceptible(200.0, 1.0, 1.0)); // 200 px long → live
     }
 }

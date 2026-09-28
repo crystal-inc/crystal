@@ -1,0 +1,380 @@
+//! The physical hierarchy's paint projection, shared by indexing and texture
+//! invalidation. A descendant's pixels pass through every ancestor layer filter;
+//! their support adds in world space after mapping the descendant's local paint.
+//! No retained cache: the stack and cycle guard belong to this one traversal.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::render::effects::subtree_effect_outset_per_side;
+use crate::scene::modifiers::{EffectiveLocal, Modifiers};
+use crate::scene::shape::Shape;
+use crate::scene::shapes_pool::{local_affine, Affine, ShapeSource, ROOT_PARENT};
+
+#[derive(Clone, Copy)]
+struct Context {
+    world: Affine,
+    filter_support: [f32; 2],
+}
+
+impl Context {
+    const ROOT: Self = Self {
+        world: Affine::IDENTITY,
+        filter_support: [0.0; 2],
+    };
+
+    fn descend(self, shape: &Shape, local: &EffectiveLocal) -> Self {
+        let world = self.world.concat(&local_affine(local));
+        let reach = subtree_effect_outset_per_side(shape)[0];
+        let x = world.map_vector(reach, 0.0);
+        let y = world.map_vector(0.0, reach);
+        Self {
+            world,
+            filter_support: [
+                self.filter_support[0] + x.0.abs() + y.0.abs(),
+                self.filter_support[1] + x.1.abs() + y.1.abs(),
+            ],
+        }
+    }
+}
+
+enum Frame {
+    Root(u32),
+    Child(u32, Context),
+}
+
+pub(super) struct ProjectedNode {
+    pub id: u32,
+    pub local: EffectiveLocal,
+    pub world: Affine,
+    pub ancestor_filter_support: [f32; 2],
+}
+
+pub(super) struct PaintBoundsWalk<'a> {
+    pool: &'a dyn ShapeSource,
+    modifiers: &'a Modifiers,
+    stack: Vec<Frame>,
+    visited: HashSet<u32>,
+    relevant_children: Option<HashMap<u32, Vec<u32>>>,
+}
+
+impl<'a> PaintBoundsWalk<'a> {
+    pub fn new(pool: &'a dyn ShapeSource, modifiers: &'a Modifiers, roots: &[u32]) -> Self {
+        Self {
+            pool,
+            modifiers,
+            stack: roots.iter().copied().map(Frame::Root).collect(),
+            visited: HashSet::new(),
+            relevant_children: None,
+        }
+    }
+
+    /// Traverse only a region's ancestor-closed projection, never siblings that
+    /// cannot contribute. Seed boundary roots once so shared ancestor chains
+    /// are composed once rather than once per candidate.
+    pub fn relevant(
+        pool: &'a dyn ShapeSource,
+        modifiers: &'a Modifiers,
+        relevant: &'a HashSet<u32>,
+    ) -> Self {
+        let mut walk = Self::new(pool, modifiers, &[]);
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for &id in relevant {
+            let Some(shape) = pool.get(id) else { continue };
+            if relevant.contains(&shape.parent) {
+                children.entry(shape.parent).or_default().push(id);
+            } else {
+                walk.stack.push(Frame::Root(id));
+            }
+        }
+        walk.relevant_children = Some(children);
+        walk
+    }
+
+    fn parent_context(&self, id: u32) -> Option<Context> {
+        let mut current = self.pool.get(id)?;
+        let mut ancestors = Vec::new();
+        while current.parent != ROOT_PARENT {
+            let Some(parent) = self.pool.get(current.parent) else {
+                break;
+            };
+            if ancestors.len() >= 10_000 {
+                return None;
+            }
+            ancestors.push(parent);
+            current = parent;
+        }
+        let mut context = Context::ROOT;
+        for shape in ancestors.into_iter().rev() {
+            context = context.descend(shape, &self.modifiers.effective_local(shape));
+        }
+        Some(context)
+    }
+}
+
+impl Iterator for PaintBoundsWalk<'_> {
+    type Item = ProjectedNode;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some(frame) = self.stack.pop() {
+            let id = match &frame {
+                Frame::Root(id) | Frame::Child(id, _) => *id,
+            };
+            if !self.visited.insert(id) {
+                continue;
+            }
+            let Some(shape) = self.pool.get(id) else {
+                continue;
+            };
+            let parent = match frame {
+                Frame::Root(_) => match self.parent_context(id) {
+                    Some(context) => context,
+                    None => continue,
+                },
+                Frame::Child(_, context) => context,
+            };
+            let local = self.modifiers.effective_local(shape);
+            let context = parent.descend(shape, &local);
+            let children = match &self.relevant_children {
+                Some(children) => children.get(&id).map_or(&[][..], Vec::as_slice),
+                None => self.pool.children_of(id),
+            };
+            for &child in children {
+                self.stack.push(Frame::Child(child, context));
+            }
+            return Some(ProjectedNode {
+                id,
+                local,
+                world: context.world,
+                ancestor_filter_support: parent.filter_support,
+            });
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+    use crate::scene::shape::Kind;
+    use crate::scene::shapes_pool::ShapesPool;
+
+    fn scene(count: usize, structure: &str) -> ShapesPool {
+        let mut pool = ShapesPool::new();
+        for index in 0..count {
+            let id = index as u32 + 1;
+            let parent = match structure {
+                "frame" if id > 1 => 1,
+                "depth-32" if index % 32 > 0 => id - 1,
+                _ => ROOT_PARENT,
+            };
+            pool.upsert(Shape {
+                id,
+                parent,
+                kind: Kind::Frame,
+                clip_content: false,
+                x: (index % 64) as f32 * 72.0,
+                y: (index / 64) as f32 * 72.0,
+                w: 63.0,
+                h: 128.0,
+                rotation: if index % 7 == 0 { 13.0 } else { 0.0 },
+                effects: if index % 3 == 0 {
+                    vec![Effect {
+                        kind: EffectKind::Blur,
+                        visible: true,
+                        radius: 12.0,
+                        blend_mode: BlendMode::Normal,
+                        rgba: 0,
+                        offset: (0.0, 0.0),
+                        spread: 0.0,
+                    }]
+                } else {
+                    vec![]
+                },
+                ..Shape::default()
+            });
+        }
+        pool
+    }
+
+    #[test]
+    fn incremental_entry_inherits_the_same_projection_as_a_full_walk() {
+        let pool = scene(32, "depth-32");
+        let mut modifiers = Modifiers::new();
+        modifiers.set_modifier(1, 17.5, -3.25);
+        let full: Vec<_> = PaintBoundsWalk::new(&pool, &modifiers, pool.roots()).collect();
+        let partial: Vec<_> = PaintBoundsWalk::new(&pool, &modifiers, &[17]).collect();
+        for actual in partial {
+            let expected = full.iter().find(|node| node.id == actual.id).unwrap();
+            assert_eq!(
+                actual.world.map_point(11.0, 23.0),
+                expected.world.map_point(11.0, 23.0)
+            );
+            assert_eq!(
+                actual.ancestor_filter_support,
+                expected.ancestor_filter_support
+            );
+        }
+    }
+
+    #[test]
+    fn region_projection_never_traverses_unrelated_siblings() {
+        let pool = scene(10_000, "frame");
+        let modifiers = Modifiers::new();
+        let relevant = HashSet::from([1, 9999]);
+        let ids: HashSet<_> = PaintBoundsWalk::relevant(&pool, &modifiers, &relevant)
+            .map(|node| node.id)
+            .collect();
+        assert_eq!(ids, relevant);
+    }
+
+    #[test]
+    fn overlapping_update_roots_visit_each_physical_node_once() {
+        let pool = scene(32, "depth-32");
+        let modifiers = Modifiers::new();
+        let nodes: Vec<_> = PaintBoundsWalk::new(&pool, &modifiers, &[1, 17, 32]).collect();
+        assert_eq!(nodes.len(), 32);
+        assert_eq!(
+            nodes
+                .iter()
+                .map(|node| node.id)
+                .collect::<HashSet<_>>()
+                .len(),
+            32
+        );
+    }
+
+    #[test]
+    #[ignore = "manual paired CPU projection experiment; not a frame/GPU timing"]
+    fn reports_shared_prefix_projection_cost() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        for count in [1, 2, 8, 256, 10_000] {
+            for structure in ["flat", "frame", "depth-32"] {
+                let pool = scene(count, structure);
+                let modifiers = Modifiers::new();
+                let reference_walk = PaintBoundsWalk::new(&pool, &modifiers, &[]);
+                let expected: HashMap<_, _> = pool
+                    .ids()
+                    .map(|id| {
+                        let shape = pool.get(id).unwrap();
+                        let parent = reference_walk.parent_context(id).unwrap();
+                        let local = modifiers.effective_local(shape);
+                        let current = parent.descend(shape, &local);
+                        (
+                            id,
+                            (
+                                current.world.map_rect_aabb(local.w, local.h),
+                                parent.filter_support,
+                            ),
+                        )
+                    })
+                    .collect();
+                for node in PaintBoundsWalk::new(&pool, &modifiers, pool.roots()) {
+                    assert_eq!(
+                        (
+                            node.world.map_rect_aabb(node.local.w, node.local.h),
+                            node.ancestor_filter_support
+                        ),
+                        expected[&node.id]
+                    );
+                }
+                let mut per_node = Vec::new();
+                let mut prefix = Vec::new();
+                for round in 0..25 {
+                    for individual in [round % 2 == 0, round % 2 != 0] {
+                        let start = Instant::now();
+                        if individual {
+                            for id in pool.ids() {
+                                let shape = pool.get(id).unwrap();
+                                let parent = reference_walk.parent_context(id).unwrap();
+                                let local = modifiers.effective_local(shape);
+                                let current = parent.descend(shape, &local);
+                                black_box((
+                                    current.world.map_rect_aabb(local.w, local.h),
+                                    parent.filter_support,
+                                ));
+                            }
+                            per_node.push(start.elapsed());
+                        } else {
+                            for node in PaintBoundsWalk::new(&pool, &modifiers, pool.roots()) {
+                                black_box((
+                                    node.world.map_rect_aabb(node.local.w, node.local.h),
+                                    node.ancestor_filter_support,
+                                ));
+                            }
+                            prefix.push(start.elapsed());
+                        }
+                    }
+                }
+                per_node.sort_unstable();
+                prefix.sort_unstable();
+                eprintln!("SUPPORT-PROJECTION nodes={count} structure={structure} per_node_p50={:.6}ms p95={:.6}ms shared_prefix_p50={:.6}ms p95={:.6}ms",per_node[12].as_secs_f64()*1000.0,per_node[23].as_secs_f64()*1000.0,prefix[12].as_secs_f64()*1000.0,prefix[23].as_secs_f64()*1000.0);
+            }
+        }
+    }
+
+    #[cfg(feature = "metal")]
+    #[test]
+    #[ignore = "manual paired native production indexing cost; no frame rendering"]
+    fn reports_native_production_index_cost() {
+        use crate::render::engine::RenderState;
+        use crate::render::instances::resolved_painted_outset_per_side;
+        use crate::tiles::grid::{world_to_tiles, Bounds, TileGrid};
+        use std::time::Instant;
+        // Frozen pre-change indexer: parent transforms are threaded, but
+        // ancestor filter support is absent and each root owns a separate guard.
+        // These fixtures contain no text layouts or instance variants.
+        fn legacy(state: &mut RenderState) {
+            let live: HashSet<_> = state.pool.ids().collect();
+            let removed: Vec<_> = state.tracked_ids.iter().copied()
+                .filter(|id| !live.contains(id)).collect();
+            for id in removed {state.grid.remove(id);state.tracked_ids.remove(&id);}
+            for root in state.pool.roots().to_vec() {
+                let parent = state.pool.parent_world_affine(root, &state.modifiers).unwrap();
+                let mut stack = vec![(root, parent)];
+                let mut visited = HashSet::new();
+                while let Some((id, parent)) = stack.pop() {
+                    if !visited.insert(id) {continue}
+                    let shape = state.pool.get(id).unwrap();
+                    let local = state.modifiers.effective_local(shape);
+                    let world = parent.concat(&local_affine(&local));
+                    let [l,t,r,b] = resolved_painted_outset_per_side(&state.pool, shape);
+                    let aabb = world.map_rect_aabb_ltrb(-l,-t,local.w+r,local.h+b);
+                    for &child in state.pool.children_of(id) {stack.push((child, world));}
+                    state.grid.update(id, world_to_tiles(&Bounds {x:aabb.x,y:aabb.y,w:aabb.w,h:aabb.h},1.0,1.0));
+                    state.tracked_ids.insert(id);
+                }
+            }
+        }
+        let make = || {
+            let (ctx, screen) = crate::platform::metal::offscreen_pair(64,64).expect("Metal device");
+            RenderState::new(ctx,screen,crate::render::Viewport::default())
+        };
+        let mut baseline = make();
+        let mut shared = make();
+        for count in [1,2,10_000] {
+            for structure in ["flat","frame","depth-32"] {
+                baseline.pool = scene(count,structure); shared.pool = scene(count,structure);
+                baseline.grid = TileGrid::new(); shared.grid = TileGrid::new();
+                baseline.tracked_ids.clear(); shared.tracked_ids.clear();
+                for cold in [true,false] {
+                    let mut old = Vec::new(); let mut new = Vec::new();
+                    for round in 0..19 {
+                        for old_first in [round%2==0,round%2!=0] {
+                            let state = if old_first {&mut baseline} else {&mut shared};
+                            if cold {state.grid=TileGrid::new();state.tracked_ids.clear();}
+                            let start=Instant::now();
+                            if old_first {legacy(state)} else {super::super::tiles::reindex_grid(state)}
+                            let elapsed=start.elapsed();
+                            assert_eq!(state.tracked_ids.len(),count);
+                            if round>0 {if old_first {old.push(elapsed)} else {new.push(elapsed)}}
+                        }
+                    }
+                    old.sort_unstable();new.sort_unstable();
+                    eprintln!("PRODUCTION-INDEX nodes={count} structure={structure} cold={cold} old_p50={:.6}ms p95={:.6}ms shared_p50={:.6}ms p95={:.6}ms",old[9].as_secs_f64()*1000.0,old[17].as_secs_f64()*1000.0,new[9].as_secs_f64()*1000.0,new[17].as_secs_f64()*1000.0);
+                }
+            }
+        }
+    }
+}
