@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useMountEffect } from '@repo/shared/react';
 import { AuthBoundary } from '@/features/auth/AuthBoundary';
 import { AuthServicesProvider } from '@/features/auth/core/authServices';
 import { RouterProvider } from '@/navigation/RouterProvider';
@@ -106,5 +107,44 @@ describe('AuthBoundary', () => {
 
     screen.getByRole('button', { name: 'Try again' }).click();
     expect(auth.session.bootstrap).toHaveBeenCalledTimes(2);
+  });
+
+  it('releases product providers when an authenticated account changes directly', async () => {
+    const principal = (userId: string) => ({
+      status: 'authenticated' as const,
+      expiresAt: 1_800_000,
+      refreshAfter: 1_350_000,
+      providers: [],
+      principal: {
+        userId,
+        sessionId: `session-${userId}`,
+        email: `${userId}@crystal.test`,
+        roles: ['user' as const],
+      },
+    });
+    const auth = createSession(principal('first'));
+    const mounted = vi.fn();
+    const released = vi.fn();
+    function AccountProvider() {
+      useMountEffect(() => {
+        mounted();
+        return released;
+      });
+      return <div>account product</div>;
+    }
+    const queryClient = new QueryClient();
+    render(
+      <RouterProvider>
+        <QueryClientProvider client={queryClient}>
+          <AuthServicesProvider session={auth.session}>
+            <AuthBoundary><AccountProvider /></AuthBoundary>
+          </AuthServicesProvider>
+        </QueryClientProvider>
+      </RouterProvider>,
+    );
+    expect(mounted).toHaveBeenCalledTimes(1);
+    await act(async () => auth.publish(principal('second')));
+    expect(released).toHaveBeenCalledTimes(1);
+    expect(mounted).toHaveBeenCalledTimes(2);
   });
 });
