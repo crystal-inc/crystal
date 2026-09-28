@@ -2022,6 +2022,140 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
 }
 
 #[test]
+fn nested_background_blur_tile_matches_ordered_export() {
+    use skia_safe::{Color, Matrix};
+
+    let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
+    let mut pool = ShapesPool::new();
+    let fill = |rgba| {
+        vec![Fill {
+            visible: true,
+            opacity: 1.0,
+            blend_mode: BlendMode::Normal,
+            paint: Paint::Solid { rgba },
+        }]
+    };
+    pool.upsert(Shape {
+        id: 1,
+        w: 480.0,
+        h: 1024.0,
+        fills: fill(0x123CC8FF),
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 2,
+        x: 480.0,
+        w: 544.0,
+        h: 1024.0,
+        fills: fill(0xE68C1EFF),
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 3,
+        kind: crate::scene::shape::Kind::Frame,
+        w: 1024.0,
+        h: 1024.0,
+        clip_content: true,
+        opacity: 0.7,
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 4,
+        parent: 3,
+        x: 470.0,
+        y: 544.0,
+        w: 40.0,
+        h: 80.0,
+        fills: fill(0xFF0000FF),
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 5,
+        parent: 3,
+        x: 490.0,
+        y: 544.0,
+        w: 80.0,
+        h: 80.0,
+        fills: fill(0xFFFFFF33),
+        effects: vec![Effect {
+            kind: EffectKind::BackgroundBlur,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            radius: 20.0,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            spread: 0.0,
+        }],
+        ..Shape::default()
+    });
+    pool.upsert(Shape {
+        id: 6,
+        parent: 3,
+        x: 580.0,
+        y: 544.0,
+        w: 40.0,
+        h: 80.0,
+        fills: fill(0x00FF00FF),
+        ..Shape::default()
+    });
+
+    let modifiers = Modifiers::new();
+    let mut reference = make_surface(&mut ctx, 1024, 1024);
+    reference.canvas().clear(Color::TRANSPARENT);
+    crate::render::paint::try_paint_export_root_slice(
+        reference.canvas(),
+        &pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &EmptyTextLayoutProvider,
+        &[1, 2, 3],
+        &Matrix::new_identity(),
+        1.0,
+    )
+    .unwrap();
+    let margin = super::tile_bleed_bucket(
+        &pool,
+        &HashSet::from([1, 2, 3, 4, 5, 6]),
+        1.0,
+        &modifiers,
+    );
+    let mut scratch = make_surface(&mut ctx, 512 + margin * 2, 512 + margin * 2);
+    let mut tiled = make_surface(&mut ctx, 512, 512);
+    bake_tile_with_bleed(&mut scratch, &mut tiled, margin, |canvas| {
+        paint_tile(
+            canvas,
+            (1, 1),
+            margin,
+            &pool,
+            &modifiers,
+            &Viewport::default(),
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            LodFlags::default(),
+            false,
+            None,
+        );
+    });
+    ctx.flush_and_submit();
+    let actual = read_tile(&mut tiled);
+    let info = ImageInfo::new((512, 512), ColorType::RGBA8888, AlphaType::Premul, None);
+    let mut expected = vec![0; 512 * 512 * 4];
+    assert!(reference.read_pixels(&info, &mut expected, 512 * 4, (512, 512)));
+    let max_error = actual
+        .iter()
+        .zip(&expected)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(
+        max_error <= 1,
+        "nested backdrop blur must preserve ordered group pixels across a tile edge (margin {margin}, max channel error {max_error})"
+    );
+}
+
+#[test]
 fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
     use skia_safe::{Color, Matrix};
     let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
