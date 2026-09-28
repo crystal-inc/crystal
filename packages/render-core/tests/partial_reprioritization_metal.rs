@@ -66,7 +66,16 @@ impl Clock for StepClock {
 
 /// The schema-generated CORE block for one node.
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -125,8 +134,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info =
-        ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -155,6 +168,13 @@ fn fresh_state(ctx: gpu::DirectContext, screen: skia_safe::Surface) -> RenderSta
 
 fn is_greenish(px: &[u8]) -> bool {
     px[1] > 150 && px[0] < 100 && px[2] < 100
+}
+
+fn different_pixels(left: &[u8], right: &[u8]) -> usize {
+    left.chunks_exact(4)
+        .zip(right.chunks_exact(4))
+        .filter(|(left, right)| left != right)
+        .count()
 }
 
 /// (a) REPRIORITIZATION. A dense rect carpet spans world x 0..20480 (40 bake
@@ -242,7 +262,16 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
     let mut buf = header(1, HEADER_FLAG_BULK);
     write_upsert(
         &mut buf,
-        &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &core_bytes(
+            1,
+            0,
+            KIND_RECT,
+            100.0,
+            100.0,
+            200.0,
+            200.0,
+            SECTION_BIT_FILLS,
+        ),
         &fills_section(GREEN),
     );
     state.apply_deltas(&buf);
@@ -254,14 +283,26 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
         state.render(1_000.0, &full);
     }
     let before = state.sample_pixels(200, 200, 1, 1);
-    assert!(is_greenish(&before), "precondition: the rect is painted at A (got {before:?})");
+    assert!(
+        is_greenish(&before),
+        "precondition: the rect is painted at A (got {before:?})"
+    );
 
     // MOVE the rect far away (incremental upsert, same id). Its old tile is
     // VISIBLE at delta time → texture kept + grid dirtied (re-bake in place).
     let mut mv = header(1, 0u16);
     write_upsert(
         &mut mv,
-        &core_bytes(1, 0, KIND_RECT, 30_000.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &core_bytes(
+            1,
+            0,
+            KIND_RECT,
+            30_000.0,
+            100.0,
+            200.0,
+            200.0,
+            SECTION_BIT_FILLS,
+        ),
         &fills_section(RED),
     );
     state.apply_deltas(&mv);
@@ -285,6 +326,90 @@ fn scroll_back_after_offscreen_dirty_shows_fresh_content() {
     );
 }
 
+/// A multi-selection drag is one visual state transition. Even when the normal
+/// tile raster path cannot drain its dirty work inside one frame budget, the
+/// screen must never combine a newly moved selected root with selected roots
+/// that are still shown at their committed positions.
+#[test]
+fn partial_multi_drag_never_presents_mixed_selected_positions() {
+    let Some((ctx, screen)) = make_metal() else {
+        eprintln!("partial_multi_drag: no system-default Metal device — skipping");
+        return;
+    };
+    let mut state = fresh_state(ctx, screen);
+
+    // Four selected roots occupy four distinct 512px tiles. The fifth root is
+    // deliberately off-screen and unselected: this is a partial root selection,
+    // so the whole-scene compositor translation cannot apply.
+    let mut buf = header(5, HEADER_FLAG_BULK);
+    for (id, x, y) in [
+        (1, 100.0, 100.0),
+        (2, 612.0, 100.0),
+        (3, 100.0, 612.0),
+        (4, 612.0, 612.0),
+        (5, 5_000.0, 5_000.0),
+    ] {
+        write_upsert(
+            &mut buf,
+            &core_bytes(id, 0, KIND_RECT, x, y, 200.0, 200.0, SECTION_BIT_FILLS),
+            &fills_section(GREEN),
+        );
+    }
+    assert_eq!(state.apply_deltas(&buf), 0);
+
+    let full = StepClock::new(0.0);
+    for _ in 0..4 {
+        state.render(1_000.0, &full);
+    }
+    let committed = state.sample_pixels(0, 0, SURFACE, SURFACE);
+
+    assert!(state.set_modifier_group(&[1, 2, 3, 4], 256.0, 0.0));
+    let starved = StepClock::new(40.0);
+    let frame = state.render(0.0, &starved);
+    assert_eq!(
+        frame,
+        FrameType::Partial,
+        "the probe must stop after one tile"
+    );
+    let presented = state.sample_pixels(0, 0, SURFACE, SURFACE);
+
+    let Some((reference_ctx, reference_screen)) = make_metal() else {
+        unreachable!("the same test already created one Metal context");
+    };
+    let mut reference = fresh_state(reference_ctx, reference_screen);
+    assert_eq!(reference.apply_deltas(&buf), 0);
+    for _ in 0..4 {
+        reference.render(1_000.0, &full);
+    }
+    assert!(reference.set_modifier_group(&[1, 2, 3, 4], 256.0, 0.0));
+    for _ in 0..4 {
+        reference.render(1_000.0, &full);
+    }
+    let moved = reference.sample_pixels(0, 0, SURFACE, SURFACE);
+    assert!(!is_greenish(&reference.sample_pixels(150, 150, 1, 1)));
+    assert!(is_greenish(&reference.sample_pixels(400, 150, 1, 1)));
+    assert!(!is_greenish(&reference.sample_pixels(700, 700, 1, 1)));
+    assert!(is_greenish(&reference.sample_pixels(900, 700, 1, 1)));
+
+    let changed_from_committed = different_pixels(&presented, &committed);
+    let missing_from_moved = different_pixels(&presented, &moved);
+    assert!(
+        changed_from_committed > 0,
+        "at least one selected tile must advance"
+    );
+    assert_eq!(
+        missing_from_moved,
+        0,
+        "one presented drag frame must contain one coherent position for every selected root; \
+         changed_from_committed={changed_from_committed}, missing_from_moved={missing_from_moved}, \
+         top_left_old={}, top_left_new={}, bottom_right_old={}, bottom_right_new={}",
+        is_greenish(&state.sample_pixels(150, 150, 1, 1)),
+        is_greenish(&state.sample_pixels(400, 150, 1, 1)),
+        is_greenish(&state.sample_pixels(700, 700, 1, 1)),
+        is_greenish(&state.sample_pixels(900, 700, 1, 1)),
+    );
+}
+
 /// MID-ZOOM DELTA SPACE-CONSISTENCY (the README "delta landing MID-ZOOM mixes
 /// spaces" caveat — pinned here to retire it). While a zoom sweep is IN FLIGHT
 /// (live scale ≠ the stable bake scale; no settle), an incremental delta moves
@@ -304,7 +429,16 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
     let mut buf = header(1, HEADER_FLAG_BULK);
     write_upsert(
         &mut buf,
-        &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &core_bytes(
+            1,
+            0,
+            KIND_RECT,
+            100.0,
+            100.0,
+            200.0,
+            200.0,
+            SECTION_BIT_FILLS,
+        ),
         &fills_section(GREEN),
     );
     state.apply_deltas(&buf);
@@ -328,7 +462,16 @@ fn a_delta_landing_mid_zoom_paints_at_the_correct_live_position() {
     let mut mv = header(1, 0u16);
     write_upsert(
         &mut mv,
-        &core_bytes(1, 0, KIND_RECT, 400.0, 100.0, 200.0, 200.0, SECTION_BIT_FILLS),
+        &core_bytes(
+            1,
+            0,
+            KIND_RECT,
+            400.0,
+            100.0,
+            200.0,
+            200.0,
+            SECTION_BIT_FILLS,
+        ),
         &fills_section(GREEN),
     );
     state.apply_deltas(&mv);

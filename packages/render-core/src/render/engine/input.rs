@@ -357,13 +357,18 @@ impl RenderState {
         // latest write triggered the fallback. Otherwise a direct API caller
         // that mixes a group with one per-node override can leave the rest of
         // the group visually at its committed position.
-        if self.pending_modifier_ids.is_empty() || self.compositor_translation.is_some() {
+        if self.pending_modifier_ids.is_empty()
+            || self.compositor_translation.is_some()
+            || self.direct_modifier_paint
+        {
             self.pending_modifier_ids
-                .extend(self.modifiers.active_translation_ids());
+                .extend(self.modifiers.active_translation_roots());
         }
         self.modifier_group_changed = false;
         let changed = std::mem::take(&mut self.pending_modifier_ids);
         self.compositor_translation = None;
+        self.direct_modifier_paint = false;
+        self.direct_paint_plan = None;
         self.compositor_uses_group = false;
         self.modifier_tiles_live = true;
         self.content_epoch = self.content_epoch.wrapping_add(1);
@@ -398,6 +403,13 @@ impl RenderState {
                 return;
             }
         }
+        if self.direct_modifier_paint
+            && self.pending_modifier_ids.is_empty()
+            && self.modifiers.is_pure_translation_group()
+        {
+            self.modifier_group_changed = false;
+            return;
+        }
         let common = (!self.modifier_tiles_live)
             .then(|| {
                 self.modifiers
@@ -406,7 +418,16 @@ impl RenderState {
             .flatten();
         if let Some(translation) = common {
             self.compositor_translation = Some(translation);
+            self.direct_modifier_paint = false;
+            self.direct_paint_plan = None;
             self.compositor_uses_group = self.modifiers.translation_group_value().is_some();
+            self.pending_modifier_ids.clear();
+            self.modifier_group_changed = false;
+            return;
+        }
+        if !self.modifier_tiles_live && self.modifiers.is_pure_translation_group() {
+            self.compositor_translation = None;
+            self.direct_modifier_paint = true;
             self.pending_modifier_ids.clear();
             self.modifier_group_changed = false;
             return;
@@ -447,11 +468,17 @@ impl RenderState {
         // was already rasterized, its former members must be dirtied as well so
         // their old live pixels disappear. Compositor-only pixels never mutated
         // the tile cache, so there is nothing old to repair in that mode.
-        let previously_rasterized_ids = self
-            .modifier_tiles_live
-            .then(|| self.modifiers.active_translation_ids());
+        let previously_rasterized_ids = self.modifier_tiles_live.then(|| {
+            self.modifiers
+                .active_translation_roots()
+                .collect::<Vec<_>>()
+        });
+        let membership_revision = self.modifiers.translation_group_membership_revision();
         if !self.modifiers.set_translation_group(ids, tx, ty) {
             return false;
+        }
+        if self.modifiers.translation_group_membership_revision() != membership_revision {
+            self.direct_paint_plan = None;
         }
         if let Some(previously_rasterized_ids) = previously_rasterized_ids {
             self.pending_modifier_ids.extend(previously_rasterized_ids);
@@ -570,6 +597,8 @@ impl RenderState {
             return false;
         }
         self.compositor_translation = None;
+        self.direct_modifier_paint = false;
+        self.direct_paint_plan = None;
         self.compositor_uses_group = false;
         self.modifier_group_changed = false;
         if self.modifier_tiles_live {

@@ -94,11 +94,11 @@
 // uses, so a stroke band / shadow / arrowhead overhang both schedules its
 // tiles AND paints into them.
 
+use skia_safe::Rect;
 use std::collections::HashMap;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use skia_safe::Rect;
 
 use crate::delta::generated_layout_v2::{
     INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE, INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT,
@@ -137,6 +137,10 @@ pub use entry::{
     snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
+pub(crate) use entry::{
+    paint_region, paint_region_root_slice, paint_viewport, RegionPaintPlan, ViewportPaintPlan,
+};
+
 pub(crate) use occurrence::{
     EffectiveOccurrence, EffectiveOccurrenceResources, NestedOccurrenceScope, NestedScopeCursor,
     NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
@@ -145,6 +149,9 @@ pub(crate) use occurrence::{
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
 pub(crate) use walk::MAX_PAINT_DEPTH;
+
+#[cfg(test)]
+pub(crate) use entry::try_paint_layer_blur_source;
 
 pub(crate) struct OverridePolicyView<'a> {
     values: &'a [(u32, PropValue)],
@@ -973,7 +980,8 @@ struct PaintPass<'a> {
     /// content). Capping σ to margin/3 trades a slightly tighter — but
     /// CONTINUOUS — blur for that discontinuity. `f32::INFINITY` off the tile
     /// path (variant snapshots bake the whole padded subtree; the direct
-    /// bucket-0 path only ever carries sub-pixel blurs).
+    /// bucket-0 path needs no surrounding image samples). Geometric fill-mask
+    /// blurs do not consume this cap: they evaluate their own source contour.
     blur_sigma_cap: f32,
     /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
     /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
@@ -1044,3 +1052,10 @@ struct PaintPass<'a> {
     /// instance's values. `None` for ordinary tile content (no instance in scope).
     overrides: Option<&'a OverrideContext<'a>>,
 }
+
+mod filtered;
+
+pub(crate) use entry::paint_region_root_slice_with_effects;
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod filtered_tests_metal;

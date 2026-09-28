@@ -37,15 +37,15 @@ pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 /// drop/inner shadows are GEOMETRIC image filters Skia evaluates from the
 /// path, so they land correctly however far the geometry sits outside the
 /// scratch (pinned by `far_reaching_shadow_tail_paints_past_the_tile_boundary`).
-/// The per-tile margin therefore only needs to cover the largest layer-blur
-/// WRITE extent (3σ = 1.5·radius, in device px) among the nodes whose subtree
-/// touches the tile:
+/// The per-tile margin therefore has to cover the largest blur SAMPLE extent:
+/// the visible 3σ tail plus the source's own 3σ access radius, or 6σ =
+/// 3·radius in device px, among the nodes whose subtree touches the tile:
 ///
 ///   * `0` — no layer blur in reach → paint STRAIGHT into the tile surface
 ///     (no scratch, no copy-back; the overwhelmingly common tile).
 ///   * `64 / 128` — the smallest bucket covering the need; one lazily
 ///     allocated scratch per bucket. Need > 128 CLAMPS to 128 (the historical
-///     fixed margin): a layer blur whose 3σ write extent exceeds 128 device px
+///     fixed margin): a layer blur whose 6σ sample extent exceeds 128 device px
 ///     may still seam faintly at a tile edge — the pre-adaptive status quo,
 ///     accepted v1 limit. A 256 bucket (1024² scratch) was measured TWICE and
 ///     REJECTED both times — the second run (2026-07-04) with a properly
@@ -55,11 +55,11 @@ pub const BLEED_SURFACE_PX: i32 = TILE_SIZE as i32 + 2 * EFFECT_BLEED_PX;
 ///     1.78× the pixels of the 128 scratch — content paint AND the blur pass
 ///     both scale with that area, compounding on dense scenes (heavy-mixed
 ///     ZOOM: 2.7× per-tile, Δp95 +61% on effects-2k). All that buys is a
-///     faint seam fix for blurs whose 3σ exceeds 128 device px — where the
+///     faint seam fix for blurs whose 6σ exceeds 128 device px — where the
 ///     tile is one smear anyway, so the clamp stays.
 pub const BLEED_BUCKETS: [i32; 2] = [64, 128];
 
-/// The smallest bleed bucket covering `need_px` (a layer-blur write extent in
+/// The smallest bleed bucket covering `need_px` (a layer-blur sample extent in
 /// device px): `0` when no blur is in reach, else 64/128/256 (clamped).
 ///
 /// SUB-DEVICE-PIXEL GATE: a need below one device pixel cannot produce a
@@ -107,27 +107,82 @@ pub fn bake_tile_with_bleed(
     margin_px: i32,
     paint_into: impl FnOnce(&Canvas),
 ) {
+    bake_region_with_bleed(scratch, margin_px, 1, 1, paint_into, |_, _, image, src| {
+        copy_bleed_cell(image, src, tile_surface)
+    });
+}
+
+/// Bake one rectangular tile group through one shared bleed scratch, then hand
+/// every TILE_SIZE² cell to the caller. This is the single ownership point for
+/// scratch clear/transform/slicing, used by both ordinary 1×1 tiles and 2×2
+/// metatiles so their pixel semantics cannot drift.
+pub fn bake_region_with_bleed(
+    scratch: &mut Surface,
+    margin_px: i32,
+    tiles_w: u32,
+    tiles_h: u32,
+    paint_into: impl FnOnce(&Canvas),
+    copy_cell: impl FnMut(u32, u32, &skia_safe::Image, Rect),
+) {
     #[cfg(debug_assertions)]
     let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
         crate::diagnostics::functions::Function::TileBleed,
     );
 
-    {
-        let canvas = scratch.canvas();
-        // Drop any stale CTM first, then clear in identity space so the whole
-        // scratch (including the bleed margin) starts transparent.
-        canvas.reset_matrix();
-        canvas.clear(Color::TRANSPARENT);
-        // ONLY the +margin device translate — the bleed base. `paint_into`
-        // (`paint_tile`) composes its own per-tile transform on top of this, so the
-        // helper must NOT pre-apply it (that would double-map → every golden breaks).
-        canvas.translate((margin_px as f32, margin_px as f32));
-        paint_into(canvas);
-    }
+    prepare_region_with_bleed(scratch, margin_px, true);
+    paint_into(scratch.canvas());
 
-    // Copy the center tile-sized region (skipping the bleed margin) into the tile.
+    copy_region_with_bleed(scratch, margin_px, tiles_w, tiles_h, copy_cell);
+}
+
+/// Reset the scratch transform to the bleed origin. The first slice clears the
+/// whole surface; resumable slices preserve its pixels and only restore the base
+/// matrix before appending more authored-order roots.
+pub(crate) fn prepare_region_with_bleed(scratch: &mut Surface, margin_px: i32, clear: bool) {
+    let canvas = scratch.canvas();
+    canvas.reset_matrix();
+    if clear {
+        canvas.clear(Color::TRANSPARENT);
+    }
+    // ONLY the +margin device translate — the bleed base. Region painting
+    // composes its own tile transform on top, so applying it here would map twice.
+    canvas.translate((margin_px as f32, margin_px as f32));
+}
+
+/// Publish every completed cell from a region scratch. Keeping publication out
+/// of the slice loop means an unfinished multi-frame bake can never expose a
+/// mixture of old and new cells.
+pub(crate) fn copy_region_with_bleed(
+    scratch: &mut Surface,
+    margin_px: i32,
+    tiles_w: u32,
+    tiles_h: u32,
+    mut copy_cell: impl FnMut(u32, u32, &skia_safe::Image, Rect),
+) {
+    // Copy every tile-sized cell (skipping the outer bleed margin).
+    #[cfg(debug_assertions)]
+    let _slice_scope = (tiles_w > 1 || tiles_h > 1).then(|| {
+        crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::MetatileSlice,
+        )
+    });
     let img = scratch.image_snapshot();
-    let src = Rect::from_xywh(margin_px as f32, margin_px as f32, TILE_SIZE, TILE_SIZE);
+    for col in 0..tiles_w {
+        for row in 0..tiles_h {
+            let src = Rect::from_xywh(
+                margin_px as f32 + col as f32 * TILE_SIZE,
+                margin_px as f32 + row as f32 * TILE_SIZE,
+                TILE_SIZE,
+                TILE_SIZE,
+            );
+            copy_cell(col, row, &img, src);
+        }
+    }
+}
+
+/// Replace one cached tile with one TILE_SIZE² source cell from a freshly
+/// painted bleed image. `Src` overwrites transparent pixels as well as color.
+pub fn copy_bleed_cell(image: &skia_safe::Image, src: Rect, tile_surface: &mut Surface) {
     let dst = Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE);
     // REPLACE the tile with the freshly-baked center — a `Src` blend overwrites
     // EVERY destination pixel, INCLUDING the regions the new content leaves
@@ -142,7 +197,7 @@ pub fn bake_tile_with_bleed(
     let mut copy_paint = Paint::default();
     copy_paint.set_blend_mode(BlendMode::Src);
     tile_surface.canvas().draw_image_rect_with_sampling_options(
-        &img,
+        image,
         Some((&src, SrcRectConstraint::Strict)),
         dst,
         SamplingOptions::from(FilterMode::Nearest),
@@ -268,7 +323,11 @@ mod tests {
             p.set_color(Color::RED);
             canvas.draw_rect(Rect::from_xywh(0.0, 0.0, TILE_SIZE, TILE_SIZE), &p);
         });
-        assert_eq!(pixel_at(&mut tile, 400, 400).0, 255, "bake 1 must paint RED");
+        assert_eq!(
+            pixel_at(&mut tile, 400, 400).0,
+            255,
+            "bake 1 must paint RED"
+        );
 
         // Bake 2 (in-place re-bake of the SAME surface): a SMALL blue rect in the
         // top-left only (the node moved away from (400,400)).
