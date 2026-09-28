@@ -79,7 +79,14 @@ export type StructureListener = (change: {
   added: string[];
   removed: string[];
 }) => void;
-export type AllListener = (dirtyIds: ReadonlySet<string>) => void;
+export interface SceneGraphBatchInfo {
+  /** No structure or component other than transform changed in this batch. */
+  readonly transformOnly: boolean;
+}
+export type AllListener = (
+  dirtyIds: ReadonlySet<string>,
+  batch: SceneGraphBatchInfo,
+) => void;
 
 export class SceneGraph {
   private readonly debugId = devTraceId('scene-graph');
