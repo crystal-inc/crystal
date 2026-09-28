@@ -69,6 +69,7 @@ interface ClientHost {
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier; // { kind: 'cookie' } | { kind: 'bearer', load/save/clearRefreshToken }
+  localAi?: LocalAiHost; // macOS-only, bundled helper running user-installed provider CLIs
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
 }
@@ -76,6 +77,16 @@ interface ClientHost {
 
 A host is installed once, at startup, by its application. Product code reads
 capabilities off the host; it never asks _which_ platform it is running on.
+
+`features/ai-agent/aiExecutionService` combines authenticated Crystal offers with
+the macOS helper's local discovery. The selector groups them as **Na tym
+urządzeniu** and **AI Crystal**. A local choice opens a device-scoped connection
+and routes its turn through `localAi.completeConversationTurn`; a Crystal choice
+uses `ai.completeConversationTurn`. Conversation and run controls retain their
+original binding even if the dropdown later changes. Web and iOS have no local
+executor; they show a device-required diagnostic. Missing CLI/login/version and
+offline device states remain unavailable. A saved local continuation cannot be
+replayed on another device or silently switched to a Crystal API.
 
 `sessionCarrier` is how the signed-in session reaches the server. The browser
 host and `native:dev` (a document served over `http://`) use `cookie`: the
@@ -200,7 +211,7 @@ evidence, steering, review facts, conflicts, rollback — is the **Design run**
 tab of the development-only editor devtools, reading the same bound panel
 through `currentDesignRunPanel`.
 
-Canvas work from the conversation starts a **crystal** run: the server's agent
+Canvas work from the conversation starts a durable **crystal** run: the server's agent
 writes `.crystal` patches straight into the live document, and the client
 never applies an agent patch itself. The run owns the top-level page roots the
 selection lives under (`ownedRootIds`); "Give the agent this frame" hands it
@@ -211,6 +222,12 @@ carries no label: each step is named from its `PATCH_APPLIED` event
 (`agentStepLabels`), reading `Agent` until that event arrives and relabelled
 after. The run panel shows the step timeline and "Undo run", and hides the
 candidate-only surfaces (choice, approval, review) for a crystal run.
+
+Codex CLI and Claude Code execute only in the local macOS helper. A canvas child
+uses the existing server-owned candidate and commit workflow through an
+authenticated, scoped relay; canonical writes, attribution and undo remain
+owned by that workflow. Canvas autocomplete is a Crystal-provided feature and
+does not use the user's local CLI subscription.
 
 The runtime itself is composed by `createEditorDesignAgentRuntime` and rides
 the same session as the rest of the product. Every composition supplies it
