@@ -210,8 +210,27 @@ async function runStep(booted: BootedEditor, step: Step): Promise<StepOutcome> {
  * Executes a `Script`'s steps IN ORDER, one outcome per step, never throwing (see
  * `runUnsupported`). Steps run sequentially (`for` + `await`), never via `Promise.all`.
  */
-export async function runScript(booted: BootedEditor, script: Script): Promise<StepOutcome[]> {
+export async function runScript(
+  booted: BootedEditor,
+  script: Script,
+  actualScene = script.scene,
+): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = [];
-  for (const step of script.steps) outcomes.push(await runStep(booted, step));
+  for (const step of script.steps) {
+    const outcome = await runStep(booted, step);
+    if (
+      outcome.executed &&
+      actualScene === script.scene &&
+      step.expectSelectionCount !== undefined
+    ) {
+      const actual = booted.selectionCount();
+      if (actual !== step.expectSelectionCount) {
+        throw new Error(
+          `scenario ${script.id} phase ${step.phase}: expected ${step.expectSelectionCount} selected targets, got ${actual}`,
+        );
+      }
+    }
+    outcomes.push(outcome);
+  }
   return outcomes;
 }
