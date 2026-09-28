@@ -5,3 +5,4 @@
 # build-macos-host.sh writes CrystalPluginHost.xpc + its lock here).
 /macos/plugin-host-build/
 /gen/schemas
+/resources/local-ai/

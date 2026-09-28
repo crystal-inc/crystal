@@ -1,0 +1,111 @@
+import { expect, it, vi } from 'vitest';
+import { createNativeLocalAiHost } from '../../src/host/localAiHost';
+
+const assignment = {
+  fence: {
+    assignmentId: 'assignment-1',
+    connectionId: 'connection-1',
+    generation: 1,
+  },
+  principalId: 'user-1',
+  deviceId: 'device-1',
+  offeringId: 'offer-1',
+  command: {
+    kind: 'inference.run' as const,
+    prompt: 'hello',
+    instruction: 'answer',
+    outputSchema: null,
+    outputKind: 'text' as const,
+  },
+};
+
+it('delivers only matching sequenced publications and never exposes provider records', async () => {
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'local_ai_execute') {
+        const channel = args?.channel as {
+          onmessage: (value: unknown) => void;
+        };
+        channel.onmessage({
+          version: 1,
+          requestId: args?.requestId,
+          sequence: 1,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: assignment.fence,
+              sequence: 1,
+              event: { kind: 'text-chunk', text: 'answer' },
+            },
+          },
+        });
+        channel.onmessage({
+          version: 1,
+          requestId: args?.requestId,
+          sequence: 2,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: assignment.fence,
+              sequence: 2,
+              event: { kind: 'completed', outcome: 'completed' },
+            },
+          },
+        });
+      }
+      return null;
+    },
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  const events = [];
+  for await (const event of host.execute(
+    assignment,
+    new AbortController().signal,
+  ))
+    events.push(event);
+  expect(events.map((event) => event.event.kind)).toEqual([
+    'text-chunk',
+    'completed',
+  ]);
+  expect(invoke).toHaveBeenCalledWith(
+    'local_ai_execute',
+    expect.objectContaining({ assignment, channel: expect.any(Object) }),
+  );
+});
+
+it('fails closed on a wrong request ID instead of accepting a foreign stream', async () => {
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, unknown>) => {
+      if (command === 'local_ai_execute') {
+        const channel = args?.channel as {
+          onmessage: (value: unknown) => void;
+        };
+        channel.onmessage({
+          version: 1,
+          requestId: 'foreign',
+          sequence: 1,
+          payload: {
+            kind: 'publication',
+            publication: {
+              fence: assignment.fence,
+              sequence: 1,
+              event: { kind: 'completed', outcome: 'completed' },
+            },
+          },
+        });
+      }
+      return null;
+    },
+  );
+  const host = createNativeLocalAiHost(invoke, (onmessage) => ({ onmessage }));
+  await expect(
+    (async () => {
+      for await (const _event of host.execute(
+        assignment,
+        new AbortController().signal,
+      )) {
+        /* drain */
+      }
+    })(),
+  ).rejects.toThrow();
+});

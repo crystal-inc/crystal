@@ -10,6 +10,10 @@ import {
 import { SpecializedWorkInvocationCapabilitySchema } from '../specialized-work/contract';
 import { CHECKPOINT_OBSERVATION_LIMITS } from '../frontier-run/v2/checkpoint-observation';
 import { AiOfferingIdSchema } from './offering';
+import { LocalAiCanvasRequestSchema } from './canvas';
+import { LocalAiIdSchema } from './id';
+
+export { LocalAiIdSchema } from './id';
 
 export const LOCAL_AI_LIMITS = Object.freeze({
   protocolVersion: 1,
@@ -17,7 +21,6 @@ export const LOCAL_AI_LIMITS = Object.freeze({
   chunkBytes: 64 * 1024,
   textCharacters: 1_000_000,
 });
-export const LocalAiIdSchema = z.string().trim().min(1).max(512);
 const counter = z.number().int().nonnegative().safe();
 const text = z.string().max(LOCAL_AI_LIMITS.textCharacters);
 const chunk = z
@@ -356,6 +359,7 @@ export const LocalAiMediaChunkSchema = z
   })
   .strict()
   .refine((value) => value.index < value.count, 'Invalid media chunk index');
+export type LocalAiMediaChunk = z.infer<typeof LocalAiMediaChunkSchema>;
 export const LocalAiDeviceFrameSchema = z.union([
   z
     .object({
@@ -458,6 +462,19 @@ export const LocalAiEnvelopeSchema = z
         })
         .strict(),
       z.object({ kind: z.literal('dispose') }).strict(),
+      z
+        .object({
+          kind: z.literal('canvas-request'),
+          request: LocalAiCanvasRequestSchema,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal('canvas-response'),
+          result: z.unknown().optional(),
+          error: z.literal('UNAVAILABLE').optional(),
+        })
+        .strict(),
       z.object({ kind: z.literal('ok') }).strict(),
       z
         .object({
@@ -474,6 +491,15 @@ export const LocalAiEnvelopeSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (
+      value.payload.kind === 'canvas-response' &&
+      (value.payload.result === undefined) ===
+        (value.payload.error === undefined)
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Canvas response requires one result or error',
+      });
     if (
       new TextEncoder().encode(JSON.stringify(value)).byteLength >
       LOCAL_AI_LIMITS.envelopeBytes

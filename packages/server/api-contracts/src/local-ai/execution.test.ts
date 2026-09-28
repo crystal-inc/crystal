@@ -129,5 +129,39 @@ it('announces the proven connection before device-scoped conversation requests',
 });
 
 it('preserves the absence of a durable continuation before the first provider turn', () => {
-  expect(LocalAiEventSchema.safeParse({ kind: 'opened', sessionHandle: 's', continuationReference: null }).success).toBe(true)
-})
+  expect(
+    LocalAiEventSchema.safeParse({
+      kind: 'opened',
+      sessionHandle: 's',
+      continuationReference: null,
+    }).success,
+  ).toBe(true);
+});
+
+it('requires exactly one bounded canvas response result or refusal', () => {
+  const frame = { version: 1, requestId: 'canvas', sequence: 0 } as const;
+  expect(
+    LocalAiEnvelopeSchema.safeParse({
+      ...frame,
+      payload: { kind: 'canvas-response', result: { kind: 'accepted' } },
+    }).success,
+  ).toBe(true);
+  expect(
+    LocalAiEnvelopeSchema.safeParse({
+      ...frame,
+      payload: { kind: 'canvas-response', error: 'UNAVAILABLE' },
+    }).success,
+  ).toBe(true);
+  expect(
+    LocalAiEnvelopeSchema.safeParse({
+      ...frame,
+      payload: { kind: 'canvas-response' },
+    }).success,
+  ).toBe(false);
+  expect(
+    LocalAiEnvelopeSchema.safeParse({
+      ...frame,
+      payload: { kind: 'canvas-response', result: {}, error: 'UNAVAILABLE' },
+    }).success,
+  ).toBe(false);
+});

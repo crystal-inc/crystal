@@ -18,6 +18,7 @@ export {
 export {
   ConversationProvider,
   useConversationService,
+  useOptionalConversationService,
 } from './context/ConversationContext';
 export { conversationQueryKeys } from './queries/queryKeys';
 export { useConversations } from './queries/useConversations';
