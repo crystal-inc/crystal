@@ -1031,17 +1031,11 @@ struct PaintPass<'a> {
     /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
     /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
     path_simplify_area: f32,
-    /// INTERACTION FAST-MODE (B1). `true` ONLY
-    /// while a pan/zoom/drag is in flight; the tile raster then SKIPS the expensive
-    /// per-frame work skipped during a gesture — drop + inner shadows
-    /// (the live image-filter chain), layer-blur `save_layer`s, and edge anti-
-    /// aliasing on fills/strokes (threaded into `skia_paint`). Gradients stay (cheap),
-    /// group-composition (opacity/blend) layers stay (correctness, not a perf-only
-    /// effect). When motion STOPS the settle re-tile re-bakes at full fidelity, so
-    /// this is `false` at rest — every golden (rendered at rest) stays byte-identical,
-    /// and an effect leaf only ever skips its shadows for the brief window the user is
-    /// actively moving. A snapshot bake always passes `false` (it IS the crisp result
-    /// a settled tile blits).
+    /// INTERACTION FAST-MODE (B1). `true` while a pan/zoom/drag is in flight.
+    /// It only disables edge anti-aliasing on fills, strokes, and slice guides;
+    /// effects and group-composition layers still paint into the cached tile.
+    /// Omitting an effect here would leave an effect-less tile visible until a
+    /// later full-fidelity bake. Snapshot bakes always pass `false`.
     fast_mode: bool,
     /// B.1a — the ACTIVE per-instance component-property override lens, or `None`
     /// outside an instance's variant subtree. Set at exactly two entry points:
