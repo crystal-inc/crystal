@@ -134,6 +134,9 @@ struct SourceMapping {
     world_input: Rect,
 }
 
+const MAX_RASTER_SOURCE_EDGE: f32 = 1536.0;
+const MIN_REDUCED_SIGMA: f32 = 4.0;
+
 fn mapping(
     canvas: &Canvas,
     pass: &PaintPass<'_>,
@@ -210,19 +213,62 @@ fn mapping(
     {
         return None;
     }
-    let center = filter.map_point(canonical_center);
+    // A huge authored blur needs a huge input halo, but the input is immediately
+    // reduced by the Gaussian program. Rasterizing that halo at full device
+    // resolution can exceed the native texture limit before reduction starts.
+    // Move the source raster itself into a coarser filter plane. Its transform,
+    // sigma, anchor and final placement all use that same plane, so the blur
+    // still has its authored size in document space and a stable tile phase.
+    let mut source_reduction = 1.0_f32;
+    while domain.width() / source_reduction > MAX_RASTER_SOURCE_EDGE
+        || domain.height() / source_reduction > MAX_RASTER_SOURCE_EDGE
+    {
+        source_reduction *= 2.0;
+    }
+    // A wide target with a tiny blur is not a reason to discard source detail.
+    // Reduce only when the blur itself already removes frequencies finer than
+    // the smaller source raster can represent.
+    if device_sigma
+        .iter()
+        .any(|sigma| sigma / source_reduction < MIN_REDUCED_SIGMA)
+    {
+        source_reduction = 1.0;
+    }
+    if source_reduction > 1.0 {
+        let reduced = Matrix::scale((1.0 / source_reduction, 1.0 / source_reduction));
+        domain = reduced.map_rect(domain).0;
+        domain = Rect::new(
+            domain.left.floor() - 1.0,
+            domain.top.floor() - 1.0,
+            domain.right.ceil() + 1.0,
+            domain.bottom.ceil() + 1.0,
+        );
+    }
+    let source_filter = if source_reduction == 1.0 {
+        filter
+    } else {
+        Matrix::scale((1.0 / source_reduction, 1.0 / source_reduction)) * filter
+    };
+    let source_sigma = device_sigma.map(|sigma| sigma / source_reduction);
+    let center = source_filter.map_point(canonical_center);
     let plan = GaussianPlan::with_anchor(
         [domain.width() as u32, domain.height() as u32],
-        device_sigma,
+        source_sigma,
         [center.x - domain.left, center.y - domain.top],
     )?;
-    let source_base = Matrix::translate((-domain.left, -domain.top)) * filter * local.invert()?;
-    let world_input = (scope.world * local * filter.invert()?).map_rect(domain).0;
+    let source_base = Matrix::translate((-domain.left, -domain.top)) * source_filter * local.invert()?;
+    let world_input = (scope.world * local * source_filter.invert()?).map_rect(domain).0;
+    let placement = parent.invert()? * residual;
+    let placement = if source_reduction == 1.0 {
+        placement
+    } else {
+        placement * Matrix::scale((source_reduction, source_reduction))
+    };
     Some(SourceMapping {
         plan,
         domain,
         source_base,
-        placement: parent.invert()? * residual,
+        placement,
         world_input,
     })
 }
