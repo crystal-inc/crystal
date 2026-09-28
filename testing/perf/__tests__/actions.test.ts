@@ -66,6 +66,9 @@ describe('action scripts', () => {
       from: [1190, 790],
       to: [-10, -10],
     });
+    for (const step of script.steps.slice(1, 6)) {
+      expect(step.expectSelectionCount).toBe(10_005);
+    }
   });
 });
 

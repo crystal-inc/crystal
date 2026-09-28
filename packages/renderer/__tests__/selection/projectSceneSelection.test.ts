@@ -12,11 +12,17 @@ import {
 } from '@repo/engine/testing';
 import {
   hoveredNodeId,
+  instanceEffectiveHitBox,
   projectSelectedTargets,
   projectSelectionEligibility,
   resolveSelectedInstanceTargets,
   selectedNodeIds,
 } from '../../src/selection/projectSceneSelection';
+import {
+  beginInteractionOps,
+  drainInteractionOps,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 
 const nodeTarget = (nodeId: string): SceneTarget => ({ kind: 'node', nodeId });
 
@@ -131,6 +137,20 @@ describe('renderer scene selection projection', () => {
     expect(onlyOrdinary.contexts.map(({ node }) => node.id)).toEqual(['ordinary']);
     expect(getNode).toHaveBeenCalledTimes(1);
     getNode.mockRestore();
+
+    const hitBox = instanceEffectiveHitBox(read);
+    setInteractionCostRecording(true);
+    try {
+      beginInteractionOps();
+      expect(hitBox('ordinary')).toBeNull();
+      expect(drainInteractionOps().resolveSceneTarget ?? 0).toBe(0);
+
+      beginInteractionOps();
+      expect(hitBox('instance')?.node.components.transform.width).toBe(240);
+      expect(drainInteractionOps().resolveSceneTarget).toBe(1);
+    } finally {
+      setInteractionCostRecording(false);
+    }
 
     const projected = projectSelectedTargets(selection, read);
     const expectedRoot = resolveSceneTarget({ ...read, target: root });

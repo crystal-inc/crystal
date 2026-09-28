@@ -257,11 +257,11 @@ skips work emits a SMALLER count, which reads as an improvement. `runScript`
 does not throw for an unsupported kind, but it fails an explicit
 `expectSelectionCount` contract. Put that expectation on a step when the
 number of selected targets defines the workload on the script's declared
-scene. The `drag-many` script requires 49 targets after its marquee and both
-drags on `mixed-4506`, so a run that silently drags only one cannot become a
-misleadingly cheap baseline. Exploratory `--scene` overrides do not inherit
-that count, since the same pointer path can select a different number of
-targets on another scene.
+scene. The `drag-many` script requires 49 targets and `drag-all` requires 10,005
+after their marquees and throughout both drags, so a run that silently drags
+only one cannot become a misleadingly cheap baseline. Exploratory `--scene`
+overrides do not inherit that count, since the same pointer path can select a
+different number of targets on another scene.
 
 ### Script naming: consequence, not mechanism — `zoom` and `pan`
 
@@ -376,11 +376,11 @@ from here — the same shape as the four UNAVAILABLE metrics below.
 **`resolveSceneTarget` is a LOWER BOUND even within that scope.**
 `noteInteractionOp('resolveSceneTarget')` is called from
 `packages/renderer/src/interactions/helpers/countedResolveSceneTarget.ts`, a
-counting wrapper around the engine's scene-target resolution — every renderer
-call site is expected to go through it, but a call site that imports the
-underlying `@repo/engine` resolver directly instead is invisible to this
-counter (see that file's own doc comment). A number reported here can
-understate the real cost; it can never overstate it.
+counting wrapper around the engine's scene-target resolution. Renderer
+interaction and selection imports are lint-guarded to use it, including the
+marquee's virtual-target validation. Frame-only calls sit outside the routed
+scope; direct engine calls in other packages remain invisible. The reported
+count can therefore understate the real work, never overstate it.
 
 ### Three labels, one number
 
@@ -488,8 +488,9 @@ counters is what distinguishes fewer calls from merely packing the same O(N)
 membership into every call.
 
 `drag-all` is the whole-scene control: the camera fits the mixed-10k fixture
-into the viewport, a real reverse marquee selects its 10,005 top-level roots,
-and the pointer moves that selection for 20 updates. Its group path sends 20
+into the viewport, a real reverse marquee selects its 10,005 top-level roots
+(asserted after selection, both drags and both settles), and the pointer moves
+that selection for 20 updates. Its group path sends 20
 commands and 10,005 ids once; the per-node compatibility path would send
 200,100 commands and ids. The final drop remains visible separately as 10,005
 delta records, so CI does not confuse fast preview transport with commit cost.
@@ -625,14 +626,12 @@ not merely re-measured:
   the scene — reading `marquee.json` as "a drag on empty canvas across half
   the scene" is accurate ONLY at that largest size, not at mixed-1506 or
   mixed-4506.
-- `resolveSceneTarget` is genuinely called once per SELECTED node —
-  `resolveSelectedTargets` in
-  `packages/renderer/src/selection/projectSceneSelection.ts`, invoked from
-  `ChromeProducer` on every chrome rebuild — which is legitimate O(selected)
-  work, not a scan of the whole scene. Selecting ~100% of the scene at both
-  measured sizes therefore costs ~100% of the scene, twice over: the
-  near-exact tracking of node count is the EXPECTED signature of "we
-  selected ~everything," not evidence of missing culling.
+- At the time of that measurement, the selected-target projection resolved
+  every selected node. Selecting ~100% of the scene at both measured sizes
+  therefore made the count track selection size, not unrelated off-screen
+  nodes. The current projection reads ordinary selected nodes directly and
+  reserves the full resolver for instances. The old count explains the
+  former measurement; it is not a current cost claim.
 - The hypothesized defect (marquee not using the spatial index) is directly
   contradicted: `MarqueeInteraction` DOES call
   `spatialIndex.search(marqueeBounds)` for candidate selection
@@ -860,7 +859,8 @@ findings from that sweep are worth keeping here:
   frame, and no committed gate is.
 - **`resolveSceneTarget`'s lower-bound property (see above) was confirmed by
   measurement, not merely documented.** Bypassing the counted wrapper at
-  `resolveSelectedTargets` (`selection/projectSceneSelection.ts`) — calling
+  the then-existing selected-target resolver
+  (`selection/projectSceneSelection.ts`) — calling
   `@repo/engine/scene`'s `resolveSceneTarget` directly instead of
   `countedResolveSceneTarget` — dropped `resize.json`'s totals by exactly `1`
   per phase while every other metric (bytes, render calls, `hitTestGrab`, …)

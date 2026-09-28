@@ -150,22 +150,28 @@ export function resolvedInstanceRootTargets(
   return roots;
 }
 
+/** Only instance roots need the full effective-target resolver. */
+function resolveInstanceRoot(
+  input: RendererSceneRead,
+  nodeId: string,
+): ResolvedSceneTarget | undefined {
+  const node = input.graph.getNode(nodeId);
+  if (node === undefined || !hasComponent(node, 'instance')) return undefined;
+  const resolved = countedResolveSceneTarget({
+    ...input,
+    target: { kind: 'node', nodeId },
+  });
+  return resolved?.rootInstance === undefined ? undefined : resolved;
+}
+
 /** Add canonical effective instance geometry to any node-bounds consumer. */
 export function instanceAwareNodeBounds(
   input: RendererSceneRead,
   fallback: (nodeId: string) => Bounds,
 ): (nodeId: string) => Bounds {
   return (nodeId) => {
-    const node = input.graph.getNode(nodeId);
-    if (node === undefined || !hasComponent(node, 'instance'))
-      return fallback(nodeId);
-    const resolved = countedResolveSceneTarget({
-      ...input,
-      target: { kind: 'node', nodeId },
-    });
-    return resolved?.rootInstance === undefined
-      ? fallback(nodeId)
-      : resolvedTargetVisualBounds(resolved);
+    const resolved = resolveInstanceRoot(input, nodeId);
+    return resolved === undefined ? fallback(nodeId) : resolvedTargetVisualBounds(resolved);
   };
 }
 
@@ -186,15 +192,7 @@ export function instanceAwareNodeBounds(
 export function instanceEffectiveHitBox(
   input: RendererSceneRead,
 ): (nodeId: string) => EffectiveNodeBox | null {
-  return (nodeId) => {
-    const resolved = countedResolveSceneTarget({
-      ...input,
-      target: { kind: 'node', nodeId },
-    });
-    return resolved === undefined || resolved.rootInstance === undefined
-      ? null
-      : resolved;
-  };
+  return (nodeId) => resolveInstanceRoot(input, nodeId) ?? null;
 }
 
 /** Local projection for hover chrome that currently draws concrete nodes. */
