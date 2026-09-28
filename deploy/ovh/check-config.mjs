@@ -35,9 +35,9 @@ if (compose.get('MINIO_APP_ACCESS_KEY') !== api.get('DESIGN_ARTIFACT_ACCESS_KEY_
   failures.push('MinIO application access keys differ');
 if (compose.get('MINIO_APP_SECRET_KEY') !== api.get('DESIGN_ARTIFACT_SECRET_ACCESS_KEY'))
   failures.push('MinIO application secret keys differ');
-const allowed = api.get('AUTH_REGISTRATION_ALLOWED_EMAILS')?.split(',').map((value) => value.trim()) ?? [];
-if (allowed.length !== 2 || new Set(allowed).size !== 2)
-  failures.push('Exactly two distinct registration email addresses are required');
+const allowed = api.get('AUTH_REGISTRATION_ALLOWED_EMAILS')?.split(',').map((value) => value.trim().toLowerCase()) ?? [];
+if (allowed.length === 0 || allowed.some((value) => value === '') || new Set(allowed).size !== allowed.length)
+  failures.push('At least one distinct registration email address is required; empty and duplicate entries are not allowed');
 if (failures.length) {
   for (const message of failures) process.stderr.write(`${message}\n`);
   process.exitCode = 1;
