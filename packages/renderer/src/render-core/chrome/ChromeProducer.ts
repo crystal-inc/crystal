@@ -52,9 +52,8 @@ import type { PenPreviewState } from './penChromeTypes';
 import { COMPONENT_SELECTION_COLOR } from '../../config';
 import {
   hoveredNodeId,
+  projectSelectedTargets,
   resolvedInstanceRootTargets,
-  resolvedTargetContexts,
-  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import {
@@ -345,14 +344,14 @@ export class ChromeProducer {
       graph: resolvedGraph,
       components: ctx.state.getComponentIndex(),
     };
-    const resolvedTargets = moveActive
-      ? []
-      : resolveSelectedTargets(sceneSelection, sceneRead);
+    const projection = moveActive
+      ? null
+      : projectSelectedTargets(sceneSelection, sceneRead);
+    const resolvedTargets = projection?.resolvedInstances ?? [];
     const resolvedNodeTargets = resolvedInstanceRootTargets(resolvedTargets);
-    const targetContexts =
-      resolvedTargets.length > 0
-        ? resolvedTargetContexts(resolvedTargets)
-        : undefined;
+    const targetContexts = projection?.contexts.length
+      ? projection.contexts
+      : undefined;
 
     // Semantic layout previews live in LocalScene without Presence. Presence
     // gestures still need the committed graph as their transform-decoding base.
@@ -463,6 +462,7 @@ export class ChromeProducer {
           });
 
     const resolvedCornerTarget =
+      sceneSelection.targets.size === 1 &&
       resolvedTargets.length === 1 &&
       (resolvedTargets[0]!.target.kind === 'instance-layer' ||
         resolvedTargets[0]!.rootInstance !== undefined)

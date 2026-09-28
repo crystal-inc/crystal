@@ -70,7 +70,7 @@ import { SelectionRotationSession } from '../SelectionRotationSession';
 import {
   instanceEffectiveHitBox,
   resolvedInstanceRootTargets,
-  resolveSelectedTargets,
+  resolveSelectedInstanceTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import {
@@ -1040,7 +1040,7 @@ export class SelectionHandler extends BaseInputHandler {
     // The very derivation the chrome draws and the handles ride, so the surface
     // the user can grab is the box the user can see.
     const selection = this.context.state.getSelection();
-    const resolvedTargets = resolveSelectedTargets(
+    const resolvedTargets = resolveSelectedInstanceTargets(
       selection,
       drawnSceneRead(this.context),
     );
