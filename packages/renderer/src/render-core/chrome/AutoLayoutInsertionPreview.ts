@@ -169,11 +169,15 @@ export function findCanvasInsertionTarget(
     for (const id of liveRoots) visitLive(id);
   }
   const path = candidates === null ? null : new Set<string>();
-  if (path) {
-    for (const id of candidates ?? []) {
-      if (!graph.getNode(id)) continue;
-      path.add(id);
-      for (const ancestor of graph.getAncestors(id)) path.add(ancestor.id);
+  if (path && candidates) {
+    for (const id of candidates) {
+      let current: string | null = id;
+      while (current && !path.has(current)) {
+        const node = graph.getNode(current);
+        if (!node) break;
+        path.add(current);
+        current = node.parentId;
+      }
     }
   }
   if (path?.size === 0) return null;

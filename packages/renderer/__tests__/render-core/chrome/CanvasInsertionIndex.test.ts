@@ -190,4 +190,59 @@ describe('indexed canvas insertion', () => {
       .toBe(setup.nested.id);
     expect(reads).toBeLessThan(20);
   });
+
+  it('builds the shared ancestor path once for deeply nested targets', () => {
+    const graph = createStandaloneSceneGraph();
+    let parentId: string | null = null;
+    for (let i = 0; i < 150; i++) {
+      const frame = createTestNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200 },
+      });
+      graph.addNode(frame, parentId);
+      parentId = frame.id;
+    }
+    const localScene = new LocalScene(graph);
+    const insertionIndex = new SpatialIndex();
+    reconcileInsertionIndex(graph, insertionIndex, new Set(['__all__']));
+    const context = {
+      insertionIndex,
+      insertionIndexGraph: graph,
+      insertionIndexVersion: graph.getVersion(),
+      state: { getGraph: () => graph },
+      localScene,
+      worldTransformCache: new WorldTransformCache(),
+      presence: { getLocalPresence: () => null },
+    } as unknown as SharedEngineContext;
+    const projected = effectiveSceneGraph(graph, localScene);
+    const linearContext = {
+      ...context,
+      insertionIndex: undefined,
+    } as unknown as SharedEngineContext;
+    for (const [point, options] of [
+      [{ x: 50, y: 50 }, {}],
+      [{ x: 250, y: 250 }, {}],
+      [{ x: 50, y: 50 }, { excluded: new Set([parentId!]) }],
+      [{ x: 250, y: 250 }, { draggedBounds: { x: 30, y: 30, width: 20, height: 20 } }],
+    ] as const) {
+      expect(findCanvasInsertionTarget(context, projected, point, options)).toBe(
+        findCanvasInsertionTarget(linearContext, projected, point, options),
+      );
+    }
+    let nodeReads = 0;
+    let ancestorReads = 0;
+    const counted = Object.assign(Object.create(projected) as typeof projected, {
+      getNode: (id: string) => {
+        nodeReads++;
+        return projected.getNode(id);
+      },
+      getAncestors: (id: string) => {
+        const ancestors = projected.getAncestors(id);
+        ancestorReads += ancestors.length;
+        return ancestors;
+      },
+    });
+    expect(findCanvasInsertionTarget(context, counted, { x: 50, y: 50 })).toBe(parentId);
+    expect(nodeReads).toBeLessThan(1_000);
+    expect(ancestorReads).toBeLessThan(600);
+  });
 });
