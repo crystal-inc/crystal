@@ -2022,6 +2022,92 @@ fn background_blur_tile_matches_uncapped_export_across_zoom() {
 }
 
 #[test]
+fn stacked_layer_blurs_match_uncapped_export_across_zoom() {
+    use skia_safe::{Color, Matrix};
+    let (mut ctx, _anchor) = crate::platform::metal::offscreen_pair(32, 32).expect("Metal device");
+    let modifiers = Modifiers::new();
+    for scale in [1.0, 4.0] {
+        let mut pool = ShapesPool::new();
+        pool.upsert(Shape {
+            id: 1,
+            x: 640.0 / scale,
+            y: 640.0 / scale,
+            w: 256.0 / scale,
+            h: 256.0 / scale,
+            fills: vec![Fill {
+                visible: true,
+                opacity: 1.0,
+                blend_mode: BlendMode::Normal,
+                paint: Paint::Solid { rgba: 0x2244EEFF },
+            }],
+            effects: (0..2)
+                .map(|_| Effect {
+                    kind: EffectKind::Blur,
+                    visible: true,
+                    blend_mode: BlendMode::Normal,
+                    radius: 40.0,
+                    rgba: 0,
+                    offset: (0.0, 0.0),
+                    spread: 0.0,
+                })
+                .collect(),
+            ..Shape::default()
+        });
+        let mut reference = make_surface(&mut ctx, 2048, 2048);
+        reference.canvas().clear(Color::TRANSPARENT);
+        crate::render::paint::try_paint_export_root_slice(
+            reference.canvas(),
+            &pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &EmptyTextLayoutProvider,
+            &[1],
+            &Matrix::scale((scale, scale)),
+            scale,
+        )
+        .unwrap();
+        let margin = super::tile_bleed_bucket(&pool, &HashSet::from([1]), scale, &modifiers);
+        let mut scratch = make_surface(&mut ctx, 512 + margin * 2, 512 + margin * 2);
+        let mut tiled = make_surface(&mut ctx, 512, 512);
+        bake_tile_with_bleed(&mut scratch, &mut tiled, margin, |canvas| {
+            paint_tile(
+                canvas,
+                (1, 1),
+                margin,
+                &pool,
+                &modifiers,
+                &Viewport {
+                    scale,
+                    dpr: 1.0,
+                    ..Viewport::default()
+                },
+                &EmptyImageProvider,
+                &EmptyInstanceProvider,
+                &EmptyTextLayoutProvider,
+                LodFlags::default(),
+                false,
+                None,
+            );
+        });
+        ctx.flush_and_submit();
+        let mut reference_pixels = vec![0; 512 * 512 * 4];
+        let info = ImageInfo::new((512, 512), ColorType::RGBA8888, AlphaType::Premul, None);
+        assert!(reference.read_pixels(&info, &mut reference_pixels, 512 * 4, (512, 512)));
+        let peak = read_tile(&mut tiled)
+            .iter()
+            .zip(&reference_pixels)
+            .map(|(tile, export)| tile.abs_diff(*export))
+            .max()
+            .unwrap();
+        assert!(
+            peak <= 1,
+            "stacked blur changed at zoom {scale} (bleed {margin}, max channel error {peak})"
+        );
+    }
+}
+
+#[test]
 fn geometric_blur_does_not_remove_sampling_support_of_other_filters() {
     use crate::scene::shape::Kind;
     let blur = Effect {
