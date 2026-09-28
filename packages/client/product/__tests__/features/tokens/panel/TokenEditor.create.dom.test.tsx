@@ -1,0 +1,192 @@
+/**
+ * Integration test — the create flow of the anchored Token editor.
+ *
+ * The type arrives preselected from the type Section whose `+` opened the
+ * editor (a create may still re-pick it on the type grid until it is saved).
+ * What this file pins is that whatever type the form was opened for is the type
+ * that gets stored — composites included, with no specialization step and no
+ * scope selection on the way.
+ */
+import { describe, expect, it, afterEach } from 'vitest';
+import { screen, cleanup, within } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
+import type { TokenType } from '@repo/engine/tokens';
+import { getTestToken } from '../../../_tokenTestUtils';
+import { createTarget, renderTokenEditor } from './_tokenEditorHarness';
+
+type UserEvent = ReturnType<typeof userEvent.setup>;
+
+const SET_ID = 'create-set';
+
+function openCreateModal(
+  defaultType: TokenType | null = null,
+  namePrefix: string | null = null,
+) {
+  return renderTokenEditor(
+    createTarget({ type: defaultType, prefix: namePrefix }),
+    {
+      setup: (doc) => {
+        doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
+      },
+    },
+  );
+}
+
+async function typeName(user: UserEvent, name: string) {
+  const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
+  await user.click(nameInput);
+  await user.clear(nameInput);
+  await user.keyboard(name);
+}
+
+/**
+ * A new Token opens with its Value EMPTY, so every case that only cares about
+ * the type landing has to say what the Token is worth before Create is offered —
+ * the same way it has to say what it is called.
+ */
+async function typeValue(user: UserEvent, value: string) {
+  const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
+  await user.click(valueInput);
+  await user.clear(valueInput);
+  await user.keyboard(value);
+}
+
+/** One composite field of the open dialog, addressed by its rendered label. */
+async function typeField(user: UserEvent, label: string, value: string) {
+  const field = screen.getByLabelText(label) as HTMLInputElement;
+  await user.click(field);
+  await user.clear(field);
+  await user.keyboard(value);
+}
+
+describe('Token editor — create flow', () => {
+  afterEach(() => cleanup());
+
+  it('stores the type the form was opened for', async () => {
+    const { user, doc } = await openCreateModal('spacing');
+
+    await typeName(user, 'gap');
+    await typeValue(user, '8');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.type).toBe('spacing');
+  });
+
+  it('stores a composite type directly — there is no grouping to specialize', async () => {
+    const { user, doc } = await openCreateModal('typography');
+
+    await typeName(user, 'heading');
+    // Every required part is blank on open, so the composite is saveable only
+    // once each has been authored.
+    await typeField(user, 'Font family', 'Inter');
+    await typeField(user, 'Font size', '16');
+    await typeField(user, 'Font weight', '400');
+    await typeField(user, 'Line height', '24');
+    await typeField(user, 'Letter spacing', '0');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Create' }).disabled,
+    ).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'heading')?.type).toBe(
+      'typography',
+    );
+  });
+
+  it('numeric value typed then Create (without Enter/blur-commit) persists the typed value', async () => {
+    const { user, doc } = await openCreateModal('spacing');
+
+    await typeName(user, 'gap');
+
+    const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
+    await user.click(valueInput);
+    await user.clear(valueInput);
+    await user.keyboard('16');
+
+    // Click Create WITHOUT first pressing Enter/Tab. The blur-commit is debounced,
+    // so Create must still persist the typed value — not the default.
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')?.value).toMatchObject({
+      source: '16',
+    });
+  });
+
+  /**
+   * A cleared numeric value is a QUESTION, not a zero. The form used to
+   * normalize it to '0' so that saving could never persist an unresolvable
+   * source; it now refuses the save instead, which keeps the store just as
+   * clean without inventing a number the designer never typed.
+   */
+  it('clearing a numeric value blocks Create rather than persisting a 0', async () => {
+    const { user, doc } = await openCreateModal('spacing');
+
+    await typeName(user, 'gap');
+    await typeValue(user, '16');
+
+    const valueInput = screen.getByLabelText('Value') as HTMLInputElement;
+    await user.clear(valueInput);
+
+    const save = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Create',
+    });
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText('Value cannot be empty')).toBeTruthy();
+    await user.click(save);
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'gap')).toBeUndefined();
+  });
+
+  it('offers no scope selection at all', async () => {
+    const { user, doc } = await openCreateModal('strokeWidth');
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('radiogroup', { name: 'Type' })).toBeTruthy();
+    expect(within(dialog).queryByText('Scoping')).toBeNull();
+    expect(within(dialog).queryByText(/scope/i)).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();
+
+    await typeName(user, 'brand');
+    await typeValue(user, '2');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    const created = getTestToken(doc.tokenStore, SET_ID, 'brand');
+    expect(created).toBeDefined();
+    expect(Object.hasOwn(created as object, 'scopes')).toBe(false);
+  });
+
+  it('seeds the field with the group whose plus was pressed, and continues from there', async () => {
+    const { user, doc } = await openCreateModal('color', 'brand.surface');
+
+    // The group the `+` answered is already typed in, so the field reads the
+    // way the path reads and the caret is simply after it.
+    const nameInput = screen.getByLabelText('Name') as HTMLInputElement;
+    expect(nameInput.value).toBe('brand.surface.');
+
+    await user.click(nameInput);
+    await user.keyboard('raised');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    // The field IS the path: a Token's path is its identity, and no field on
+    // the record holds a folder.
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'brand.surface.raised')?.type,
+    ).toBe('color');
+  });
+
+  it('lets the seeded group be edited away, so the wrong plus is not a trap', async () => {
+    const { user, doc } = await openCreateModal('color', 'brand.surface');
+
+    // Nothing is joined on at save, so clearing the seed puts the Token where
+    // the field says — one level up, or at the root.
+    await typeName(user, 'brand.raised');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(getTestToken(doc.tokenStore, SET_ID, 'brand.raised')?.type).toBe(
+      'color',
+    );
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'brand.surface.brand.raised'),
+    ).toBeUndefined();
+  });
+});
