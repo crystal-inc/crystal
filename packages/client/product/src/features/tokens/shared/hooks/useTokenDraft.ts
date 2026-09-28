@@ -86,7 +86,7 @@ export interface TokenDraft {
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
   setDescription: (description: string) => void;
-  /** CREATE mode only (a no-op in edit mode); resets the value to the new type's empty value. */
+  /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's empty value. */
   setType: (type: TokenType) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   save: () => Promise<{
@@ -287,13 +287,16 @@ export function useTokenDraft(
 
   const setDraftType = useCallback(
     (nextType: TokenType) => {
-      if (isEditMode) return;
+      // Re-choosing the selected type is not a switch: keep what was typed.
+      if (isEditMode || nextType === createType) return;
       const empty = emptyTokenValue(nextType);
       draftRef.current.value = empty;
       setCreateType(nextType);
       setValue(empty);
+      // A failure reported for the previous type no longer describes the draft.
+      setSaveError(null);
     },
-    [isEditMode],
+    [isEditMode, createType],
   );
 
   const setDraftUpdateConsumers = useCallback(

@@ -468,6 +468,48 @@ describe('useTokenDraft — create-mode type switching', () => {
     expect(result.current.value).toEqual(emptyTokenValue('spacing'));
   });
 
+  it('keeps the typed value when the already-selected type is chosen again', async () => {
+    const { wrapper } = await setup();
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(SET_ID, {
+          editSetId: null,
+          editTokenId: null,
+          editPath: null,
+          defaultType: 'color',
+        }),
+      { wrapper },
+    );
+    act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
+    act(() => result.current.setType('color'));
+    expect(result.current.value).toEqual({ type: 'color', source: '#ff0000ff' });
+  });
+
+  it('clears a previous save error when the type changes', async () => {
+    const { doc, wrapper } = await setup();
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(SET_ID, {
+          editSetId: null,
+          editTokenId: null,
+          editPath: null,
+          defaultType: 'fontFamily',
+        }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.setName('message');
+      result.current.setValue({ type: 'fontFamily', source: 'Inter' });
+    });
+    doc.tokenStore.removeSet(SET_ID);
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(result.current.saveError).toBeTruthy();
+    act(() => result.current.setType('spacing'));
+    expect(result.current.saveError).toBeNull();
+  });
+
   it('ignores a type switch in edit mode', async () => {
     const tokenId = createTokenId();
     const { wrapper } = await setup((doc) => {
