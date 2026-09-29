@@ -2,6 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import {
+  invertAffine,
+  mapAffinePoint,
+  mapAffineVector,
+  nodeWorldAffine,
+} from '@repo/engine/geometry';
 import type { SubPath } from '@repo/engine/nodes';
 import type { EditIntent } from '@repo/engine/operations';
 import type { CanvasStateProvider } from '../../src/types';
@@ -174,6 +180,79 @@ describe('PathEditInteraction — hit-testing', () => {
         {} as DOMRect,
       ),
     ).toBe(true);
+  });
+
+  it('hits and drags a rotated path in its local coordinates', async () => {
+    const { ctx, graph, localScene } = setup();
+    graph.updateComponent('path_1', 'transform', {
+      x: 100,
+      y: 200,
+      width: 100,
+      height: 100,
+      rotation: 90,
+    });
+    const interaction = new PathEditInteraction(ctx);
+    // Local (0, 0) rotates around the box center to world (200, 200).
+    expect(
+      interaction.onPointerDown(
+        pe('pointerdown'),
+        { x: 200, y: 200 },
+        {} as DOMRect,
+      ),
+    ).toBe(true);
+    interaction.onPointerMove(
+      pe('pointermove'),
+      { x: 220, y: 200 },
+      {} as DOMRect,
+    );
+    expect(effectiveVertex0(localScene)).toMatchObject({ x: 0, y: -20 });
+    await interaction.onPointerUp(pe('pointerup'));
+    expect(vertex0(graph)).toMatchObject({ x: 0, y: -20 });
+  });
+
+  it('uses the complete parent and child affine for a nested skewed path', async () => {
+    const { ctx, graph, localScene } = setup();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: {
+          x: 80,
+          y: 40,
+          width: 180,
+          height: 140,
+          rotation: 25,
+          skew: 12,
+        },
+      }),
+      id: 'frame_1',
+    });
+    graph.updateComponent('path_1', 'transform', {
+      x: 20,
+      y: 30,
+      width: 100,
+      height: 100,
+      rotation: -15,
+      skew: -8,
+    });
+    graph.moveNode('path_1', 'frame_1');
+    const world = nodeWorldAffine(graph, 'path_1');
+    const start = mapAffinePoint(world, { x: 0, y: 0 });
+    const worldDelta = { x: 12, y: -9 };
+    const localDelta = mapAffineVector(invertAffine(world), worldDelta);
+    const interaction = new PathEditInteraction(ctx);
+    expect(
+      interaction.onPointerDown(pe('pointerdown'), start, {} as DOMRect),
+    ).toBe(true);
+    interaction.onPointerMove(
+      pe('pointermove'),
+      {
+        x: start.x + worldDelta.x,
+        y: start.y + worldDelta.y,
+      },
+      {} as DOMRect,
+    );
+    expect(effectiveVertex0(localScene).x).toBeCloseTo(localDelta.x, 6);
+    expect(effectiveVertex0(localScene).y).toBeCloseTo(localDelta.y, 6);
+    await interaction.onPointerUp(pe('pointerup'));
   });
 
   it('onPointerDown returns false when clicking far from any vertex', () => {
@@ -403,5 +482,57 @@ describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
         .handleOut,
     ).toMatchObject({ x: 30, y: 0 });
     expect(localScene.isOverridden('path_1')).toBe(false);
+  });
+
+  it('drags a rotated bezier handle in local space', async () => {
+    const { ctx, graph, localScene } = setup();
+    graph.updateComponent('path_1', 'path', {
+      subPaths: [
+        {
+          closed: false,
+          vertices: [
+            {
+              x: 0,
+              y: 0,
+              handleIn: null,
+              handleOut: { x: 20, y: 0 },
+              vertexType: 'asymmetric',
+            },
+            {
+              x: 50,
+              y: 50,
+              handleIn: null,
+              handleOut: null,
+              vertexType: 'straight',
+            },
+          ],
+        },
+      ],
+      fillRule: 'nonzero',
+    });
+    graph.updateComponent('path_1', 'transform', {
+      x: 100,
+      y: 200,
+      width: 100,
+      height: 100,
+      rotation: 90,
+    });
+    const start = mapAffinePoint(nodeWorldAffine(graph, 'path_1'), {
+      x: 20,
+      y: 0,
+    });
+    const interaction = new PathEditInteraction(ctx);
+    expect(
+      interaction.onPointerDown(pe('pointerdown'), start, {} as DOMRect),
+    ).toBe(true);
+    interaction.onPointerMove(
+      pe('pointermove'),
+      { x: start.x + 20, y: start.y },
+      {} as DOMRect,
+    );
+    expect(effectiveVertex0(localScene).handleOut!.x).toBeCloseTo(20, 6);
+    expect(effectiveVertex0(localScene).handleOut!.y).toBeCloseTo(-20, 6);
+    await interaction.onPointerUp(pe('pointerup'));
+    expect(vertex0(graph).handleOut!.y).toBeCloseTo(-20, 6);
   });
 });
