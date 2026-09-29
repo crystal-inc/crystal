@@ -1,0 +1,92 @@
+import type { TokenSetStatus } from '@repo/engine/tokens';
+import { SegmentedControl, type SegmentedControlOption } from '@repo/ui-kit/inputs/SegmentedControl';
+import { useOrderedSets, useTokenSets } from '@/features/editor/core/tokens';
+import { computeSetCoverage } from '../../../shared/domain/coverage';
+import { membershipOf } from '../../../shared/domain/themeMembership';
+import { useTokenThemeManagement } from '../../../themes/hooks/useTokenThemeManagement';
+
+const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
+  { value: 'enabled', content: 'Included', title: 'Included — this Theme turns the Set on' },
+  { value: 'reference-only', content: 'Reference', title: "Reference — the Set's tokens can be referenced, not applied" },
+  { value: 'disabled', content: 'Off', title: 'Off — this Theme leaves the Set off' },
+];
+
+interface ThemeMembershipPaneProps {
+  readonly themeId: string;
+  readonly onClose: () => void;
+}
+
+/**
+ * One Theme's Set membership (spec §6: "selecting a Theme shows its Set
+ * membership"), in the Table's right pane: every Set in cascade order, with
+ * Included / Reference / Off all one click away. Each change is written at once
+ * as one undo step. The coverage badge says how many of the group's paths a Set
+ * holds, where it holds fewer than all.
+ */
+export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPaneProps) {
+  const manage = useTokenThemeManagement();
+  const orderedSets = useOrderedSets();
+  const sets = useTokenSets();
+  const theme = manage.themes.get(themeId);
+  const group = theme ? manage.groups.find((candidate) => candidate.id === theme.groupId) : undefined;
+  if (!theme || !group) return null;
+  const coverage = computeSetCoverage(sets, group, manage.themes);
+  const active = manage.activeThemes.get(group.id) === theme.id;
+
+  return (
+    <section aria-label={`Sets in ${theme.name}`} className='flex min-w-[320px] flex-col px-3'>
+      <div className='flex h-9 items-center justify-between gap-2'>
+        <div className='flex min-w-0 items-baseline gap-1.5'>
+          <span className='truncate text-label font-medium text-foreground'>{theme.name}</span>
+          <span className='truncate text-caption text-app-label-muted'>
+            {group.name}
+            {active ? ' · Active' : ''}
+          </span>
+        </div>
+        <button
+          type='button'
+          onClick={onClose}
+          className='h-7 shrink-0 rounded-md px-2 text-label text-app-label-muted hover:bg-app-control-hover hover:text-foreground'
+        >
+          Back to tokens
+        </button>
+      </div>
+      {orderedSets.length === 0 ? (
+        <p className='py-3 text-caption text-app-label-muted'>No sets yet</p>
+      ) : (
+        orderedSets.map((set) => {
+          const status = membershipOf(theme, set.id);
+          const covered = coverage.get(set.id);
+          return (
+            <div
+              key={set.id}
+              role='group'
+              aria-label={set.name}
+              className='flex items-center gap-2 border-b-[0.5px] border-[var(--panel-separator)] py-1.5'
+            >
+              <span className='min-w-0 flex-1 truncate text-label text-foreground'>{set.name}</span>
+              {covered && covered.covered < covered.total ? (
+                <span
+                  className='shrink-0 text-caption text-app-label-muted'
+                  title={`${covered.covered} of ${covered.total} paths in ${group.name}`}
+                >
+                  {covered.covered}/{covered.total}
+                </span>
+              ) : null}
+              <div className='w-[184px] shrink-0'>
+                <SegmentedControl
+                  value={status}
+                  onChange={(next) => {
+                    if (next !== status) void manage.setMembership(theme.id, set.id, next);
+                  }}
+                  options={MEMBERSHIP_OPTIONS}
+                />
+              </div>
+            </div>
+          );
+        })
+      )}
+      {manage.confirmDialog}
+    </section>
+  );
+}
