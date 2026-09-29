@@ -6,7 +6,7 @@ import type { AuthActionResult } from '../mutations/useAuthActions';
 import { AuthAlert } from '../components/AuthScreenFrame';
 
 const PROVIDER_CLASS =
-  'inline-flex h-[30px] items-center justify-center rounded-md bg-[var(--panel-input-bg)] px-2 text-label font-medium text-foreground transition-colors hover:bg-surface-hover';
+  'inline-flex h-10 items-center justify-center rounded-md border border-border bg-transparent px-3 text-title font-medium text-app-ink transition-colors hover:bg-app-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink';
 
 /**
  * One entry per provider the server publishes. Where the host runs the provider in the system
