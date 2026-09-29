@@ -126,14 +126,52 @@ describe('Tokens panel — List', () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
-  it('shows only the empty state with no Tokens — one way to create, no header', async () => {
+  it('shows the empty state and the View switch with no Tokens — no other header row', async () => {
     await renderTokensPanel();
+    const viewSwitch = within(screen.getByRole('group', { name: 'View' }));
+    expect(
+      viewSwitch.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'),
+    ).toBe('true');
     expect(
       screen.getByRole('button', { name: 'Create first token' }),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add token' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Set up themes' })).toBeNull();
     expect(screen.queryByRole('searchbox', { name: 'Search tokens' })).toBeNull();
+  });
+
+  it('with no Tokens, reaches the Table to found a Set and comes back to the List', async () => {
+    const { user, doc } = await renderTokensPanel();
+    await user.click(
+      within(screen.getByRole('group', { name: 'View' })).getByRole('button', {
+        name: 'Table',
+      }),
+    );
+    const sets = within(screen.getByRole('region', { name: 'Token sets' }));
+    await user.click(sets.getByRole('button', { name: 'Add token set' }));
+    await user.type(await sets.findByLabelText('New Token Set name'), 'Brand');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(
+        [...doc.tokenStore.getSets().values()].map((set) => set.name),
+      ).toContain('Brand'),
+    );
+
+    await user.click(
+      within(screen.getByRole('group', { name: 'View' })).getByRole('button', {
+        name: 'List',
+      }),
+    );
+    // The Set holds no Token, so the List is still empty — and the way back to
+    // the Table is still there.
+    expect(
+      screen.getByRole('button', { name: 'Create first token' }),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole('group', { name: 'View' }))
+        .getByRole('button', { name: 'Table' })
+        .getAttribute('aria-pressed'),
+    ).toBe('false');
   });
 
   it('searches across Sections', async () => {

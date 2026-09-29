@@ -1310,8 +1310,32 @@ export async function setTokenSetStatus(
       await confirmation.waitForClosed();
     }
     await waitUntil(
-      async () =>
-        (await tokenSetStatusControl(harness, name)).status === status,
+      async () => {
+        if ((await tokenSetStatusControl(harness, name)).status === status) {
+          return true;
+        }
+        // Unasked, the product's question would sit there until the timeout;
+        // say what happened instead. Its confirm button is the one control
+        // that exists only while it is asking.
+        if (
+          options.confirmThemes !== true &&
+          (
+            await findAllByAccessibleName(
+              harness.target,
+              harness.automationProfile,
+              CHANGE_STATUS,
+              browser,
+            )
+          ).length > 0
+        ) {
+          throw new Error(
+            `Setting Set ${JSON.stringify(name)} to ${TOKEN_SET_STATUS_LABEL[status]} ` +
+              `asked "${CHANGE_SET_STATUS_DIALOG}" because a Theme is active — ` +
+              'pass { confirmThemes: true } to answer it',
+          );
+        }
+        return false;
+      },
       {
         description: `Set ${JSON.stringify(name)} to read ${TOKEN_SET_STATUS_LABEL[status]}`,
       },
@@ -1412,15 +1436,22 @@ export async function authorTokenTheme(
   });
 }
 
-/** Whether the Theme row segment named `name` (List header) is pressed. */
+/**
+ * Whether the Theme named `name` is its group's ACTIVE Theme, read off its
+ * segment in the List header's Theme row (a group of up to three Themes).
+ *
+ * Scoped by VIEW: the Table's Themes column has a row per Theme that is also
+ * `aria-pressed` — meaning "shown in the right pane", not "active" — and that
+ * column is not in the document while the List is showing, so the List's
+ * segment is then the only control answering to the Theme's name.
+ */
 export async function readTokenThemeActive(
   harness: Harness,
   name: string,
 ): Promise<boolean> {
-  return (
-    (await (await namedControl(harness, name)).getAttribute('aria-pressed')) ===
-    'true'
-  );
+  await openTokensList(harness);
+  const segment = await namedControl(harness, name);
+  return (await segment.getAttribute('aria-pressed')) === 'true';
 }
 
 /**
