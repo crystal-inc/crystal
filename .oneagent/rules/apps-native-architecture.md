@@ -17,6 +17,14 @@ The packaged app (document served from `tauri://`) carries the session as a bear
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
+On macOS the shell installs window dragging at document start, independently of
+React and the current screen. The top 42 CSS pixels are always a window drag
+area, except for interactive controls. A taller `AppShell.TopBar` extends that
+area to its full height. The handler preserves controls, page-tab dragging and
+macOS double-click zoom, and works during sign-in, loading and failure states.
+Keep this policy in `src-tauri/src/platform/macos/windowDrag.js`; screens do not
+need to add a drag overlay for it to work.
+
 Workspace previews are the exception that proves where the rule stops. The ownership rule covers the renderer that draws ON SCREEN; the preview renderer deliberately allocates its own detached canvas, so it never touches that surface. This application therefore bakes previews through the same WebGL/WASM offscreen renderer as the browser — its build already prepares that artifact (`prepare:wasm`).
 
 The cost is a second renderer resident alongside Metal while previews are being baked. The fix for that is to bake the OPEN document through the `RenderHost` this application already drives — `Msg::ExportRegion` exists for exactly that — not to leave the application without previews.
@@ -63,15 +71,22 @@ profile. On macOS, `native:dev` builds a debug `.app`, installs it as
 `/Applications/Crystal <API port>.app` (`Crystal 3011.app` on slot 0; the release app stays `Crystal.app`),
 and opens it; the Dock, app switcher and menu bar show that name, and the window
 title adds the branch (or worktree folder) it was built from. This lets macOS
-deliver the browser's OAuth callback to the running development app. Frontend
-changes require restarting `native:dev` to rebuild the bundle. Its frontend is
-built with `NODE_ENV=development`, so the editor devtools (`Cmd+Shift+P`) and
-native profiling capabilities are available. Release and E2E builds retain
-their production frontend. The launcher
+deliver the browser's OAuth callback to the running development app. Its HTML
+stays at `tauri://localhost`, preserving bearer authentication, Keychain access
+and native permissions, while JavaScript and styles load from Vite at the
+selected slot's native frontend port. React and CSS changes hot reload without
+rebuilding or restarting the app. The launcher embeds only the development
+HTML entry using [Vite's external HTML integration](https://vite.dev/guide/backend-integration)
+and waits for that slot's Vite server before opening the app. Restart
+`native:dev` after changes to Rust, native configuration or the HTML entry. Vite
+runs in development mode, so editor devtools (`Cmd+Shift+P`) and native profiling
+remain available. Release and E2E builds retain their production frontend. The launcher
 signs and verifies a staged app before replacing the installed one; it first
 asks the running app of this slot to quit. If Crystal cannot quit, close it and
-rerun the command. Always start it from the repository root, which starts the
-API first. Stacks share one set of local services (database, object storage,
+rerun the command. Ctrl+C in the terminal stops the API, frontend and this
+slot's Crystal app, including an app opened through macOS LaunchServices. Other
+dev slots and shared Docker services remain running. Always start it from the
+repository root, which starts the API first. Stacks share one set of local services (database, object storage,
 identity provider, mail), so do not run two branches with diverging migrations
 side by side.
 

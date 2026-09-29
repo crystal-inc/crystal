@@ -1,6 +1,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +18,7 @@ import {
   nativeDevIdentifier,
   type DevStack,
 } from '../../../scripts/dev-stack.ts';
+import { createNativeDevHtml, waitForNativeDevServer } from './devFrontend.ts';
 
 const CANONICAL_IDENTIFIER_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u;
 const DEV_SIGNING_IDENTITY = 'Crystal Local Development';
@@ -70,6 +80,7 @@ interface NativeLifecycleDeps extends NativeWorktreeProfileDeps {
   readonly writeFile?: (path: string, content: string) => void;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly worktreeLabel?: () => string;
+  readonly waitForDevServer?: (origin: string) => Promise<void>;
   readonly run: (step: NativeProcessStep) => Promise<void>;
 }
 
@@ -448,12 +459,28 @@ export async function runNativeLifecycle(
     `s${profile.slot}`,
   );
   const infoPlistPath = join(stagingDirectory, 'Info.plist');
-  const sourceBundlePath = join(tauriRoot, 'target', 'debug', 'bundle', 'macos', 'Crystal.app');
+  const frontendDirectory = join(stagingDirectory, 'frontend');
+  const sourceBundlePath = join(
+    tauriRoot,
+    'target',
+    'debug',
+    'bundle',
+    'macos',
+    'Crystal.app',
+  );
   const appBundlePath = join('/Applications', `${profile.appName}.app`);
-  const signingIdentities = deps.signingIdentities ?? (() =>
-    execFileSync('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }));
+  const signingIdentities =
+    deps.signingIdentities ??
+    (() =>
+      execFileSync(
+        '/usr/bin/security',
+        ['find-identity', '-v', '-p', 'codesigning'],
+        { encoding: 'utf8' },
+      ));
   if (!signingIdentities().includes(`"${DEV_SIGNING_IDENTITY}"`)) {
-    throw new Error(`Create the ${DEV_SIGNING_IDENTITY} code-signing certificate in Keychain Access before running native:dev (see apps/native/README.md).`);
+    throw new Error(
+      `Create the ${DEV_SIGNING_IDENTITY} code-signing certificate in Keychain Access before running native:dev (see apps/native/README.md).`,
+    );
   }
   makeDirectory(stagingDirectory);
   writeFile(
@@ -461,31 +488,37 @@ export async function runNativeLifecycle(
     `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleName</key><string>${profile.appName}</string><key>CFBundleDisplayName</key><string>${profile.appName}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${profile.authScheme}</string><key>CFBundleURLSchemes</key><array><string>${profile.authScheme}</string></array></dict></array></dict></plist>\n`,
   );
   await prepareFrontend();
-  await deps.run({
-    command: 'pnpm',
-    args: ['build:frontend'],
-    cwd: nativeRoot,
-    env: {
-      VITE_API_URL: stack.apiOrigin,
-      VITE_NATIVE_AUTH_SCHEME: profile.authScheme,
-      VITE_LOCAL_DOCUMENT_CONNECTION: 'true',
-      NODE_ENV: 'development',
-    },
-  });
+  await (
+    deps.waitForDevServer ??
+    ((origin) => waitForNativeDevServer(globalThis.fetch, undefined, origin))
+  )(stack.nativeOrigin);
+  makeDirectory(frontendDirectory);
+  writeFile(
+    join(frontendDirectory, 'index.html'),
+    createNativeDevHtml(
+      readFile(join(nativeRoot, 'index.html')),
+      stack.nativeOrigin,
+    ),
+  );
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
     args: [
-      'tauri', 'build', '--debug', '--no-sign',
+      'tauri',
+      'build',
+      '--debug',
+      '--no-sign',
       '--config',
       JSON.stringify({
         identifier: profile.identifier,
         // The executable carries the app name too, so a process list tells slots apart.
         mainBinaryName: profile.appName,
-        build: { devUrl: null },
+        build: { devUrl: null, frontendDist: frontendDirectory },
         ...(windows === undefined ? {} : { app: { windows } }),
         bundle: { macOS: { infoPlist: infoPlistPath } },
-        plugins: { 'deep-link': { desktop: { schemes: [profile.authScheme] } } },
+        plugins: {
+          'deep-link': { desktop: { schemes: [profile.authScheme] } },
+        },
       }),
     ],
     cwd: tauriRoot,
@@ -493,15 +526,30 @@ export async function runNativeLifecycle(
   // Stage and verify the new app before touching the last working installation.
   // Both temporary paths live in /Applications so promotion is a rename.
   const suffix = (deps.uniqueId ?? randomUUID)();
-  const stagedAppPath = join('/Applications', `.${profile.appName}.${suffix}.staging.app`);
-  const backupAppPath = join('/Applications', `.${profile.appName}.${suffix}.backup.app`);
+  const stagedAppPath = join(
+    '/Applications',
+    `.${profile.appName}.${suffix}.staging.app`,
+  );
+  const backupAppPath = join(
+    '/Applications',
+    `.${profile.appName}.${suffix}.backup.app`,
+  );
   let backedUp = false;
   try {
     copy(sourceBundlePath, stagedAppPath);
-    await signMacosApp(stagedAppPath, repoRoot, tauriRoot, deps.run, DEV_SIGNING_IDENTITY);
+    await signMacosApp(
+      stagedAppPath,
+      repoRoot,
+      tauriRoot,
+      deps.run,
+      DEV_SIGNING_IDENTITY,
+    );
     await deps.run({
       command: 'swift',
-      args: [join(nativeRoot, 'scripts', 'quit-worktree-app.swift'), profile.identifier],
+      args: [
+        join(nativeRoot, 'scripts', 'quit-worktree-app.swift'),
+        profile.identifier,
+      ],
       cwd: tauriRoot,
     });
     if (exists(appBundlePath)) {
@@ -515,7 +563,10 @@ export async function runNativeLifecycle(
         try {
           rename(backupAppPath, appBundlePath);
         } catch (rollbackError) {
-          throw new AggregateError([installError, rollbackError], `Could not restore the previous Crystal app; it remains at ${backupAppPath}`);
+          throw new AggregateError(
+            [installError, rollbackError],
+            `Could not restore the previous Crystal app; it remains at ${backupAppPath}`,
+          );
         }
       }
       throw installError;

@@ -15,7 +15,7 @@
 //
 // AUTH_OIDC_PROVIDERS_JSON goes too, because the E2E stack runs with zero OIDC providers:
 // password sign-in through the real register → confirm flow is the only method it needs, and
-// .env.example's entry points at a Dex this stack does not start. Zero providers has to be
+// development's optional providers are not part of this isolated stack. Zero providers has to be
 // spelled as an ABSENT variable — the server rejects an explicit '[]' at boot (its schema
 // demands at least one entry whenever the variable is set).
 const EXCLUDED_KEYS: ReadonlySet<string> = new Set([

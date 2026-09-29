@@ -3,7 +3,7 @@
 // unified-auth spec §8), and the server's plain `dev` mode never mounts the auth
 // routes at all — so that combination only ever produced "could not restore your
 // session" and nothing past it. Delegate to the private crystal-server launcher,
-// which boots the same real infrastructure (Postgres, Redis, MinIO, Dex, Mailpit)
+// which boots the same real infrastructure (Postgres, Redis, MinIO, Mailpit)
 // and the production-composed server `native:dev` uses, pointed at the web app's
 // origin instead of native's. Unlike `native-dev.ts`, there is no older-checkout
 // fallback: a client with no server to authenticate against is not a smaller
@@ -12,6 +12,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stopDevProcesses } from './dev-processes.ts';
 import {
   describeDevStack,
   devStackEnv,
@@ -26,17 +27,9 @@ let child: ChildProcess | undefined;
 function stop(code: number): void {
   if (stopping) return;
   stopping = true;
-  if (child?.pid) {
-    try {
-      // Negative pid targets the whole detached process group so the launcher's
-      // own descendants (server watcher, Vite) are stopped too, not just the shell.
-      process.kill(-child.pid, 'SIGTERM');
-    } catch (error) {
-      const { code: errorCode, message } = error as NodeJS.ErrnoException;
-      if (errorCode !== 'ESRCH') console.error(`[web:dev] ${message}`);
-    }
-  }
-  setTimeout(() => process.exit(code), 1500);
+  void stopDevProcesses(child ? [child] : [], (message) => {
+    console.error(`[web:dev] ${message}`);
+  }).then(() => process.exit(code));
 }
 
 process.on('SIGINT', () => stop(130));
@@ -79,7 +72,7 @@ async function main(): Promise<void> {
   });
   child.once('exit', (code, signal) => {
     if (stopping) return;
-    process.exit(signal ? 1 : (code ?? 1));
+    stop(signal ? 1 : (code ?? 1));
   });
 }
 

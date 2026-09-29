@@ -313,6 +313,12 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
+    // macOS window movement belongs to the shell, including before the product
+    // mounts and when loading/auth/failure screens replace the editor chrome.
+    #[cfg(target_os = "macos")]
+    let builder = builder.append_invoke_initialization_script(include_str!(
+        "platform/macos/windowDrag.js"
+    ));
     #[cfg(feature = "e2e-runtime")]
     let builder = builder
         .plugin(tauri_plugin_wdio::init())
