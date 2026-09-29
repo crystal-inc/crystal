@@ -130,9 +130,13 @@ describe('TokenSections', () => {
     );
     expect(screen.getByText('brand', { selector: 'span' })).toBeTruthy();
     const add = screen.getByRole('button', { name: 'Add token in brand' });
-    // Never hover-gated (spec §1): jsdom computes no Tailwind, so the gate
-    // would only show as its class.
-    expect(add.className).not.toMatch(/opacity-0|group-hover/);
+    // Quiet until the heading is hovered, but still a real, focusable button
+    // that shows itself on keyboard focus (jsdom computes no Tailwind, so the
+    // reveal can only be read off its classes).
+    expect(add.className).toMatch(/group-hover:opacity-100/);
+    expect(add.className).toMatch(/focus-visible:opacity-100/);
+    add.focus();
+    expect(document.activeElement).toBe(add);
     await user.click(add);
     expect(onCreate).toHaveBeenLastCalledWith(
       expect.objectContaining({ type: 'color', prefix: 'brand' }),
