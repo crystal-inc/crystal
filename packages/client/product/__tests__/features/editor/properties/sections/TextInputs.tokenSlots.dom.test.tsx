@@ -70,6 +70,28 @@ describe('TextInputs — Token slots', () => {
     ).toBe('font.body');
   });
 
+  it('a select\'s slot is reachable by Tab and opens the picker from the keyboard', async () => {
+    const { user } = await renderText();
+    const slot = screen.getByRole('button', { name: 'Token binding: Font family' });
+
+    for (let i = 0; i < 40 && document.activeElement !== slot; i++) await user.tab();
+    expect(document.activeElement).toBe(slot);
+
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Token picker' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull());
+
+    slot.focus();
+    await user.keyboard(' ');
+    expect(await screen.findByRole('dialog', { name: 'Token picker' })).toBeTruthy();
+  });
+
+  it('a text field\'s label slot leaves the keyboard to its field', async () => {
+    await renderText();
+    expect(screen.getByRole('button', { name: 'Token binding: Line height' }).tabIndex).toBe(-1);
+  });
+
   it('the Line height label is its slot; a bound line height shows a pill that detaches', async () => {
     const { doc, user } = await renderText();
     const slot = screen.getByRole('button', { name: 'Token binding: Line height' });
