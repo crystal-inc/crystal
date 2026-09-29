@@ -684,7 +684,7 @@ describe('editor tokens — edge cases', () => {
       // Renaming is the subject, so it goes through the Token's own form.
       const renamed = 'dimension.compact';
       const form = await openTokenForm(harness, LENGTH);
-      await (await form.property('Name')).setValue(renamed);
+      await (await form.property('Name')).typeValue(renamed);
       await saveTokenForm(form);
 
       // The binding followed the name, and the value it was driving never moved
