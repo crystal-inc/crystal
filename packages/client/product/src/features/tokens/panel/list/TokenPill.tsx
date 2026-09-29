@@ -39,19 +39,38 @@ function describePill(
     .join('. ');
 }
 
+/** The unresolved pill's left edge: the danger colour, softened so it marks rather than alarms. */
+const UNRESOLVED_EDGE_STYLE: CSSProperties = {
+  boxShadow: 'inset 2px 0 0 color-mix(in srgb, var(--danger) 65%, transparent)',
+};
+
 function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
   if (preview.kind === 'radius') return { borderRadius: preview.radiusPx };
   if (preview.kind === 'shadow') return { boxShadow: preview.boxShadow };
+  if (preview.kind === 'unresolved') return UNRESOLVED_EDGE_STYLE;
   return undefined;
 }
+
+/** A 12% ink ring, so a white or near-white swatch still reads against the pill. */
+const SWATCH_CLASS =
+  'h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_0.5px_color-mix(in_srgb,var(--foreground)_12%,transparent)]';
 
 function Leading({ preview }: { preview: PillPreview }) {
   if (preview.kind === 'swatch' || preview.kind === 'stroke') {
     return (
       <span
         aria-hidden='true'
-        className='h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_0.5px_var(--panel-separator)]'
+        className={SWATCH_CLASS}
         style={{ backgroundColor: preview.color }}
+      />
+    );
+  }
+  if (preview.kind === 'unresolved' && preview.swatch) {
+    // Hollow: there is no colour to paint, only the place one would go.
+    return (
+      <span
+        aria-hidden='true'
+        className='h-3 w-3 shrink-0 rounded-full shadow-[inset_0_0_0_1px_var(--danger)]'
       />
     );
   }
@@ -143,7 +162,6 @@ export function TokenPill({
               ? 'bg-foreground text-primary-foreground'
               : 'bg-[var(--panel-input-bg)] text-foreground',
             !entry.applicable && 'opacity-40',
-            unresolved && 'shadow-[inset_2px_0_0_var(--danger)]',
           )}
           style={surfaceStyle(preview)}
         >
