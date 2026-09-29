@@ -25,9 +25,9 @@ function seed(doc: WorkspaceDoc) {
   doc.tokenStore.addTokenThemeGroup({ id: 'mode', name: 'Mode', themeIds: ['t-light', 't-dark'] });
 }
 
-function Harness() {
+function Harness({ query = '' }: { query?: string }) {
   const editor = useTokenEditor();
-  return <ThemeColumnsTable groupId='mode' query='' editor={editor} />;
+  return <ThemeColumnsTable groupId='mode' query={query} editor={editor} />;
 }
 const table = () => within(screen.getByRole('table', { name: 'Tokens by Mode' }));
 
@@ -76,6 +76,22 @@ describe('ThemeColumnsTable', () => {
     await renderWithDoc(<Harness />, { setup: seed });
     expect(table().queryByRole('button', { name: 'Dark value of only.light' })).toBeNull();
     expect(table().getByTitle('Not defined under Dark').textContent).toBe('—');
+  });
+
+  it('searches the path and every Theme column’s value', async () => {
+    // A token row's first cell names its path; header rows have no cells.
+    const rowNames = () =>
+      table()
+        .getAllByRole('row')
+        .map((row) => row.querySelector('td span')?.textContent)
+        .filter(Boolean);
+    const { rerender } = await renderWithDoc(<Harness query='only' />, { setup: seed });
+    expect(rowNames()).toEqual(['only.light']);
+    // `#000000ff` is bg's value under Dark only.
+    rerender(<Harness query='#000000' />);
+    await waitFor(() => expect(rowNames()).toEqual(['bg']));
+    rerender(<Harness query='  #FF0000  ' />);
+    await waitFor(() => expect(rowNames()).toEqual(['only.light']));
   });
 
   it('names the supplying Sets per row', async () => {
