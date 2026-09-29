@@ -313,7 +313,6 @@ describe('scenarioCatalog', () => {
       'text-properties',
       'component-instance-property-overrides',
       'selection-transforms',
-      'contour-edit',
       'auto-layout-conformance',
       'tokens',
       'tokens-library',
@@ -323,7 +322,6 @@ describe('scenarioCatalog', () => {
       E2E_SCENARIOS['text-properties'],
       E2E_SCENARIOS['component-instance-property-overrides'],
       expect.objectContaining({ id: 'selection-transforms' }),
-      expect.objectContaining({ id: 'contour-edit' }),
       expect.objectContaining({ id: 'auto-layout-conformance' }),
       expect.objectContaining({ id: 'tokens' }),
       expect.objectContaining({ id: 'tokens-library' }),
@@ -747,18 +745,10 @@ describe('scenarioCatalog', () => {
       flipFixtures.map((fixture) => {
         const world = worldRect(fixture);
         const parentX = world.x - fixture.transform.x;
-        return [
-          fixture.name,
-          {
-            x:
-              2 * worldUnion.x +
-              worldUnion.width -
-              world.x -
-              world.width -
-              parentX,
-            y: fixture.transform.y,
-          },
-        ];
+        return [fixture.name, {
+          x: 2 * worldUnion.x + worldUnion.width - world.x - world.width - parentX,
+          y: fixture.transform.y,
+        }];
       }),
     );
     expect(expectedHorizontalFlip).toEqual(FLIP_HORIZONTAL);

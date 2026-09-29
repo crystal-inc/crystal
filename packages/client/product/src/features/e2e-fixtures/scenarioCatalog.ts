@@ -60,7 +60,6 @@ export type E2EScenarioId =
   | 'text-properties'
   | 'component-instance-property-overrides'
   | 'selection-transforms'
-  | 'contour-edit'
   | 'auto-layout-conformance'
   | 'tokens'
   | 'tokens-library';
@@ -490,64 +489,6 @@ function addTextFixture(
 function buildEmptyScenario(context: E2EScenarioBuildContext): void {
   requirePage(context, 'main');
   addGlobalSet(context.tokens);
-}
-
-function buildContourEditScenario(context: E2EScenarioBuildContext): void {
-  const graph = requirePage(context, 'main');
-  graph.addNode({
-    ...createNode('path', {
-      transform: { x: 180, y: 140, width: 120, height: 120, rotation: 0 },
-      path: {
-        fillRule: 'nonzero',
-        subPaths: [
-          {
-            closed: true,
-            vertices: [
-              {
-                x: 0,
-                y: 0,
-                handleIn: null,
-                handleOut: null,
-                vertexType: 'straight',
-              },
-              {
-                x: 120,
-                y: 0,
-                handleIn: null,
-                handleOut: null,
-                vertexType: 'straight',
-              },
-              {
-                x: 120,
-                y: 120,
-                handleIn: null,
-                handleOut: null,
-                vertexType: 'straight',
-              },
-              {
-                x: 0,
-                y: 120,
-                handleIn: null,
-                handleOut: null,
-                vertexType: 'straight',
-              },
-            ],
-          },
-        ],
-      },
-      fills: {
-        fills: [
-          {
-            paint: { type: 'solid', color: { r: 0.2, g: 0.4, b: 1, a: 1 } },
-            opacity: 1,
-            visible: true,
-          },
-        ],
-      },
-    }),
-    id: 'e2e-contour-edit-path',
-    name: 'Editable Contour',
-  });
 }
 
 function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
@@ -2466,13 +2407,6 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 20, y: 20, scale: 0.6 },
     build: buildSelectionTransformsScenario,
-  },
-  'contour-edit': {
-    id: 'contour-edit',
-    pages: [MAIN_PAGE],
-    activePageKey: MAIN_PAGE.key,
-    viewport: { x: 0, y: 0, scale: 1 },
-    build: buildContourEditScenario,
   },
   'auto-layout-conformance': {
     id: 'auto-layout-conformance',
