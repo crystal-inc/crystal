@@ -269,12 +269,12 @@ export function TextInputs({
   const result = useText(selection.targets);
   const ids = selection.nodeIds;
   const firstId = selection.bindingNodeId;
+  // A range / cursor edit cannot carry a `clear-binding` intent, so it
+  // unbinds first as its own action and writes once that succeeded.
   const detachOnEdit = useDetachOnEdit(firstId ?? '');
-  // An edit to a bound field first unbinds it; the edit waits for that
-  // action, because a second workspace action cannot start inside it.
-  const detachThen = (target: BindingTarget, write: () => void) => {
-    const unbinding = detachOnEdit(target);
-    if (unbinding) void unbinding.then(write);
+  const detachThen = (binding: BindingTarget, write: () => void) => {
+    const unbinding = detachOnEdit(binding);
+    if (unbinding) void unbinding.then((ok) => ok && write());
     else write();
   };
   const edit = useEditSelection(selection.targets);
@@ -289,20 +289,30 @@ export function TextInputs({
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
-  const mark = (markName: keyof typeof TEXT_MARK_PROPERTY, value: unknown) => {
+  // Editing a bound field replaces its Token with the typed value. In the
+  // whole-text scope the unbind rides in the same edit batch, so the edit is
+  // one undo entry.
+  const mark = (
+    markName: keyof typeof TEXT_MARK_PROPERTY,
+    value: unknown,
+    binding: BindingTarget,
+  ) => {
     if (scope.kind === 'whole') {
-      edit('Edit text', ({ target }) =>
+      edit('Edit text', ({ target }) => [
         createSetPropertyIntent(
           target,
           TEXT_MARK_PROPERTY[markName],
           value as never,
         ),
-      );
+        { kind: 'clear-binding', target, binding },
+      ]);
       return;
     }
-    applyMarkAtScope(scope, ids, markName, value).catch((e) =>
-      console.error('Edit text failed:', e),
-    );
+    detachThen(binding, () => {
+      applyMarkAtScope(scope, ids, markName, value).catch((e) =>
+        console.error('Edit text failed:', e),
+      );
+    });
   };
   const fontSizeEdit = useTextMarkNumberEditBinding({
     nodeIds: ids,
@@ -316,20 +326,28 @@ export function TextInputs({
   const paragraph = (
     attrName: keyof typeof TEXT_PARAGRAPH_PROPERTY,
     value: unknown,
+    binding?: BindingTarget,
   ) => {
     if (scope.kind === 'whole') {
-      edit(EDIT_LABEL[attrName], ({ target }) =>
+      edit(EDIT_LABEL[attrName], ({ target }) => [
         createSetPropertyIntent(
           target,
           TEXT_PARAGRAPH_PROPERTY[attrName],
           value as never,
         ),
-      );
+        ...(binding
+          ? [{ kind: 'clear-binding' as const, target, binding }]
+          : []),
+      ]);
       return;
     }
-    applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
-      console.error('Edit text failed:', e),
-    );
+    const write = () => {
+      applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
+        console.error('Edit text failed:', e),
+      );
+    };
+    if (binding) detachThen(binding, write);
+    else write();
   };
   const list = (kind: ListKind) => {
     if (scope.kind === 'whole') {
@@ -453,7 +471,7 @@ export function TextInputs({
                 mixed={isMixed(fontFamily)}
                 onChange={(v) => {
                   const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-                  detachThen(FONT_FAMILY_TARGET, () => mark('fontFamily', v));
+                  mark('fontFamily', v, FONT_FAMILY_TARGET);
                   // Preload the (new family, current weight) tuple — MIXED weight
                   // falls back to 400 because there's no single tuple to preload;
                   // the per-weight load fires when the user touches that select.
@@ -484,9 +502,7 @@ export function TextInputs({
                 }
                 onChange={(v) => {
                   if (v === MIXED_SENTINEL) return;
-                  detachThen(FONT_WEIGHT_TARGET, () =>
-                    mark('fontWeight', Number(v)),
-                  );
+                  mark('fontWeight', Number(v), FONT_WEIGHT_TARGET);
                   if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
                     ensureCanvasFont(fontFamily, Number(v));
                   }
@@ -516,7 +532,7 @@ export function TextInputs({
                 label='Size'
                 value={valueOrFallback<number>(fontSize, 16)}
                 onChange={(v) => {
-                  detachThen(FONT_SIZE_TARGET, () => mark('fontSize', v));
+                  mark('fontSize', v, FONT_SIZE_TARGET);
                 }}
                 editBinding={fontSizeEditBinding}
                 mixed={isMixed(fontSize)}
@@ -533,9 +549,7 @@ export function TextInputs({
               <LineHeightInput
                 lineHeight={lineHeight}
                 onCommit={(next) => {
-                  detachThen(LINE_HEIGHT_TARGET, () =>
-                    mark('lineHeight', next),
-                  );
+                  mark('lineHeight', next, LINE_HEIGHT_TARGET);
                 }}
                 nodeId={firstId}
                 target={LINE_HEIGHT_TARGET}
@@ -546,9 +560,7 @@ export function TextInputs({
               <LetterSpacingInput
                 letterSpacing={letterSpacing}
                 onCommit={(next) => {
-                  detachThen(LETTER_SPACING_TARGET, () =>
-                    mark('letterSpacing', next),
-                  );
+                  mark('letterSpacing', next, LETTER_SPACING_TARGET);
                 }}
                 nodeId={firstId}
                 target={LETTER_SPACING_TARGET}
@@ -596,9 +608,7 @@ export function TextInputs({
                     options={DECORATION_OPTIONS}
                     value={textDecoration}
                     onChange={(v) => {
-                      detachThen(TEXT_DECORATION_TARGET, () =>
-                        mark('textDecoration', v),
-                      );
+                      mark('textDecoration', v, TEXT_DECORATION_TARGET);
                     }}
                   />
                 </div>
@@ -622,7 +632,7 @@ export function TextInputs({
                     options={CASE_OPTIONS}
                     value={textCase}
                     onChange={(v) => {
-                      detachThen(TEXT_CASE_TARGET, () => mark('textCase', v));
+                      mark('textCase', v, TEXT_CASE_TARGET);
                     }}
                   />
                 </div>
@@ -677,8 +687,10 @@ export function TextInputs({
                     value={valueOrFallback<number>(paragraphSpacing, 0)}
                     ariaLabel='Paragraph spacing'
                     onChange={(v) => {
-                      detachThen(PARAGRAPH_SPACING_TARGET, () =>
-                        paragraph('paragraphSpacing', v),
+                      paragraph(
+                        'paragraphSpacing',
+                        v,
+                        PARAGRAPH_SPACING_TARGET,
                       );
                     }}
                     mixed={isMixed(paragraphSpacing)}
