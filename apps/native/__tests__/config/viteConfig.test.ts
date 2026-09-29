@@ -119,6 +119,32 @@ describe('native Vite runtime dependency boundary', () => {
     },
   );
 
+  it('uses the hosted API callback scheme in hosted native development', async () => {
+    const saved = process.env.VITE_NATIVE_AUTH_SCHEME;
+    const savedLocalAi = process.env.VITE_NATIVE_LOCAL_AI;
+    try {
+      process.env.VITE_NATIVE_AUTH_SCHEME = 'crystal-auth';
+      process.env.VITE_NATIVE_LOCAL_AI = 'false';
+      const config = await resolveConfig(
+        {
+          configFile: resolve(__dirname, '../../vite.config.ts'),
+          root: resolve(__dirname, '../..'),
+        },
+        'serve',
+        'development',
+      );
+      expect(config.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
+        '"crystal-auth"',
+      );
+      expect(config.env.VITE_NATIVE_LOCAL_AI).toBe('false');
+    } finally {
+      if (saved === undefined) delete process.env.VITE_NATIVE_AUTH_SCHEME;
+      else process.env.VITE_NATIVE_AUTH_SCHEME = saved;
+      if (savedLocalAi === undefined) delete process.env.VITE_NATIVE_LOCAL_AI;
+      else process.env.VITE_NATIVE_LOCAL_AI = savedLocalAi;
+    }
+  });
+
   it('serves linked renderer WASM files from a worktree', async () => {
     const rendererRequire = createRequire(
       resolve(__dirname, '../../../../packages/renderer/package.json'),
