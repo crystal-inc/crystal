@@ -60,6 +60,25 @@ describe('ThemeMembershipPane', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('deletes the Theme from its header, once confirmed', async () => {
+    const { user, doc } = await renderWithDoc(<ThemeMembershipPane themeId='light' onClose={vi.fn()} />, { setup: seed });
+    await user.click(screen.getByRole('button', { name: 'Delete theme Light' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete theme' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(doc.tokenThemeStore.getTokenTheme('light')).toBeUndefined());
+  });
+
+  it('renames the Theme from its header', async () => {
+    const { user, doc } = await renderWithDoc(<ThemeMembershipPane themeId='light' onClose={vi.fn()} />, { setup: seed });
+    await user.click(screen.getByRole('button', { name: 'Rename theme Light' }));
+    const field = screen.getByLabelText('Theme name');
+    await user.clear(field);
+    await user.type(field, 'Day');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(doc.tokenThemeStore.getTokenTheme('light')?.name).toBe('Day'));
+    expect(screen.queryByLabelText('Theme name')).toBeNull();
+  });
+
   it('renders nothing once the Theme is deleted', async () => {
     const { doc } = await renderWithDoc(<ThemeMembershipPane themeId='light' onClose={vi.fn()} />, { setup: seed });
     act(() => {

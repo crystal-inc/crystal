@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import type { TokenSetStatus } from '@repo/engine/tokens';
 import { SegmentedControl, type SegmentedControlOption } from '@repo/ui-kit/inputs/SegmentedControl';
 import { useOrderedSets, useTokenSets } from '@/features/editor/core/tokens';
+import { FolderRenameInput } from '../../../shared/components/FolderRenameInput';
 import { computeSetCoverage } from '../../../shared/domain/coverage';
 import { membershipOf } from '../../../shared/domain/themeMembership';
 import { useTokenThemeManagement } from '../../../themes/hooks/useTokenThemeManagement';
@@ -10,6 +12,10 @@ const MEMBERSHIP_OPTIONS: readonly SegmentedControlOption<TokenSetStatus>[] = [
   { value: 'reference-only', content: 'Reference', title: "Reference — the Set's tokens can be referenced, not applied" },
   { value: 'disabled', content: 'Off', title: 'Off — this Theme leaves the Set off' },
 ];
+
+/** A quiet text action in the pane header. */
+const HEADER_ACTION =
+  'h-7 shrink-0 rounded-md px-2 text-label text-app-label-muted hover:bg-app-control-hover hover:text-foreground';
 
 interface ThemeMembershipPaneProps {
   readonly themeId: string;
@@ -22,9 +28,14 @@ interface ThemeMembershipPaneProps {
  * Included / Reference / Off all one click away. Each change is written at once
  * as one undo step. The coverage badge says how many of the group's paths a Set
  * holds, where it holds fewer than all.
+ *
+ * The header also renames and deletes the Theme — the same commands (and the
+ * same delete confirmation) as the Theme's menu in the Themes column, visible
+ * here so neither is reachable only by a right click.
  */
 export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPaneProps) {
   const manage = useTokenThemeManagement();
+  const [renaming, setRenaming] = useState(false);
   const orderedSets = useOrderedSets();
   const sets = useTokenSets();
   const theme = manage.themes.get(themeId);
@@ -39,20 +50,58 @@ export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPanePro
     // Sets/Themes column and only scrolls sideways when the panel is narrower.
     <section aria-label={`Sets in ${theme.name}`} className='flex min-w-[272px] flex-col px-3'>
       <div className='flex h-9 items-center justify-between gap-2'>
-        <div className='flex min-w-0 items-baseline gap-1.5'>
-          <span className='truncate text-label font-medium text-foreground'>{theme.name}</span>
-          <span className='truncate text-caption text-app-label-muted'>
-            {group.name}
-            {active ? ' · Active' : ''}
-          </span>
+        {renaming ? (
+          <div className='min-w-0 flex-1'>
+            <FolderRenameInput
+              label='Theme name'
+              currentPath={theme.name}
+              failureMessage='Could not rename the theme'
+              parse={(value) => {
+                const error = manage.themeNameError(group.id, value, theme.id);
+                return error === null ? { ok: true, value: value.trim() } : { ok: false, error };
+              }}
+              onCommit={async (name) => {
+                const ok = await manage.renameTheme(theme.id, name);
+                if (ok) setRenaming(false);
+                return ok;
+              }}
+              onCancel={() => setRenaming(false)}
+            />
+          </div>
+        ) : (
+          <div className='flex min-w-0 items-baseline gap-1.5'>
+            <span className='truncate text-label font-medium text-foreground'>{theme.name}</span>
+            <span className='truncate text-caption text-app-label-muted'>
+              {group.name}
+              {active ? ' · Active' : ''}
+            </span>
+          </div>
+        )}
+        <div className='flex shrink-0 items-center'>
+          {renaming ? null : (
+            <>
+              <button
+                type='button'
+                aria-label={`Rename theme ${theme.name}`}
+                onClick={() => setRenaming(true)}
+                className={HEADER_ACTION}
+              >
+                Rename
+              </button>
+              <button
+                type='button'
+                aria-label={`Delete theme ${theme.name}`}
+                onClick={() => void manage.deleteTheme(theme.id)}
+                className={HEADER_ACTION}
+              >
+                Delete
+              </button>
+            </>
+          )}
+          <button type='button' onClick={onClose} className={HEADER_ACTION}>
+            Back to tokens
+          </button>
         </div>
-        <button
-          type='button'
-          onClick={onClose}
-          className='h-7 shrink-0 rounded-md px-2 text-label text-app-label-muted hover:bg-app-control-hover hover:text-foreground'
-        >
-          Back to tokens
-        </button>
       </div>
       {orderedSets.length === 0 ? (
         <p className='py-3 text-caption text-app-label-muted'>No sets yet</p>
