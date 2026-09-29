@@ -50,10 +50,8 @@ describe('the Tokens work space', () => {
   it('shows the panel, and offers no route to a second Tokens surface', async () => {
     await renderWithDoc(<Harness />);
 
-    // The panel itself is up: a type group's create action is present.
-    expect(
-      screen.getByRole('button', { name: 'Add Color token' }),
-    ).toBeTruthy();
+    // The panel itself is up: its create action is present.
+    expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
     // Nothing pops it out, and no advanced surface is mounted beside it.
     expect(
       screen.queryByRole('button', { name: 'Open in manager' }),

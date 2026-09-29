@@ -27,10 +27,21 @@ describe('canvas preferences: autocomplete', () => {
     vi.unstubAllGlobals();
   });
 
-  it('defaults to off with propagation disabled', () => {
+  it('defaults to off with edit propagation ready when autocomplete is enabled', () => {
     const prefs = readCanvasPreferences();
     expect(prefs.autocomplete).toBe('off');
-    expect(prefs.autocompletePropagation).toBe(false);
+    expect(prefs.autocompletePropagation).toBe(true);
+  });
+
+  it('migrates the old disabled measurement flag and preserves a new explicit opt-out', () => {
+    editorStorage.set(EDITOR_STORAGE_KEYS.canvasPreferences, {
+      background: { pattern: 'plain', color: '#fafafa' },
+      autocomplete: 'on',
+      autocompletePropagation: false,
+    });
+    expect(readCanvasPreferences().autocompletePropagation).toBe(true);
+    useCanvasPreferencesStore.getState().setAutocompletePropagation(false);
+    expect(readCanvasPreferences().autocompletePropagation).toBe(false);
   });
 
   it('migrates the legacy jev/local mode to on once and removes the old key', () => {

@@ -30,6 +30,11 @@ interface SectionProps {
    * Constraints under Position). Both read from the shared `--text-*` scale.
    */
   labelSize?: 'section' | 'label';
+  /**
+   * Item count shown after the label, decorative for assistive tech — the
+   * body carries the items.
+   */
+  count?: number;
 }
 
 /** Hoisted so the separator case keeps one object identity across renders. */
@@ -50,6 +55,7 @@ export function Section({
   showDisclosure = true,
   showSeparator = true,
   labelSize = 'section',
+  count,
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
@@ -81,6 +87,14 @@ export function Section({
           >
             {label}
           </span>
+          {count !== undefined ? (
+            <span
+              aria-hidden='true'
+              className='text-caption text-foreground-muted'
+            >
+              {count}
+            </span>
+          ) : null}
           {showDisclosure ? (
             <ChevronDown
               size={10}

@@ -1,6 +1,8 @@
 import {
   diff,
+  print,
   type CrystalDocument,
+  type CrystalAttrValue,
   type CrystalPatchOp,
   type CrystalProjection,
 } from '@repo/crystal-format';
@@ -17,6 +19,12 @@ export interface EditRecord {
   readonly pageId: string;
   readonly nodeIds: readonly string[];
   readonly attrs: readonly string[];
+  readonly changes: readonly {
+    nodeId: string;
+    attr: string;
+    before: CrystalAttrValue | undefined;
+    after: CrystalAttrValue | undefined;
+  }[];
   readonly unidiff: string;
 }
 
@@ -36,7 +44,7 @@ interface Deps {
   now?: () => number;
 }
 
-type SetOp = Extract<CrystalPatchOp, { op: 'set' }>;
+type EditOp = Extract<CrystalPatchOp, { op: 'set' | 'text' }>;
 
 /**
  * The user's recent committed attribute edits, as unidiffs, plus the attributes
@@ -56,29 +64,52 @@ export function createEditHistoryBuffer(deps: Deps): EditHistoryBuffer {
     set.add(`${nodeId}:${attr}`);
   };
 
-  const record = (label: string, from: CrystalDocument, to: CrystalDocument): void => {
+  const record = (
+    label: string,
+    from: CrystalDocument,
+    to: CrystalDocument,
+  ): void => {
     // The accept itself is not the user's authoring: it neither protects attributes nor feeds the next prompt.
     if (label === AUTOCOMPLETE_ACTION_LABEL) return;
-    const sets = diff(from, to).filter((op): op is SetOp => op.op === 'set');
+    const edits = diff(from, to).filter(
+      (op): op is EditOp => op.op === 'set' || op.op === 'text',
+    );
+    if (edits.length === 0) return;
+    const beforeText = print(from);
+    const afterText = print(to);
     const nodeIds: string[] = [];
     const attrs = new Set<string>();
+    const changes: EditRecord['changes'][number][] = [];
     const lines: string[] = [];
     let pageId: string | null = null;
-    for (const op of sets) {
+    for (const op of edits) {
       const a = from.nodes.get(op.id);
       const b = to.nodes.get(op.id);
       if (!a || !b) continue;
       pageId ??= b.pageId;
       nodeIds.push(op.id);
-      for (const attr of [...Object.keys(op.attrs), ...op.unset]) {
+      const changed =
+        op.op === 'text' ? ['text'] : [...Object.keys(op.attrs), ...op.unset];
+      for (const attr of changed) {
         attrs.add(attr);
         markAuthored(b.pageId, op.id, attr);
+        if (op.op === 'set')
+          changes.push({ nodeId: op.id, attr, before: a.attrs[attr], after: b.attrs[attr] });
       }
-      lines.push(attrUnidiff(a, b));
+      const change = attrUnidiff(beforeText, afterText, a, b);
+      if (change) lines.push(change);
     }
-    if (pageId === null) return;
-    records.push({ at: now(), pageId, nodeIds, attrs: [...attrs], unidiff: lines.join('\n') });
-    if (records.length > MAX_RECORDS) records = records.slice(records.length - MAX_RECORDS);
+    if (pageId === null || lines.length === 0) return;
+    records.push({
+      at: now(),
+      pageId,
+      nodeIds,
+      attrs: [...attrs],
+      changes,
+      unidiff: lines.join('\n'),
+    });
+    if (records.length > MAX_RECORDS)
+      records = records.slice(records.length - MAX_RECORDS);
   };
 
   const stop = observeWorkspaceActions(deps.doc, (event) => {

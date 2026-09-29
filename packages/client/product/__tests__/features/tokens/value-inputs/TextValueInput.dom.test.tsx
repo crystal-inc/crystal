@@ -6,7 +6,7 @@ import { TextValueInput } from '@/features/tokens/shared/components/value-inputs
 import { renderWithDoc } from '../../../_test-utils';
 
 /**
- * Mirrors the EditTokenModal flow: the parent owns `value`, passes it to
+ * Mirrors the Token editor flow: the parent owns `value`, passes it to
  * the input, updates state on each onChange. The visible `<output>` mirrors
  * the persisted source so we can assert what was committed.
  */

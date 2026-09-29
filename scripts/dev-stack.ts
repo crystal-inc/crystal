@@ -190,28 +190,10 @@ export function describeDevStack(stack: DevStack, mode: DevStackMode): string {
   return parts.join(' · ');
 }
 
-function rewriteOidcProviders(json: string, stack: DevStack): string {
-  const providers: unknown = JSON.parse(json);
-  if (!Array.isArray(providers)) {
-    throw new Error('AUTH_OIDC_PROVIDERS_JSON must be a JSON array.');
-  }
-  return JSON.stringify(
-    providers.map((provider: { provider?: unknown } | null) =>
-      provider?.provider === 'local'
-        ? {
-            ...provider,
-            redirectUri: `${stack.apiOrigin}/auth/oidc/local/callback`,
-          }
-        : provider,
-    ),
-  );
-}
-
 /** The server process env for one stack; the frontend origin feeds CORS and mailed links. */
 export function serverEnv(
   stack: DevStack,
   mode: DevStackMode,
-  env: Env = process.env,
 ): Record<string, string> {
   const frontend = frontendOrigin(stack, mode);
   const values: Record<string, string> = {
@@ -226,12 +208,6 @@ export function serverEnv(
     values.AUTH_NATIVE_ORIGINS = 'tauri://localhost';
     values.AUTH_NATIVE_REDIRECT_URI = `${stack.nativeAuthScheme}://callback`;
     values.AUTH_OIDC_INSECURE_LOOPBACK_COOKIES = 'true';
-  }
-  if (env.AUTH_OIDC_PROVIDERS_JSON !== undefined) {
-    values.AUTH_OIDC_PROVIDERS_JSON = rewriteOidcProviders(
-      env.AUTH_OIDC_PROVIDERS_JSON,
-      stack,
-    );
   }
   return { ...values, ...devStackEnv(stack) };
 }
@@ -274,7 +250,10 @@ const USAGE = `Usage:
   tsx scripts/dev-stack.ts shell --mode native|web [--slot N]
   tsx scripts/dev-stack.ts describe --mode native|web [--slot N]`;
 
-export function runCli(argv: readonly string[], env: Env = process.env): string {
+export function runCli(
+  argv: readonly string[],
+  env: Env = process.env,
+): string {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
     args: rest,
@@ -285,7 +264,7 @@ export function runCli(argv: readonly string[], env: Env = process.env): string 
   const mode = requireMode(values.mode);
   const stack = cliStack(parseSlotArgument(rest), env);
   return command === 'shell'
-    ? shellExports(serverEnv(stack, mode, env))
+    ? shellExports(serverEnv(stack, mode))
     : `${describeDevStack(stack, mode)}\n`;
 }
 

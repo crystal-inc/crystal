@@ -3,22 +3,37 @@ import {
   MAX_COMPLETE_REQUEST_BYTES,
   type CanvasAutocompleteCompleteRequest,
   type CanvasAutocompleteDecision,
+  type CanvasAutocompleteRejectionDetail,
   type CanvasAutocompleteRejectionReason,
 } from '@repo/api-contracts';
 import type { CrystalProjection } from '@repo/crystal-format';
 import { devTrace, generateId } from '@repo/shared';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { acceptSuggestions, type AcceptOutcome } from '../accept/acceptSuggestion';
+import {
+  acceptSuggestions,
+  type AcceptOutcome,
+} from '../accept/acceptSuggestion';
 import type { Dismissals } from '../accept/dismissals';
 import type { EditHistoryBuffer } from '../editHistory/editHistoryBuffer';
 import type { PatchPreview } from '../preview/patchPreview';
-import type { AutocompleteShape, CompletionVerdict, RejectedCompletion, RejectionReason, Suggestion } from '../types';
-import { validateCompletion } from '../validation/validateCompletion';
+import type {
+  AutocompleteShape,
+  CompletionVerdict,
+  RejectedCompletion,
+  RejectionReason,
+  Suggestion,
+} from '../types';
+import { admitCompletion } from '../validation/admitCompletion';
+import { geometricFallback } from '../validation/geometricFallback';
+import { canonicalPatchKey } from '../voting/canonicalPatchKey';
 import { selectWinner } from '../voting/selectWinner';
 import { windowMaxChars } from '../window/budget';
 import { buildEditRequest, type EditRequest } from '../window/buildEditRequest';
-import { buildInsertRequest, type InsertRequest } from '../window/buildInsertRequest';
-import { composeEditText, composeInsertText } from '../window/composeCandidateText';
+import {
+  buildInsertRequest,
+  type InsertRequest,
+} from '../window/buildInsertRequest';
+import { focusParent } from '../window/windowDocument';
 import type { AutocompleteTransport } from './transport';
 
 export type SessionStatus = 'idle' | 'requesting' | 'ready' | 'accepting';
@@ -65,26 +80,36 @@ export interface AutocompleteSession {
 
 const K: Record<AutocompleteShape, number> = { insert: 3, edit: 1 };
 const DEFAULT_DEBOUNCE_MS = 150;
+/** The API's per-account limiter resets within one minute. */
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
 
 /**
  * A rejection is reported only when its reason is one the contract's CLOSED set names; anything
  * else — an apply reason the set does not carry, the client-only `provider-error` — is a bare
  * `rejected`.
  */
-function reportableRejection(reason: string | undefined): CanvasAutocompleteRejectionReason | undefined {
+function reportableRejection(
+  reason: string | undefined,
+): CanvasAutocompleteRejectionReason | undefined {
   const parsed = CanvasAutocompleteRejectionReasonSchema.safeParse(reason);
   return parsed.success ? parsed.data : undefined;
 }
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 const encoder = new TextEncoder();
 
 /** The UTF-8 size of the text fields the contract bounds together — the same sum the server checks. */
 function requestTextBytes(request: InsertRequest | EditRequest): number {
   const fields =
-    request.shape === 'insert' ? [request.prompt, request.suffix] : [request.prompt, request.region, ...request.editHistory];
-  return fields.reduce((sum, field) => sum + encoder.encode(field).byteLength, 0);
+    request.shape === 'insert'
+      ? [request.prompt, request.suffix]
+      : [request.prompt, request.region, ...request.editHistory];
+  return fields.reduce(
+    (sum, field) => sum + encoder.encode(field).byteLength,
+    0,
+  );
 }
 
 /**
@@ -92,26 +117,52 @@ function requestTextBytes(request: InsertRequest | EditRequest): number {
  * the replies, show the winner as a ghost, and settle what the user did with it. Every outcome is
  * reported with the request id and a decision only — never design content.
  */
-export function createAutocompleteSession(deps: SessionDeps): AutocompleteSession {
+export function createAutocompleteSession(
+  deps: SessionDeps,
+): AutocompleteSession {
   const now = deps.now ?? (() => Date.now());
   const debounceMs = deps.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const nextRequestId = deps.requestId ?? (() => `ac-${generateId()}`);
   const listeners = new Set<() => void>();
-  let snapshot: SessionSnapshot = { status: 'idle', suggestion: null, lastRejection: null };
+  let snapshot: SessionSnapshot = {
+    status: 'idle',
+    suggestion: null,
+    lastRejection: null,
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let inflight: { controller: AbortController; requestId: string } | null = null;
+  let inflight: { controller: AbortController; requestId: string } | null =
+    null;
   let pendingFocus: readonly string[] | null = null;
   let disposed = false;
+  let retryNotBefore = 0;
 
   const emit = (next: Partial<SessionSnapshot>): void => {
     snapshot = { ...snapshot, ...next };
     for (const listener of listeners) listener();
   };
 
-  const report = (requestId: string, decision: CanvasAutocompleteDecision, rejection?: RejectionReason): void => {
+  const report = (
+    requestId: string,
+    decision: CanvasAutocompleteDecision,
+    rejection?: RejectionReason,
+    diagnostic?: CanvasAutocompleteRejectionDetail,
+  ): void => {
     const input = { workspaceId: deps.doc.id, requestId, decision };
-    const reason = decision === 'rejected' ? reportableRejection(rejection) : undefined;
-    void deps.transport.report(reason !== undefined ? { ...input, rejection: reason } : input).catch(() => undefined);
+    const reason =
+      decision === 'rejected' ? reportableRejection(rejection) : undefined;
+    const reportInput =
+      reason !== undefined
+        ? {
+            ...input,
+            rejection: reason,
+            ...(reason === 'invalid-attrs' && diagnostic !== undefined
+              ? { rejectionDetail: diagnostic }
+              : {}),
+          }
+        : input;
+    void deps.transport
+      .report(reportInput)
+      .catch(() => undefined);
   };
 
   const abortInflight = (): void => {
@@ -127,20 +178,39 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     const current = snapshot.suggestion;
     deps.preview.clear();
     if (current && decision) report(current.requestId, decision);
-    if (current || snapshot.status !== 'idle') emit({ status: 'idle', suggestion: null });
+    if (current || snapshot.status !== 'idle')
+      emit({ status: 'idle', suggestion: null });
   };
 
-  const pickRequest = (pageId: string, focusIds: readonly string[], maxChars: number): InsertRequest | EditRequest | null => {
+  const pickRequest = (
+    pageId: string,
+    focusIds: readonly string[],
+    maxChars: number,
+  ): InsertRequest | EditRequest | null => {
     const doc = deps.projection.current();
-    const recent = deps.editHistory.recent(now()).filter((entry) => entry.pageId === pageId);
+    const recent = deps.editHistory
+      .recent(now())
+      .filter((entry) => entry.pageId === pageId);
     const last = recent[recent.length - 1];
-    if (deps.propagationEnabled() && last) {
+    const focus = focusParent(doc, focusIds);
+    const sameScope = (entry: typeof last): boolean =>
+      entry !== undefined &&
+      focus !== null &&
+      entry.nodeIds.length > 0 &&
+      entry.nodeIds.every((id) => {
+        const node = doc.nodes.get(id);
+        return (
+          node?.pageId === focus.pageId && node.parentId === focus.parentId
+        );
+      });
+    if (deps.propagationEnabled() && sameScope(last)) {
       const edit = buildEditRequest(doc, {
         pageId,
-        focusIds: last.nodeIds,
-        editHistory: recent.map((entry) => entry.unidiff),
-        cursorAfterId: last.nodeIds[last.nodeIds.length - 1]!,
+        focusIds,
+        editHistory: recent.filter(sameScope).map((entry) => entry.unidiff),
+        cursorAfterId: focus!.afterId,
         maxChars,
+        intent: last?.changes.length === 1 ? last.changes[0] : undefined,
       });
       if (edit) return edit;
     }
@@ -152,7 +222,10 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
    * token budget — or past the contract's byte ceiling, which the server would refuse. Neither is
    * worth asking: the request is skipped here, where the size is known, rather than failing there.
    */
-  const buildRequest = (pageId: string, focusIds: readonly string[]): InsertRequest | EditRequest | null => {
+  const buildRequest = (
+    pageId: string,
+    focusIds: readonly string[],
+  ): InsertRequest | EditRequest | null => {
     const maxChars = windowMaxChars();
     const request = pickRequest(pageId, focusIds, maxChars);
     if (!request) return null;
@@ -171,36 +244,33 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     return request;
   };
 
-  const wireRequest = (request: InsertRequest | EditRequest, requestId: string): CanvasAutocompleteCompleteRequest => {
-    const base = { workspaceId: deps.doc.id, requestId, prompt: request.prompt, k: K[request.shape] };
+  const wireRequest = (
+    request: InsertRequest | EditRequest,
+    requestId: string,
+  ): CanvasAutocompleteCompleteRequest => {
+    const base = {
+      workspaceId: deps.doc.id,
+      requestId,
+      prompt: request.prompt,
+      k: K[request.shape],
+    };
     // The contract refuses an insert request that carries a region or an edit history.
     return request.shape === 'insert'
       ? { ...base, shape: 'insert', suffix: request.suffix }
-      : { ...base, shape: 'edit', region: request.region, editHistory: [...request.editHistory] };
+      : {
+          ...base,
+          shape: 'edit',
+          region: request.region,
+          editHistory: [...request.editHistory],
+        };
   };
 
   const verdictsOf = (
     request: InsertRequest | EditRequest,
-    completions: readonly { text: string; finishReason: string }[],
+    completions: readonly { text: string; finishReason: 'stop' | 'length' | 'error' }[],
     authored: ReadonlySet<string>,
   ): CompletionVerdict[] =>
-    completions.map((completion): CompletionVerdict => {
-      if (completion.finishReason === 'error') return { kind: 'rejected', reason: 'provider-error' };
-      return request.shape === 'insert'
-        ? validateCompletion({
-            shape: 'insert',
-            window: request.window,
-            candidateText: composeInsertText(request, completion.text),
-            authored,
-            parentId: request.parentId,
-          })
-        : validateCompletion({
-            shape: 'edit',
-            window: request.window,
-            candidateText: composeEditText(request, completion.text),
-            authored,
-          });
-    });
+    completions.map((completion) => admitCompletion(request, completion, authored));
 
   const run = async (): Promise<void> => {
     if (disposed || !deps.canSuggest()) return;
@@ -213,7 +283,10 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
       request = buildRequest(pageId, focusIds);
     } catch (error) {
       // The window re-parses its own printed text strictly; a drift there is a failed request, not a crash.
-      devTrace('autocomplete.request-failed', () => ({ stage: 'window', error: errorMessage(error) }));
+      devTrace('autocomplete.request-failed', () => ({
+        stage: 'window',
+        error: errorMessage(error),
+      }));
       return;
     }
     if (!request) return;
@@ -227,11 +300,33 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     inflight = { controller, requestId };
     emit({ status: 'requesting' });
     try {
-      const response = await deps.transport.complete(wireRequest(request, requestId), controller.signal);
-      if (controller.signal.aborted || inflight?.requestId !== requestId) return;
+      const response = await deps.transport.complete(
+        wireRequest(request, requestId),
+        controller.signal,
+      );
+      if (controller.signal.aborted || inflight?.requestId !== requestId)
+        return;
       inflight = null;
-      const verdicts = verdictsOf(request, response.completions, deps.editHistory.authoredKeys(pageId));
-      const winner = selectWinner(verdicts, k);
+      const verdicts = verdictsOf(
+        request,
+        response.completions,
+        deps.editHistory.authoredKeys(pageId),
+      );
+      const voted = selectWinner(verdicts, k);
+      let local: { completion: Extract<CompletionVerdict, { kind: 'patch' }>; key: string; votes: number } | null = null;
+      if (
+        !('votes' in voted) &&
+        request.shape === 'insert' &&
+        verdicts.length > 0 &&
+        verdicts.every(
+          (verdict) =>
+            verdict.kind === 'rejected' && verdict.reason !== 'provider-error',
+        )
+      ) {
+        const completion = geometricFallback(request, deps.editHistory.authoredKeys(pageId));
+        if (completion) local = { completion, key: canonicalPatchKey(completion), votes: 0 };
+      }
+      const winner = local ?? voted;
       devTrace('autocomplete.request', () => ({
         requestId,
         shape,
@@ -239,27 +334,47 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
         revision,
         elapsedMs: now() - startedAt,
         providerMs: response.timings.providerMs,
-        verdicts: verdicts.map((v) => (v.kind === 'patch' ? 'patch' : v.reason)),
-        winner: 'votes' in winner ? winner.votes : winner.reason,
+        verdicts: verdicts.map((v) =>
+          v.kind === 'patch'
+            ? 'patch'
+            : v.diagnostic
+              ? `${v.reason}:${v.diagnostic}`
+              : v.reason,
+        ),
+        winner: local ? 'geometric-fallback' : 'votes' in winner ? winner.votes : winner.reason,
       }));
       if (!('votes' in winner)) {
         // The model's own failure explains the outcome better than a slot the provider never filled.
-        const rejections = verdicts.filter((v): v is RejectedCompletion => v.kind === 'rejected');
-        const firstRejection = rejections.find((v) => v.reason !== 'provider-error') ?? rejections[0];
+        const rejections = verdicts.filter(
+          (v): v is RejectedCompletion => v.kind === 'rejected',
+        );
+        const firstRejection =
+          rejections.find((v) => v.reason !== 'provider-error') ??
+          rejections[0];
         const reason: RejectionReason =
-          winner.reason === 'no-consensus' ? 'no-consensus' : (firstRejection?.reason ?? 'unparseable');
-        report(requestId, 'rejected', reason);
+          winner.reason === 'no-consensus'
+            ? 'no-consensus'
+            : (firstRejection?.reason ?? 'unparseable');
+        report(requestId, 'rejected', reason, firstRejection?.diagnostic);
         emit({ status: 'idle', suggestion: null, lastRejection: reason });
         return;
       }
       if (deps.dismissals.has(pageId, winner.key)) {
         // "Dismissed before" has no name in the contract's closed set, so it goes out bare.
         report(requestId, 'rejected');
-        emit({ status: 'idle', suggestion: null, lastRejection: 'no-consensus' });
+        emit({
+          status: 'idle',
+          suggestion: null,
+          lastRejection: 'no-consensus',
+        });
         return;
       }
       // The overlay cannot tell which page it belongs to: a reply for a page no longer active is stale.
-      if (deps.projection.revision !== revision || deps.getPageId() !== pageId || !deps.canSuggest()) {
+      if (
+        deps.projection.revision !== revision ||
+        deps.getPageId() !== pageId ||
+        !deps.canSuggest()
+      ) {
         report(requestId, 'superseded');
         emit({ status: 'idle', suggestion: null });
         return;
@@ -277,7 +392,11 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
       try {
         shown = deps.preview.show(winner.completion);
       } catch (error) {
-        devTrace('autocomplete.request-failed', () => ({ requestId, stage: 'preview', error: errorMessage(error) }));
+        devTrace('autocomplete.request-failed', () => ({
+          requestId,
+          stage: 'preview',
+          error: errorMessage(error),
+        }));
         report(requestId, 'rejected');
         emit({ status: 'idle', suggestion: null });
         return;
@@ -291,7 +410,19 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     } catch (error) {
       if (inflight?.requestId === requestId) inflight = null;
       if (controller.signal.aborted) return;
-      devTrace('autocomplete.request-failed', () => ({ requestId, shape, stage: 'transport', error: errorMessage(error) }));
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'status' in error &&
+        error.status === 429
+      )
+        retryNotBefore = now() + RATE_LIMIT_COOLDOWN_MS;
+      devTrace('autocomplete.request-failed', () => ({
+        requestId,
+        shape,
+        stage: 'transport',
+        error: errorMessage(error),
+      }));
       emit({ status: 'idle', suggestion: null });
     }
   };
@@ -301,15 +432,18 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     clearTimeout(timer);
     // A new trigger answers a newer state: whatever was asked or shown before is superseded.
     cancel(trigger.kind === 'accepted' ? null : 'superseded');
-    if (trigger.kind === 'accepted') {
-      pendingFocus = trigger.focusIds;
+    pendingFocus = trigger.kind === 'accepted' ? trigger.focusIds : null;
+    const cooldownMs = Math.max(0, retryNotBefore - now());
+    if (trigger.kind === 'accepted' && cooldownMs === 0) {
       void run();
       return;
     }
-    timer = setTimeout(() => void run(), debounceMs);
+    timer = setTimeout(() => void run(), Math.max(debounceMs, cooldownMs));
   };
 
-  const acceptMany = async (suggestions: readonly Suggestion[]): Promise<void> => {
+  const acceptMany = async (
+    suggestions: readonly Suggestion[],
+  ): Promise<void> => {
     const [first] = suggestions;
     if (!first || snapshot.status === 'accepting' || disposed) return;
     deps.preview.clear();
@@ -323,7 +457,11 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
       });
     } catch (error) {
       // An engine throw escapes the action as an `AtomicError`; the action rolled back.
-      devTrace('autocomplete.request-failed', () => ({ requestId: first.requestId, stage: 'accept', error: errorMessage(error) }));
+      devTrace('autocomplete.request-failed', () => ({
+        requestId: first.requestId,
+        stage: 'accept',
+        error: errorMessage(error),
+      }));
       report(first.requestId, 'rejected');
       emit({ status: 'idle', suggestion: null });
       return;
@@ -331,9 +469,16 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     if (outcome.kind === 'applied') {
       report(first.requestId, 'accepted');
       // What the user took is theirs now: a later suggestion may not overwrite it.
-      for (const s of suggestions)
-        for (const op of s.completion.patch)
-          if (op.op === 'set') for (const attr of Object.keys(op.attrs)) deps.editHistory.markAuthored(s.pageId, op.id, attr);
+      for (const s of suggestions) {
+        for (const op of s.completion.patch) {
+          if (op.op === 'set') {
+            for (const attr of [...Object.keys(op.attrs), ...op.unset])
+              deps.editHistory.markAuthored(s.pageId, op.id, attr);
+          } else if (op.op === 'text') {
+            deps.editHistory.markAuthored(s.pageId, op.id, 'text');
+          }
+        }
+      }
       emit({ status: 'idle', suggestion: null });
       if (outcome.createdIds.length > 0 && !disposed) {
         deps.onApplied?.(outcome.createdIds);
@@ -342,7 +487,12 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
       return;
     }
     if (outcome.kind === 'stale') report(first.requestId, 'superseded');
-    else report(first.requestId, 'rejected', reportableRejection(outcome.rejected[0]?.reason));
+    else
+      report(
+        first.requestId,
+        'rejected',
+        reportableRejection(outcome.rejected[0]?.reason),
+      );
     emit({ status: 'idle', suggestion: null });
   };
 
@@ -376,7 +526,8 @@ export function createAutocompleteSession(deps: SessionDeps): AutocompleteSessio
     },
     accept: () => acceptMany(snapshot.suggestion ? [snapshot.suggestion] : []),
     // v1 holds one suggestion at a time; the queue is the `accepted` follow-up chain. Shift+Tab keeps its own entry.
-    acceptAll: () => acceptMany(snapshot.suggestion ? [snapshot.suggestion] : []),
+    acceptAll: () =>
+      acceptMany(snapshot.suggestion ? [snapshot.suggestion] : []),
     dispose() {
       disposed = true;
       clearTimeout(timer);

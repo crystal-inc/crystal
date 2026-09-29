@@ -5,6 +5,7 @@ import {
   TOKENS_FIXTURE,
   TOKEN_TYPES,
   libraryTokenOfType,
+  offersTarget,
   prepareTokensLibrary,
   readTokenApplyOffer,
   runTokensCase,
@@ -64,6 +65,9 @@ import {
 /** How a grouped entry is written when offers are compared. */
 const MENU_PATH_SEPARATOR = ' > ';
 
+/** The two position fields no Token type may offer (spec §5.1). */
+const POSITION_TARGETS = ['X', 'Y'] as const;
+
 /**
  * A target this type must refuse, and the umbrella that reaches it on the very
  * same shape.
@@ -112,9 +116,10 @@ const CASES: Record<TokenType, TypeScopeCase> = {
   },
 
   // The widest umbrella, on the shape that carries the most kinds of length:
-  // Auto Frame has auto-layout (both gaps + four paddings), a size, corners and
-  // a position. `number` adds what `dimension` refuses — rotation and the
-  // opacities — and those arrive as plain rows beneath the grouped ones.
+  // Auto Frame has auto-layout (both gaps + four paddings), a size and
+  // corners. Its position is never offered (spec §5.1). `number` adds what
+  // `dimension` refuses — rotation and the opacities — and those arrive as
+  // plain rows beneath the grouped ones.
   //
   // A frame with layout has TWO gaps: the one along its flow, and the one
   // between wrapped lines. The second is offered whenever the frame has layout
@@ -143,8 +148,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
       ['Border radius', 'Top Right'],
       ['Border radius', 'Bottom Right'],
       ['Border radius', 'Bottom Left'],
-      ['X'],
-      ['Y'],
       ['Rotation'],
       ['Fill Opacity'],
       ['Opacity'],
@@ -176,8 +179,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
       ['Border radius', 'Top Right'],
       ['Border radius', 'Bottom Right'],
       ['Border radius', 'Bottom Left'],
-      ['X'],
-      ['Y'],
     ],
   },
 
@@ -199,10 +200,10 @@ const CASES: Record<TokenType, TypeScopeCase> = {
 
   // Auto Item A is the one shape laid out BY a parent, so it is the only one
   // whose minimum and maximum sizes exist at all. Sizing is size and nothing
-  // else — the item sits at a position it must not be allowed to redefine.
+  // else — a corner radius is a length too, and the umbrella offers it here.
   sizing: {
     id: 'TOK-SCOPE-005',
-    rule: 'a Sizing Token offers the size and its bounds on a laid-out item, and refuses the position',
+    rule: 'a Sizing Token offers the size and its bounds on a laid-out item, and refuses its corners',
     node: [TOKENS_FIXTURE.autoFrame, TOKENS_FIXTURE.autoItemA],
     offers: [
       ['Width'],
@@ -212,16 +213,16 @@ const CASES: Record<TokenType, TypeScopeCase> = {
       ['Minimum Height'],
       ['Maximum Height'],
     ],
-    refuses: { target: 'X', umbrella: 'dimension' },
+    refuses: { target: 'Top Left', umbrella: 'dimension' },
   },
 
   // The headline of this file. Spacing is the gaps BETWEEN and AROUND things —
-  // the frame's two gaps, its four paddings, and where the frame itself sits.
-  // Its whole reason to exist is that clicking it can never resize anything,
-  // and the frame it is read on has a width for it to refuse.
+  // the frame's two gaps and its four paddings. Its whole reason to exist is
+  // that clicking it can never resize anything, and the frame it is read on has
+  // a width for it to refuse.
   spacing: {
     id: 'TOK-SCOPE-006',
-    rule: 'a Spacing Token offers the gaps and the position of the frame, and refuses its width',
+    rule: 'a Spacing Token offers the gaps and paddings of the frame, and refuses its width',
     node: [TOKENS_FIXTURE.autoFrame],
     offers: [
       ['Gap'],
@@ -230,8 +231,6 @@ const CASES: Record<TokenType, TypeScopeCase> = {
       ['Padding Right'],
       ['Padding Bottom'],
       ['Padding Left'],
-      ['X'],
-      ['Y'],
     ],
     refuses: { target: 'Width', umbrella: 'dimension' },
   },
@@ -357,14 +356,6 @@ function menuLines(offer: readonly TokenApplyPath[]): readonly string[] {
   return offer.map((path) => path.join(MENU_PATH_SEPARATOR)).sort();
 }
 
-/** Whether the offer reaches one target, at the top level or inside a group. */
-function offersTarget(
-  offer: readonly TokenApplyPath[],
-  target: string,
-): boolean {
-  return offer.some((path) => path[path.length - 1] === target);
-}
-
 describe('editor tokens — what each type offers', () => {
   /**
    * The scene and its Token library, once.
@@ -390,6 +381,11 @@ describe('editor tokens — what each type offers', () => {
 
         const offer = await readTokenApplyOffer(harness, tokenPath);
         expect(menuLines(offer)).toEqual(menuLines(scopeCase.offers));
+        // Position is never a Token target (spec §5.1): no type offers X or Y,
+        // on any shape, at any depth.
+        for (const position of POSITION_TARGETS) {
+          expect(offersTarget(offer, position)).toBe(false);
+        }
 
         const refused = scopeCase.refuses;
         if (refused === undefined) return;

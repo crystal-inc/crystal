@@ -3,7 +3,7 @@ import type { WorkspacePreviewManifest } from '@repo/workspace';
 import { previewViewFor } from '@/features/workspace-preview/queries/previewViewFor';
 
 const manifest = {
-  rendererVersion: '3:dark',
+  rendererVersion: '6:dark',
   status: 'fresh',
 } as WorkspacePreviewManifest;
 

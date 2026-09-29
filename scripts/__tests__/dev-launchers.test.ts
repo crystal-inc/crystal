@@ -49,7 +49,7 @@ function portAvailable(port: number): Promise<boolean> {
   });
 }
 
-for (const mode of ['native'] as const) {
+for (const mode of ['native', 'web'] as const) {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     test(`${mode}:dev releases descendant process groups after ${signal} without stopping another session`, async () => {
       const root = await mkdtemp(join(tmpdir(), 'crystal-dev-shutdown-'));
