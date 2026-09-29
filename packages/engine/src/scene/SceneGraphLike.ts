@@ -94,6 +94,8 @@ export interface SceneGraphLike {
   getRootIds(): readonly string[];
   getAllNodes(): ReadonlyMap<string, BaseNode>;
   getVersion(): number;
+  /** Changes when node membership, parentage, or sibling ordering changes. */
+  getStructuralVersion?(): number;
   /** Ids changed during the most recent observer batch. Empty outside a batch. */
   getRecentChangedNodeIds(): ReadonlySet<string>;
   /**
@@ -106,6 +108,8 @@ export interface SceneGraphLike {
     string,
     ReadonlySet<keyof NodeComponents>
   >;
+  /** Optional precise transform journal; drain before changed node ids. */
+  getRecentTransformPositionOnly?(): ReadonlyMap<string, boolean>;
 
   // --- Writes ---
   addNode(

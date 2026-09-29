@@ -65,6 +65,7 @@ mod compose;
 mod delta;
 mod fonts;
 mod input;
+mod paint_bounds;
 mod providers;
 mod raster;
 mod resource_needs;
@@ -315,6 +316,16 @@ pub struct RenderState {
     /// extra world-space offset. This is transient gesture state, cleared by
     /// `clean_modifiers` and never retained by the snapshot cache.
     compositor_translation: Option<(f32, f32)>,
+    /// Partial-root shared translation painted as one viewport-sized scene pass.
+    /// The committed tile cache stays untouched, so a frame can never combine
+    /// old and new positions from independently completed tiles.
+    direct_modifier_paint: bool,
+    /// One-entry cache owned by this renderer: an ordered, viewport-pruned direct
+    /// paint plan retained for one translation gesture. Valid only for its exact
+    /// scene/grid/selection/viewport key. Scalar pointer updates reuse it; group
+    /// replacement, fallback, gesture end, or owner drop releases it. Capacity is
+    /// fixed at one, so an invalid key replaces rather than grows retained memory.
+    direct_paint_plan: Option<compose::DirectPaintPlan>,
     /// Whether the current modifier set has already been rasterized into live
     /// tiles. Prevents switching mid-gesture from live pixels to a compositor
     /// projection whose source tiles are no longer the committed scene.
@@ -361,6 +372,7 @@ pub struct RenderState {
     /// overrides). The Skia-LRU backstop (`set_resource_cache_limit`) is applied
     /// in `new`; the tile pool is built from `budget.tile_pool_bytes()`. The
     /// budget GATE asserts `vram_report().resource_bytes ≤ budget.cap_bytes()`.
+    effect_executor: Option<Box<dyn crate::render::effects::executor::EffectExecutor>>,
     budget: VramBudget,
     /// MONOTONIC FRAME COUNTER (phase 8b.2): bumped once per `render()`. The LRU
     /// timestamp on every cache entry — an asset/instance referenced by a visible
@@ -456,21 +468,19 @@ pub struct RenderState {
     /// state (current-factor vs stale-factor blit), so a misplaced / ghost / stale
     /// tile is visible directly on the canvas. Toggled from the profiler.
     debug_tiles: bool,
-    /// MARGIN-BLEED EFFECT SCRATCH (stage A1, infra). ONE reused 768² GPU surface
-    /// (`BLEED_SURFACE_PX²` = one tile + an `EFFECT_BLEED_PX` margin on each side)
-    /// that node effects (blur / drop & inner shadow) will bake through: the tile
-    /// plus its surrounding bleed margin is painted here, the filter runs over the
-    /// whole thing so an edge-touching blur samples REAL neighbor content (no
-    /// tile-seam fringe), then the central tile-sized region is copied back.
-    /// ADAPTIVE (audit BLOK 4 / P1): one lazily-allocated scratch per bleed
-    /// bucket (64/128/256 — see `bleed::bleed_bucket_for`); a tile with no
-    /// layer blur in reach (bucket 0, the common case) paints STRAIGHT into
-    /// its tile surface and never touches a scratch. Lives in the same GPU
-    /// context as the tile/snapshot pools, so a `resize_screen` (which only
-    /// re-wraps the screen target) leaves it untouched; a true context-loss
-    /// reinit (`init_gl` / `reinit_gl`) drops the WHOLE `RenderState` and so
-    /// recreates the (empty) pool through the constructor.
+    /// MARGIN-BLEED EFFECT SCRATCH (stage A1, infra). Reused 1×1 and 2×2 GPU
+    /// surfaces per finite bleed bucket. Effects paint the tile region plus its
+    /// surrounding margin, so an edge-touching blur samples real neighboring
+    /// content; the center cells are copied into the ordinary tile cache. A
+    /// complete 2×2 scheduler group shares one walk and one filter evaluation
+    /// across its internal edges. Bucket 0 paints directly and allocates no
+    /// scratch. The finite arrays bound memory, and dropping `RenderState` on a
+    /// true context reinitialization releases every surface.
     bleed_scratches: BleedScratches,
+    /// One bounded continuation for a 2×2 effect region whose ordered paint walk
+    /// exceeded the per-frame filter budget. Its pixels stay private in the
+    /// owner-scoped bleed scratch until the final slice publishes all four tiles.
+    inflight_metatile: Option<compose::InflightMetatile>,
     /// PHANTOM-PIXEL PROBE (general correctness detector, opt-in). When `true`,
     /// each at-rest frame re-bakes every visible cached tile FRESH into
     /// `phantom_temp` (a clean 512² surface) and diffs it against the resident
@@ -502,6 +512,22 @@ pub struct RenderState {
     export_queue: export::queue::ExportQueue<export::ExportJob>,
     /// Persistent vector-PDF work, driven by the same host pump as raster export.
     pdf_export_queue: export::PdfExportQueue,
+}
+
+/// Add every active translated subtree to an indexed candidate set. Gesture
+/// geometry can leave its committed grid cells, so both direct paint and its
+/// resource admission must share this exact expansion rule.
+fn admit_active_translation_subtrees(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    candidates: &mut std::collections::HashSet<u32>,
+) {
+    let mut stack: Vec<_> = modifiers.active_translation_roots().collect();
+    while let Some(id) = stack.pop() {
+        if candidates.insert(id) {
+            stack.extend_from_slice(pool.children_of(id));
+        }
+    }
 }
 
 impl RenderState {
@@ -583,6 +609,8 @@ impl RenderState {
             assets: AssetStore::with_pin_registry(pin_registry),
             snapshot_pool: SnapshotPool::new(),
             compositor_translation: None,
+            direct_modifier_paint: false,
+            direct_paint_plan: None,
             modifier_tiles_live: false,
             modifier_group_changed: false,
             compositor_uses_group: false,
@@ -593,6 +621,7 @@ impl RenderState {
             text_override_layout: OverrideTextLayoutCache::new(),
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),
+            effect_executor: None,
             budget,
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),
@@ -616,6 +645,7 @@ impl RenderState {
             last_interacting_for_test: false,
             debug_tiles: false,
             bleed_scratches: BleedScratches::default(),
+            inflight_metatile: None,
             phantom_check: false,
             phantom_temp: None,
             resource_needs: resource_needs::ResourceNeeds::default(),
@@ -628,17 +658,30 @@ impl RenderState {
     }
 }
 
-/// The per-bucket bleed scratch pool (audit BLOK 4 / P1): one lazily-allocated
-/// square GPU surface per non-zero bleed bucket. Lazy: the first tile that
-/// needs a bucket pays the one-off `alloc_render_target` (~2 ms FBO stall);
-/// blur-free sessions allocate nothing.
+const RETAINED_BLEED_BUCKETS: usize = 2;
+
+/// Bounded bleed scratch pool. The two common margins keep their own surfaces;
+/// wider blurs share one replaceable slot per region size so zooming through
+/// large margins does not retain a surface for every visited zoom band. The
+/// first use pays allocation; blur-free sessions allocate nothing. Ownership
+/// stays with `RenderState`, so every surface drops with its renderer.
 #[derive(Default)]
 pub(super) struct BleedScratches {
-    /// Indexed in lockstep with `bleed::BLEED_BUCKETS` (64 / 128 / 256).
-    by_bucket: [Option<Surface>; crate::render::bleed::BLEED_BUCKETS.len()],
+    /// Slots 0/1 retain the common 64/128 margins; slot 2 replaces its surface
+    /// whenever the requested margin changes. A slot carries its own size so a
+    /// 512-margin surface cannot accidentally be reused for a 1024-margin bake.
+    by_bucket: [Option<(i32, Surface)>; RETAINED_BLEED_BUCKETS + 1],
+    groups_2x2: [Option<(i32, Surface)>; RETAINED_BLEED_BUCKETS + 1],
 }
 
 impl BleedScratches {
+    fn slot(bucket: i32) -> Option<usize> {
+        crate::render::bleed::BLEED_BUCKETS
+            .iter()
+            .position(|&b| b == bucket)
+            .map(|index| index.min(RETAINED_BLEED_BUCKETS))
+    }
+
     /// The scratch for `bucket` (one of `BLEED_BUCKETS`), allocating on first
     /// use. `None` on GPU alloc failure — the caller falls back to the direct
     /// tile bake (a possible faint blur seam beats a skipped tile).
@@ -647,14 +690,27 @@ impl BleedScratches {
         ctx: &mut gpu::DirectContext,
         bucket: i32,
     ) -> Option<&mut Surface> {
-        let slot = crate::render::bleed::BLEED_BUCKETS
-            .iter()
-            .position(|&b| b == bucket)?;
-        if self.by_bucket[slot].is_none() {
+        let slot = Self::slot(bucket)?;
+        if self.by_bucket[slot].as_ref().map(|(size, _)| *size) != Some(bucket) {
             let px = crate::render::bleed::bleed_surface_px(bucket);
-            self.by_bucket[slot] = alloc_render_target(ctx, px, px);
+            self.by_bucket[slot] =
+                alloc_render_target(ctx, px, px).map(|surface| (bucket, surface));
         }
-        self.by_bucket[slot].as_mut()
+        self.by_bucket[slot].as_mut().map(|(_, surface)| surface)
+    }
+
+    pub(super) fn get_2x2(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        bucket: i32,
+    ) -> Option<&mut Surface> {
+        let slot = Self::slot(bucket)?;
+        if self.groups_2x2[slot].as_ref().map(|(size, _)| *size) != Some(bucket) {
+            let px = 2 * crate::tiles::grid::TILE_SIZE as i32 + 2 * bucket;
+            self.groups_2x2[slot] =
+                alloc_render_target(ctx, px, px).map(|surface| (bucket, surface));
+        }
+        self.groups_2x2[slot].as_mut().map(|(_, surface)| surface)
     }
 }
 
@@ -689,6 +745,9 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
 #[cfg(all(test, target_os = "macos", feature = "metal"))]
 mod modifier_invalidation_tests;
 
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod metatile_tests;
+
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 #[path = "image_needs_metal.rs"]
 mod image_needs_metal;
@@ -714,3 +773,23 @@ pub(crate) fn render_target_allocation_count() -> usize {
 
 #[cfg(all(test, debug_assertions, target_os = "macos", feature = "metal"))]
 mod tile_diagnostics_tests;
+
+impl RenderState {
+    pub(crate) fn set_effect_executor(
+        &mut self,
+        executor: Box<dyn crate::render::effects::executor::EffectExecutor>,
+    ) {
+        self.effect_executor = Some(executor);
+    }
+    pub(crate) fn effect_budget(&self) -> VramBudget {
+        self.budget
+    }
+
+    /// Renderer-owned external GPU textures, including submitted uses that have
+    /// not retired. Separate from Skia's budgeted resource-cache measurement.
+    pub fn effect_transient_bytes(&self) -> usize {
+        self.effect_executor
+            .as_ref()
+            .map_or(0, |executor| executor.transient_bytes())
+    }
+}

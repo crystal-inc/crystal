@@ -54,12 +54,16 @@ export interface GeometryDependencyEdge {
   readonly backEdge: boolean;
 }
 
-export interface GeometryDependencyGraph {
-  readonly tasks: readonly GeometryQuantityRef[];
-  readonly edges: readonly GeometryDependencyEdge[];
+/** The reusable part of a dependency graph; incremental planning needs no full task vector. */
+export interface GeometryDependencyIndex {
   readonly outgoing: ReadonlyMap<string, readonly GeometryDependencyEdge[]>;
   readonly depthByNodeId: ReadonlyMap<string, number>;
   readonly documentOrderByNodeId: ReadonlyMap<string, number>;
+}
+
+export interface GeometryDependencyGraph extends GeometryDependencyIndex {
+  readonly tasks: readonly GeometryQuantityRef[];
+  readonly edges: readonly GeometryDependencyEdge[];
 }
 
 const quantityOrdinal = new Map<GeometryQuantity, number>(
@@ -309,19 +313,21 @@ export function buildGeometryDependencyGraph(
 }
 
 export function planGeometryWorklist(
-  graph: GeometryDependencyGraph,
+  graph: GeometryDependencyIndex,
   invalidations: readonly GeometryInvalidationFact[],
   compareCodeUnits: (left: string, right: string) => number,
 ): readonly GeometryQuantityRef[] {
   if (invalidations.length === 0) return [];
-  const taskByKey = new Map(graph.tasks.map((task) => [taskKey(task), task]));
   const queued = new Map<string, GeometryQuantityRef>();
   const reasonsByKey = new Map<string, Set<GeometryInvalidationReason>>();
   for (const fact of invalidations) {
+    // Every node in the graph has every quantity. A full task lookup map
+    // duplicates all of them on each drag commit, even when only one fact is
+    // invalidated; membership in the graph's node index is sufficient.
+    if (!graph.depthByNodeId.has(fact.nodeId) || !quantityOrdinal.has(fact.quantity))
+      continue;
     const key = taskKey(fact);
-    const task = taskByKey.get(key);
-    if (!task) continue;
-    queued.set(key, task);
+    queued.set(key, { nodeId: fact.nodeId, quantity: fact.quantity });
     const reasons = reasonsByKey.get(key) ?? new Set();
     reasons.add(fact.reason);
     reasonsByKey.set(key, reasons);
@@ -346,12 +352,10 @@ export function planGeometryWorklist(
     expanded.add(currentKey);
     for (const edge of graph.outgoing.get(taskKey(current)) ?? []) {
       const key = taskKey(edge.to);
-      const target = taskByKey.get(key);
-      if (!target) continue;
-      queued.set(key, target);
+      queued.set(key, edge.to);
       if (!expanded.has(key) && !expansionScheduled.has(key)) {
         expansionScheduled.add(key);
-        pending.push({ task: target, expand: true });
+        pending.push({ task: edge.to, expand: true });
       }
     }
   }
@@ -361,7 +365,7 @@ export function planGeometryWorklist(
 }
 
 export function stableCyclePath(
-  graph: GeometryDependencyGraph,
+  graph: GeometryDependencyIndex,
   worklist: readonly GeometryQuantityRef[],
   compareCodeUnits: (left: string, right: string) => number,
 ): readonly GeometryQuantityRef[] {

@@ -11,13 +11,12 @@ import { noteInteractionOp } from '../interactionCost';
  * The other two counted operations are the renderer's own and count themselves.
  * This one belongs to `@repo/engine`, which is a pure domain package that must
  * not carry a profiler counter for a consumer's benefit — so the count lives
- * here, on the renderer's side of the boundary, and every renderer call site
- * goes through this wrapper instead of the engine function directly.
+ * here, on the renderer's side of the boundary. Interaction and selection
+ * call sites use this wrapper; the renderer's lint rule prevents a direct
+ * engine import there. Frame-only callers remain outside the routed scope.
  *
- * The cost of that arrangement is honest and worth stating: a renderer call
- * site that imports the engine function directly is invisible to the count. A
- * lint rule could close that, but a wrapper nobody is obliged to use is still
- * better than a counter in the domain model.
+ * Calls from another package or an unguarded renderer path that bypasses this
+ * wrapper remain invisible, so the count is still a lower bound.
  */
 export function countedResolveSceneTarget(
   input: ResolveSceneTargetInput,

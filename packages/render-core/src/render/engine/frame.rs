@@ -2,7 +2,10 @@ use super::assets::{
     decode_referenced_assets, enforce_cpu_asset_budget, upgrade_deferred_assets,
     CPU_ASSET_BUDGET_BYTES,
 };
-use super::compose::{paint_one_tile, time_compose_passes};
+use super::compose::{
+    continue_metatile_with_effects, paint_tile_batch_with_effects, time_compose_passes,
+    MetatilePaintKey, TileBatchPaint,
+};
 use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::resource_needs::layout_resource_text;
@@ -21,7 +24,7 @@ use super::{
 use crate::render::paint::reset_save_layer_count;
 use crate::render::{next_lod_flags, run_frame, Clock, FrameType, Viewport};
 use crate::tiles::grid::Tile;
-use crate::tiles::pending::PendingTiles;
+use crate::tiles::pending::{PendingTiles, TileBatch};
 
 /// S1 UNIFIED PER-FRAME DEADLINE. Fraction of the frame budget the decode/upload
 /// pre-pass may consume before it yields, so a heavy upload batch can't eat the
@@ -32,6 +35,32 @@ use crate::tiles::pending::PendingTiles;
 /// so a single in-flight (atomic, non-divisible) GPU upload can overshoot by at
 /// most one upload — far below the old whole-batch 90ms.
 const DECODE_BUDGET_FRACTION: f64 = 0.5;
+
+#[allow(clippy::too_many_arguments)]
+fn stamp_completed_batch(
+    batch: TileBatch,
+    bake_factor: f32,
+    content_epoch: u64,
+    bake_factors: &mut std::collections::HashMap<Tile, f32>,
+    tile_content_versions: &mut std::collections::HashMap<Tile, u64>,
+    content_hash_cache: &mut super::staleness::ContentHashCache,
+    grid: &crate::tiles::grid::TileGrid,
+    pool: &crate::scene::shapes_pool::ShapesPool,
+    modifiers: &crate::scene::modifiers::Modifiers,
+) {
+    crate::metrics::with_metrics(|m| {
+        m.tiles_painted = m
+            .tiles_painted
+            .saturating_add(batch.len().min(u32::MAX as usize) as u32)
+    });
+    for tile in batch.tiles() {
+        bake_factors.insert(tile, bake_factor);
+        tile_content_versions.insert(
+            tile,
+            content_hash_cache.record(tile, content_epoch, grid, pool, modifiers, bake_factor),
+        );
+    }
+}
 
 /// S1 UNIFIED PER-FRAME DEADLINE. The remaining wall-clock budget for the rest of
 /// this frame: the total `budget_ms` minus the time already elapsed since the
@@ -61,8 +90,8 @@ const SCALE_STABLE_EPS: f32 = 0.005;
 /// blur smears into a giant blob/circle). Capping the stretch here keeps
 /// re-tiling so the stretch stays small — once the live scale runs past 2×
 /// the baked scale, re-tile to the current scale even during the gesture. The
-/// in-motion re-bake is fast-mode (no shadows/blur), which ALSO clears the blur
-/// blobs until the settle re-bake restores them sharp.
+/// in-motion re-bake keeps effects; fast-mode only reduces edge AA. The bound
+/// prevents a stale blur from stretching into a larger blob during zoom.
 const MAX_BLIT_STRETCH: f32 = 2.0;
 
 /// Map a `FrameType` to the wire byte the metrics carry (`0` Full / `1`
@@ -78,9 +107,8 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 /// INTERACTION FAST-MODE viewport SUSTAIN window (B1 flicker fix / hysteresis).
 /// How many CONSECUTIVE significant-viewport-motion frames must occur before
 /// viewport fast-mode engages. Requiring >1 means a single jittery frame of
-/// motion never drops effects (no flicker on a brief interaction); a continuous
-/// pan/zoom sweep crosses it within ~2 frames (~33 ms) so ARCH-2's heavy-scene
-/// zoom still drops effects and stays smooth. Presence gestures bypass this (a
+/// motion never changes edge AA on a brief interaction; a continuous
+/// pan/zoom sweep crosses it within ~2 frames (~33 ms). Presence gestures bypass this (a
 /// transform is unambiguous intent — see `fast_presence_this_frame`).
 const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
@@ -161,6 +189,9 @@ impl RenderState {
             "set_background must be called before RenderState::render"
         );
         let state = self;
+        if let Some(executor) = &mut state.effect_executor {
+            executor.begin_frame();
+        }
 
         // PER-PASS FRAME TIMING (dev-tools profiler foundation). Bracket the whole
         // `render()` with a REAL monotonic instant (`metrics::now()` →
@@ -207,10 +238,11 @@ impl RenderState {
         //     crosses it in ~2 frames (preserving ARCH-2's heavy-zoom jank fix).
         // A motion-engaged frame resets the idle counter; a fully-idle frame climbs
         // it. `interacting` is true while the idle counter is under the settle
-        // window OR an explicit shell override forces it on — so every tile this
-        // frame skips shadows/blur/AA, then the settle re-bake (interacting=false)
-        // restores full fidelity. False at rest → goldens byte-identical (a golden
-        // frame moves nothing + sets no override).
+        // window OR an explicit shell override forces it on. Interaction mode
+        // changes edge anti-aliasing only; shadows and blur remain full-fidelity
+        // so moving content never changes its authored appearance. False at rest
+        // keeps goldens byte-identical (a golden frame moves nothing + sets no
+        // override).
         let presence_motion = state.fast_presence_this_frame;
         let viewport_motion = state.fast_viewport_motion_this_frame;
         state.fast_presence_this_frame = false;
@@ -381,6 +413,31 @@ impl RenderState {
         let bake_vp = state.bake_viewport();
         let (visible, interest) = visible_interest_rects(&bake_vp);
         let center = viewport_center_tile(&bake_vp);
+        let raster_modifier_revision = if state.compositor_translation.is_some() {
+            0
+        } else {
+            state.modifiers.revision()
+        };
+        let metatile_key = MetatilePaintKey::new(
+            state.content_epoch,
+            state.grid.membership_revision(),
+            raster_modifier_revision,
+            bake_vp.factor(),
+            state.lod_flags,
+            interacting,
+        );
+        if state.inflight_metatile.as_ref().is_some_and(|job| {
+            !job.is_current(metatile_key)
+                || !job
+                    .batch()
+                    .tiles()
+                    .any(|tile| visible.contains(tile) || interest.contains(tile))
+        }) {
+            let job = state.inflight_metatile.take().expect("checked above");
+            for tile in job.batch().tiles() {
+                mark_bake_tile_dirty(&mut state.grid, tile, job.bake_factor());
+            }
+        }
 
         // BLANK-ON-SCREEN metric (dev-tools) — computed EVERY frame. Visible tiles
         // with NO cached texture are gaps the user actually SEES until they paint (a
@@ -394,7 +451,8 @@ impl RenderState {
 
         // FAST-MODE SETTLE RE-BAKE (B1 + B2). On the FALLING edge of `interacting`
         // (a pan/zoom/drag just stopped) the cached VISIBLE tiles hold fast-mode
-        // pixels (no shadows/blur/AA). Re-bake them at full fidelity THIS frame —
+        // pixels (reduced edge AA; shadows and blur stay). Re-bake them at full
+        // fidelity THIS frame —
         // but KEEP the texture (drawn at the slightly-degraded detail) and
         // `mark_tile_dirty` so the schedule re-bakes IN PLACE, never blanking the
         // tile (B2). A zoom-band settle ALSO re-bakes these (the settle re-tile
@@ -554,6 +612,13 @@ impl RenderState {
             .compositor_translation
             .is_some()
             .then(crate::scene::modifiers::Modifiers::new);
+        let defer_direct_tile_raster = state.direct_modifier_paint && !pending.is_empty();
+        let allow_resumable_metatile = deferred_decodes.is_empty()
+            && state.deferred_bake_ids.is_empty()
+            && state.deferred_text_ids.is_empty()
+            && state.resource_needs.complete
+            && !state.resource_needs.uploads_pending
+            && !state.resource_needs.text.pending();
         let frame_type = {
             let ctx = &mut state.ctx;
             let textures = &mut state.textures;
@@ -572,6 +637,8 @@ impl RenderState {
             // &mut field (distinct from `textures`/`ctx`/`pool`), so the closure
             // can hand it to `paint_one_tile`. Inert until A3b routes the bake.
             let bleed_scratches = &mut state.bleed_scratches;
+            let inflight_metatile = &mut state.inflight_metatile;
+            let effect_executor = &mut state.effect_executor;
             // PHANTOM-PIXEL PROBE (opt-in): disjoint &mut scratch + the toggle + the
             // LIVE viewport (Copy) for the at-rest correctness diff after `run_frame`.
             let phantom_temp = &mut state.phantom_temp;
@@ -591,10 +658,9 @@ impl RenderState {
             let lod = state.lod_flags;
             // INTERACTION FAST-MODE (B1): true ONLY while a pan/zoom/drag is in
             // flight (the `interacting` motion detector, computed at the top of
-            // `render`). Threaded into every tile raster this frame so the body
-            // paint skips shadows/blur/AA during motion, then the settle re-bake
-            // (fast_mode false) restores full fidelity. False at rest → goldens
-            // byte-identical.
+            // `render`). Threaded into every paint this frame to disable edge AA;
+            // shadows and blur remain full-fidelity during motion. False at rest
+            // keeps goldens byte-identical.
             let fast_mode = interacting;
             // S1 UNIFIED DEADLINE: paint gets what's LEFT of the frame budget after
             // reindex + decode + bake + layout already ran this frame — not a fresh
@@ -603,24 +669,20 @@ impl RenderState {
             // `Partial`; the loop re-arms and finishes next frame (the wake loop
             // drains Partial to completion even with no input).
             let paint_budget_ms = remaining_budget_ms(budget_ms, frame_start_ms, clock.now_ms());
-            let frame_type_result = run_frame(
-                &mut pending,
-                paint_budget_ms,
-                clock,
-                MAX_TILE_BAKES_PER_FRAME,
-                MAX_SAVE_LAYERS_PER_FRAME,
-                crate::render::paint::save_layer_count,
-                |tile| {
-                    #[cfg(debug_assertions)]
-                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
-                        crate::diagnostics::functions::Function::TileWork,
-                    );
-
-                    paint_one_tile(
+            let frame_type_result = if defer_direct_tile_raster {
+                // Direct modifier paint is the complete visible frame. Baking the
+                // committed tile cache at the same time cannot affect the pixels
+                // presented by this frame, but text/resource readiness can dirty a
+                // large tile batch and steal the gesture budget. Retain the exact
+                // schedule and drain it after the gesture returns to tile compose.
+                FrameType::Full
+            } else if inflight_metatile.is_some() {
+                let finished = {
+                    let job = inflight_metatile.as_mut().expect("checked above");
+                    continue_metatile_with_effects(
                         ctx,
                         textures,
                         pool,
-                        grid,
                         modifiers,
                         viewport,
                         &images,
@@ -629,45 +691,109 @@ impl RenderState {
                         bleed_scratches,
                         lod,
                         fast_mode,
-                        tile,
+                        job,
+                        effect_executor,
+                    )
+                };
+                {
+                    #[cfg(debug_assertions)]
+                    let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+                        crate::diagnostics::functions::Function::TileFlush,
                     );
-                    // METRICS (8a.1): one tile painted this frame (`run_frame`'s
-                    // painted count — it has no return-count, so we tally per call).
-                    crate::metrics::with_metrics(|m| {
-                        m.tiles_painted = m.tiles_painted.saturating_add(1)
-                    });
-                    // Record (or refresh) the factor this tile was baked at, so the
-                    // stale-scale blit knows its world→device mapping. If the bake
-                    // skipped (GPU alloc failure → tile still uncached) we still stamp
-                    // it; the blit guards on `textures.get_mut` so an absent surface is
-                    // simply not drawn and the stale stamp is pruned next frame.
-                    bake_factors.insert(tile, bake_factor);
-                    // CONTENT-STALENESS: stamp the content fingerprint painted into this
-                    // tile so the blit can detect if it later goes stale (a node moved
-                    // away but the tile wasn't re-baked → a trail).
-                    tile_content_versions.insert(
-                        tile,
-                        content_hash_cache.record(
-                            tile,
-                            content_epoch,
-                            grid,
-                            pool,
-                            modifiers,
-                            bake_factor,
-                        ),
+                    let _ = ctx.flush(None);
+                }
+                if finished {
+                    let batch = inflight_metatile
+                        .take()
+                        .expect("finished continuation")
+                        .batch();
+                    stamp_completed_batch(
+                        batch,
+                        bake_factor,
+                        content_epoch,
+                        bake_factors,
+                        tile_content_versions,
+                        content_hash_cache,
+                        grid,
+                        pool,
+                        modifiers,
                     );
-                    // Execute deferred Skia preparation before run_frame checks its
-                    // deadline. Backend flushes may submit internally; final compose
-                    // still performs the existing flush-and-submit.
-                    {
+                }
+                // Even the completing slice yields once. This keeps publication
+                // and compose inside one bounded frame; the carried tile queue is
+                // re-prioritized on the next render tick.
+                FrameType::Partial
+            } else {
+                let mut batches = pending.batches();
+                let started_continuation = std::cell::Cell::new(false);
+                run_frame(
+                    &mut batches,
+                    paint_budget_ms,
+                    clock,
+                    MAX_TILE_BAKES_PER_FRAME,
+                    MAX_SAVE_LAYERS_PER_FRAME,
+                    || {
+                        if started_continuation.get() {
+                            u32::MAX
+                        } else {
+                            crate::render::paint::save_layer_count()
+                        }
+                    },
+                    |batch| {
                         #[cfg(debug_assertions)]
                         let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
-                            crate::diagnostics::functions::Function::TileFlush,
+                            crate::diagnostics::functions::Function::TileWork,
                         );
-                        let _ = ctx.flush(None);
-                    }
-                },
-            );
+
+                        let result = paint_tile_batch_with_effects(
+                            ctx,
+                            textures,
+                            pool,
+                            grid,
+                            modifiers,
+                            viewport,
+                            &images,
+                            &instances,
+                            &text_layouts,
+                            bleed_scratches,
+                            lod,
+                            fast_mode,
+                            batch,
+                            metatile_key,
+                            allow_resumable_metatile,
+                            effect_executor,
+                        );
+                        match result {
+                            TileBatchPaint::Complete => stamp_completed_batch(
+                                batch,
+                                bake_factor,
+                                content_epoch,
+                                bake_factors,
+                                tile_content_versions,
+                                content_hash_cache,
+                                grid,
+                                pool,
+                                modifiers,
+                            ),
+                            TileBatchPaint::Partial(job) => {
+                                debug_assert!(inflight_metatile.is_none());
+                                *inflight_metatile = Some(job);
+                                started_continuation.set(true);
+                            }
+                        }
+                        // Execute deferred Skia preparation before run_frame checks its
+                        // deadline. Backend flushes may submit internally; final compose
+                        // still performs the existing flush-and-submit.
+                        {
+                            #[cfg(debug_assertions)]
+                            let _diagnostic_scope = crate::diagnostics::functions::Scope::enter(
+                                crate::diagnostics::functions::Function::TileFlush,
+                            );
+                            let _ = ctx.flush(None);
+                        }
+                    },
+                )
+            };
             #[cfg(debug_assertions)]
             drop(_tile_phase_scope);
             // Stamp the tile-paint cost NOW — `run_frame` (the actual tile
@@ -715,14 +841,22 @@ impl RenderState {
 
         // METRICS (8a.1): tiles still scheduled but unpainted when the frame
         // ended — `0` on a Full frame (pending drained).
-        let pending_remaining = pending.len() as u32;
+        let pending_remaining = pending
+            .len()
+            .saturating_add(
+                state
+                    .inflight_metatile
+                    .as_ref()
+                    .map_or(0, |job| job.batch().len()),
+            )
+            .min(u32::MAX as usize) as u32;
 
         // Compose: stale-scale blit. Every CACHED tile is drawn by projecting its
         // baked world rect to the current device rect (current pan + continuous
         // scale × dpr), so tiles baked at a different scale still fill the screen
         // (stretched) — never a blank frame mid-zoom. The helper times each compose
         // pass (blit_visible / blit_chrome / flush_submit).
-        time_compose_passes(state);
+        time_compose_passes(state, &instance_images, &instance_hashes, interacting);
 
         // 8e.1 PLACEHOLDER-THEN-UPGRADE. The placeholder frame is now SUBMITTED, so
         // the deferred first-decode (the `from_encoded` stall) runs OFF the visible
@@ -964,14 +1098,19 @@ impl RenderState {
             m.unattributed_frame_us = m.compute_unattributed_frame_us();
         });
 
-        match frame_type {
-            FrameType::Full => {
-                state.pending = None;
-                effective_type
-            }
-            FrameType::Partial => {
-                state.pending = Some(pending);
-                FrameType::Partial
+        if defer_direct_tile_raster {
+            state.pending = Some(pending);
+            effective_type
+        } else {
+            match frame_type {
+                FrameType::Full => {
+                    state.pending = None;
+                    effective_type
+                }
+                FrameType::Partial => {
+                    state.pending = Some(pending);
+                    FrameType::Partial
+                }
             }
         }
     }

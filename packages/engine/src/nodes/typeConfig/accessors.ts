@@ -4,10 +4,12 @@ import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
   AUTO_FITTING_COMPONENTS,
   COMPONENT_CONFIG,
+  COMPONENTS_WITHOUT_CHILD_CONSTRAINTS,
   COMPONENTS_SUPPRESSING_HOVER_OVERRIDE,
   COMPONENTS_WITH_HOVER_OVERRIDE,
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
+  NON_REPARENTABLE_COMPONENTS,
   PARENT_RESTRICTING_COMPONENTS,
 } from './componentRegistry';
 import { NODE_TYPE_DEFINITIONS } from './nodeDefinitions';
@@ -47,7 +49,21 @@ export function getHitTestConfig(node: BaseNode): HitTestConfig {
 }
 
 export function getParentingConfig(node: BaseNode): ParentingConfig {
-  return NODE_TYPE_DEFINITIONS[node.type].parenting;
+  const config = NODE_TYPE_DEFINITIONS[node.type].parenting;
+  if (!config.constrainsChildren) return config;
+  for (const key of COMPONENTS_WITHOUT_CHILD_CONSTRAINTS) {
+    if (hasComponent(node, key))
+      return { ...config, constrainsChildren: false };
+  }
+  return config;
+}
+
+/** Whether a move may change this node's parent; a variant stays in its set. */
+export function canReparentNode(node: BaseNode): boolean {
+  for (const key of NON_REPARENTABLE_COMPONENTS) {
+    if (hasComponent(node, key)) return false;
+  }
+  return true;
 }
 
 export function getGeometryConfig(node: BaseNode): GeometryConfig {
@@ -150,7 +166,8 @@ export function snapshotCreationPropertiesForType(
 export function snapshotCreationPropertiesForNode(
   node: BaseNode,
 ): NodeCreationPropertySnapshot | null {
-  const propertyMemory = NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
+  const propertyMemory =
+    NODE_TYPE_DEFINITIONS[node.type].creation.propertyMemory;
   if (
     propertyMemory === null ||
     propertyMemory.capture.kind !== 'node-snapshot'

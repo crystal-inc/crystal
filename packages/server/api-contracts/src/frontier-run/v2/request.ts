@@ -155,6 +155,9 @@ export const RunRequestSchema = z
     userText: z.string().min(1).max(MAX_USER_TEXT_LENGTH),
     /** Native conversation model; selection remains subject to server policy. */
     requestedModel: z.string().trim().min(1).max(128).optional(),
+    localDevice: z.object({ deviceId: z.string().min(1).max(512), connectionId: z.string().min(1).max(512) }).strict().optional(),
+    /** Server-resolved catalog fact. Inbound start ignores any client value and writes its own. */
+    resolvedModel: z.object({ provider: z.enum(['codex-cli','claude-code-cli','google-vertex']), model: z.string().min(1).max(128) }).strict().optional(),
     /** ROOT reserves the design decisions for the owning conversation agent. */
     authoringMode: z.enum(['AUTO', 'SINGLE', 'ROOT']).optional(),
     /** Explicit per-run grant; omission retains preview-and-review behavior. */

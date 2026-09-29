@@ -30,6 +30,8 @@ import {
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import { collectAutoLayoutCanvasChrome } from '../../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import { readAutoLayoutInsertion } from '../../../src/render-core/chrome/AutoLayoutInsertionPreview';
+import { SnapGuideStore } from '../../../src/render-core/chrome/SnapGuideStore';
+import { resolveCreationStart } from '../../../src/interactions/helpers/resolveCreationStart';
 import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 import { reconcileSpatialIndex } from '../../../src/systems/SpatialIndexSystem';
@@ -146,7 +148,22 @@ function makeHarness(options: HarnessOptions = {}) {
   const enterEditing = vi.fn();
   const textEditing = { enterEditing, exitEditing: vi.fn() };
 
+  const keydowns = new Set<(event: KeyboardEvent) => void>();
+  const keyups = new Set<(event: KeyboardEvent) => void>();
+  const keyboard = {
+    onKeydown: (fn: (event: KeyboardEvent) => void) => {
+      keydowns.add(fn);
+      return () => keydowns.delete(fn);
+    },
+    onKeyup: (fn: (event: KeyboardEvent) => void) => {
+      keyups.add(fn);
+      return () => keyups.delete(fn);
+    },
+  };
+  const snapGuideStore = new SnapGuideStore();
   const ctx = {
+    getPlugin: <T>(name: string): T | undefined =>
+      name === 'snap' ? (snapGuideStore as T) : undefined,
     canvas: document.createElement('canvas'),
     state,
     presence,
@@ -154,13 +171,23 @@ function makeHarness(options: HarnessOptions = {}) {
     spatialIndex,
     worldTransformCache: new WorldTransformCache(),
     requestRender: vi.fn(),
+    keyboard,
     textEditing,
     interactionTasks: new InteractionTaskScope(),
   };
+  snapGuideStore.init(ctx as unknown as SharedEngineContext);
   const handler = new CreationHandler(options.nodeFactory);
   handler.init(ctx as never);
 
   return {
+    snapGuideStore,
+    emitKey: (type: 'keydown' | 'keyup', ctrlKey: boolean) => {
+      const event = new KeyboardEvent(type, { key: 'Control', ctrlKey });
+      for (const listener of type === 'keydown' ? keydowns : keyups)
+        listener(event);
+    },
+    keydowns,
+    keyups,
     handler,
     context: ctx as unknown as SharedEngineContext,
     graph,
@@ -2245,5 +2272,427 @@ describe('CreationHandler — radial shapes (polygon / star)', () => {
     expect(nodes[0]!.type).toBe('star');
     expect(nodes[0]!.components.radialShape).toMatchObject({ pointCount: 5 });
     expect(nodes[0]!.components.radialShape!.innerRatio).toBeCloseTo(0.382, 5);
+  });
+});
+
+describe('CreationHandler — alignment while drawing', () => {
+  it('snaps the growing edges and publishes guides, then settles the same geometry', async () => {
+    const h = makeHarness();
+    const target = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    h.graph.addNode(target);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    await h.handler.onPointerMove(move(197, 98), canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== target.id,
+    )!;
+    expect(
+      h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+    ).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 190,
+      height: 90,
+    });
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 200, sourceId: target.id }),
+        expect.objectContaining({ axis: 'y', value: 100, sourceId: target.id }),
+      ]),
+    );
+
+    await h.handler.onPointerUp(up(197, 98), canvas);
+    expect(h.graph.getNode(created.id)?.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+      width: 190,
+      height: 90,
+    });
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+  });
+});
+
+describe('CreationHandler — drawing alignment boundaries', () => {
+  function setup() {
+    const h = makeHarness();
+    const target = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+    h.graph.addNode(target);
+    return { ...h, target, canvas: canvasWithRect() };
+  }
+
+  it.each([
+    ['shapes', 'ellipse'],
+    ['shapes', 'polygon'],
+    ['shapes', 'star'],
+    ['frame', ''],
+    ['text', ''],
+  ])(
+    'aligns a new %s/%s through the shared creation handler',
+    async (tool, subTool) => {
+      const h = setup();
+      h.setTool(tool, subTool);
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== h.target.id,
+      )!;
+      expect(created.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+        width: 190,
+        height: 90,
+      });
+    },
+  );
+
+  it('aligns the moving corner when drawing upwards and leftwards', async () => {
+    const h = setup();
+    h.handler.onPointerDown(down(300, 300), h.canvas);
+    await h.handler.onPointerMove(move(102, 103), h.canvas);
+    await h.handler.onPointerUp(up(102, 103), h.canvas);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== h.target.id,
+    )!;
+    expect(created.components.transform).toMatchObject({
+      x: 100,
+      y: 100,
+      width: 200,
+      height: 200,
+    });
+  });
+
+  it.each(['line', 'arrow'])(
+    'aligns the endpoint of a %s rather than its rotated bounding box',
+    async (subTool) => {
+      const h = setup();
+      h.setTool('shapes', subTool);
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (node) => node.id !== h.target.id,
+      )!;
+      const point = created.components.points!.points[1]!;
+      const end = mapAffinePoint(nodeLocalAffine(created), {
+        x: point[0],
+        y: point[1],
+      });
+      expect(end.x).toBeCloseTo(200, 10);
+      expect(end.y).toBeCloseTo(100, 10);
+    },
+  );
+
+  it.each([true, false])(
+    'reacts to stationary Control transitions, final bypass=%s',
+    async (bypass) => {
+      const h = setup();
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      h.emitKey('keydown', true);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== h.target.id,
+      )!;
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      expect(
+        h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+      ).toMatchObject({ width: 187, height: 88 });
+      if (!bypass) {
+        h.emitKey('keyup', false);
+        expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+      }
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+      expect(h.graph.getNode(created.id)?.components.transform).toMatchObject({
+        width: bypass ? 187 : 190,
+        height: bypass ? 88 : 90,
+      });
+      expect(h.keydowns.size).toBe(0);
+      expect(h.keyups.size).toBe(0);
+    },
+  );
+
+  it.each(['remove', 'move'] as const)(
+    'invalidates stationary feedback when a target changes: %s',
+    async (change) => {
+      const h = setup();
+      h.handler.onPointerDown(down(10, 10), h.canvas);
+      await h.handler.onPointerMove(move(197, 98), h.canvas);
+      expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+      if (change === 'remove') h.graph.removeNode(h.target.id);
+      else h.graph.updateComponent(h.target.id, 'transform', { x: 400 });
+      h.snapGuideStore.update();
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      await h.handler.onPointerUp(up(197, 98), h.canvas);
+    },
+  );
+
+  it('clears guides and uses raw geometry with Control, then resumes snapping', async () => {
+    const h = setup();
+    h.handler.onPointerDown(down(10, 10), h.canvas);
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    expect(h.snapGuideStore.getGuides()).not.toEqual([]);
+    await h.handler.onPointerMove(
+      new PointerEvent('pointermove', {
+        clientX: 197,
+        clientY: 98,
+        ctrlKey: true,
+      }),
+      h.canvas,
+    );
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    const created = [...h.graph.getAllNodes().values()].find(
+      (node) => node.id !== h.target.id,
+    )!;
+    expect(
+      h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+    ).toMatchObject({ width: 187, height: 88 });
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    expect(
+      h.presence.getLocalPresence()?.overrides.get(created.id)?.transform,
+    ).toMatchObject({ width: 190, height: 90 });
+    await h.handler.onCancel('lost-capture', up(197, 98), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+  });
+
+  it('uses the screen-space threshold at high zoom and never snaps to itself', async () => {
+    const h = setup();
+    h.setViewport({ x: 0, y: 0, scale: 4 });
+    h.handler.onPointerDown(down(40, 40), h.canvas);
+    await h.handler.onPointerMove(move(788, 391), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    await h.handler.onPointerMove(move(796, 396), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: 200,
+          sourceId: h.target.id,
+        }),
+        expect.objectContaining({
+          axis: 'y',
+          value: 100,
+          sourceId: h.target.id,
+        }),
+      ]),
+    );
+    await h.handler.onPointerMove(move(720, 320), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    await h.handler.onPointerUp(up(720, 320), h.canvas);
+  });
+
+  it('refreshes targets when a sibling changes during drawing', async () => {
+    const h = setup();
+    h.handler.onPointerDown(down(10, 10), h.canvas);
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    h.graph.updateComponent(h.target.id, 'transform', { x: 300, y: 300 });
+    await h.handler.onPointerMove(move(197, 98), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject([]);
+    await h.handler.onPointerMove(move(397, 298), h.canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({
+          axis: 'x',
+          value: 400,
+          sourceId: h.target.id,
+        }),
+        expect.objectContaining({
+          axis: 'y',
+          value: 300,
+          sourceId: h.target.id,
+        }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(397, 298), h.canvas);
+  });
+
+  it('aligns to a parent frame in world coordinates while committing parent-local coordinates', async () => {
+    const h = makeHarness();
+    const parent = createNode('frame', {
+      transform: { x: 300, y: 200, width: 400, height: 300, rotation: 0 },
+    });
+    h.graph.addNode(parent);
+    reconcileSpatialIndex(
+      h.graph,
+      h.context.spatialIndex,
+      new Set(['__all__']),
+    );
+    const canvas = canvasWithRect();
+    h.handler.onPointerDown(down(350, 250), canvas);
+    await h.handler.onPointerMove(move(497, 348), canvas);
+    expect(h.snapGuideStore.getGuides()).toMatchObject(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 500, sourceId: parent.id }),
+        expect.objectContaining({ axis: 'y', value: 350, sourceId: parent.id }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(497, 348), canvas);
+    expect(
+      h.graph.getChildren(parent.id)[0]?.components.transform,
+    ).toMatchObject({
+      x: 50,
+      y: 50,
+      width: 150,
+      height: 100,
+    });
+  });
+});
+
+describe('creation start snapping', () => {
+  it.each([
+    [100, 100],
+    [3, 0],
+  ])(
+    'qualifies outside parent and corner priority despite a closer protruding sibling at y%s',
+    (startY, expectedY) => {
+      const h = makeHarness();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      const sibling = createNode('rect', {
+        transform: { x: -4, y: startY, width: 30, height: 30, rotation: 0 },
+      });
+      h.graph.addNode(sibling, frame.id);
+      expect(
+        resolveCreationStart(
+          h.context,
+          { x: -4, y: startY },
+          createNode('rect'),
+          false,
+        ),
+      ).toMatchObject({
+        anchor: { x: 0, y: expectedY },
+        parentId: frame.id,
+        guides: expect.arrayContaining([
+          expect.objectContaining({ axis: 'x', value: 0, sourceId: frame.id }),
+        ]),
+      });
+    },
+  );
+
+  it.each([
+    [1, -4, -3, 0, 0, true],
+    [1, -4, 100, 0, 100, true],
+    [1, -6, 100, -6, 100, false],
+    [4, -2, 100, 0, 100, true],
+    [4, -2.01, 100, -2.01, 100, false],
+  ])(
+    'resolves start and parent at scale%s raw(%s,%s)',
+    async (scale, x, y, expectedX, expectedY, child) => {
+      const h = makeHarness();
+      const canvas = canvasWithRect();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      h.setViewport({ x: 0, y: 0, scale });
+      h.handler.onPointerDown(down(x * scale, y * scale), canvas);
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+      await h.handler.onPointerMove(move(200 * scale, 150 * scale), canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== frame.id,
+      )!;
+      expect(created.parentId).toBe(child ? frame.id : null);
+      const live = h.presence
+        .getLocalPresence()
+        ?.overrides.get(created.id)?.transform;
+      expect(live?.x).toBeCloseTo(Math.round(expectedX), 8);
+      expect(live?.y).toBeCloseTo(expectedY, 8);
+      expect(h.commit).toHaveBeenCalledTimes(1);
+      await h.handler.onPointerUp(up(200 * scale, 150 * scale), canvas);
+      expect(created.components.transform.x).toBeCloseTo(
+        Math.round(expectedX),
+        8,
+      );
+      expect(h.snapGuideStore.getGuides()).toEqual([]);
+    },
+  );
+  it.each(['hidden', 'locked'])(
+    'does not adopt a %s frame from outside',
+    async (state) => {
+      const h = makeHarness(),
+        canvas = canvasWithRect();
+      const frame = createNode('frame', {
+        transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+      });
+      h.graph.addNode(frame);
+      h.graph.updateComponent(
+        frame.id,
+        'appearance',
+        state === 'hidden' ? { visible: false } : { locked: true },
+      );
+      h.handler.onPointerDown(down(-4, 100), canvas);
+      await h.handler.onPointerMove(move(200, 150), canvas);
+      const created = [...h.graph.getAllNodes().values()].find(
+        (n) => n.id !== frame.id,
+      )!;
+      expect(created.parentId).toBe(null);
+      await h.handler.onPointerUp(up(200, 150), canvas);
+    },
+  );
+  it('retains anchored guides through reverse drawing and clears on release', async () => {
+    const h = makeHarness(),
+      canvas = canvasWithRect();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    h.handler.onPointerDown(down(-4, -3), canvas);
+    await h.handler.onPointerMove(move(-100, -80), canvas);
+    expect(h.snapGuideStore.getGuides()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ axis: 'x', value: 0 }),
+        expect.objectContaining({ axis: 'y', value: 0 }),
+      ]),
+    );
+    await h.handler.onPointerUp(up(-100, -80), canvas);
+    expect(h.snapGuideStore.getGuides()).toEqual([]);
+  });
+});
+
+describe('resolveCreationStart eligibility', () => {
+  it('preserves a raw outside anchor before the node write policy rounds it', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    h.setViewport({ x: 0, y: 0, scale: 4 });
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -2.01, y: 100 },
+        createNode('rect'),
+        false,
+      ),
+    ).toMatchObject({ anchor: { x: -2.01, y: 100 }, parentId: null });
+  });
+  it('preserves root-only insertion and bypass', () => {
+    const h = makeHarness();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 800, height: 500, rotation: 0 },
+    });
+    h.graph.addNode(frame);
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -4, y: 100 },
+        createNode('rect'),
+        true,
+      ),
+    ).toMatchObject({ anchor: { x: -4, y: 100 }, parentId: null, guides: [] });
+    expect(
+      resolveCreationStart(
+        h.context,
+        { x: -4, y: 100 },
+        createNode('slice'),
+        false,
+      ).parentId,
+    ).toBe(null);
   });
 });

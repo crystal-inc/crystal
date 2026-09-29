@@ -44,8 +44,18 @@ const ToolbarWithCanvasSubmit = PrimaryToolbar as ComponentType<{
 }>;
 
 const START_MODELS: readonly AgentModelSummary[] = [
-  { id: 'gpt-5.6-luna', displayName: 'GPT-5.6 Luna' },
-  { id: 'gpt-6-sol', displayName: 'GPT-6 Sol' },
+  {
+    id: 'gpt-5.6-luna',
+    displayName: 'GPT-5.6 Luna',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  },
+  {
+    id: 'gpt-6-sol',
+    displayName: 'GPT-6 Sol',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
+  },
 ];
 
 function selectionBubbles(container: HTMLElement) {
@@ -146,8 +156,12 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar forceAiOpen />);
 
-    const authoring = screen.getByRole('combobox', { name: 'Design authoring mode' });
-    expect(screen.getByRole('combobox', { name: 'Design approval mode' })).toBeTruthy();
+    const authoring = screen.getByRole('combobox', {
+      name: 'Design authoring mode',
+    });
+    expect(
+      screen.getByRole('combobox', { name: 'Design approval mode' }),
+    ).toBeTruthy();
     await user.click(authoring);
     await user.click(screen.getByRole('option', { name: 'One design author' }));
     expect(useDesignAuthoringMode.getState().preferred).toBe('SINGLE');
@@ -168,9 +182,15 @@ describe('PrimaryToolbar', () => {
     expect(model.textContent).toContain('GPT-5.6 Luna');
     await user.click(model);
     await user.click(screen.getByRole('option', { name: 'GPT-6 Sol' }));
-    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Build a dashboard');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a dashboard',
+    );
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(onSubmitAiPrompt).toHaveBeenCalledWith('Build a dashboard', 'gpt-6-sol');
+    expect(onSubmitAiPrompt).toHaveBeenCalledWith(
+      'Build a dashboard',
+      'gpt-6-sol',
+    );
   });
 
   it('lets the user close and reopen the forced prompt on an empty canvas', async () => {

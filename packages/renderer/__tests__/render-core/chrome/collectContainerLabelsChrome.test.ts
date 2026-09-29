@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
 import { collectContainerLabelsChrome } from '../../../src/render-core/chrome/collectContainerLabelsChrome';
 import { getRotatedCornersWorld, WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
@@ -220,6 +222,79 @@ describe('collectContainerLabelsChrome', () => {
       }),
     );
     expect(labels[0]!.color).toBe(((0x0273d7 << 8) | 0xff) >>> 0);
+  });
+
+  it('colors both frame labels as selected when their section is selected', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('section', {
+      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
+    }), id: 'section', name: 'Section' });
+    for (const [id, name, x] of [
+      ['frame-a', 'Frame A', 50],
+      ['frame-b', 'Frame B', 300],
+    ] as const) {
+      graph.addNode({ ...createNode('frame', {
+        transform: { x, y: 100, width: 150, height: 100, rotation: 0 },
+      }), id, name }, 'section');
+    }
+    const selectedIds = new Set(['section']);
+    const labels = collectContainerLabelsChrome(inputs({
+      graph, selectedIds, hoveredId: 'frame-b',
+    }));
+    for (const name of ['Section', 'Frame A', 'Frame B']) {
+      expect(labels.find((label) => label.text === name)?.color).toBe(
+        ((0x0273d7 << 8) | 0xff) >>> 0,
+      );
+    }
+    expect(selectedIds).toEqual(new Set(['section']));
+    selectedIds.clear();
+    const idle = collectContainerLabelsChrome(inputs({ graph, selectedIds }));
+    expect(idle.every((label) => label.color ===
+      ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+    )).toBe(true);
+    selectedIds.add('frame-b');
+    const childOnly = collectContainerLabelsChrome(inputs({ graph, selectedIds }));
+    expect(childOnly.find((label) => label.text === 'Frame B')?.color).toBe(
+      ((0x0273d7 << 8) | 0xff) >>> 0,
+    );
+    for (const name of ['Section', 'Frame A']) {
+      expect(childOnly.find((label) => label.text === name)?.color).toBe(
+        ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
+      );
+    }
+  });
+
+  it('inherits selected label state through multiple nested sections', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('section', {
+      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
+    }), id: 'outer', name: 'Outer' });
+    graph.addNode({ ...createNode('section', {
+      transform: { x: 50, y: 100, width: 400, height: 200, rotation: 0 },
+    }), id: 'inner', name: 'Inner' }, 'outer');
+    graph.addNode({ ...createNode('frame', {
+      transform: { x: 50, y: 50, width: 150, height: 100, rotation: 0 },
+    }), id: 'frame', name: 'Frame' }, 'inner');
+    const labels = collectContainerLabelsChrome(inputs({
+      graph, selectedIds: new Set(['outer']),
+    }));
+    expect(labels.map((label) => label.text)).toEqual(['Outer', 'Inner', 'Frame']);
+    expect(labels.every((label) => label.color === ((0x0273d7 << 8) | 0xff) >>> 0)).toBe(true);
+  });
+
+  it('keeps the component accent for a component set carried by a selected section', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('section', {
+      transform: { x: 0, y: 0, width: 600, height: 400, rotation: 0 },
+    }), id: 'section', name: 'Section' });
+    graph.addNode({ ...createNode('frame', {
+      transform: { x: 50, y: 100, width: 200, height: 100, rotation: 0 },
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }), id: 'set', name: 'Component set' }, 'section');
+    const labels = collectContainerLabelsChrome(inputs({
+      graph, selectedIds: new Set(['section']), hoveredId: 'set',
+    }));
+    expect(labels.find((label) => label.text === 'Component set')?.color).toBe(COMPONENT_SELECTION_COLOR);
   });
 
   it('uses the component label accent for an instance instead of the ordinary frame color', () => {

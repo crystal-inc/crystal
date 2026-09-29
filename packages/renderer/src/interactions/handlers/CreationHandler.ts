@@ -12,6 +12,7 @@ import {
 } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
+  normalizeTransformForWrite,
   createNode as engineCreateNode,
   getCreationDefinitionByType,
   isTextEditable,
@@ -44,11 +45,19 @@ import {
 } from '../InteractionLayer';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
+import { resolveCreationStart } from '../helpers/resolveCreationStart';
+import { CreationSnapSession } from '../helpers/CreationSnapSession';
+import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { DragTracker } from '../helpers/DragTracker';
 import { parentPlacement } from '../helpers/parentPlacement';
 import { resolveViewportBoxClickSize } from '../helpers/viewportBoxSize';
 import { createAutoBothTextSeed } from '../helpers/createAutoBothTextSeed';
-import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
+import {
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+  normalizeCanvasModifiers,
+} from '@repo/shared';
 import { hitTestGrab } from '../helpers/hitTestGrab';
 import { materializeSceneGeometry } from '../../systems/SceneGeometryProjection';
 import {
@@ -65,6 +74,7 @@ import {
   publishAutoLayoutInsertion,
   type AutoLayoutInsertionPreview,
 } from '../../render-core/chrome/AutoLayoutInsertionPreview';
+import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
 
 type StandardDirectCreationInteraction = Exclude<
   NonNullable<ReturnType<typeof getCreationDefinitionByType>['interaction']>,
@@ -182,6 +192,18 @@ export class CreationHandler extends BaseInputHandler {
 
   private readonly tracker = new DragTracker();
   private config: ElementConfig | null = null;
+  private snapSession: CreationSnapSession | null = null;
+  private snapBypass = false;
+  private lastRawPoint: Point | null = null;
+  private unsubscribeKeys: (() => void)[] = [];
+
+  private readonly onModifierChange = (event: KeyboardEvent): void => {
+    const bypass = normalizeCanvasModifiers(event).snapBypass;
+    if (bypass === this.snapBypass) return;
+    this.snapBypass = bypass;
+    if (this.authoredCreation && this.lastRawPoint)
+      this.previewAuthoredGeometry(this.lastRawPoint);
+  };
   private startX = 0;
   private startY = 0;
   private authoredCreation: AuthoredCreationLifecycle | null = null;
@@ -239,6 +261,7 @@ export class CreationHandler extends BaseInputHandler {
     this.interactionId = devTraceId('create');
     this.pointerMoveCount = 0;
 
+    this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
     this.startX = worldPoint.x;
     this.startY = worldPoint.y;
     devTrace('creation.pointer-down', () => ({
@@ -257,6 +280,11 @@ export class CreationHandler extends BaseInputHandler {
     // Defer authored insertion until the pointer crosses the drag threshold.
     // A plain click keeps its discrete-placement behavior.
     this.tracker.begin(worldPoint);
+    this.lastRawPoint = worldPoint;
+    this.unsubscribeKeys = [
+      this.context.keyboard.onKeydown(this.onModifierChange),
+      this.context.keyboard.onKeyup(this.onModifierChange),
+    ];
     // The preview asks the commit's own placement rule about the would-be node.
     const parentId = this.resolveParent(() => this.buildCreationNode());
     this.insertionPreview = parentId
@@ -271,8 +299,10 @@ export class CreationHandler extends BaseInputHandler {
   ): void | Promise<void> {
     if (!this.config || !this.tracker.isActive) return;
 
+    this.snapBypass = normalizeCanvasModifiers(event).snapBypass;
     this.pointerMoveCount += 1;
     const worldPoint = this.toWorld(event, canvas);
+    this.lastRawPoint = worldPoint;
     const drag = this.tracker.update(
       worldPoint,
       this.context.state.getViewport().scale,
@@ -437,7 +467,15 @@ export class CreationHandler extends BaseInputHandler {
     const state = this.context.state;
     const graph = state.getGraph();
     const node = this.buildCreationNode();
-    this.parentFrameId = this.resolveParent(node);
+    const start = resolveCreationStart(
+      this.context,
+      { x: this.startX, y: this.startY },
+      node,
+      this.snapBypass,
+    );
+    this.startX = start.anchor.x;
+    this.startY = start.anchor.y;
+    this.parentFrameId = start.parentId;
     // Resolve once before insertion. Both direct and discrete creation consume
     // this stored structural index; chrome never recomputes the pointer slot.
     this.insertionPreview = this.parentFrameId
@@ -448,6 +486,13 @@ export class CreationHandler extends BaseInputHandler {
       : null;
     publishAutoLayoutInsertion(this.context, this.insertionPreview);
 
+    this.snapSession = new CreationSnapSession(
+      this.context,
+      graph,
+      this.parentFrameId,
+      node.id,
+      { x: this.startX, y: this.startY },
+    );
     const initialPatch = this.authoredGeometryPatch(worldPoint);
     node.components.transform = initialPatch.transform;
     if (initialPatch.points) node.components.points = initialPatch.points;
@@ -556,8 +601,23 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private authoredGeometryPatch(worldPoint: Point): AuthoredGeometryPatch {
+    worldPoint =
+      this.snapSession?.snap(worldPoint, this.snapBypass) ?? worldPoint;
     if (this.config?.interaction.kind !== 'linear-segment') {
-      return this.boxGeometryPatch(worldPoint);
+      const rawPatch = this.boxGeometryPatch(worldPoint);
+      const patch = {
+        ...rawPatch,
+        transform: this.config
+          ? normalizeTransformForWrite(this.config.type, rawPatch.transform)
+          : rawPatch.transform,
+      };
+      const origin = this.localCreationPoint({ x: 0, y: 0 });
+      this.snapSession?.publishFinalBounds({
+        ...patch.transform,
+        x: patch.transform.x - origin.x,
+        y: patch.transform.y - origin.y,
+      });
+      return patch;
     }
     const geometry = canonicalLinearSegment(
       { x: this.startX, y: this.startY },
@@ -746,10 +806,11 @@ export class CreationHandler extends BaseInputHandler {
    */
   private resolveParent(child: BaseNode | (() => BaseNode)): string | null {
     const graph = this.context.state.getGraph();
-    const candidateParentId = findCanvasInsertionTarget(this.context, {
-      x: this.startX,
-      y: this.startY,
-    });
+    const candidateParentId = findCanvasInsertionTarget(
+      this.context,
+      effectiveSceneGraph(graph, this.context.localScene),
+      { x: this.startX, y: this.startY },
+    );
     const candidateParent = candidateParentId
       ? graph.getNode(candidateParentId)
       : null;
@@ -1059,6 +1120,12 @@ export class CreationHandler extends BaseInputHandler {
   }
 
   private reset(): void {
+    for (const unsubscribe of this.unsubscribeKeys) unsubscribe();
+    this.unsubscribeKeys = [];
+    this.lastRawPoint = null;
+    this.snapSession = null;
+    this.snapBypass = false;
+    this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     publishAutoLayoutInsertion(this.context, null);
     this.insertionPreview = null;
     if (this.interactionId !== null) {

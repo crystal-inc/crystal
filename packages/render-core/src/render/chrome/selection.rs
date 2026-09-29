@@ -8,9 +8,8 @@ use crate::render::paints::rgba_color;
 use crate::scene::chrome_state::ChromeRemoteSelection;
 use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 
-/// The 8 handle device positions for a rotated box, from its 4 device corners:
-/// 4 corners (bits 0–3) + 4 edge midpoints (bits 4–7). A handle is drawn iff its
-/// bit is set in `handle_mask` (0 = none, 0xFF = all eight).
+/// Paint only corner squares (bits 0–3). Side resize remains available along
+/// entire edges; its capability bits (4–7) do not create midpoint squares.
 pub(super) fn draw_handles(
     canvas: &Canvas,
     corners: &[(f32, f32); 4],
@@ -18,20 +17,6 @@ pub(super) fn draw_handles(
     accent: Color,
     dpr: f32,
 ) {
-    let [tl, tr, br, bl] = *corners;
-    let mid = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
-    // Bit order: 0=TL 1=TR 2=BR 3=BL 4=top-mid 5=right-mid 6=bottom-mid 7=left-mid.
-    let pts = [
-        tl,
-        tr,
-        br,
-        bl,
-        mid(tl, tr),
-        mid(tr, br),
-        mid(br, bl),
-        mid(bl, tl),
-    ];
-
     // Constant device-px half-extent — independent of viewport.scale.
     let half = HANDLE_PX * dpr * 0.5;
 
@@ -46,7 +31,7 @@ pub(super) fn draw_handles(
     border.set_color(accent);
     border.set_stroke_width(HAIRLINE_PX * dpr);
 
-    for (i, (hx, hy)) in pts.into_iter().enumerate() {
+    for (i, &(hx, hy)) in corners.iter().enumerate() {
         if handle_mask & (1 << i) == 0 {
             continue;
         }

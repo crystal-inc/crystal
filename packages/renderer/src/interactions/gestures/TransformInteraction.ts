@@ -1,16 +1,20 @@
-import { SELECTION_HANDLE_SIZE } from '../../config';
-import { rotationControlScreenPoint } from '../helpers/chromeHitTest';
 import {
-  getParentWorldOffset,
-  screenDistanceToWorld,
-} from '@repo/engine/geometry';
+  resizeControlDistance,
+  rotationControlScreenPoint,
+} from '../helpers/chromeHitTest';
+import { getParentWorldOffset, boundsFromPoints } from '@repo/engine/geometry';
 import type { Point, HandlePosition } from '@repo/engine/geometry';
 import {
   carrySubtrees,
   isSingleElementSelection,
   resolveScopes,
 } from '@repo/engine/selection';
-import { getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
+import {
+  getSnapTargets,
+  getObjectSnapThreshold,
+  reconcileSnapGuides,
+  type SnapLine,
+} from '@repo/engine/snapping';
 import {
   getGeometryConfig,
   getParentingConfig,
@@ -59,7 +63,7 @@ import {
   type SelectionHitGeometry,
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import { resizeCursorForWorldBox } from '../cursors/resizeCursor';
+import { resizeCursorForWorldBox, ROTATE_CURSOR } from '../cursors';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { normalizeCanvasModifiers } from '@repo/shared';
@@ -75,9 +79,8 @@ import {
 } from '../SelectionRotationSession';
 import {
   hoveredNodeId,
+  projectSelectedTargets,
   resolvedInstanceRootTargets,
-  resolvedTargetContexts,
-  resolveSelectedTargets,
   selectedNodeIds,
 } from '../../selection/projectSceneSelection';
 import { effectiveSceneGraph } from '../../rendering/helpers/effectiveSceneGraph';
@@ -463,7 +466,7 @@ export class TransformInteraction implements CanvasInteraction {
     const hoveredId = hoveredNodeId(selection);
     if (selectedIds.size === 0)
       return { hit: null, geometry: EMPTY_HIT_GEOMETRY };
-    const resolvedTargets = resolveSelectedTargets(selection, {
+    const projection = projectSelectedTargets(selection, {
       pageId: this.context.state.getActivePageId(),
       graph: effectiveSceneGraph(
         this.context.state.getGraph(),
@@ -471,7 +474,6 @@ export class TransformInteraction implements CanvasInteraction {
       ),
       components: this.context.state.getComponentIndex(),
     });
-    const targetContexts = resolvedTargetContexts(resolvedTargets);
     const geometry = buildSelectionHitGeometry({
       selectedIds,
       graph: this.context.state.getGraph(),
@@ -480,8 +482,8 @@ export class TransformInteraction implements CanvasInteraction {
       viewport: this.context.state.getViewport(),
       editingNodeId: this.context.state.getEditingState().nodeId,
       hoveredId,
-      targetContexts,
-      resolvedNodeTargets: resolvedInstanceRootTargets(resolvedTargets),
+      targetContexts: projection.contexts,
+      resolvedNodeTargets: resolvedInstanceRootTargets(projection.resolvedInstances),
     });
     // The geometry travels WITH the hit: it carries the scopes the boxes were
     // measured from, and `hit.scopeIndex` points into exactly that array.
@@ -496,11 +498,7 @@ export class TransformInteraction implements CanvasInteraction {
         (item) =>
           item.position === hit.position && item.scopeIndex === hit.scopeIndex,
       )!;
-      const half = SELECTION_HANDLE_SIZE / 2;
-      return Math.hypot(
-        Math.max(0, Math.abs(screenX - handle.screenX) - half),
-        Math.max(0, Math.abs(screenY - handle.screenY) - half),
-      );
+      return resizeControlDistance(screenX, screenY, handle);
     }
     return Math.min(
       ...geometry.corners
@@ -880,11 +878,11 @@ export class TransformInteraction implements CanvasInteraction {
 
     const graph = this.context.state.getGraph();
     let updates: Map<string, Partial<TransformComponent>>;
+    let snapFeedback: SnapLine[] = [];
 
     if ((mode === 'resize' || mode === 'scale') && handle) {
       // Snapping is a correction composed onto the gesture's matrix. Under Shift
       // it stays proportional; the Control bypass and a scale skip it.
-      const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
       const snapping = mode === 'resize' && !snapBypass;
       const result = resizeSelectionScopes(
         scopeBoxes,
@@ -894,16 +892,14 @@ export class TransformInteraction implements CanvasInteraction {
         snapping
           ? {
               targets: getSnapTargets(graph, [...selectedIds]),
-              threshold: screenDistanceToWorld(
-                SNAP_THRESHOLD,
+              threshold: getObjectSnapThreshold(
                 this.context.state.getViewport(),
               ),
             }
           : null,
       );
       updates = result.updates;
-      if (result.guides.length > 0) snapGuideStore?.setGuides(result.guides);
-      else snapGuideStore?.clearGuides();
+      snapFeedback = result.guides;
     } else if (
       mode === 'rotate' &&
       rotatePivot !== null &&
@@ -1112,6 +1108,7 @@ export class TransformInteraction implements CanvasInteraction {
     // decode back to local and apply the complete parent affine; the commit keeps
     // writing the original parent-local patch without conversion.
     const gesture = this.state.gesture;
+    const feedbackPoints: Point[] = [];
     for (const id of previewIds) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -1163,6 +1160,15 @@ export class TransformInteraction implements CanvasInteraction {
         transform.flipHorizontal = partial.flipHorizontal;
       }
 
+      if (selectedIds.has(id))
+        feedbackPoints.push(
+          { x: transform.x, y: transform.y },
+          {
+            x: transform.x + transform.width,
+            y: transform.y + transform.height,
+          },
+        );
+
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag. Constraint children ride
       // presence alongside the transformed nodes and are committed with them, in
@@ -1178,6 +1184,12 @@ export class TransformInteraction implements CanvasInteraction {
         },
       });
     }
+    const store = this.context.getPlugin<SnapGuideStore>('snap');
+    const guides = feedbackPoints.length
+      ? reconcileSnapGuides(boundsFromPoints(feedbackPoints), snapFeedback)
+      : [];
+    if (guides.length) store?.setGuides(guides);
+    else store?.clearGuides();
   }
 
   /**
@@ -1459,7 +1471,7 @@ export class TransformInteraction implements CanvasInteraction {
       );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
-      cursorManager?.setTemporary('alias');
+      cursorManager?.setTemporary(ROTATE_CURSOR);
       this.cursorSet = true;
     } else if (this.cursorSet) {
       cursorManager?.resetTemporary();

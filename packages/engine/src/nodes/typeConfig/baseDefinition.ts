@@ -52,6 +52,7 @@ export const BASE_NODE_TYPE_DEFINITION: BaseNodeTypeDefinition = {
     hoverBehavior: 'body',
   },
   geometry: {
+    snapFrameCorners: false,
     primitive: 'rect',
     alwaysPixelSnaps: false,
     transformWritePrecision: 'rounded',
@@ -126,6 +127,8 @@ export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
   autoFitsToChildren: false,
   autoFitPadding: 0,
+  constrainsChildren: true,
+  reparentable: true,
   acceptsChildren: 'any',
   validate: null,
   allowedNodeTypes: null,

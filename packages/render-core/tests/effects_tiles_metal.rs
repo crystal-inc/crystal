@@ -37,10 +37,11 @@ use skia_safe::{
 
 use render_core::budget::VramBudget;
 use render_core::delta::generated_layout_v2::{
-    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_DROP_SHADOW,
-    HEADER_FLAG_BULK, KIND_FRAME, KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID,
-    OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    EFFECT_BLUR, OP_UPSERT, PAINT_SOLID, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
+    BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, EFFECT_BLUR,
+    EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, HEADER_FLAG_BULK, KIND_FRAME, KIND_RECT,
+    OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+    OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID,
+    SECTION_BIT_EFFECTS, SECTION_BIT_FILLS, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
 use render_core::render::{Clock, FrameType, RenderState, Viewport, MAX_TILE_BAKES_PER_FRAME};
@@ -60,7 +61,16 @@ impl Clock for InstantClock {
 
 /// The schema-generated CORE block for one node.
 #[allow(clippy::too_many_arguments)]
-fn core_bytes(id: u32, parent: u32, kind: u8, x: f32, y: f32, w: f32, h: f32, mask: u16) -> Vec<u8> {
+fn core_bytes(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    mask: u16,
+) -> Vec<u8> {
     let mut core = vec![0u8; UPSERT_CORE_SIZE];
     core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
     core[OFFSET_PARENT..OFFSET_PARENT + 4].copy_from_slice(&parent.to_le_bytes());
@@ -95,7 +105,13 @@ fn effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> V
 }
 
 /// One EFFECT item (24 B) of an arbitrary `kind`, count-prefixed.
-fn effects_section_kind(kind: u8, rgba: u32, offset: (f32, f32), radius: f32, spread: f32) -> Vec<u8> {
+fn effects_section_kind(
+    kind: u8,
+    rgba: u32,
+    offset: (f32, f32),
+    radius: f32,
+    spread: f32,
+) -> Vec<u8> {
     let mut b = Vec::new();
     b.extend_from_slice(&1u16.to_le_bytes()); // count
     b.push(kind);
@@ -146,14 +162,34 @@ fn effects_scene() -> Vec<u8> {
 
     let mut buf = bulk_header(5);
     // 3 cacheable shadowed rect leaves.
-    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 100.0, 100.0, mask), &fills_and_effects(RED));
-    write_upsert(&mut buf, &core_bytes(2, 0, KIND_RECT, 200.0, 20.0, 100.0, 100.0, mask), &fills_and_effects(BLUE));
-    write_upsert(&mut buf, &core_bytes(3, 0, KIND_RECT, 20.0, 200.0, 120.0, 80.0, mask), &fills_and_effects(RED));
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 20.0, 20.0, 100.0, 100.0, mask),
+        &fills_and_effects(RED),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(2, 0, KIND_RECT, 200.0, 20.0, 100.0, 100.0, mask),
+        &fills_and_effects(BLUE),
+    );
+    write_upsert(
+        &mut buf,
+        &core_bytes(3, 0, KIND_RECT, 20.0, 200.0, 120.0, 80.0, mask),
+        &fills_and_effects(RED),
+    );
     // A shadowed FRAME — a container, never cached.
-    write_upsert(&mut buf, &core_bytes(4, 0, KIND_FRAME, 400.0, 20.0, 100.0, 100.0, mask), &fills_and_effects(BLUE));
+    write_upsert(
+        &mut buf,
+        &core_bytes(4, 0, KIND_FRAME, 400.0, 20.0, 100.0, 100.0, mask),
+        &fills_and_effects(BLUE),
+    );
     // An OVERSIZED shadowed rect: 5000×100 → padded ≈ 5016 > 4096 at step 1 → falls
     // back to the live filter (not cached).
-    write_upsert(&mut buf, &core_bytes(5, 0, KIND_RECT, 20.0, 400.0, 5000.0, 100.0, mask), &fills_and_effects(RED));
+    write_upsert(
+        &mut buf,
+        &core_bytes(5, 0, KIND_RECT, 20.0, 400.0, 5000.0, 100.0, mask),
+        &fills_and_effects(RED),
+    );
     buf
 }
 
@@ -186,7 +222,12 @@ fn make_metal() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
         )
     };
     let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-    let image_info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let image_info = ImageInfo::new(
+        (SURFACE, SURFACE),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     let surface = gpu::surfaces::render_target(
         &mut ctx,
         Budgeted::Yes,
@@ -204,7 +245,9 @@ fn render_once(state: &mut RenderState) {
     // Keep the viewport fixed (no zoom) so the snapshot step never crosses — a
     // re-bake then means content change only, isolating the cache-hit assertion.
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(1000.0, &clock); // generous budget so the frame is Full
 }
 
@@ -250,7 +293,10 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
             m.effect_rebakes, 0,
             "a warm idle frame must rebuild no effect chains (tile cache holds the final pixels)"
         );
-        assert_eq!(m.tiles_rerastered, 0, "a warm idle frame re-rasters no tiles");
+        assert_eq!(
+            m.tiles_rerastered, 0,
+            "a warm idle frame re-rasters no tiles"
+        );
     }
 
     // An edit that touches a shadowed leaf re-bakes ONLY its tiles — the chains
@@ -266,7 +312,6 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
         "an edit touching a shadowed leaf must rebuild its chains in the re-baked tiles"
     );
 }
-
 
 #[test]
 fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
@@ -304,7 +349,11 @@ fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
     let mut sections = fills_section(RED);
     sections.extend_from_slice(&effects_section(SHADOW, (0.0, 0.0), 200.0, 0.0));
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
-    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 312.0, 200.0, 400.0, 100.0, mask), &sections);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 312.0, 200.0, 400.0, 100.0, mask),
+        &sections,
+    );
     state.apply_deltas(&buf);
 
     // Drain to Full so every scheduled tile (row 0 AND row 1) is baked + blitted.
@@ -373,13 +422,21 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
     // Node 1: the blurred WHITE rect spanning the boundary (x 200..900).
     let mut blurred = fills_section(0xFFFFFFFF);
     blurred.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 80.0, 0.0));
-    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask), &blurred);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask),
+        &blurred,
+    );
     // Node 2: a BLACK stripe as a CHILD of the blurred container (the blur's
     // save_layer wraps the whole subtree, so the stripe IS sampled by it) at
     // world x 582..622 — in the margin band past the x=512 boundary (local to
     // the container at 200,100: x 382).
     let stripe = fills_section(0x000000FF);
-    write_upsert(&mut buf, &core_bytes(2, 1, KIND_RECT, 382.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS), &stripe);
+    write_upsert(
+        &mut buf,
+        &core_bytes(2, 1, KIND_RECT, 382.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS),
+        &stripe,
+    );
     state.apply_deltas(&buf);
 
     for _ in 0..8 {
@@ -433,12 +490,67 @@ fn many_shadowed_leaves(count: u32) -> Vec<u8> {
     buf
 }
 
+#[derive(Clone, Copy)]
+enum EffectProbe {
+    Plain,
+    DropShadow,
+    InnerShadow,
+    LayerBlur,
+}
+
+fn effect_probe_scene(count: u32, probe: EffectProbe) -> Vec<u8> {
+    let mut buf = bulk_header(count);
+    let columns = 45u32;
+    for i in 0..count {
+        let x = (i % columns) as f32 * 40.0;
+        let y = (i / columns) as f32 * 40.0;
+        let mut sections = fills_section(if i % 2 == 0 { RED } else { BLUE });
+        match probe {
+            EffectProbe::Plain => {}
+            EffectProbe::DropShadow => sections.extend_from_slice(&effects_section_kind(
+                EFFECT_DROP_SHADOW,
+                0x00000066,
+                (0.0, 4.0),
+                8.0,
+                0.0,
+            )),
+            EffectProbe::InnerShadow => sections.extend_from_slice(&effects_section_kind(
+                EFFECT_INNER_SHADOW,
+                0x00000080,
+                (0.0, 2.0),
+                6.0,
+                0.0,
+            )),
+            EffectProbe::LayerBlur => sections.extend_from_slice(&effects_section_kind(
+                EFFECT_BLUR,
+                0,
+                (0.0, 0.0),
+                8.0,
+                0.0,
+            )),
+        }
+        let mask = if matches!(probe, EffectProbe::Plain) {
+            SECTION_BIT_FILLS
+        } else {
+            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS
+        };
+        write_upsert(
+            &mut buf,
+            &core_bytes(i + 1, 0, KIND_RECT, x, y, 30.0, 30.0, mask),
+            &sections,
+        );
+    }
+    buf
+}
+
 /// Drive one frame at an explicit viewport, returning the per-frame metrics. The
 /// budget is the REAL 16 ms frame budget (not the generous 1000 ms `render_once`),
 /// so the bake budget + paint timeslice are both live.
 fn render_at(state: &mut RenderState, scale: f32) -> render_core::metrics::FrameMetrics {
     state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(16.0, &clock);
     frame_metrics()
 }
@@ -560,7 +672,9 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
     // freshly-revealed edge tiles re-raster). The screen is recomposed every
     // frame → blit_visible_us > 0.
     state.set_viewport(50.0, 50.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     state.render(1000.0, &clock);
     let pan = frame_metrics();
     assert!(
@@ -621,7 +735,8 @@ fn content_staleness_scan_memoizes_within_an_epoch() {
     render_once(&mut state);
     assert!(render_core::metrics::frame_metrics().tiles_painted > 0);
     assert_eq!(
-        state.content_hash_recomputes_for_test(), 0,
+        state.content_hash_recomputes_for_test(),
+        0,
         "the first scan reuses freshly baked fingerprints"
     );
     for _ in 0..3 {
@@ -677,10 +792,24 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
     // σ=100 its gaussian contribution at the boundary is ~6/255 — above the
     // rounding threshold, so an uncapped σ shows a step exactly at x=512.
     let mut blurred = fills_section(0xFFFFFFFF);
-    blurred.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 200.0, 0.0));
-    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask), &blurred);
+    blurred.extend_from_slice(&effects_section_kind(
+        EFFECT_BLUR,
+        0,
+        (0.0, 0.0),
+        200.0,
+        0.0,
+    ));
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 200.0, 100.0, 700.0, 300.0, mask),
+        &blurred,
+    );
     let stripe = fills_section(0x000000FF);
-    write_upsert(&mut buf, &core_bytes(2, 1, KIND_RECT, 500.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS), &stripe);
+    write_upsert(
+        &mut buf,
+        &core_bytes(2, 1, KIND_RECT, 500.0, 50.0, 40.0, 200.0, SECTION_BIT_FILLS),
+        &stripe,
+    );
     state.apply_deltas(&buf);
 
     for _ in 0..8 {
@@ -733,7 +862,13 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     for i in 0..9u32 {
         let mut sec = fills_section(0x00FF00FF);
-        sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x00000066, (0.0, 4.0), 8.0, 0.0));
+        sec.extend_from_slice(&effects_section_kind(
+            EFFECT_DROP_SHADOW,
+            0x00000066,
+            (0.0, 4.0),
+            8.0,
+            0.0,
+        ));
         write_upsert(
             &mut buf,
             &core_bytes(
@@ -751,7 +886,9 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     }
     state.apply_deltas(&buf);
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     // Settle at 1.0 (the probe's starting state).
     for _ in 0..6 {
         state.set_viewport(40.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
@@ -777,7 +914,10 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
     // (world·s + tx) and went red on its own math, not on the renderer.
     let s = 2.1f32;
     let at = |wx: f32, wy: f32| -> (i32, i32) {
-        (((wx + 40.0) * s * dpr) as i32, ((wy + 40.0) * s * dpr) as i32)
+        (
+            ((wx + 40.0) * s * dpr) as i32,
+            ((wy + 40.0) * s * dpr) as i32,
+        )
     };
     let read = |state: &mut RenderState, wx: f32, wy: f32| -> (u8, u8, u8) {
         let (x, y) = at(wx, wy);
@@ -793,15 +933,22 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         let mut start: Option<i32> = None;
         for x in 0..1024i32 {
             let p = state.sample_pixels(x, y_dev, 1, 1);
-            if p.len() < 3 { continue; }
+            if p.len() < 3 {
+                continue;
+            }
             let is_green = p[1] > 150 && p[0] < 100;
             match (is_green, start) {
                 (true, None) => start = Some(x),
-                (false, Some(s0)) => { runs.push((s0, x)); start = None; }
+                (false, Some(s0)) => {
+                    runs.push((s0, x));
+                    start = None;
+                }
                 _ => {}
             }
         }
-        if let Some(s0) = start { runs.push((s0, 1024)); }
+        if let Some(s0) = start {
+            runs.push((s0, 1024));
+        }
         eprintln!("DIAG green runs at y_dev={y_dev}: {runs:?} (expected [168..588], [756..1176])");
     }
     let control = read(&mut state, 50.0, 50.0);
@@ -859,16 +1006,33 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     for i in 0..9u32 {
         let mut sec = fills_section(0x00FF00FF);
-        sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x000000AA, (0.0, 4.0), 8.0, 0.0));
+        sec.extend_from_slice(&effects_section_kind(
+            EFFECT_DROP_SHADOW,
+            0x000000AA,
+            (0.0, 4.0),
+            8.0,
+            0.0,
+        ));
         write_upsert(
             &mut buf,
-            &core_bytes(i + 1, 0, KIND_RECT, ((i % 3) * 140) as f32, ((i / 3) * 140) as f32, 100.0, 100.0, mask),
+            &core_bytes(
+                i + 1,
+                0,
+                KIND_RECT,
+                ((i % 3) * 140) as f32,
+                ((i / 3) * 140) as f32,
+                100.0,
+                100.0,
+                mask,
+            ),
             &sec,
         );
     }
     state.apply_deltas(&buf);
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     for _ in 0..6 {
         state.set_viewport(40.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
         state.render(1000.0, &clock);
@@ -904,7 +1068,9 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
             if p.len() < 3 {
                 continue;
             }
-            let delta = (p[0] as i32 - 0x1E).abs() + (p[1] as i32 - 0x1E).abs() + (p[2] as i32 - 0x1E).abs();
+            let delta = (p[0] as i32 - 0x1E).abs()
+                + (p[1] as i32 - 0x1E).abs()
+                + (p[2] as i32 - 0x1E).abs();
             if delta > 120 {
                 break; // next row's rect body
             }
@@ -912,7 +1078,11 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
                 last = d;
             }
         }
-        let extent_world = if last > 0 { last as f32 / (sv * dpr) } else { 0.0 };
+        let extent_world = if last > 0 {
+            last as f32 / (sv * dpr)
+        } else {
+            0.0
+        };
         if extent_world > worst.1 {
             worst = (sv, extent_world);
         }
@@ -966,7 +1136,13 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     }
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     let mut sec = fills_section(0x00FF00FF);
-    sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x000000AA, (0.0, 4.0), 8.0, 0.0));
+    sec.extend_from_slice(&effects_section_kind(
+        EFFECT_DROP_SHADOW,
+        0x000000AA,
+        (0.0, 4.0),
+        8.0,
+        0.0,
+    ));
     write_upsert(
         &mut buf,
         &core_bytes(probe_id, 0, KIND_RECT, 800.0, 100.0, 100.0, 100.0, mask),
@@ -974,7 +1150,9 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
     );
     state.apply_deltas(&buf);
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     // Settle at 1.0 with a REAL budget (drain over several frames).
     for _ in 0..30 {
         state.set_viewport(-500.0, 40.0, 1.0, SURFACE as f32, SURFACE as f32, dpr);
@@ -1013,12 +1191,18 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
             if p.len() < 3 {
                 continue;
             }
-            let delta = (p[0] as i32 - 0x1E).abs() + (p[1] as i32 - 0x1E).abs() + (p[2] as i32 - 0x1E).abs();
+            let delta = (p[0] as i32 - 0x1E).abs()
+                + (p[1] as i32 - 0x1E).abs()
+                + (p[2] as i32 - 0x1E).abs();
             if delta > 12 {
                 last = d;
             }
         }
-        let extent_world = if last > 0 { last as f32 / (sv * dpr) } else { 0.0 };
+        let extent_world = if last > 0 {
+            last as f32 / (sv * dpr)
+        } else {
+            0.0
+        };
         if extent_world > worst.1 {
             worst = (sv, extent_world);
         }
@@ -1073,7 +1257,9 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
     // edge of the s=1.9 visible rect.
     state.apply_deltas(&many_shadowed_leaves(480));
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     let probe = |state: &mut RenderState, s: f32| -> (u8, u8, u8) {
         // Leaf id 38 at world (200, 80), 30×30 → bottom edge 110; deep shadow
         // ~5 world below at (215, 115).
@@ -1147,32 +1333,70 @@ fn effect_cost_split() {
         for i in 0..count {
             let x = (i % 16) as f32 * 40.0;
             let y = (i / 16) as f32 * 40.0;
-            let mask = if kind == 0 { SECTION_BIT_FILLS } else { SECTION_BIT_FILLS | SECTION_BIT_EFFECTS };
+            let mask = if kind == 0 {
+                SECTION_BIT_FILLS
+            } else {
+                SECTION_BIT_FILLS | SECTION_BIT_EFFECTS
+            };
             let mut sec = fills_section(if i % 2 == 0 { RED } else { BLUE });
             if kind == 1 {
-                sec.extend_from_slice(&effects_section_kind(EFFECT_DROP_SHADOW, 0x00000066, (0.0, 4.0), 8.0, 0.0));
+                sec.extend_from_slice(&effects_section_kind(
+                    EFFECT_DROP_SHADOW,
+                    0x00000066,
+                    (0.0, 4.0),
+                    8.0,
+                    0.0,
+                ));
+            } else if kind == 6 {
+                sec.extend_from_slice(&effects_section_kind(
+                    EFFECT_INNER_SHADOW,
+                    0x00000080,
+                    (0.0, 2.0),
+                    6.0,
+                    0.0,
+                ));
             } else if kind >= 2 {
-                let radius = match kind { 3 => 4.0, 2 => 8.0, 4 => 16.0, _ => 32.0 };
-                sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), radius, 0.0));
+                let radius = match kind {
+                    3 => 4.0,
+                    2 => 8.0,
+                    4 => 16.0,
+                    _ => 32.0,
+                };
+                sec.extend_from_slice(&effects_section_kind(
+                    EFFECT_BLUR,
+                    0,
+                    (0.0, 0.0),
+                    radius,
+                    0.0,
+                ));
             }
-            write_upsert(&mut buf, &core_bytes(i + 1, 0, KIND_RECT, x, y, 30.0, 30.0, mask), &sec);
+            write_upsert(
+                &mut buf,
+                &core_bytes(i + 1, 0, KIND_RECT, x, y, 30.0, 30.0, mask),
+                &sec,
+            );
         }
         buf
     };
     for (name, kind) in [
         ("plain", 0u8),
         ("dropShadow", 1u8),
+        ("innerShadow", 6u8),
         ("layerBlur-r4", 3u8),
         ("layerBlur-r8", 2u8),
         ("layerBlur-r16", 4u8),
         ("layerBlur-r32", 5u8),
     ] {
-        let Some((ctx2, screen2)) = make_metal() else { return };
+        let Some((ctx2, screen2)) = make_metal() else {
+            return;
+        };
         let mut state = RenderState::with_budget(ctx2, screen2, viewport, VramBudget::desktop());
         render_core::testing::configure_test_background(&mut state);
         state.set_background(0x1E1E1E, 0x444444, 0);
         state.apply_deltas(&build(kind));
-        let clock = InstantClock { start: Instant::now() };
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
         // Warm settle.
         for _ in 0..6 {
             state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -1195,6 +1419,157 @@ fn effect_cost_split() {
         drop(state);
     }
     drop((ctx, screen));
+}
+
+/// Diagnostic for the other expensive path: zoom crosses a bake-scale band and
+/// has to replace visible tiles. It reports live sweep frames separately from
+/// the post-gesture drain so an algorithm that merely defers work cannot look
+/// faster by moving the same stall to mouse-up.
+#[test]
+#[ignore = "diagnostic effect zoom timing, run manually"]
+fn effect_zoom_cost_split() {
+    #[derive(Default)]
+    struct Phase {
+        wall_ms: Vec<f64>,
+        tile_ms: Vec<f64>,
+        flush_ms: Vec<f64>,
+        rerastered: u32,
+        effect_rebakes: u32,
+        save_layers: u32,
+        paint_walk_nodes: u32,
+        pending_peak: u32,
+        blank_peak: u32,
+    }
+
+    fn record(state: &mut RenderState, clock: &InstantClock, scale: f32, phase: &mut Phase) {
+        state.set_viewport(0.0, 0.0, scale, SURFACE as f32, SURFACE as f32, 2.0);
+        let started = Instant::now();
+        state.render(16.0, clock);
+        phase
+            .wall_ms
+            .push(started.elapsed().as_secs_f64() * 1_000.0);
+        let metrics = frame_metrics();
+        phase.tile_ms.push(metrics.tile_paint_us as f64 / 1_000.0);
+        phase
+            .flush_ms
+            .push(metrics.flush_submit_us as f64 / 1_000.0);
+        phase.rerastered += metrics.tiles_rerastered;
+        phase.effect_rebakes += metrics.effect_rebakes;
+        phase.save_layers += metrics.save_layers;
+        phase.paint_walk_nodes += metrics.paint_walk_nodes;
+        phase.pending_peak = phase.pending_peak.max(metrics.tiles_pending_remaining);
+        phase.blank_peak = phase.blank_peak.max(metrics.blank_visible_tiles);
+    }
+
+    fn percentile(values: &[f64], q: f64) -> f64 {
+        let mut sorted = values.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        sorted[((sorted.len() - 1) as f64 * q).round() as usize]
+    }
+
+    fn report(effect: &str, phase_name: &str, phase: &Phase) {
+        let total = phase.wall_ms.iter().sum::<f64>();
+        let over_budget = phase.wall_ms.iter().filter(|value| **value > 16.7).count();
+        eprintln!(
+            "ZOOM {effect} {phase_name}: frames={} wall p50={:.3}ms p95={:.3}ms max={:.3}ms total={:.3}ms over16.7={} tile_p95={:.3}ms flush_p95={:.3}ms rerastered={} effect_rebakes={} save_layers={} paint_walk_nodes={} pending_peak={} blank_peak={}",
+            phase.wall_ms.len(),
+            percentile(&phase.wall_ms, 0.50),
+            percentile(&phase.wall_ms, 0.95),
+            percentile(&phase.wall_ms, 1.0),
+            total,
+            over_budget,
+            percentile(&phase.tile_ms, 0.95),
+            percentile(&phase.flush_ms, 0.95),
+            phase.rerastered,
+            phase.effect_rebakes,
+            phase.save_layers,
+            phase.paint_walk_nodes,
+            phase.pending_peak,
+            phase.blank_peak,
+        );
+    }
+
+    const NODES: u32 = 2_000;
+    for (name, probe) in [
+        ("plain", EffectProbe::Plain),
+        ("drop-shadow", EffectProbe::DropShadow),
+        ("inner-shadow", EffectProbe::InnerShadow),
+        ("layer-blur", EffectProbe::LayerBlur),
+    ] {
+        let Some((ctx, screen)) = make_metal() else {
+            eprintln!("effect_zoom_cost_split: no Metal device — skipping");
+            return;
+        };
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 2.0,
+            surface_w: SURFACE as f32,
+            surface_h: SURFACE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+        render_core::testing::configure_test_background(&mut state);
+        state.apply_deltas(&effect_probe_scene(NODES, probe));
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
+
+        // Start from a fully populated 1× generation.
+        for _ in 0..20 {
+            state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 2.0);
+            state.render(1_000.0, &clock);
+        }
+
+        let mut zoom_in = Phase::default();
+        for step in 1..=20 {
+            record(
+                &mut state,
+                &clock,
+                1.0 + 1.1 * step as f32 / 20.0,
+                &mut zoom_in,
+            );
+        }
+        report(name, "in-motion", &zoom_in);
+
+        let mut zoom_in_settle = Phase::default();
+        for _ in 0..80 {
+            record(&mut state, &clock, 2.1, &mut zoom_in_settle);
+            let metrics = frame_metrics();
+            if zoom_in_settle.wall_ms.len() >= 2
+                && metrics.tiles_pending_remaining == 0
+                && metrics.reindex_active == 0
+                && metrics.tiles_rerastered == 0
+            {
+                break;
+            }
+        }
+        report(name, "in-settle", &zoom_in_settle);
+
+        let mut zoom_out = Phase::default();
+        for step in 1..=20 {
+            record(
+                &mut state,
+                &clock,
+                2.1 - 1.6 * step as f32 / 20.0,
+                &mut zoom_out,
+            );
+        }
+        report(name, "out-motion", &zoom_out);
+
+        let mut zoom_out_settle = Phase::default();
+        for _ in 0..80 {
+            record(&mut state, &clock, 0.5, &mut zoom_out_settle);
+            let metrics = frame_metrics();
+            if zoom_out_settle.wall_ms.len() >= 2
+                && metrics.tiles_pending_remaining == 0
+                && metrics.reindex_active == 0
+                && metrics.tiles_rerastered == 0
+            {
+                break;
+            }
+        }
+        report(name, "out-settle", &zoom_out_settle);
+    }
 }
 
 /// LEAF-SOLID BLUR FUSION correctness (backlog 19). A solid-fill leaf's layer
@@ -1225,10 +1600,16 @@ fn fused_leaf_blur_matches_gaussian_properties() {
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
     let mut sec = fills_section(0x00FF00FF);
     sec.extend_from_slice(&effects_section_kind(EFFECT_BLUR, 0, (0.0, 0.0), 16.0, 0.0));
-    write_upsert(&mut buf, &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 100.0, 100.0, mask), &sec);
+    write_upsert(
+        &mut buf,
+        &core_bytes(1, 0, KIND_RECT, 100.0, 100.0, 100.0, 100.0, mask),
+        &sec,
+    );
     state.apply_deltas(&buf);
 
-    let clock = InstantClock { start: Instant::now() };
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
     for _ in 0..6 {
         state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
         state.render(1000.0, &clock);
@@ -1259,6 +1640,140 @@ fn fused_leaf_blur_matches_gaussian_properties() {
         assert!(
             (220..=290).contains(&sum),
             "gaussian symmetry broken at d={d}: outside {outside} + inside {inside} = {sum}"
+        );
+    }
+}
+
+/// A rounded inset crosses a tile boundary. Settled tile composition must
+/// reproduce the direct contour shader at each bake scale and device ratio.
+#[test]
+fn rounded_inner_shadow_tiles_match_direct_paint_across_zoom() {
+    use render_core::delta::generated_layout_v2::OFFSET_CORNERRADIUS;
+    use render_core::render::effects::draw_inner_shadows;
+    use render_core::scene::modifiers::EffectiveLocal;
+    use render_core::scene::paint_data::{BlendMode, Effect, EffectKind};
+    use render_core::scene::shape::Shape;
+    use skia_safe::{Color, Paint, RRect, Rect};
+
+    for (scale, dpr) in [
+        (0.5_f32, 1.0_f32),
+        (1.0, 1.0),
+        (2.0, 1.0),
+        (0.5, 2.0),
+        (1.0, 2.0),
+    ] {
+        let Some((ctx, screen)) = make_metal() else {
+            return;
+        };
+        let viewport = Viewport {
+            scale,
+            dpr,
+            surface_w: SURFACE as f32,
+            surface_h: SURFACE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+        state.set_background(0x000000, 0x000000, 1);
+        let mut delta = bulk_header(1);
+        let mut core = core_bytes(
+            1,
+            0,
+            KIND_RECT,
+            480.0,
+            120.0,
+            140.0,
+            110.0,
+            SECTION_BIT_FILLS | SECTION_BIT_EFFECTS,
+        );
+        for corner in 0..4 {
+            core[OFFSET_CORNERRADIUS + corner * 4..OFFSET_CORNERRADIUS + (corner + 1) * 4]
+                .copy_from_slice(&12.5_f32.to_le_bytes());
+        }
+        let mut sections = fills_section(0xDADFF2FF);
+        sections.extend_from_slice(&effects_section_kind(
+            EFFECT_INNER_SHADOW,
+            0x1A284BA0,
+            (3.5, -2.25),
+            28.0,
+            0.0,
+        ));
+        write_upsert(&mut delta, &core, &sections);
+        state.apply_deltas(&delta);
+        let clock = InstantClock {
+            start: Instant::now(),
+        };
+        for _ in 0..12 {
+            state.set_viewport(-440.0, -80.0, scale, SURFACE as f32, SURFACE as f32, dpr);
+            state.render(1000.0, &clock);
+        }
+        assert_eq!(frame_metrics().tiles_pending_remaining, 0);
+        let shape = Shape {
+            w: 140.0,
+            h: 110.0,
+            corner_radius: [12.5; 4],
+            effects: vec![Effect {
+                kind: EffectKind::InnerShadow,
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                rgba: 0x1A284BA0,
+                offset: (3.5, -2.25),
+                radius: 28.0,
+                spread: 0.0,
+            }],
+            ..Shape::default()
+        };
+        let (mut reference_ctx, mut reference) = make_metal().unwrap();
+        let canvas = reference.canvas();
+        canvas.clear(Color::BLACK);
+        canvas.scale((scale * dpr, scale * dpr));
+        canvas.translate((40.0, 40.0));
+        let mut fill = Paint::default();
+        fill.set_anti_alias(true);
+        fill.set_color(Color::from_rgb(218, 223, 242));
+        canvas.draw_rrect(
+            RRect::new_rect_xy(Rect::from_wh(140.0, 110.0), 12.5, 12.5),
+            &fill,
+        );
+        draw_inner_shadows(canvas, &shape, &EffectiveLocal::from_shape(&shape), 1.0);
+        reference_ctx.flush_and_submit();
+        let info = ImageInfo::new(
+            (SURFACE, SURFACE),
+            ColorType::RGBA8888,
+            AlphaType::Premul,
+            None,
+        );
+        let mut expected = vec![0; SURFACE as usize * SURFACE as usize * 4];
+        assert!(reference.read_pixels(&info, &mut expected, SURFACE as usize * 4, (0, 0)));
+        let actual = state.sample_pixels(0, 0, SURFACE, SURFACE);
+        assert_eq!(
+            actual.len(),
+            expected.len(),
+            "GPU readback must cover the full image"
+        );
+        let max = expected
+            .iter()
+            .zip(&actual)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        if max > 2 {
+            let (index, _) = expected
+                .iter()
+                .zip(&actual)
+                .enumerate()
+                .max_by_key(|(_, (a, b))| a.abs_diff(**b))
+                .unwrap();
+            eprintln!(
+                "worst pixel x={} y={} expected={:?} actual={:?}",
+                index / 4 % SURFACE as usize,
+                index / 4 / SURFACE as usize,
+                &expected[index / 4 * 4..index / 4 * 4 + 4],
+                &actual[index / 4 * 4..index / 4 * 4 + 4]
+            );
+        }
+        assert!(
+            max <= 2,
+            "scale={scale} dpr={dpr}: tile/direct channel difference {max}"
         );
     }
 }

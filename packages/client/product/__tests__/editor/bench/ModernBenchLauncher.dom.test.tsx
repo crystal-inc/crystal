@@ -16,3 +16,9 @@ it.each(['1k', '10k', '100k'])(
     expect(window.location.pathname).toBe(`/bench/modern-${size}`);
   },
 );
+
+it('opens the existing effects benchmark through host navigation', () => {
+  renderWithRouter(<ModernBenchLauncher />);
+  fireEvent.click(screen.getByRole('button', { name: 'Effects · 2k' }));
+  expect(window.location.pathname).toBe('/bench/effects-2k');
+});

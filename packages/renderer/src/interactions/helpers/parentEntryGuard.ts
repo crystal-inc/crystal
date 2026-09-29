@@ -1,5 +1,7 @@
 import { countedResolveSceneTarget } from './countedResolveSceneTarget';
 import {
+  IDENTITY_AFFINE,
+  nodeLocalAffine,
   transformBoxesCoincide,
   type TransformBox,
 } from '@repo/engine/geometry';
@@ -10,6 +12,8 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import {
+  sceneTargetKey,
+  type SceneTargetKey,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
   type SceneTarget,
@@ -87,25 +91,64 @@ function ownsItsSecondClick(node: BaseNode): boolean {
 export function resolveGuardedBodyTarget(
   hit: SceneTarget,
   read: GuardedBodySceneRead,
+  selectedKeys: Pick<ReadonlySet<SceneTargetKey>, 'has'>,
 ): GuardedBodyTarget {
   const unguarded: GuardedBodyTarget = { target: hit, guardedChild: null };
+
+  // Entry guards apply before entering a child, never after it is selected.
+  if (selectedKeys.has(sceneTargetKey(hit))) return unguarded;
+
+  if (hit.kind === 'node') {
+    const node = read.graph.getNode(hit.nodeId);
+    if (!node?.parentId || ownsItsSecondClick(node)) return unguarded;
+    const parent = read.graph.getNode(node.parentId);
+    if (!parent) return unguarded;
+    const parentTarget = { kind: 'node' as const, nodeId: parent.id };
+    if (
+      isInertContainer(parent) &&
+      !selectedKeys.has(sceneTargetKey(parentTarget))
+    )
+      return unguarded;
+    // For concrete nodes, world(child) = world(parent) × local(child).
+    // Cancel the common ancestor transform before resolving either path. An
+    // ordinary noncoincident child is the overwhelmingly common marquee/hover
+    // case; instance geometry still takes the canonical resolver below.
+    if (
+      !hasComponent(node, 'instance') &&
+      !hasComponent(parent, 'instance') &&
+      !transformBoxesCoincide(
+        {
+          worldAffine: nodeLocalAffine(node),
+          width: node.components.transform.width,
+          height: node.components.transform.height,
+        },
+        {
+          worldAffine: IDENTITY_AFFINE,
+          width: parent.components.transform.width,
+          height: parent.components.transform.height,
+        },
+      )
+    )
+      return unguarded;
+  }
 
   const child = countedResolveSceneTarget({ ...read, target: hit });
   if (child === undefined || child.parentTarget === null) return unguarded;
   if (ownsItsSecondClick(child.node)) return unguarded;
 
-  const parent = countedResolveSceneTarget({ ...read, target: child.parentTarget });
+  const parent = countedResolveSceneTarget({
+    ...read,
+    target: child.parentTarget,
+  });
   if (parent === undefined) return unguarded;
-  // An INERT container is one that hits pass straight through — a component set
-  // is reachable by its name and nothing else. The guard hands a click to the
-  // parent, so a parent that can never receive one has nothing to be handed:
-  // asking the same question `hitTest` asks keeps the two from disagreeing.
-  //
-  // It bites for real. A set with a single variant auto-fits it with ZERO
-  // padding, so the two boxes coincide exactly and the geometry alone would say
-  // "guard" — which would make the one thing that is never clickable the thing
-  // a click selects.
-  if (isInertContainer(parent.node)) return unguarded;
+  // Inert containers stay pass-through until selected by their label, layers
+  // or marquee. Once selected, their box is a grab surface like any parent's;
+  // coincident children must then use the same completed-second-click entry.
+  if (
+    isInertContainer(parent.node) &&
+    !selectedKeys.has(sceneTargetKey(child.parentTarget))
+  )
+    return unguarded;
 
   if (!transformBoxesCoincide(transformBoxOf(child), transformBoxOf(parent))) {
     return unguarded;

@@ -94,11 +94,11 @@
 // uses, so a stroke band / shadow / arrowhead overhang both schedules its
 // tiles AND paints into them.
 
+use skia_safe::Rect;
 use std::collections::HashMap;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use skia_safe::Rect;
 
 use crate::delta::generated_layout_v2::{
     INSTANCE_OVERRIDE_CORE_FLAG_BLEND_MODE, INSTANCE_OVERRIDE_CORE_FLAG_CLIP_CONTENT,
@@ -137,6 +137,10 @@ pub use entry::{
     snapshot_variant, try_paint_export_root_slice, try_paint_export_roots,
     try_paint_export_subtree,
 };
+pub(crate) use entry::{
+    paint_region, paint_region_root_slice, paint_viewport, RegionPaintPlan, ViewportPaintPlan,
+};
+
 pub(crate) use occurrence::{
     EffectiveOccurrence, EffectiveOccurrenceResources, NestedOccurrenceScope, NestedScopeCursor,
     NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
@@ -145,6 +149,9 @@ pub(crate) use occurrence::{
 pub use telemetry::{reset_save_layer_count, save_layer_count};
 pub use walk::PaintWalkError;
 pub(crate) use walk::MAX_PAINT_DEPTH;
+
+#[cfg(test)]
+pub(crate) use entry::try_paint_layer_blur_source;
 
 pub(crate) struct OverridePolicyView<'a> {
     values: &'a [(u32, PropValue)],
@@ -973,7 +980,8 @@ struct PaintPass<'a> {
     /// content). Capping σ to margin/3 trades a slightly tighter — but
     /// CONTINUOUS — blur for that discontinuity. `f32::INFINITY` off the tile
     /// path (variant snapshots bake the whole padded subtree; the direct
-    /// bucket-0 path only ever carries sub-pixel blurs).
+    /// bucket-0 path needs no surrounding image samples). Geometric fill-mask
+    /// blurs do not consume this cap: they evaluate their own source contour.
     blur_sigma_cap: f32,
     /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
     /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
@@ -1023,17 +1031,11 @@ struct PaintPass<'a> {
     /// scale jittering at a band edge doesn't pop vertices in/out. Consumed ONLY by
     /// the fill silhouette: strokes/clips/shadows/snapshots keep the EXACT contour.
     path_simplify_area: f32,
-    /// INTERACTION FAST-MODE (B1). `true` ONLY
-    /// while a pan/zoom/drag is in flight; the tile raster then SKIPS the expensive
-    /// per-frame work skipped during a gesture — drop + inner shadows
-    /// (the live image-filter chain), layer-blur `save_layer`s, and edge anti-
-    /// aliasing on fills/strokes (threaded into `skia_paint`). Gradients stay (cheap),
-    /// group-composition (opacity/blend) layers stay (correctness, not a perf-only
-    /// effect). When motion STOPS the settle re-tile re-bakes at full fidelity, so
-    /// this is `false` at rest — every golden (rendered at rest) stays byte-identical,
-    /// and an effect leaf only ever skips its shadows for the brief window the user is
-    /// actively moving. A snapshot bake always passes `false` (it IS the crisp result
-    /// a settled tile blits).
+    /// INTERACTION FAST-MODE (B1). `true` while a pan/zoom/drag is in flight.
+    /// It only disables edge anti-aliasing on fills, strokes, and slice guides;
+    /// effects and group-composition layers still paint into the cached tile.
+    /// Omitting an effect here would leave an effect-less tile visible until a
+    /// later full-fidelity bake. Snapshot bakes always pass `false`.
     fast_mode: bool,
     /// B.1a — the ACTIVE per-instance component-property override lens, or `None`
     /// outside an instance's variant subtree. Set at exactly two entry points:
@@ -1044,3 +1046,10 @@ struct PaintPass<'a> {
     /// instance's values. `None` for ordinary tile content (no instance in scope).
     overrides: Option<&'a OverrideContext<'a>>,
 }
+
+mod filtered;
+
+pub(crate) use entry::paint_region_root_slice_with_effects;
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod filtered_tests_metal;

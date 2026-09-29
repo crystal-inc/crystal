@@ -9,6 +9,7 @@ import { createInstance } from '@/features/editor/core/operations/component-node
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance';
 import { hasComponent } from '@repo/engine/nodes';
 import { convertNodeType } from '@repo/engine/operations';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 // Partial mock: every engine operation stays REAL (pass-through) except
 // `convertNodeType`, which is wrapped in a spy so a single test can force it
@@ -29,6 +30,34 @@ afterEach(() => {
 });
 
 describe('component-nodes (canonical)', () => {
+  it('undoes component creation without also undoing a preceding rotation or move', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    useSceneStore.setState({ graph } as any);
+    const inserted = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: { transform: { x: 0, y: 0, width: 100, height: 60, rotation: 0 } },
+      } as never,
+    });
+    const id = inserted.data!.nodeId;
+    await runWorkspaceAction(doc, 'Move', () => graph.updateComponent(id, 'transform', { x: 80 }));
+    await runWorkspaceAction(doc, 'Rotate', () => graph.updateComponent(id, 'transform', { rotation: 30 }));
+
+    const component = await createComponent({ nodeIds: [id] });
+    expect(component.ok).toBe(true);
+    expect(doc.undo.peekUndoLabel()).toBe('Create component');
+    await doc.undo.undoAsync();
+    expect(graph.getNode(component.data!.setId)).toBeUndefined();
+    expect(graph.getNode(id)?.components.transform).toMatchObject({ x: 80, rotation: 30 });
+    expect(doc.undo.peekUndoLabel()).toBe('Rotate');
+    await doc.undo.undoAsync();
+    expect(graph.getNode(id)?.components.transform).toMatchObject({ x: 80, rotation: 0 });
+    expect(doc.undo.peekUndoLabel()).toBe('Move');
+  });
+
   it('createComponent wraps a single frame into a componentSet with one variant', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;

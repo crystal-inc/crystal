@@ -1,10 +1,11 @@
 use super::consts::{
     AUTO_LAYOUT_CONTENT_DASH_STROKE_PX, COMPONENT_SET_OUTLINE_CORNER_RADIUS_WORLD,
     COMPONENT_SET_OUTLINE_DASH_WORLD, COMPONENT_SET_OUTLINE_GAP_WORLD,
-    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED,
+    COMPONENT_SET_OUTLINE_STROKE_WORLD, HANDLE_PX, HOVER_STROKE_PX, MEASURE_MAGENTA, SNAP_RED, SNAP_GUIDE_RED,
 };
 use super::handles::corner_handle_world_position;
 use super::*;
+use super::project::world_to_device;
 use crate::scene::chrome_state::{
     ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel, ChromeLabelAlign,
 };
@@ -2310,4 +2311,106 @@ fn auto_layout_one_pixel_gap_seam_stays_continuous() {
         max < 255 && max - min <= 8,
         "seam must remain continuous: {min}..{max}"
     );
+}
+
+#[test]
+fn snap_segments_are_bounded_and_contact_size_is_zoom_invariant() {
+    use crate::scene::chrome_state::SnapLine;
+    for scale in [1.0f32, 4.0] {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+        surface.canvas().clear(Color::WHITE);
+        let line = SnapLine {
+            axis: 0,
+            value: 100.0 / scale,
+            from: 40.0 / scale,
+            to: 180.0 / scale,
+            contacts: vec![
+                (100.0 / scale, 40.0 / scale),
+                (100.0 / scale, 180.0 / scale),
+            ],
+        };
+        super::snap_guides::draw_snap_lines(surface.canvas(), &[line.clone()], &vp(scale, 1.0));
+        super::snap_guides::draw_snap_contacts(surface.canvas(), &[line], &vp(scale, 1.0));
+        let image = surface.image_snapshot();
+        assert_eq!(pixel_at(&image, 100, 10), [255, 255, 255, 255]);
+        assert_eq!(pixel_at(&image, 100, 210), [255, 255, 255, 255]);
+        assert_ne!(pixel_at(&image, 100, 100), [255, 255, 255, 255]);
+        for y in [40, 180] {
+            assert_ne!(pixel_at(&image, 101, y + 1), [255, 255, 255, 255]);
+            assert_eq!(pixel_at(&image, 104, y + 4), [255, 255, 255, 255]);
+        }
+    }
+}
+
+#[test]
+fn snap_contacts_paint_above_the_moving_selection_handles() {
+    use crate::scene::chrome_state::{ChromeSelection, SnapLine};
+    let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+    surface.canvas().clear(Color::WHITE);
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            contour: Vec::new(),
+            bbox: ChromeBox {
+                x: 100.0,
+                y: 40.0,
+                w: 80.0,
+                h: 140.0,
+                rotation: 0.0,
+                skew: 0.0,
+            },
+            uses_component_accent: false,
+            is_primary: true,
+            show_handles: true,
+            is_drop_target: false,
+            handle_mask: 255,
+        }],
+        snap_lines: vec![SnapLine {
+            axis: 0,
+            value: 100.0,
+            from: 20.0,
+            to: 220.0,
+            contacts: vec![(100.0, 40.0), (100.0, 180.0)],
+        }],
+        ..ChromeState::default()
+    };
+    paint_chrome(
+        surface.canvas(),
+        &chrome,
+        &vp(1.0, 1.0),
+        &FontStore::new(),
+        false,
+    );
+    let pixel = pixel_at(&surface.image_snapshot(), 100, 40);
+    assert!(
+        pixel[0] > 200 && pixel[1] < 160,
+        "contact must remain red above the white handle: {pixel:?}"
+    );
+}
+
+#[test]
+fn selection_draws_corner_squares_without_edge_midpoint_squares() {
+    for dpr in [1.0f32, 2.0] {
+        let mut surface = skia_safe::surfaces::raster_n32_premul((256, 256)).unwrap();
+        surface.canvas().clear(Color::BLACK);
+        let corners = [
+            (20.0 * dpr, 20.0 * dpr),
+            (100.0 * dpr, 20.0 * dpr),
+            (100.0 * dpr, 100.0 * dpr),
+            (20.0 * dpr, 100.0 * dpr),
+        ];
+        super::selection::draw_handles(surface.canvas(), &corners, 255, Color::BLUE, dpr);
+        let image = surface.image_snapshot();
+        for (x, y) in [(20, 20), (100, 20), (100, 100), (20, 100)] {
+            assert_eq!(
+                pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),
+                [255, 255, 255, 255]
+            );
+        }
+        for (x, y) in [(60, 20), (100, 60), (60, 100), (20, 60)] {
+            assert_eq!(
+                pixel_at(&image, (x as f32 * dpr) as i32, (y as f32 * dpr) as i32),
+                [0, 0, 0, 255]
+            );
+        }
+    }
 }

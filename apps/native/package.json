@@ -11,6 +11,7 @@
     "predev:ios": "pnpm prepare:wasm",
     "dev:ios": "vite",
     "native": "node --import tsx scripts/native.ts",
+    "prepare:local-ai": "node --import tsx scripts/prepareLocalAi.ts",
     "dev:native": "pnpm native dev",
     "build:native": "pnpm build:macos",
     "build:e2e:native": "pnpm native e2e",
@@ -20,6 +21,7 @@
     "prebuild:macos": "pnpm prepare:wasm",
     "build:frontend": "tsc -b && vite build",
     "build:macos": "pnpm native release",
+    "build:macos:hosted": "node --env-file=hosted.env --import tsx scripts/native.ts release",
     "prebuild:ios": "pnpm prepare:wasm",
     "build:ios": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
@@ -33,6 +35,7 @@
     "check-types:ios": "tsc -b --noEmit"
   },
   "dependencies": {
+    "@repo/api-contracts": "workspace:^",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
     "@repo/product": "workspace:*",

@@ -24,6 +24,8 @@ export interface BootedEditor {
   flushFrames(n?: number): number;
   /** Callbacks queued but not yet run — 0 means the loop has gone back to sleep. */
   pending(): number;
+  /** The exact number of selected targets after a scripted action settles. */
+  selectionCount(): number;
   /** Moves the camera directly through the `CanvasStateProvider`, rather than synthesizing
    *  the wheel deltas needed to land on an EXACT `x`/`y`/`scale`. */
   setViewport(viewport: Partial<ViewportState>): void;
@@ -122,6 +124,7 @@ export async function bootEditor(opts: {
     counts,
     flushFrames: (n = 1) => frameQueue.flushFrames(n),
     pending: () => frameQueue.pending(),
+    selectionCount: () => state.getSelection().targets.size,
     setViewport: (viewport) => state.setViewport(viewport),
     setTool: (tool, subTool) => {
       state.setActiveTool(tool);

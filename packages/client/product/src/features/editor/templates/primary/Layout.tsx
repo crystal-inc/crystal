@@ -536,6 +536,9 @@ function PrimaryEditorBody({
                                 workSpace.updateDraft(activeTask.id, update)
                               }
                               availableModels={availableModels}
+                              agentAvailabilityDiagnostics={
+                                agentAvailabilityDiagnostics
+                              }
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
@@ -607,6 +610,9 @@ function PrimaryEditorBody({
                               key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
                               forceAiOpen={showEmptyCanvasIntro}
                               availableModels={availableModels}
+                              agentAvailabilityDiagnostics={
+                                agentAvailabilityDiagnostics
+                              }
                               onSubmitAiPrompt={workSpace.createTaskAndSend}
                             />
                           </div>

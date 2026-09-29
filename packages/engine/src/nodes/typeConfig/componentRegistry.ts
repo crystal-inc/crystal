@@ -116,6 +116,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
   // A variant is an explicit role and must be a direct ComponentSet child.
   componentVariant: {
     ...DEFAULT,
+    reparentable: false,
     allowedNodeTypes: COMPONENT_HOST_TYPES,
     hoverBehaviorOverride: 'body',
     validate: ({ parent, child }) => {
@@ -129,6 +130,7 @@ export const COMPONENT_CONFIG: ComponentConfigMap = {
   // componentSet root falls through to frame's `'body-when-empty'` rule.
   componentSet: {
     ...DEFAULT,
+    constrainsChildren: false,
     allowedNodeTypes: COMPONENT_HOST_TYPES,
     inertContainer: true,
     // A componentSet auto-resizes to fit its variant children — the
@@ -192,6 +194,13 @@ export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
  *  `ParentingConfig.autoFitsToChildren` by `isAutoFittingContainer`. */
 export const AUTO_FITTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].autoFitsToChildren);
+
+export const COMPONENTS_WITHOUT_CHILD_CONSTRAINTS: ReadonlyArray<
+  keyof NodeComponents
+> = ALL_KEYS.filter((key) => !COMPONENT_CONFIG[key].constrainsChildren);
+
+export const NON_REPARENTABLE_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => !COMPONENT_CONFIG[key].reparentable);
 
 /** Components whose presence on the parent fully blocks any children (read-only). */
 export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<

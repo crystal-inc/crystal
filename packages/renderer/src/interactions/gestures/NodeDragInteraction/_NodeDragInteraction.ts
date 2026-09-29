@@ -6,8 +6,7 @@ import type { Point } from '@repo/engine/geometry';
 import { componentFieldTarget, resolveEditDecision } from '@repo/engine/nodes';
 import { normalizeCanvasModifiers, type ModifierState } from '@repo/shared';
 import {
-  resolvedTargetContexts,
-  resolveSelectedTargets,
+  projectSelectedTargets,
 } from '../../../selection/projectSceneSelection';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import { drawnSceneRead } from '../../helpers/drawnSceneRead';
@@ -69,14 +68,14 @@ export class NodeDragInteraction implements CanvasInteraction {
   /** Canvas movement follows the same Engine property decision as every edit path. */
   private canMoveSelection(): boolean {
     const selection = this.context.state.getSelection();
-    const targets = resolveSelectedTargets(
+    const projection = projectSelectedTargets(
       selection,
       drawnSceneRead(this.context),
     );
-    if (targets.length !== selection.targets.size) return false;
+    if (projection.contexts.length !== selection.targets.size) return false;
     return resolveEditDecision({
       property: MOVE_PROPERTY,
-      targets: resolvedTargetContexts(targets),
+      targets: projection.contexts,
     }).enabled;
   }
 
