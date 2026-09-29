@@ -346,7 +346,7 @@ thing that makes a narrow type worth having. `sets` proves a Set's status
 decides what its Tokens may do, holding the cascade still. `cascade` moves it:
 which Set a path resolves in when several hold it, what an active Token Theme
 does to the statuses a hand set, and what a deleted Set leaves behind.
-`selection` proves the act belongs to the selection, not to one shape. `edges`
+`selection` proves the act belongs to the selection, not to one shape. `table` proves the Table view authors the same document the List shows: a cell edit, a Theme column's edit landing in the Set that supplies it, and the question asked before a hand-set status switches the active Themes off. `edges`
 holds the fifteen places the model can bend; six of its cases are themselves
 about writing or editing a Token, so they keep driving the real editor, and one —
 switching Theme — needs two Sets sharing one path, which the library
@@ -487,6 +487,9 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
 - `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
 - `TOK-EDGE-015` — two Tokens that name each other resolve to nothing, visibly: a loop is reported as unresolved on both ends rather than as a number nobody chose; putting one on a layer is allowed and leaves a visible binding to repair, exactly as a deleted Token does, but invents no value for the property; and the editor keeps answering.
+- `TOK-TABLE-001` — Editing a Token's Value cell in the Table writes it: Enter commits the cell, the Resolved value follows, and the List's pill for the same path reports the new source.
+- `TOK-TABLE-002` — With Columns set to a Theme group, each Theme has its own column showing what the path resolves to under it; editing the Dark cell writes to the Set that supplies it under Dark and leaves Light's value where it was.
+- `TOK-TABLE-003` — Changing a Set's status by hand while a Theme is active asks first; confirming writes the status and switches the active Theme off.
 
 ---
 
