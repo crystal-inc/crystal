@@ -24,7 +24,7 @@ import {
 } from '@/features/editor/core/tokens';
 import { useResolvedValue } from '@/features/editor/core/values/hooks/useResolvedValue';
 import { ValueInputSwitch } from '../../shared/components/ValueInputSwitch';
-import { countNoun } from '../../shared/domain/countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 import { tokenTypeLabel } from '../../shared/domain/tokenTypeGroups';
 import { useTokenDraft, useUsageCount } from '../../shared/hooks';
 import { defaultCreateSetId } from '../domain/createDefaults';

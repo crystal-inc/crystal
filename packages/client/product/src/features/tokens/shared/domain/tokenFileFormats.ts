@@ -6,7 +6,7 @@
  */
 import { generateId } from '@repo/shared';
 import type { TokenSetStatus } from '@repo/engine/tokens';
-import { countNoun } from './countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 
 export type TokenFileKind = 'native' | 'standard' | 'dtcg' | 'tokens-studio';
 
