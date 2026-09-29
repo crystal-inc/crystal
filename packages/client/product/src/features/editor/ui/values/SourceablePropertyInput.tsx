@@ -11,7 +11,6 @@ import {
   useInputContext,
   type DragLabelActivation,
 } from '@repo/ui-kit/inputs/Input';
-import { cn } from '@repo/ui-kit/utils/cn';
 import {
   asPureReference,
   bindingTargetKey,
@@ -39,6 +38,7 @@ import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNode
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { formatFieldNumber } from '@/features/editor/core/values/resolve/format';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
+import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
@@ -104,8 +104,6 @@ type ScrubAwareValueSourceInputProps = Omit<
   /** The selection disagrees about this value — see the blanking below. */
   mixed?: boolean;
   displayValueOverride?: string;
-  /** An overlay stands in for the idle text (it stays in the DOM for readers). */
-  hideIdleText?: boolean;
 };
 
 function ScrubAwareValueSourceInput({
@@ -114,8 +112,6 @@ function ScrubAwareValueSourceInput({
   precision,
   mixed,
   displayValueOverride,
-  hideIdleText = false,
-  className,
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
@@ -135,10 +131,6 @@ function ScrubAwareValueSourceInput({
   return (
     <ValueSourceInput
       {...props}
-      className={cn(
-        className,
-        hideIdleText && !focused && !state.scrubbing && 'opacity-0',
-      )}
       text={
         focused
           ? draft
@@ -149,17 +141,6 @@ function ScrubAwareValueSourceInput({
               : (displayValueOverride ?? displayText)
       }
     />
-  );
-}
-
-/** The bound Token's pill over the idle value; the number shows while scrubbing. */
-function IdleValueOverlay({ children }: { children: ReactNode }) {
-  const { state } = useInputContext();
-  if (state.scrubbing) return null;
-  return (
-    <span className='pointer-events-none absolute inset-0 flex items-center justify-end [&>*]:pointer-events-auto'>
-      {children}
-    </span>
   );
 }
 
@@ -499,7 +480,11 @@ export function SourceablePropertyInput({
             </Input.DragLabel>
           )}
 
-          <div className='relative flex min-w-8 flex-1 items-center'>
+          <IdleValueCell
+            overlay={valueOverlay}
+            editing={focused}
+            className='min-w-8'
+          >
             <ScrubAwareValueSourceInput
               id={inputId}
               focused={focused}
@@ -507,7 +492,6 @@ export function SourceablePropertyInput({
               precision={precision}
               mixed={mixed}
               displayValueOverride={displayValueOverride}
-              hideIdleText={Boolean(valueOverlay)}
               onTextChange={handleDraftChange}
               onCommit={commit}
               onFocus={seedDraftOnFocus}
@@ -524,10 +508,7 @@ export function SourceablePropertyInput({
               containerClassName='min-w-0 flex-1'
               className='w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums'
             />
-            {valueOverlay && !focused ? (
-              <IdleValueOverlay>{valueOverlay}</IdleValueOverlay>
-            ) : null}
-          </div>
+          </IdleValueCell>
 
           {hasNonTrivialSource && !focused && (
             <span

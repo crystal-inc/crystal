@@ -75,6 +75,13 @@ function renderWidth(doc: WorkspaceDoc, nodeId: string, mixed = false) {
 const slot = () => screen.getByRole('button', { name: 'Token binding: Width' });
 const source = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(id)?.components.valueSources?.sources['transform:width'];
+/** The value cell hides its input text while the bound pill stands in for it. */
+const idleTextHidden = (input: HTMLElement) => {
+  for (let el: HTMLElement | null = input; el; el = el.parentElement) {
+    if (el.classList.contains('[&_input]:opacity-0')) return true;
+  }
+  return false;
+};
 const width = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(id)?.components.transform.width;
 
@@ -107,6 +114,7 @@ describe('PropertyInput — Token binding from the field', () => {
     expect(slot().getAttribute('value')).toBe('size.lg');
     const pill = screen.getByRole('button', { name: 'Change token for Width' });
     expect(pill.textContent).toBe('lg');
+    expect(idleTextHidden(screen.getByRole('textbox', { name: 'Width' }))).toBe(true);
     expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
   });
 
@@ -225,6 +233,41 @@ describe('PropertyInput — Token binding from the field', () => {
     await waitFor(() => expect(source(doc, rect.id)).toBeUndefined());
     expect(width(doc, rect.id)).toBe(240);
     expect(slot().getAttribute('value')).toBe('unbound');
+  });
+
+  it('a bound read-only field shows the pill over a hidden idle number', async () => {
+    const { doc, page, rect } = await setup();
+    await doc.atomic('seed', () => {
+      page.sceneGraph.updateComponent(rect.id, 'transform', { width: 240 });
+      page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+        sources: { 'transform:width': { source: '{size.lg}' } },
+      });
+    });
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={rect.id}
+          target={WIDTH}
+          label='W'
+          ariaLabel='Width'
+          value={240}
+          onChange={() => {}}
+          readOnly
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const pill = await screen.findByRole('button', { name: 'Change token for Width' });
+    expect(pill.textContent).toBe('lg');
+    const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
+    expect(input.value).toBe('240');
+    expect(idleTextHidden(input)).toBe(true);
+  });
+
+  it('an unbound field leaves its idle number visible', async () => {
+    const { doc, rect } = await setup();
+    renderWidth(doc, rect.id);
+    expect(idleTextHidden(screen.getByRole('textbox', { name: 'Width' }))).toBe(false);
   });
 
   it('a field that disables binding keeps its plain label and no binding control', async () => {
