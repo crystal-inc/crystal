@@ -6,6 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { isFileLoadingAllowed, resolveConfig } from 'vite';
 import nativeViteConfig, { browserPreviewEnv } from '../../vite.config';
+import {
+  DEV_STACK_ENV,
+  devStack,
+  devStackEnv,
+} from '../../../../scripts/dev-stack.ts';
 
 describe('native Vite runtime dependency boundary', () => {
   it.each(['vite.config.ts', 'vitest.config.ts'])(
@@ -58,6 +63,61 @@ describe('native Vite runtime dependency boundary', () => {
       expect.arrayContaining(['react', 'react-dom']),
     );
   });
+
+  it('serves development modules to the packaged native origin', () => {
+    if (typeof nativeViteConfig === 'function') {
+      throw new Error('Expected a static Vite configuration');
+    }
+    expect(nativeViteConfig.server?.cors).toEqual({
+      origin: ['http://localhost:5172', 'tauri://localhost'],
+    });
+    expect(nativeViteConfig.server?.origin).toBe('http://localhost:5172');
+  });
+
+  it.each([0, 1, 19])(
+    'matches slot %i ports, origins and installed callback scheme in development',
+    async (slot) => {
+      const stack = devStack(slot);
+      const keys = [DEV_STACK_ENV, ...Object.keys(browserPreviewEnv)];
+      const saved = new Map(keys.map((key) => [key, process.env[key]]));
+      const configFile = resolve(__dirname, '../../vite.config.ts');
+      const root = resolve(__dirname, '../..');
+      try {
+        for (const key of keys) delete process.env[key];
+        Object.assign(process.env, devStackEnv(stack));
+        const dev = await resolveConfig(
+          { configFile, root },
+          'serve',
+          'development',
+        );
+        const release = await resolveConfig(
+          { configFile, root },
+          'build',
+          'production',
+        );
+        expect(dev.server.port).toBe(stack.nativePort);
+        expect(dev.server.origin).toBe(stack.nativeOrigin);
+        expect(dev.server.cors).toEqual({
+          origin: [stack.nativeOrigin, 'tauri://localhost'],
+        });
+        expect(dev.server.proxy?.['/auth']).toMatchObject({
+          target: stack.apiOrigin,
+        });
+        expect(dev.env.VITE_API_URL).toBe(stack.nativeOrigin);
+        expect(dev.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME']).toBe(
+          JSON.stringify(stack.nativeAuthScheme),
+        );
+        expect(
+          release.define['import.meta.env.VITE_NATIVE_AUTH_SCHEME'],
+        ).toBeUndefined();
+      } finally {
+        for (const [key, value] of saved) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    },
+  );
 
   it('serves linked renderer WASM files from a worktree', async () => {
     const rendererRequire = createRequire(
