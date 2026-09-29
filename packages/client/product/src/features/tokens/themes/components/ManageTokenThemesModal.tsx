@@ -13,7 +13,7 @@ import { useTokenThemeManagement } from '../hooks/useTokenThemeManagement';
 import { TokenThemeEditForm } from './TokenThemeEditForm';
 import { TokenThemeGroupSection } from './TokenThemeGroupSection';
 import { computeSetCoverage } from '../../shared/domain/coverage';
-import { countNoun } from '../../shared/domain/countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 
 interface ManageTokenThemesModalProps {
   open: boolean;

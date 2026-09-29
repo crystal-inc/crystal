@@ -15,7 +15,7 @@ import {
   type UseCreateTokenSet,
 } from '../hooks';
 import { boundLayerCountForSet } from '../domain/deletionImpact';
-import { countNoun } from '../domain/countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 import { InlineRenameInput } from './InlineRenameInput';
 import { SetRow } from './SetRow';
 import type { SetRowControl } from './SetRowControl';

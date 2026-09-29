@@ -6,6 +6,7 @@ import {
   hasParts,
   hasSource,
 } from '@repo/engine/tokens';
+import { countNoun } from '@/shared/utils/countNoun';
 
 /** Convert an TokenValue to its source text representation for editing. */
 export function tokenValueToSourceText(value: TokenValue): string {
@@ -13,7 +14,7 @@ export function tokenValueToSourceText(value: TokenValue): string {
   if (hasParts(value)) {
     const parts = (value as { parts: unknown }).parts;
     if (Array.isArray(parts)) {
-      return `${parts.length} shadow${parts.length === 1 ? '' : 's'}`;
+      return countNoun(parts.length, 'shadow');
     }
     return Object.entries(parts as Record<string, unknown>)
       .filter(([, v]) => v !== undefined)

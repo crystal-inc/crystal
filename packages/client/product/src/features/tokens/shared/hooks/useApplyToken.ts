@@ -26,7 +26,7 @@ import {
   materializeTokenDrivenGeometry,
   TOKEN_GEOMETRY_PROPAGATION,
 } from '@/features/editor/core/tokens/tokenGeometryPropagation';
-import { countNoun } from '../domain/countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 import { hasPropertySource } from '../domain/hasPropertySource';
 
 export interface ApplyResult {

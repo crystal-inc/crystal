@@ -24,7 +24,7 @@ import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
-import { countNoun } from '../domain/countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 import { hasPropertySource } from '../domain/hasPropertySource';
 
 export interface UnbindResult {

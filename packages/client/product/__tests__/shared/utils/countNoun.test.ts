@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countNoun } from '@/features/tokens/shared/domain/countNoun';
+import { countNoun } from '@/shared/utils/countNoun';
 
 describe('countNoun', () => {
   it('uses the singular for exactly one and the plural otherwise', () => {
