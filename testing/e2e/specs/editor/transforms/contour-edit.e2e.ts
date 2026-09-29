@@ -12,6 +12,8 @@ describe('authored contour editing', () => {
   it('enters from the canvas and shares the panel edit with undo', async () => {
     await prepare(harness);
     await (await harness.editor.node('Editable Contour')).doubleClick();
+    await (await harness.editor.property('Add fill')).click();
+    await harness.input.keyboard.press('Meta+z');
     await (await harness.editor.property('Open path')).click();
     await (await harness.editor.property('Close path')).click();
     await harness.input.keyboard.press('Meta+z');
