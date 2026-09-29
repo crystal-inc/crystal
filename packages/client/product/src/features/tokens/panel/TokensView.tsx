@@ -1,5 +1,8 @@
 import { useState } from 'react';
+import { useTokenSets } from '@/features/editor/core/tokens';
+import { useTokenImportPicker } from '../shared/hooks';
 import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
+import { TokensEmptyState } from './empty/TokensEmptyState';
 import { TokenEditorPopover } from './editor/TokenEditorPopover';
 import { useTokenEditor } from './editor/useTokenEditor';
 import { ThemeGroupControls } from './header/ThemeGroupControls';
@@ -18,6 +21,9 @@ export function TokensView() {
   const listActions = useTokenPanelActions();
   const [query, setQuery] = useState('');
   const [themesOpen, setThemesOpen] = useState(false);
+  const tokenSets = useTokenSets();
+  const importPicker = useTokenImportPicker();
+  const hasTokens = [...tokenSets.values()].some((set) => set.tokens.size > 0);
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
@@ -28,18 +34,29 @@ export function TokensView() {
           }
         />
         <ThemeGroupControls onEditThemes={() => setThemesOpen(true)} />
-        <TokenSearchRow query={query} onQueryChange={setQuery} />
+        {hasTokens ? (
+          <TokenSearchRow query={query} onQueryChange={setQuery} />
+        ) : null}
       </div>
       {/* The list scrolls on its own below the fixed header rows. */}
       <section
         aria-label='Tokens'
         className='flex min-h-0 flex-1 flex-col overflow-y-auto pb-3'
       >
-        <TokenListPane
-          query={query}
-          editor={editor}
-          listActions={listActions}
-        />
+        {hasTokens ? (
+          <TokenListPane
+            query={query}
+            editor={editor}
+            listActions={listActions}
+          />
+        ) : (
+          <TokensEmptyState
+            onCreate={(anchor) =>
+              editor.openCreate({ type: null, prefix: null, anchor })
+            }
+            onImport={importPicker.open}
+          />
+        )}
       </section>
       {editor.target ? (
         <TokenEditorPopover
