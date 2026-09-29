@@ -59,6 +59,10 @@ export function TableHeaderRow({
       <TokenSearchInput
         query={query}
         onQueryChange={onQueryChange}
+        // A narrow panel shrinks the Columns select, not the search: without
+        // a floor the search takes the whole shortfall and collapses to its
+        // icon, because the select keeps its fixed basis.
+        className='min-w-24'
         placeholder={
           panelView.columns.kind === 'value' && setName
             ? `Search ${setName}`
