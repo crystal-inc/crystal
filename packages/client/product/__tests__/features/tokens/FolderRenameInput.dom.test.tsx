@@ -27,4 +27,21 @@ describe('FolderRenameInput', () => {
       'tone',
     );
   });
+
+  it('names itself and its failure after the caller', async () => {
+    const user = userEvent.setup();
+    render(
+      <FolderRenameInput
+        currentPath=""
+        label="New theme group name"
+        failureMessage="Could not create the theme group"
+        onCommit={async () => false}
+        onCancel={() => {}}
+      />,
+    );
+    const field = screen.getByLabelText('New theme group name');
+    await user.type(field, 'Mode');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('Could not create the theme group')).toBeTruthy();
+  });
 });

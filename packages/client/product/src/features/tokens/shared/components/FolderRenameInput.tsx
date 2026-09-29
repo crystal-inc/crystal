@@ -14,6 +14,10 @@ interface FolderRenameInputProps {
   onCommit: (newPath: string) => Promise<boolean>;
   /** Fires when the user presses Escape — parent should tear down editing. */
   onCancel: () => void;
+  /** Accessible name of the field. Default "New name". */
+  label?: string;
+  /** Shown when `onCommit` resolves false. Default "Could not rename group". */
+  failureMessage?: string;
 }
 
 const defaultParse = (input: string): ParseResult<string> => ({
@@ -32,6 +36,8 @@ export function FolderRenameInput({
   parse = defaultParse,
   onCommit,
   onCancel,
+  label = 'New name',
+  failureMessage = 'Could not rename group',
 }: FolderRenameInputProps) {
   const [draft, setDraft] = useState(currentPath);
   const [error, setError] = useState<string | null>(null);
@@ -54,12 +60,12 @@ export function FolderRenameInput({
     setSaving(false);
     if (!succeeded) {
       failedDraftRef.current = draft;
-      setError('Could not rename group');
+      setError(failureMessage);
     }
   };
   return (
     <label className="flex flex-col gap-0.5 w-full pr-3 py-1 text-label">
-      <span className="sr-only">New name</span>
+      <span className="sr-only">{label}</span>
       <input
         autoFocus
         onFocus={(e) => e.currentTarget.select()}
@@ -88,11 +94,11 @@ export function FolderRenameInput({
           }
         }}
         className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
-          error ? 'ring-1 ring-red-400/50' : ''
+          error ? 'ring-1 ring-[var(--danger)]' : ''
         }`}
       />
       {error && (
-        <span className="px-1 text-caption text-red-400/80">{error}</span>
+        <span className="px-1 text-caption text-danger">{error}</span>
       )}
     </label>
   );
