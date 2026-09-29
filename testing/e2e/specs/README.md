@@ -329,7 +329,7 @@ deterministic and no model is called.
 The suite a designer's own hands would run: found a Set, write a Token, choose a
 shape, click the Token, look at the canvas.
 
-Nine files, one question each. `authoring` is where a Set is founded and a
+Eleven files, one question each. `authoring` is where a Set is founded and a
 Token of every registered type is written through the real editor — it opens on
 the `tokens` scenario, which seeds four subject nodes and no vocabulary at all.
 Most other files open on `tokens-library`, the same four nodes with a Token of
@@ -481,7 +481,7 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
 - `TOK-INSP-001` — Clicking a field's label opens its Token picker, and a Token chosen there binds that field and sets its value.
 - `TOK-INSP-002` — Detach in the picker unbinds the field and leaves its value where the Token put it.
-- `TOK-INSP-003` — Typing `{` into a field opens the same picker with its search focused, and searching narrows it to the Token that is then bound.
+- `TOK-INSP-003` — Typing `{` into a field opens the same picker, and a Token found through its search is the one that is then bound.
 - `TOK-INSP-004` — Right-click → "Create token from value" opens the Token editor holding the field's value; creating the Token binds the field to it without changing the value.
 - `TOK-INSP-005` — A colour binds from the Tokens tab that its value opens in the colour picker.
 - `TOK-INSP-006` — The Text section's Style slot binds a whole Typography Token, and the text fields it drives report that same Token.

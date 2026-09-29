@@ -38,7 +38,6 @@ export function hasRefOrExpression(text: string): boolean {
   return containsReference(text);
 }
 
-
 /** A field number the way the numeric input displays it. */
 export function formatFieldNumber(value: number, precision: number): string {
   return precision > 0
