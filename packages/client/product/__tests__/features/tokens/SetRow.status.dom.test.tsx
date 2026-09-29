@@ -25,42 +25,43 @@ function renderRow(status: 'enabled' | 'reference-only' | 'disabled') {
 describe('SetRow status interactions', () => {
   afterEach(cleanup);
 
-  it('left-clicking the status control toggles enabled to disabled without selecting the row', async () => {
+  it('opens every status on click and writes the chosen one without selecting the row', async () => {
     const { user, onRowClick, onStatusChange } = renderRow('enabled');
 
-    await user.click(screen.getByRole('button', { name: 'Set status: Enabled' }));
-
-    expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('disabled');
-    expect(onRowClick).not.toHaveBeenCalled();
-  });
-
-  it('left-clicking the row selects only and does not change status', async () => {
-    const { user, onRowClick, onStatusChange } = renderRow('disabled');
-
-    await user.click(screen.getByRole('button', { name: /Foundation/ }));
-
-    expect(onRowClick).toHaveBeenCalledOnce();
-    expect(onStatusChange).not.toHaveBeenCalled();
-  });
-
-  it('offers Reference only from the status context menu', async () => {
-    const { user, onRowClick, onStatusChange } = renderRow('enabled');
-    const status = screen.getByRole('button', { name: 'Set status: Enabled' });
-
-    await user.pointer({ keys: '[MouseRight]', target: status });
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Reference only' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Status of Foundation: Enabled' }));
+    // The status already shown is offered but disabled (ui-kit sets `disabled`).
+    expect(screen.getByRole('menuitem', { name: 'Enabled' }).hasAttribute('disabled')).toBe(true);
+    await user.click(screen.getByRole('menuitem', { name: 'Reference only' }));
 
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('reference-only');
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
+  it('shows the short label and reaches Disabled by click', async () => {
+    const { user, onStatusChange } = renderRow('reference-only');
+    const control = screen.getByRole('button', { name: 'Status of Foundation: Reference only' });
+    expect(control.textContent).toBe('Ref');
+
+    await user.click(control);
+    await user.click(screen.getByRole('menuitem', { name: 'Disabled' }));
+
+    expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('disabled');
+  });
+
+  it('left-clicking the row selects only and does not change status', async () => {
+    const { user, onRowClick, onStatusChange } = renderRow('disabled');
+
+    await user.click(screen.getByRole('button', { name: /^Foundation/ }));
+
+    expect(onRowClick).toHaveBeenCalledOnce();
+    expect(onStatusChange).not.toHaveBeenCalled();
+  });
+
   /**
    * A row-level menu must wrap only the NAME button. A `ContextMenu` rendered
    * inside another one's trigger is read as a SUBMENU by the floating tree and
-   * never opens on right-click, which would silently remove Reference only
-   * from every surface that adds a row menu.
+   * never opens, which would silently remove every status from every surface
+   * that adds a row menu.
    */
   it('keeps the status menu reachable when a row-level menu wraps the row', async () => {
     const onStatusChange = vi.fn();
@@ -86,10 +87,9 @@ describe('SetRow status interactions', () => {
       />,
     );
 
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: screen.getByRole('button', { name: 'Set status: Enabled' }),
-    });
+    await user.click(
+      screen.getByRole('button', { name: 'Status of Foundation: Enabled' }),
+    );
     await user.click(
       await screen.findByRole('menuitem', { name: 'Reference only' }),
     );
@@ -123,7 +123,7 @@ describe('SetRow status interactions', () => {
 
     await user.pointer({
       keys: '[MouseRight]',
-      target: screen.getByRole('button', { name: /Foundation/ }),
+      target: screen.getByRole('button', { name: /^Foundation/ }),
     });
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
 

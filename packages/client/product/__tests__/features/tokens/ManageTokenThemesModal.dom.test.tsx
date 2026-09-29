@@ -98,7 +98,7 @@ describe('Manage Themes — the Set list inside the Theme form', () => {
     await openCreateForm(user);
 
     // The panel's status pill is a different question and does not appear here.
-    expect(dialog().queryByRole('button', { name: /^Set status:/ })).toBeNull();
+    expect(dialog().queryByRole('button', { name: /^Status of / })).toBeNull();
 
     const membership = dialog().getByRole('checkbox', {
       name: 'core in this Theme',
