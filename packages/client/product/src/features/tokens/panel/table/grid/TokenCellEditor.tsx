@@ -1,5 +1,4 @@
 import {
-  useId,
   useRef,
   useState,
   type FocusEvent,
@@ -69,7 +68,6 @@ export function TokenCellEditor({
     editPath: token.path,
     defaultType: null,
   });
-  const fieldId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const settled = useRef(false);
   const busy = useRef(false);
@@ -77,9 +75,16 @@ export function TokenCellEditor({
   // decide for it.
   const enterPending = useRef(false);
   const [text, setText] = useState(() => tokenValueToSourceText(token.value));
+  const summary = tokenTypeSummary(token.type);
+  const selectField = column === 'value' && summary.authoring.kind === 'select';
+
+  // The cell's one control — an input, or a Select's trigger button (which
+  // takes no id, so it is found rather than addressed).
+  const focusField = () =>
+    wrapperRef.current?.querySelector<HTMLElement>('input, button')?.focus();
 
   useMountEffect(() => {
-    wrapperRef.current?.querySelector<HTMLElement>('input, button')?.focus();
+    focusField();
   });
 
   const commit = async (move: CellDirection | null) => {
@@ -87,8 +92,10 @@ export function TokenCellEditor({
     busy.current = true;
     const result = await draft.save();
     busy.current = false;
+    // Escape or a blur may have settled the cell while the save was in flight.
+    if (settled.current) return;
     if (result.invalid || result.error !== undefined || result.conflict) {
-      document.getElementById(fieldId)?.focus();
+      focusField();
       return;
     }
     settled.current = true;
@@ -96,19 +103,38 @@ export function TokenCellEditor({
   };
 
   const cancel = () => {
-    if (settled.current) return;
+    // A save in flight decides the outcome; discarding under it would race.
+    if (settled.current || busy.current) return;
     settled.current = true;
     draft.discard();
     onDone(null);
   };
 
+  /**
+   * Whether a key belongs to the Select rather than to the cell: everything
+   * inside its open list (Escape closes only the list, Enter picks), anything
+   * on its trigger while the list is open, and Enter / Space on the closed
+   * trigger, which open it. Escape and Tab on the CLOSED trigger stay the
+   * cell's — cancel, and commit-and-move.
+   */
+  const selectOwnsKey = (target: EventTarget, key: string): boolean => {
+    if (!selectField || !(target instanceof Element)) return false;
+    if (target.closest('[role="listbox"]')) return true;
+    const trigger = target.closest('[role="combobox"]');
+    if (trigger === null) return false;
+    if (trigger.getAttribute('aria-expanded') === 'true') return true;
+    return key === 'Enter' || key === ' ';
+  };
+
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter') enterPending.current = true;
+    if (event.key === 'Enter' && !selectOwnsKey(event.target, event.key))
+      enterPending.current = true;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const enter = enterPending.current;
     enterPending.current = false;
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || selectOwnsKey(event.target, event.key))
+      return;
     if (event.key === 'Tab') {
       event.preventDefault();
       void commit(event.shiftKey ? 'backward' : 'forward');
@@ -131,12 +157,10 @@ export function TokenCellEditor({
     else cancel();
   };
 
-  const summary = tokenTypeSummary(token.type);
   let field: ReactNode;
   if (column === 'name') {
     field = (
       <input
-        id={fieldId}
         aria-label={label}
         value={draft.name}
         onChange={(event) => draft.setName(event.target.value)}
@@ -146,7 +170,6 @@ export function TokenCellEditor({
   } else if (column === 'description') {
     field = (
       <input
-        id={fieldId}
         aria-label={label}
         value={draft.description}
         placeholder='Add a description'
@@ -174,7 +197,6 @@ export function TokenCellEditor({
     const numeric = summary.authoring.kind === 'number-source';
     field = (
       <ValueSourceInput
-        id={fieldId}
         ariaLabel={label}
         text={text}
         onTextChange={(next) => {
