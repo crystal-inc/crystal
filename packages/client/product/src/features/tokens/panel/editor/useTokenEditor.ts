@@ -9,6 +9,11 @@ export type TokenEditorTarget =
       readonly anchor: DOMRect | null;
       readonly type: TokenType | null;
       readonly prefix: string | null;
+      /**
+       * The Set the caller creates into (the Table's shown Set); outranks the
+       * List filter and the last-used Set. Absent: the usual default applies.
+       */
+      readonly setId?: string | null;
     }
   | {
       readonly mode: 'edit';
@@ -32,6 +37,8 @@ export interface TokenEditorController {
     type: TokenType | null;
     prefix: string | null;
     anchor: DOMRect | null;
+    /** The Set to create into, outranking the filter and last-used Set. */
+    setId?: string | null;
   }) => Promise<void>;
   readonly openEdit: (input: {
     setId: string;

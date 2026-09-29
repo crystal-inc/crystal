@@ -75,7 +75,7 @@ describe('ThemeGroupControls', () => {
   });
 
   it('gives every Theme row the same shape — no per-row edit control', async () => {
-    // Editing Themes lives in ⋯ → Manage themes; a gear on the first row only
+    // Themes are edited in the Table; a gear on the first row only
     // made that row's control narrower than the rest.
     await renderWithDoc(<ThemeGroupControls onEditThemes={vi.fn()} />, {
       setup: (workspace) => {
