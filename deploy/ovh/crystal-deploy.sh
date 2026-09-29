@@ -180,7 +180,7 @@ migration_warning() {
   !!! work with the new schema. To return to the state before this deploy,
   !!! restore the backup taken just before the switch: see $README_HINT,
   !!! "Aktualizacja i wycofanie" (step "Wycofanie z migracją") and
-  !!! "Próbne odtworzenie" for the pg_restore / mc mirror commands.
+  !!! "Próbne odtworzenie" for the pg_restore / rclone copy commands.
 
 EOF
 }
@@ -304,7 +304,7 @@ release_sha=$(sed -n 's/^sha=//p' "$partial/RELEASE" 2>/dev/null || true)
 [ "$release_sha" = "$sha" ] || die "tarball RELEASE names '${release_sha:-nothing}', expected $sha"
 for path in apps/server/package.json apps/server/dist/main/api.js \
   packages/render-core/dist/render_core.js packages/render-core/dist/render_core.wasm \
-  deploy/ovh/compose.yaml pnpm-lock.yaml; do
+  deploy/ovh/compose.yaml deploy/ovh/garage-init.sh pnpm-lock.yaml; do
   [ -s "$partial/$path" ] || die "tarball is missing $path"
 done
 # Only a verified archive replaces a directory of the same name — which may
@@ -356,9 +356,9 @@ warn_on_drift "$sha"
 # The very first deploy also starts the data services, which updates leave
 # alone: a changed data-service definition is applied by hand, deliberately.
 if [ -z "$active" ]; then
-  log "first deploy: starting postgres, redis and minio"
-  compose "$sha" up -d --wait postgres redis minio
-  compose "$sha" run --rm minio-init
+  log "first deploy: starting postgres, redis and garage"
+  compose "$sha" up -d --wait postgres redis garage
+  bash "$RELEASES/$sha/deploy/ovh/garage-init.sh" "$COMPOSE_ENV"
 fi
 
 # f. Backup of the data the running release wrote.

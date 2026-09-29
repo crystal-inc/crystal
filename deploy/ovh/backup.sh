@@ -16,8 +16,10 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/objects"
 docker compose --env-file /etc/crystal/compose.env -f compose.yaml exec -T postgres \
   pg_dump -U crystal -d crystal -Fc >"$stage/postgres.dump"
+# Every object of the bucket, with its Content-Type and user metadata kept as
+# extended attributes (restic stores and restores them).
 docker compose --env-file /etc/crystal/compose.env -f compose.yaml run --rm --no-deps \
-  -v "$stage/objects:/export" minio-backup \
-  'mc alias set local http://minio:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc mirror local/crystal-data /export'
+  -v "$stage/objects:/export" object-backup \
+  sync --metadata garage:crystal-data /export
 restic backup "$stage" --tag crystal
 restic forget --tag crystal --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
