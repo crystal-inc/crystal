@@ -172,8 +172,8 @@ const CREDENTIALS_PLUGIN = 'plugin:crystal-credentials';
  * pair instead, so the session is a bearer token and its refresh token lives in the Keychain.
  *
  * A bare Vite preview over `http://` is an ordinary browser origin and uses cookies. The
- * bundled `native:dev` app uses `tauri://localhost` and the bearer carrier, so provider pages
- * open in the system browser and return through its worktree-specific deep link.
+ * signed `native:dev` app keeps `tauri://localhost` while Vite serves its modules, so provider pages
+ * open in the system browser and return through its slot-specific deep link.
  */
 function createSessionCarrier(
   documentLocation: Pick<Location, 'protocol'>,

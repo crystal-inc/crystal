@@ -28,6 +28,7 @@ export function AppShellTopBar({
 }: AppShellTopBarProps) {
   return (
     <header
+      data-native-window-titlebar
       className={cn(
         'relative flex shrink-0 items-center bg-app-shell pointer-events-auto',
         className,

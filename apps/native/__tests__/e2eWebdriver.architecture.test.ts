@@ -94,6 +94,8 @@ describe('test-only embedded WebDriver', () => {
                 'e2e-canvas',
                 'e2e-local-app',
                 'core:default',
+                // The E2E list REPLACES the app's, so window dragging's grant is restated.
+                'core:window:allow-start-dragging',
                 'dialog:default',
                 'fs:allow-read-file',
                 'fs:allow-write-file',
@@ -120,6 +122,7 @@ describe('test-only embedded WebDriver', () => {
               permissions: [
                 'e2e-canvas',
                 'core:default',
+                'core:window:allow-start-dragging',
                 'crystal-e2e-runtime:allow-runtime-identity',
                 'crystal-e2e-runtime:allow-capabilities',
                 'crystal-e2e-runtime:allow-perform',
