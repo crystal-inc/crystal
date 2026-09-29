@@ -38,8 +38,15 @@ From the repository root:
 pnpm native:dev
 pnpm native:ios
 pnpm native:build:macos
+pnpm native:build:hosted
 pnpm native:build:ios
 ```
+
+`pnpm native:build:hosted` builds the macOS release against the hosted API
+(`https://api.crystal.design`). Its build-time values live in
+`apps/native/hosted.env`; they are not secrets, because every one of them ends
+up in the shipped bundle. `pnpm native:build:macos` without `VITE_API_URL`
+still builds a release that talks to the local dev stack.
 
 `pnpm native:dev` runs one local **dev stack**: the API, the native Vite server
 and a development app. Stacks are numbered by slot, and slot `n` uses API port
