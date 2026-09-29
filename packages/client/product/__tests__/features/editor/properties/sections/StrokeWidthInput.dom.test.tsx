@@ -120,7 +120,10 @@ describe('StrokeInputs — width commit', () => {
     const hex = screen.getByText('#000000');
     const colorSurface = hex.closest('[style*="--panel-input-bg"]');
     const opacitySurface = opacity.closest('[style*="--panel-input-bg"]');
-    const opacityColumn = opacitySurface?.parentElement?.parentElement;
+    // The opacity field sits in its own separated column of the paint row; the
+    // field's right-click menu wraps it, so the column is found by its role in
+    // the row rather than by a fixed ancestor depth.
+    const opacityColumn = opacitySurface?.closest('.border-l');
 
     expect(visibility.parentElement).toBe(remove.parentElement);
     expect(visibility.querySelector('svg')?.getAttribute('width')).toBe('13');
@@ -129,6 +132,7 @@ describe('StrokeInputs — width commit', () => {
     expect(colorSurface).not.toBe(opacitySurface);
     expect(opacityColumn?.classList.contains('border-l')).toBe(true);
     expect(opacityColumn?.classList.contains('pl-2')).toBe(true);
+    expect(opacityColumn?.contains(colorSurface ?? null)).toBe(false);
     expect(opacitySurface?.classList.contains('[&_input]:text-left')).toBe(
       true,
     );
