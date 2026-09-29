@@ -17,3 +17,4 @@ export const Input = {
 } as const;
 
 export { useInputContext } from './context';
+export type { DragLabelActivation } from './components/DragLabel';
