@@ -20,6 +20,7 @@ import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { TokensView } from '@/features/tokens/panel';
 import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialog';
+import { chooseSetStatus } from './_setStatus';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
@@ -299,12 +300,12 @@ describe('Tokens panel — Set status propagation', () => {
 
     // Disabling `brand` hands `size.card` back to `core` — and the bound layer
     // has to follow in the same action.
-    const brandStatus = within(
+    await chooseSetStatus(
+      user,
+      'brand',
+      'Disabled',
       screen.getByRole('dialog', { name: 'Manage sets' }),
-    )
-      .getAllByRole('button', { name: /^Set status:/ })
-      .at(-1)!;
-    await user.click(brandStatus);
+    );
 
     await waitFor(() =>
       expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(

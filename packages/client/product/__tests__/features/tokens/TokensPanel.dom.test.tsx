@@ -17,6 +17,7 @@ import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialo
 import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { renderWithDoc } from '../../_test-utils';
+import { chooseSetStatus } from './_setStatus';
 import { setTestToken } from '../../_tokenTestUtils';
 
 function resetPanelStores() {
@@ -285,24 +286,15 @@ describe('Tokens panel — Token Sets', () => {
     expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('enabled');
   });
 
-  it('toggles enabled/disabled from the status control and offers Reference only', async () => {
+  it('reaches every status by click', async () => {
     const { user, doc } = await renderSetManager(seedTwoSets);
 
-    const statusControls = screen.getAllByRole('button', {
-      name: /^Set status:/,
-    });
-    await user.click(statusControls[0]!);
+    await chooseSetStatus(user, 'primitives', 'Disabled');
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('disabled'),
     );
 
-    await user.pointer({
-      keys: '[MouseRight]',
-      target: screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
-    });
-    await user.click(
-      await screen.findByRole('menuitem', { name: 'Reference only' }),
-    );
+    await chooseSetStatus(user, 'primitives', 'Reference only');
     await waitFor(() =>
       expect(doc.tokenStore.getTokenSetStatus('core')).toBe('reference-only'),
     );
@@ -318,8 +310,11 @@ describe('Tokens panel — Token Sets', () => {
     });
     expect(doc.tokenThemeStore.getActiveTokenThemes().size).toBeGreaterThan(0);
 
+    await chooseSetStatus(user, 'primitives', 'Disabled');
     await user.click(
-      screen.getAllByRole('button', { name: /^Set status:/ })[0]!,
+      within(
+        await screen.findByRole('dialog', { name: 'Change set status' }),
+      ).getByRole('button', { name: 'Change status' }),
     );
 
     await waitFor(() =>
@@ -470,7 +465,7 @@ describe('Tokens panel — effective Set status union', () => {
     await renderSetManager(seedUnion('disabled', 'enabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Enabled' }),
+      await screen.findByRole('button', { name: 'Status of core: Enabled' }),
     ).toBeTruthy();
   });
 
@@ -478,7 +473,7 @@ describe('Tokens panel — effective Set status union', () => {
     await renderSetManager(seedUnion('reference-only', 'disabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Reference only' }),
+      await screen.findByRole('button', { name: 'Status of core: Reference only' }),
     ).toBeTruthy();
   });
 
@@ -486,7 +481,7 @@ describe('Tokens panel — effective Set status union', () => {
     await renderSetManager(seedUnion('enabled', 'reference-only'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Enabled' }),
+      await screen.findByRole('button', { name: 'Status of core: Enabled' }),
     ).toBeTruthy();
   });
 
@@ -494,7 +489,7 @@ describe('Tokens panel — effective Set status union', () => {
     await renderSetManager(seedUnion('disabled', 'disabled'));
 
     expect(
-      await screen.findByRole('button', { name: 'Set status: Disabled' }),
+      await screen.findByRole('button', { name: 'Status of core: Disabled' }),
     ).toBeTruthy();
   });
 });

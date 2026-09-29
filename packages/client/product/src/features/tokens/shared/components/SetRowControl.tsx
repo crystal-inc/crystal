@@ -18,6 +18,10 @@ import type { TokenSetStatus } from '@repo/engine/tokens';
  *
  * A third surface asking a third question is a third VARIANT here, not a third
  * copy of the control.
+ *
+ * The document status is one click away in all three of its values: the pill
+ * opens a menu listing Enabled, Reference only and Disabled. The `membership`
+ * arm belongs to the Token Theme form that is being removed, and goes with it.
  */
 export type SetRowControl =
   | {
@@ -87,44 +91,111 @@ const PILL_BASE =
 const PILL_TONE: Record<TokenSetStatus, string> = {
   enabled: 'text-[var(--primary)] bg-transparent',
   'reference-only':
-    'border border-[var(--foreground-muted)] text-[var(--foreground-muted)] bg-transparent',
+    'border border-[var(--foreground-muted)] text-app-label-muted bg-transparent',
   disabled:
-    'border border-[var(--panel-separator)] text-[var(--foreground-muted)] opacity-60 bg-transparent',
+    'border border-[var(--panel-separator)] text-app-label-muted opacity-60 bg-transparent',
 };
+
+/** The one spelling of each status a person reads in a menu. */
+export const SET_STATUS_LABEL: Record<TokenSetStatus, string> = LABEL.status;
+
+/** What the 20px pill shows — the menu and the accessible name say the rest. */
+const SHORT_LABEL: Record<TokenSetStatus, string> = {
+  enabled: 'On',
+  'reference-only': 'Ref',
+  disabled: 'Off',
+};
+
+const STATUS_ORDER: readonly TokenSetStatus[] = [
+  'enabled',
+  'reference-only',
+  'disabled',
+];
+
+/**
+ * The Set's status in the document: one click opens all three (spec §6 — no
+ * status may be right-click only). Named after the SET as well as its status,
+ * so a list of Sets is a list of distinguishable controls.
+ */
+function SetStatusMenu({
+  status,
+  onChange,
+  setName,
+}: {
+  readonly status: TokenSetStatus;
+  readonly onChange: (next: TokenSetStatus) => void;
+  readonly setName: string;
+}) {
+  return (
+    // Keeps the row's drag and its own context menu out of this control.
+    <div
+      className='flex items-center'
+      onContextMenu={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <ContextMenu>
+        <ContextMenu.ButtonTrigger
+          label={`Status of ${setName}: ${SET_STATUS_LABEL[status]}`}
+          className={`${PILL_BASE} ${PILL_TONE[status]}`}
+        >
+          {SHORT_LABEL[status]}
+        </ContextMenu.ButtonTrigger>
+        <ContextMenu.Content>
+          {STATUS_ORDER.map((option) => (
+            <ContextMenu.Item
+              key={option}
+              disabled={option === status}
+              onSelect={() => onChange(option)}
+            >
+              {SET_STATUS_LABEL[option]}
+            </ContextMenu.Item>
+          ))}
+        </ContextMenu.Content>
+      </ContextMenu>
+    </div>
+  );
+}
 
 interface SetRowControlViewProps {
   readonly control: SetRowControl;
   /**
-   * The row's Set name. A membership checkbox is named after the Set it is
-   * about — every row would otherwise announce the same thing, and the name is
-   * the only part of a checkbox that says WHICH one it is.
+   * The row's Set name. Both controls are named after the Set they are about
+   * — every row would otherwise announce the same thing, and the name is the
+   * only part of the control that says WHICH one it is.
    */
   readonly setName: string;
 }
 
 /**
- * Renders one `SetRowControl`. A normal click toggles the two states a user
- * reaches for; the deliberate Reference-only state lives in the control's
- * context menu, for both questions, so the gesture is learned once.
+ * Renders one `SetRowControl`. The document status opens all three statuses on
+ * a click (`SetStatusMenu`). The membership checkbox still toggles Included /
+ * Not included on a click and keeps Reference only in its context menu, until
+ * the Token Theme form it serves is removed.
  */
 export function SetRowControlView({
   control,
   setName,
 }: SetRowControlViewProps) {
+  if (control.kind === 'status') {
+    return (
+      <SetStatusMenu
+        status={control.status}
+        onChange={control.onChange}
+        setName={setName}
+      />
+    );
+  }
+
   const { kind, status, onChange } = control;
   const toggled = status === 'enabled' ? 'disabled' : 'enabled';
 
-  // Only the NAMING differs between the two questions: a status pill announces
-  // the answer it is showing, a membership checkbox announces the Set and lets
-  // `aria-checked` carry the answer.
-  const naming =
-    kind === 'status'
-      ? { 'aria-label': `Set status: ${LABEL.status[status]}` }
-      : {
-          role: 'checkbox',
-          'aria-checked': MEMBERSHIP_CHECKED[status],
-          'aria-label': `${setName} in this Theme`,
-        };
+  // A membership checkbox announces the Set and lets `aria-checked` carry the
+  // answer.
+  const naming = {
+    role: 'checkbox',
+    'aria-checked': MEMBERSHIP_CHECKED[status],
+    'aria-label': `${setName} in this Theme`,
+  };
 
   return (
     // The row's own context menu must stay reachable: a `ContextMenu` nested
