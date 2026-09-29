@@ -16,6 +16,7 @@ import {
   prepareTokensLibrary,
   readPropertyValue,
   readTokenBinding,
+  readTokenChipLines,
   rectangleComposite,
   runTokensCase,
   selectNode,
@@ -141,7 +142,11 @@ describe('editor tokens — Set status', () => {
       await applyToken(harness, BRAND_INK);
 
       await waitForTokenBinding(harness, FILL_COLOUR, BRAND_INK);
-      await waitForPropertyValue(harness, FILL_COLOUR, librarySwatch(BRAND_INK));
+      await waitForPropertyValue(
+        harness,
+        FILL_COLOUR,
+        librarySwatch(BRAND_INK),
+      );
       expectSamePixel(
         await harness.editor.canvas.waitForNodePixel(
           TOKENS_FIXTURE.rectangle,
@@ -159,15 +164,21 @@ describe('editor tokens — Set status', () => {
       await showTokenSet(harness, RETIRED_SET);
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
 
-      // The chip is there to be clicked — a disabled Set still shows its
-      // Tokens, because the panel is where they are authored and moved. The
-      // rule is about what the click can DO.
+      // The pill is listed when the list is narrowed to its Set — dimmed and
+      // inert, because a disabled Set lends nothing — and a click leaves the
+      // fill as it was. Inert rather than disabled (it still opens its editor),
+      // so it SAYS so in its tooltip.
       // Compared against the colour the Token was WRITTEN with, not one it
       // resolves to: a disabled Set is absent from the resolution context, so
       // this Token has no resolved value — which is the rule under test.
       const before = await readPropertyValue(harness, FILL_COLOUR);
       expect(before).not.toBe(libraryAuthoredColour(OLD_INK));
 
+      expect(
+        (await readTokenChipLines(harness, OLD_INK)).some((line) =>
+          line.includes('is disabled'),
+        ),
+      ).toBe(true);
       await applyToken(harness, OLD_INK);
 
       expect(await readPropertyValue(harness, FILL_COLOUR)).toBe(before);

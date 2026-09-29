@@ -313,7 +313,7 @@ export function TokenRow({
             ? 'active:scale-95 motion-reduce:active:scale-100'
             : 'cursor-default opacity-60',
           applied
-            ? 'bg-app-inverted text-app-inverted-foreground'
+            ? 'bg-foreground text-primary-foreground'
             : 'bg-[var(--panel-input-bg)] text-[var(--foreground)]',
           unresolved && 'border-l-2 border-red-400/60 pl-2',
         )}

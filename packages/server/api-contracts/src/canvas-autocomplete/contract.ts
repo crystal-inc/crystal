@@ -128,6 +128,18 @@ export type CanvasAutocompleteRejectionReason = z.infer<
   typeof CanvasAutocompleteRejectionReasonSchema
 >;
 
+/** Low-cardinality diagnostics; never include node IDs, attribute values, or design content. */
+export const CanvasAutocompleteRejectionDetailSchema = z.enum([
+  'parse-invalid-attr',
+  'duplicate-id',
+  'missing-component-source',
+  'node-conversion',
+  'parent-conversion',
+]);
+export type CanvasAutocompleteRejectionDetail = z.infer<
+  typeof CanvasAutocompleteRejectionDetailSchema
+>;
+
 export const CanvasAutocompleteReportRequestSchema = z
   .object({
     workspaceId: z.string().min(1).max(200),
@@ -135,6 +147,7 @@ export const CanvasAutocompleteReportRequestSchema = z
     decision: CanvasAutocompleteDecisionSchema,
     /** Why the client dropped the completions (`rejected` only). */
     rejection: CanvasAutocompleteRejectionReasonSchema.optional(),
+    rejectionDetail: CanvasAutocompleteRejectionDetailSchema.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -143,6 +156,15 @@ export const CanvasAutocompleteReportRequestSchema = z
         code: 'custom',
         path: ['rejection'],
         message: 'only a rejected decision carries a rejection reason',
+      });
+    if (
+      value.rejectionDetail !== undefined &&
+      (value.decision !== 'rejected' || value.rejection !== 'invalid-attrs')
+    )
+      ctx.addIssue({
+        code: 'custom',
+        path: ['rejectionDetail'],
+        message: 'a rejection detail requires invalid-attrs',
       });
   });
 export type CanvasAutocompleteReportRequest = z.infer<

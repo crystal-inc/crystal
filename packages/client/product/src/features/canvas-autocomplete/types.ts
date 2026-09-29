@@ -1,4 +1,7 @@
-import type { CanvasAutocompleteRejectionReason } from '@repo/api-contracts';
+import type {
+  CanvasAutocompleteRejectionDetail,
+  CanvasAutocompleteRejectionReason,
+} from '@repo/api-contracts';
 import type { CrystalDocument, CrystalPatch } from '@repo/crystal-format';
 
 export type AutocompleteShape = 'insert' | 'edit';
@@ -23,6 +26,7 @@ export interface RejectedCompletion {
   readonly kind: 'rejected';
   readonly reason: RejectionReason;
   readonly detail?: string;
+  readonly diagnostic?: CanvasAutocompleteRejectionDetail;
 }
 
 export type CompletionVerdict = ValidCompletion | RejectedCompletion;

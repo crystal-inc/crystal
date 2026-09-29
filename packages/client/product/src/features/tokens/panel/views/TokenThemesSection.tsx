@@ -90,11 +90,9 @@ export function TokenThemesSection() {
     // No header and no disclosure: this is ONE row, and a section title over a
     // single control says the control's own name twice. It is also the first
     // thing in the panel, so there is nothing above it to be told apart from.
-    // `px-2` lines the Select's TEXT up with the Set names below it: a Set row
-    // sits at the Sets body's `px-1` plus its own `px-3`, and the Select adds
-    // `pl-2` of its own. Matching box edges instead would leave the two labels
-    // four pixels apart, and the label is what the eye tracks down the panel.
-    <div className='px-2 pt-2 pb-2'>
+    // Controls keep the same 12px edge inset as the section header and type
+    // glyphs, with the Select's text inset inside its control surface.
+    <div className='px-3 pt-3 pb-2'>
       <div className='flex items-center gap-2'>
         {/* Rendered even with no TokenThemes at all. The control is where TokenThemes
          *  ARE, so it stays put and reads empty rather than being replaced by a

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
-import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import { DEFAULT_CANVAS_PREFERENCES, useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 import type { ProfileRecordingHost } from '@/platform';
 
 function fakeProfileRecordingHost(): ProfileRecordingHost {
@@ -38,12 +38,13 @@ function openDevtools(): void {
 
 beforeEach(() => {
   window.localStorage.clear();
+  useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
 });
 
 afterEach(() => {
   cleanup();
   setProfilerBackend('loading');
-  useCanvasPreferencesStore.getState().setAutocompletePropagation(false);
+  useCanvasPreferencesStore.getState().setAutocompletePropagation(true);
 });
 
 describe('EditorDevtools', () => {
@@ -222,13 +223,13 @@ describe('EditorDevtools', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Autocomplete' }));
     const flag = screen.getByRole('checkbox', { name: 'Propagation (edit endpoint)' });
-    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(false);
-
-    await user.click(flag);
     expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(true);
 
     await user.click(flag);
     expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(false);
+
+    await user.click(flag);
+    expect(useCanvasPreferencesStore.getState().autocompletePropagation).toBe(true);
   });
 
   it('moves the dialog when the header is dragged', () => {

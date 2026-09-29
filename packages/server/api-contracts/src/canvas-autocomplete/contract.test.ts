@@ -186,5 +186,25 @@ describe('canvas autocomplete completion contract bounds', () => {
     expect(misplaced.error?.issues.map((issue) => issue.path)).toEqual([
       ['rejection'],
     ]);
+    const diagnosed = {
+      ...rejected,
+      rejection: 'invalid-attrs' as const,
+      rejectionDetail: 'duplicate-id' as const,
+    };
+    expect(CanvasAutocompleteReportRequestSchema.parse(diagnosed)).toEqual(
+      diagnosed,
+    );
+    expect(
+      CanvasAutocompleteReportRequestSchema.safeParse({
+        ...diagnosed,
+        rejectionDetail: 'a private node id',
+      }).success,
+    ).toBe(false);
+    expect(
+      CanvasAutocompleteReportRequestSchema.safeParse({
+        ...diagnosed,
+        rejection: 'collision',
+      }).success,
+    ).toBe(false);
   });
 });

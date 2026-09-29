@@ -38,7 +38,7 @@ describe('editor tokens — component instance ownership', () => {
       await waitForPropertyValue(harness, 'Opacity', '50');
 
       const form = await openTokenForm(harness, OPACITY);
-      await (await form.property('Value')).setValue('0.7');
+      await (await form.property('Value')).typeValue('0.7');
       await saveTokenForm(form);
       await waitForPropertyValue(harness, 'Opacity', '70');
 

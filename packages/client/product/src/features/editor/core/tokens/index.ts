@@ -20,3 +20,4 @@ export {
   type TokenByIdLookup,
   TokenEditPreconditionError,
 } from './useTokens';
+export { useTokenSetFilter, type TokenSetFilter } from './useTokenSetFilter';

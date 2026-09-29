@@ -64,10 +64,9 @@ describe('native composition root', () => {
 
   it('imports the product and installs the native host before rendering', () => {
     expect(source).toContain("from '@repo/product/ProductApp'");
-    expect(source).toContain('installClientHost(createNativeHost())');
-    expect(source.indexOf('installClientHost(createNativeHost())')).toBeLessThan(
-      source.indexOf('createRoot('),
-    );
+    const installHost = /installClientHost\(\s*createNativeHost\(/.exec(source);
+    expect(installHost).not.toBeNull();
+    expect(installHost!.index).toBeLessThan(source.indexOf('createRoot('));
     expect(source).toContain('composition={nativeProductComposition}');
     expect(source).not.toContain('@native-target');
   });

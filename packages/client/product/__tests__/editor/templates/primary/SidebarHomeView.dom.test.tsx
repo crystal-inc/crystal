@@ -4,12 +4,14 @@ import {
   act,
   cleanup,
   fireEvent,
+  render,
   screen,
   within,
 } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { sceneTargetKey } from '@repo/engine/scene';
 import { layerRowIndent } from '@/features/editor/ui/layers/layerRowMetrics';
 import { renderWithDoc } from '../../../_test-utils';
@@ -186,14 +188,23 @@ describe('SidebarHomeView', () => {
     expect(stack.style.gap).toBe('6px');
   });
 
-  it('uses the Colors icon for the Tokens action', async () => {
+  it('uses the Token glyph for the Tokens action', async () => {
     await renderView();
 
+    // The Token glyph everywhere a Token is named (SelectPoint3d): drawn here
+    // exactly as the icon draws itself.
     const tokens = screen.getByRole('button', { name: 'Tokens' });
-    const paths = tokens.querySelectorAll('svg path');
+    const glyph = document.createElement('div');
+    render(<SelectPoint3d />, { container: glyph });
+    const expected = [...glyph.querySelectorAll('svg path')].map((path) =>
+      path.getAttribute('d'),
+    );
+    const actual = [...tokens.querySelectorAll('svg path')].map((path) =>
+      path.getAttribute('d'),
+    );
 
-    expect(paths).toHaveLength(6);
-    expect(paths[0]?.getAttribute('d')).toContain('M20.5096 9.54');
+    expect(expected.length).toBeGreaterThan(0);
+    expect(actual).toEqual(expected);
   });
 
   it('matches the New task label tone to the zoom percentage', async () => {
