@@ -38,12 +38,22 @@ export function ThemeColumnsTable({
   const model = useThemeColumns(groupId);
   const sets = useTokenSets();
 
+  // The Value mode's search (`matchesTokenQuery`): a literal, case-insensitive
+  // substring of the path or the value. A row here has one value per Theme, so
+  // it matches when ANY column's resolved text does — what the user reads.
   const needle = query.trim().toLowerCase();
   const allRows = model?.rows ?? [];
   const rows =
     needle === ''
       ? allRows
-      : allRows.filter((row) => row.path.toLowerCase().includes(needle));
+      : allRows.filter(
+          (row) =>
+            row.path.toLowerCase().includes(needle) ||
+            row.cells.some(
+              (cell) =>
+                cell.face?.text.toLowerCase().includes(needle) ?? false,
+            ),
+        );
   const columns = model?.columns ?? [];
   const columnIds = columns.map((column) => column.themeId);
 
