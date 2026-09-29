@@ -19,6 +19,7 @@ import { tokenTypeSummary } from '../../../shared/domain/tokenAuthoring';
 import { useTokenDraft } from '../../../shared/hooks';
 import type { CellDirection } from '../domain/tableNavigation';
 import { CELL_INPUT } from './cellStyles';
+import { selectOwnsKey } from './selectOwnsKey';
 
 export type EditableCellColumn = 'name' | 'value' | 'description';
 
@@ -110,30 +111,18 @@ export function TokenCellEditor({
     onDone(null);
   };
 
-  /**
-   * Whether a key belongs to the Select rather than to the cell: everything
-   * inside its open list (Escape closes only the list, Enter picks), anything
-   * on its trigger while the list is open, and Enter / Space on the closed
-   * trigger, which open it. Escape and Tab on the CLOSED trigger stay the
-   * cell's — cancel, and commit-and-move.
-   */
-  const selectOwnsKey = (target: EventTarget, key: string): boolean => {
-    if (!selectField || !(target instanceof Element)) return false;
-    if (target.closest('[role="listbox"]')) return true;
-    const trigger = target.closest('[role="combobox"]');
-    if (trigger === null) return false;
-    if (trigger.getAttribute('aria-expanded') === 'true') return true;
-    return key === 'Enter' || key === ' ';
-  };
+  /** Keys the cell's own Select owns (see `selectOwnsKey`). */
+  const selectHasKey = (target: EventTarget, key: string): boolean =>
+    selectField && selectOwnsKey(target, key);
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter' && !selectOwnsKey(event.target, event.key))
+    if (event.key === 'Enter' && !selectHasKey(event.target, event.key))
       enterPending.current = true;
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const enter = enterPending.current;
     enterPending.current = false;
-    if (event.defaultPrevented || selectOwnsKey(event.target, event.key))
+    if (event.defaultPrevented || selectHasKey(event.target, event.key))
       return;
     if (event.key === 'Tab') {
       event.preventDefault();
