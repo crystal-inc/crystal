@@ -104,10 +104,19 @@ export class LocalWorkspacePreviewRepository
     this.assertActive();
     const result = await this.updateAuthority(input.workspaceId, (current) => {
       const existing = current ? normalizeExpiredLease(current, input.at) : null;
+      // The version includes the baked background. A previous appearance's
+      // asset must not be relabelled as the new version while it is repaired.
+      const appearanceChanged =
+        existing !== null && existing.rendererVersion !== input.rendererVersion;
+      const obsoleteReference = appearanceChanged ? existing.reference : null;
       if (existing && samePreviewTarget(existing, input)) {
         return {
           manifest: existing,
-          result: { manifest: existing, changed: existing !== current },
+          result: {
+            manifest: existing,
+            changed: existing !== current,
+            obsoleteReference,
+          },
         };
       }
       const next = decodeWorkspacePreviewManifest({
@@ -119,15 +128,24 @@ export class LocalWorkspacePreviewRepository
         targetRevision: input.sourceRevision,
         renderedRevision: existing?.renderedRevision ?? null,
         firstPageId: input.firstPageId,
-        reference: existing?.reference ?? null,
+        reference: appearanceChanged ? null : existing?.reference ?? null,
         status: 'stale',
         generatedAt: existing?.generatedAt ?? null,
         lastFailureAt: existing?.lastFailureAt ?? null,
         lease: null,
       });
-      return { manifest: next, result: { manifest: next, changed: true } };
+      return {
+        manifest: next,
+        result: { manifest: next, changed: true, obsoleteReference },
+      };
     });
     if (result.changed) this.emitInvalidation(input.workspaceId);
+    const obsoleteAssetKey = result.obsoleteReference
+      ? assetKeyFromReference(result.obsoleteReference)
+      : null;
+    if (obsoleteAssetKey) {
+      await this.values.delete(obsoleteAssetKey).catch(() => undefined);
+    }
     return result.manifest;
   }
 
