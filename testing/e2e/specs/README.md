@@ -396,8 +396,8 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-TARGET-010` — A number Token chosen for the bottom-left corner binds that corner and leaves the dimension Token on the bottom-right corner where it was.
 - `TOK-TARGET-011` — A dimension Token chosen under Sizing → Width binds the width and leaves the height unbound.
 - `TOK-TARGET-012` — A number Token chosen under Sizing → Height binds the height and leaves the dimension Token on the width where it was.
-- `TOK-TARGET-013` — A dimension Token chosen for X binds the horizontal position and leaves Y unbound.
-- `TOK-TARGET-014` — A number Token chosen for Y binds the vertical position and leaves the dimension Token on X where it was.
+- `TOK-TARGET-013` — Position is never a Token target: a dimension Token's menu on a rectangle offers its lengths (Width among them) but no X, and X publishes no Token binding.
+- `TOK-TARGET-014` — The same boundary for the other umbrella and axis: a number Token's menu offers Rotation but no Y, and Y publishes no Token binding.
 - `TOK-TARGET-015` — A number Token chosen for Rotation turns the rectangle to the Token's angle.
 - `TOK-TARGET-016` — An opacity Token chosen for the layer opacity binds the layer itself, and the fill opacity bound earlier stays bound.
 - `TOK-TARGET-017` — A dimension Token chosen under Spacing → Gap binds the gap between children.
@@ -425,13 +425,13 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-TARGET-039` — A colour Token chosen for Shadow Color colours the shadow.
 - `TOK-DEF-001` — Clicking a colour Token paints the layer's FIRST fill; the second fill and the stroke keep the colours they had, and the canvas shows the Token's colour composited under the 20% white fill above it.
 - `TOK-DEF-002` — Clicking a border-radius Token rounds all four corners at once and does not touch the layer's size; the rounded corner really repaints on canvas.
-- `TOK-DEF-003` — Clicking a sizing Token sets BOTH width and height from the one Token, and does not move the layer; the seeded size is smaller than the shape, so the box the renderer reports really shrinks and the shape is still painted inside it.
+- `TOK-DEF-003` — Clicking a sizing Token sets BOTH width and height from the one Token, and does not move the layer — X keeps its value and, being no Token target, publishes no binding; the seeded size is smaller than the shape, so the box the renderer reports really shrinks and the shape is still painted inside it.
 - `TOK-DEF-004` — Clicking a stroke-width Token sets the width of EVERY stroke on the layer, not just the first, and leaves stroke opacity alone.
 - `TOK-DEF-005` — Clicking a stroke Token writes the whole border — its colour and its width together — and leaves stroke opacity alone.
 - `TOK-DEF-006` — Clicking an opacity Token dims the whole layer, not one of its fills.
-- `TOK-DEF-007` — Clicking a number Token sets the layer's width, and never its position.
-- `TOK-DEF-008` — Clicking a dimension Token sets the layer's width, and never its position.
-- `TOK-DEF-009` — Clicking a spacing Token on an auto-layout frame sets the gap between its children, not the frame's own position or size.
+- `TOK-DEF-007` — Clicking a number Token sets the layer's width, and never its position: Y keeps its value and publishes no Token binding.
+- `TOK-DEF-008` — Clicking a dimension Token sets the layer's width, and never its position: Y keeps its value and publishes no Token binding.
+- `TOK-DEF-009` — Clicking a spacing Token on an auto-layout frame sets the gap between its children, not the frame's own size, and the frame's X keeps its value with no Token binding.
 - `TOK-DEF-010` — Clicking a shadow Token writes the whole drop shadow — colour, both offsets, blur and spread — and does not touch the layer's size.
 - `TOK-DEF-011` — Clicking a font-size Token sets the text size, not its line height.
 - `TOK-DEF-012` — Clicking a letter-spacing Token sets the space between glyphs, not the space between lines.
@@ -440,13 +440,16 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-DEF-015` — Clicking a text-case Token sets the case, and leaves decoration as it was.
 - `TOK-DEF-016` — Clicking a text-decoration Token sets the decoration, and does not reach the line height.
 - `TOK-DEF-017` — Clicking a typography Token writes every text field at once, taking over even the fields that already named a Token of their own.
-- `TOK-DEF-018` — Clicking a spacing Token on a layer with NO auto-layout applies nothing: there is no distance between children to set, so the layer keeps its bindings and does not slide sideways.
+- `TOK-DEF-018` — Clicking a spacing Token on a layer with NO auto-layout applies nothing: there is no distance between children to set, so the layer does not move — X and Y keep their values and publish no Token binding.
+
+Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: position is never a Token target.
+
 - `TOK-SCOPE-001` — A colour Token offers every paint slot the shape has — each of its two fills separately, and its stroke — and never an opacity.
-- `TOK-SCOPE-002` — A number Token offers every numeric property of an auto-layout frame — its size, its gap and paddings, its corners, its position, its rotation and the opacities — grouped under Sizing / Spacing / Border radius so thirty entries stay readable.
-- `TOK-SCOPE-003` — A dimension Token offers the same lengths on that frame but neither its rotation nor any opacity: an angle and a ratio are not lengths.
+- `TOK-SCOPE-002` — A number Token offers every numeric property of an auto-layout frame — its size, its gap and paddings, its corners, its rotation and the opacities, but never its position — grouped under Sizing / Spacing / Border radius so the entries stay readable.
+- `TOK-SCOPE-003` — A dimension Token offers the same lengths on that frame but neither its rotation nor any opacity: an angle and a ratio are not lengths, and position is no Token target at all.
 - `TOK-SCOPE-004` — An opacity Token offers the layer's own opacity and one per paint slot, and refuses the width the same shape offers a dimension Token.
-- `TOK-SCOPE-005` — A sizing Token offers a laid-out item's width, height and its four min/max bounds, and refuses the position the same item offers a dimension Token.
-- `TOK-SCOPE-006` — A spacing Token offers a frame's gap, its four paddings and its position, and refuses the width the same frame offers a dimension Token.
+- `TOK-SCOPE-005` — A sizing Token offers a laid-out item's width, height and its four min/max bounds, and refuses the corner radius the same item offers a dimension Token.
+- `TOK-SCOPE-006` — A spacing Token offers a frame's gaps and its four paddings, and refuses the width the same frame offers a dimension Token.
 - `TOK-SCOPE-007` — A border-radius Token offers the shared corner plus the four individual ones, and refuses the width the same shape offers a dimension Token.
 - `TOK-SCOPE-008` — A stroke-width Token offers the stroke's own width, and refuses the shape's width — two lengths on one shape, and the type means only one of them.
 - `TOK-SCOPE-009` — A font-size Token offers the font size alone, and refuses the line height the same text offers a dimension Token.
