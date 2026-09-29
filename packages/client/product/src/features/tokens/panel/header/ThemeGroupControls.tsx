@@ -79,8 +79,8 @@ function ThemeRow({ row, onChoose }: ThemeRowProps) {
  * group — a segmented control up to three Themes, a select beyond — collapsed
  * into one summary row that opens the same rows in a popover once there are
  * four or more groups. With no Themes, one quiet "Themes · Set up themes" row
- * in the same grid opens Theme management — never a dead select. Editing
- * existing Themes lives in `⋯ → Manage themes`.
+ * in the same grid asks for Theme management (the Table's Themes area) —
+ * never a dead select. Existing Themes are edited there too.
  */
 export function ThemeGroupControls({
   onEditThemes,

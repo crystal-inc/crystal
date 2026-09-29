@@ -20,12 +20,12 @@ import {
   applyToken,
   applyTokenFromMenu,
   authorToken,
+  authorTokenTheme,
   createTokenSet,
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
   openTokenForm,
-  openTokenThemeManager,
   prepareTokensLibrary,
   prepareTokensScenario,
   readPropertyValue,
@@ -81,8 +81,6 @@ const DELETE_TOKEN_DIALOG = 'Delete Token';
 /** The Token colour picker, as the Token form names its two controls. */
 const EDIT_TOKEN_COLOR = 'Edit token color';
 const HEX_COLOR = 'Hex color';
-
-const SAVE = 'Save';
 
 /** The seeded `Rectangle`'s colour properties and box, as the panel reports them. */
 const SEEDED_RECTANGLE = {
@@ -285,39 +283,6 @@ async function makeFirstFillGradient(harness: Harness): Promise<void> {
     harness.target,
     harness.automationProfile,
     'Color picker',
-  );
-}
-
-// ── Themes ──────────────────────────────────────────────────────────────────
-
-/**
- * Author one Theme that enables exactly one Set, through the real Themes UI.
- *
- * A Theme Group is created by NAMING one — typing a name that does not exist
- * yet makes it, typing one that does joins it — which is why both Themes below
- * are written with the same Group name and end up exclusive of each other.
- *
- * The Set rows are cycled `enabled → reference-only → disabled`, and every Set
- * a Theme has never been told about reads as `disabled`, so one press on a
- * fresh row is what turns it on.
- */
-async function authorTheme(
-  harness: Harness,
-  theme: Readonly<{ group: string; name: string; enables: string }>,
-): Promise<void> {
-  const manager = harness.editor.dialog('Manage themes');
-  await manager.waitForOpen();
-  await (await harness.editor.property('New Theme')).click();
-  await (await manager.property('Theme Group')).setValue(theme.group);
-  await (await manager.property('Theme name')).setValue(theme.name);
-  await (await manager.property(theme.enables)).click();
-  await (await harness.editor.property(SAVE)).click();
-  // The form is gone before the next Theme starts — otherwise a second
-  // "New Theme" could land on a form the first one has not finished closing.
-  await waitForAbsentByAccessibleName(
-    harness.target,
-    harness.automationProfile,
-    'Theme Group',
   );
 }
 
@@ -629,19 +594,18 @@ describe('editor tokens — edge cases', () => {
         value: '#0000FF',
       });
 
-      await openTokenThemeManager(harness);
-      await authorTheme(harness, {
+      // One Group, two Themes: naming the same Group twice is what makes the
+      // two exclusive of each other.
+      await authorTokenTheme(harness, {
         group: 'Mode',
         name: 'First',
-        enables: 'Brand A',
+        enables: ['Brand A'],
       });
-      await authorTheme(harness, {
+      await authorTokenTheme(harness, {
         group: 'Mode',
         name: 'Second',
-        enables: 'Brand B',
+        enables: ['Brand B'],
       });
-      await harness.input.keyboard.press('Escape');
-      await harness.editor.dialog('Manage themes').waitForClosed();
 
       await activateTokenThemes(harness, ['Second']);
 

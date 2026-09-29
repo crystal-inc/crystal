@@ -13,6 +13,7 @@ import {
   CONTROL_ROW_INSET,
   RIGHT_PANEL_MODULE_RADIUS,
 } from '@/shared/app-shell';
+import { useTokensPanelView } from '@/features/editor/core/tokens';
 import {
   useActiveSetApplicableTokens,
   type ActiveSetEmptyReason,
@@ -139,6 +140,7 @@ export function CanvasTokensModule({
   const { setName, tokens, applicable, emptyReason } =
     useActiveSetApplicableTokens();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { requestThemes } = useTokensPanelView();
   const settingsDismissHold = useDismissHoldOwner();
   const [settingsTrigger, setSettingsTrigger] = useState<HTMLDivElement | null>(
     null,
@@ -308,7 +310,15 @@ export function CanvasTokensModule({
              *  card, so answering it is an outside press; it holds the card
              *  open until it has been answered. */}
             <DismissHoldContext value={settingsDismissHold.hold}>
-              <CanvasTokenSettings />
+              <CanvasTokenSettings
+                onEditThemes={() => {
+                  // Themes are edited in the panel's Table: ask for its Themes
+                  // area, then open the panel it lives in.
+                  setSettingsOpen(false);
+                  requestThemes();
+                  onOpenPanel();
+                }}
+              />
             </DismissHoldContext>
           </FloatingContainer>
         </Popover>
