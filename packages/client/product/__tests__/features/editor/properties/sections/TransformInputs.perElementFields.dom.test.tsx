@@ -415,14 +415,16 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
   });
 
   it.each([
-    { label: 'X', movementX: 17 },
-    { label: 'Y', movementX: -13 },
-    { label: 'W', movementX: 29 },
-    { label: 'H', movementX: 23 },
-    { label: 'Rotation', movementX: 19 },
+    // A bindable field's label slot is its Token binding button, so its input
+    // is named by the field (`Width`), not by the label glyph (`W`).
+    { label: 'X', name: 'X', movementX: 17 },
+    { label: 'Y', name: 'Y', movementX: -13 },
+    { label: 'W', name: 'Width', movementX: 29 },
+    { label: 'H', name: 'Height', movementX: 23 },
+    { label: 'Rotation', name: 'Rotation', movementX: 19 },
   ])(
     '$label scrub previews and commits one identical local box under an affine parent',
-    async ({ label, movementX }) => {
+    async ({ label, name, movementX }) => {
       await withPointerLockStubbed(async () => {
         const rendered = await renderWithDoc(<div />);
         const graph = rendered.doc.getPages()[0]!.sceneGraph;
@@ -467,7 +469,7 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
           />,
         );
 
-        const input = screen.getByLabelText(label) as HTMLInputElement;
+        const input = screen.getByLabelText(name) as HTMLInputElement;
         fireEvent.pointerDown(scrubLabelFor(input));
         act(() => {
           window.dispatchEvent(new MouseEvent('mousemove', { movementX }));
@@ -559,7 +561,7 @@ describe('TransformInputs — parent-local affine scrub contract', () => {
         />,
       );
 
-      const input = screen.getByLabelText('W') as HTMLInputElement;
+      const input = screen.getByLabelText('Width') as HTMLInputElement;
       fireEvent.pointerDown(scrubLabelFor(input));
       act(() =>
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 12 })),

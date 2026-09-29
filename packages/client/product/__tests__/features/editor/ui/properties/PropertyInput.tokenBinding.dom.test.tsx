@@ -1,0 +1,247 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { PropertyInput } from '@/features/editor/ui/properties/inputs';
+import { renderWithDoc } from '../../../../_test-utils';
+import { addTestSet, getTestToken } from '../../../../_tokenTestUtils';
+
+const WIDTH = { kind: 'transform', field: 'width' } as const;
+
+async function setup() {
+  const { doc } = await renderWithDoc(<div />, {
+    setup: (d) =>
+      addTestSet(d.tokenStore, {
+        id: 'core',
+        name: 'Core',
+        tokens: {
+          'size.md': { name: 'size.md', type: 'sizing', value: { type: 'sizing', source: '120' } },
+          'size.lg': { name: 'size.lg', type: 'sizing', value: { type: 'sizing', source: '240' } },
+        },
+      }),
+  });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 70, rotation: 0 },
+  });
+  page.sceneGraph.addNode(rect);
+  cleanup();
+  return { doc, page, rect };
+}
+
+function WidthField({
+  doc,
+  nodeId,
+  mixed,
+}: {
+  doc: WorkspaceDoc;
+  nodeId: string;
+  mixed?: boolean;
+}) {
+  const node = useSceneNode(nodeId);
+  return (
+    <PropertyInput
+      nodeId={nodeId}
+      target={WIDTH}
+      label='W'
+      ariaLabel='Width'
+      value={node?.components.transform.width ?? 0}
+      mixed={mixed}
+      onChange={(width) =>
+        doc.getPages()[0]!.sceneGraph.updateComponent(nodeId, 'transform', { width })
+      }
+    />
+  );
+}
+
+function renderWidth(doc: WorkspaceDoc, nodeId: string, mixed = false) {
+  render(
+    <WorkspaceDocProvider value={doc}>
+      <WidthField doc={doc} nodeId={nodeId} mixed={mixed} />
+    </WorkspaceDocProvider>,
+  );
+  return userEvent.setup();
+}
+
+const slot = () => screen.getByRole('button', { name: 'Token binding: Width' });
+const source = (doc: WorkspaceDoc, id: string) =>
+  doc.getPages()[0]!.sceneGraph.getNode(id)?.components.valueSources?.sources['transform:width'];
+const width = (doc: WorkspaceDoc, id: string) =>
+  doc.getPages()[0]!.sceneGraph.getNode(id)?.components.transform.width;
+
+describe('PropertyInput — Token binding from the field', () => {
+  beforeEach(() => {
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    Document.prototype.exitPointerLock = vi.fn();
+  });
+  afterEach(cleanup);
+
+  it('the label slot is the one binding control, showing "W" at rest', async () => {
+    const { doc, rect } = await setup();
+    renderWidth(doc, rect.id);
+    expect(screen.getAllByRole('button', { name: 'Token binding: Width' })).toHaveLength(1);
+    expect(slot().getAttribute('value')).toBe('unbound');
+    expect(slot().textContent).toContain('W');
+    expect(screen.getByRole('textbox', { name: 'Width' })).toBeTruthy();
+  });
+
+  it('clicking the label slot opens the picker and a Token binds the field', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+
+    await user.click(slot());
+    const picker = await screen.findByRole('dialog', { name: 'Token picker' });
+    await user.click(within(picker).getByRole('button', { name: 'size.lg' }));
+
+    await waitFor(() => expect(width(doc, rect.id)).toBe(240));
+    expect(source(doc, rect.id)).toMatchObject({ source: '{size.lg}' });
+    expect(slot().getAttribute('value')).toBe('size.lg');
+    const pill = screen.getByRole('button', { name: 'Change token for Width' });
+    expect(pill.textContent).toBe('lg');
+    expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
+  });
+
+  it('dragging the label slot scrubs and does not open the picker', async () => {
+    const { doc, rect } = await setup();
+    renderWidth(doc, rect.id);
+
+    fireEvent.pointerDown(slot());
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
+      window.dispatchEvent(new MouseEvent('mouseup'));
+    });
+    fireEvent.click(slot());
+
+    await waitFor(() => expect(width(doc, rect.id)).toBe(106));
+    expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
+  });
+
+  it('typing { as the first edit opens the picker with the search focused', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
+
+    await user.click(input);
+    await user.type(input, '{{');
+
+    const picker = await screen.findByRole('dialog', { name: 'Token picker' });
+    const search = within(picker).getByRole('searchbox', { name: 'Search tokens' });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    await user.keyboard('lg');
+    await user.click(within(picker).getByRole('button', { name: 'size.lg' }));
+    await waitFor(() => expect(source(doc, rect.id)).toMatchObject({ source: '{size.lg}' }));
+    expect(input.value).toBe('240');
+  });
+
+  it('closing the picker a { opened leaves the field as it was and commits nothing', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
+    const updates = vi.fn();
+    doc.ydoc.on('update', updates);
+
+    await user.click(input);
+    await user.type(input, '{{');
+    await screen.findByRole('dialog', { name: 'Token picker' });
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull(),
+    );
+    // Outlast the input's debounced blur-commit.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 250)));
+
+    doc.ydoc.off('update', updates);
+    expect(updates).not.toHaveBeenCalled();
+    expect(source(doc, rect.id)).toBeUndefined();
+    expect(width(doc, rect.id)).toBe(100);
+    expect(input.value).toBe('100');
+  });
+
+  it('a { typed after other edits keeps the inline reference autocomplete', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
+
+    await user.click(input);
+    await user.type(input, '+2{{');
+
+    expect(input.value).toBe('100+2{');
+    expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('right-click → Create token from value opens the editor holding the value and binds what it creates', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('textbox', { name: 'Width' }) });
+    await user.click(await screen.findByRole('menuitem', { name: 'Create token from value' }));
+    const editor = await screen.findByRole('dialog', { name: 'New Token' });
+    expect((within(editor).getByLabelText('Value') as HTMLInputElement).value).toBe('100');
+    await waitFor(() => expect(document.activeElement).toBe(within(editor).getByLabelText('Name')));
+    await user.keyboard('size.custom');
+    await user.click(within(editor).getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => expect(source(doc, rect.id)).toMatchObject({ source: '{size.custom}' }));
+    expect(getTestToken(doc.tokenStore, 'core', 'size.custom')?.value).toEqual({
+      type: 'sizing',
+      source: '100',
+    });
+    expect(width(doc, rect.id)).toBe(100);
+  });
+
+  it('a mixed field offers no create-from-value and copies nothing', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id, true);
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('textbox', { name: 'Width' }) });
+    expect(
+      ((await screen.findByRole('menuitem', { name: 'Create token from value' })) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((screen.getByRole('menuitem', { name: 'Copy value' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('menuitem', { name: 'Bind token…' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('the pill\'s ✕ detaches and keeps the value', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    await user.click(slot());
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Token picker' })).getByRole('button', { name: 'size.lg' }),
+    );
+    await waitFor(() => expect(width(doc, rect.id)).toBe(240));
+
+    await user.click(screen.getByRole('button', { name: 'Detach token from Width' }));
+
+    await waitFor(() => expect(source(doc, rect.id)).toBeUndefined());
+    expect(width(doc, rect.id)).toBe(240);
+    expect(slot().getAttribute('value')).toBe('unbound');
+  });
+
+  it('a field that disables binding keeps its plain label and no binding control', async () => {
+    const { doc, rect } = await setup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={rect.id}
+          target={{ kind: 'transform', field: 'x' }}
+          label='X'
+          value={0}
+          onChange={() => {}}
+          showUnboundTokenPicker={false}
+        />
+      </WorkspaceDocProvider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Token binding: X' })).toBeNull();
+    expect(screen.getByText('X').tagName).toBe('LABEL');
+  });
+});
