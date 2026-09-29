@@ -123,6 +123,26 @@ describe('<Input.DragLabel activation>', () => {
     expect(onActivate).toHaveBeenCalledTimes(1);
   });
 
+  it('Escape while a press is armed abandons it: the release click does not activate', () => {
+    const onActivate = vi.fn();
+    const onChange = vi.fn();
+    render(<Field onActivate={onActivate} onChange={onChange} />);
+
+    fireEvent.pointerDown(slot());
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    fireEvent.click(slot());
+    expect(onActivate).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+
+    // The next clean press is a click again.
+    fireEvent.pointerDown(slot());
+    act(() => window.dispatchEvent(new MouseEvent('mouseup')));
+    fireEvent.click(slot());
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
   it('a mixed field never scrubs but still activates', () => {
     const onActivate = vi.fn();
     const onChange = vi.fn();
