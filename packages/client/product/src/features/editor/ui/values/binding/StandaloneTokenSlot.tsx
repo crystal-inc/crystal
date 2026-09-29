@@ -32,6 +32,7 @@ export function StandaloneTokenSlot({
     <>
       <TokenLabelSlot
         binding={field}
+        triggerRef={field.triggerRef}
         fieldLabel={fieldLabel}
         idle={idle}
         focusable

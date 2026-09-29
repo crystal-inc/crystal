@@ -57,7 +57,7 @@ export function TokenDraftField({
       >
         <div ref={rowRef}>
           <InputRow className='group'>
-            <TokenLabelSlot binding={field} fieldLabel={fieldLabel} idle={label} />
+            <TokenLabelSlot binding={field} triggerRef={field.triggerRef} fieldLabel={fieldLabel} idle={label} />
             <div className='relative flex min-w-0 flex-1 items-center'>
               {renderInput(pill === null ? 'peer' : 'peer opacity-0 focus:opacity-100')}
               {pill === null ? null : (

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, type Ref } from 'react';
 import { cn } from '../../../utils/cn';
 import { LabelSlotButton } from '../../LabelSlotButton';
 import { useInputContext } from '../context';
@@ -18,9 +18,11 @@ interface DragLabelProps {
   children?: ReactNode;
   htmlFor?: string;
   activation?: DragLabelActivation;
+  /** The activation slot's button, e.g. for a popover it opened to return focus to. */
+  triggerRef?: Ref<HTMLButtonElement>;
 }
 
-export function DragLabel({ children, htmlFor, activation }: DragLabelProps) {
+export function DragLabel({ children, htmlFor, activation, triggerRef }: DragLabelProps) {
   const { state, actions } = useInputContext();
   // The cursor tracks whether a drag can DO anything, not merely whether one is
   // wired up: `Provider` refuses to start a scrub on a MIXED field (there is no
@@ -32,6 +34,7 @@ export function DragLabel({ children, htmlFor, activation }: DragLabelProps) {
   if (activation) {
     return (
       <LabelSlotButton
+        ref={triggerRef}
         ariaLabel={activation.ariaLabel}
         value={activation.value}
         title={activation.title}

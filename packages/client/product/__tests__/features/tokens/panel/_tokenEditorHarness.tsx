@@ -18,6 +18,8 @@ export function createTarget(
     prefix: null,
     value: null,
     onCreated: null,
+    returnFocus: null,
+
     ...input,
   };
 }

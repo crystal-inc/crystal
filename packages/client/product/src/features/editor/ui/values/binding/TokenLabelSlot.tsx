@@ -1,10 +1,12 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { LabelSlotButton } from '@repo/ui-kit/inputs/LabelSlotButton';
 import type { FieldTokenBinding } from './useFieldTokenBinding';
 
 interface TokenLabelSlotProps {
   readonly binding: FieldTokenBinding;
+  /** The binding's `triggerRef`: where its create editor returns focus. */
+  readonly triggerRef: Ref<HTMLButtonElement>;
   /** The property's name, as the readout `Token binding: <field>` says it. */
   readonly fieldLabel: string;
   /** What the slot shows at rest: the field's label, or a muted glyph. */
@@ -17,6 +19,7 @@ interface TokenLabelSlotProps {
 /** A field's label slot as its binding control, for fields outside `Input`. */
 export function TokenLabelSlot({
   binding,
+  triggerRef,
   fieldLabel,
   idle,
   focusable,
@@ -25,6 +28,7 @@ export function TokenLabelSlot({
   const bound = binding.boundPath;
   return (
     <LabelSlotButton
+      ref={triggerRef}
       ariaLabel={`Token binding: ${fieldLabel}`}
       value={bound ?? 'unbound'}
       idle={idle}

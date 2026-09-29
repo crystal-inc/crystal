@@ -1,4 +1,4 @@
-import type { MouseEvent, PointerEvent, ReactNode } from 'react';
+import type { MouseEvent, PointerEvent, ReactNode, Ref } from 'react';
 import { cn } from '../utils/cn';
 
 export interface LabelSlotButtonProps {
@@ -19,6 +19,8 @@ export interface LabelSlotButtonProps {
   readonly focusable?: boolean;
   readonly title?: string;
   readonly className?: string;
+  /** The slot's button, e.g. for a popover it opened to return focus to. */
+  readonly ref?: Ref<HTMLButtonElement>;
   readonly onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
   readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 }
@@ -40,11 +42,13 @@ export function LabelSlotButton({
   focusable = false,
   title,
   className,
+  ref,
   onPointerDown,
   onClick,
 }: LabelSlotButtonProps) {
   return (
     <button
+      ref={ref}
       type='button'
       tabIndex={focusable ? undefined : -1}
       aria-label={ariaLabel}
