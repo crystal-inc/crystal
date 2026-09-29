@@ -1,27 +1,29 @@
 import { useRef, useState } from 'react';
-import { Braces } from '@repo/ui-kit/icons';
+import { SelectPoint3d } from '@repo/ui-kit/icons';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
 import {
   ColorSwatch,
   type ColorPickerCapabilities,
+  type ColorPickerExtraTab,
   type ColorSwatchAppearance,
 } from '@repo/ui-kit/color';
-import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   applyColorModifier,
-  asPureReference,
   makeEvalContext,
   type BindingTarget,
 } from '@repo/engine/tokens';
-import { useTokenPicker } from '@/features/editor/core/values/hooks';
 import type { BindingEditIntent } from '@repo/engine/operations';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
-import { TokenBindingPill } from '@/features/editor/ui/values/binding/TokenBindingPill';
+import { colorTokenValue } from '@/features/editor/core/values/binding';
+import { BoundTokenPill } from '@/features/editor/ui/values/binding/BoundTokenPill';
+import { FieldTokenMenu } from '@/features/editor/ui/values/binding/FieldTokenMenu';
+import { FieldTokenOverlays } from '@/features/editor/ui/values/binding/FieldTokenOverlays';
+import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFieldTokenBinding';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { EditorColorPickerPopover } from '@/features/editor/ui/values/color/EditorColorPickerPopover';
-import { TokenPicker } from '@/features/tokens/picker/components/TokenPicker';
+import { TokenPickerBody } from '@/features/tokens/picker/components/TokenPickerBody';
 import { imagePaintPreviewSrc } from '@/features/editor/core/images/imagePaintPreview';
 
 const DEFAULT_COLOR_INPUT_PICKER: ColorPickerCapabilities = {
@@ -45,6 +47,8 @@ interface ColorInputProps {
   valueAlign?: 'left' | 'right';
   ariaLabel?: string;
 }
+type ColorPickerTab = 'paint' | 'tokens';
+
 export function ColorInput({
   paint,
   opacity,
@@ -64,24 +68,26 @@ export function ColorInput({
   // are written into the active gesture overlay.
   const { begin, end, cancel, write } = useOwnedLiveEditSession();
   const interactionActive = useRef(false);
-  const [colorAnchor, setColorAnchor] = useState<HTMLElement | null>(null);
-  const {
-    binding,
-    anchorRect,
-    openPicker,
-    closePicker,
-    bind,
-    setSource,
-    detach: detachBinding,
-  } = useTokenPicker(nodeId, target);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const opened = useRef(0);
+  const [colorPicker, setColorPicker] = useState<{
+    readonly anchor: HTMLElement;
+    readonly tab: ColorPickerTab;
+    /** Remounts the picker per opening, so each one starts on its own tab. */
+    readonly key: number;
+  } | null>(null);
 
   const hasBinding = !!(nodeId && target);
-
-  // Named after the PROPERTY, not after the act — `Token binding: Fill 1 color`,
-  // matching `PropertyInput`, so one lookup finds a bound property whatever its
-  // type. The old name said what the button did, which no other property does.
+  const field = useFieldTokenBinding({
+    nodeId,
+    target,
+    currentValue: colorTokenValue(paint),
+  });
+  const binding = field.binding;
+  const boundPath = hasBinding ? field.boundPath : null;
+  // Named after the PROPERTY — `Token binding: Fill 1 color` — matching every
+  // other bound property, so one lookup finds a binding whatever its type.
   const bindingAccessibleName = `Token binding: ${ariaLabel}`;
-  const boundPath = binding ? asPureReference(binding.source) : null;
 
   // A PLAIN color carrying a modifier: the entry's `source` is a hex LITERAL (not
   // a token reference) and a modifier rides on it. In that case the swatch /
@@ -97,9 +103,27 @@ export function ColorInput({
     : paint;
   const previewSrc = imagePaintPreviewSrc(doc, paint);
 
-  function openColorPicker(e: React.MouseEvent) {
-    setColorAnchor(e.currentTarget as HTMLElement);
+  const hexText =
+    paint.type === 'solid'
+      ? rgbaToHex(paint.color)
+          .toUpperCase()
+          .slice(showHexPrefix ? 0 : 1)
+      : paint.type;
+
+  function openColorPicker(anchor: HTMLElement, tab: ColorPickerTab) {
+    opened.current += 1;
+    setColorPicker({ anchor, tab, key: opened.current });
   }
+  function closeColorPicker() {
+    interactionActive.current = false;
+    cancel();
+    setColorPicker(null);
+  }
+  const fieldAnchor = () =>
+    rootRef.current?.getBoundingClientRect() ?? new DOMRect();
+  const openTokens = () => {
+    if (rootRef.current) openColorPicker(rootRef.current, 'tokens');
+  };
 
   function bindingRemovalIntent(): BindingEditIntent | null {
     if (!binding || !target || !nodeId) return null;
@@ -159,29 +183,134 @@ export function ColorInput({
     end();
   }
 
-  return (
-    <div className='flex items-center gap-1.5 flex-1 group min-w-0'>
+  // Spec §5.1: the colour picker gains a Tokens tab — the same list the
+  // floating picker shows, bound to this colour Property.
+  const tokensTab: ColorPickerExtraTab | undefined =
+    hasBinding && nodeId && target
+      ? {
+          title: 'Tokens',
+          icon: (
+            <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
+          ),
+          initiallyActive: colorPicker?.tab === 'tokens',
+          content: (
+            <TokenPickerBody
+              accepts={{ kind: 'binding', target }}
+              sceneTarget={{ kind: 'node', nodeId }}
+              currentPath={boundPath}
+              onPick={(token) => {
+                field.pick(token);
+                closeColorPicker();
+              }}
+              onDetach={() => {
+                field.detach();
+                closeColorPicker();
+              }}
+              onCreateFromValue={
+                field.createFromValue
+                  ? () => {
+                      const anchor = fieldAnchor();
+                      closeColorPicker();
+                      field.createFromValue?.(anchor);
+                    }
+                  : undefined
+              }
+            />
+          ),
+        }
+      : undefined;
+
+  const valueText = (
+    <span
+      className={`flex-1 truncate text-label tracking-wide text-foreground-secondary ${
+        valueAlign === 'left' ? 'text-left' : 'text-right'
+      }`}
+    >
+      {hexText}
+    </span>
+  );
+
+  // The value area is the colour's binding control: unbound, its hex opens the
+  // Tokens tab; bound, the Token pill stands in its place. Neither adds width
+  // or moves on hover.
+  const valueArea = !hasBinding ? (
+    valueText
+  ) : boundPath !== null ? (
+    <BoundTokenPill
+      path={boundPath}
+      openLabel={bindingAccessibleName}
+      openValue={boundPath}
+      detachLabel={`Detach token from ${ariaLabel}`}
+      onOpen={openTokens}
+      onDetach={field.detach}
+      className={valueAlign === 'left' ? undefined : 'ml-auto'}
+    />
+  ) : (
+    <button
+      type='button'
+      // The same pair every other bound property publishes: the name says
+      // WHICH property, the value says to what (`unbound` here).
+      aria-label={bindingAccessibleName}
+      value='unbound'
+      title='Bind token'
+      onClick={(event) => openColorPicker(event.currentTarget, 'tokens')}
+      className='flex min-w-0 flex-1 items-center outline-none'
+    >
+      {valueText}
+    </button>
+  );
+
+  const swatchAndValue = (
+    <div
+      ref={rootRef}
+      className='flex items-center gap-1.5 flex-1 group min-w-0'
+    >
       <ColorSwatch
         paint={paint}
         imagePreviewSrc={previewSrc}
         size={swatchSize}
         appearance={swatchAppearance}
-        onClick={openColorPicker}
+        onClick={(event) =>
+          openColorPicker(
+            event.currentTarget as HTMLElement,
+            boundPath !== null ? 'tokens' : 'paint',
+          )
+        }
         ariaLabel={ariaLabel}
         value={paint.type === 'solid' ? rgbaToHex(paint.color) : undefined}
       />
-      {colorAnchor && (
+      {valueArea}
+    </div>
+  );
+
+  return (
+    <>
+      {hasBinding ? (
+        <FieldTokenMenu
+          className='flex min-w-0 flex-1'
+          onBind={openTokens}
+          onCreate={
+            field.createFromValue
+              ? () => field.createFromValue?.(fieldAnchor())
+              : null
+          }
+          copyText={paint.type === 'solid' ? hexText : null}
+        >
+          {swatchAndValue}
+        </FieldTokenMenu>
+      ) : (
+        swatchAndValue
+      )}
+      {colorPicker && (
         <EditorColorPickerPopover
-          anchorElement={colorAnchor}
+          key={colorPicker.key}
+          anchorElement={colorPicker.anchor}
           paint={pickerPaint}
           opacity={opacity}
           capabilities={capabilities}
+          extraTab={tokensTab}
           onChange={handlePaintChange}
-          onClose={() => {
-            interactionActive.current = false;
-            cancel();
-            setColorAnchor(null);
-          }}
+          onClose={closeColorPicker}
           onInteractionStart={() => {
             interactionActive.current = true;
             begin();
@@ -205,59 +334,13 @@ export function ColorInput({
           }
         />
       )}
-
-      {hasBinding && boundPath !== null ? (
-        <button
-          // The same pair every other bound property publishes (see
-          // `PropertyInput`): the name says WHICH property is bound, the value
-          // says to what. Without them a colour is the one property type where
-          // "bound to a Token" and "typed by hand" are indistinguishable from
-          // the outside — the swatch reads the same either way.
-          aria-label={bindingAccessibleName}
-          value={boundPath}
-          onClick={openPicker}
-          className='flex-1 flex items-center min-w-0 overflow-hidden'
-        >
-          <TokenBindingPill path={boundPath} className='max-w-[80px]' />
-        </button>
-      ) : (
-        <span
-          className={`flex-1 truncate text-label tracking-wide text-foreground-secondary ${
-            valueAlign === 'left' ? 'text-left' : 'text-right'
-          }`}
-        >
-          {paint.type === 'solid'
-            ? rgbaToHex(paint.color)
-                .toUpperCase()
-                .slice(showHexPrefix ? 0 : 1)
-            : paint.type}
-        </span>
-      )}
-
-      {hasBinding && boundPath === null && (
-        <Input.HoverAction
-          aria-label={bindingAccessibleName}
-          value='unbound'
-          className='-ml-1.5 group-hover:ml-0'
-          onClick={openPicker}
-        >
-          <Braces size={10} />
-        </Input.HoverAction>
-      )}
-
-      {anchorRect && hasBinding && target && (
-        <TokenPicker
+      {hasBinding && nodeId && target ? (
+        <FieldTokenOverlays
+          binding={field}
           accepts={{ kind: 'binding', target }}
           sceneTarget={{ kind: 'node', nodeId }}
-          anchorRect={anchorRect}
-          currentPath={boundPath}
-          currentSource={binding?.source}
-          onPick={(token) => void bind(token)}
-          onSourceCommit={setSource}
-          onDetach={detachBinding}
-          onClose={closePicker}
         />
-      )}
-    </div>
+      ) : null}
+    </>
   );
 }
