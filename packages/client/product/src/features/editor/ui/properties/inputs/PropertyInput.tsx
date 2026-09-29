@@ -129,12 +129,12 @@ export function PropertyInput({
   // The picker popover — shared by both paths once an anchor rect is set.
   const picker = anchorRect && sourceable && target && (
     <TokenPicker
-      target={target}
+      accepts={{ kind: 'binding', target }}
       sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
       anchorRect={anchorRect}
-      currentBinding={boundPath ?? undefined}
+      currentPath={boundPath}
       currentSource={binding?.source}
-      onBind={bind}
+      onPick={(token) => void bind(token)}
       onSourceCommit={setSource}
       onDetach={detachBinding}
       onClose={closePicker}
