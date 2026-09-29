@@ -77,12 +77,14 @@ export function useTokenThemeManagement(): TokenThemeManagement {
     return created ? id : null;
   };
 
-  const renameGroup = (groupId: string, name: string) =>
-    groupNameError(name, groupId) !== null
-      ? Promise.resolve(false)
-      : runNotifiedAction('rename the Theme group', () =>
-          actions.renameTokenThemeGroup(groupId, name.trim()),
-        );
+  const renameGroup = (groupId: string, name: string) => {
+    if (groupNameError(name, groupId) !== null) return Promise.resolve(false);
+    // Keeping the name is a finished rename, not an (empty) undo step.
+    if (groupsById.get(groupId)?.name === name.trim()) return Promise.resolve(true);
+    return runNotifiedAction('rename the Theme group', () =>
+      actions.renameTokenThemeGroup(groupId, name.trim()),
+    );
+  };
 
   const deleteGroup = async (groupId: string) => {
     const group = groupsById.get(groupId);
@@ -120,6 +122,7 @@ export function useTokenThemeManagement(): TokenThemeManagement {
     if (!theme || themeNameError(theme.groupId, name, themeId) !== null) {
       return Promise.resolve(false);
     }
+    if (theme.name === name.trim()) return Promise.resolve(true);
     return runNotifiedAction('rename the Theme', () =>
       actions.editTokenTheme(themeId, { name: name.trim() }),
     );

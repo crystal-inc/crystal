@@ -57,6 +57,20 @@ describe('useTokenThemeManagement', () => {
     expect(doc.undo.undoStackLength).toBe(undoBefore);
   });
 
+  it('treats keeping a group’s or Theme’s name as done, writing nothing', async () => {
+    const { doc } = await renderWithDoc(<Harness onRender={capture} />, { setup: seed });
+    const undoBefore = doc.undo.undoStackLength;
+    let group = false;
+    let theme = false;
+    await act(async () => {
+      group = await api.renameGroup('mode', ' Mode ');
+      theme = await api.renameTheme('light', 'Light');
+    });
+    expect(group).toBe(true);
+    expect(theme).toBe(true);
+    expect(doc.undo.undoStackLength).toBe(undoBefore);
+  });
+
   it('writes one Set’s membership as the whole list, in one undo step', async () => {
     const { doc } = await renderWithDoc(<Harness onRender={capture} />, { setup: seed });
     const undoBefore = doc.undo.undoStackLength;
