@@ -3,11 +3,13 @@ import { X, Plus } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { TokenThemeSetConfig, TokenThemeGroup } from '@repo/engine/tokens';
 import { useTokenSets, useTokenActions } from '@/features/editor/core/tokens';
+import { useConfirmDialog, type ConfirmOptions } from '@/shared/components/ConfirmDialog';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { useTokenThemeManagement } from '../hooks/useTokenThemeManagement';
 import { TokenThemeEditForm } from './TokenThemeEditForm';
 import { TokenThemeGroupSection } from './TokenThemeGroupSection';
 import { computeSetCoverage } from '../../shared/domain/coverage';
+import { countNoun } from '../../shared/domain/countNoun';
 
 interface ManageTokenThemesModalProps {
   open: boolean;
@@ -38,7 +40,28 @@ export function ManageTokenThemesModal({ open, onClose }: ManageTokenThemesModal
     setCreatingInGroup(null);
   }
 
-  function handleDeleteMode(themeId: string) {
+  const { confirm, element: confirmDialog } = useConfirmDialog();
+  const [confirming, setConfirming] = useState(false);
+  /** The Dialog closes on outside clicks; the confirmation is outside it. */
+  const ask = async (options: ConfirmOptions) => {
+    setConfirming(true);
+    try {
+      return await confirm(options);
+    } finally {
+      setConfirming(false);
+    }
+  };
+
+  async function handleDeleteMode(themeId: string) {
+    const name = themes.get(themeId)?.name ?? themeId;
+    const ok = await ask({
+      title: 'Delete theme',
+      message: `Delete theme “${name}”?`,
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+      destructive: true,
+    });
+    if (!ok) return;
     deleteTokenTheme(themeId);
     if (editingTokenThemeId === themeId) setEditingTokenThemeId(null);
   }
@@ -69,7 +92,8 @@ export function ManageTokenThemesModal({ open, onClose }: ManageTokenThemesModal
   }, [editingTokenThemeId, creatingInGroup, sets, themeGroups, themes]);
 
   return (
-    <Dialog open={open} onClose={onClose} ariaLabel="Manage themes" closeOnOutsideClick className="w-[480px] max-h-[520px] p-0 flex flex-col">
+    <>
+    <Dialog open={open} onClose={onClose} ariaLabel="Manage themes" closeOnOutsideClick={!confirming} className="w-[480px] max-h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-title font-medium text-[var(--foreground)]">Manage Themes</span>
@@ -97,16 +121,26 @@ export function ManageTokenThemesModal({ open, onClose }: ManageTokenThemesModal
             onToggle={() => toggleCollectionCollapse(group.id)}
             onAddTokenTheme={() => { setCreatingInGroup(group.name); setEditingTokenThemeId(null); }}
             onEditTokenTheme={(themeId) => { setEditingTokenThemeId(themeId); setCreatingInGroup(null); }}
-            onDeleteTokenTheme={handleDeleteMode}
+            onDeleteTokenTheme={(themeId) => void handleDeleteMode(themeId)}
             onRenameGroup={(name) => {
               void runNotifiedAction('rename the Theme Group', () =>
                 renameTokenThemeGroup(group.id, name),
               );
             }}
             onDeleteGroup={() => {
-              void runNotifiedAction('delete the Theme Group', () =>
-                deleteTokenThemeGroup(group.id),
-              );
+              void (async () => {
+                const ok = await ask({
+                  title: 'Delete theme group',
+                  message: `Delete theme group “${group.name}” and its ${countNoun(group.themeIds.length, 'theme')}?`,
+                  confirmLabel: 'Delete',
+                  cancelLabel: 'Cancel',
+                  destructive: true,
+                });
+                if (!ok) return;
+                await runNotifiedAction('delete the Theme Group', () =>
+                  deleteTokenThemeGroup(group.id),
+                );
+              })();
             }}
           />
         ))}
@@ -150,5 +184,7 @@ export function ManageTokenThemesModal({ open, onClose }: ManageTokenThemesModal
         />
       )}
     </Dialog>
+    {confirmDialog}
+    </>
   );
 }

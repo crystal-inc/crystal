@@ -228,6 +228,12 @@ describe('Tokens panel — Themes', () => {
     });
     await user.pointer({ keys: '[MouseRight]', target: groupRow });
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Delete theme group',
+    });
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Delete' }),
+    );
 
     await waitFor(() =>
       expect(doc.tokenThemeStore.getGroup('group-density')).toBeUndefined(),
@@ -362,6 +368,12 @@ describe('Tokens panel — Token Sets', () => {
       target: setsRegion().getByRole('button', { name: /^primitives$/ }),
     });
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Delete set',
+    });
+    await user.click(
+      within(confirmation).getByRole('button', { name: 'Delete' }),
+    );
 
     await waitFor(() => expect(doc.tokenStore.getSet('core')).toBeUndefined());
     // Still on `semantic`, so its Token is still the one listed.

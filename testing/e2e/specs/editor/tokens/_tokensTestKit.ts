@@ -1092,6 +1092,8 @@ const MOVE_SET_ROW = { earlier: 'Move up', later: 'Move down' } as const;
 export type TokenSetMove = keyof typeof MOVE_SET_ROW;
 
 const DELETE_SET_ROW = 'Delete';
+/** The confirmation a Set's deletion asks first. */
+const DELETE_SET_DIALOG = 'Delete set';
 
 /**
  * The control a Set answers to in the panel — the button carrying its name.
@@ -1135,9 +1137,9 @@ export async function moveTokenSet(
  * Delete one Set through the row's own menu inside Manage sets, and settle on
  * its row going.
  *
- * There is no confirmation to answer: the product allows deleting even the last
- * Set, because a document may hold none and the next authored Token recreates
- * one.
+ * The deletion is confirmed in the dialog that states what it removes. The
+ * product allows deleting even the last Set, because a document may hold none
+ * and the next authored Token recreates one.
  */
 export async function deleteTokenSet(
   harness: Harness,
@@ -1148,6 +1150,10 @@ export async function deleteTokenSet(
       await tokenSetRowControl(harness, name),
     );
     await harness.editor.contextMenu.select([DELETE_SET_ROW]);
+    const confirmation = harness.editor.dialog(DELETE_SET_DIALOG);
+    await confirmation.waitForOpen();
+    await (await confirmation.property('Delete')).click();
+    await confirmation.waitForClosed();
     await waitForAbsentByAccessibleName(
       harness.target,
       harness.automationProfile,

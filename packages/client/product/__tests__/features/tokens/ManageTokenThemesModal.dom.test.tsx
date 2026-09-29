@@ -230,3 +230,43 @@ describe('Manage Themes — closing', () => {
     expect(onClose).toHaveBeenCalled();
   });
 });
+
+function seedMode(doc: WorkspaceDoc): void {
+  doc.tokenStore.addTokenThemeGroup({ id: 'mode', name: 'Mode', themeIds: ['light', 'dark'] });
+  doc.tokenStore.addTokenTheme({ id: 'light', name: 'Light', groupId: 'mode', sets: [] });
+  doc.tokenStore.addTokenTheme({ id: 'dark', name: 'Dark', groupId: 'mode', sets: [] });
+}
+
+describe('Manage Themes — deleting', () => {
+  afterEach(cleanup);
+
+  it('asks before deleting a Theme, keeps it when cancelled, removes it when confirmed', async () => {
+    const { user, doc } = await renderWithDoc(<ManageTokenThemesModal open onClose={vi.fn()} />, {
+      setup: seedMode,
+    });
+    await user.click(screen.getByRole('button', { name: 'Delete theme Light' }));
+    let confirmation = await screen.findByRole('dialog', { name: 'Delete theme' });
+    expect(within(confirmation).getByText('Delete theme “Light”?')).toBeTruthy();
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(doc.tokenStore.getTokenThemes().has('light')).toBe(true);
+    // The management dialog survives a click inside the confirmation.
+    expect(screen.getByRole('dialog', { name: 'Manage themes' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Delete theme Light' }));
+    confirmation = await screen.findByRole('dialog', { name: 'Delete theme' });
+    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(doc.tokenStore.getTokenThemes().has('light')).toBe(false));
+  });
+
+  it('asks before deleting a Theme group, naming how many Themes go with it', async () => {
+    const { user, doc } = await renderWithDoc(<ManageTokenThemesModal open onClose={vi.fn()} />, {
+      setup: seedMode,
+    });
+    await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'Theme group: Mode' }) });
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Delete theme group' });
+    expect(within(confirmation).getByText('Delete theme group “Mode” and its 2 themes?')).toBeTruthy();
+    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(doc.tokenStore.getTokenThemeGroups().has('mode')).toBe(false));
+  });
+});

@@ -8,9 +8,10 @@
  * these cases now pin the single menu the shared list renders.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { createTestNode } from '@repo/engine/testing';
 import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialog';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { renderWithDoc } from '../../_test-utils';
@@ -107,7 +108,64 @@ describe('the Token Set row menu', () => {
     await openSetRowMenu(user, 'only');
 
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
+    expect(within(confirmation).getByText('Delete set “only”?')).toBeTruthy();
+    await user.click(within(confirmation).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(doc.tokenStore.getSetOrder()).toEqual([]));
+  });
+
+  /**
+   * Deleting a Set breaks every layer bound to a path it wins, so the
+   * confirmation states how many — counted per LAYER: a layer bound to two
+   * of the Set's Tokens is one layer.
+   */
+  it.each(SURFACES)('states how many bound layers break on the $name', async ({ ui }) => {
+    const { user } = await renderWithDoc(ui, {
+      setup: (doc) => {
+        seedTwoSets(doc);
+        setTestToken(doc.tokenStore, 'core', 'color.accent', {
+          name: 'color.accent',
+          type: 'color',
+          value: { type: 'color', source: '#00ff00ff' },
+        });
+        const graph = doc.getPages()[0]!.sceneGraph;
+        graph.addNode({
+          ...createTestNode('rect', {
+            valueSources: {
+              sources: {
+                'fill:a:paint': { source: '{color.brand}' },
+                'stroke:b:paint': { source: '{color.accent}' },
+              },
+            },
+          }),
+          id: 'twice',
+        });
+        graph.addNode({
+          ...createTestNode('rect', {
+            valueSources: { sources: { 'fill:c:paint': { source: '{color.brand}' } } },
+          }),
+          id: 'once',
+        });
+      },
+    });
+    await openSetRowMenu(user, 'core');
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
+    expect(
+      within(confirmation).getByText(
+        'Delete set “core” and its 2 tokens? 2 bound layers will show broken references.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each(SURFACES)('keeps the Set when the deletion is cancelled on the $name', async ({ ui }) => {
+    const { user, doc } = await renderWithDoc(ui, { setup: seedTwoSets });
+    await openSetRowMenu(user, 'core');
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const confirmation = await screen.findByRole('dialog', { name: 'Delete set' });
+    expect(within(confirmation).getByText(/Delete set “core” and its \d+ tokens?\?/)).toBeTruthy();
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(doc.tokenStore.getSetOrder()).toContain('core');
   });
 });
