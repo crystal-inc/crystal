@@ -1,6 +1,6 @@
 /**
- * The Tokens panel — "List" (spec §4): the header rows (List | Table, + Token,
- * Theme rows, search + Set filter) over the effective list of pills, and the
+ * The Tokens panel — "List" (spec §4): the header rows (List | Table, Theme
+ * rows, search + Set filter + Token) over the effective list of pills, and the
  * one anchored editor they open.
  *
  * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it,
@@ -13,6 +13,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
+import { useTokensPanelViewStore } from '@/features/editor/core/stores/tokensPanelView';
 import { renderTokensPanel } from './_tokensPanelHarness';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
@@ -57,14 +58,20 @@ afterEach(() => {
   cleanup();
   useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
   useSelectionStore.setState(useSelectionStore.getInitialState());
+  useTokensPanelViewStore.setState(useTokensPanelViewStore.getInitialState());
 });
 
 describe('Tokens panel — List', () => {
   it('has the header rows and no Tools pill or Sets region', async () => {
     await renderTokensPanel({ setup: seed });
-    // No List | Table segment until the Table view ships (stage 3).
-    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Table' })).toBeNull();
+    // List | Table is its own first row; the List is what is showing.
+    const viewSwitch = within(screen.getByRole('group', { name: 'View' }));
+    expect(
+      viewSwitch.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      viewSwitch.getByRole('button', { name: 'Table' }).getAttribute('aria-pressed'),
+    ).toBe('false');
     expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
     const search = screen.getByRole('searchbox', { name: 'Search tokens' });
     expect(search.getAttribute('placeholder')).toBe('Search tokens');
@@ -111,12 +118,12 @@ describe('Tokens panel — List', () => {
     expect(screen.getByRole('option', { name: 'Old · disabled' })).toBeTruthy();
   });
 
-  it('offers "Set up themes" when there are Tokens but no Themes, opening Theme management', async () => {
+  it('offers "Set up themes" when there are Tokens but no Themes, opening the Table on a new theme group', async () => {
     const { user } = await renderTokensPanel({ setup: seed });
     await user.click(screen.getByRole('button', { name: 'Set up themes' }));
-    expect(
-      await screen.findByRole('button', { name: 'Close Manage Themes' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Token table' })).toBeTruthy();
+    const field = await screen.findByLabelText('New theme group name');
+    await waitFor(() => expect(document.activeElement).toBe(field));
   });
 
   it('shows only the empty state with no Tokens — one way to create, no header', async () => {
