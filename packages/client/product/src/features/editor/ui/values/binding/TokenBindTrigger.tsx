@@ -63,12 +63,12 @@ export function TokenBindTrigger({
 
       {anchorRect && (
         <TokenPicker
-          target={target}
+          accepts={{ kind: 'binding', target }}
           sceneTarget={{ kind: 'node', nodeId }}
           anchorRect={anchorRect}
-          currentBinding={boundPath ?? undefined}
+          currentPath={boundPath}
           currentSource={binding?.source}
-          onBind={bind}
+          onPick={(token) => void bind(token)}
           onSourceCommit={setSource}
           onDetach={detach}
           onClose={closePicker}
