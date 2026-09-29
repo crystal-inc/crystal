@@ -772,6 +772,8 @@ const VIEW_LIST = 'List';
 const VIEW_SWITCH_SELECTOR = '[role="group"][aria-label="View"]';
 const TOKEN_SETS_REGION = 'Token sets';
 const TOKEN_THEMES_REGION = 'Token themes';
+const TOKEN_TABLE_REGION = 'Token table';
+const COLUMNS = 'Columns';
 const CHANGE_SET_STATUS_DIALOG = 'Change set status';
 const CHANGE_STATUS = 'Change status';
 const ADD_THEME_GROUP = 'Add theme group';
@@ -1064,6 +1066,92 @@ const viewSwitchRoot = elementRoot(
 );
 const tokenSetsRoot = regionRoot(TOKEN_SETS_REGION);
 const tokenThemesRoot = regionRoot(TOKEN_THEMES_REGION);
+const tokenTableRoot = regionRoot(TOKEN_TABLE_REGION);
+
+/** Show one Set's Tokens in the Table (precondition: the Table is showing). */
+export async function showTableSet(
+  harness: Harness,
+  name: string,
+): Promise<void> {
+  await harness.input.clickControl(await tokenSetRowControl(harness, name));
+  await waitForUniqueByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    `Tokens in ${name}`,
+  );
+}
+
+/**
+ * What one Table cell button says, and its `title`: `Resolved: …` on a Value
+ * cell, the resolved value then `Set: …` on a Theme column's cell.
+ */
+export async function readTableCell(
+  harness: Harness,
+  name: string,
+): Promise<{ readonly text: string; readonly title: string }> {
+  const cell = await namedControl(harness, name, tokenTableRoot);
+  return Object.freeze({
+    text: (await cell.getText()).trim(),
+    title: (await cell.getAttribute('title')) ?? '',
+  });
+}
+
+/** Settle on one Table cell's `title` matching `expected`. */
+export async function waitForTableCellTitle(
+  harness: Harness,
+  name: string,
+  expected: RegExp,
+): Promise<void> {
+  await waitUntil(
+    async () => expected.test((await readTableCell(harness, name)).title),
+    { description: `${JSON.stringify(name)} to read ${String(expected)}` },
+  );
+}
+
+/**
+ * Edit one cell the way a spreadsheet is edited: click it, type, Enter. The
+ * editing field carries the cell's own name ("Value of color.bg"), and the edit
+ * settles on that field closing — the cell's button, which answers to the same
+ * name, is not a form control.
+ */
+export async function editTableCell(
+  harness: Harness,
+  name: string,
+  text: string,
+): Promise<void> {
+  requireText(text, 'cell text');
+  await harness.input.clickControl(
+    await namedControl(harness, name, tokenTableRoot),
+  );
+  // `setValue` ends with Enter — the cell's own commit.
+  await (await harness.editor.property(name)).setValue(text);
+  await waitUntil(
+    async () =>
+      (
+        await findAllFormControlsByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          name,
+          browser,
+        )
+      ).length === 0,
+    { description: `the ${JSON.stringify(name)} field to close` },
+  );
+}
+
+/** Choose the Table's columns ("Columns: Value", "Columns: Mode"). */
+export async function chooseTableColumns(
+  harness: Harness,
+  label: string,
+): Promise<void> {
+  await harness.input.clickControl(await namedControl(harness, COLUMNS));
+  await harness.input.clickControl(await listboxOption(label));
+  await waitUntil(
+    async () =>
+      (await (await namedControl(harness, COLUMNS)).getText()).includes(label),
+    { description: `the Table to show ${JSON.stringify(label)}` },
+  );
+}
 
 /**
  * Found a Token Set by name, in the Table's Sets column.
