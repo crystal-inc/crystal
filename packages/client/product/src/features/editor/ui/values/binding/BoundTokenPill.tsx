@@ -34,6 +34,12 @@ const OVERLAY_BACKGROUND: Record<BoundTokenPillSurface, string> = {
   panel: [layer('var(--panel-input-bg)'), 'var(--panel-bg)'].join(', '),
 };
 
+/**
+ * 3rem: the 24px ✕ overlay (8px fade + 16px button) leaves at least 24px of
+ * open target. Static, so hovering never changes the pill's width.
+ */
+const PILL_MIN_WIDTH_CLASS = 'min-w-12';
+
 export interface BoundTokenPillProps {
   readonly path: string;
   /** Accessible name of the pill itself; clicking it opens the picker. */
@@ -58,6 +64,10 @@ export interface BoundTokenPillProps {
  * trailing edge that fades in on hover or keyboard focus — it reserves no
  * width, so the leaf never truncates for it and hovering moves nothing. At h-5
  * the pill sits inside an h-7 field without changing the field's size.
+ *
+ * The ✕ takes the pointer only while it is shown (pill hovered or focused), and
+ * the pill is never narrower than `PILL_MIN_WIDTH_CLASS`, so on a short leaf
+ * (`lg`) the ✕ covers the trailing third, not most of the open target.
  */
 export function BoundTokenPill({
   path,
@@ -80,7 +90,8 @@ export function BoundTokenPill({
   return (
     <span
       className={cn(
-        'group/pill relative inline-flex h-5 min-w-0 items-center rounded-md text-label font-medium',
+        'group/pill relative inline-flex h-5 items-center rounded-md text-label font-medium',
+        PILL_MIN_WIDTH_CLASS,
         PILL_BACKGROUND_CLASS[surface],
         // One text colour only: `cn` does not merge, and in CSS order
         // `text-foreground` would override `text-danger`.
@@ -95,7 +106,7 @@ export function BoundTokenPill({
         value={openValue}
         title={unresolved ? `${path} — unresolved` : path}
         onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect())}
-        className='flex h-full min-w-0 items-center gap-1 rounded-[inherit] px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+        className='flex h-full min-w-0 flex-1 items-center gap-1 rounded-[inherit] px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
       >
         {showGlyph ? (
           <SelectPoint3d aria-hidden='true' size={11} strokeWidth={1.5} className='shrink-0' />
@@ -107,7 +118,8 @@ export function BoundTokenPill({
           </span>
         ) : null}
       </button>
-      {/* Overlay, not a slot: opacity (not visibility) keeps it focusable. */}
+      {/* Overlay, not a slot: opacity (not visibility) keeps it focusable.
+          Hidden, it takes no pointer, so a click there opens the picker. */}
       <span className='pointer-events-none absolute inset-y-0 right-0 flex opacity-0 transition-opacity group-hover/pill:opacity-100 group-has-[:focus-visible]/pill:opacity-100'>
         <span
           aria-hidden='true'
@@ -118,7 +130,7 @@ export function BoundTokenPill({
           type='button'
           aria-label={detachLabel}
           onClick={onDetach}
-          className='pointer-events-auto flex h-full w-4 items-center justify-center rounded-r-md outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='pointer-events-none flex h-full w-4 items-center justify-center rounded-r-md outline-none group-hover/pill:pointer-events-auto group-focus-within/pill:pointer-events-auto focus-visible:ring-2 focus-visible:ring-primary/30'
           style={overlayBackground}
         >
           <X aria-hidden='true' size={10} strokeWidth={1.5} className='opacity-70 hover:opacity-100' />
