@@ -263,6 +263,26 @@ describe('TokenTable', () => {
     ).toBeTruthy();
   });
 
+  it('opens and picks the new row’s type from the keyboard', async () => {
+    const { user } = await renderWithDoc(<Harness />, { setup: seed });
+    await user.click(screen.getByRole('button', { name: 'Start untyped row' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('textbox', { name: 'New token name' }),
+    );
+    await user.tab();
+    const trigger = screen.getByRole('combobox', { name: 'New token type' });
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{Enter}');
+    await screen.findByRole('listbox');
+    await user.keyboard('{ArrowDown}');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('combobox', { name: 'New token type' }),
+      ).toBeNull(),
+    );
+  });
+
   it('closes only the type list on an Escape inside it, keeping the new row', async () => {
     const { user } = await renderWithDoc(<Harness />, { setup: seed });
     await user.click(screen.getByRole('button', { name: 'Start untyped row' }));

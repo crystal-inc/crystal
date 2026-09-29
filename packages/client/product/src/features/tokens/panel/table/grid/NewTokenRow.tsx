@@ -8,6 +8,7 @@ import { TOKEN_TYPE_CATALOG } from '../../../shared/domain/tokenTypeGroups';
 import { useTokenDraft } from '../../../shared/hooks';
 import type { TokenEditorController } from '../../editor/useTokenEditor';
 import { BODY_CELL, CELL_INPUT } from './cellStyles';
+import { selectOwnsKey } from './selectOwnsKey';
 import { editsValueInline, valueSource } from './TokenCellEditor';
 
 interface NewTokenRowProps {
@@ -64,7 +65,10 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
-    if (event.defaultPrevented) return;
+    // The type / value Selects open and pick on Enter, and close their list
+    // on Escape; the row must not claim those keys.
+    if (event.defaultPrevented || selectOwnsKey(event.target, event.key))
+      return;
     if (event.key === 'Enter') {
       event.preventDefault();
       void create();
