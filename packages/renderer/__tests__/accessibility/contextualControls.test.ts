@@ -1357,11 +1357,11 @@ describe('projectScopeSelectionHandleControls', () => {
     expect(controls).toEqual([]);
   });
 
-  it('emits the full handle set for a FINITE zero-area union (matches the collector)', () => {
+  it('hides overlapping corner controls for a finite zero-area union', () => {
     const graph = createStandaloneSceneGraph();
     // Two zero-width members at the same x → union is finite-origin but zero-area
-    // on the width axis ({x, y, 0, h}). render-core's `collectSelectionChrome`
-    // guards finite-origin ONLY (ALL_HANDLES_MASK), so the mirror must too.
+    // on the width axis ({x, y, 0, h}). The frame remains drawable, but its
+    // coincident corner squares and controls are hidden together.
     const a = createNode('rect', {
       transform: { x: 10, y: 0, width: 0, height: 50, rotation: 0 },
     });
@@ -1384,26 +1384,22 @@ describe('projectScopeSelectionHandleControls', () => {
       viewport,
       HANDLE,
     );
-    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
+    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(4);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(
       4,
     );
-    expect(controls).toHaveLength(12);
+    expect(controls).toHaveLength(8);
     for (const control of controls) {
       expect(control.ownerId).toBe(`${COMBINED_SELECTION_OWNER_ID}:0`);
     }
 
-    // Handles anchor on the collapsed AABB corners (top-left / bottom-right).
-    const byKey = new Map(controls.map((c) => [c.key, c] as const));
-    expectCenteredOn(
-      byKey.get('selection:0:resize:top-left')!,
-      { x: bounds.x, y: bounds.y },
-      viewport,
-    );
-    expectCenteredOn(
-      byKey.get('selection:0:resize:bottom-right')!,
-      { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
-      viewport,
-    );
+    expect(
+      controls.filter((c) => c.kind === 'resize-handle').map((c) => c.key),
+    ).toEqual([
+      'selection:0:resize:top',
+      'selection:0:resize:right',
+      'selection:0:resize:bottom',
+      'selection:0:resize:left',
+    ]);
   });
 });

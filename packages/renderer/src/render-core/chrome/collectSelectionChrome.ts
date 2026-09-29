@@ -20,7 +20,12 @@ import {
   eligibleForLabel,
 } from '../../rendering/helpers/containerLabelLayout';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
-import type { ChromeWorldBox } from '../../rendering/helpers/selectionGeometry';
+import {
+  maskOverlappingCornerHandles,
+  rotatedScreenCorners,
+  screenBoxFromWorld,
+  type ChromeWorldBox,
+} from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
 import { resolvedTargetSelectionBox } from '../../selection/resolvedSelectionGeometry';
 import {
@@ -44,6 +49,8 @@ import {
 
 export interface CollectSelectionChromeInputs {
   selectedIds: Set<string>;
+  /** Screen scale used to decide whether fixed-size corner squares overlap. */
+  viewportScale: number;
   contourCache?: HoverContourCache;
   dropTargetFrameId: string | null;
   graph: SceneGraphLike;
@@ -133,6 +140,7 @@ export function collectSelectionChrome(
 ): CollectedSelectionChrome {
   const {
     selectedIds,
+    viewportScale,
     dropTargetFrameId,
     graph,
     presence,
@@ -294,6 +302,14 @@ export function collectSelectionChrome(
       targetContexts,
     );
     if (affordances.outline.visible) {
+      const handleMask = affordances.resize.visible
+        ? maskOverlappingCornerHandles(
+            affordances.resize.handleMask,
+            rotatedScreenCorners(
+              screenBoxFromWorld(box, { x: 0, y: 0, scale: viewportScale }),
+            ),
+          )
+        : affordances.resize.handleMask;
       const primary: FlatChromeSelection = {
         bbox: {
           x: box.x,
@@ -307,7 +323,7 @@ export function collectSelectionChrome(
         isPrimary: true,
         showHandles: affordances.resize.visible,
         isDropTarget: false,
-        handleMask: affordances.resize.handleMask,
+        handleMask,
       };
       selection.push(primary);
       if (single) {
