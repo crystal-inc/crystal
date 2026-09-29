@@ -7,7 +7,7 @@
  * disagreed about whether the last Set may be deleted. One surface is left, so
  * these cases now pin the single menu the shared list renders.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -56,6 +56,19 @@ async function openSetRowMenu(
     keys: '[MouseRight]',
     target: screen.getByRole('button', { name }),
   });
+}
+
+
+/**
+ * The confirmation, once focus has moved into it — the point a person can
+ * first answer it from the keyboard.
+ */
+async function focusedConfirmation(name: string): Promise<HTMLElement> {
+  const confirmation = await screen.findByRole('dialog', { name });
+  await waitFor(() =>
+    expect(confirmation.contains(document.activeElement)).toBe(true),
+  );
+  return confirmation;
 }
 
 describe('the Token Set row menu', () => {
@@ -167,5 +180,41 @@ describe('the Token Set row menu', () => {
     expect(within(confirmation).getByText(/Delete set “core” and its \d+ tokens?\?/)).toBeTruthy();
     await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
     expect(doc.tokenStore.getSetOrder()).toContain('core');
+  });
+
+  /**
+   * Manage sets and the confirmation both listen for Escape on the document;
+   * one key must put away only the confirmation on top.
+   */
+  it('puts away only the confirmation on Escape, leaving Manage sets open', async () => {
+    const onClose = vi.fn();
+    const { user, doc } = await renderWithDoc(
+      <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={onClose} />,
+      { setup: seedTwoSets },
+    );
+    await openSetRowMenu(user, 'core');
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await focusedConfirmation('Delete set');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Delete set' })).toBeNull(),
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(doc.tokenStore.getSetOrder()).toContain('core');
+  });
+
+  it('keeps Manage sets open when Escape arrives before focus reaches the confirmation', async () => {
+    const onClose = vi.fn();
+    const { user } = await renderWithDoc(
+      <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={onClose} />,
+      { setup: seedTwoSets },
+    );
+    await openSetRowMenu(user, 'core');
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await screen.findByRole('dialog', { name: 'Delete set' });
+    await user.keyboard('{Escape}');
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

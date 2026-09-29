@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DragProvider } from '@repo/ui-kit/list/drag';
 import {
   useParticipatingTokenSets,
+  useSetStatuses,
   useTokenActions,
   useTokenSets,
 } from '@/features/editor/core/tokens';
@@ -98,6 +99,7 @@ export function TokenSetList({
   const [renamingSetId, setRenamingSetId] = useState<string | null>(null);
 
   const participating = useParticipatingTokenSets();
+  const statuses = useSetStatuses();
   const usageIndex = useUsageIndex();
   const { confirm, element: confirmDialog } = useConfirmDialog();
 
@@ -106,7 +108,12 @@ export function TokenSetList({
   const deleteSet = async (setId: string) => {
     const set = sets.get(setId);
     const tokenCount = set?.tokens.size ?? 0;
-    const bound = boundLayerCountForSet(setId, participating, usageIndex);
+    const bound = boundLayerCountForSet(setId, {
+      sets,
+      statuses,
+      participating,
+      usage: usageIndex,
+    });
     const ok = await confirm({
       title: 'Delete set',
       message: `Delete set “${set?.name ?? setId}”${

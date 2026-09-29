@@ -6,6 +6,10 @@ import { Popover } from '@repo/ui-kit/containers/Popover';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
+  DismissHoldContext,
+  useDismissHoldOwner,
+} from '@/shared/overlays/dismissHold';
+import {
   CONTROL_ROW_INSET,
   RIGHT_PANEL_MODULE_RADIUS,
 } from '@/shared/app-shell';
@@ -135,6 +139,7 @@ export function CanvasTokensModule({
   const { setName, tokens, applicable, emptyReason } =
     useActiveSetApplicableTokens();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsDismissHold = useDismissHoldOwner();
   const [settingsTrigger, setSettingsTrigger] = useState<HTMLDivElement | null>(
     null,
   );
@@ -286,7 +291,7 @@ export function CanvasTokensModule({
          *  would have left a frosted layer under a solid one. */
         <Popover
           anchor={settingsTrigger}
-          onClose={() => setSettingsOpen(false)}
+          onClose={settingsDismissHold.guard(() => setSettingsOpen(false))}
           placement='right-start'
           // The same distance the modules keep from each other in the column,
           // so the card reads as one more of them rather than a thing pinned on.
@@ -299,7 +304,12 @@ export function CanvasTokensModule({
             radius={RIGHT_PANEL_MODULE_RADIUS}
             className='w-[280px] py-1'
           >
-            <CanvasTokenSettings />
+            {/* A Set row's delete confirmation is portalled outside this
+             *  card, so answering it is an outside press; it holds the card
+             *  open until it has been answered. */}
+            <DismissHoldContext value={settingsDismissHold.hold}>
+              <CanvasTokenSettings />
+            </DismissHoldContext>
           </FloatingContainer>
         </Popover>
       ) : null}

@@ -1,6 +1,10 @@
 import { X } from '@repo/ui-kit/icons';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import {
+  DismissHoldContext,
+  useDismissHoldOwner,
+} from '@/shared/overlays/dismissHold';
+import {
   useActiveTokenSet,
   useTokenSetFilter,
 } from '@/features/editor/core/tokens';
@@ -22,7 +26,11 @@ interface ManageSetsDialogProps {
  * A non-modal anchored `Dialog`, not a `Popover`: the rows open portalled menus
  * and rename inputs that a Popover's outside press would dismiss.
  */
-export function ManageSetsDialog({ open, anchor, onClose }: ManageSetsDialogProps) {
+export function ManageSetsDialog({
+  open,
+  anchor,
+  onClose,
+}: ManageSetsDialogProps) {
   const { activeSetId, selectSet } = useActiveTokenSet();
   const { filterSetId, setFilter } = useTokenSetFilter();
   const show = (setId: string) => {
@@ -30,37 +38,43 @@ export function ManageSetsDialog({ open, anchor, onClose }: ManageSetsDialogProp
     selectSet(setId);
   };
 
+  // A Set row's delete confirmation opens over this dialog and holds it, so
+  // one Escape answers the confirmation without also closing Manage sets.
+  const dismissHold = useDismissHoldOwner();
+
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={dismissHold.guard(onClose)}
       anchor={anchor}
       ariaLabel='Manage sets'
       className='w-[300px] p-0'
     >
-      {/* `data-dialog-header` is the ui-kit Dialog's drag handle selector. */}
-      <div
-        data-dialog-header
-        className='flex h-9 items-center justify-between px-3'
-      >
-        <span className='text-label font-medium text-foreground'>
-          Manage sets
-        </span>
-        <button
-          type='button'
-          aria-label='Close Manage Sets'
-          onClick={onClose}
-          className='flex h-5 w-5 items-center justify-center rounded-md text-foreground-muted hover:bg-surface-hover'
+      <DismissHoldContext value={dismissHold.hold}>
+        {/* `data-dialog-header` is the ui-kit Dialog's drag handle selector. */}
+        <div
+          data-dialog-header
+          className='flex h-9 items-center justify-between px-3'
         >
-          <X aria-hidden='true' size={12} />
-        </button>
-      </div>
-      <div className='max-h-[420px] overflow-y-auto'>
-        <TokenSetsSection
-          activeSetId={filterSetId ?? activeSetId}
-          onSelectSet={show}
-        />
-      </div>
+          <span className='text-label font-medium text-foreground'>
+            Manage sets
+          </span>
+          <button
+            type='button'
+            aria-label='Close Manage Sets'
+            onClick={onClose}
+            className='flex h-5 w-5 items-center justify-center rounded-md text-foreground-muted hover:bg-surface-hover'
+          >
+            <X aria-hidden='true' size={12} />
+          </button>
+        </div>
+        <div className='max-h-[420px] overflow-y-auto'>
+          <TokenSetsSection
+            activeSetId={filterSetId ?? activeSetId}
+            onSelectSet={show}
+          />
+        </div>
+      </DismissHoldContext>
     </Dialog>
   );
 }
