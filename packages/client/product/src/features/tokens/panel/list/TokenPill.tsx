@@ -83,7 +83,7 @@ function Trailing({ preview, applied }: { preview: PillPreview; applied: boolean
     <span
       className={cn(
         'shrink-0 text-caption font-[375] tabular-nums',
-        applied ? 'text-primary-foreground/60' : 'text-foreground-muted',
+        applied ? 'text-primary-foreground/60' : 'text-app-label-muted',
       )}
     >
       {preview.text}

@@ -81,7 +81,7 @@ export function TokenGroupBlockView(props: TokenGroupBlockViewProps) {
         <ContextMenu>
           <ContextMenu.Trigger className='group relative mt-1.5 mb-1 flex h-5 items-center'>
             <span
-              className='truncate text-caption text-foreground-muted'
+              className='truncate text-caption text-app-label-muted'
               aria-describedby={soleSetId === null ? reasonId : undefined}
             >
               {block.prefix}

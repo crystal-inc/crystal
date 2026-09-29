@@ -63,7 +63,7 @@ export function ManageSetsDialog({
             type='button'
             aria-label='Close Manage sets'
             onClick={onClose}
-            className='flex h-5 w-5 items-center justify-center rounded-md text-foreground-muted hover:bg-surface-hover'
+            className='flex h-5 w-5 items-center justify-center rounded-md text-app-label-muted hover:bg-surface-hover'
           >
             <X aria-hidden='true' size={12} />
           </button>
