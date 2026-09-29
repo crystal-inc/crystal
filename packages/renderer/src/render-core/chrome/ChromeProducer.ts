@@ -366,6 +366,7 @@ export class ChromeProducer {
         ? collectSelectionChrome({
             contourCache: this.contourCache,
             selectedIds,
+            viewportScale: viewport.scale,
             dropTargetFrameId,
             graph: useLocalGeometry ? resolvedGraph : graph,
             presence,

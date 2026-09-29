@@ -189,6 +189,7 @@ function projectDecodedLabel(
 function badgeFor(box: SceneBox): FlatChromeLabel {
   const graph = makeGraph({ a: makeNode('a', box) });
   const { sizeBadges } = collectSelectionChrome({
+    viewportScale: 1,
     selectedIds: new Set(['a']),
     dropTargetFrameId: null,
     graph,

@@ -27,6 +27,7 @@ import type { PresenceProvider } from '../../core/PresenceProvider';
 import {
   HANDLE_BIT,
   handlePointsFromCorners,
+  maskOverlappingCornerHandles,
   rotatedScreenCorners,
   screenBoxFromWorld,
 } from '../../rendering/helpers/selectionGeometry';
@@ -166,7 +167,10 @@ export function buildSelectionHitGeometry(
     }
     if (!affordances.resize.visible) continue;
 
-    const mask = affordances.resize.handleMask;
+    const mask = maskOverlappingCornerHandles(
+      affordances.resize.handleMask,
+      boxCorners,
+    );
     const pts = handlePointsFromCorners(boxCorners);
     const [nw, ne, se, sw] = boxCorners;
     const edges: Partial<Record<HandlePosition, readonly [Point, Point]>> = {
