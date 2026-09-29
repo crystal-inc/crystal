@@ -204,14 +204,11 @@ export function CanvasTokensModule({
            *  control that leaves sitting between two that stay would break the
            *  pair and read as a third way of adjusting the card.
            *
-           *  It is also the exact mirror of the panel's own `ArrowRight`
-           *  ("Send Tokens to the canvas"), which sits next to that surface's
-           *  "Tokens" title for the same reason — so the two directions of one
-           *  hand-off are the same control drawn twice, pointing at each other.
-           *  The panel opens to the LEFT of the canvas, so left is where this
-           *  points, and standing at the name rather than the trailing edge is
-           *  what keeps it pointing across the shortest way there rather than
-           *  back over its own card. */}
+           *  It is the return half of the panel's "Pin to canvas". The panel
+           *  opens to the LEFT of the canvas, so left is where this points,
+           *  and standing at the name rather than the trailing edge is what
+           *  keeps it pointing across the shortest way there rather than back
+           *  over its own card. */}
           <IconButton
             icon={ArrowLeft}
             size={12}
