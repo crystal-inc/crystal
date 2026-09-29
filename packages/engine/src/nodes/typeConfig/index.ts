@@ -31,6 +31,7 @@ export {
   isAutoFittingContainer,
   getAutoFitPadding,
   isTextEditable,
+  getInlineEditMode,
   canParentAcceptAnyChild,
   canAcceptChild,
   canAcceptChildInGraph,

@@ -8,6 +8,7 @@ export type E2EScenarioId =
   | 'text-properties'
   | 'component-instance-property-overrides'
   | 'selection-transforms'
+  | 'contour-edit'
   | 'auto-layout-conformance'
   | 'tokens'
   | 'tokens-library';
