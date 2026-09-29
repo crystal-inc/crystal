@@ -75,6 +75,8 @@ services:
   web:
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      CRYSTAL_API_HOST: ${CRYSTAL_API_HOST:?set CRYSTAL_API_HOST}
     ports: ['127.0.0.1:8080:80']
     volumes:
       - ../../apps/web/dist:/srv:ro

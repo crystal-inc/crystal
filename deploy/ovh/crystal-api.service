@@ -8,15 +8,31 @@ Wants=network-online.target
 Type=simple
 User=crystal
 Group=crystal
-WorkingDirectory=/opt/crystal/current
+# Runs the built server directly (what `pnpm server:start` does), so the
+# service needs neither pnpm nor Corepack's cache under the user's home.
+WorkingDirectory=/opt/crystal/current/apps/server
 EnvironmentFile=/etc/crystal/api.env
-ExecStart=/usr/bin/env pnpm server:start
+Environment=NODE_ENV=production
+Environment=HOME=/var/lib/crystal
+ExecStart=/usr/bin/env node --import tsx dist/main/api.js
 Restart=on-failure
 RestartSec=5
+UMask=0077
 NoNewPrivileges=true
+CapabilityBoundingSet=
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+# AF_NETLINK: os.networkInterfaces() (used by nodemailer and gcp-metadata)
+# reads interface addresses over netlink on Linux.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 ReadWritePaths=/var/lib/crystal
 LimitNOFILE=65536
 
