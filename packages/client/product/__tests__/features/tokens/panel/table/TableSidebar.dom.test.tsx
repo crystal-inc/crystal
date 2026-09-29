@@ -190,11 +190,77 @@ describe('Table left column — Themes', () => {
     );
   });
 
+  it('renames a group from its ⋯ button with the keyboard', async () => {
+    const { user, doc } = await render(seedThemes);
+    const more = themes().getByRole('button', {
+      name: 'More actions for Mode',
+    });
+    more.focus();
+    await user.keyboard('{Enter}');
+    const rename = await screen.findByRole('menuitem', { name: 'Rename' });
+    await waitFor(() => expect(document.activeElement).toBe(rename));
+    await user.keyboard('{Enter}');
+    const field = await screen.findByLabelText('Theme group name');
+    await user.clear(field);
+    await user.type(field, 'Appearance');
+    await user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(doc.tokenThemeStore.getGroup('mode')?.name).toBe('Appearance'),
+    );
+  });
+
+  it('abandons an empty new group or Theme when its field loses focus', async () => {
+    const { user, doc } = await render(seedThemes);
+    await user.click(themes().getByRole('button', { name: 'Add theme group' }));
+    expect(screen.getByLabelText('New theme group name')).toBeTruthy();
+    await user.click(document.body);
+    await waitFor(() =>
+      expect(screen.queryByLabelText('New theme group name')).toBeNull(),
+    );
+
+    await user.click(
+      themes().getByRole('button', { name: 'Add theme to Mode' }),
+    );
+    expect(screen.getByLabelText('New theme name')).toBeTruthy();
+    await user.click(document.body);
+    await waitFor(() =>
+      expect(screen.queryByLabelText('New theme name')).toBeNull(),
+    );
+    expect(doc.tokenThemeStore.getGroups().size).toBe(1);
+    expect(screen.queryByText(/required|empty/i)).toBeNull();
+  });
+
+  it('keeps an emptied rename field open with its reason', async () => {
+    const { user, doc } = await render(seedThemes);
+    await user.pointer({
+      keys: '[MouseRight]',
+      target: themes().getByRole('button', { name: 'Mode' }),
+    });
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    await user.clear(screen.getByLabelText('Theme group name'));
+    await user.click(document.body);
+    const field = screen.getByLabelText('Theme group name');
+    await waitFor(() => expect(field.getAttribute('aria-invalid')).toBe('true'));
+    expect(doc.tokenThemeStore.getGroup('mode')?.name).toBe('Mode');
+  });
+
+  it('names the active Theme as active to assistive tech', async () => {
+    await render((doc) => {
+      seedThemes(doc);
+      doc.tokenStore.setActiveTokenTheme('mode', 'light');
+    });
+    expect(
+      themes().getByRole('button', { name: 'Light (active)' }),
+    ).toBeTruthy();
+  });
+
   it('starts the first group when Themes are requested in a file without any', async () => {
     useTokensPanelViewStore.getState().requestThemes();
     const { user } = await render(seedSets);
     const field = screen.getByLabelText('New theme group name');
     expect(document.activeElement).toBe(field);
+    // The request is consumed on arrival, not when the field closes.
+    expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
     await user.type(field, 'Mode');
     await user.keyboard('{Enter}');
     await waitFor(() =>
@@ -209,5 +275,14 @@ describe('Table left column — Themes', () => {
       themes().getByRole('button', { name: 'Add theme group' }),
     );
     expect(useTokensPanelViewStore.getState().themesRequested).toBe(false);
+  });
+
+  it('does not reopen the name field on a later visit once a request was abandoned', async () => {
+    useTokensPanelViewStore.getState().requestThemes();
+    await render(seedSets);
+    expect(screen.getByLabelText('New theme group name')).toBeTruthy();
+    cleanup();
+    await render(seedSets);
+    expect(screen.queryByLabelText('New theme group name')).toBeNull();
   });
 });

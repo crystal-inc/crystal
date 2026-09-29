@@ -18,6 +18,12 @@ interface FolderRenameInputProps {
   label?: string;
   /** Shown when `onCommit` resolves false. Default "Could not rename group". */
   failureMessage?: string;
+  /**
+   * A field that NAMES something new: leaving it empty abandons the creation
+   * (`onCancel`) instead of holding the field open with an error. A rename
+   * keeps the error — its thing already exists.
+   */
+  cancelWhenBlurredEmpty?: boolean;
 }
 
 const defaultParse = (input: string): ParseResult<string> => ({
@@ -38,6 +44,7 @@ export function FolderRenameInput({
   onCancel,
   label = 'New name',
   failureMessage = 'Could not rename group',
+  cancelWhenBlurredEmpty = false,
 }: FolderRenameInputProps) {
   const [draft, setDraft] = useState(currentPath);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +92,10 @@ export function FolderRenameInput({
           onBlur={() => {
             if (skipBlur.current) {
               skipBlur.current = false;
+              return;
+            }
+            if (cancelWhenBlurredEmpty && draft.trim() === '') {
+              onCancel();
               return;
             }
             void commit();

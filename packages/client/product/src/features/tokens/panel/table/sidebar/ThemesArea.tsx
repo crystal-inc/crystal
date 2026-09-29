@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Plus } from '@repo/ui-kit/icons';
+import {
+  ChevronDown,
+  ChevronRight,
+  MoreHorizontal,
+  Plus,
+} from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useTokensPanelView } from '@/features/editor/core/tokens';
@@ -31,13 +36,16 @@ function parsed(error: string | null, value: string) {
 
 /**
  * The Table's Themes (spec §6): Theme groups, each holding its Themes, named
- * and renamed inline, deleted from their menus (confirmed). Clicking a Theme
- * shows its Set membership in the right pane. It REPLACES the Manage Themes
- * modal; which Theme is ACTIVE is still chosen in the header rows.
+ * and renamed inline, deleted from their menus (confirmed) — a group's menu
+ * opens from its `⋯` button as well as a right click, and a Theme's Rename /
+ * Delete are also in the membership pane's header. Clicking a Theme shows its
+ * Set membership in the right pane; which Theme is ACTIVE is chosen in the
+ * header rows.
  *
- * "Set up themes" / "Edit themes" arrive as a one-shot request: in a file with
- * no groups it opens the first group's name field; otherwise it brings
- * "Add theme group" into view with focus.
+ * "Set up themes" / "Edit themes" arrive as a one-shot request, consumed the
+ * moment this area mounts or sees it: in a file with no groups it opens the
+ * first group's name field; otherwise it brings "Add theme group" into view
+ * with focus.
  */
 export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
   const manage = useTokenThemeManagement();
@@ -47,15 +55,8 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
     () => new Set(),
   );
 
-  const naming: NameEdit | null =
-    edit ??
-    (themesRequested && manage.groups.length === 0
-      ? { kind: 'new-group' }
-      : null);
-  const endEdit = () => {
-    setEdit(null);
-    if (themesRequested) consumeThemesRequest();
-  };
+  const naming = edit;
+  const endEdit = () => setEdit(null);
   const setOpen = (groupId: string, open: boolean) =>
     setCollapsed((previous) => {
       const next = new Set(previous);
@@ -116,6 +117,28 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                       <span className='truncate'>{group.name}</span>
                     </button>
                   </ContextMenu.Trigger>
+                  <button
+                    type='button'
+                    aria-label={`Add theme to ${group.name}`}
+                    title={`Add theme to ${group.name}`}
+                    className={SIDEBAR_ICON_BUTTON}
+                    onClick={() => {
+                      setOpen(group.id, true);
+                      setEdit({ kind: 'new-theme', groupId: group.id });
+                    }}
+                  >
+                    <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+                  </button>
+                  <ContextMenu.ButtonTrigger
+                    label={`More actions for ${group.name}`}
+                    className={SIDEBAR_ICON_BUTTON}
+                  >
+                    <MoreHorizontal
+                      aria-hidden='true'
+                      size={12}
+                      strokeWidth={1.5}
+                    />
+                  </ContextMenu.ButtonTrigger>
                   <ContextMenu.Content>
                     <ContextMenu.Item
                       onSelect={() =>
@@ -133,18 +156,6 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                     </ContextMenu.Item>
                   </ContextMenu.Content>
                 </ContextMenu>
-                <button
-                  type='button'
-                  aria-label={`Add theme to ${group.name}`}
-                  title={`Add theme to ${group.name}`}
-                  className={SIDEBAR_ICON_BUTTON}
-                  onClick={() => {
-                    setOpen(group.id, true);
-                    setEdit({ kind: 'new-theme', groupId: group.id });
-                  }}
-                >
-                  <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
-                </button>
               </div>
             )}
             {isCollapsed
@@ -198,11 +209,15 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                         >
                           <span className='truncate'>{theme.name}</span>
                           {activeThemeId === themeId ? (
-                            <span
-                              aria-hidden='true'
-                              title='Active'
-                              className='ml-auto size-1.5 shrink-0 rounded-full bg-foreground'
-                            />
+                            <>
+                              {' '}
+                              <span className='sr-only'>(active)</span>
+                              <span
+                                aria-hidden='true'
+                                title='Active'
+                                className='ml-auto size-1.5 shrink-0 rounded-full bg-foreground'
+                              />
+                            </>
                           ) : null}
                         </button>
                       </ContextMenu.Trigger>
@@ -231,6 +246,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                   label='New theme name'
                   currentPath=''
                   failureMessage='Could not create the theme'
+                  cancelWhenBlurredEmpty
                   parse={(value) =>
                     parsed(manage.themeNameError(group.id, value), value)
                   }
@@ -251,6 +267,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
           label='New theme group name'
           currentPath=''
           failureMessage='Could not create the theme group'
+          cancelWhenBlurredEmpty
           parse={(value) => parsed(manage.groupNameError(value), value)}
           onCommit={async (name) => {
             const id = await manage.createGroup(name);
@@ -265,11 +282,14 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
         aria-label='Add theme group'
         className={SIDEBAR_QUIET_ROW}
         ref={(node) => {
-          if (node && themesRequested && manage.groups.length > 0) {
-            node.scrollIntoView?.({ block: 'nearest' });
-            node.focus();
-            consumeThemesRequest();
+          if (!node || !themesRequested) return;
+          consumeThemesRequest();
+          if (manage.groups.length === 0) {
+            setEdit({ kind: 'new-group' });
+            return;
           }
+          node.scrollIntoView?.({ block: 'nearest' });
+          node.focus();
         }}
         onClick={() => setEdit({ kind: 'new-group' })}
       >
