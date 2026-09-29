@@ -21,6 +21,7 @@
     "prebuild:macos": "pnpm prepare:wasm",
     "build:frontend": "tsc -b && vite build",
     "build:macos": "pnpm native release",
+    "build:macos:hosted": "node --env-file=hosted.env --import tsx scripts/native.ts release",
     "prebuild:ios": "pnpm prepare:wasm",
     "build:ios": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",

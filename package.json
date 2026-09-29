@@ -18,6 +18,7 @@
     "native:dev": "node --import tsx scripts/native-dev.ts",
     "native:ios": "turbo run native#dev:ios native#dev:ios:tauri",
     "native:build:macos": "turbo run native#build:macos",
+    "native:build:hosted": "pnpm --filter native build:macos:hosted",
     "native:build:ios": "turbo run native#build:ios",
     "server:dev": "pnpm --filter=server dev",
     "server:build": "pnpm --filter=server build",
