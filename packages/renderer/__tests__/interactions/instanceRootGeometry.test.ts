@@ -153,6 +153,7 @@ describe('effective instance-root geometry', () => {
     const worldTransformCache = new WorldTransformCache();
 
     const chrome = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,

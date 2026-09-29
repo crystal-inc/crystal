@@ -4,7 +4,10 @@ import { nodeSceneTarget } from '@repo/engine/scene';
 import { collectHoverChrome } from '../../../src/render-core/chrome/collectHoverChrome';
 import { buildSelectionHitGeometry } from '../../../src/interactions/helpers/selectionHitGeometry';
 import { describe, it, expect } from 'vitest';
-import { collectSelectionChrome } from '../../../src/render-core/chrome/collectSelectionChrome';
+import {
+  collectSelectionChrome as collectSelectionChromeImpl,
+  type CollectSelectionChromeInputs,
+} from '../../../src/render-core/chrome/collectSelectionChrome';
 import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
@@ -80,6 +83,14 @@ const noPresence: PresenceProvider = {
   subscribe: () => () => {},
 } as unknown as PresenceProvider;
 
+function collectSelectionChrome(
+  inputs: Omit<CollectSelectionChromeInputs, 'viewportScale'> & {
+    viewportScale?: number;
+  },
+) {
+  return collectSelectionChromeImpl({ viewportScale: 1, ...inputs });
+}
+
 function maxCornerDrift(
   actual: readonly Point[],
   expected: readonly Point[],
@@ -110,6 +121,26 @@ function flatBoxCorners(box: FlatChromeBox): Point[] {
 const ACTIVE_LABEL_COLOR = ((CONTAINER_LABEL_ACTIVE_COLOR << 8) | 0xff) >>> 0;
 
 describe('collectSelectionChrome', () => {
+  it('hides every corner square only after projected handles overlap', () => {
+    const graph = makeGraph({ a: makeNode('a', { width: 16, height: 40 }) });
+    const input = {
+      selectedIds: new Set(['a']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+    };
+
+    expect(
+      collectSelectionChrome({ ...input, viewportScale: 0.5 }).selection[0]
+        ?.handleMask,
+    ).toBe(ALL_HANDLES_MASK);
+    expect(
+      collectSelectionChrome({ ...input, viewportScale: 0.49 }).selection[0]
+        ?.handleMask,
+    ).toBe(HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w);
+  });
+
   it.each(['ellipse', 'polygon', 'star'] as const)(
     'keeps the %s contour beside a single selection box without requiring hover',
     (type) => {
