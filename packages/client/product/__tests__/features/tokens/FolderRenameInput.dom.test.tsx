@@ -44,4 +44,23 @@ describe('FolderRenameInput', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByText('Could not create the theme group')).toBeTruthy();
   });
+
+  it('keeps its name when a draft is refused, describing the reason', async () => {
+    const user = userEvent.setup();
+    render(
+      <FolderRenameInput
+        currentPath=""
+        label="New theme group name"
+        parse={() => ({ ok: false, error: '“Mode” already exists' })}
+        onCommit={async () => true}
+        onCancel={() => {}}
+      />,
+    );
+    await user.type(screen.getByLabelText('New theme group name'), 'Mode');
+    await user.keyboard('{Enter}');
+    await screen.findByText('“Mode” already exists');
+    const field = screen.getByLabelText('New theme group name');
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByRole('textbox', { description: '“Mode” already exists' })).toBe(field);
+  });
 });
