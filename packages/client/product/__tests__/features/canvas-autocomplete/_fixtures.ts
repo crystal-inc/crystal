@@ -15,7 +15,8 @@ export function node(
 /** One frame `f1` with three rects in a row, one loose rect `loose` at the page root. */
 export function rowDocument(): CrystalDocument {
   let doc: CrystalDocument = { ...emptyDocument(), pages: [{ id: 'p1', name: 'Home' }] };
-  doc = withNode(doc, node('f1', 'frame', null, { x: 0, y: 0, w: 400, h: 100 }));
+  // The generic geometry fixture intentionally allows overflow; tests for clipped frames opt in.
+  doc = withNode(doc, node('f1', 'frame', null, { x: 0, y: 0, w: 400, h: 100 }, { clip: false }));
   doc = withNode(doc, node('a', 'rect', 'f1', { x: 0, y: 0, w: 100, h: 80 }, { radius: 8 }));
   doc = withNode(doc, node('b', 'rect', 'f1', { x: 120, y: 0, w: 100, h: 80 }, { radius: 8 }));
   doc = withNode(doc, node('c', 'rect', 'f1', { x: 240, y: 0, w: 100, h: 80 }, { radius: 8 }));
