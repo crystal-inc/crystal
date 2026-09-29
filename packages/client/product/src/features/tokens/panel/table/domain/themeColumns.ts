@@ -3,17 +3,16 @@
  * and for every path the Set that SUPPLIES it under each Theme — the Set an
  * edit to that cell writes to.
  *
- * The value itself comes from the engine's resolution snapshot for that Theme
- * (`getResolutionSnapshot({ themeOverrides })`). The supplier restates the one
- * rule that snapshot was built by: the LAST non-disabled Set in cascade order
- * holding the path wins, and a path its winner holds twice is dropped — so a
- * path absent from the snapshot has no supplier.
+ * Both the value and its supplier come from the engine's resolution snapshot
+ * for that Theme (`getResolutionSnapshot({ themeOverrides })`): the token its
+ * `flatContext` holds for a path carries the `id` and `setId` of the Set that
+ * won the cascade — including a live preview (a rename in flight) the canonical
+ * Sets do not show yet. A path absent from the snapshot has no supplier.
  */
 import type {
   MaterializedTokenSet,
   Token,
   TokenId,
-  TokenSetStatus,
   TokenTheme,
   TokenThemeGroup,
   TokenType,
@@ -39,7 +38,6 @@ export function themeColumnsFor(
 export interface ThemeSnapshotView {
   readonly themeId: string;
   readonly flatContext: ReadonlyMap<string, Token>;
-  readonly setStatuses: ReadonlyMap<string, TokenSetStatus>;
 }
 
 export interface ThemeCellSupplier {
@@ -59,42 +57,22 @@ const TYPE_ORDER = new Map(
   TOKEN_TYPE_CATALOG.map((entry, index) => [entry.type, index]),
 );
 
-function pathIndex(
-  set: MaterializedTokenSet,
-): ReadonlyMap<string, readonly TokenId[]> {
-  const index = new Map<string, TokenId[]>();
-  for (const token of set.tokens.values()) {
-    const held = index.get(token.path);
-    if (held) held.push(token.id);
-    else index.set(token.path, [token.id]);
-  }
-  return index;
-}
-
 export function deriveThemeColumnRows(input: {
+  /** Supplies only the Set NAMES; the snapshot decides which Set supplies. */
   readonly orderedSets: readonly MaterializedTokenSet[];
   readonly snapshots: readonly ThemeSnapshotView[];
 }): readonly ThemeColumnsRow[] {
-  const indexes = input.orderedSets.map((set) => ({
-    set,
-    byPath: pathIndex(set),
-  }));
+  const setNames = new Map(input.orderedSets.map((set) => [set.id, set.name]));
   const supplierFor = (
     path: string,
     snapshot: ThemeSnapshotView,
   ): ThemeCellSupplier | null => {
-    if (!snapshot.flatContext.has(path)) return null;
-    for (let at = indexes.length - 1; at >= 0; at -= 1) {
-      const { set, byPath } = indexes[at]!;
-      if ((snapshot.setStatuses.get(set.id) ?? 'disabled') === 'disabled')
-        continue;
-      const held = byPath.get(path);
-      if (!held) continue;
-      return held.length === 1
-        ? { setId: set.id, setName: set.name, tokenId: held[0]! }
-        : null;
-    }
-    return null;
+    const token = snapshot.flatContext.get(path);
+    if (token?.id === undefined || token.setId === undefined) return null;
+    const setName = setNames.get(token.setId);
+    return setName === undefined
+      ? null
+      : { setId: token.setId, setName, tokenId: token.id };
   };
 
   const paths = new Set<string>();

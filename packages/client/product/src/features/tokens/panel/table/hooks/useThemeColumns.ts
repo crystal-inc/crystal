@@ -43,9 +43,8 @@ export interface ThemeColumnsModel {
  * of its Themes (the engine's own resolution snapshot, with the other groups'
  * active Themes kept), and which Set supplies each cell.
  *
- * `orderedSets` is the engine's `getSetOrder()` cascade order and each Theme's
- * statuses come straight from its snapshot — the two inputs the supplier rule
- * restates the snapshot from.
+ * The supplier is the Set of the token each snapshot's `flatContext` holds;
+ * `orderedSets` only names it.
  */
 export function useThemeColumns(groupId: string): ThemeColumnsModel | null {
   const doc = useWorkspaceDoc();
@@ -66,7 +65,6 @@ export function useThemeColumns(groupId: string): ThemeColumnsModel | null {
       return {
         themeId: column.themeId,
         flatContext: snapshot.flatContext,
-        setStatuses: snapshot.setStatuses,
         context: asTokenResolutionContext(snapshot.flatContext, baseFontSize),
       };
     });
