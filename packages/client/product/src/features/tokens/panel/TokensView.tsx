@@ -27,17 +27,19 @@ export function TokensView() {
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
-      <div className='flex shrink-0 flex-col gap-2 px-3 pt-1 pb-2'>
-        <TokensToolbar
-          onCreate={(anchor) =>
-            void editor.openCreate({ type: null, prefix: null, anchor })
-          }
-        />
-        <ThemeGroupControls onEditThemes={() => setThemesOpen(true)} />
-        {hasTokens ? (
+      {/* With no Tokens the empty state is the whole panel: its own
+          "Create first token" is the one way to start, so no header repeats it. */}
+      {hasTokens ? (
+        <div className='flex shrink-0 flex-col gap-2 border-b-[0.5px] border-[var(--panel-separator)] px-3 pt-1 pb-2'>
+          <TokensToolbar
+            onCreate={(anchor) =>
+              void editor.openCreate({ type: null, prefix: null, anchor })
+            }
+          />
+          <ThemeGroupControls onEditThemes={() => setThemesOpen(true)} />
           <TokenSearchRow query={query} onQueryChange={setQuery} />
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       {/* The list scrolls on its own below the fixed header rows. */}
       <section
         aria-label='Tokens'

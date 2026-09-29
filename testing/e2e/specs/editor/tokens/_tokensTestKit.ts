@@ -752,6 +752,8 @@ export const UNBOUND = 'unbound';
 
 const TOKENS_WORKSPACE_CONTROL = 'Tokens';
 const ADD_TOKEN = 'Add token';
+/** The empty state's create action: while there are no Tokens it is the only one. */
+const CREATE_FIRST_TOKEN = 'Create first token';
 const ADD_TOKEN_SET = 'Add token set';
 const NEW_TOKEN_SET_NAME = 'New Token Set name';
 const TOKEN_NAME_FIELD = 'Name';
@@ -921,10 +923,11 @@ export async function runTokensCase(
 /**
  * Open the Tokens work space, if it is not already open.
  *
- * "Open" is read from the panel's own create action rather than from the
+ * "Open" is read from the panel titlebar's own `⋯` rather than from the
  * button's pressed state: the control that toggles the space is one of several
- * things in the document called `Tokens`, while `Add token` exists only while
- * the panel is on screen.
+ * things in the document called `Tokens`, while `More token options` exists
+ * only while the panel is on screen — with or without Tokens, where `Add token`
+ * gives way to the empty state's `Create first token`.
  */
 export async function openTokensPanel(harness: Harness): Promise<void> {
   if (await isTokensPanelOpen(harness)) return;
@@ -932,7 +935,7 @@ export async function openTokensPanel(harness: Harness): Promise<void> {
   await waitForUniqueByAccessibleName(
     harness.target,
     harness.automationProfile,
-    ADD_TOKEN,
+    MORE_MENU,
   );
 }
 
@@ -943,7 +946,7 @@ export async function closeTokensPanel(harness: Harness): Promise<void> {
   await waitForAbsentByAccessibleName(
     harness.target,
     harness.automationProfile,
-    ADD_TOKEN,
+    MORE_MENU,
   );
 }
 
@@ -951,7 +954,7 @@ async function isTokensPanelOpen(harness: Harness): Promise<boolean> {
   const controls = await findAllByAccessibleName(
     harness.target,
     harness.automationProfile,
-    ADD_TOKEN,
+    MORE_MENU,
     browser,
   );
   return controls.length > 0;
@@ -1073,7 +1076,7 @@ export async function showTokenSet(
 ): Promise<void> {
   requireText(name, 'Token Set name');
   await harness.input.clickControl(await namedControl(harness, SET_FILTER));
-  await harness.input.clickControl(await listboxOption(name));
+  await harness.input.clickControl(await listboxOption(name, SET_STATUS_SUFFIXES));
   await waitUntil(
     async () =>
       (await (await namedControl(harness, SET_FILTER)).getText()).includes(
@@ -1325,13 +1328,27 @@ async function listboxOptions(): Promise<
   );
 }
 
-function listboxOption(name: string): Promise<WebdriverIO.Element> {
+/**
+ * What the Set filter appends to a Set it would show dimmed (`Base · reference`,
+ * `Old · disabled`). The kit names a Set by its name alone.
+ */
+const SET_STATUS_SUFFIXES = [' · reference', ' · disabled'] as const;
+
+/**
+ * The open list's option for `name` — its label exactly, or `name` followed by
+ * one of `suffixes`.
+ */
+function listboxOption(
+  name: string,
+  suffixes: readonly string[] = [],
+): Promise<WebdriverIO.Element> {
   requireText(name, 'option name');
+  const accepted = new Set([name, ...suffixes.map((suffix) => name + suffix)]);
   return waitUntilValue(
     async () => {
       try {
         const options = await listboxOptions();
-        const matches = options.filter((option) => option.label === name);
+        const matches = options.filter((option) => accepted.has(option.label));
         if (matches.length > 1) {
           throw new Error(
             `Expected one option ${JSON.stringify(name)}, found ${matches.length}`,
@@ -1406,7 +1423,17 @@ export async function openNewTokenForm(
   harness: Harness,
   type: TokenType,
 ): Promise<DialogHarness> {
-  await (await harness.editor.property(ADD_TOKEN)).click();
+  const addControls = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    ADD_TOKEN,
+    browser,
+  );
+  await (
+    await harness.editor.property(
+      addControls.length > 0 ? ADD_TOKEN : CREATE_FIRST_TOKEN,
+    )
+  ).click();
   const form = harness.editor.dialog(NEW_TOKEN_DIALOG);
   await form.waitForOpen();
   const label = TOKEN_TYPE_LABEL[type];

@@ -62,12 +62,9 @@ afterEach(() => {
 describe('Tokens panel — List', () => {
   it('has the header rows and no Tools pill or Sets region', async () => {
     await renderTokensPanel({ setup: seed });
-    expect(
-      screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'),
-    ).toBe('true');
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Table' }).disabled,
-    ).toBe(true);
+    // No List | Table segment until the Table view ships (stage 3).
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Table' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
     const search = screen.getByRole('searchbox', { name: 'Search tokens' });
     expect(search.getAttribute('placeholder')).toBe('Search tokens');
@@ -89,13 +86,47 @@ describe('Tokens panel — List', () => {
   it('narrows to one Set with the filter, dimming a reference-only Set', async () => {
     const { user } = await renderTokensPanel({ setup: seed });
     await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
-    await user.click(await screen.findByRole('option', { name: 'Base' }));
+    await user.click(
+      await screen.findByRole('option', { name: 'Base · reference' }),
+    );
     const blue = within(
       screen.getByRole('region', { name: 'Tokens' }),
     ).getByRole('button', { name: /^blue/ });
     // Inert rather than disabled (it still opens the editor), so it is described.
     expect(description(blue)).toContain('is reference-only');
     expect(screen.queryByRole('button', { name: /^md/ })).toBeNull();
+  });
+
+  it('marks reference-only and disabled Sets in the Set filter', async () => {
+    const { user } = await renderTokensPanel({
+      setup: (doc) => {
+        seed(doc);
+        addTestSet(doc.tokenStore, { id: 'old', name: 'Old', tokens: {} });
+        doc.tokenStore.setTokenSetStatus('old', 'disabled');
+      },
+    });
+    await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
+    expect(await screen.findByRole('option', { name: 'Core' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Base · reference' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Old · disabled' })).toBeTruthy();
+  });
+
+  it('offers "Set up themes" when there are Tokens but no Themes, opening Theme management', async () => {
+    const { user } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: 'Set up themes' }));
+    expect(
+      await screen.findByRole('button', { name: 'Close Manage Themes' }),
+    ).toBeTruthy();
+  });
+
+  it('shows only the empty state with no Tokens — one way to create, no header', async () => {
+    await renderTokensPanel();
+    expect(
+      screen.getByRole('button', { name: 'Create first token' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add token' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set up themes' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Search tokens' })).toBeNull();
   });
 
   it('searches across Sections', async () => {
