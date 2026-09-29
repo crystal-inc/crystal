@@ -360,8 +360,9 @@ describe('editor tokens — the Set cascade', () => {
       await foundSetHolding(harness, ACCENT.set, ACCENT.path, ACCENT.hex);
 
       // Two Groups, one Theme each. Naming a Group that does not exist yet
-      // makes it, so two different names make two Groups — and a Group holds at most one active
-      // Theme, which is what makes these two independent rather than exclusive.
+      // makes it, so two different names make two Groups — and a Group holds
+      // at most one active Theme, which is what makes these two independent
+      // rather than exclusive.
       await authorTokenTheme(harness, {
         group: SURFACE.group,
         name: SURFACE.theme,
