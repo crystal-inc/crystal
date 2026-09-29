@@ -71,10 +71,17 @@ describe('Table left column — Sets', () => {
 
   it('reaches every status by click', async () => {
     const { user, doc } = await render(seedSets);
-    await chooseSetStatus(user, 'brand', 'Reference only');
-    await waitFor(() =>
-      expect(doc.tokenStore.getTokenSetStatus('brand')).toBe('reference-only'),
-    );
+    const cases = [
+      ['Reference only', 'reference-only'],
+      ['Disabled', 'disabled'],
+      ['Enabled', 'enabled'],
+    ] as const;
+    for (const [label, status] of cases) {
+      await chooseSetStatus(user, 'brand', label);
+      await waitFor(() =>
+        expect(doc.tokenStore.getTokenSetStatus('brand')).toBe(status),
+      );
+    }
   });
 
   it('names a new Set inline from New set and shows it', async () => {

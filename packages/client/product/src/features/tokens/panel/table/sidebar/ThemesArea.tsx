@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { ChevronDown, ChevronRight, Plus } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -8,6 +7,7 @@ import { FolderRenameInput } from '../../../shared/components/FolderRenameInput'
 import { useTokenThemeManagement } from '../../../themes/hooks/useTokenThemeManagement';
 import {
   SIDEBAR_HEADING,
+  SIDEBAR_ICON_BUTTON,
   SIDEBAR_QUIET_ROW,
   SIDEBAR_ROW,
 } from './sidebarStyles';
@@ -133,18 +133,18 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                     </ContextMenu.Item>
                   </ContextMenu.Content>
                 </ContextMenu>
-                <IconButton
-                  icon={Plus}
-                  ariaLabel={`Add theme to ${group.name}`}
+                <button
+                  type='button'
+                  aria-label={`Add theme to ${group.name}`}
                   title={`Add theme to ${group.name}`}
-                  size={12}
-                  variant='compact'
-                  className='h-7 w-7 rounded-md hover:bg-app-control-hover'
+                  className={SIDEBAR_ICON_BUTTON}
                   onClick={() => {
                     setOpen(group.id, true);
                     setEdit({ kind: 'new-theme', groupId: group.id });
                   }}
-                />
+                >
+                  <Plus aria-hidden='true' size={12} strokeWidth={1.5} />
+                </button>
               </div>
             )}
             {isCollapsed
