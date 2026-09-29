@@ -1,5 +1,14 @@
+import type { CSSProperties } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import type { PillPreview } from '../domain/pillPreview';
+
+/**
+ * An unresolved pill's left edge: the danger colour, softened so it marks
+ * rather than alarms. Shared by the List pill and a field's bound pill.
+ */
+export const UNRESOLVED_EDGE_STYLE: CSSProperties = {
+  boxShadow: 'inset 2px 0 0 color-mix(in srgb, var(--danger) 65%, transparent)',
+};
 
 /** A 12% ink ring, so a white or near-white swatch still reads against the pill. */
 const SWATCH_CLASS =
