@@ -1,35 +1,20 @@
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
-import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 
-type TokensViewMode = 'list' | 'table';
-
-/** List | Table (Table ships in stage 3) and the primary "+ Token". */
+/**
+ * The toolbar row: the primary "+ Token", right-aligned. The List | Table
+ * segment joins it on the left when the Table view ships (stage 3) — until
+ * then a control with one live option would only read as broken.
+ */
 export function TokensToolbar({
   onCreate,
 }: {
   readonly onCreate: (anchor: DOMRect) => void;
 }) {
   return (
-    <div className='flex items-center justify-between gap-2'>
-      <div role='group' aria-label='View' className='w-[148px]'>
-        <SegmentedControl<TokensViewMode>
-          value='list'
-          onChange={() => undefined}
-          options={[
-            { value: 'list', content: 'List' },
-            {
-              value: 'table',
-              content: 'Table',
-              disabled: true,
-              title: 'Coming soon',
-            },
-          ]}
-        />
-      </div>
+    <div className='flex items-center justify-end gap-2'>
       <Button
         variant='primary'
-        className='h-7'
         icon={<Plus aria-hidden='true' size={12} strokeWidth={1.5} />}
         aria-label='Add token'
         onClick={(event) =>

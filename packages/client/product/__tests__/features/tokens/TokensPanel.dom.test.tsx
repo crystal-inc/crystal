@@ -502,10 +502,10 @@ describe('Tokens panel — effective Set status union', () => {
 describe('Tokens panel — Token type catalog', () => {
   afterEach(resetPanelStores);
 
-  it('creates the first Token from "Add token", lazily creating Global', async () => {
+  it('creates the first Token from "Create first token", lazily creating Global', async () => {
     const { user, doc } = await renderTokensPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    await user.click(screen.getByRole('button', { name: 'Create first token' }));
     const dialog = await screen.findByRole('dialog', { name: 'New Token' });
     await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
     await user.click(within(dialog).getByLabelText('Name'));
