@@ -1,14 +1,11 @@
 import type { WorkspaceSummary } from '@repo/workspace';
 import { WorkspacePreviewImage } from './WorkspacePreviewImage';
 import { APP_CORNER_CLASS } from '@/shared/app-shell';
-import {
-  DEFAULT_WORK_SURFACE_COLOR,
-  resolveWorkSurfaceColor,
-} from '@/shared/work-surface';
+import { workspacePreviewBackgroundColor } from '@/features/workspace-preview/workspacePreviewBackground';
 import { useAppThemeStore } from '@/shared/stores/theme';
 
 /**
- * The card's surface matches the canvas while its baked preview loads.
+ * The card's surface matches its baked preview while the image loads.
  */
 export function WorkspacePreview({
   workspace,
@@ -26,10 +23,7 @@ export function WorkspacePreview({
       // with.
       className={`relative aspect-[4/3] overflow-hidden ${APP_CORNER_CLASS} shadow-[0_1px_2px_rgba(0,0,0,0.06),0_4px_12px_-4px_rgba(0,0,0,0.10)] transition-shadow duration-200 group-hover:shadow-[0_1px_2px_rgba(0,0,0,0.07),0_12px_28px_-8px_rgba(0,0,0,0.18)] motion-reduce:transition-none`}
       style={{
-        backgroundColor: resolveWorkSurfaceColor(
-          DEFAULT_WORK_SURFACE_COLOR,
-          theme,
-        ),
+        backgroundColor: workspacePreviewBackgroundColor(theme),
       }}
       // `contain`, so the page is shown whole. `cover` cropped a wide page to
       // the tile's aspect and silently hid whatever sat outside it.
