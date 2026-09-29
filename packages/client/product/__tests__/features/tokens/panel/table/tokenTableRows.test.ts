@@ -119,6 +119,21 @@ describe('buildTokenTableSections', () => {
     ]);
   });
 
+  it('groups paths that differ only by case under distinct, unique headings', () => {
+    const sections = buildTokenTableSections(
+      [entry('Brand.a'), entry('brand.b'), entry('Brand.c')],
+      '',
+    );
+    expect(shape(sections)).toEqual([
+      {
+        type: 'color',
+        rows: ['# Brand', 'Brand.a', 'Brand.c', '# brand', 'brand.b'],
+      },
+    ]);
+    const keys = sections[0]!.rows.map((row) => row.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
   it('exposes token rows in display order for keyboard navigation', () => {
     const sections = buildTokenTableSections([entry('b.x'), entry('a')], '');
     expect(tokenRowKeys(sections)).toEqual(['id:a', 'id:b.x']);

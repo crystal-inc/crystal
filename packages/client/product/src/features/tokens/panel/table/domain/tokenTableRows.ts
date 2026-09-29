@@ -34,8 +34,13 @@ export function comparePathSegments(a: string, b: string): number {
   const right = b.split('.');
   const shared = Math.min(left.length, right.length);
   for (let index = 0; index < shared; index += 1) {
-    const order = collator.compare(left[index]!, right[index]!);
+    const segmentA = left[index]!;
+    const segmentB = right[index]!;
+    const order = collator.compare(segmentA, segmentB);
     if (order !== 0) return order;
+    // Break collator ties (case / accent variants) by code unit so the order
+    // is total: two paths compare 0 only when they are identical.
+    if (segmentA !== segmentB) return segmentA < segmentB ? -1 : 1;
   }
   return left.length - right.length;
 }
@@ -67,6 +72,8 @@ export function buildTokenTableSections(
       compareTokenPaths(a.entry.token.path, b.entry.token.path),
     );
     const rows: TokenTableRow[] = [];
+    // Starts at the root: compareTokenPaths puts root Tokens first, so the
+    // first non-root Token always opens a heading.
     let current = '';
     for (const { entry } of sorted) {
       const prefix = parentPath(entry.token.path);
