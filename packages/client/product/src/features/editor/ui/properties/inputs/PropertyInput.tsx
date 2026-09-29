@@ -12,6 +12,7 @@ import { formatFieldNumber } from '@/features/editor/core/values/resolve/format'
 import { BoundTokenPill } from '@/features/editor/ui/values/binding/BoundTokenPill';
 import { FieldTokenMenu } from '@/features/editor/ui/values/binding/FieldTokenMenu';
 import { FieldTokenOverlays } from '@/features/editor/ui/values/binding/FieldTokenOverlays';
+import { IdleValueCell } from '@/features/editor/ui/values/binding/IdleValueCell';
 import { useFieldTokenBinding } from '@/features/editor/ui/values/binding/useFieldTokenBinding';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import type { NumberEditBinding } from './NumberEditBinding';
@@ -179,12 +180,9 @@ export function PropertyInput({
           </Input.DragLabel>
         )}
         {valueOverlay ? (
-          <div className='relative flex min-w-0 flex-1 items-center'>
+          <IdleValueCell overlay={valueOverlay} className='min-w-0'>
             <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
-            <span className='pointer-events-none absolute inset-0 flex items-center justify-end [&>*]:pointer-events-auto'>
-              {valueOverlay}
-            </span>
-          </div>
+          </IdleValueCell>
         ) : (
           <Input.Value id={inputId} aria-label={plainInputAriaLabel} />
         )}
