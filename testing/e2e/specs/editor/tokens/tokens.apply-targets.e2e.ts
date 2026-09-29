@@ -13,11 +13,13 @@ import {
   TOKENS_LIBRARY_CASES,
   UNBOUND,
   applyTokenFromMenu,
+  expectNoTokenBinding,
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
   prepareTokensLibrary,
   readPropertyValue,
+  readTokenApplyOffer,
   readTokenBinding,
   rectangleComposite,
   runTokensCase,
@@ -203,6 +205,11 @@ async function expectBoundAlone(
 ): Promise<void> {
   await waitForTokenBinding(harness, field, tokenPath);
   expect(await readTokenBinding(harness, witness)).toBe(UNBOUND);
+}
+
+/** Whether an offer reaches one target, at the top level or inside a group. */
+function offersLeaf(offer: readonly TokenApplyPath[], target: string): boolean {
+  return offer.some((path) => path[path.length - 1] === target);
 }
 
 describe('editor tokens apply targets', () => {
@@ -472,27 +479,30 @@ describe('editor tokens apply targets', () => {
       });
     });
 
-    it('TOK-TARGET-013 — a dimension Token sent to X binds the horizontal position', async () => {
+    // Position is never a Token target (spec §5.1). These two cases hold that
+    // boundary where it would otherwise be crossed: the two umbrella types that
+    // DO reach every other length on the rectangle.
+    it('TOK-TARGET-013 — a dimension Token offers no X, and X carries no Token binding', async () => {
       await runTokensCase(async (harness) => {
-        await applyToTarget(harness, RECTANGLE, LENGTH, ['X']);
+        await selectNode(harness, RECTANGLE);
 
-        await waitForTokenBinding(harness, 'X', LENGTH);
-        await (
-          await harness.editor.property('X')
-        ).waitForValue(libraryNumberText(LENGTH));
-        expect(await readTokenBinding(harness, 'Y')).toBe(UNBOUND);
+        const offer = await readTokenApplyOffer(harness, LENGTH);
+        expect(offersLeaf(offer, 'X')).toBe(false);
+        // The umbrella still reaches the rectangle's own lengths, so the
+        // absence above is about X rather than an empty menu.
+        expect(offersLeaf(offer, 'Width')).toBe(true);
+        await expectNoTokenBinding(harness, 'X');
       });
     });
 
-    it('TOK-TARGET-014 — a number Token sent to Y binds the vertical position', async () => {
+    it('TOK-TARGET-014 — a number Token offers no Y, and Y carries no Token binding', async () => {
       await runTokensCase(async (harness) => {
-        await applyToTarget(harness, RECTANGLE, COUNT, ['Y']);
+        await selectNode(harness, RECTANGLE);
 
-        await waitForTokenBinding(harness, 'Y', COUNT);
-        await (
-          await harness.editor.property('Y')
-        ).waitForValue(libraryNumberText(COUNT));
-        expect(await readTokenBinding(harness, 'X')).toBe(LENGTH);
+        const offer = await readTokenApplyOffer(harness, COUNT);
+        expect(offersLeaf(offer, 'Y')).toBe(false);
+        expect(offersLeaf(offer, 'Rotation')).toBe(true);
+        await expectNoTokenBinding(harness, 'Y');
       });
     });
 

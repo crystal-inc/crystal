@@ -1816,6 +1816,31 @@ export async function readTokenBinding(
   return (await harness.editor.property(tokenBindingControl(field))).value();
 }
 
+/**
+ * A property that is not a Token target at all: it publishes no binding
+ * readout. Read immediately — the property itself is already on screen, so
+ * there is nothing to wait for — and the property's own control must exist,
+ * so a case can never pass because the inspector had not rendered yet.
+ */
+export async function expectNoTokenBinding(
+  harness: Harness,
+  field: string,
+): Promise<void> {
+  requireText(field, 'property field');
+  await harness.editor.property(field);
+  const readouts = await findAllByAccessibleName(
+    harness.target,
+    harness.automationProfile,
+    tokenBindingControl(field),
+    browser,
+  );
+  if (readouts.length > 0) {
+    throw new Error(
+      `${field} must not be a Token target, but it publishes ${JSON.stringify(tokenBindingControl(field))}`,
+    );
+  }
+}
+
 /** Wait until a property's binding readout settles on `expected`. */
 export async function waitForTokenBinding(
   harness: Harness,
@@ -1940,7 +1965,10 @@ async function interactiveWhenAmbiguous(
       return INTERACTIVE_TAGS.has((await element.getTagName()).toLowerCase());
     }),
   );
-  return elements.filter((_, index) => operable[index] === true);
+  const kept = elements.filter((_, index) => operable[index] === true);
+  // Nothing operable among several matches is still an ambiguity; hand the
+  // original list back so the caller fails loudly instead of finding nothing.
+  return kept.length === 0 ? elements : kept;
 }
 
 /**

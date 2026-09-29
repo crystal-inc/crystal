@@ -10,6 +10,7 @@ import {
   TOKENS_FIXTURE,
   UNBOUND,
   applyToken,
+  expectNoTokenBinding,
   libraryNumberText,
   libraryPart,
   librarySwatch,
@@ -226,6 +227,24 @@ async function expectStillUnbound(
   }
 }
 
+/**
+ * The layer did not move, and could not have been made to: position is never a
+ * Token target (spec §5.1), so X and Y publish no binding readout and keep the
+ * value they had before the click.
+ */
+async function expectPositionUntouched(
+  harness: Harness,
+  field: string,
+  before: string,
+  because: string,
+): Promise<void> {
+  await expectNoTokenBinding(harness, field);
+  const after = await readPropertyValue(harness, field);
+  if (after !== before) {
+    throw new Error(`${because}: ${field} moved from ${before} to ${after}`);
+  }
+}
+
 // ── Panel affordances a case has to open ────────────────────────────────────
 
 /**
@@ -347,6 +366,7 @@ describe('editor tokens — a left click applies the default property', () => {
       const beforeBox = await (
         await harness.editor.node(TOKENS_FIXTURE.rectangle)
       ).bounds();
+      const xBefore = await readPropertyValue(harness, POSITION_X);
 
       await applyToken(harness, SIZING);
 
@@ -354,9 +374,10 @@ describe('editor tokens — a left click applies the default property', () => {
       await expectBoundTo(harness, HEIGHT, SIZING);
       await waitForPropertyValue(harness, WIDTH, libraryNumberText(SIZING));
       await waitForPropertyValue(harness, HEIGHT, libraryNumberText(SIZING));
-      await expectStillUnbound(
+      await expectPositionUntouched(
         harness,
         POSITION_X,
+        xBefore,
         'sizing must resize the shape, not move it',
       );
 
@@ -453,14 +474,16 @@ describe('editor tokens — a left click applies the default property', () => {
   it('TOK-DEF-007 — a number Token lands on width', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+      const yBefore = await readPropertyValue(harness, POSITION_Y);
 
       await applyToken(harness, NUMBER);
 
       await expectBoundTo(harness, WIDTH, NUMBER);
       await waitForPropertyValue(harness, WIDTH, libraryNumberText(NUMBER));
-      await expectStillUnbound(
+      await expectPositionUntouched(
         harness,
         POSITION_Y,
+        yBefore,
         'an unqualified number must not move the shape',
       );
     });
@@ -469,14 +492,16 @@ describe('editor tokens — a left click applies the default property', () => {
   it('TOK-DEF-008 — a dimension Token lands on width', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
+      const yBefore = await readPropertyValue(harness, POSITION_Y);
 
       await applyToken(harness, DIMENSION);
 
       await expectBoundTo(harness, WIDTH, DIMENSION);
       await waitForPropertyValue(harness, WIDTH, libraryNumberText(DIMENSION));
-      await expectStillUnbound(
+      await expectPositionUntouched(
         harness,
         POSITION_Y,
+        yBefore,
         'a dimension must not move the shape',
       );
     });
@@ -487,6 +512,7 @@ describe('editor tokens — a left click applies the default property', () => {
   it('TOK-DEF-009 — a spacing Token lands on the auto-layout gap', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
+      const xBefore = await readPropertyValue(harness, POSITION_X);
 
       await applyToken(harness, SPACING);
 
@@ -494,9 +520,10 @@ describe('editor tokens — a left click applies the default property', () => {
       // rendering is out of scope for this suite.
       await expectBoundTo(harness, GAP, SPACING);
       await waitForPropertyValue(harness, GAP, libraryNumberText(SPACING));
-      await expectStillUnbound(
+      await expectPositionUntouched(
         harness,
         POSITION_X,
+        xBefore,
         'spacing is the distance between children, not the frame position',
       );
       await expectStillUnbound(
@@ -692,7 +719,8 @@ describe('editor tokens — a left click applies the default property', () => {
   it('TOK-DEF-018 — a spacing Token on a layer with no auto-layout applies nothing and moves nothing', async () => {
     await runTokensCase(async (harness) => {
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
-      const positionBefore = await readPropertyValue(harness, POSITION_X);
+      const xBefore = await readPropertyValue(harness, POSITION_X);
+      const yBefore = await readPropertyValue(harness, POSITION_Y);
 
       await applyToken(harness, SPACING);
 
@@ -700,17 +728,18 @@ describe('editor tokens — a left click applies the default property', () => {
       // auto-layout has no such distance, so the honest outcome is that the
       // click does nothing — NOT that it falls through to the first property
       // that happens to accept a length and slides the shape sideways.
-      await expectStillUnbound(
+      await expectPositionUntouched(
         harness,
         POSITION_X,
+        xBefore,
         'a spacing Token must not become a horizontal position',
       );
-      await expectStillUnbound(
+      await expectPositionUntouched(
         harness,
         POSITION_Y,
+        yBefore,
         'a spacing Token must not become a vertical position',
       );
-      expect(await readPropertyValue(harness, POSITION_X)).toBe(positionBefore);
     });
   });
 });
