@@ -56,12 +56,13 @@ export function SignInForm({
     <form
       onSubmit={handleSubmit}
       aria-label='Sign in'
-      className='flex flex-col gap-3'
+      className='flex flex-col gap-4'
     >
       <AuthTextField
         label='Email'
         type='email'
         autoComplete='email'
+        placeholder='you@example.com'
         value={email}
         onChange={setEmail}
         disabled={pending}
@@ -98,11 +99,21 @@ export function SignInForm({
         </div>
       ) : null}
 
-      <Button type='submit' variant='primary' disabled={pending}>
-        {pending ? 'Signing in…' : 'Sign in'}
-      </Button>
-      <Button type='button' variant='ghost' onClick={onForgotPassword}>
+      <Button
+        type='button'
+        variant='ghost'
+        className='-mt-2 self-end text-app-menu underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
+        onClick={onForgotPassword}
+      >
         Forgot password?
+      </Button>
+      <Button
+        type='submit'
+        variant='primary'
+        className='!h-10 text-title focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
+        disabled={pending}
+      >
+        {pending ? 'Signing in…' : 'Sign in'}
       </Button>
     </form>
   );

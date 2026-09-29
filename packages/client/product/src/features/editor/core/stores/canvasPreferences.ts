@@ -17,7 +17,7 @@ export interface CanvasBackgroundPreferences {
 export interface CanvasPreferences {
   readonly background: CanvasBackgroundPreferences;
   readonly autocomplete: CanvasAutocompleteSetting;
-  /** Measurement flag for the edit-endpoint shape; devtools only until the numbers are in. */
+  /** Optional devtools opt-out of style propagation while autocomplete is enabled. */
   readonly autocompletePropagation: boolean;
 }
 
@@ -33,12 +33,17 @@ export const DEFAULT_CANVAS_PREFERENCES: CanvasPreferences = deepFreeze({
     color: DEFAULT_WORK_SURFACE_COLOR,
   },
   autocomplete: 'off',
-  autocompletePropagation: false,
+  autocompletePropagation: true,
 });
+
+const PROPAGATION_CHOICE_VERSION = 2;
 
 function persist(next: CanvasPreferences): CanvasPreferences {
   const frozen = deepFreeze(next);
-  editorStorage.set(EDITOR_STORAGE_KEYS.canvasPreferences, frozen);
+  editorStorage.set(EDITOR_STORAGE_KEYS.canvasPreferences, {
+    ...frozen,
+    propagationChoiceVersion: PROPAGATION_CHOICE_VERSION,
+  });
   return frozen;
 }
 
@@ -79,13 +84,22 @@ export function readCanvasPreferences(): CanvasPreferences {
     null,
   );
   const base = isStoredPreferences(stored) ? stored : DEFAULT_CANVAS_PREFERENCES;
+  const explicitPropagationChoice =
+    stored !== null &&
+    typeof stored === 'object' &&
+    'propagationChoiceVersion' in stored &&
+    stored.propagationChoiceVersion === PROPAGATION_CHOICE_VERSION;
   const preferences: CanvasPreferences = {
     background: {
       pattern: base.background.pattern,
       color: base.background.color,
     },
     autocomplete: base.autocomplete === 'on' ? 'on' : 'off',
-    autocompletePropagation: base.autocompletePropagation === true,
+    // The old false was an experimental default, not an intentional user choice. Only a v2
+    // preference can opt out after propagation becomes part of ordinary autocomplete.
+    autocompletePropagation: explicitPropagationChoice
+      ? base.autocompletePropagation === true
+      : true,
   };
   const legacy = migrateLegacyAutocomplete();
   // The legacy key is gone after this read, so the migrated value must land in

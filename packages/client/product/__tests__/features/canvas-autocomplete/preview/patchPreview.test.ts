@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { withNode, type CrystalPatch } from '@repo/crystal-format';
+import {
+  baseNodeFromCrystalNode,
+  crystalNodeFromBaseNode,
+  diff,
+  parse,
+  withNode,
+  type CrystalPatch,
+} from '@repo/crystal-format';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
@@ -9,14 +16,33 @@ import {
   createPatchPreview,
   PREVIEW_OWNER,
 } from '@/features/canvas-autocomplete/preview/patchPreview';
-import { completionFrom, editCompletion, insertCompletion, node, rowDocument } from './_previewFixtures';
+import {
+  completionFrom,
+  editCompletion,
+  insertCompletion,
+  node,
+  rowDocument,
+} from './_previewFixtures';
 
 function scene() {
   const graph = createStandaloneSceneGraph();
-  const frame = { ...createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 } }), id: 'f1' };
+  const frame = {
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
+    }),
+    id: 'f1',
+  };
   graph.addNode(frame, null);
   for (const [i, id] of ['a', 'b', 'c'].entries())
-    graph.addNode({ ...createNode('rect', { transform: { x: i * 120, y: 0, width: 100, height: 80, rotation: 0 } }), id }, 'f1');
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: i * 120, y: 0, width: 100, height: 80, rotation: 0 },
+        }),
+        id,
+      },
+      'f1',
+    );
   return { graph, local: new LocalScene(graph) };
 }
 
@@ -32,7 +58,12 @@ describe('createPatchPreview', () => {
     expect(local.size().ghosts).toBe(1);
     const ghost = local.getEffectiveNode('d')!;
     expect(ghost.parentId).toBe('f1');
-    expect(ghost.components.transform).toMatchObject({ x: 360, y: 0, width: 100, height: 80 });
+    expect(ghost.components.transform).toMatchObject({
+      x: 360,
+      y: 0,
+      width: 100,
+      height: 80,
+    });
     expect(ghost.components.appearance.locked).toBe(true);
     expect(ghost.components.appearance.opacity).toBeCloseTo(0.45);
     expect(graph.getVersion()).toBe(before);
@@ -50,13 +81,25 @@ describe('createPatchPreview', () => {
       { op: 'add', node: card, index: 3 },
       { op: 'add', node: label, index: 0 },
     ];
-    const nested = { ...insertCompletion(), patch, addedIds: ['card', 'label'] };
+    const nested = {
+      ...insertCompletion(),
+      patch,
+      addedIds: ['card', 'label'],
+    };
     expect(createPatchPreview(() => local).show(nested)).toBe(true);
-    expect(local.getEffectiveNode('card')!.components.appearance.opacity).toBeCloseTo(0.45);
-    expect(local.getEffectiveNode('label')!.components.appearance.opacity).toBe(1);
-    expect(local.getEffectiveNode('label')!.components.appearance.locked).toBe(true);
+    expect(
+      local.getEffectiveNode('card')!.components.appearance.opacity,
+    ).toBeCloseTo(0.45);
+    expect(local.getEffectiveNode('label')!.components.appearance.opacity).toBe(
+      1,
+    );
+    expect(local.getEffectiveNode('label')!.components.appearance.locked).toBe(
+      true,
+    );
     expect(local.getEffectiveNode('label')!.parentId).toBe('card');
-    expect(local.getEffectiveChildEntries('f1').map((entry) => entry.id)).toEqual(['a', 'b', 'c', 'card']);
+    expect(
+      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
+    ).toEqual(['a', 'b', 'c', 'card']);
   });
 
   it('overrides changed components for set ops', () => {
@@ -65,9 +108,43 @@ describe('createPatchPreview', () => {
     const preview = createPatchPreview(() => local);
     expect(preview.show(editCompletion())).toBe(true);
     expect(local.size().overrides).toBe(3);
-    expect(local.getEffectiveNode('a')!.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
-    expect(graph.getNode('a')!.components.cornerRadius?.cornerRadius).not.toEqual(uniformValue(12));
+    expect(
+      local.getEffectiveNode('a')!.components.cornerRadius?.cornerRadius,
+    ).toEqual(uniformValue(12));
+    expect(
+      graph.getNode('a')!.components.cornerRadius?.cornerRadius,
+    ).not.toEqual(uniformValue(12));
     expect(graph.getVersion()).toBe(before);
+  });
+
+  it('previews a text continuation without changing the committed text', () => {
+    const before = parse(
+      '<Crystal version="1"><Page id="p1" name="Audit"><Text id="label" x={0} y={0} w={100} h={30}>Krok 1</Text></Page></Crystal>',
+      { mode: 'strict' },
+    );
+    const after = parse(
+      '<Crystal version="1"><Page id="p1" name="Audit"><Text id="label" x={0} y={0} w={100} h={30}>Krok 2</Text></Page></Crystal>',
+      { mode: 'strict' },
+    );
+    if (!before.ok || !after.ok) throw new Error('Bad text fixture');
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      baseNodeFromCrystalNode(before.doc.nodes.get('label')!).node,
+      null,
+    );
+    const local = new LocalScene(graph);
+    const completion = {
+      ...completionFrom(before.doc, after.doc),
+      patch: diff(before.doc, after.doc),
+      changedIds: ['label'],
+    };
+    expect(createPatchPreview(() => local).show(completion)).toBe(true);
+    expect(
+      crystalNodeFromBaseNode(local.getEffectiveNode('label')!, 'p1').text,
+    ).toEqual(after.doc.nodes.get('label')?.text);
+    expect(crystalNodeFromBaseNode(graph.getNode('label')!, 'p1').text).toEqual(
+      before.doc.nodes.get('label')?.text,
+    );
   });
 
   it('replaces the previous completion instead of stacking on it', () => {
@@ -133,18 +210,36 @@ describe('createPatchPreview', () => {
   it('places an appended ghost after its siblings, at the patch index', () => {
     const { local } = scene();
     expect(createPatchPreview(() => local).show(insertCompletion())).toBe(true);
-    expect(local.getEffectiveChildEntries('f1').map((entry) => entry.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(
+      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
+    ).toEqual(['a', 'b', 'c', 'd']);
   });
 
   it('places a ghost inserted between siblings between them, and nested ghosts in their own order', () => {
     const { local } = scene();
     const base = rowDocument();
-    let candidate = withNode(base, node('m', 'frame', 'f1', { x: 110, y: 0, w: 5, h: 5 }), 1);
-    candidate = withNode(candidate, node('m1', 'rect', 'm', { x: 0, y: 0, w: 1, h: 1 }));
-    candidate = withNode(candidate, node('m2', 'rect', 'm', { x: 2, y: 0, w: 1, h: 1 }));
-    expect(createPatchPreview(() => local).show(completionFrom(base, candidate))).toBe(true);
-    expect(local.getEffectiveChildEntries('f1').map((entry) => entry.id)).toEqual(['a', 'm', 'b', 'c']);
-    expect(local.getEffectiveChildEntries('m').map((entry) => entry.id)).toEqual(['m1', 'm2']);
+    let candidate = withNode(
+      base,
+      node('m', 'frame', 'f1', { x: 110, y: 0, w: 5, h: 5 }),
+      1,
+    );
+    candidate = withNode(
+      candidate,
+      node('m1', 'rect', 'm', { x: 0, y: 0, w: 1, h: 1 }),
+    );
+    candidate = withNode(
+      candidate,
+      node('m2', 'rect', 'm', { x: 2, y: 0, w: 1, h: 1 }),
+    );
+    expect(
+      createPatchPreview(() => local).show(completionFrom(base, candidate)),
+    ).toBe(true);
+    expect(
+      local.getEffectiveChildEntries('f1').map((entry) => entry.id),
+    ).toEqual(['a', 'm', 'b', 'c']);
+    expect(
+      local.getEffectiveChildEntries('m').map((entry) => entry.id),
+    ).toEqual(['m1', 'm2']);
   });
 
   it('is available but shows nothing when no scene is live', () => {
@@ -157,14 +252,41 @@ describe('createPatchPreview', () => {
 
 describe('componentPatchFor', () => {
   it('takes every component the attributes land in, whole, from the candidate node', () => {
-    const candidate = node('a', 'rect', 'f1', { x: 4, y: 5, w: 100, h: 80 }, { radius: 12, opacity: 0.5 });
+    const candidate = node(
+      'a',
+      'rect',
+      'f1',
+      { x: 4, y: 5, w: 100, h: 80 },
+      { radius: 12, opacity: 0.5 },
+    );
     const patch = componentPatchFor(candidate, ['radius', 'x']);
     expect(Object.keys(patch).sort()).toEqual(['cornerRadius', 'transform']);
     expect(patch.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
-    expect(patch.transform).toMatchObject({ x: 4, y: 5, width: 100, height: 80 });
+    expect(patch.transform).toMatchObject({
+      x: 4,
+      y: 5,
+      width: 100,
+      height: 80,
+    });
   });
 
   it('ignores the name and unknown attributes', () => {
-    expect(componentPatchFor(node('a', 'rect', null, { x: 0, y: 0, w: 1, h: 1 }), ['name', 'bogus'])).toEqual({});
+    expect(
+      componentPatchFor(node('a', 'rect', null, { x: 0, y: 0, w: 1, h: 1 }), [
+        'name',
+        'bogus',
+      ]),
+    ).toEqual({});
+  });
+
+  it('removes an optional component when its last attribute is unset', () => {
+    const { graph, local } = scene();
+    graph.updateComponent('a', 'layoutChild', { participation: 'absolute' });
+    const candidate = node('a', 'rect', 'f1', { x: 0, y: 0, w: 100, h: 80 });
+    const patch = componentPatchFor(candidate, ['absolute']);
+    expect(Object.hasOwn(patch, 'layoutChild')).toBe(true);
+    expect(patch.layoutChild).toBeUndefined();
+    local.forOwner('test').overrideNode('a', patch);
+    expect(local.getEffectiveNode('a')?.components.layoutChild).toBeUndefined();
   });
 });

@@ -61,6 +61,7 @@ import {
   saveTokenForm,
   selectNode,
   showTokenSet,
+  unbindToken,
   UNBOUND,
   waitForTokenBinding,
 } from '../tokens/_tokensTestKit.ts';
@@ -3554,7 +3555,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await selectNode(harness, [TOKENS_FIXTURE.autoFrame]);
     await (await harness.editor.property('Per-side padding')).click();
     const spacingForm = await openTokenForm(harness, 'spacing.lg');
-    await (await spacingForm.property('Value')).setValue('44');
+    await (await spacingForm.property('Value')).typeValue('44');
     await saveTokenForm(spacingForm);
     await (await harness.editor.property('Gap')).waitForValue('44');
     await (await harness.editor.property('Row gap')).waitForValue('44');
@@ -3692,7 +3693,8 @@ describe('Auto Layout current-contract product conformance', () => {
       TOKENS_FIXTURE.autoFrame,
       TOKENS_FIXTURE.autoItemA,
     ]);
-    await applyToken(harness, visibility);
+    // A click on an applied pill never takes it off — its ✕ does.
+    await unbindToken(harness, visibility);
     await harness.input.clickControl(
       await waitForUniqueByAccessibleName(
         harness.target,
@@ -3729,7 +3731,7 @@ describe('Auto Layout current-contract product conformance', () => {
     await waitForTokenBinding(harness, 'Gap', UNBOUND);
     await (await harness.editor.property('Gap')).waitForValue('44');
     const componentTokenForm = await openTokenForm(harness, 'spacing.lg');
-    await (await componentTokenForm.property('Value')).setValue('46');
+    await (await componentTokenForm.property('Value')).typeValue('46');
     await saveTokenForm(componentTokenForm);
     await (await harness.editor.property('Gap')).waitForValue('46');
     await reloadAt100Percent(harness);

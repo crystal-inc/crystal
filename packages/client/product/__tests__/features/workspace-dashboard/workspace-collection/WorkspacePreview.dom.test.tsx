@@ -21,6 +21,7 @@ import {
 import { workspacePreviewQueryKeys } from '@/features/workspace-preview/queries/queryKeys';
 import { WorkspacePreviewUrlRegistry } from '@/features/workspace-preview/storage/WorkspacePreviewUrlRegistry';
 import { WorkspacePreview } from '@/features/workspace-dashboard/workspace-collection/workspace-card/WorkspacePreview';
+import { CollectionLoading } from '@/features/workspace-dashboard/workspace-collection/CollectionLoading';
 import { useAppThemeStore } from '@/shared/stores/theme';
 
 const workspaceId = 'workspace-1' as WorkspaceId;
@@ -63,7 +64,7 @@ function manifest(
   return {
     workspaceId,
     preset: 'workspace-card-v1',
-    rendererVersion: '3:dark',
+    rendererVersion: '6:dark',
     width: 960,
     height: 600,
     targetRevision: 'revision',
@@ -143,6 +144,32 @@ afterEach(() => {
 });
 
 describe('WorkspacePreview', () => {
+  it.each([
+    ['light', 'rgb(255, 255, 255)'],
+    ['dark', 'rgb(16, 16, 16)'],
+  ] as const)(
+    'uses the %s preview background while loading',
+    (theme, background) => {
+      useAppThemeStore.getState().setTheme(theme);
+      vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+      const repository = {
+        getManifest: vi.fn(async () => null),
+        readAsset: vi.fn(),
+      } as unknown as WorkspacePreviewRepository;
+      const { view } = renderPreview(repository);
+      expect(view.container.querySelector('div')?.style.backgroundColor).toBe(
+        background,
+      );
+      const loading = render(<CollectionLoading name='Recents' />);
+      const placeholders =
+        loading.container.querySelectorAll<HTMLElement>('[style]');
+      expect(placeholders).toHaveLength(4);
+      for (const placeholder of placeholders) {
+        expect(placeholder.style.backgroundColor).toBe(background);
+      }
+    },
+  );
+
   it('requests a new bake on each theme change while the card is visible', async () => {
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
     const repository = {

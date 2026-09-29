@@ -1,12 +1,12 @@
 /**
  * Unit/DOM test for the `useTokenDraft` hook — the create/edit form logic
- * extracted out of `EditTokenModal`. Covers concrete registry-type
+ * behind `TokenEditorPopover`. Covers concrete registry-type
  * selection, value reset on type switch, `save` persistence, and re-targeting
- * at mount. The modal's own DOM test suites remain the integration safety net
+ * at mount. The editor's own DOM test suites remain the integration safety net
  * for the rendered UI; this exercises the hook in isolation.
  */
 import { describe, expect, it } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -25,6 +25,7 @@ import {
   useTokenActions,
   TokenEditPreconditionError,
 } from '@/features/editor/core/tokens';
+import { emptyTokenValue } from '@/features/tokens/shared/domain/emptyTokenValue';
 import { getTestToken, setTestToken } from '../../_tokenTestUtils';
 
 const SET_ID = 'draft-set';
@@ -344,7 +345,7 @@ describe('useTokenDraft', () => {
     expect(result.current.description).toBe('Brand color');
   });
 
-  it('previews edit values in memory and releases the owner when the draft unmounts', async () => {
+  it('previews edit values in memory and commits a valid pending edit when the draft unmounts', async () => {
     const brandId = parseTokenId('var-preview-draft');
     const { doc, wrapper } = await setup((workspace) => {
       workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
@@ -376,10 +377,46 @@ describe('useTokenDraft', () => {
     });
     expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
 
+    // Unmounting (a panel closed, the editor re-targeted) is not "discard".
+    draft.unmount();
+    await waitFor(() =>
+      expect(doc.tokenStore.getToken(brandId)?.value).toEqual({
+        type: 'color',
+        source: '#00ff00ff',
+      }),
+    );
+  });
+
+  it('discards an invalid pending edit and releases the owner when the draft unmounts', async () => {
+    const brandId = parseTokenId('var-preview-invalid');
+    const { doc, wrapper } = await setup((workspace) => {
+      workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
+      setTestToken(workspace.tokenStore, SET_ID, 'brand', {
+        id: brandId,
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      });
+    });
+    const draft = renderDraft(wrapper, {
+      editTokenId: brandId,
+      editPath: 'brand',
+      defaultType: null,
+    });
+
+    act(() => {
+      draft.result.current.setValue({ type: 'color', source: '#00ff00ff' });
+      draft.result.current.setName('');
+    });
+
     draft.unmount();
     expect(doc.tokenStore.resolve('brand')).toMatchObject({
       kind: 'Resolved',
       value: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(doc.tokenStore.getToken(brandId)?.value).toEqual({
+      type: 'color',
+      source: '#ff0000ff',
     });
   });
 
@@ -445,5 +482,94 @@ describe('useTokenDraft', () => {
       type: 'number',
       source: '7',
     });
+  });
+});
+
+describe('useTokenDraft — create-mode type switching', () => {
+  it('switches the type and resets the value to that type’s empty value', async () => {
+    const { wrapper } = await setup();
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(SET_ID, {
+          editSetId: null,
+          editTokenId: null,
+          editPath: null,
+          defaultType: 'color',
+        }),
+      { wrapper },
+    );
+    act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
+    act(() => result.current.setType('spacing'));
+    expect(result.current.type).toBe('spacing');
+    expect(result.current.value).toEqual(emptyTokenValue('spacing'));
+  });
+
+  it('keeps the typed value when the already-selected type is chosen again', async () => {
+    const { wrapper } = await setup();
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(SET_ID, {
+          editSetId: null,
+          editTokenId: null,
+          editPath: null,
+          defaultType: 'color',
+        }),
+      { wrapper },
+    );
+    act(() => result.current.setValue({ type: 'color', source: '#ff0000ff' }));
+    act(() => result.current.setType('color'));
+    expect(result.current.value).toEqual({
+      type: 'color',
+      source: '#ff0000ff',
+    });
+  });
+
+  it('clears a previous save error when the type changes', async () => {
+    const { doc, wrapper } = await setup();
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(SET_ID, {
+          editSetId: null,
+          editTokenId: null,
+          editPath: null,
+          defaultType: 'fontFamily',
+        }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.setName('message');
+      result.current.setValue({ type: 'fontFamily', source: 'Inter' });
+    });
+    doc.tokenStore.removeSet(SET_ID);
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(result.current.saveError).toBeTruthy();
+    act(() => result.current.setType('spacing'));
+    expect(result.current.saveError).toBeNull();
+  });
+
+  it('ignores a type switch in edit mode', async () => {
+    const tokenId = createTokenId();
+    const { wrapper } = await setup((doc) => {
+      setTestToken(doc.tokenStore, SET_ID, 'space.md', {
+        id: tokenId,
+        name: 'space.md',
+        type: 'spacing',
+        value: { type: 'spacing', source: '16' },
+      });
+    });
+    const { result } = renderHook(
+      () =>
+        useTokenDraft(null, {
+          editSetId: SET_ID,
+          editTokenId: tokenId,
+          editPath: 'space.md',
+          defaultType: null,
+        }),
+      { wrapper },
+    );
+    act(() => result.current.setType('color'));
+    expect(result.current.type).toBe('spacing');
   });
 });

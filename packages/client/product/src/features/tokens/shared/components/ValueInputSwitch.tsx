@@ -21,6 +21,9 @@ interface Props {
   onChange: (value: TokenValue) => void;
   /** Path of the Token being edited — excluded from autocomplete to prevent self-reference. */
   editingPath?: string;
+  /** The field's visible (and accessible) name. */
+  label?: string;
+  labelClassName?: string;
 }
 
 const LABEL_CLASS = 'text-label text-[var(--foreground-muted)]';
@@ -42,11 +45,12 @@ const LABEL_CLASS = 'text-label text-[var(--foreground-muted)]';
  */
 export function ValueInputSwitch(props: Props) {
   const { authoring } = tokenTypeSummary(props.type);
+  const { label = 'Value', labelClassName = LABEL_CLASS } = props;
 
   if (authoring.kind === 'fields') {
     return (
       <fieldset className='flex flex-col gap-1.5'>
-        <legend className={LABEL_CLASS}>Value</legend>
+        <legend className={labelClassName}>{label}</legend>
         <ValueControl {...props} />
       </fieldset>
     );
@@ -54,7 +58,7 @@ export function ValueInputSwitch(props: Props) {
 
   return (
     <label className='flex flex-col gap-1.5'>
-      <span className={LABEL_CLASS}>Value</span>
+      <span className={labelClassName}>{label}</span>
       <ValueControl {...props} />
     </label>
   );

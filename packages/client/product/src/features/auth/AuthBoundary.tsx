@@ -1,5 +1,6 @@
 import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { Route } from '@/navigation/routes';
 import { useAuthServices } from './core/authServices';
@@ -42,22 +43,23 @@ export function AuthBoundary({ children }: { readonly children: ReactNode }) {
       return <AuthScreen route={route} />;
     case 'failed':
       return (
-        <main className='min-h-screen bg-bg flex flex-col items-center justify-center gap-4 px-6'>
+        <main className='auth-screen min-h-dvh bg-app-shell flex flex-col items-center justify-center gap-4 px-6'>
           <p className='text-title text-foreground' role='alert'>
             Crystal could not restore your session.
           </p>
-          <button
+          <Button
             type='button'
-            className='min-h-10 rounded-lg bg-primary px-4 text-title font-medium text-primary-foreground'
+            variant='primary'
+            className='!h-10 px-4 text-title focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
             onClick={() => void session.bootstrap()}
           >
             Try again
-          </button>
+          </Button>
         </main>
       );
     case 'bootstrapping':
       return (
-        <main className='min-h-screen bg-bg flex items-center justify-center'>
+        <main className='auth-screen min-h-dvh bg-app-shell flex items-center justify-center'>
           <p className='text-title text-foreground-muted' role='status'>
             Restoring your session…
           </p>

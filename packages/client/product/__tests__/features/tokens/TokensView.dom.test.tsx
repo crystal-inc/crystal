@@ -1,147 +1,288 @@
 /**
- * Chrome + edit-popup behaviour of the Tokens left panel.
+ * The Tokens panel — "List" (spec §4): the header rows (List | Table, + Token,
+ * Theme rows, search + Set filter) over the effective list of pills, and the
+ * one anchored editor they open.
  *
- * The panel's information architecture (Token Themes / Token Sets / registry
- * type catalog) is covered by `TokensPanel.dom.test.tsx`, and its Token CRUD by
- * `TokensPanelCrud.dom.test.tsx`. This file keeps the surface's own chrome
- * contract, which those do not touch: that the panel carries NO header of its
- * own — the shell names and closes it — and the beside-panel edit popup's
- * re-target behaviour.
- *
- * Trophy-style: a real `WorkspaceDoc` via `renderWithDoc`, driven the way a user
- * would, asserting the token store rather than callback spies.
+ * Trophy-style: a real `WorkspaceDoc`, driven the way a user drives it,
+ * asserting the Token store, the bindings and the undo stack.
  */
-import { describe, expect, it, afterEach } from 'vitest';
-import { screen, cleanup, act } from '@testing-library/react';
-import type userEvent from '@testing-library/user-event';
-import type { Token } from '@repo/engine/tokens';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { TokensView } from '@/features/tokens/panel';
-import { renderWithDoc } from '../../_test-utils';
-import { getTestToken, setTestToken } from '../../_tokenTestUtils';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
+import { renderTokensPanel } from './_tokensPanelHarness';
+import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
-/**
- * The active Set the view picks is the FIRST Set in cascade order. Fresh
- * documents intentionally have no Sets, so this fixture creates one.
- */
-let activeSetId = '';
-
-function seedSet(doc: WorkspaceDoc) {
-  activeSetId = 'tokens-view-set';
-  doc.tokenStore.addSet({ id: activeSetId, name: 'Core', tokens: {} });
-  setTestToken(doc.tokenStore, activeSetId, 'color.brand', {
-    name: 'color.brand',
-    type: 'color',
-    value: { type: 'color', source: '#ff0000ff' },
-  } satisfies Token);
+function seed(doc: WorkspaceDoc) {
+  addTestSet(doc.tokenStore, {
+    id: 'core',
+    name: 'Core',
+    tokens: {
+      'brand.primary': {
+        name: 'brand.primary',
+        type: 'color',
+        value: { type: 'color', source: '#3b5bfdff' },
+      },
+      'space.md': {
+        name: 'space.md',
+        type: 'spacing',
+        value: { type: 'spacing', source: '16' },
+      },
+    },
+  });
+  addTestSet(doc.tokenStore, {
+    id: 'base',
+    name: 'Base',
+    tokens: {
+      'palette.blue': {
+        name: 'palette.blue',
+        type: 'color',
+        value: { type: 'color', source: '#0000ffff' },
+      },
+    },
+  });
+  doc.tokenStore.setTokenSetStatus('base', 'reference-only');
 }
 
-function renderView() {
-  return renderWithDoc(<TokensView />, { setup: seedSet });
+/** The text a pill's aria-describedby points at, or '' when it has none. */
+function description(element: HTMLElement): string {
+  const id = element.getAttribute('aria-describedby');
+  return id === null ? '' : (document.getElementById(id)?.textContent ?? '');
 }
 
-/**
- * Open the EDIT popup for the seeded `brand` Token. `TokenList` surfaces
- * edit through the row's right-click context menu "Edit…" item (a left-click
- * applies the Token to the current canvas selection, not opens edit).
- */
-async function openEditForBrand(user: ReturnType<typeof userEvent.setup>) {
-  const row = screen.getByRole('button', { name: /^brand/ });
-  await user.pointer({ keys: '[MouseRight]', target: row });
-  await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-}
+afterEach(() => {
+  cleanup();
+  useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
+  useSelectionStore.setState(useSelectionStore.getInitialState());
+});
 
-async function openEditForRenamed(user: ReturnType<typeof userEvent.setup>) {
-  const row = await screen.findByRole('button', { name: /^renamed/ });
-  await user.pointer({ keys: '[MouseRight]', target: row });
-  await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-}
-
-describe('Tokens panel — chrome + beside-panel edit popup', () => {
-  afterEach(() => cleanup());
-
-  it('opens straight on the list, with no header of its own', async () => {
-    await renderView();
-
-    expect(screen.getByRole('button', { name: /^brand/ })).toBeTruthy();
-    // There is no in-card drill-down anymore → never a Back button.
-    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
-    // The surface is named by the shell titlebar above it, and closed by the
-    // shell's own panel toggle beside that name. The panel repeating either
-    // would be a second control for one act.
-    expect(screen.queryByRole('heading', { name: 'Tokens' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-    // The floating manager is gone; nothing pops the panel out any more.
-    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
+describe('Tokens panel — List', () => {
+  it('has the header rows and no Tools pill or Sets region', async () => {
+    await renderTokensPanel({ setup: seed });
+    expect(
+      screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Table' }).disabled,
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Add token' })).toBeTruthy();
+    const search = screen.getByRole('searchbox', { name: 'Search tokens' });
+    expect(search.getAttribute('placeholder')).toBe('Search tokens');
+    expect(
+      screen.getByRole('combobox', { name: 'Set filter' }).textContent,
+    ).toContain('All sets');
+    expect(screen.queryByRole('button', { name: 'Tools' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add token set' })).toBeNull();
   });
 
-  /**
-   * Creation is per type group: every group header carries a `+` that seeds
-   * the create form with that group's type. The list-level "New token" row
-   * that used to sit above the list was a second, type-less route to the same
-   * form, so the panel no longer offers one.
-   *
-   * The popup contract it used to carry lives on here, driven by the group
-   * action that replaced it.
-   */
-  /**
-   * In JSX, `//` in the CHILDREN position is text, not a comment — it renders.
-   * Every other test here queries by role and name, which stray prose does not
-   * disturb, so the panel shipped three paragraphs of source comment down its
-   * middle and nothing failed.
-   */
-  it('renders no source comments as content', async () => {
-    const { container } = await renderView();
-
-    expect(container.textContent).not.toContain('//');
-    expect(container.textContent).not.toContain('/*');
+  it('lists applicable tokens across Sets and hides reference-only ones by default', async () => {
+    await renderTokensPanel({ setup: seed });
+    const list = screen.getByRole('region', { name: 'Tokens' });
+    expect(within(list).getByRole('button', { name: /^primary/ })).toBeTruthy();
+    expect(within(list).getByRole('button', { name: /^md/ })).toBeTruthy();
+    expect(within(list).queryByRole('button', { name: /^blue/ })).toBeNull();
   });
 
-  it('creates from a type group — no list-level "New token" row', async () => {
-    const { user } = await renderView();
-
-    expect(screen.queryByRole('button', { name: /New token/i })).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
-
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    // The popup is the create form, not an in-card screen.
-    expect(await screen.findByText('New Token')).toBeTruthy();
+  it('narrows to one Set with the filter, dimming a reference-only Set', async () => {
+    const { user } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('combobox', { name: 'Set filter' }));
+    await user.click(await screen.findByRole('option', { name: 'Base' }));
+    const blue = within(
+      screen.getByRole('region', { name: 'Tokens' }),
+    ).getByRole('button', { name: /^blue/ });
+    // Inert rather than disabled (it still opens the editor), so it is described.
+    expect(description(blue)).toContain('is reference-only');
+    expect(screen.queryByRole('button', { name: /^md/ })).toBeNull();
   });
 
-  it('edit flow: right-click a row → Edit… → the popup opens populated with the Token name', async () => {
-    const { user } = await renderView();
-
-    await openEditForBrand(user);
-
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    expect(await screen.findByText('Edit Token')).toBeTruthy();
-    const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
-    expect(nameInput.value).toBe('color.brand');
+  it('searches across Sections', async () => {
+    const { user } = await renderTokensPanel({ setup: seed });
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Search tokens' }),
+      'md',
+    );
+    expect(screen.queryByRole('button', { name: 'Color' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Spacing' })).toBeTruthy();
   });
 
-  it('remounts a stale draft when the same Token is edited again at its remotely moved path', async () => {
-    const { user, doc } = await renderView();
-    await openEditForBrand(user);
-    await user.type(screen.getByLabelText('Description'), 'stale local draft');
+  it('applies on click and never unbinds on a second click; ✕ unbinds', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    });
+    page.sceneGraph.addNode(rect);
+    act(() =>
+      useSelectionStore.getState().select({ kind: 'node', nodeId: rect.id }),
+    );
 
-    const tokenId = getTestToken(doc.tokenStore, activeSetId, 'color.brand')?.id;
+    const pill = () => screen.getByRole('button', { name: /^primary/ });
+    await user.click(pill());
+    await waitFor(() => expect(description(pill())).toContain('Applied'));
+    const undoDepth = doc.undo.undoStackLength;
+    await user.click(pill());
+    expect(description(pill())).toContain('Applied');
+    // A second click on an applied pill writes nothing at all.
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
+    await user.click(
+      screen.getByRole('button', { name: 'Unbind brand.primary' }),
+    );
+    await waitFor(() => expect(description(pill())).not.toContain('Applied'));
+  });
+
+  it('opens the editor from a pill when nothing is selected and edits live', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const value = within(dialog).getByLabelText('Value');
+    await user.clear(value);
+    await user.type(value, '20');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close token editor' }),
+    );
+    await waitFor(() =>
+      expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
+        type: 'spacing',
+        source: '20',
+      }),
+    );
+  });
+
+  it('opening another pill commits the first edit', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const value = within(dialog).getByLabelText('Value');
+    await user.clear(value);
+    await user.type(value, '20');
+
+    await user.click(screen.getByRole('button', { name: /^primary/ }));
+    await waitFor(() =>
+      expect(
+        (
+          within(
+            screen.getByRole('dialog', { name: 'Edit Token' }),
+          ).getByLabelText('Name') as HTMLInputElement
+        ).value,
+      ).toBe('brand.primary'),
+    );
+    expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
+      type: 'spacing',
+      source: '20',
+    });
+  });
+
+  it('re-opening the pill being renamed commits the rename and opens it at its new path', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const name = within(dialog).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'space.medium');
+
+    await user.click(screen.getByRole('button', { name: /^medium/ }));
+    await waitFor(() =>
+      expect(getTestToken(doc.tokenStore, 'core', 'space.medium')).toBeDefined(),
+    );
+    const reopened = screen.getByRole('dialog', { name: 'Edit Token' });
+    expect(within(reopened).queryByRole('alert')).toBeNull();
+    expect(
+      (within(reopened).getByLabelText('Name') as HTMLInputElement).value,
+    ).toBe('space.medium');
+  });
+
+  it('closing the panel with an edit open keeps the valid edit', async () => {
+    const { user, doc, unmount } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const value = within(dialog).getByLabelText('Value');
+    await user.clear(value);
+    await user.type(value, '24');
+
+    unmount();
+    await waitFor(() =>
+      expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
+        type: 'spacing',
+        source: '24',
+      }),
+    );
+  });
+
+  it('discards an invalid edit when another pill is opened', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    await user.clear(within(dialog).getByLabelText('Name'));
+
+    await user.click(screen.getByRole('button', { name: /^primary/ }));
+    await waitFor(() =>
+      expect(
+        (
+          within(
+            screen.getByRole('dialog', { name: 'Edit Token' }),
+          ).getByLabelText('Name') as HTMLInputElement
+        ).value,
+      ).toBe('brand.primary'),
+    );
+    expect(getTestToken(doc.tokenStore, 'core', 'space.md')).toBeDefined();
+  });
+
+  it('says so when Tokens exist but none apply under the active Themes', async () => {
+    await renderTokensPanel({
+      setup: (doc) => {
+        seed(doc);
+        doc.tokenStore.setTokenSetStatus('core', 'disabled');
+      },
+    });
+    expect(
+      screen.getByText(
+        'No tokens apply under the active themes — pick a set to see them',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('reopens a fresh editor when the same Token is edited again at its remotely moved path', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    await user.type(within(dialog).getByLabelText('Description'), 'stale');
+
+    const tokenId = getTestToken(doc.tokenStore, 'core', 'space.md')?.id;
     if (!tokenId) throw new Error('Seeded Token is missing its ID');
     act(() => {
       const moved = doc.tokenStore.moveToken({
         tokenId,
-        expectedSource: { setId: activeSetId, path: 'color.brand' },
-        destination: { setId: activeSetId, path: 'color.renamed' },
+        expectedSource: { setId: 'core', path: 'space.md' },
+        destination: { setId: 'core', path: 'space.renamed' },
       });
       expect(moved.ok).toBe(true);
     });
 
-    expect(screen.getByRole('alert').textContent).toMatch(/moved|changed/i);
-    await openEditForRenamed(user);
+    await user.click(screen.getByRole('button', { name: /^renamed/ }));
+    const reopened = await screen.findByRole('dialog', { name: 'Edit Token' });
+    expect(
+      (within(reopened).getByLabelText('Name') as HTMLInputElement).value,
+    ).toBe('space.renamed');
+    expect(
+      (within(reopened).getByLabelText('Description') as HTMLInputElement)
+        .value,
+    ).toBe('');
+  });
 
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('color.renamed');
-    expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('');
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+  it('creates from "Add token" into the default Set', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New Token' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Spacing' }));
+    await user.type(within(dialog).getByLabelText('Name'), 'space.lg');
+    await user.type(within(dialog).getByLabelText('Value'), '24');
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await waitFor(() =>
+      expect(getTestToken(doc.tokenStore, 'core', 'space.lg')).toBeDefined(),
+    );
   });
 });

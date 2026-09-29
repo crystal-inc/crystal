@@ -2,22 +2,34 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { createORPCClient } from '@orpc/client';
-import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
 import {
   CanvasAutocompleteCompleteRequestSchema,
-  type apiContract,
+  CanvasAutocompleteCompleteResponseSchema,
   type CanvasAutocompleteCompleteRequest,
-} from '@repo/api-contracts';
-import { parse } from '@repo/crystal-format';
-import type { CompletionVerdict, RejectionReason } from '../../packages/client/product/src/features/canvas-autocomplete/types';
+} from '../../packages/server/api-contracts/src/index';
+import { parse } from '../../packages/crystal-format/src/index';
+import type {
+  CompletionVerdict,
+  RejectionReason,
+} from '../../packages/client/product/src/features/canvas-autocomplete/types';
 import { validateCompletion } from '../../packages/client/product/src/features/canvas-autocomplete/validation/validateCompletion';
 import { selectWinner } from '../../packages/client/product/src/features/canvas-autocomplete/voting/selectWinner';
-import { CHARS_PER_TOKEN, windowMaxChars } from '../../packages/client/product/src/features/canvas-autocomplete/window/budget';
-import { buildEditRequest, type EditRequest } from '../../packages/client/product/src/features/canvas-autocomplete/window/buildEditRequest';
-import { buildInsertRequest, type InsertRequest } from '../../packages/client/product/src/features/canvas-autocomplete/window/buildInsertRequest';
-import { composeEditText, composeInsertText } from '../../packages/client/product/src/features/canvas-autocomplete/window/composeCandidateText';
+import {
+  CHARS_PER_TOKEN,
+  windowMaxChars,
+} from '../../packages/client/product/src/features/canvas-autocomplete/window/budget';
+import {
+  buildEditRequest,
+  type EditRequest,
+} from '../../packages/client/product/src/features/canvas-autocomplete/window/buildEditRequest';
+import {
+  buildInsertRequest,
+  type InsertRequest,
+} from '../../packages/client/product/src/features/canvas-autocomplete/window/buildInsertRequest';
+import {
+  composeEditText,
+  composeInsertText,
+} from '../../packages/client/product/src/features/canvas-autocomplete/window/composeCandidateText';
 
 export type Shape = 'insert' | 'edit';
 
@@ -44,15 +56,26 @@ export const SHAPES: readonly Shape[] = ['insert', 'edit'];
 const MEASURE_WINDOW_TOKENS = 12_000;
 /** Mirrors the session's `K` (runtime/session.ts): three insert samples voted, one edit sample. */
 const K: Record<Shape, number> = { insert: 3, edit: 1 };
-const EDIT_HISTORY = ['--- design.crystal\n+++ design.crystal\n@@ -1 +1 @@\n-<Rect radius={8}\n+<Rect radius={12}'];
+const EDIT_HISTORY = [
+  '--- design.crystal\n+++ design.crystal\n@@ -1 +1 @@\n-<Rect radius={8}\n+<Rect radius={12}',
+];
 
-export async function buildCases(scenes: readonly string[], shapes: readonly Shape[]): Promise<Case[]> {
+export async function buildCases(
+  scenes: readonly string[],
+  shapes: readonly Shape[],
+): Promise<Case[]> {
   const cases: Case[] = [];
   const maxChars = windowMaxChars(MEASURE_WINDOW_TOKENS);
   for (const scene of scenes) {
-    const text = await readFile(new URL(`./scenes/${scene}.crystal`, import.meta.url), 'utf8');
+    const text = await readFile(
+      new URL(`./scenes/${scene}.crystal`, import.meta.url),
+      'utf8',
+    );
     const parsed = parse(text, { mode: 'strict' });
-    if (!parsed.ok) throw new Error(`scene ${scene} does not parse: ${parsed.diagnostics[0]?.message ?? 'unknown diagnostic'}`);
+    if (!parsed.ok)
+      throw new Error(
+        `scene ${scene} does not parse: ${parsed.diagnostics[0]?.message ?? 'unknown diagnostic'}`,
+      );
     const doc = parsed.doc;
     const page = doc.pages[0];
     if (!page) throw new Error(`scene ${scene} has no page`);
@@ -63,10 +86,24 @@ export async function buildCases(scenes: readonly string[], shapes: readonly Sha
     for (const shape of shapes) {
       const request =
         shape === 'insert'
-          ? buildInsertRequest(doc, { pageId: page.id, focusIds: [focus], maxChars })
-          : buildEditRequest(doc, { pageId: page.id, focusIds: [focus], editHistory: EDIT_HISTORY, cursorAfterId: focus, maxChars });
+          ? buildInsertRequest(doc, {
+              pageId: page.id,
+              focusIds: [focus],
+              maxChars,
+            })
+          : buildEditRequest(doc, {
+              pageId: page.id,
+              focusIds: [focus],
+              editHistory: EDIT_HISTORY,
+              cursorAfterId: focus,
+              maxChars,
+            });
       if (!request) throw new Error(`no request for ${scene}/${shape}`);
-      cases.push({ scene, tokens: Math.round(request.window.text.length / CHARS_PER_TOKEN), request });
+      cases.push({
+        scene,
+        tokens: Math.round(request.window.text.length / CHARS_PER_TOKEN),
+        request,
+      });
     }
   }
   return cases;
@@ -106,39 +143,94 @@ export function summarize(samples: readonly Sample[]): Summary {
   const answered = verdicts.filter((v) => v !== PROVIDER_ERROR);
   const providerErrors = verdicts.length - answered.length;
   const rejections: Record<string, number> = {};
-  for (const v of answered) if (v !== 'patch') rejections[v] = (rejections[v] ?? 0) + 1;
-  const rate = (count: number, of: number): number => (of === 0 ? 0 : count / of);
+  for (const v of answered)
+    if (v !== 'patch') rejections[v] = (rejections[v] ?? 0) + 1;
+  const rate = (count: number, of: number): number =>
+    of === 0 ? 0 : count / of;
   return {
     requests: samples.length,
-    p50TotalMs: percentile(samples.map((s) => s.totalMs), 50),
-    p95TotalMs: percentile(samples.map((s) => s.totalMs), 95),
-    p50ProviderMs: percentile(samples.map((s) => s.providerMs), 50),
-    p95ProviderMs: percentile(samples.map((s) => s.providerMs), 95),
-    unparseableRate: rate(answered.filter((v) => v === 'unparseable').length, answered.length),
+    p50TotalMs: percentile(
+      samples.map((s) => s.totalMs),
+      50,
+    ),
+    p95TotalMs: percentile(
+      samples.map((s) => s.totalMs),
+      95,
+    ),
+    p50ProviderMs: percentile(
+      samples.map((s) => s.providerMs),
+      50,
+    ),
+    p95ProviderMs: percentile(
+      samples.map((s) => s.providerMs),
+      95,
+    ),
+    unparseableRate: rate(
+      answered.filter((v) => v === 'unparseable').length,
+      answered.length,
+    ),
     providerErrors,
     providerErrorRate: rate(providerErrors, verdicts.length),
-    noWinnerRate: rate(samples.filter((s) => typeof s.winner !== 'number').length, samples.length),
-    noConsensusRate: rate(samples.filter((s) => s.winner === 'no-consensus').length, samples.length),
+    noWinnerRate: rate(
+      samples.filter((s) => typeof s.winner !== 'number').length,
+      samples.length,
+    ),
+    noConsensusRate: rate(
+      samples.filter((s) => s.winner === 'no-consensus').length,
+      samples.length,
+    ),
     rejections,
   };
 }
 
 /** The exact wire request the session sends (runtime/session.ts `wireRequest`). */
-function wireRequest(request: InsertRequest | EditRequest, requestId: string): CanvasAutocompleteCompleteRequest {
-  const base = { workspaceId: 'development-workspace', requestId, prompt: request.prompt, k: K[request.shape] };
+function wireRequest(
+  request: InsertRequest | EditRequest,
+  requestId: string,
+): CanvasAutocompleteCompleteRequest {
+  const base = {
+    workspaceId: 'development-workspace',
+    requestId,
+    prompt: request.prompt,
+    k: K[request.shape],
+  };
   return request.shape === 'insert'
     ? { ...base, shape: 'insert', suffix: request.suffix }
-    : { ...base, shape: 'edit', region: request.region, editHistory: [...request.editHistory] };
+    : {
+        ...base,
+        shape: 'edit',
+        region: request.region,
+        editHistory: [...request.editHistory],
+      };
 }
 
 /** Validates each reply exactly as the session does (runtime/session.ts `verdictsOf`), with nothing authored. */
-function verdictsOf(request: InsertRequest | EditRequest, completions: readonly { text: string; finishReason: string }[]): CompletionVerdict[] {
+function verdictsOf(
+  request: InsertRequest | EditRequest,
+  completions: readonly { text: string; finishReason: string }[],
+): CompletionVerdict[] {
   const authored = new Set<string>();
   return completions.map((completion): CompletionVerdict => {
-    if (completion.finishReason === 'error') return { kind: 'rejected', reason: PROVIDER_ERROR };
+    if (completion.finishReason === 'error')
+      return { kind: 'rejected', reason: PROVIDER_ERROR };
+    if (completion.finishReason === 'length')
+      return { kind: 'rejected', reason: 'budget' };
     return request.shape === 'insert'
-      ? validateCompletion({ shape: 'insert', window: request.window, candidateText: composeInsertText(request, completion.text), authored, parentId: request.parentId })
-      : validateCompletion({ shape: 'edit', window: request.window, candidateText: composeEditText(request, completion.text), authored });
+      ? validateCompletion({
+          shape: 'insert',
+          window: request.window,
+          candidateText: composeInsertText(request, completion.text),
+          authored,
+          parentId: request.parentId,
+          afterId: request.afterId,
+          beforeId: request.beforeId,
+        })
+      : validateCompletion({
+          shape: 'edit',
+          window: request.window,
+          candidateText: composeEditText(request, completion.text),
+          authored,
+        });
   });
 }
 
@@ -182,20 +274,37 @@ async function main(): Promise<void> {
     console.log(USAGE);
     return;
   }
-  const scenes = values.scenes.split(',').map((s) => s.trim()).filter(Boolean);
-  const shapes = values.shapes.split(',').map((s) => s.trim()).filter(Boolean);
-  for (const shape of shapes) if (shape !== 'insert' && shape !== 'edit') throw new Error(`unknown shape: ${shape}\n\n${USAGE}`);
+  const scenes = values.scenes
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const shapes = values.shapes
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const shape of shapes)
+    if (shape !== 'insert' && shape !== 'edit')
+      throw new Error(`unknown shape: ${shape}\n\n${USAGE}`);
   const repeat = Number(values.repeat);
-  if (!Number.isInteger(repeat) || repeat < 1) throw new Error(`--repeat must be a positive integer\n\n${USAGE}`);
+  if (!Number.isInteger(repeat) || repeat < 1)
+    throw new Error(`--repeat must be a positive integer\n\n${USAGE}`);
 
   const cases = await buildCases(scenes, shapes as Shape[]);
 
   if (values['dry-run']) {
     const rows = cases.map((c) => {
       // A dry run still proves the server's contract would accept every request it built.
-      const wire = CanvasAutocompleteCompleteRequestSchema.safeParse(wireRequest(c.request, 'measure-dry-run'));
-      if (!wire.success) throw new Error(`${c.scene}/${c.request.shape} request violates the complete contract: ${wire.error.issues[0]?.message ?? 'unknown issue'}`);
-      const extra = c.request.shape === 'insert' ? c.request.suffix.length : c.request.region.length;
+      const wire = CanvasAutocompleteCompleteRequestSchema.safeParse(
+        wireRequest(c.request, 'measure-dry-run'),
+      );
+      if (!wire.success)
+        throw new Error(
+          `${c.scene}/${c.request.shape} request violates the complete contract: ${wire.error.issues[0]?.message ?? 'unknown issue'}`,
+        );
+      const extra =
+        c.request.shape === 'insert'
+          ? c.request.suffix.length
+          : c.request.region.length;
       return {
         scene: c.scene,
         shape: c.request.shape,
@@ -205,15 +314,31 @@ async function main(): Promise<void> {
         collapsedNodes: c.request.window.collapsedIds.size,
       };
     });
-    console.log('| scene | shape | window tokens | prompt chars | suffix/region chars | collapsed nodes |');
+    console.log(
+      '| scene | shape | window tokens | prompt chars | suffix/region chars | collapsed nodes |',
+    );
     console.log('| --- | --- | ---: | ---: | ---: | ---: |');
-    for (const r of rows) console.log(`| ${r.scene} | ${r.shape} | ${r.tokens} | ${r.promptChars} | ${r.suffixOrRegionChars} | ${r.collapsedNodes} |`);
-    if (values.json) await writeFile(values.json, `${JSON.stringify({ mode: 'dry-run', charsPerToken: CHARS_PER_TOKEN, rows }, null, 2)}\n`);
+    for (const r of rows)
+      console.log(
+        `| ${r.scene} | ${r.shape} | ${r.tokens} | ${r.promptChars} | ${r.suffixOrRegionChars} | ${r.collapsedNodes} |`,
+      );
+    if (values.json)
+      await writeFile(
+        values.json,
+        `${JSON.stringify({ mode: 'dry-run', charsPerToken: CHARS_PER_TOKEN, rows }, null, 2)}\n`,
+      );
     return;
   }
 
-  const client: ContractRouterClient<typeof apiContract> = createORPCClient(new RPCLink({ url: `${values.api.replace(/\/$/, '')}/rpc` }));
-  const results: { scene: string; shape: Shape; tokens: number; failures: number; summary: Summary; samples: Sample[] }[] = [];
+  const endpoint = `${values.api.replace(/\/$/, '')}/rpc/canvasAutocomplete/complete`;
+  const results: {
+    scene: string;
+    shape: Shape;
+    tokens: number;
+    failures: number;
+    summary: Summary;
+    samples: Sample[];
+  }[] = [];
   let sequence = 0;
   for (const c of cases) {
     const samples: Sample[] = [];
@@ -221,38 +346,75 @@ async function main(): Promise<void> {
     for (let attempt = 0; attempt < repeat; attempt++) {
       const requestId = `measure-${Date.now().toString(36)}-${sequence++}`;
       try {
-        const response = await client.canvasAutocomplete.complete(wireRequest(c.request, requestId));
+        const http = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ json: wireRequest(c.request, requestId) }),
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!http.ok) throw new Error(`HTTP ${http.status}`);
+        const envelope: unknown = await http.json();
+        if (!envelope || typeof envelope !== 'object' || !('json' in envelope))
+          throw new Error('Unexpected RPC envelope');
+        const response = CanvasAutocompleteCompleteResponseSchema.parse(
+          envelope.json,
+        );
         const verdicts = verdictsOf(c.request, response.completions);
         const winner = selectWinner(verdicts, K[c.request.shape]);
         samples.push({
           totalMs: response.timings.totalMs,
           providerMs: response.timings.providerMs,
-          verdicts: verdicts.map((v) => (v.kind === 'patch' ? 'patch' : v.reason)),
+          verdicts: verdicts.map((v) =>
+            v.kind === 'patch' ? 'patch' : v.reason,
+          ),
           winner: 'votes' in winner ? winner.votes : winner.reason,
         });
       } catch (error) {
         failures += 1;
-        console.error(`${c.scene}/${c.request.shape} request ${requestId} failed: ${error instanceof Error ? error.message : String(error)}`);
+        console.error(
+          `${c.scene}/${c.request.shape} request ${requestId} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     }
-    results.push({ scene: c.scene, shape: c.request.shape, tokens: c.tokens, failures, summary: summarize(samples), samples });
+    results.push({
+      scene: c.scene,
+      shape: c.request.shape,
+      tokens: c.tokens,
+      failures,
+      summary: summarize(samples),
+      samples,
+    });
   }
 
-  console.log('| scene | shape | window tokens | requests | failed | p50 total ms | p95 total ms | p50 provider ms | p95 provider ms | unparseable | provider errors | no winner | no consensus | rejections |');
-  console.log('| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+  console.log(
+    '| scene | shape | window tokens | requests | failed | p50 total ms | p95 total ms | p50 provider ms | p95 provider ms | unparseable | provider errors | no winner | no consensus | rejections |',
+  );
+  console.log(
+    '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |',
+  );
   for (const r of results) {
     const s = r.summary;
-    const rejections = Object.entries(s.rejections).map(([reason, count]) => `${reason} ${count}`).join(', ') || '-';
+    const rejections =
+      Object.entries(s.rejections)
+        .map(([reason, count]) => `${reason} ${count}`)
+        .join(', ') || '-';
     console.log(
       `| ${r.scene} | ${r.shape} | ${r.tokens} | ${s.requests} | ${r.failures} | ${ms(s.p50TotalMs)} | ${ms(s.p95TotalMs)} | ${ms(s.p50ProviderMs)} | ${ms(s.p95ProviderMs)} | ${pct(s.unparseableRate)} | ${s.providerErrors} (${pct(s.providerErrorRate)}) | ${pct(s.noWinnerRate)} | ${pct(s.noConsensusRate)} | ${rejections} |`,
     );
   }
   // A run in which nothing reached the server measured nothing; say so in the exit status.
   if (results.every((r) => r.summary.requests === 0)) process.exitCode = 1;
-  if (values.json) await writeFile(values.json, `${JSON.stringify({ mode: 'real', api: values.api, repeat, charsPerToken: CHARS_PER_TOKEN, results }, null, 2)}\n`);
+  if (values.json)
+    await writeFile(
+      values.json,
+      `${JSON.stringify({ mode: 'real', api: values.api, repeat, charsPerToken: CHARS_PER_TOKEN, results }, null, 2)}\n`,
+    );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
