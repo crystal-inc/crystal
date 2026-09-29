@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { createTestNode } from '@repo/engine/testing';
 import { serializeTokenStore } from '@repo/engine/tokens';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -69,6 +70,25 @@ describe('Token import — preview, merge or replace', () => {
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Merge' }).disabled).toBe(true);
     expect(within(dialog).getByText(/Cannot merge/)).toBeTruthy();
     expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Replace' }).disabled).toBe(false);
+  });
+
+  it('disables Replace, saying why, when a node Theme override would dangle', async () => {
+    pick(DTCG, 'brand.tokens.json');
+    const { user, doc } = await renderWithDoc(<TokensTitlebarActions onPinToCanvas={() => {}} />, {
+      setup: (workspace) => {
+        seed(workspace);
+        workspace.getPages()[0]!.sceneGraph.addNode(
+          createTestNode('rect', { themeOverrides: { overrides: { density: 'compact' } } }),
+        );
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'More token options' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Import' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import tokens' });
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Replace' }).disabled).toBe(true);
+    expect(within(dialog).getByText(/Cannot replace: .*would dangle after replace/)).toBeTruthy();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Merge' }).disabled).toBe(false);
+    expect(doc.tokenStore.getSetOrder()).toEqual(['core']);
   });
 
   it('cancelling writes nothing', async () => {
