@@ -80,10 +80,15 @@ export function ThemeGroupControls({
   const layout = themeHeaderLayout([...groups.values()], themes, active);
   if (layout.kind === 'none') return null;
 
-  const choose = (groupId: string, themeId: string) =>
+  const choose = (groupId: string, themeId: string) => {
+    // Re-choosing the active Theme is not a switch: writing it anyway would
+    // leave an empty "Switch theme" entry on the undo stack.
+    const row = layout.rows.find((candidate) => candidate.groupId === groupId);
+    if (row?.activeThemeId === themeId) return;
     void runNotifiedAction('switch Theme', () =>
       selectTokenTheme(groupId, themeId),
     );
+  };
   const editButton = (
     <IconButton
       icon={Settings2}

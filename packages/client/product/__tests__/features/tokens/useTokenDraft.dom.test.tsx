@@ -1,8 +1,8 @@
 /**
  * Unit/DOM test for the `useTokenDraft` hook — the create/edit form logic
- * extracted out of `EditTokenModal`. Covers concrete registry-type
+ * behind `TokenEditorPopover`. Covers concrete registry-type
  * selection, value reset on type switch, `save` persistence, and re-targeting
- * at mount. The modal's own DOM test suites remain the integration safety net
+ * at mount. The editor's own DOM test suites remain the integration safety net
  * for the rendered UI; this exercises the hook in isolation.
  */
 import { describe, expect, it } from 'vitest';

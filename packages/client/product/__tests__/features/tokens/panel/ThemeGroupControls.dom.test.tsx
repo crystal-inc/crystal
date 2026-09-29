@@ -30,6 +30,22 @@ describe('ThemeGroupControls', () => {
     expect(within(row).getByRole('button', { name: 'Dark' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('writes nothing when the active Theme is chosen again', async () => {
+    const { user, doc } = await renderWithDoc(<ThemeGroupControls onEditThemes={vi.fn()} />, {
+      setup: (workspace) => {
+        addGroup(workspace, 'mode', 'Mode', ['Light', 'Dark']);
+        workspace.tokenStore.setActiveTokenTheme('mode', 'mode-light');
+      },
+    });
+    const before = doc.undo.undoStackLength;
+    const row = screen.getByRole('group', { name: 'Mode' });
+    await user.click(within(row).getByRole('button', { name: 'Light' }));
+    // A real switch afterwards proves the click path is live, not inert.
+    await user.click(within(row).getByRole('button', { name: 'Dark' }));
+    await waitFor(() => expect(doc.tokenStore.getActiveTokenThemes().get('mode')).toBe('mode-dark'));
+    expect(doc.undo.undoStackLength).toBe(before + 1);
+  });
+
   it('switches to a select at four Themes', async () => {
     await renderWithDoc(<ThemeGroupControls onEditThemes={vi.fn()} />, {
       setup: (workspace) => addGroup(workspace, 'brand', 'Brand', ['Acme', 'Beta', 'Gamma', 'Delta']),

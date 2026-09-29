@@ -103,6 +103,44 @@ describe('Tokens titlebar actions', () => {
     });
   });
 
+  it('JSON view reports a path conflict rather than rendering a partial tree', async () => {
+    const { user } = await renderWithDoc(
+      <TokensTitlebarActions onPinToCanvas={vi.fn()} />,
+      {
+        setup: (doc) =>
+          addTestSet(doc.tokenStore, {
+            id: 'core',
+            name: 'Core',
+            tokens: {
+              'color.brand': {
+                name: 'color.brand',
+                type: 'color',
+                value: { type: 'color', source: '#ff0000ff' },
+              },
+              'color.brand.hover': {
+                name: 'color.brand.hover',
+                type: 'color',
+                value: { type: 'color', source: '#00ff00ff' },
+              },
+            },
+          }),
+      },
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'More token options' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'JSON view' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Token JSON' });
+    expect(
+      within(dialog).getByText(/cannot be shown as DTCG JSON/i),
+    ).toBeTruthy();
+    expect(within(dialog).getByText('color.brand.hover')).toBeTruthy();
+    expect(within(dialog).getByText('color.brand')).toBeTruthy();
+    // …and no JSON the user could mistake for a complete export.
+    expect(within(dialog).queryByText(/\$value/)).toBeNull();
+  });
+
   it('Manage sets hosts the Set list; a row narrows the list to that Set', async () => {
     const { user } = await openMenu();
 
@@ -125,6 +163,44 @@ describe('Tokens titlebar actions', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Manage themes' }),
     ).toBeTruthy();
+  });
+
+  it('Import opens the file picker and replaces the store from the chosen file', async () => {
+    const file = new File(
+      [
+        JSON.stringify({
+          kind: 'crystal-token-store',
+          schemaVersion: 1,
+          tokens: {},
+          tokenSets: { imported: { id: 'imported', name: 'Imported' } },
+          themes: {},
+          themeGroups: {},
+          activeThemes: {},
+          tokenSetOrder: ['imported'],
+          tokenSetStatuses: { imported: 'enabled' },
+        }),
+      ],
+      'tokens.crystal.json',
+      { type: 'application/json' },
+    );
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [
+        {
+          name: file.name,
+          size: file.size,
+          mediaType: file.type,
+          toFile: async () => file,
+        },
+      ],
+    });
+    const { user, doc } = await openMenu();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Import' }));
+
+    await waitFor(() =>
+      expect(doc.tokenStore.getSetOrder()).toEqual(['imported']),
+    );
   });
 
   it('reports a rejected import as a toast, leaving the store alone', async () => {
