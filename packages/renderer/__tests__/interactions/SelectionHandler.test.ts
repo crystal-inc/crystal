@@ -61,7 +61,7 @@ import { SelectionRotationSession } from '../../src/interactions/SelectionRotati
 import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
 import { rotationControlScreenPoint } from '../../src/interactions/helpers/chromeHitTest';
 import { resizeCursorValue } from '../../src/interactions/cursors/arrowPairGlyph';
-import { ROTATE_CURSOR } from '../../src/interactions/cursors/rotateCursor';
+import { rotateCursorForWorldBox } from '../../src/interactions/cursors/rotateCursor';
 import { selectionScopeBoxes } from '../../src/rendering/helpers/selectionScopeBoxes';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
@@ -668,14 +668,19 @@ describe('SelectionHandler — rotation session ownership', () => {
       hoveredId: null,
     });
     const point = rotationControlScreenPoint(geometry.corners[0]!);
+    const expectedCursor = rotateCursorForWorldBox(
+      geometry.corners[0]!.position,
+      geometry.scopes[0]!.box,
+      t.ctx.state.getViewport(),
+    );
     const event = (type: 'pointermove' | 'pointerdown' | 'pointerup') =>
       pointerEvent(type, { clientX: point.x, clientY: point.y });
 
     t.handler.onPointerMove(event('pointermove'), t.canvas);
-    expect(cursor).toBe(ROTATE_CURSOR);
+    expect(cursor).toBe(expectedCursor);
     t.handler.onPointerDown(event('pointerdown'), t.canvas);
     await t.handler.onPointerUp(event('pointerup'), t.canvas);
-    expect(cursor).toBe(ROTATE_CURSOR);
+    expect(cursor).toBe(expectedCursor);
     t.handler.destroy();
   });
 
@@ -698,10 +703,10 @@ describe('SelectionHandler — rotation session ownership', () => {
       pointerEvent(type, { clientX: 100, clientY: 50 });
 
     t.handler.onPointerMove(event('pointermove'), t.canvas);
-    expect(cursor).toMatch(/^url\(/);
+    expect(cursor).toMatch(/^image-set\(/);
     t.handler.onPointerDown(event('pointerdown'), t.canvas);
     await t.handler.onPointerUp(event('pointerup'), t.canvas);
-    expect(cursor).toMatch(/^url\(/);
+    expect(cursor).toMatch(/^image-set\(/);
     t.handler.destroy();
   });
 

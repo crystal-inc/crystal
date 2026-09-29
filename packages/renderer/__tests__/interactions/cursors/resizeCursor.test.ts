@@ -132,7 +132,7 @@ describe('resizeCursorFor', () => {
     // A collapsed box gives every axis a zero-length span, so `atan2(0, 0)` — the
     // arrow has nowhere to point, and must still be a cursor.
     const collapsed = rotatedScreenCorners({ x: 10, y: 10, w: 0, h: 0, rotation: 0, skew: 0 });
-    expect(resizeCursorFor('se', collapsed)).toMatch(/^url\("data:image\/svg\+xml,/);
+    expect(resizeCursorFor('se', collapsed)).toMatch(/^image-set\(url\("data:image\/svg\+xml,/);
   });
 });
 
