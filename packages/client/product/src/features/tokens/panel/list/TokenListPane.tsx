@@ -14,7 +14,7 @@ import { useApplyMenuFor } from './useApplyMenuFor';
 import { useTokenPillActions } from './useTokenPillActions';
 import type { UseTokenPanelActions } from './useTokenPanelActions';
 
-const MESSAGE = 'px-3 py-2 text-caption text-foreground-muted';
+const MESSAGE = 'px-3 py-2 text-caption text-app-label-muted';
 
 /** The effective list (spec §4.2): Sections by type, filtered by the query. */
 export function TokenListPane({

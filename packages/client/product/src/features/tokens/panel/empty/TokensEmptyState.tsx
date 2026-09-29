@@ -44,9 +44,9 @@ export function TokensEmptyState({
         aria-hidden='true'
         size={20}
         strokeWidth={1.5}
-        className='text-foreground-muted'
+        className='text-app-label-muted'
       />
-      <p className='text-label text-foreground-muted'>
+      <p className='text-label text-app-label-muted'>
         Tokens are named values — colours, spacing, typography — that you reuse
         across the design and change in one place.
       </p>

@@ -25,7 +25,7 @@ export function TokenSearchRow({
           aria-hidden='true'
           size={12}
           strokeWidth={1.5}
-          className='shrink-0 text-foreground-muted'
+          className='shrink-0 text-app-label-muted'
         />
         <input
           type='search'
