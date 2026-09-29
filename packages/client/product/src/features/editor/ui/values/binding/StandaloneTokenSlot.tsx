@@ -13,7 +13,11 @@ interface StandaloneTokenSlotProps {
   readonly className?: string;
 }
 
-/** A binding slot for a select or toggle group: the slot and its picker. */
+/**
+ * A binding slot for a select or toggle group: the slot and its picker. It is
+ * a tab stop, because unlike a text field's label slot there is no field to
+ * type `{` into — the slot is the only keyboard route to binding.
+ */
 export function StandaloneTokenSlot({
   nodeId,
   target,
@@ -26,7 +30,13 @@ export function StandaloneTokenSlot({
   if (!nodeId) return <>{idle}</>;
   return (
     <>
-      <TokenLabelSlot binding={field} fieldLabel={fieldLabel} idle={idle} className={className} />
+      <TokenLabelSlot
+        binding={field}
+        fieldLabel={fieldLabel}
+        idle={idle}
+        focusable
+        className={className}
+      />
       <FieldTokenOverlays
         binding={field}
         accepts={{ kind: 'binding', target }}

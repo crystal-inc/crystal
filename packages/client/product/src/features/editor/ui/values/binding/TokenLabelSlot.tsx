@@ -9,11 +9,19 @@ interface TokenLabelSlotProps {
   readonly fieldLabel: string;
   /** What the slot shows at rest: the field's label, or a muted glyph. */
   readonly idle: ReactNode;
+  /** A tab stop of its own — only where the slot is the field's keyboard route. */
+  readonly focusable?: boolean;
   readonly className?: string;
 }
 
 /** A field's label slot as its binding control, for fields outside `Input`. */
-export function TokenLabelSlot({ binding, fieldLabel, idle, className }: TokenLabelSlotProps) {
+export function TokenLabelSlot({
+  binding,
+  fieldLabel,
+  idle,
+  focusable,
+  className,
+}: TokenLabelSlotProps) {
   const bound = binding.boundPath;
   return (
     <LabelSlotButton
@@ -22,6 +30,7 @@ export function TokenLabelSlot({ binding, fieldLabel, idle, className }: TokenLa
       idle={idle}
       active={<SelectPoint3d aria-hidden='true' size={12} strokeWidth={1.5} />}
       pinned={bound !== null}
+      focusable={focusable}
       title={
         bound === null ? 'Bind token' : binding.fromComposite ? `From style ${bound}` : bound
       }
