@@ -34,7 +34,10 @@ export function ThemeMembershipPane({ themeId, onClose }: ThemeMembershipPanePro
   const active = manage.activeThemes.get(group.id) === theme.id;
 
   return (
-    <section aria-label={`Sets in ${theme.name}`} className='flex min-w-[320px] flex-col px-3'>
+    // The floor is what one row needs — a short Set name, its count and the
+    // 184px segment — so the pane fits the default 420px panel beside the
+    // Sets/Themes column and only scrolls sideways when the panel is narrower.
+    <section aria-label={`Sets in ${theme.name}`} className='flex min-w-[272px] flex-col px-3'>
       <div className='flex h-9 items-center justify-between gap-2'>
         <div className='flex min-w-0 items-baseline gap-1.5'>
           <span className='truncate text-label font-medium text-foreground'>{theme.name}</span>

@@ -189,8 +189,10 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                           className={cn(
                             SIDEBAR_ROW,
                             'pl-6',
+                            // Viewing a Theme is a selection, like the Set
+                            // row above it — not "applied", which the dot says.
                             shown
-                              ? 'bg-foreground text-primary-foreground'
+                              ? 'bg-app-menu-selected text-foreground'
                               : 'text-app-menu hover:bg-app-control-hover hover:text-foreground',
                           )}
                         >
@@ -199,12 +201,7 @@ export function ThemesArea({ shownThemeId, onShowTheme }: ThemesAreaProps) {
                             <span
                               aria-hidden='true'
                               title='Active'
-                              className={cn(
-                                'ml-auto size-1.5 shrink-0 rounded-full',
-                                shown
-                                  ? 'bg-primary-foreground'
-                                  : 'bg-foreground',
-                              )}
+                              className='ml-auto size-1.5 shrink-0 rounded-full bg-foreground'
                             />
                           ) : null}
                         </button>
