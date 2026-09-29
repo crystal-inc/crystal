@@ -64,6 +64,8 @@ export function TokenDraftField({
                 <span className='pointer-events-none absolute inset-0 flex items-center justify-end peer-focus:invisible [&>*]:pointer-events-auto'>
                   <BoundTokenPill
                     path={pill}
+                    // The label slot already shows the pinned glyph.
+                    showGlyph={false}
                     openLabel={`Change token for ${fieldLabel}`}
                     detachLabel={`Detach token from ${fieldLabel}`}
                     onOpen={field.openPicker}

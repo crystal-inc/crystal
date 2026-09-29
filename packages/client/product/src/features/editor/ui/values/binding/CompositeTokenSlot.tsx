@@ -42,7 +42,8 @@ export function CompositeTokenSlot({ binding, name }: CompositeTokenSlotProps) {
           detachLabel={`Detach ${name}`}
           onOpen={binding.openPicker}
           onDetach={binding.detach}
-          className='max-w-[120px]'
+          surface='panel'
+          maxWidth={120}
         />
       )}
       <FieldTokenOverlays

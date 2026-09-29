@@ -114,6 +114,8 @@ describe('PropertyInput — Token binding from the field', () => {
     expect(slot().getAttribute('value')).toBe('size.lg');
     const pill = screen.getByRole('button', { name: 'Change token for Width' });
     expect(pill.textContent).toBe('lg');
+    // The label slot already shows the pinned glyph; the pill does not repeat it.
+    expect(pill.querySelector('svg')).toBeNull();
     expect(idleTextHidden(screen.getByRole('textbox', { name: 'Width' }))).toBe(true);
     expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull();
   });
