@@ -5,9 +5,9 @@ import { ManageTokenThemesModal } from '@/features/tokens/themes/components/Mana
 import { TokensEmptyState } from './empty/TokensEmptyState';
 import { TokenEditorPopover } from './editor/TokenEditorPopover';
 import { useTokenEditor } from './editor/useTokenEditor';
+import { AddTokenButton } from './header/AddTokenButton';
 import { ThemeGroupControls } from './header/ThemeGroupControls';
 import { TokenSearchRow } from './header/TokenSearchRow';
-import { TokensToolbar } from './header/TokensToolbar';
 import { TokenListPane } from './list/TokenListPane';
 import { useTokenPanelActions } from './list/useTokenPanelActions';
 
@@ -31,13 +31,18 @@ export function TokensView() {
           "Create first token" is the one way to start, so no header repeats it. */}
       {hasTokens ? (
         <div className='flex shrink-0 flex-col gap-2 border-b-[0.5px] border-[var(--panel-separator)] px-3 pt-1 pb-2'>
-          <TokensToolbar
-            onCreate={(anchor) =>
-              void editor.openCreate({ type: null, prefix: null, anchor })
+          <ThemeGroupControls onEditThemes={() => setThemesOpen(true)} />
+          <TokenSearchRow
+            query={query}
+            onQueryChange={setQuery}
+            action={
+              <AddTokenButton
+                onCreate={(anchor) =>
+                  void editor.openCreate({ type: null, prefix: null, anchor })
+                }
+              />
             }
           />
-          <ThemeGroupControls onEditThemes={() => setThemesOpen(true)} />
-          <TokenSearchRow query={query} onQueryChange={setQuery} />
         </div>
       ) : null}
       {/* The list scrolls on its own below the fixed header rows. */}
