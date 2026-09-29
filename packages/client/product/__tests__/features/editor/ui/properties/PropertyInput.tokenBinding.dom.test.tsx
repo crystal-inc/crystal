@@ -151,6 +151,20 @@ describe('PropertyInput — Token binding from the field', () => {
     expect(input.value).toBe('240');
   });
 
+  it('typing { with the caret at the start of the unedited value still opens the picker', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
+
+    await user.click(input);
+    await user.type(input, '{{', { initialSelectionStart: 0, initialSelectionEnd: 0 });
+
+    const picker = await screen.findByRole('dialog', { name: 'Token picker' });
+    const search = within(picker).getByRole('searchbox', { name: 'Search tokens' });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(input.value).toBe('100');
+  });
+
   it('closing the picker a { opened leaves the field as it was and commits nothing', async () => {
     const { doc, rect } = await setup();
     const user = renderWidth(doc, rect.id);

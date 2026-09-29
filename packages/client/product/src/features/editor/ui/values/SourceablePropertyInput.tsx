@@ -423,12 +423,13 @@ export function SourceablePropertyInput({
 
   function handleDraftChange(next: string) {
     // `{` as the first edit of this focus asks for the picker rather than
-    // starting a reference by hand; `{` after other edits (an expression) keeps
-    // the inline autocomplete. Leave editing without committing and hand the
-    // keyboard to the picker.
+    // starting a reference by hand — wherever the caret sat (a click on a
+    // right-aligned field can leave it at the start); `{` after other edits (an
+    // expression) keeps the inline autocomplete. Leave editing without
+    // committing and hand the keyboard to the picker.
     if (
       onTokenPickerRequest &&
-      (next.trim() === '{' || next === `${initialDraft.current}{`)
+      isPickerRequestEdit(initialDraft.current, next)
     ) {
       flushSync(() => {
         setFocused(false);
@@ -533,4 +534,19 @@ export function SourceablePropertyInput({
       )}
     </div>
   );
+}
+
+/**
+ * Whether `next` is the unedited `initial` draft with exactly one `{` inserted
+ * (at any caret position), or a lone `{` — the first-edit picker request.
+ */
+function isPickerRequestEdit(initial: string, next: string): boolean {
+  if (next.trim() === '{') return true;
+  if (next.length !== initial.length + 1) return false;
+  for (let i = 0; i < next.length; i++) {
+    if (next[i] === '{' && next.slice(0, i) + next.slice(i + 1) === initial) {
+      return true;
+    }
+  }
+  return false;
 }
