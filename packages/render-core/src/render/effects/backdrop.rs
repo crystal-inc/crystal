@@ -127,7 +127,11 @@ mod tests {
             h: 10.0,
             ..Shape::default()
         };
-        assert_eq!(max_visible_background_blur_radius(&s), None, "no effect → None");
+        assert_eq!(
+            max_visible_background_blur_radius(&s),
+            None,
+            "no effect → None"
+        );
         s.effects = vec![Effect {
             kind: EffectKind::Blur,
             blend_mode: BlendMode::Normal,
@@ -137,7 +141,11 @@ mod tests {
             radius: 4.0,
             spread: 0.0,
         }];
-        assert_eq!(max_visible_background_blur_radius(&s), None, "layer blur is not backgroundBlur");
+        assert_eq!(
+            max_visible_background_blur_radius(&s),
+            None,
+            "layer blur is not backgroundBlur"
+        );
         let mut hidden = background_blur(20.0);
         hidden.visible = false;
         s.effects = vec![hidden, background_blur(8.0), background_blur(12.0)];

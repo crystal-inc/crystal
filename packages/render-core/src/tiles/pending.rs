@@ -37,6 +37,44 @@ pub enum TilePriority {
     InterestUncached,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ScheduledTile {
+    tile: Tile,
+    priority: TilePriority,
+}
+
+/// One rectangular unit of raster work. A batch is either one tile or a full,
+/// aligned 2×2 block whose members have the same scheduling priority. Keeping
+/// the rectangle complete lets the renderer share one paint/effect pass without
+/// pulling lower-priority or already-clean tiles into the work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileBatch {
+    origin: Tile,
+    width: u8,
+    height: u8,
+}
+
+impl TileBatch {
+    pub fn origin(&self) -> Tile {
+        self.origin
+    }
+
+    pub fn dimensions(&self) -> (u8, u8) {
+        (self.width, self.height)
+    }
+
+    pub fn len(&self) -> usize {
+        self.width as usize * self.height as usize
+    }
+
+    pub fn tiles(&self) -> impl Iterator<Item = Tile> + '_ {
+        let cols = self.origin.0..self.origin.0 + self.width as i32;
+        cols.flat_map(move |col| {
+            (self.origin.1..self.origin.1 + self.height as i32).map(move |row| (col, row))
+        })
+    }
+}
+
 /// Chebyshev distance between two tiles: `max(|dcol|, |drow|)`. Shared with the
 /// texture pool's farthest-from-view eviction (`pool.rs`) — one distance metric
 /// across the tile subsystem.
@@ -147,7 +185,7 @@ fn classify(
 /// deterministic — no `HashSet` iteration order leaks into the output.
 pub struct PendingTiles {
     /// Tiles in scheduled order; `next()` pops from the front.
-    ordered: std::collections::VecDeque<Tile>,
+    ordered: std::collections::VecDeque<ScheduledTile>,
 }
 
 impl PendingTiles {
@@ -195,15 +233,63 @@ impl PendingTiles {
         // Sort by class (precedence), then distance (nearest first), then the
         // stable within-ring key. `TilePriority`'s derived `Ord` makes the
         // declaration order the precedence.
-        scheduled.sort_by(|a, b| {
-            a.0.cmp(&b.0)
-                .then(a.1.cmp(&b.1))
-                .then(a.2.cmp(&b.2))
-        });
+        scheduled.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
 
         PendingTiles {
-            ordered: scheduled.into_iter().map(|(_, _, _, tile)| tile).collect(),
+            ordered: scheduled
+                .into_iter()
+                .map(|(priority, _, _, tile)| ScheduledTile { tile, priority })
+                .collect(),
         }
+    }
+
+    /// Pop the next raster unit. A complete aligned 2×2 block is coalesced only
+    /// when all four tiles are pending in the same priority class; otherwise the
+    /// head tile remains a one-tile batch. This is one deterministic algorithm
+    /// for every scene size and never manufactures work for a clean tile.
+    pub fn next_batch(&mut self) -> Option<TileBatch> {
+        let anchor = self.ordered.pop_front()?;
+        let origin = (
+            anchor.tile.0.div_euclid(2) * 2,
+            anchor.tile.1.div_euclid(2) * 2,
+        );
+        let required = [
+            origin,
+            (origin.0, origin.1 + 1),
+            (origin.0 + 1, origin.1),
+            (origin.0 + 1, origin.1 + 1),
+        ];
+        let mut remove = Vec::with_capacity(3);
+        for tile in required {
+            if tile == anchor.tile {
+                continue;
+            }
+            let Some(index) = self
+                .ordered
+                .iter()
+                .position(|entry| entry.tile == tile && entry.priority == anchor.priority)
+            else {
+                return Some(TileBatch {
+                    origin: anchor.tile,
+                    width: 1,
+                    height: 1,
+                });
+            };
+            remove.push(index);
+        }
+        remove.sort_unstable_by(|a, b| b.cmp(a));
+        for index in remove {
+            self.ordered.remove(index);
+        }
+        Some(TileBatch {
+            origin,
+            width: 2,
+            height: 2,
+        })
+    }
+
+    pub fn batches(&mut self) -> PendingTileBatches<'_> {
+        PendingTileBatches { pending: self }
     }
 
     /// Remaining scheduled tiles.
@@ -217,6 +303,18 @@ impl PendingTiles {
     }
 }
 
+pub struct PendingTileBatches<'a> {
+    pending: &'a mut PendingTiles,
+}
+
+impl Iterator for PendingTileBatches<'_> {
+    type Item = TileBatch;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.pending.next_batch()
+    }
+}
+
 /// `PendingTiles` is itself the scheduling iterator: `next()` pops the
 /// highest-priority remaining tile (the canonical drain order). Implementing
 /// `Iterator` (rather than an inherent `next`) lets callers also use `for`,
@@ -226,7 +324,7 @@ impl Iterator for PendingTiles {
 
     /// Pop the next tile to rasterize, in scheduled order. `None` when drained.
     fn next(&mut self) -> Option<Tile> {
-        self.ordered.pop_front()
+        self.ordered.pop_front().map(|entry| entry.tile)
     }
 }
 
@@ -257,24 +355,87 @@ mod tests {
         // Distances are non-decreasing.
         let dists: Vec<i32> = got.iter().map(|&t| chebyshev(t, (0, 0))).collect();
         for w in dists.windows(2) {
-            assert!(w[0] <= w[1], "Chebyshev distances must be non-decreasing: {dists:?}");
+            assert!(
+                w[0] <= w[1],
+                "Chebyshev distances must be non-decreasing: {dists:?}"
+            );
         }
 
         // The center (dist 0) then exactly the 8 ring-1 tiles (dist 1) come
         // before any ring-2 tile.
         assert_eq!(dists[0], 0);
-        assert!(dists[1..9].iter().all(|&d| d == 1), "tiles 1..9 must be ring 1");
+        assert!(
+            dists[1..9].iter().all(|&d| d == 1),
+            "tiles 1..9 must be ring 1"
+        );
 
         // The 8 ring-1 tiles are exactly the 8 neighbors of the origin.
         let mut ring1: Vec<Tile> = got[1..9].to_vec();
         ring1.sort_unstable();
         let mut expected = vec![
-            (-1, -1), (0, -1), (1, -1),
-            (-1, 0),           (1, 0),
-            (-1, 1),  (0, 1),  (1, 1),
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
         ];
         expected.sort_unstable();
         assert_eq!(ring1, expected, "ring 1 must be the 8 surrounding tiles");
+    }
+
+    #[test]
+    fn complete_same_priority_two_by_two_block_is_one_batch() {
+        let mut pending = PendingTiles::new(
+            [(0, 0), (1, 0), (0, 1), (1, 1)],
+            rect(0, 0, 1, 1),
+            rect(0, 0, 1, 1),
+            |_| true,
+            (0, 0),
+        );
+
+        let batch = pending.next_batch().expect("complete block");
+        assert_eq!(batch.origin(), (0, 0));
+        assert_eq!(batch.dimensions(), (2, 2));
+        assert_eq!(
+            batch.tiles().collect::<Vec<_>>(),
+            vec![(0, 0), (0, 1), (1, 0), (1, 1)],
+        );
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn batching_never_pulls_a_different_priority_or_missing_tile_forward() {
+        let mut mixed_priority = PendingTiles::new(
+            [(0, 0), (1, 0), (0, 1), (1, 1)],
+            rect(0, 0, 1, 1),
+            rect(0, 0, 1, 1),
+            |tile| tile != (1, 1),
+            (0, 0),
+        );
+        let first = mixed_priority.next_batch().expect("head tile");
+        assert_eq!(first.dimensions(), (1, 1));
+        assert_eq!(first.origin(), (0, 0));
+        assert_eq!(mixed_priority.len(), 3);
+
+        let mut incomplete = PendingTiles::new(
+            [(0, 0), (1, 0), (0, 1)],
+            rect(0, 0, 1, 1),
+            rect(0, 0, 1, 1),
+            |_| true,
+            (0, 0),
+        );
+        let batches: Vec<_> = std::iter::from_fn(|| incomplete.next_batch()).collect();
+        assert!(batches.iter().all(|batch| batch.dimensions() == (1, 1)));
+        assert_eq!(
+            batches
+                .iter()
+                .flat_map(TileBatch::tiles)
+                .collect::<Vec<_>>(),
+            vec![(0, 0), (1, 0), (0, 1)],
+        );
     }
 
     #[test]
@@ -328,7 +489,11 @@ mod tests {
         assert_eq!(pending.next(), Some(vis_cached), "VisibleCached first");
         assert_eq!(pending.next(), Some(vis_uncached), "VisibleUncached second");
         assert_eq!(pending.next(), Some(int_cached), "InterestCached third");
-        assert_eq!(pending.next(), Some(int_uncached), "InterestUncached fourth");
+        assert_eq!(
+            pending.next(),
+            Some(int_uncached),
+            "InterestUncached fourth"
+        );
         assert_eq!(pending.next(), None, "outside tile never scheduled");
         assert!(pending.is_empty());
     }
@@ -347,7 +512,11 @@ mod tests {
 
         // Only the inside tile is yielded; `far` never appears.
         assert_eq!(pending.next(), Some(inside));
-        assert_eq!(pending.next(), None, "out-of-bounds tile must never be yielded");
+        assert_eq!(
+            pending.next(),
+            None,
+            "out-of-bounds tile must never be yielded"
+        );
     }
 
     #[test]
@@ -380,7 +549,11 @@ mod tests {
         let mut pending = PendingTiles::new(dirty, visible, interest, |_| true, center);
 
         assert_eq!(pending.next(), Some((1, 1)));
-        assert_eq!(pending.next(), None, "a repeated dirty tile is scheduled once");
+        assert_eq!(
+            pending.next(),
+            None,
+            "a repeated dirty tile is scheduled once"
+        );
     }
 
     #[test]
@@ -390,7 +563,14 @@ mod tests {
         let interest = rect(0, 0, 7, 7);
         let center = (2, 2);
         let dirty = [
-            (5, 5), (0, 0), (3, 3), (7, 7), (1, 4), (6, 1), (2, 2), (4, 0),
+            (5, 5),
+            (0, 0),
+            (3, 3),
+            (7, 7),
+            (1, 4),
+            (6, 1),
+            (2, 2),
+            (4, 0),
         ];
 
         let run = || {

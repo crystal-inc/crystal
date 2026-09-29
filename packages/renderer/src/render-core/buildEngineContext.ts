@@ -66,8 +66,18 @@ export interface BuildEngineContextDeps {
  * built here (it only needs `state`) instead of the old two-step
  * `textEditing: null` + patch, so the context leaves this function complete.
  */
-export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineContext {
-  const { canvas, interactionSurface, state, presence, dirtyTracker, plugins, requestRender } = deps;
+export function buildEngineContext(
+  deps: BuildEngineContextDeps,
+): SharedEngineContext {
+  const {
+    canvas,
+    interactionSurface,
+    state,
+    presence,
+    dirtyTracker,
+    plugins,
+    requestRender,
+  } = deps;
 
   const interactionTasks = new InteractionTaskScope();
   const keyboard = new KeyboardEmitter(() => interactionTasks.canStart());
@@ -75,6 +85,7 @@ export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineCo
 
   const worldTransformCache = new WorldTransformCache();
   const spatialIndex = new SpatialIndex();
+  const insertionIndex = new SpatialIndex();
   const localScene = new LocalScene(state.getGraph());
   const textEditing: TextEditingShim = {
     enterEditing: (nodeId, initialTextCreationProperties, entrySelection) =>
@@ -95,6 +106,9 @@ export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineCo
     textEditing,
     worldTransformCache,
     spatialIndex,
+    insertionIndex,
+    insertionIndexGraph: null,
+    insertionIndexVersion: -1,
     localScene,
     interactionTasks,
     lodFlags: { ...FULL_DETAIL },

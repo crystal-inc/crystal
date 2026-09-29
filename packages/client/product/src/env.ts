@@ -28,6 +28,7 @@ export const env = createEnv({
     // Opt-in query tooling. OFF unless explicitly set to 'true'.
     VITE_QUERY_DEVTOOLS: z.enum(['true', 'false']).optional(),
     VITE_LOCAL_DOCUMENT_CONNECTION: z.enum(['true', 'false']).optional(),
+    VITE_HOSTED_WORKSPACE_CATALOG: z.enum(['true', 'false']).optional(),
   },
   runtimeEnv: import.meta.env,
   emptyStringAsUndefined: true,

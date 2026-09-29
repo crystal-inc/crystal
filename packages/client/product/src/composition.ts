@@ -13,6 +13,7 @@ import type {
 import type { DesignRunProductRuntimeV2 } from './features/design-agent/composition/DesignRunWorkspaceProvider';
 import type { BrowserAuthSession } from './features/auth/authSession';
 import type { PasswordAuthApi } from './features/auth/api/passwordAuthApi';
+import type { AiExecutionService } from './features/ai-agent/aiExecutionService';
 
 export type { ConversationService } from './features/conversations/service';
 export type {
@@ -71,6 +72,7 @@ export interface ProductServices {
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   conversations: ConversationService;
+  aiExecution?: AiExecutionService;
   /**
    * Present only after authenticated v2 composition has supplied every frozen
    * client dependency. Absence is fail-closed: design generation is

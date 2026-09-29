@@ -221,6 +221,7 @@ interface SchemaV2 {
     chromeHeader: Field[];
     selectionRecord: Field[];
     snapLineRecord: Field[];
+    snapContactRecord: Field[];
     marqueeRect: Field[];
     hoverVertexRecord: Field[];
     labelRecord: Field[];
@@ -282,6 +283,7 @@ const TEXT_SPAN_RECORD_SIZE = textSpanRecord.size;
 const chromeHeader = layout(schemaV2.chromeLayout.chromeHeader);
 const chromeSelectionRecord = layout(schemaV2.chromeLayout.selectionRecord);
 const chromeSnapLineRecord = layout(schemaV2.chromeLayout.snapLineRecord);
+const chromeSnapContactRecord = layout(schemaV2.chromeLayout.snapContactRecord);
 const chromeMarqueeRect = layout(schemaV2.chromeLayout.marqueeRect);
 const chromeHoverVertexRecord = layout(schemaV2.chromeLayout.hoverVertexRecord);
 const chromeLabelRecord = layout(schemaV2.chromeLayout.labelRecord);
@@ -302,6 +304,7 @@ const CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE = chromeAutoLayoutMarkRecord.size;
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
 const CHROME_SNAP_LINE_RECORD_SIZE = chromeSnapLineRecord.size;
+const CHROME_SNAP_CONTACT_RECORD_SIZE = chromeSnapContactRecord.size;
 const CHROME_MARQUEE_RECT_SIZE = chromeMarqueeRect.size;
 const CHROME_HOVER_VERTEX_RECORD_SIZE = chromeHoverVertexRecord.size;
 const CHROME_LABEL_RECORD_SIZE = chromeLabelRecord.size;
@@ -405,6 +408,7 @@ function emitTsV2(): string {
   const chromeHeaderOffsets = chromeOffsetsBlock(chromeHeader);
   const chromeSelectionOffsets = chromeOffsetsBlock(chromeSelectionRecord);
   const chromeSnapLineOffsets = chromeOffsetsBlock(chromeSnapLineRecord);
+  const chromeSnapContactOffsets = chromeOffsetsBlock(chromeSnapContactRecord);
   const chromeMarqueeOffsets = chromeOffsetsBlock(chromeMarqueeRect);
   const chromeHoverVertexOffsets = chromeOffsetsBlock(chromeHoverVertexRecord);
   const chromeLabelOffsets = chromeOffsetsBlock(chromeLabelRecord);
@@ -626,6 +630,7 @@ ${chromeAutoLayoutMarkOffsets}
 export const CHROME_HEADER_SIZE = ${CHROME_HEADER_SIZE};
 export const CHROME_SELECTION_RECORD_SIZE = ${CHROME_SELECTION_RECORD_SIZE};
 export const CHROME_SNAP_LINE_RECORD_SIZE = ${CHROME_SNAP_LINE_RECORD_SIZE};
+export const CHROME_SNAP_CONTACT_RECORD_SIZE = ${CHROME_SNAP_CONTACT_RECORD_SIZE};
 export const CHROME_MARQUEE_RECT_SIZE = ${CHROME_MARQUEE_RECT_SIZE};
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 export const CHROME_LABEL_RECORD_SIZE = ${CHROME_LABEL_RECORD_SIZE};
@@ -644,6 +649,10 @@ ${chromeHeaderOffsets}
 
 export const CHROME_SELECTION_OFFSETS = {
 ${chromeSelectionOffsets}
+} as const;
+
+export const CHROME_SNAP_CONTACT_OFFSETS = {
+${chromeSnapContactOffsets}
 } as const;
 
 export const CHROME_SNAP_LINE_OFFSETS = {
@@ -802,6 +811,7 @@ function emitRustV2(): string {
     "SELECTION",
     chromeSelectionRecord,
   );
+  const chromeSnapContactOffsetConsts = chromeOffsetConsts("SNAP_CONTACT", chromeSnapContactRecord);
   const chromeSnapLineOffsetConsts = chromeOffsetConsts(
     "SNAP_LINE",
     chromeSnapLineRecord,
@@ -984,6 +994,7 @@ ${chromeAutoLayoutMarkOffsetConsts}
 pub const CHROME_HEADER_SIZE: usize = ${CHROME_HEADER_SIZE};
 pub const CHROME_SELECTION_RECORD_SIZE: usize = ${CHROME_SELECTION_RECORD_SIZE};
 pub const CHROME_SNAP_LINE_RECORD_SIZE: usize = ${CHROME_SNAP_LINE_RECORD_SIZE};
+pub const CHROME_SNAP_CONTACT_RECORD_SIZE: usize = ${CHROME_SNAP_CONTACT_RECORD_SIZE};
 pub const CHROME_MARQUEE_RECT_SIZE: usize = ${CHROME_MARQUEE_RECT_SIZE};
 pub const CHROME_HOVER_VERTEX_RECORD_SIZE: usize = ${CHROME_HOVER_VERTEX_RECORD_SIZE};
 pub const CHROME_LABEL_RECORD_SIZE: usize = ${CHROME_LABEL_RECORD_SIZE};
@@ -1001,6 +1012,7 @@ ${chromeHeaderOffsetConsts}
 ${chromeSelectionOffsetConsts}
 
 ${chromeSnapLineOffsetConsts}
+${chromeSnapContactOffsetConsts}
 
 ${chromeMarqueeOffsetConsts}
 
@@ -1122,7 +1134,8 @@ mod tests {
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_RECORD_SIZE, 40);
         assert_eq!(CHROME_AUTO_LAYOUT_MARK_OFFSET_COLOR, 32);
         assert_eq!(CHROME_SELECTION_RECORD_SIZE, 28);
-        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
+        assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 16);
+        assert_eq!(CHROME_SNAP_CONTACT_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
         assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);

@@ -47,4 +47,25 @@ const TRANSFORM_GUARDED_FILES = [
   'src/rendering/helpers/selectionScopeBoxes.ts',
 ];
 
-export default [...base, canonicalTransformGuard(TRANSFORM_GUARDED_FILES)];
+export default [
+  ...base,
+  canonicalTransformGuard(TRANSFORM_GUARDED_FILES),
+  {
+    files: ['src/interactions/**/*.{ts,tsx}', 'src/selection/**/*.{ts,tsx}'],
+    ignores: ['src/interactions/helpers/countedResolveSceneTarget.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@repo/engine/scene',
+              importNames: ['resolveSceneTarget'],
+              message: 'Use countedResolveSceneTarget so routed interaction work remains measurable.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+];

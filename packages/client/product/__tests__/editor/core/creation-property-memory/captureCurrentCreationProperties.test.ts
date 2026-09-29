@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as engineNodes from '@repo/engine/nodes';
-import { createTestNode } from '@repo/engine/testing';
+import {
+  createStandaloneSceneGraph,
+  createTestComponentIndex,
+  createTestNode,
+} from '@repo/engine/testing';
+import { nodeSceneTarget, resolveSceneTarget } from '@repo/engine/scene';
+import { creationPropertyNodes } from '@/features/editor/core/creation-property-memory/currentCreationPropertyContext';
 import {
   captureCreationPropertiesFromNodes,
   type CreationPropertyCaptureTarget,
@@ -159,5 +165,62 @@ describe('captureCreationPropertiesFromNodes', () => {
         {},
       ),
     ).toThrow('Missing external creation-property capture adapter: text');
+  });
+});
+
+describe('creationPropertyNodes', () => {
+  it('reads concrete properties without resolving geometry, but keeps instance resolution', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createTestNode('rect'), id: 'rect' });
+    const set = {
+      ...createTestNode('frame', {
+        componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+      }),
+      id: 'set',
+    };
+    const variant = {
+      ...createTestNode('frame', {
+        componentVariant: { coordinates: {} },
+        transform: { width: 240, height: 120 },
+      }),
+      id: 'variant',
+    };
+    const instance = {
+      ...createTestNode('frame', {
+        instance: { componentSetId: set.id, variantId: variant.id },
+        instanceOverrides: { properties: [] },
+        transform: { width: 100, height: 60 },
+      }),
+      id: 'instance',
+    };
+    graph.addNode(set);
+    graph.addNode(variant, set.id);
+    graph.addNode(instance);
+    const components = createTestComponentIndex(graph, 'page');
+    const context = {
+      graph,
+      resolution: { pageId: 'page', components },
+      isTokenResolvable: () => false,
+    };
+    const getNode = vi.spyOn(graph, 'getNode');
+
+    const ordinary = creationPropertyNodes([nodeSceneTarget('rect')], context);
+    expect(ordinary).toHaveLength(1);
+    expect(ordinary[0]?.id).toBe('rect');
+    expect(getNode).toHaveBeenCalledTimes(1);
+
+    getNode.mockRestore();
+    const target = nodeSceneTarget('instance');
+    const expected = resolveSceneTarget({
+      pageId: 'page',
+      graph,
+      components,
+      target,
+    })?.node;
+    expect(expected?.components.transform.width).toBe(240);
+    expect(graph.getNode('instance')?.components.transform.width).toBe(100);
+    expect(creationPropertyNodes([target], context)).toEqual(
+      expected ? [expected] : [],
+    );
   });
 });

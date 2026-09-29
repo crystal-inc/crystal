@@ -116,6 +116,7 @@ function buildCatalogFacade(
       ydoc.transact(() => {
         roots.projects.set(project.id, createRecordMap(persisted, sortKey));
       }, catalog);
+      await resource.flushRemote();
       return project;
     },
 
@@ -143,6 +144,7 @@ function buildCatalogFacade(
       ydoc.transact(() => {
         roots.workspaces.set(workspace.id, createRecordMap(persisted, sortKey));
       }, catalog);
+      await resource.flushRemote();
       return workspace;
     },
 
@@ -156,6 +158,7 @@ function buildCatalogFacade(
         updatedBy: input.actorId,
         updatedAt: input.at,
       });
+      await resource.flushRemote();
     },
 
     async moveWorkspace(input) {
@@ -168,6 +171,7 @@ function buildCatalogFacade(
         updatedBy: input.actorId,
         updatedAt: input.at,
       });
+      await resource.flushRemote();
     },
 
     async trashWorkspace(id, actorId, at) {
@@ -179,6 +183,7 @@ function buildCatalogFacade(
         updatedAt: at,
         trashedAt: at,
       });
+      await resource.flushRemote();
     },
 
     async recordVisit(workspaceId, userId, at, options) {

@@ -149,7 +149,11 @@ export async function runScenario(opts: { scene: string; script: Script }): Prom
   async function runOneStep(step: Step): Promise<void> {
     const { instrumented, framesTicked } = withFrameTally(booted);
     const before = snapshotHostCounts(booted);
-    const [outcome] = await runScript(instrumented, { ...opts.script, steps: [step] });
+    const [outcome] = await runScript(
+      instrumented,
+      { ...opts.script, steps: [step] },
+      opts.scene,
+    );
     const after = snapshotHostCounts(booted);
     const interactionEvents = drainInteractionEventCosts();
 

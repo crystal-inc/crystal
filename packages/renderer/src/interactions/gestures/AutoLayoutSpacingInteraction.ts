@@ -16,7 +16,7 @@ import {
   type AutoLayoutCanvasHit,
   type AutoLayoutCanvasState,
 } from '../../render-core/chrome/autoLayoutCanvasState';
-import { resizeCursorValue } from '../cursors/arrowPairGlyph';
+import { resizeCursorValue } from '../cursors';
 import { LayoutLiveEditSession } from '../../systems/SceneGeometryProjection';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { AutoLayoutValueInput } from './AutoLayoutValueInput';
@@ -178,6 +178,26 @@ export class AutoLayoutSpacingInteraction implements CanvasInteraction {
         picked.handle.id !== hit.handle.id)
     )
       return false;
+    return this.beginResolvedPointerDown(event, point, state);
+  }
+
+  onResolvedPointerDown(
+    event: PointerEvent,
+    point: Point,
+    state: AutoLayoutCanvasState,
+  ): boolean {
+    this.settleInput();
+    this.cancel();
+    return this.beginResolvedPointerDown(event, point, state);
+  }
+
+  private beginResolvedPointerDown(
+    event: PointerEvent,
+    point: Point,
+    state: AutoLayoutCanvasState,
+  ): boolean {
+    const hit = state.editHit;
+    if (!hit || hit.handle.value === 'Auto') return false;
     let inverse: Affine2D;
     try {
       inverse = invertAffine(state.worldAffine);

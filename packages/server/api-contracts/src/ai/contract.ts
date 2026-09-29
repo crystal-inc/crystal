@@ -1,12 +1,21 @@
 import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
+import { AiAvailabilityDiagnosticCodeSchema, AiExecutionLocationSchema, AiOfferingIdSchema } from '../local-ai/offering'
 import { SpecializedWorkScopeOpenedEventSchema } from '../specialized-work/contract'
 
 export const AgentModelSummarySchema = z
   .object({
-    id: z.string().min(1),
+    id: AiOfferingIdSchema,
+    executionLocation: AiExecutionLocationSchema,
+    availability: z.enum(['available', 'unavailable']),
+    unavailableReason: AiAvailabilityDiagnosticCodeSchema.optional(),
     displayName: z.string().min(1),
     continuationFamily: z.string().min(1).optional(),
+    deviceModel: z.object({
+      adapterId: z.enum(['codex-cli', 'claude-code-cli']),
+      runtimeModelId: z.string().min(1).max(128),
+      capabilities: z.object({ streaming: z.boolean(), tools: z.boolean(), structuredOutput: z.boolean(), vision: z.boolean() }).strict(),
+    }).strict().optional(),
   })
   .strict()
 
@@ -14,12 +23,8 @@ export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>
 
 export const AgentAvailabilityDiagnosticSchema = z
   .object({
-    code: z.enum([
-      'agent.executable-missing',
-      'agent.provider-not-authenticated',
-      'agent.process-startup-failed',
-      'agent.unsupported-version',
-    ]),
+    code: AiAvailabilityDiagnosticCodeSchema,
+    offeringId: AiOfferingIdSchema.optional(),
     message: z.string().min(1),
   })
   .strict()
@@ -166,6 +171,7 @@ export const CompleteConversationTurnInputSchema = z
     conversationTitle: z.string().trim().min(1),
     workspaceId: z.string().trim().min(1).max(512),
     canvasTargetId: CrystalIdentitySchema,
+    documentId: CrystalIdentitySchema.optional(),
     turnId: CrystalIdentitySchema,
     selectedModel: z.string().trim().min(1).max(128),
     continuationReference: OpaqueContinuationReferenceSchema.nullable(),

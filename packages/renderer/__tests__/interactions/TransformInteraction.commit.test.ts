@@ -674,3 +674,27 @@ describe('TransformInteraction commit — transform write precision policy', () 
     expect(graph.getNode('rect')!.components.transform.width).toBe(125);
   });
 });
+
+
+describe('TransformInteraction commit — entire selection edges', () => {
+  it.each([
+    { grab: [200, 70], end: [250, 70], want: { x: 100, y: 50, width: 150, height: 80 } },
+    { grab: [100, 70], end: [50, 70], want: { x: 50, y: 50, width: 150, height: 80 } },
+    { grab: [130, 50], end: [130, 20], want: { x: 100, y: 20, width: 100, height: 110 } },
+    { grab: [170, 130], end: [170, 170], want: { x: 100, y: 50, width: 100, height: 120 } },
+  ])('commits edge resize away from a midpoint at $grab', async ({ grab, end, want }) => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('rect', {
+      transform: { x: 100, y: 50, width: 100, height: 80, rotation: 0 },
+    }), id: 'a' });
+    const { ctx, commits } = makeCtx(graph, new Set(['a']));
+    const interaction = new TransformInteraction(ctx);
+    const from = { x: grab[0]!, y: grab[1]! };
+    const to = { x: end[0]!, y: end[1]! };
+    expect(interaction.onPointerDown(ptr('pointerdown', from.x, from.y), from, RECT)).toBe(true);
+    interaction.onPointerMove(ptr('pointermove', to.x, to.y), to, RECT);
+    await interaction.onPointerUp(ptr('pointerup', to.x, to.y));
+    expect(graph.getNode('a')!.components.transform).toMatchObject(want);
+    expect(commits).toEqual(['Resize']);
+  });
+});

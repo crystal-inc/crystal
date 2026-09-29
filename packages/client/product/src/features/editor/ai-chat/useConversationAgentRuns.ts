@@ -8,7 +8,7 @@ import type {
   AgentRunProjection,
   LiveAgentRunState,
 } from '@/features/ai-agent/agentRunState';
-import { apiClient } from '@/shared/api/client';
+import { useOptionalConversationService } from '@/features/conversations';
 
 export interface ConversationAgentRun {
   readonly state: LiveAgentRunState;
@@ -26,6 +26,7 @@ const IDLE_AGENT_RUN = { kind: 'idle' } as const;
 
 /** Owns only the ephemeral native run projection and its capability-gated controls. */
 export function useConversationAgentRuns() {
+  const conversationService = useOptionalConversationService();
   const [states, setStates] = useState<
     Readonly<Record<string, LiveAgentRunState>>
   >({});
@@ -126,15 +127,15 @@ export function useConversationAgentRuns() {
         return false;
       }
       try {
-        return await apiClient.ai.stopNode({
+        return await (conversationService?.runtime?.stopNode?.({
           runId: state.projection.runId,
           nodeId,
-        });
+        }) ?? false);
       } catch {
         return false;
       }
     },
-    [states],
+    [states, conversationService],
   );
 
   const get = useCallback(

@@ -12,7 +12,7 @@ import type { PerfMetric } from './result';
  */
 export const METRIC_LABELS: Record<PerfMetric, string> = {
   effectiveSceneGraph: 'scene projections built — input events only, never frame work',
-  resolveSceneTarget: 'raw hits resolved to a target element — input events only, never frame work',
+  resolveSceneTarget: 'full scene-target resolutions (selected or hit elements) — input events only',
   hitTestGrab: 'pointer hit-tests for a grabbable element — input events only, never frame work',
   deltaBytes: 'data sent to the renderer',
   deltaRecords: 'elements sent to the renderer',

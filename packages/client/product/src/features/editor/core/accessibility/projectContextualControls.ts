@@ -13,8 +13,7 @@ import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';
 import {
   hoveredNodeId,
-  resolvedTargetContexts,
-  resolveSelectedTargets,
+  projectSelectedTargets,
   selectionHasInstanceLayers,
   selectedNodeIds,
 } from '@repo/renderer/selection';
@@ -51,17 +50,17 @@ export function projectContextualControls(
   const selectedIds = new Set(selectedNodeIds(selection));
   const editingNodeId = provider.getEditingState().nodeId;
   const hoveredId = hoveredNodeId(selection);
-  const resolvedTargets = selectionHasInstanceLayers(selection)
-    ? resolveSelectedTargets(selection, {
+  const projection = selectionHasInstanceLayers(selection)
+    ? projectSelectedTargets(selection, {
         pageId: provider.getActivePageId(),
         graph,
         components: provider.getComponentIndex(),
       })
-    : [];
-  const targetContexts =
-    resolvedTargets.length > 0
-      ? resolvedTargetContexts(resolvedTargets)
-      : undefined;
+    : null;
+  const resolvedTargets = projection?.resolvedInstances ?? [];
+  const targetContexts = projection?.contexts.length
+    ? projection.contexts
+    : undefined;
 
   const controls: AccessibleContextualControl[] = [];
 

@@ -74,6 +74,11 @@ describe('SceneGeometrySystem — componentSet', () => {
       componentVariant: { coordinates: {} },
     });
     g.addNode(variant, set.id);
+    // Legacy constraints on a variant must not shift it when the set expands.
+    g.updateComponent(variant.id, 'constraints', {
+      horizontal: 'max',
+      vertical: 'max',
+    });
 
     const system = new SceneGeometrySystem();
     system.init(makeContext(g).context);

@@ -4,7 +4,10 @@ import {
   type SerializedTokenStoreV1,
 } from '@repo/engine/tokens';
 import { describe, expect, it } from 'vitest';
-import { importTokenStore } from '../../src/operations/tokens';
+import {
+  importTokenStore,
+  prepareWorkspaceTokenStoreImport,
+} from '../../src/operations/tokens';
 import { WorkspaceTesting } from '../../src/testing';
 
 function nativeStore(
@@ -99,6 +102,40 @@ describe('Token store workspace import', () => {
       });
       expect(doc.captureSnapshot().update).toEqual(beforeBytes);
       expect(doc.undo.undoStackLength).toBe(beforeUndo);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('refuses in the shared preflight exactly what the commit refuses, writing nothing', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'token-import-preflight' });
+    try {
+      const page = doc.getPages()[0]!;
+      page.sceneGraph.addNode(
+        createTestNode('rect', {
+          themeOverrides: { overrides: { density: 'compact' } },
+        }),
+      );
+      const beforeBytes = doc.captureSnapshot().update;
+
+      const replace = prepareWorkspaceTokenStoreImport(doc, {
+        format: 'native',
+        mode: 'replace',
+        input: nativeStore(),
+      });
+      const append = prepareWorkspaceTokenStoreImport(doc, {
+        format: 'native',
+        mode: 'append',
+        input: nativeStore(),
+      });
+
+      expect(replace).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'dangling-relation' }],
+      });
+      // Append keeps every existing Theme, so the override still resolves.
+      expect(append.ok).toBe(true);
+      expect(doc.captureSnapshot().update).toEqual(beforeBytes);
     } finally {
       await doc.destroy();
     }

@@ -29,33 +29,60 @@ import {
   nodeSelection,
 } from '../_sceneSelection';
 
-function makeProvider(graph: SceneGraph, selectedIds: Set<string>): CanvasStateProvider {
+function makeProvider(
+  graph: SceneGraph,
+  selectedIds: Set<string>,
+): CanvasStateProvider {
   const noop = () => {};
   return {
-    getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
+    getScene: () => ({
+      nodes: graph.getAllNodes(),
+      rootIds: graph.getRootIds(),
+    }),
     getGraph: () => graph,
     getComponentIndex: () => emptyComponentIndex,
     getSelection: () => nodeSelection(selectedIds),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getActivePageId: () => 'page-1',
-    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
-    moveNode: (id: string, p: string | null, i?: number) => graph.moveNode(id, p, i),
+    getLocks: () => ({
+      isEscapeLocked: () => false,
+      isEnterLocked: () => false,
+    }),
+    moveNode: (id: string, p: string | null, i?: number) =>
+      graph.moveNode(id, p, i),
     reorderChildren: (p: string, o: string[]) => graph.reorderChildren(p, o),
-    updateComponent: (id: string, k: never, partial: never) => graph.updateComponent(id, k, partial),
-    commit: (_label: string, fn: () => void) => { fn(); return Promise.resolve(); },
-    select: vi.fn((targets) => { selectedIds.clear(); for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id); }),
+    updateComponent: (id: string, k: never, partial: never) =>
+      graph.updateComponent(id, k, partial),
+    commit: (_label: string, fn: () => void) => {
+      fn();
+      return Promise.resolve();
+    },
+    select: vi.fn((targets) => {
+      selectedIds.clear();
+      for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
+    }),
     toggleSelect: vi.fn(),
     setDropTargetFrame: vi.fn(),
     tryReleaseLock: vi.fn(),
-    getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
+    getEditingState: () => ({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
     subscribe: () => noop,
   } as unknown as CanvasStateProvider;
 }
 
 function setup() {
   const graph = createStandaloneSceneGraph();
-  graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 } }), id: 'r1' });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 10, y: 10, width: 100, height: 100, rotation: 0 },
+    }),
+    id: 'r1',
+  });
 
   const selectedIds = new Set<string>(['r1']);
   const state = makeProvider(graph, selectedIds);
@@ -71,7 +98,9 @@ function setup() {
     state,
     presence: {
       getLocalPresence: () => current,
-      setLocalPresence: (next: GesturePresence | null) => { current = next; },
+      setLocalPresence: (next: GesturePresence | null) => {
+        current = next;
+      },
       getRemotePresences: () => new Map(),
       subscribe: () => () => {},
       setLocalKey: () => {},
@@ -80,10 +109,19 @@ function setup() {
       subscribeKeyed: () => () => {},
     },
     keyboard: {
-      onKeydown: (cb: (e: KeyboardEvent) => void) => { keydownCbs.add(cb); return () => keydownCbs.delete(cb); },
-      onKeyup: (cb: (e: KeyboardEvent) => void) => { keyupCbs.add(cb); return () => keyupCbs.delete(cb); },
+      onKeydown: (cb: (e: KeyboardEvent) => void) => {
+        keydownCbs.add(cb);
+        return () => keydownCbs.delete(cb);
+      },
+      onKeyup: (cb: (e: KeyboardEvent) => void) => {
+        keyupCbs.add(cb);
+        return () => keyupCbs.delete(cb);
+      },
     },
-    getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+    getPlugin: (name: string) =>
+      name === 'snap'
+        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        : undefined,
     requestRender: vi.fn(),
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
@@ -92,24 +130,59 @@ function setup() {
   } as unknown as SharedEngineContext;
 
   const drag = new NodeDragInteraction(ctx);
-  const fireKeydown = (e: Partial<KeyboardEvent>) => { for (const cb of keydownCbs) cb(e as KeyboardEvent); };
-  const fireKeyup = (e: Partial<KeyboardEvent>) => { for (const cb of keyupCbs) cb(e as KeyboardEvent); };
+  const fireKeydown = (e: Partial<KeyboardEvent>) => {
+    for (const cb of keydownCbs) cb(e as KeyboardEvent);
+  };
+  const fireKeyup = (e: Partial<KeyboardEvent>) => {
+    for (const cb of keyupCbs) cb(e as KeyboardEvent);
+  };
 
-  return { drag, ctx, graph, getPresence: () => current, fireKeydown, fireKeyup };
+  return {
+    drag,
+    ctx,
+    graph,
+    getPresence: () => current,
+    fireKeydown,
+    fireKeyup,
+  };
 }
 
-const RECT = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+const RECT = {
+  left: 0,
+  top: 0,
+  right: 800,
+  bottom: 600,
+  width: 800,
+  height: 600,
+  x: 0,
+  y: 0,
+  toJSON: () => ({}),
+} as DOMRect;
 
 /** Arm the gesture with an origin `SelectionHandler` would have resolved. */
-function press(drag: NodeDragInteraction, primaryId: string, x: number, y: number): boolean {
+function press(
+  drag: NodeDragInteraction,
+  primaryId: string,
+  x: number,
+  y: number,
+): boolean {
   return drag.beginDragFor({
     primaryId,
     rootIds: [primaryId],
     anchorWorld: { x, y },
   });
 }
-function pmove(x: number, y: number, opts: { shiftKey?: boolean } = {}): PointerEvent {
-  return new PointerEvent('pointermove', { clientX: x, clientY: y, pointerId: 1, shiftKey: opts.shiftKey });
+function pmove(
+  x: number,
+  y: number,
+  opts: { shiftKey?: boolean } = {},
+): PointerEvent {
+  return new PointerEvent('pointermove', {
+    clientX: x,
+    clientY: y,
+    pointerId: 1,
+    shiftKey: opts.shiftKey,
+  });
 }
 
 describe('NodeDragInteraction — Shift axis-lock', () => {
@@ -117,24 +190,41 @@ describe('NodeDragInteraction — Shift axis-lock', () => {
     const { drag, getPresence } = setup();
     press(drag, 'r1', 50, 50);
     // Drag +40 x, +30 y WITH shift → horizontal dominates → y locked to start.
-    drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
+    drag.onPointerMove(
+      pmove(90, 80, { shiftKey: true }),
+      { x: 90, y: 80 },
+      RECT,
+    );
     // r1 start (10,10) + (40,0) = (50,10) local.
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 10,
+    });
   });
 
   it('locks to the vertical axis when the vertical delta dominates', () => {
     const { drag, getPresence } = setup();
     press(drag, 'r1', 50, 50);
     // Drag +30 x, +40 y WITH shift → vertical dominates → x locked to start.
-    drag.onPointerMove(pmove(80, 90, { shiftKey: true }), { x: 80, y: 90 }, RECT);
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 10, y: 50 });
+    drag.onPointerMove(
+      pmove(80, 90, { shiftKey: true }),
+      { x: 80, y: 90 },
+      RECT,
+    );
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 10,
+      y: 50,
+    });
   });
 
   it('does NOT lock without shift (free move)', () => {
     const { drag, getPresence } = setup();
     press(drag, 'r1', 50, 50);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, RECT);
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
   });
 });
 
@@ -144,23 +234,51 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
     press(drag, 'r1', 50, 50);
     // Free drag to (90,80): override (50,40).
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, RECT);
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
 
     // Press Shift WITHOUT moving the pointer → horizontal dominates → y locks.
-    fireKeydown({ key: 'Shift', shiftKey: true, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
+    fireKeydown({
+      key: 'Shift',
+      shiftKey: true,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 10,
+    });
   });
 
   it('Shift keyup mid-drag releases the axis lock WITHOUT a pointer move', () => {
     const { drag, getPresence, fireKeyup } = setup();
     press(drag, 'r1', 50, 50);
     // Drag WITH shift held → locked override (50,10).
-    drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
+    drag.onPointerMove(
+      pmove(90, 80, { shiftKey: true }),
+      { x: 90, y: 80 },
+      RECT,
+    );
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 10,
+    });
 
     // Release Shift without moving → free again (50,40).
-    fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
+    fireKeyup({
+      key: 'Shift',
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
   });
 });
 
@@ -218,5 +336,21 @@ describe('CanvasNodeDragSession — axis lock is a property of the sample', () =
       x: 50,
       y: 40,
     });
+  });
+});
+
+it('does not snap the locked axis toward a nearby sibling', () => {
+  const { drag, graph, getPresence } = setup();
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 300, y: 13, width: 100, height: 100, rotation: 0 },
+    }),
+    id: 'nearby',
+  });
+  press(drag, 'r1', 50, 50);
+  drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
+  expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+    x: 50,
+    y: 10,
   });
 });

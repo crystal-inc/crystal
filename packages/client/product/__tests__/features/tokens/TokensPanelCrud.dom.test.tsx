@@ -5,7 +5,7 @@
  * undo entry.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -37,6 +37,17 @@ async function openRowMenu(
   await user.pointer({ keys: '[MouseRight]', target: row });
 }
 
+/** Open the create editor from "Add token" and pick `type` in its grid. */
+async function openCreate(
+  user: ReturnType<typeof userEvent.setup>,
+  type: string,
+) {
+  await user.click(screen.getByRole('button', { name: 'Add token' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New Token' });
+  await user.click(within(dialog).getByRole('radio', { name: type }));
+  return dialog;
+}
+
 async function typeName(
   user: ReturnType<typeof userEvent.setup>,
   value: string,
@@ -48,20 +59,24 @@ async function typeName(
 }
 
 describe('Tokens panel — Token CRUD', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    useSelectionStore.setState(useSelectionStore.getInitialState());
+  });
 
   it('creates the first Token with a lazy Global Set as ONE undo entry', async () => {
     const { user, doc } = await renderTokensPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
-    await screen.findByRole('dialog');
+    await openCreate(user, 'Color');
     await typeName(user, 'brand.primary');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(doc.tokenStore.getSets().size).toBe(1));
     const sets = [...doc.tokenStore.getSets().values()];
     expect(sets[0]?.name).toBe('Global');
-    expect(getTestToken(doc.tokenStore, sets[0]!.id, 'brand.primary')).toBeDefined();
+    expect(
+      getTestToken(doc.tokenStore, sets[0]!.id, 'brand.primary'),
+    ).toBeDefined();
     expect(doc.undo.undoStackLength).toBe(1);
 
     await act(async () => doc.undo.undoAsync());
@@ -74,13 +89,13 @@ describe('Tokens panel — Token CRUD', () => {
   it('rejects a duplicate path before mutating', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
 
-    await user.click(screen.getByRole('button', { name: 'Add Color token' }));
-    await screen.findByRole('dialog');
+    await openCreate(user, 'Color');
     await typeName(user, 'color.brand');
 
     expect(await screen.findByText(/already exists/i)).toBeTruthy();
     expect(
-      (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Create' }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
     expect(doc.tokenStore.getSet('core')?.tokens.size).toBe(2);
   });
@@ -89,7 +104,9 @@ describe('Tokens panel — Token CRUD', () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
 
     await openRowMenu(user, /^brand/);
-    await user.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Duplicate' }),
+    );
 
     await waitFor(() =>
       expect(
@@ -102,13 +119,15 @@ describe('Tokens panel — Token CRUD', () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
 
     await openRowMenu(user, /^brand/);
-    await user.click(await screen.findByRole('menuitem', { name: /Move to set/i }));
+    await user.click(
+      await screen.findByRole('menuitem', { name: /Move to set/i }),
+    );
     await user.click(await screen.findByRole('menuitem', { name: 'semantic' }));
 
     await waitFor(() => {
-      expect(doc.tokenStore.getTokenAtPath('semantic', 'color.brand').kind).toBe(
-        'Found',
-      );
+      expect(
+        doc.tokenStore.getTokenAtPath('semantic', 'color.brand').kind,
+      ).toBe('Found');
       expect(doc.tokenStore.getTokenAtPath('core', 'color.brand').kind).toBe(
         'Missing',
       );
@@ -120,9 +139,12 @@ describe('Tokens panel — Token CRUD', () => {
 
     await openRowMenu(user, /^brand/);
     await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
-    await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
     await typeName(user, 'color.primary');
-    await user.click(screen.getByRole('button', { name: 'Save' }));
+    // Closing the editor commits its live draft.
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Close token editor' }),
+    );
 
     await waitFor(() => {
       const alias = getTestToken(doc.tokenStore, 'core', 'color.alias');
@@ -132,10 +154,10 @@ describe('Tokens panel — Token CRUD', () => {
 
   /**
    * The short flow the surface has to prove end to end: with a node selected,
-   * clicking a Token row in the panel binds it to that node's best-match
+   * clicking a Token pill in the panel binds it to that node's best-match
    * Property, writing both the source and the resolved value.
    */
-  it('binds a Token to the canvas selection by clicking its row', async () => {
+  it('binds a Token to the canvas selection by clicking its pill', async () => {
     const { user, doc } = await renderTokensPanel({
       setup: (workspace) => {
         workspace.tokenStore.addSet({ id: 'core', name: 'core', tokens: {} });
@@ -172,7 +194,7 @@ describe('Tokens panel — Token CRUD', () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
 
     await openRowMenu(user, /^alias/);
-    await user.click(await screen.findByRole('menuitem', { name: /Delete/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Delete/ }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
 
     await waitFor(() =>

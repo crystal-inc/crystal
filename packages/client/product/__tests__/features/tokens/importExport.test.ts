@@ -5,7 +5,10 @@ import { parseTokenId, serializeTokenStore } from '@repo/engine/tokens';
 import { setPropertySource, WorkspaceActionRunner } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 
-import { importTokens } from '@/features/tokens/shared/operations/importExport';
+import {
+  commitTokenImport,
+  readTokenFile,
+} from '@/features/tokens/shared/operations/importExport';
 import { addTestSet } from '../../_tokenTestUtils';
 
 describe('token import replacement preflight', () => {
@@ -37,7 +40,10 @@ describe('token import replacement preflight', () => {
       { type: 'application/json' },
     );
 
-    const result = await importTokens(doc, file);
+    const read = await readTokenFile(file);
+    const result = read.ok
+      ? await commitTokenImport(doc, read.file, 'replace')
+      : read;
 
     expect(result.ok).toBe(false);
     expect(doc.tokenStore.getSet('existing')?.name).toBe('Existing');
@@ -73,7 +79,10 @@ describe('token import replacement preflight', () => {
       { type: 'application/json' },
     );
 
-    const result = await importTokens(doc, file);
+    const read = await readTokenFile(file);
+    const result = read.ok
+      ? await commitTokenImport(doc, read.file, 'replace')
+      : read;
 
     expect(result).toEqual({ ok: true });
     expect(doc.tokenStore.getSetOrder()).toEqual(['imported']);
@@ -146,7 +155,10 @@ describe('token import replacement preflight', () => {
         'replacement.tokens.json',
         { type: 'application/json' },
       );
-      const result = await importTokens(doc, file);
+      const read = await readTokenFile(file);
+      const result = read.ok
+        ? await commitTokenImport(doc, read.file, 'replace')
+        : read;
 
       expect(result).toEqual({ ok: true });
       expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
@@ -163,7 +175,10 @@ describe('token import replacement preflight', () => {
         'invalid-replacement.tokens.json',
         { type: 'application/json' },
       );
-      const invalidResult = await importTokens(doc, invalidFile);
+      const invalidRead = await readTokenFile(invalidFile);
+      const invalidResult = invalidRead.ok
+        ? await commitTokenImport(doc, invalidRead.file, 'replace')
+        : invalidRead;
 
       expect(invalidResult).toEqual({ ok: true });
       expect(graph.getVersion()).toBe(beforeInvalidVersion);

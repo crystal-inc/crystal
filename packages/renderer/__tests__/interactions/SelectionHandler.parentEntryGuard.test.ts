@@ -3,12 +3,12 @@
  *
  * Drilling into a child with one click is the default and stays the default.
  * The exception this file pins is the case where the child leaves no parent
- * surface to grab: when a directly hit child's transform box covers at least
- * 99% of its direct parent's, the first ordinary click selects the PARENT, and
+ * surface to grab: when a directly hit child's transform box coincides with
+ * its direct parent's, the first ordinary click selects the PARENT, and
  * only a COMPLETED second click inside the double-click window enters the
  * child.
  *
- * The rule is generic — it is keyed on coverage, not on a node-type allow-list
+ * The rule is generic — it is keyed on box coincidence, not on a node-type allow-list
  * — so the same fixture exercises a frame, a group, a nested pair and an
  * ordinary small child through one code path.
  */
@@ -650,7 +650,7 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set());
   });
 
-  it('still guards an ordinary click that follows a primary-modifier bypass', async () => {
+  it('preserves the child after a primary-modifier bypass', async () => {
     const s = setup();
 
     // The bypass took the child outright. The next ordinary click is a FIRST
@@ -660,7 +660,45 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
 
     await click(s, PRESS.full);
 
-    expect(s.selectedIds).toEqual(new Set(['frame']));
+    expect(s.selectedIds).toEqual(new Set(['full']));
+  });
+
+  it.each([
+    ['full', PRESS.full],
+    ['grouped', PRESS.grouped],
+    ['inner', PRESS.inner],
+    ['cover', PRESS.variantCover],
+  ])(
+    'preserves an already selected %s inside coincident ancestors',
+    async (id, point) => {
+      const s = setup([id]);
+      await click(s, point);
+      expect(s.selectedIds).toEqual(new Set([id]));
+    },
+  );
+
+  it('drags the entered child rather than its coincident frame', async () => {
+    const s = setup(['full']);
+    await drag(s, PRESS.full, { x: 40, y: 40 });
+    expect(s.selectedIds).toEqual(new Set(['full']));
+    expect(transformOf(s, 'full')).toMatchObject({ x: 40, y: 40 });
+    expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('keeps an entered logical layer selected on its next ordinary click', async () => {
+    const s = setup();
+    await click(s, PRESS.instanceCover);
+    await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
+    await click(s, PRESS.instanceCover);
+    expect(s.selectedTargets).toEqual([instanceLayer('cover')]);
+  });
+
+  it('toggles an entered child with Shift even immediately after an ordinary click', async () => {
+    const s = setup(['full']);
+    await click(s, PRESS.full);
+    await click(s, PRESS.full, { shiftKey: true });
+    expect(s.selectedIds).toEqual(new Set());
   });
 
   it('guards a single-child group the same way, before and after it opens', async () => {
@@ -728,6 +766,40 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     const behind = setup();
     await click(behind, PRESS.back);
     expect(behind.selectedIds).toEqual(new Set(['stack']));
+  });
+
+  it('keeps a selected coincident component set until a completed second click enters its variant', async () => {
+    const s = setup(['soloSet']);
+    const at = { clientX: PRESS.soloVariant.x, clientY: PRESS.soloVariant.y };
+    s.handler.onPointerMove(pointerEvent('pointermove', at), s.canvas);
+    expect(s.state.setHovered).toHaveBeenLastCalledWith(
+      nodeSceneTarget('soloSet'),
+    );
+
+    await click(s, PRESS.soloVariant);
+    expect(s.selectedIds).toEqual(new Set(['soloSet']));
+
+    s.handler.onPointerDown(pointerEvent('pointerdown', at), s.canvas);
+    expect(s.selectedIds).toEqual(new Set(['soloSet']));
+    await s.handler.onPointerUp(pointerEvent('pointerup', at), s.canvas);
+    expect(s.selectedIds).toEqual(new Set(['soloVariant']));
+
+    await click(s, PRESS.soloVariant);
+    expect(s.selectedIds).toEqual(new Set(['soloVariant']));
+  });
+
+  it('moves the selected coincident set when a press becomes a drag', async () => {
+    const s = setup(['soloSet']);
+    await drag(s, PRESS.soloVariant, { x: 40, y: 20 });
+    expect(s.selectedIds).toEqual(new Set(['soloSet']));
+    expect(transformOf(s, 'soloSet').x).toBe(1440);
+    expect(transformOf(s, 'soloVariant').x).toBe(0);
+  });
+
+  it('keeps primary-modifier deep selection available inside the selected set', async () => {
+    const s = setup(['soloSet']);
+    await click(s, PRESS.soloVariant, primaryModifierEvent());
+    expect(s.selectedIds).toEqual(new Set(['soloVariant']));
   });
 
   it('never hands a click to a component set, even when its only variant fills it', async () => {
@@ -854,21 +926,14 @@ describe('SelectionHandler — a guarded press that never completes as a click',
     expect(s.selectedIds).toEqual(new Set(['group']));
   });
 
-  it('hands a third click back to the parent, and a fourth to the child again', async () => {
+  it('keeps the entered child on subsequent ordinary clicks', async () => {
     const s = setup();
-
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['frame']));
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['full']));
-
-    // Entering the child ends the pair. The next press is an ORDINARY click on
-    // a covering child again, and every ordinary click takes the parent —
-    // including the one that lands on the child it just entered. That is the
-    // same rule the selection box obeys, not an exception to it.
     await click(s, PRESS.full);
-    expect(s.selectedIds).toEqual(new Set(['frame']));
-
+    expect(s.selectedIds).toEqual(new Set(['full']));
     await click(s, PRESS.full);
     expect(s.selectedIds).toEqual(new Set(['full']));
   });

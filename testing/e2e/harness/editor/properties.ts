@@ -50,6 +50,14 @@ export interface PropertyControl {
   ): Promise<void>;
   /** Replace an editable value while preserving units and other syntax. */
   setValue(value: string): Promise<void>;
+  /**
+   * Replace an editable value WITHOUT pressing Enter afterwards.
+   *
+   * For a field inside a form whose Enter submits the whole form: typing the
+   * first of several fields must not commit the form before the rest are in.
+   * The form's own control (a Create / Save / close button) commits it.
+   */
+  typeValue(value: string): Promise<void>;
   /** Replace the numeric value using the same focus/edit/commit flow as a user. */
   setNumber(value: number): Promise<void>;
 }
@@ -572,7 +580,7 @@ export async function createPropertyControl(
     }
   };
 
-  const setValue = async (value: string): Promise<void> => {
+  const replaceText = async (value: string): Promise<void> => {
     if (value.length === 0) {
       throw new Error('Property value cannot be empty');
     }
@@ -598,6 +606,10 @@ export async function createPropertyControl(
     await input.keyboard.type(value, {
       intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS,
     });
+  };
+
+  const setValue = async (value: string): Promise<void> => {
+    await replaceText(value);
     await input.keyboard.press('Enter');
   };
 
@@ -827,6 +839,7 @@ export async function createPropertyControl(
       }
     },
     setValue,
+    typeValue: replaceText,
     async setNumber(value: number): Promise<void> {
       if (!Number.isFinite(value)) {
         throw new Error('Property numeric value must be finite');

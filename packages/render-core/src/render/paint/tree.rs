@@ -3,13 +3,13 @@
 use crate::scene::shapes_pool::ShapesPool;
 use std::collections::{HashMap, HashSet};
 
-pub(super) struct PaintTree {
+pub(crate) struct PaintTree {
     children: HashMap<u32, std::ops::Range<usize>>,
     ids: Vec<u32>,
 }
 
 impl PaintTree {
-    pub(super) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
+    pub(crate) fn new(relevant: &HashSet<u32>, pool: &ShapesPool) -> Self {
         let mut ordered: Vec<_> = relevant
             .iter()
             .filter_map(|&id| {
@@ -29,7 +29,7 @@ impl PaintTree {
         Self { children, ids }
     }
 
-    pub(super) fn children_of(&self, parent: u32) -> &[u32] {
+    pub(crate) fn children_of(&self, parent: u32) -> &[u32] {
         self.children
             .get(&parent)
             .map(|range| &self.ids[range.clone()])

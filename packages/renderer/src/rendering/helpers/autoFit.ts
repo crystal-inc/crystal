@@ -5,6 +5,13 @@ import {
   type BaseNode,
   type TransformComponent,
 } from '@repo/engine/nodes';
+import {
+  boundsFromPoints,
+  getRotatedCornersWorld,
+  isFinitePoint,
+  mapAffinePoint,
+  transformAffine,
+} from '@repo/engine/geometry';
 import { hasMultipleVariants } from '@repo/engine/scene';
 
 export interface AutoFitProjection {
@@ -37,10 +44,20 @@ export function projectAutoFitContainer(
   let maxY = -Infinity;
   for (const child of children) {
     const transform = child.components.transform;
-    minX = Math.min(minX, transform.x);
-    minY = Math.min(minY, transform.y);
-    maxX = Math.max(maxX, transform.x + transform.width);
-    maxY = Math.max(maxY, transform.y + transform.height);
+    const corners = getRotatedCornersWorld(
+      transform.x,
+      transform.y,
+      transform.width,
+      transform.height,
+      transform.rotation,
+      transform.skew ?? 0,
+    );
+    if (!corners.every(isFinitePoint)) return null;
+    const bounds = boundsFromPoints(corners);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.width);
+    maxY = Math.max(maxY, bounds.y + bounds.height);
   }
   if (![minX, minY, maxX, maxY].every(Number.isFinite)) return null;
 
@@ -52,13 +69,23 @@ export function projectAutoFitContainer(
   const offsetX = minX - padding;
   const offsetY = minY - padding;
   const transform = node.components.transform;
+  const width = maxX - minX + padding * 2;
+  const height = maxY - minY + padding * 2;
+  // Transform positions are centre-based. Map the new centre through the OLD
+  // affine so resizing/rebasing the wrapper cannot move its children in world
+  // space, including a rotated, skewed or mirrored wrapper.
+  const centre = mapAffinePoint(transformAffine(transform), {
+    x: offsetX + width / 2,
+    y: offsetY + height / 2,
+  });
+  if (!isFinitePoint(centre)) return null;
   return {
     transform: {
       ...transform,
-      x: transform.x + offsetX,
-      y: transform.y + offsetY,
-      width: maxX - minX + padding * 2,
-      height: maxY - minY + padding * 2,
+      x: centre.x - width / 2,
+      y: centre.y - height / 2,
+      width,
+      height,
     },
     childOffset: { x: offsetX, y: offsetY },
   };

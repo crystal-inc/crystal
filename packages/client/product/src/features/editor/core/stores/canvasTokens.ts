@@ -11,7 +11,7 @@
  * it is for almost everyone almost always. A stand-in for something nobody
  * asked for is just something nobody asked for.
  *
- * So `Send Tokens to the canvas` is what turns it on, the module's own ✕ turns
+ * So `Pin to canvas` is what turns it on, the module's own ✕ turns
  * it off, and toggling an unrelated panel does neither.
  *
  * Persisted for the same reason panel collapse is: it is a working arrangement,

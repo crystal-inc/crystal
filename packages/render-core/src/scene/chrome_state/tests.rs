@@ -298,7 +298,7 @@ fn decodes_full_chrome_buffer() {
         chrome.snap_lines[0],
         SnapLine {
             axis: 1,
-            value: 42.0
+            value: 42.0, from: 0.0, to: 0.0, contacts: vec![]
         }
     );
 
@@ -929,4 +929,37 @@ fn auto_layout_discards_unknown_and_nonfinite_marks_without_losing_later_marks()
         state.auto_layout_marks[0].kind,
         ChromeAutoLayoutMarkKind::InsertionSlot
     );
+}
+
+#[test]
+fn snap_contacts_decode_and_truncation_is_rejected() {
+    let mut bytes = vec![0u8; CHROME_HEADER_SIZE + CHROME_SNAP_LINE_RECORD_SIZE];
+    bytes[CHROME_HEADER_OFFSET_SNAPLINECOUNT..CHROME_HEADER_OFFSET_SNAPLINECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    let at = CHROME_HEADER_SIZE;
+    bytes[at + CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT..at + CHROME_SNAP_LINE_OFFSET_CONTACTCOUNT + 2]
+        .copy_from_slice(&2u16.to_le_bytes());
+    for (offset, value) in [
+        (CHROME_SNAP_LINE_OFFSET_VALUE, 10.0f32),
+        (CHROME_SNAP_LINE_OFFSET_FROM, 20.0),
+        (CHROME_SNAP_LINE_OFFSET_TO, 80.0),
+    ] {
+        bytes[at + offset..at + offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    for value in [10.0f32, 20.0, 10.0, 80.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    let decoded = decode_chrome(&bytes).unwrap();
+    assert_eq!(
+        decoded.snap_lines[0],
+        SnapLine {
+            axis: 0,
+            value: 10.0,
+            from: 20.0,
+            to: 80.0,
+            contacts: vec![(10.0, 20.0), (10.0, 80.0)]
+        }
+    );
+    bytes.pop();
+    assert!(decode_chrome(&bytes).is_err());
 }

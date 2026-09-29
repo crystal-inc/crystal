@@ -194,11 +194,13 @@ describe('TransformInteraction resize snapping — the correction lands in the r
     // is 123 with the origin untouched. A correction composed in the wrong space
     // would carry the frame's own offset into the element and move `x` with it.
     expect(box).toMatchObject({ x: 10, y: 10, width: 123, height: 80 });
-    expect(setGuides.mock.calls.at(-1)![0]).toContainEqual({
-      axis: 'x',
-      value: 433,
-      sourceId: 'target',
-    });
+    expect(setGuides.mock.calls.at(-1)![0]).toContainEqual(
+      expect.objectContaining({
+        axis: 'x',
+        value: 433,
+        sourceId: 'target',
+      }),
+    );
   });
 
   /**
@@ -277,4 +279,32 @@ describe('TransformInteraction resize snapping — the correction lands in the r
     expect(withTarget.box.width).not.toBe(100);
     expect(withTarget.setGuides).not.toHaveBeenCalled();
   });
+});
+
+it('drops a fractional guide after rectangle precision normalizes the resize', async () => {
+  const graph = offsetFrameScene({ target: false });
+  graph.addNode(
+    {
+      ...createNode('line', {
+        transform: { x: 133.4, y: 300, width: 100, height: 1, rotation: 0 },
+      }),
+      id: 'fractional',
+    },
+    'f',
+  );
+  const selectedIds = new Set(['a']);
+  const { ctx, setGuides } = makeCtx(graph, selectedIds);
+  const interaction = new TransformInteraction(ctx);
+  const point = handlePoint(graph, ctx, selectedIds, 'e');
+  interaction.onPointerDown(ptr('pointerdown', point.x, point.y), point, RECT);
+  interaction.onPointerMove(
+    ptr('pointermove', point.x + 20, point.y),
+    { x: point.x + 20, y: point.y },
+    RECT,
+  );
+  expect(setGuides.mock.calls.at(-1)?.[0] ?? []).not.toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ axis: 'x', value: 433.4 }),
+    ]),
+  );
 });

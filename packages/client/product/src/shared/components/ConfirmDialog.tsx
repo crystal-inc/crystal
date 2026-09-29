@@ -1,6 +1,11 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { use, useCallback, useRef, useState, type ReactNode } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
+import {
+  DismissHoldContext,
+  type DismissHold,
+} from '@/shared/overlays/dismissHold';
 
 /**
  * In-app replacement for `window.confirm()` — same modal flow, styled with
@@ -23,26 +28,56 @@ export interface ConfirmOptions {
 interface Pending {
   options: ConfirmOptions;
   resolve: (ok: boolean) => void;
+  release: () => void;
 }
 
-export function useConfirmDialog() {
+interface UseConfirmDialogOptions {
+  /**
+   * The overlay this confirmation opens over, when the caller IS that
+   * overlay's owner (so no provider sits above the call). Defaults to the
+   * nearest `DismissHoldContext`.
+   */
+  hold?: DismissHold | null;
+}
+
+/**
+ * While a confirmation is open it HOLDS the overlay it was opened from, so
+ * one Escape or one press in the confirmation cannot also put that overlay —
+ * and the question it owns — away.
+ */
+export function useConfirmDialog({ hold }: UseConfirmDialogOptions = {}) {
+  const contextHold = use(DismissHoldContext);
+  const host = hold ?? contextHold;
   const [pending, setPending] = useState<Pending | null>(null);
+  const pendingRef = useRef<Pending | null>(null);
 
-  const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
-    return new Promise((resolve) => {
-      setPending((current) => {
-        current?.resolve(false);
-        return { options, resolve };
-      });
-    });
+  const settle = useCallback((next: Pending | null, ok: boolean) => {
+    const current = pendingRef.current;
+    pendingRef.current = next;
+    setPending(next);
+    current?.release();
+    current?.resolve(ok);
   }, []);
 
-  const close = useCallback((ok: boolean) => {
-    setPending((current) => {
-      current?.resolve(ok);
-      return null;
-    });
-  }, []);
+  const confirm = useCallback(
+    (options: ConfirmOptions): Promise<boolean> =>
+      new Promise((resolve) => {
+        const release = host?.hold() ?? (() => {});
+        settle({ options, resolve, release }, false);
+      }),
+    [host, settle],
+  );
+
+  const close = useCallback((ok: boolean) => settle(null, ok), [settle]);
+
+  // An unmounted asker can no longer be answered: resolve it as a "no" and
+  // let go of its host rather than leave that host unclosable.
+  useMountEffect(() => () => {
+    const current = pendingRef.current;
+    pendingRef.current = null;
+    current?.release();
+    current?.resolve(false);
+  });
 
   const element = pending ? (
     <Dialog open onClose={() => close(false)} ariaLabel={pending.options.title ?? 'Confirmation'} closeOnOutsideClick className="w-[360px] p-0">

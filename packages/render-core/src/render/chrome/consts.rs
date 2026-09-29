@@ -100,3 +100,6 @@ pub(super) const CORNER_INWARD_DIRS: [(f32, f32); 4] =
 /// Per-corner positions as fractions of (width, height): TL, TR, BR, BL. Mirrors
 /// the TS `CORNER_FRACS`.
 pub(super) const CORNER_FRACS: [(f32, f32); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+
+/// A 4.7 CSS-pixel span: its diagonal is slightly shorter than a handle's white interior.
+pub(super) const SNAP_CONTACT_HALF_PX: f32 = 2.35;
