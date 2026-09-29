@@ -3,7 +3,6 @@ import { Root } from './components/Root';
 import { DragLabel } from './components/DragLabel';
 import { Value } from './components/Value';
 import { Action } from './components/Action';
-import { HoverAction } from './components/HoverAction';
 import { Suffix } from './components/Suffix';
 
 export const Input = {
@@ -12,7 +11,6 @@ export const Input = {
   DragLabel,
   Value,
   Action,
-  HoverAction,
   Suffix,
 } as const;
 
