@@ -128,6 +128,7 @@ describe('resolveSelectionAffordances', () => {
     const viewport = { x: 0, y: 0, scale: 1 };
 
     const drawing = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,
@@ -193,6 +194,7 @@ describe('resolveSelectionAffordances', () => {
     const worldTransformCache = new WorldTransformCache();
 
     const drawing = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,
@@ -267,6 +269,7 @@ describe('resolveSelectionAffordances', () => {
     const viewport = { x: 0, y: 0, scale: 1 };
 
     const drawing = collectSelectionChrome({
+      viewportScale: 1,
       selectedIds,
       dropTargetFrameId: null,
       graph,

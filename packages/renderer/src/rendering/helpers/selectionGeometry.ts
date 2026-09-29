@@ -21,6 +21,7 @@ import {
   type HandlePosition,
 } from '@repo/engine/geometry';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
+import { SELECTION_HANDLE_SIZE } from '../../config';
 
 /** Bit position per handle, mirroring the Rust chrome pass's handle order. */
 export const HANDLE_BIT: Record<HandlePosition, number> = {
@@ -36,6 +37,32 @@ export const HANDLE_BIT: Record<HandlePosition, number> = {
 
 /** All eight handles active. */
 export const ALL_HANDLES_MASK = 0xff;
+
+const CORNER_HANDLES_MASK =
+  HANDLE_BIT.nw | HANDLE_BIT.ne | HANDLE_BIT.se | HANDLE_BIT.sw;
+
+/**
+ * Corner squares are screen-aligned even when their box is rotated or skewed.
+ * Once any two 8px footprints overlap, hide the whole set; edge resize remains.
+ * Touching edges do not count as overlap.
+ */
+export function maskOverlappingCornerHandles(
+  mask: number,
+  screenCorners: readonly Point[],
+  size: number = SELECTION_HANDLE_SIZE,
+): number {
+  if ((mask & CORNER_HANDLES_MASK) === 0) return mask;
+  for (let i = 0; i < screenCorners.length; i++) {
+    const a = screenCorners[i]!;
+    for (let j = i + 1; j < screenCorners.length; j++) {
+      const b = screenCorners[j]!;
+      if (Math.abs(a.x - b.x) < size && Math.abs(a.y - b.y) < size) {
+        return mask & ~CORNER_HANDLES_MASK;
+      }
+    }
+  }
+  return mask;
+}
 
 /**
  * A screen-space (or world-space) parallelogram: top-left, SIDE LENGTHS, and

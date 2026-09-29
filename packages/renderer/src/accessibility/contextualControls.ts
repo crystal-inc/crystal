@@ -25,7 +25,10 @@ import {
   cornerHandleScreenPositions,
   rotationControlScreenPoint,
 } from '../interactions/helpers/chromeHitTest';
-import { HANDLE_BIT } from '../rendering/helpers/selectionGeometry';
+import {
+  HANDLE_BIT,
+  maskOverlappingCornerHandles,
+} from '../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../rendering/helpers/selectionScopeBoxes';
 import {
   resolveNodeSelectionAffordances,
@@ -193,12 +196,20 @@ function emitBoxHandleControls(
   visibility: { readonly resize: boolean; readonly rotation: boolean },
 ): AccessibleContextualControl[] {
   const controls: AccessibleContextualControl[] = [];
+  const screenCorners = corners.map((corner) =>
+    worldToScreen(corner, viewport),
+  );
+  const visibleHandleMask = maskOverlappingCornerHandles(
+    handleMask,
+    screenCorners,
+    handleSize,
+  );
 
   // Resize — 4 corners, each emitted only when its handle-mask bit is set.
   for (let i = 0; i < CORNERS.length; i++) {
     if (!visibility.resize) break;
     const spec = CORNERS[i]!;
-    if ((handleMask & spec.bit) === 0) continue;
+    if ((visibleHandleMask & spec.bit) === 0) continue;
     controls.push(
       centeredControl(
         ownerId,
@@ -215,7 +226,7 @@ function emitBoxHandleControls(
   // Resize — 4 edge midpoints, same per-bit gating.
   for (const edge of EDGES) {
     if (!visibility.resize) break;
-    if ((handleMask & edge.bit) === 0) continue;
+    if ((visibleHandleMask & edge.bit) === 0) continue;
     controls.push(
       centeredControl(
         ownerId,
@@ -235,9 +246,6 @@ function emitBoxHandleControls(
   // Do NOT gate them — masking would hide a reachable rotation affordance that the
   // canvas still accepts. Their AX centers sit at the radial midpoint of the real
   // off-corner rotate band, distinct from the resize handles at the corners.
-  const screenCorners = corners.map((corner) =>
-    worldToScreen(corner, viewport),
-  );
   const center = midpoint(screenCorners[0]!, screenCorners[2]!);
   for (let i = 0; i < CORNERS.length; i++) {
     if (!visibility.rotation) break;
