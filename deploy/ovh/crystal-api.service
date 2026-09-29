@@ -28,7 +28,14 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true
 ProtectControlGroups=true
-RestrictNamespaces=true
+# Web capture runs headless Chromium WITH its sandbox (never --no-sandbox). Its
+# Linux namespace sandbox puts every renderer in new user, PID and network
+# namespaces, so exactly those three are allowed; mount, IPC, UTS and cgroup
+# namespaces stay forbidden. Verified under this unit's other directives: with
+# RestrictNamespaces=true, "user" or "user pid", Chromium refuses to start and
+# every capture fails closed. Needs unprivileged user namespaces on the
+# host — see README.md, "Przechwytywanie stron (Chromium)".
+RestrictNamespaces=user pid net
 LockPersonality=true
 # AF_NETLINK: os.networkInterfaces() (used by nodemailer and gcp-metadata)
 # reads interface addresses over netlink on Linux.
