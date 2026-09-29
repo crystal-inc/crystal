@@ -27,13 +27,26 @@ export function resolvedFace(
   };
 }
 
-/** Swatch + resolved text; unresolved reads in the danger family. */
-export function ResolvedFaceView({ face }: { readonly face: ResolvedFace }) {
+/**
+ * Swatch + resolved text; unresolved reads in the danger family. `muted` reads
+ * the text quietly — a value restated from elsewhere ("= Light").
+ */
+export function ResolvedFaceView({
+  face,
+  muted = false,
+}: {
+  readonly face: ResolvedFace;
+  readonly muted?: boolean;
+}) {
   return (
     <span
       className={cn(
         'flex min-w-0 items-center gap-1.5 px-1',
-        face.unresolved ? 'text-danger' : 'text-foreground',
+        face.unresolved
+          ? 'text-danger'
+          : muted
+            ? 'text-app-label-muted'
+            : 'text-foreground',
       )}
     >
       {face.swatch ? (

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { TokenType } from '@repo/engine/tokens';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { cn } from '@repo/ui-kit/utils/cn';
@@ -12,7 +12,6 @@ import type { EffectiveTokenEntry } from '../../domain/effectiveTokens';
 import { inactiveReasonText } from '../../domain/pillTooltip';
 import type { TokenEditorController } from '../../editor/useTokenEditor';
 import {
-  adjacentCell,
   VALUE_MODE_COLUMNS,
   type CellDirection,
   type CellPosition,
@@ -22,6 +21,7 @@ import {
   buildTokenTableSections,
   tokenRowKeys,
 } from '../domain/tokenTableRows';
+import { useCellEditing } from '../hooks/useCellEditing';
 import { useSetTableEntries } from '../hooks/useSetTableEntries';
 import {
   BODY_CELL,
@@ -45,12 +45,6 @@ const COLUMN_LABEL: Record<ValueModeColumn, string> = {
   value: 'Value',
   description: 'Description',
 };
-
-/** Where editing is: an explicit cell, or "one step from here" (resolved on render). */
-type EditState = {
-  readonly at: CellPosition<ValueModeColumn>;
-  readonly move: CellDirection | null;
-} | null;
 
 interface TokenRowViewProps {
   readonly entry: EffectiveTokenEntry;
@@ -182,7 +176,6 @@ export function TokenTable({
   const byKey = new Map<string, EffectiveTokenEntry>(
     entries.map((entry) => [entry.token.id, entry]),
   );
-  const [edit, setEdit] = useState<EditState>(null);
 
   const editable = (cell: CellPosition<ValueModeColumn>) => {
     const entry = byKey.get(cell.rowKey);
@@ -191,22 +184,13 @@ export function TokenTable({
       (cell.column !== 'value' || editsValueInline(entry.token))
     );
   };
-  // Derived on every render from the CURRENT rows: a rename re-sorts them, and
-  // "the next cell" must be read after the rename, not before it.
-  const current =
-    edit === null
-      ? null
-      : edit.move === null
-        ? editable(edit.at)
-          ? edit.at
-          : null
-        : adjacentCell(
-            edit.at,
-            rowKeys,
-            VALUE_MODE_COLUMNS,
-            edit.move,
-            editable,
-          );
+  const {
+    current,
+    open: openCell,
+    done: doneCell,
+    claimFocus: claimCell,
+    containerProps,
+  } = useCellEditing({ rowKeys, columns: VALUE_MODE_COLUMNS, editable });
 
   const open =
     (rowKey: string) => (column: ValueModeColumn, anchor: DOMRect) => {
@@ -221,29 +205,14 @@ export function TokenTable({
         });
         return;
       }
-      setEdit({ at: { rowKey, column }, move: null });
+      openCell({ rowKey, column });
     };
-  // A cell editor that closes by Enter or Escape leaves focus on nothing (Enter
-  // blurs its field first); hand it back to the cell it edited so the keyboard
-  // stays in the grid. A cell left by moving focus elsewhere keeps it there.
-  const keyedClose = useRef(false);
-  const refocus = useRef<CellPosition<ValueModeColumn> | null>(null);
   const done =
     (rowKey: string) =>
-    (column: ValueModeColumn) =>
-    (move: CellDirection | null) => {
-      refocus.current =
-        move === null && keyedClose.current ? { rowKey, column } : null;
-      keyedClose.current = false;
-      setEdit(move === null ? null : { at: { rowKey, column }, move });
-    };
-  const claimFocus = (rowKey: string) => (column: ValueModeColumn) => {
-    const target = refocus.current;
-    if (target === null || target.rowKey !== rowKey || target.column !== column)
-      return false;
-    refocus.current = null;
-    return true;
-  };
+    (column: ValueModeColumn): ((move: CellDirection | null) => void) =>
+      doneCell({ rowKey, column });
+  const claimFocus = (rowKey: string) => (column: ValueModeColumn) =>
+    claimCell({ rowKey, column });
 
   const newRowElement = (key: string) =>
     newRow === null ? null : (
@@ -260,20 +229,7 @@ export function TokenTable({
     sections.some((section) => section.type === newRow.type);
 
   return (
-    <div
-      className='min-w-0'
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Enter' || event.key === 'Escape')
-          keyedClose.current = true;
-      }}
-      onPointerDownCapture={() => {
-        keyedClose.current = false;
-      }}
-      onBlurCapture={(event) => {
-        // Focus went somewhere real: whatever closes next was not a key.
-        if (event.relatedTarget !== null) keyedClose.current = false;
-      }}
-    >
+    <div className='min-w-0' {...containerProps}>
       <table
         aria-label={`Tokens in ${set?.name ?? 'Global'}`}
         className={TABLE_CLASS}
