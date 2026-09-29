@@ -32,7 +32,7 @@ describe('editor tokens — persistence', () => {
       await waitForPropertyValue(harness, 'Width', libraryNumberText(SIZING));
 
       const form = await openTokenForm(harness, SIZING);
-      await (await form.property('Value')).setValue('112');
+      await (await form.property('Value')).typeValue('112');
       await saveTokenForm(form);
       await waitForPropertyValue(harness, 'Width', '112');
       await waitForTokenBinding(harness, 'Width', SIZING);

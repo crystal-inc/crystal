@@ -86,13 +86,30 @@ export interface TokenDraft {
   setName: (name: string) => void;
   setValue: (value: TokenValue) => void;
   setDescription: (description: string) => void;
+  /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's empty value. */
+  setType: (type: TokenType) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
+  /**
+   * Validates against the LATEST value (one committed earlier in the same
+   * event included) and writes. `invalid` means nothing was written because the
+   * draft cannot be saved as it stands.
+   */
   save: () => Promise<{
+    invalid?: boolean;
     conflict?: boolean;
     error?: string;
     setId?: string;
     createFailure?: CreateTokenFailure['error'];
   }>;
+  /**
+   * Settles an EDIT that is still only a preview, because the editor is about
+   * to go without an explicit close (re-targeted, or unmounted with its
+   * panel): a valid pending change is committed, an invalid one is discarded.
+   * Resolves `false` only when the commit failed (the error is shown). Stable
+   * across renders — it reads the latest draft from refs. Create mode has
+   * nothing previewed and resolves `true`.
+   */
+  flush: () => Promise<boolean>;
 }
 
 /**
@@ -104,10 +121,11 @@ export interface TokenDraft {
  * the only type vocabulary, and a Token's applicability comes from its type's
  * Property contract, never from a stored scope.
  *
- * `defaultType` seeds the initial selection, so a type group's `+` opens the
+ * CREATE: the type is seeded by `defaultType` and may be changed with
+ * `setType`, which resets the value. A type group's `+` therefore opens the
  * form already on that type.
  *
- * Re-targeting at a different token/type is a REMOUNT: `EditTokenModal`'s
+ * Re-targeting at a different token/type is a REMOUNT: `TokenEditorPopover`'s
  * call sites key it on its target, so this hook re-seeds from `init` naturally
  * (reset-with-key) — there is no imperative reset path.
  */
@@ -143,15 +161,16 @@ export function useTokenDraft(
           ? 'The selected Token moved while this editor was open.'
           : null;
 
-  // The type a new Token is being created AS. Not state: it is decided by the
-  // group whose `+` opened the form and cannot change while the form is open,
-  // so there is nothing for a setter to do. Re-pointing the form at a different
-  // target remounts it (the modal keys on the target), which re-reads this.
-  const createType: TokenType = init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE;
+  // The type a new Token is created AS. Seeded by the trigger (a type's `+`)
+  // and changeable in CREATE mode only, where the editor shows a type grid.
+  // Edit mode never changes a Token's type: that would replace the Token.
+  const [createType, setCreateType] = useState<TokenType>(
+    init.defaultType ?? DEFAULT_CREATE_TOKEN_TYPE,
+  );
 
   // `type` is what every downstream field (value input, validation) reads. It
   // is always a concrete registry type: fixed by the record in edit mode, and
-  // fixed by the originating group in create mode.
+  // chosen through `setType` (seeded by `defaultType`) in create mode.
   const type: TokenType = isEditMode
     ? (existing?.type ?? createType)
     : createType;
@@ -202,6 +221,55 @@ export function useTokenDraft(
     liveEditRef.current = null;
   }, []);
 
+  /**
+   * Whether the LATEST draft (refs, not this render) may be committed. Read at
+   * flush time from the store, so it never depends on a stale render.
+   */
+  const isPendingEditCommittable = useCallback((): boolean => {
+    if (editSetId === null || editPath === null || editTokenId === null)
+      return false;
+    const located = doc.tokenStore.getTokenLocation(editTokenId);
+    if (
+      located.kind !== 'Found' ||
+      located.location.setId !== editSetId ||
+      located.location.path !== editPath
+    )
+      return false;
+    const stored = doc.tokenStore.getToken(editTokenId);
+    if (!stored) return false;
+    const draft = draftRef.current;
+    const nextPath = draft.name.trim();
+    const empty = nextPath === '';
+    if (empty) return false;
+    if (
+      nextPath !== editPath &&
+      doc.tokenStore.getTokenAtPath(editSetId, nextPath).kind !== 'Missing'
+    )
+      return false;
+    return (
+      computeValidationError(empty, draft.name, stored.type, draft.value) ===
+      null
+    );
+  }, [doc, editPath, editSetId, editTokenId]);
+
+  const flush = useCallback(async (): Promise<boolean> => {
+    const session = liveEditRef.current;
+    if (!session) return true;
+    if (draftRef.current.dirty.size === 0 || !isPendingEditCommittable()) {
+      cancelLiveEdit();
+      return true;
+    }
+    liveEditRef.current = null;
+    try {
+      await session.commit('Edit token');
+      return true;
+    } catch {
+      session.cancel();
+      setSaveError('Could not save Token');
+      return false;
+    }
+  }, [cancelLiveEdit, isPendingEditCommittable]);
+
   useMountEffect(() => {
     const unsubscribePage = useActivePageStore.subscribe(() =>
       cancelLiveEdit(),
@@ -210,7 +278,9 @@ export function useTokenDraft(
     return () => {
       unsubscribePage();
       unsubscribeScene();
-      cancelLiveEdit();
+      // Unmounting is not "discard": a panel closed or switched with an edit
+      // still previewing keeps that edit when it is valid.
+      void flush();
     };
   });
 
@@ -281,6 +351,20 @@ export function useTokenDraft(
     [previewDraft],
   );
 
+  const setDraftType = useCallback(
+    (nextType: TokenType) => {
+      // Re-choosing the selected type is not a switch: keep what was typed.
+      if (isEditMode || nextType === createType) return;
+      const empty = emptyTokenValue(nextType);
+      draftRef.current.value = empty;
+      setCreateType(nextType);
+      setValue(empty);
+      // A failure reported for the previous type no longer describes the draft.
+      setSaveError(null);
+    },
+    [isEditMode, createType],
+  );
+
   const setDraftUpdateConsumers = useCallback(
     (nextUpdateConsumers: boolean) => {
       draftRef.current.updateConsumers = nextUpdateConsumers;
@@ -290,8 +374,6 @@ export function useTokenDraft(
     [previewDraft],
   );
 
-  // Choose a concrete registry type. The value ALWAYS resets to that type's
-  // registry default, so the value input never renders a stale, mismatched
   // Surface "Update X usages" only when this is a real rename (path changed
   // on an existing token) AND there are consumers to migrate.
   const usage = useUsageCount(editPath ?? '');
@@ -320,18 +402,33 @@ export function useTokenDraft(
     !resolutionError && !isEmpty && !isDuplicate && !validationError;
 
   const save = useCallback(async (): Promise<{
+    /** The draft cannot be saved as it stands; nothing was written. */
+    invalid?: boolean;
     conflict?: boolean;
     error?: string;
     setId?: string;
     createFailure?: CreateTokenFailure['error'];
   }> => {
-    if (!canSave) return {};
+    // The value is read from the draft ref, not this render: a field that
+    // commits on Enter (a draft editor) writes the value in the very event
+    // that submits, before React has re-rendered. Name and description are
+    // pushed on every keystroke, so this render already holds them.
+    const latestValue = draftRef.current.value;
+    // An untouched edit has nothing to write, whatever its stored state.
+    if (isEditMode && draftRef.current.dirty.size === 0) return {};
+    if (
+      resolutionError ||
+      isEmpty ||
+      isDuplicate ||
+      computeValidationError(isEmpty, name, type, latestValue) !== null
+    )
+      return { invalid: true };
     setSaveError(null);
 
     const nextToken: Token = {
       name,
       type,
-      value,
+      value: latestValue,
       description: description.trim() || undefined,
     };
 
@@ -342,7 +439,6 @@ export function useTokenDraft(
         editPath !== null &&
         editTokenId !== null
       ) {
-        if (draftRef.current.dirty.size === 0) return {};
         previewDraft();
         const session = liveEditRef.current;
         liveEditRef.current = null;
@@ -369,14 +465,15 @@ export function useTokenDraft(
       return { error };
     }
   }, [
-    canSave,
+    resolutionError,
+    isEmpty,
+    isDuplicate,
     name,
     // Derived from `name`, so it never goes stale — but it is what the body
     // actually reads, and listing only its source leaves the compiler unable
     // to prove that and unwilling to keep the memo at all.
     path,
     type,
-    value,
     description,
     isEditMode,
     editSetId,
@@ -406,8 +503,10 @@ export function useTokenDraft(
     setName: setDraftName,
     setValue: setDraftValue,
     setDescription: setDraftDescription,
+    setType: setDraftType,
     setUpdateConsumers: setDraftUpdateConsumers,
     save,
+    flush,
   };
 }
 

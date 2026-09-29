@@ -33,6 +33,15 @@ import {
 export interface DialogHarness {
   /** The single control with this accessible name INSIDE this dialog. */
   property(name: string): Promise<PropertyControl>;
+  /**
+   * The controls of one named group inside this dialog — a `<fieldset>` named
+   * by its `<legend>`, or a `role="group"` named by `aria-label`.
+   *
+   * For a form that shows one name twice at once: the Token editor offers a
+   * `Color` TYPE and, for a composite, a `Color` FIELD of the value. Scoping to
+   * the value's group says which one the case means.
+   */
+  group(name: string): Pick<DialogHarness, 'property'>;
   /** Wait until this dialog is on screen. */
   waitForOpen(): Promise<void>;
   /** Wait until this dialog is gone. */
@@ -40,6 +49,22 @@ export interface DialogHarness {
 }
 
 const DIALOG_SELECTOR = '[role="dialog"]';
+const GROUP_SELECTOR = 'fieldset, [role="group"]';
+
+/** A group's accessible name: its `aria-label`, else a fieldset's legend. */
+async function readGroupName(element: WebdriverIO.Element): Promise<string> {
+  const label = await element.getAttribute('aria-label');
+  if (typeof label === 'string' && label.trim().length > 0) return label.trim();
+  if ((await element.getTagName()).toLowerCase() !== 'fieldset') return '';
+  const legends = await findAllElements<WebdriverIO.Element>(
+    element,
+    'legend',
+  );
+  const legend = legends[0];
+  if (legend === undefined) return '';
+  const text = await legend.getProperty('textContent');
+  return typeof text === 'string' ? text.trim() : '';
+}
 
 /** One open dialog and the name it announces. */
 interface OpenDialog {
@@ -213,7 +238,63 @@ export function createDialog(
       { description: `an open dialog named ${JSON.stringify(title)}` },
     );
 
+  /** The one group with this name inside the dialog, re-resolved per read. */
+  const resolveGroup = (groupName: string) => (): Promise<WebdriverIO.Element> =>
+    waitUntilValue(
+      async () => {
+        try {
+          const dialog = await resolve();
+          const candidates = await findAllElements<WebdriverIO.Element>(
+            dialog,
+            GROUP_SELECTOR,
+          );
+          const names = await Promise.all(candidates.map(readGroupName));
+          const matches = candidates.filter(
+            (_, index) => names[index] === groupName,
+          );
+          if (matches.length > 1) {
+            throw new Error(
+              `Expected one group named ${JSON.stringify(groupName)} in dialog ${JSON.stringify(title)}, found ${matches.length}`,
+            );
+          }
+          const match = matches[0];
+          return match === undefined
+            ? retryableObservation(
+                new Error(
+                  `Dialog ${JSON.stringify(title)} has groups ${JSON.stringify(names)}, not ${JSON.stringify(groupName)}`,
+                ),
+              )
+            : observedValue(match);
+        } catch (error: unknown) {
+          if (isRetryableElementLookupError(error)) {
+            return retryableObservation(error);
+          }
+          throw error;
+        }
+      },
+      () => true,
+      {
+        description: `a group named ${JSON.stringify(groupName)} in dialog ${JSON.stringify(title)}`,
+      },
+    );
+
   return Object.freeze({
+    group(groupName: string): Pick<DialogHarness, 'property'> {
+      if (groupName.trim().length === 0) {
+        throw new Error('Dialog group name cannot be empty');
+      }
+      return Object.freeze({
+        async property(name: string): Promise<PropertyControl> {
+          return createPropertyControl(
+            target,
+            automationProfile,
+            input,
+            name,
+            resolveGroup(groupName),
+          );
+        },
+      });
+    },
     async property(name: string): Promise<PropertyControl> {
       // `resolve` is handed over as the SCOPE rather than called once here: the
       // modal re-renders as the form is typed into, and a control pinned to the

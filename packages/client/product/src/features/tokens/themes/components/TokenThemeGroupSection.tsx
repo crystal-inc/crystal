@@ -101,10 +101,12 @@ export function TokenThemeGroupSection({
                 </button>
                 <button
                   type="button"
+                  aria-label={`Delete theme ${tokenTheme.name}`}
+                  title={`Delete theme ${tokenTheme.name}`}
                   className="p-0.5 rounded text-[var(--foreground-muted)] hover:text-red-400 transition-colors"
                   onClick={() => onDeleteTokenTheme(themeId)}
                 >
-                  <Trash2 size={12} />
+                  <Trash2 aria-hidden="true" size={12} />
                 </button>
               </div>
             </div>

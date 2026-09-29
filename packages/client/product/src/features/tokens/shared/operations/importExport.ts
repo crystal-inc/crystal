@@ -1,9 +1,22 @@
 /** Canonical Token store file import/export boundary. */
 
-import { serializeTokenStore } from '@repo/engine/tokens';
-import { importTokenStore, type WorkspaceDoc } from '@repo/workspace';
+import {
+  serializeTokenStore,
+  type TokenStoreImportMode,
+} from '@repo/engine/tokens';
+import {
+  importTokenStore,
+  prepareWorkspaceTokenStoreImport,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { saveFile } from '@/platform/saveFile';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import {
+  classifyTokenFile,
+  countTokenImport,
+  type ImportableTokenFile,
+  type TokenImportCounts,
+} from '../domain/tokenFileFormats';
 
 export async function exportTokens(doc: WorkspaceDoc): Promise<void> {
   const data = serializeTokenStore(doc.tokenStore);
@@ -27,10 +40,12 @@ function diagnosticMessage(
   return `${diagnostic.message}${location}`;
 }
 
-export async function importTokens(
-  doc: WorkspaceDoc,
-  file: File,
-): Promise<ImportResult> {
+export type ReadTokenFileResult =
+  | { readonly ok: true; readonly fileName: string; readonly file: ImportableTokenFile }
+  | { readonly ok: false; readonly error: string };
+
+/** Parse and classify a picked file. Nothing is written. */
+export async function readTokenFile(file: File): Promise<ReadTokenFileResult> {
   let json: unknown;
   try {
     json = JSON.parse(await file.text());
@@ -40,36 +55,73 @@ export async function importTokens(
       error: `Invalid JSON in ${file.name}: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+  const classified = classifyTokenFile(json, file.name);
+  return classified.ok
+    ? { ok: true, fileName: file.name, file: classified }
+    : { ok: false, error: `${file.name}: ${classified.error}` };
+}
 
-  const format =
-    json !== null && typeof json === 'object' && !Array.isArray(json)
-      ? Reflect.get(json, 'kind') === 'crystal-token-store'
-        ? 'native'
-        : Reflect.get(json, 'kind') === 'crystal-standard-token-store'
-          ? 'standard'
-          : null
-      : null;
-  if (!format) {
-    return {
-      ok: false,
-      error: `${file.name} is not a supported canonical Token store`,
-    };
-  }
+export type ImportModeCheck =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: string };
 
+export interface TokenImportPreview {
+  readonly counts: TokenImportCounts;
+  readonly append: ImportModeCheck;
+  readonly replace: ImportModeCheck;
+  readonly notices: readonly string[];
+}
+
+/**
+ * Preflight both modes against the live workspace. Pure: nothing is written.
+ * It runs the SAME preflight the commit runs (`prepareWorkspaceTokenStoreImport`),
+ * so a mode offered here is a mode the commit accepts.
+ */
+export function previewTokenImport(
+  doc: WorkspaceDoc,
+  file: ImportableTokenFile,
+): TokenImportPreview {
+  const prepare = (mode: TokenStoreImportMode) =>
+    prepareWorkspaceTokenStoreImport(doc, {
+      format: file.format,
+      mode,
+      input: file.input,
+    });
+  const append = prepare('append');
+  const replace = prepare('replace');
+  const check = (result: typeof append): ImportModeCheck =>
+    result.ok
+      ? { ok: true }
+      : { ok: false, error: result.diagnostics.map(diagnosticMessage).join('\n') };
+  const notices = append.ok
+    ? append.diagnostics
+    : replace.ok
+      ? replace.diagnostics
+      : [];
+  return {
+    counts: countTokenImport(file),
+    append: check(append),
+    replace: check(replace),
+    notices: notices.map(diagnosticMessage),
+  };
+}
+
+/**
+ * Write a classified file in the chosen mode as one workspace action. The
+ * workspace re-runs the total preflight, so a store that moved since the
+ * preview is refused rather than half-written.
+ */
+export async function commitTokenImport(
+  doc: WorkspaceDoc,
+  file: ImportableTokenFile,
+  mode: TokenStoreImportMode,
+): Promise<ImportResult> {
   const imported = await importTokenStore(
     doc,
-    {
-      format,
-      mode: 'replace',
-      input: json,
-    },
+    { format: file.format, mode, input: file.input },
     TOKEN_GEOMETRY_PROPAGATION,
   );
-  if (!imported.ok) {
-    return {
-      ok: false,
-      error: imported.diagnostics.map(diagnosticMessage).join('\n'),
-    };
-  }
-  return { ok: true };
+  return imported.ok
+    ? { ok: true }
+    : { ok: false, error: imported.diagnostics.map(diagnosticMessage).join('\n') };
 }

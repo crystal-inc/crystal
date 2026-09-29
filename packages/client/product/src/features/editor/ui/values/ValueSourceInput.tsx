@@ -200,8 +200,11 @@ export function ValueSourceInput({
         onBlur={handleBlur}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
-            e.preventDefault();
             if (suggestions.length > 0 && partialRef !== null) {
+              // Accepting a suggestion consumes the Enter; a plain commit
+              // leaves it to the surrounding form (e.g. a Token editor that
+              // creates on Enter).
+              e.preventDefault();
               handleSelect(suggestions[0].path);
             } else {
               // Commit once here; cancel + flag the pending blur-commit so the
@@ -215,6 +218,9 @@ export function ValueSourceInput({
             }
           }
           if (e.key === 'Escape') {
+            // An Escape that closes the suggestions is theirs alone: it must
+            // not also dismiss the popover or dialog hosting this field.
+            if (dropdownOpen) e.stopPropagation();
             setShowSuggestions(false);
             inputRef.current?.blur();
           }

@@ -1,4 +1,4 @@
-import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepareTokenStoreImport, type PreparedTokenStoreImport, type TokenStoreDiagnostic, type TokenStoreImportMode, type PropertySourceResult } from '@repo/engine/tokens';
+import { applyPreparedTokenStoreImport, prepareStandardTokenStoreImport, prepareTokenStoreImport, type PrepareTokenStoreImportResult, type PreparedTokenStoreImport, type TokenStoreDiagnostic, type TokenStoreImportMode, type PropertySourceResult } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
 import {
@@ -69,6 +69,28 @@ function danglingNodeTokenThemeOverrides(
 }
 
 /**
+ * The ONE Token-store import preflight: the engine's store-level preparation
+ * plus the workspace's scene-level check that a replace leaves no node Theme
+ * override dangling. Pure — nothing is written. `importTokenStore` commits
+ * only what this accepts, and a preview built on it can therefore never offer
+ * a mode the commit would refuse.
+ */
+export function prepareWorkspaceTokenStoreImport(
+  doc: WorkspaceDoc,
+  input: TokenStoreWorkspaceImportInput,
+): PrepareTokenStoreImportResult {
+  const prepared =
+    input.format === 'native'
+      ? prepareTokenStoreImport(doc.tokenStore, input.input, input.mode)
+      : prepareStandardTokenStoreImport(doc.tokenStore, input.input, input.mode);
+  if (!prepared.ok) return prepared;
+  const sceneDiagnostics = danglingNodeTokenThemeOverrides(doc, prepared.value);
+  return sceneDiagnostics.length > 0
+    ? { ok: false, diagnostics: sceneDiagnostics }
+    : prepared;
+}
+
+/**
  * Fully preflight, then atomically commit, one canonical Token-store import.
  * Invalid input never opens a Workspace action and therefore cannot create an
  * undo item or a partial write.
@@ -78,16 +100,8 @@ export async function importTokenStore(
   input: TokenStoreWorkspaceImportInput,
   propagationOptions: ValueSourcePropagationOptions = {},
 ): Promise<TokenStoreWorkspaceImportResult> {
-  const prepared =
-    input.format === 'native'
-      ? prepareTokenStoreImport(doc.tokenStore, input.input, input.mode)
-      : prepareStandardTokenStoreImport(doc.tokenStore, input.input, input.mode);
+  const prepared = prepareWorkspaceTokenStoreImport(doc, input);
   if (!prepared.ok) return prepared;
-
-  const sceneDiagnostics = danglingNodeTokenThemeOverrides(doc, prepared.value);
-  if (sceneDiagnostics.length > 0) {
-    return { ok: false, diagnostics: sceneDiagnostics };
-  }
 
   const runner = new WorkspaceActionRunner(doc, {
     ownerId: 'token-store-import',
