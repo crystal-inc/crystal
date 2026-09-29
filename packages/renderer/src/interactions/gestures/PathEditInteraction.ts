@@ -7,9 +7,8 @@ import {
   type Affine2D,
   type Point,
 } from '@repo/engine/geometry';
-import { createSetStructureIntent } from '@repo/engine/operations';
-import { editPathSubPaths, type PathVertexRef } from '@repo/engine/paths';
-import type { SubPath } from '@repo/engine/nodes';
+import { planContourEdit, type EditIntent } from '@repo/engine/operations';
+import type { PathVertexRef } from '@repo/engine/paths';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
@@ -104,17 +103,9 @@ export class PathEditInteraction implements CanvasInteraction {
     this.resetDrag();
   }
 
-  private commitSubPaths(pathId: string, subPaths: SubPath[]): void {
+  private commitContourIntent(intent: EditIntent): void {
     const task = this.context.state.commitEditIntents('Edit path', [
-      createSetStructureIntent(
-        { kind: 'node', nodeId: pathId },
-        {
-          kind: 'component-field',
-          component: 'path',
-          path: ['subPaths'],
-        },
-        subPaths,
-      ),
+      intent,
     ]);
     void this.context.interactionTasks.track(task).catch((error: unknown) => {
       console.error('[PathEditInteraction] path edit failed', error);
@@ -131,18 +122,19 @@ export class PathEditInteraction implements CanvasInteraction {
     const node = this.context.state.getScene().nodes.get(pathId);
     if (!node || !node.components.path) return;
 
-    const filtered = editPathSubPaths(node.components.path.subPaths, {
+    const planned = planContourEdit(node, {
       kind: 'remove-vertices',
       vertices: this.selectedVertexRefs(),
     });
 
-    if (filtered.length === 0) {
+    if (planned.kind === 'empty') {
       // All vertices deleted — exit edit mode
       this.context.state.setEditingPathId(null);
       return;
     }
+    if (planned.kind !== 'edit') return;
 
-    this.commitSubPaths(pathId, filtered);
+    this.commitContourIntent(planned.intent);
     this.selectedVertices.clear();
     this.selected = null;
   }
@@ -156,13 +148,11 @@ export class PathEditInteraction implements CanvasInteraction {
     if (!node || !node.components.path) return;
 
     if (!node.components.path.subPaths[si]?.vertices[vi]) return;
-    this.commitSubPaths(
-      pathId,
-      editPathSubPaths(node.components.path.subPaths, {
-        kind: 'toggle-vertex-type',
-        at: { subPathIndex: si, vertexIndex: vi },
-      }),
-    );
+    const planned = planContourEdit(node, {
+      kind: 'toggle-vertex-type',
+      at: { subPathIndex: si, vertexIndex: vi },
+    });
+    if (planned.kind === 'edit') this.commitContourIntent(planned.intent);
   }
 
   onPointerDown(
@@ -296,15 +286,15 @@ export class PathEditInteraction implements CanvasInteraction {
       y: worldPoint.y - this.dragStart.y,
     });
 
-    const subPaths =
+    const planned =
       this.selected.type === 'vertex'
-        ? editPathSubPaths(node.components.path.subPaths, {
+        ? planContourEdit(node, {
             kind: 'translate-vertices',
             vertices: this.dragVertices,
             dx,
             dy,
           })
-        : editPathSubPaths(node.components.path.subPaths, {
+        : planContourEdit(node, {
             kind: 'translate-handle',
             at: {
               subPathIndex: this.selected.subPathIndex,
@@ -317,17 +307,7 @@ export class PathEditInteraction implements CanvasInteraction {
 
     // Preview the moved path on the ephemeral overlay; the committed graph is
     // written only when the gesture lands.
-    this.gesture?.preview([
-      createSetStructureIntent(
-        { kind: 'node', nodeId: pathId },
-        {
-          kind: 'component-field',
-          component: 'path',
-          path: ['subPaths'],
-        },
-        subPaths,
-      ),
-    ]);
+    if (planned.kind === 'edit') this.gesture?.preview([planned.intent]);
   }
 
   async onPointerUp(event: PointerEvent): Promise<void> {
