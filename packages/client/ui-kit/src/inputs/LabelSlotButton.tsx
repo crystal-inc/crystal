@@ -11,6 +11,12 @@ export interface LabelSlotButtonProps {
   /** What the slot shows under the pointer, and permanently when `pinned`. */
   readonly active: ReactNode;
   readonly pinned?: boolean;
+  /**
+   * A tab stop of its own. Off by default: a slot labelling a field leaves the
+   * keyboard to that field. On when the slot is the only keyboard route to
+   * what it opens (e.g. beside a select or toggle group).
+   */
+  readonly focusable?: boolean;
   readonly title?: string;
   readonly className?: string;
   readonly onPointerDown?: (event: PointerEvent<HTMLButtonElement>) => void;
@@ -22,7 +28,8 @@ export interface LabelSlotButtonProps {
  *
  * `idle` and `active` share ONE grid cell and are toggled with `visibility`,
  * so the slot is always as wide as the wider of the two: swapping them on hover
- * never moves the value beside it. Not a tab stop — the field it labels is.
+ * never moves the value beside it. Not a tab stop unless `focusable` — by
+ * default the field it labels is; keyboard focus swaps the cell like hover.
  */
 export function LabelSlotButton({
   ariaLabel,
@@ -30,6 +37,7 @@ export function LabelSlotButton({
   idle,
   active,
   pinned = false,
+  focusable = false,
   title,
   className,
   onPointerDown,
@@ -38,14 +46,15 @@ export function LabelSlotButton({
   return (
     <button
       type='button'
-      tabIndex={-1}
+      tabIndex={focusable ? undefined : -1}
       aria-label={ariaLabel}
       value={value}
       title={title}
       onPointerDown={onPointerDown}
       onClick={onClick}
       className={cn(
-        'group/slot inline-grid shrink-0 select-none place-items-center outline-none',
+        'group/slot inline-grid shrink-0 select-none place-items-center rounded-sm outline-none',
+        focusable && 'focus-visible:ring-2 focus-visible:ring-primary/30',
         className,
       )}
     >
@@ -53,7 +62,7 @@ export function LabelSlotButton({
         aria-hidden='true'
         className={cn(
           'col-start-1 row-start-1 flex items-center',
-          pinned ? 'invisible' : 'group-hover/slot:invisible',
+          pinned ? 'invisible' : 'group-hover/slot:invisible group-focus-visible/slot:invisible',
         )}
       >
         {idle}
@@ -62,7 +71,7 @@ export function LabelSlotButton({
         aria-hidden='true'
         className={cn(
           'col-start-1 row-start-1 flex items-center text-foreground',
-          pinned ? 'visible' : 'invisible group-hover/slot:visible',
+          pinned ? 'visible' : 'invisible group-hover/slot:visible group-focus-visible/slot:visible',
         )}
       >
         {active}
