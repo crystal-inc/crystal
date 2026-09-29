@@ -6,6 +6,7 @@ import {
   screenBoxFromWorld,
   rotatedScreenCorners,
   handlePointsFromCorners,
+  maskOverlappingCornerHandles,
 } from '../../src/rendering/helpers/selectionGeometry';
 import type { BaseNode } from '@repo/engine/nodes';
 
@@ -37,6 +38,64 @@ function rectNode(): BaseNode {
 }
 
 describe('selectionGeometry', () => {
+  describe('maskOverlappingCornerHandles', () => {
+    const mask = ALL_HANDLES_MASK;
+    const corners = (width: number, height: number, rotation = 0) =>
+      rotatedScreenCorners({
+        x: 50,
+        y: 60,
+        w: width,
+        h: height,
+        rotation,
+        skew: 0,
+      });
+
+    it('keeps corners when their 8px squares only touch', () => {
+      expect(maskOverlappingCornerHandles(mask, corners(8, 24))).toBe(mask);
+      expect(maskOverlappingCornerHandles(mask, corners(24, 8))).toBe(mask);
+    });
+
+    it('hides all four corners when either screen dimension makes a pair overlap', () => {
+      for (const points of [corners(7.99, 24), corners(24, 7.99)]) {
+        expect(maskOverlappingCornerHandles(mask, points)).toBe(
+          HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w,
+        );
+      }
+    });
+
+    it('uses the projected square footprints for rotated boxes', () => {
+      expect(maskOverlappingCornerHandles(mask, corners(10, 24, 45))).toBe(
+        HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w,
+      );
+      expect(maskOverlappingCornerHandles(mask, corners(12, 24, 45))).toBe(
+        mask,
+      );
+    });
+
+    it('preserves a node mask that exposes no corner squares', () => {
+      const sides = HANDLE_BIT.e | HANDLE_BIT.w;
+      expect(maskOverlappingCornerHandles(sides, corners(2, 2))).toBe(sides);
+    });
+
+    it('depends on screen footprints, not pan or the world size', () => {
+      const projected = (width: number, scale: number, pan: number) =>
+        rotatedScreenCorners(
+          screenBoxFromWorld(
+            { x: 10, y: 20, width, height: 40 / scale, rotation: 0, skew: 0 },
+            { x: pan, y: -pan, scale },
+          ),
+        );
+      const expected =
+        HANDLE_BIT.n | HANDLE_BIT.e | HANDLE_BIT.s | HANDLE_BIT.w;
+      expect(maskOverlappingCornerHandles(mask, projected(16, 0.49, 0))).toBe(
+        expected,
+      );
+      expect(
+        maskOverlappingCornerHandles(mask, projected(32, 0.245, 500)),
+      ).toBe(expected);
+    });
+  });
+
   describe('handleMaskForNode', () => {
     it('returns all 8 handles for a non-text node', () => {
       expect(handleMaskForNode(rectNode())).toBe(ALL_HANDLES_MASK);
