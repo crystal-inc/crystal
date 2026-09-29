@@ -4,14 +4,7 @@ import type {
   TokenSetStatus,
   TokenTheme,
   TokenThemeGroup,
-  TokenThemeSetConfig,
 } from '@repo/engine/tokens';
-import {
-  createTokenTheme as createTokenThemeCommand,
-  createTokenThemeGroup as createTokenThemeGroupCommand,
-  deleteTokenTheme as deleteTokenThemeCommand,
-  editTokenTheme as editTokenThemeCommand,
-} from '@repo/workspace';
 import {
   useActiveTokenThemes,
   useSetOrder,
@@ -19,8 +12,6 @@ import {
   useTokenThemeGroups,
   useTokenThemes,
 } from '@/features/editor/core/tokens';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { countNoun } from '@/shared/utils/countNoun';
@@ -43,15 +34,6 @@ export interface TokenThemeManagement {
   readonly deleteTheme: (themeId: string) => Promise<boolean>;
   readonly setMembership: (themeId: string, setId: string, status: TokenSetStatus) => Promise<boolean>;
   readonly confirmDialog: ReactNode;
-  /** @deprecated Removed with ManageTokenThemesModal in Task 15. */
-  readonly existingGroupNames: string[];
-  /** @deprecated Removed with ManageTokenThemesModal in Task 15. */
-  readonly saveTokenTheme: (
-    themeId: string | null,
-    name: string,
-    groupName: string,
-    selectedSets: TokenThemeSetConfig[],
-  ) => void;
 }
 
 /**
@@ -61,7 +43,6 @@ export interface TokenThemeManagement {
  * asks first and says what goes.
  */
 export function useTokenThemeManagement(): TokenThemeManagement {
-  const doc = useWorkspaceDoc();
   const groupsById = useTokenThemeGroups();
   const themes = useTokenThemes();
   const activeThemes = useActiveTokenThemes();
@@ -170,47 +151,6 @@ export function useTokenThemeManagement(): TokenThemeManagement {
     );
   };
 
-  // ── Kept for ManageTokenThemesModal until Task 15 deletes it ──────────────
-  const existingGroupNames = groups.map((group) => group.name);
-  function saveTokenTheme(
-    themeId: string | null,
-    name: string,
-    groupName: string,
-    selectedSets: TokenThemeSetConfig[],
-  ): void {
-    void runWorkspaceAction(doc, themeId ? 'Edit theme' : 'Create theme', (mutation) => {
-      const tokenThemeStore = mutation.themes();
-      let group = [...tokenThemeStore.getGroups().values()].find(
-        (candidate) => candidate.name === groupName,
-      );
-      if (!group) {
-        const groupId = generateId();
-        requireTokenThemeSuccess(
-          createTokenThemeGroupCommand(mutation, { id: groupId, name: groupName }),
-        );
-        group = tokenThemeStore.getGroup(groupId)!;
-      }
-      if (!themeId) {
-        requireTokenThemeSuccess(
-          createTokenThemeCommand(mutation, { id: generateId(), name, groupId: group.id, sets: selectedSets }),
-        );
-        return;
-      }
-      const current = tokenThemeStore.getTokenTheme(themeId);
-      if (!current) throw new Error(`Theme not found: ${themeId}`);
-      if (current.groupId === group.id) {
-        requireTokenThemeSuccess(
-          editTokenThemeCommand(doc, mutation, themeId, { name, sets: selectedSets }),
-        );
-        return;
-      }
-      requireTokenThemeSuccess(deleteTokenThemeCommand(doc, mutation, themeId));
-      requireTokenThemeSuccess(
-        createTokenThemeCommand(mutation, { id: themeId, name, groupId: group.id, sets: selectedSets }),
-      );
-    });
-  }
-
   return {
     groups,
     themes,
@@ -225,12 +165,5 @@ export function useTokenThemeManagement(): TokenThemeManagement {
     deleteTheme,
     setMembership,
     confirmDialog: element,
-    existingGroupNames,
-    saveTokenTheme,
   };
-}
-
-function requireTokenThemeSuccess<T extends { readonly ok: boolean }>(result: T): T {
-  if (!result.ok) throw new Error(`Theme mutation failed: ${JSON.stringify(result)}`);
-  return result;
 }
