@@ -78,6 +78,24 @@ describe('<BoundTokenPill>', () => {
     expect(detach.tabIndex).toBe(0);
   });
 
+  it('keeps the hidden ✕ out of the pointer path of a short pill', async () => {
+    await renderWithDoc(pill('space.lg'), { setup: seed });
+    const open = screen.getByRole('button', { name: 'Change token for Width' });
+    const detach = screen.getByRole('button', { name: 'Detach token from Width' });
+    // jsdom has no layout, so the contract is the classes: the ✕ and its fade
+    // take the pointer only while the pill is hovered or focused…
+    expect(detach.parentElement!.className).toContain('pointer-events-none');
+    expect(detach.className).toContain('pointer-events-none');
+    expect(detach.className).toContain('group-hover/pill:pointer-events-auto');
+    expect(detach.className).toContain('group-focus-within/pill:pointer-events-auto');
+    expect(detach.className).not.toMatch(/(^|\s)pointer-events-auto/);
+    // …and a short leaf still leaves most of the pill as the open target: a
+    // static minimum width the open button fills.
+    expect(open.parentElement!.className).toContain('min-w-12');
+    expect(open.parentElement!.className).not.toContain('min-w-0');
+    expect(open.className).toContain('flex-1');
+  });
+
   it('shows the glyph by default and omits it on request', async () => {
     await renderWithDoc(
       <>
