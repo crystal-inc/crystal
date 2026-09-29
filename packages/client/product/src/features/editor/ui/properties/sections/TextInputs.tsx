@@ -24,7 +24,10 @@ import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useDetachOnEdit } from '@/features/editor/core/values/hooks';
+import {
+  useDetachOnEdit,
+  useNodeValueSources,
+} from '@/features/editor/core/values/hooks';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useTextEditScope } from '@/features/editor/core/text/editScope';
@@ -39,7 +42,12 @@ import {
   type ListKind,
 } from '@repo/engine/nodes';
 import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
-import { createTokenTypeForTarget } from '@/features/editor/core/values/binding';
+import {
+  createTokenTypeForTarget,
+  typographyOverrides,
+  typographyTokenValue,
+  type TypographyTextField,
+} from '@/features/editor/core/values/binding';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
@@ -47,6 +55,9 @@ import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
 import { StandaloneTokenSlot } from '@/features/editor/ui/values/binding/StandaloneTokenSlot';
+import { CompositeTokenSlot } from '@/features/editor/ui/values/binding/CompositeTokenSlot';
+import { StyleOverrideDot } from '@/features/editor/ui/values/binding/StyleOverrideDot';
+import { useCompositeTokenBinding } from '@/features/editor/ui/values/binding/useCompositeTokenBinding';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -218,6 +229,8 @@ const MUTED_TOKEN_GLYPH = (
   />
 );
 
+const NO_OVERRIDES: ReadonlySet<TypographyTextField> = new Set();
+
 const TEXT_MARK_PROPERTY = {
   fontFamily: PROPERTY_TARGET.text.fontFamily,
   fontSize: PROPERTY_TARGET.text.fontSize,
@@ -256,7 +269,14 @@ export function TextInputs({
   const result = useText(selection.targets);
   const ids = selection.nodeIds;
   const firstId = selection.bindingNodeId;
-  const detach = useDetachOnEdit(firstId ?? '');
+  const detachOnEdit = useDetachOnEdit(firstId ?? '');
+  // An edit to a bound field first unbinds it; the edit waits for that
+  // action, because a second workspace action cannot start inside it.
+  const detachThen = (target: BindingTarget, write: () => void) => {
+    const unbinding = detachOnEdit(target);
+    if (unbinding) void unbinding.then(write);
+    else write();
+  };
   const edit = useEditSelection(selection.targets);
   // Less-frequently-touched fields (paragraph spacing, decoration, case,
   // auto-resize) collapse behind the section-header toggle so the default
@@ -352,6 +372,27 @@ export function TextInputs({
     );
   }, [fontFamily]);
 
+  // Spec §5.3: the Text section binds a whole Typography Token. Each part it
+  // defines keeps showing its value; a part edited away is an override.
+  const style = useCompositeTokenBinding({
+    nodeId: firstId,
+    property: 'text.typography',
+    currentValue: result ? typographyTokenValue(result) : null,
+  });
+  const valueSources = useNodeValueSources(firstId ?? '');
+  const overrides =
+    style.boundPath === null
+      ? NO_OVERRIDES
+      : typographyOverrides(valueSources, style.definedParts);
+  const overrideDot = (field: TypographyTextField, fieldLabel: string) =>
+    style.boundPath !== null && overrides.has(field) ? (
+      <StyleOverrideDot
+        fieldLabel={fieldLabel}
+        stylePath={style.boundPath}
+        onReset={style.reset}
+      />
+    ) : null;
+
   if (!result) return null;
 
   const {
@@ -378,37 +419,41 @@ export function TextInputs({
     <Properties.Section
       label='Text'
       action={
-        <ToolIconButton
-          icon={<Settings2 size={12} />}
-          active={showAdvanced}
-          showIndicator={false}
-          aria-label={
-            showAdvanced
-              ? 'Hide advanced text options'
-              : 'Show advanced text options'
-          }
-          aria-pressed={showAdvanced}
-          title={
-            showAdvanced
-              ? 'Hide advanced text options'
-              : 'Show advanced text options'
-          }
-          className='h-5 w-5 rounded-md'
-          onClick={() => setShowAdvanced((v) => !v)}
-        />
+        <div className='flex items-center gap-1'>
+          {firstId ? (
+            <CompositeTokenSlot binding={style} name='Text style' />
+          ) : null}
+          <ToolIconButton
+            icon={<Settings2 size={12} />}
+            active={showAdvanced}
+            showIndicator={false}
+            aria-label={
+              showAdvanced
+                ? 'Hide advanced text options'
+                : 'Show advanced text options'
+            }
+            aria-pressed={showAdvanced}
+            title={
+              showAdvanced
+                ? 'Hide advanced text options'
+                : 'Show advanced text options'
+            }
+            className='h-5 w-5 rounded-md'
+            onClick={() => setShowAdvanced((v) => !v)}
+          />
+        </div>
       }
     >
       <Properties.Stack>
         <Properties.Field>
-          <div className='group flex min-w-0 items-center gap-1'>
+          <div className='group relative flex min-w-0 items-center gap-1'>
             <div className='min-w-0 flex-1'>
               <FontPicker
                 value={fontFamilyValue}
                 mixed={isMixed(fontFamily)}
                 onChange={(v) => {
                   const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-                  detach(FONT_FAMILY_TARGET);
-                  mark('fontFamily', v);
+                  detachThen(FONT_FAMILY_TARGET, () => mark('fontFamily', v));
                   // Preload the (new family, current weight) tuple — MIXED weight
                   // falls back to 400 because there's no single tuple to preload;
                   // the per-weight load fires when the user touches that select.
@@ -426,11 +471,12 @@ export function TextInputs({
                 className='w-4'
               />
             )}
+            {overrideDot('fontFamily', 'Font family')}
           </div>
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid>
-            <div className='group flex min-w-0 items-center gap-1'>
+            <div className='group relative flex min-w-0 items-center gap-1'>
               <Select
                 aria-label='Font weight'
                 value={
@@ -438,8 +484,9 @@ export function TextInputs({
                 }
                 onChange={(v) => {
                   if (v === MIXED_SENTINEL) return;
-                  detach(FONT_WEIGHT_TARGET);
-                  mark('fontWeight', Number(v));
+                  detachThen(FONT_WEIGHT_TARGET, () =>
+                    mark('fontWeight', Number(v)),
+                  );
                   if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
                     ensureCanvasFont(fontFamily, Number(v));
                   }
@@ -460,43 +507,54 @@ export function TextInputs({
                   className='w-4'
                 />
               )}
+              {overrideDot('fontWeight', 'Font weight')}
             </div>
-            <PropertyInput
-              nodeId={firstId}
-              target={FONT_SIZE_TARGET}
-              label='Size'
-              value={valueOrFallback<number>(fontSize, 16)}
-              onChange={(v) => {
-                detach(FONT_SIZE_TARGET);
-                mark('fontSize', v);
-              }}
-              editBinding={fontSizeEditBinding}
-              mixed={isMixed(fontSize)}
-              min={1}
-              precision={2}
-            />
+            <div className='relative min-w-0'>
+              <PropertyInput
+                nodeId={firstId}
+                target={FONT_SIZE_TARGET}
+                label='Size'
+                value={valueOrFallback<number>(fontSize, 16)}
+                onChange={(v) => {
+                  detachThen(FONT_SIZE_TARGET, () => mark('fontSize', v));
+                }}
+                editBinding={fontSizeEditBinding}
+                mixed={isMixed(fontSize)}
+                min={1}
+                precision={2}
+              />
+              {overrideDot('fontSize', 'Size')}
+            </div>
           </Properties.Grid>
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid>
-            <LineHeightInput
-              lineHeight={lineHeight}
-              onCommit={(next) => {
-                detach(LINE_HEIGHT_TARGET);
-                mark('lineHeight', next);
-              }}
-              nodeId={firstId}
-              target={LINE_HEIGHT_TARGET}
-            />
-            <LetterSpacingInput
-              letterSpacing={letterSpacing}
-              onCommit={(next) => {
-                detach(LETTER_SPACING_TARGET);
-                mark('letterSpacing', next);
-              }}
-              nodeId={firstId}
-              target={LETTER_SPACING_TARGET}
-            />
+            <div className='relative min-w-0'>
+              <LineHeightInput
+                lineHeight={lineHeight}
+                onCommit={(next) => {
+                  detachThen(LINE_HEIGHT_TARGET, () =>
+                    mark('lineHeight', next),
+                  );
+                }}
+                nodeId={firstId}
+                target={LINE_HEIGHT_TARGET}
+              />
+              {overrideDot('lineHeight', 'Line height')}
+            </div>
+            <div className='relative min-w-0'>
+              <LetterSpacingInput
+                letterSpacing={letterSpacing}
+                onCommit={(next) => {
+                  detachThen(LETTER_SPACING_TARGET, () =>
+                    mark('letterSpacing', next),
+                  );
+                }}
+                nodeId={firstId}
+                target={LETTER_SPACING_TARGET}
+              />
+              {overrideDot('letterSpacing', 'Letter spacing')}
+            </div>
           </Properties.Grid>
         </Properties.Field>
         <Properties.Field>
@@ -525,7 +583,10 @@ export function TextInputs({
                     target={TEXT_DECORATION_TARGET}
                     fieldLabel='Text decoration'
                     idle='Decoration'
-                    currentValue={textTokenValue(TEXT_DECORATION_TARGET, textDecoration)}
+                    currentValue={textTokenValue(
+                      TEXT_DECORATION_TARGET,
+                      textDecoration,
+                    )}
                   />
                 }
               >
@@ -535,8 +596,9 @@ export function TextInputs({
                     options={DECORATION_OPTIONS}
                     value={textDecoration}
                     onChange={(v) => {
-                      detach(TEXT_DECORATION_TARGET);
-                      mark('textDecoration', v);
+                      detachThen(TEXT_DECORATION_TARGET, () =>
+                        mark('textDecoration', v),
+                      );
                     }}
                   />
                 </div>
@@ -560,8 +622,7 @@ export function TextInputs({
                     options={CASE_OPTIONS}
                     value={textCase}
                     onChange={(v) => {
-                      detach(TEXT_CASE_TARGET);
-                      mark('textCase', v);
+                      detachThen(TEXT_CASE_TARGET, () => mark('textCase', v));
                     }}
                   />
                 </div>
@@ -616,8 +677,9 @@ export function TextInputs({
                     value={valueOrFallback<number>(paragraphSpacing, 0)}
                     ariaLabel='Paragraph spacing'
                     onChange={(v) => {
-                      detach(PARAGRAPH_SPACING_TARGET);
-                      paragraph('paragraphSpacing', v);
+                      detachThen(PARAGRAPH_SPACING_TARGET, () =>
+                        paragraph('paragraphSpacing', v),
+                      );
                     }}
                     mixed={isMixed(paragraphSpacing)}
                     min={0}

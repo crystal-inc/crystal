@@ -14,25 +14,26 @@ import type { BindingTarget } from '@repo/engine/tokens';
  * ```
  * const detach = useDetachOnEdit(nodeId);
  * // In onChange handler:
- * detach(target);
- * setValue(newValue);
+ * const unbinding = detach(target);
+ * if (unbinding) void unbinding.then(() => setValue(newValue));
+ * else setValue(newValue);
  * ```
  *
- * The detach + subsequent property edit are wrapped in a single labeled
- * undo entry via `runWorkspaceAction` — the caller only needs to fire
- * the detach and then immediately write the new value.
+ * The detach runs as its own `Unbind token` workspace action. A workspace
+ * action cannot start while another is running, so a write that follows a
+ * detach must wait for the returned promise; `null` means there was nothing
+ * to detach and the write may run at once.
  */
 export function useDetachOnEdit(nodeId: string) {
   const bindings = useNodeValueSources(nodeId);
   const doc = useWorkspaceDoc();
 
   return useCallback(
-    (target: BindingTarget) => {
-      if (getBindingForTarget(bindings, target)) {
-        runWorkspaceAction(doc, 'Unbind token', () => {
-          clearBindingAt(nodeId, target);
-        }).catch((e) => console.error('Unbind token failed:', e));
-      }
+    (target: BindingTarget): Promise<void> | null => {
+      if (!getBindingForTarget(bindings, target)) return null;
+      return runWorkspaceAction(doc, 'Unbind token', () => {
+        clearBindingAt(nodeId, target);
+      }).catch((e) => console.error('Unbind token failed:', e));
     },
     [bindings, nodeId, doc],
   );
