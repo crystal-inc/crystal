@@ -11,11 +11,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { TokensView } from '@/features/tokens/panel';
+import { ManageSetsDialog } from '@/features/tokens/panel/manage/ManageSetsDialog';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import { renderWithDoc } from '../../_test-utils';
 import { setTestToken } from '../../_tokenTestUtils';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useActiveTokenSetStore.setState(useActiveTokenSetStore.getInitialState());
+});
 
 /** Every command a Token Set row offers, in menu order. */
 const SET_ROW_COMMANDS = [
@@ -38,8 +42,8 @@ function seedTwoSets(doc: WorkspaceDoc) {
 
 const SURFACES = [
   {
-    name: 'Tokens panel',
-    ui: <TokensView />,
+    name: 'Manage sets',
+    ui: <ManageSetsDialog open anchor={{ x: 0, y: 0 }} onClose={() => {}} />,
   },
 ] as const;
 

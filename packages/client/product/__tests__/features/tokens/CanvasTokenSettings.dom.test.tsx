@@ -13,7 +13,7 @@
  * user drives it, asserting what the next surface shows rather than a spy.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import type { WorkspaceDoc } from '@repo/workspace';
 
@@ -109,15 +109,18 @@ describe('Token Sets beside the canvas', () => {
 
     await user.click(screen.getByRole('button', { name: 'brand' }));
 
-    // Opening the Tokens panel replaces the module — and it opens on the Set
-    // that was just chosen, so its Tokens are the ones listed.
+    // Opening the Tokens panel replaces the module. The List shows every Set,
+    // and the Set chosen here is the last-used Set new Tokens are written to.
     rerender(<TokensView />);
 
     expect(await screen.findByRole('button', { name: /^accent/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^primary/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^primary/ })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Add token' }));
+    const editor = await screen.findByRole('dialog', { name: 'New Token' });
     expect(
-      screen.getByRole('button', { name: 'brand', pressed: true }),
-    ).toBeTruthy();
+      within(editor).getByRole('combobox', { name: 'Set' }).textContent,
+    ).toContain('brand');
   });
 
   it('leaves the status control saying only what it always said', async () => {

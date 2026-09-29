@@ -9,7 +9,6 @@ export {
   type ActiveSetTokens,
   type ActiveSetEmptyReason,
 } from './useActiveSetApplicableTokens';
-export { useTokenListActions, type UseTokenListActions } from './useTokenListActions';
 export { useTokenSetTree } from './useTokenSetTree';
 export {
   useCreateTokenSet,

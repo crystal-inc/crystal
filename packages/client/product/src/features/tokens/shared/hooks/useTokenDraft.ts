@@ -116,7 +116,7 @@ export interface TokenDraft {
  * `setType`, which resets the value. A type group's `+` therefore opens the
  * form already on that type.
  *
- * Re-targeting at a different token/type is a REMOUNT: `EditTokenModal`'s
+ * Re-targeting at a different token/type is a REMOUNT: `TokenEditorPopover`'s
  * call sites key it on its target, so this hook re-seeds from `init` naturally
  * (reset-with-key) — there is no imperative reset path.
  */

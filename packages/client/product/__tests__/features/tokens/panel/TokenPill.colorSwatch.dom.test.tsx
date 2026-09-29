@@ -1,5 +1,5 @@
 /**
- * The colour chip in the Tokens panel shows the colour its Token RESOLVES to.
+ * The colour pill in the Tokens panel shows the colour its Token RESOLVES to.
  *
  * The swatch used to be built by reading `value.source` as CSS, which is `null`
  * for every reference — so `color.brand = {primitives.color.base}` drew as a
@@ -14,8 +14,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { cssToRgba, rgbaToHex8 } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { renderTokensPanel } from './_tokensPanelHarness';
-import { setTestToken } from '../../_tokenTestUtils';
+import { renderTokensPanel } from '../_tokensPanelHarness';
+import { setTestToken } from '../../../_tokenTestUtils';
 
 const BASE_HEX = '#ff6d00ff';
 
@@ -59,9 +59,9 @@ function seedReferencedColors(doc: WorkspaceDoc) {
   });
 }
 
-/** The chip a designer clicks, found by the leaf name it shows. */
+/** The pill a designer clicks, found by the leaf name its label starts with. */
 function chip(leafName: string): HTMLElement {
-  return screen.getByRole('button', { name: leafName });
+  return screen.getByRole('button', { name: new RegExp(`^${leafName}`) });
 }
 
 /**
@@ -79,7 +79,7 @@ function swatchHex(element: HTMLElement): string | null {
   return rgba ? rgbaToHex8(rgba) : null;
 }
 
-describe('Tokens panel — colour chips show the resolved colour', () => {
+describe('Tokens panel — colour pills show the resolved colour', () => {
   afterEach(() => cleanup());
 
   it('a colour Token that is a reference paints the colour it points at', async () => {
@@ -112,7 +112,7 @@ describe('Tokens panel — colour chips show the resolved colour', () => {
     // there is none.
     expect(swatchHex(broken)).toBeNull();
     expect(broken.getAttribute('title')).toContain(
-      'No Token named "palette.missing"',
+      'Resolved: unresolved — missing “palette.missing”',
     );
   });
 
