@@ -85,6 +85,14 @@ export function nativeDevIdentifier(
   return `${canonicalIdentifier}.dev.s${stack.slot}`;
 }
 
+/** Keep the dev app's registered deep link aligned with the frontend callback. */
+export function nativeDevAuthScheme(
+  stack: DevStack,
+  env: Env = process.env,
+): string {
+  return env.VITE_NATIVE_AUTH_SCHEME || stack.nativeAuthScheme;
+}
+
 export function devStackEnv(
   stack: DevStack,
 ): Record<typeof DEV_STACK_ENV, string> {

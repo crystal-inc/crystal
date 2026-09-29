@@ -11,7 +11,10 @@ import {
   viteExtensions,
   type PlatformTarget,
 } from '../../packages/tooling/platform-resolution/src/index';
-import { currentDevStack } from '../../scripts/dev-stack.ts';
+import {
+  currentDevStack,
+  nativeDevAuthScheme,
+} from '../../scripts/dev-stack.ts';
 
 const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
@@ -105,7 +108,7 @@ export default defineConfig({
         return {
           define: {
             'import.meta.env.VITE_NATIVE_AUTH_SCHEME': JSON.stringify(
-              devStack.nativeAuthScheme,
+              nativeDevAuthScheme(devStack),
             ),
           },
         };
