@@ -103,6 +103,7 @@ export function TokenEditorPopover({
           editPath: null,
           defaultType: target.type,
           namePrefix: target.prefix,
+          defaultValue: target.value,
         }
       : {
           editSetId: target.setId,
@@ -156,7 +157,11 @@ export function TokenEditorPopover({
     if (target.mode !== 'create' || !typeChosen) return;
     const result = await draft.save();
     if (result.setId) selectSet(result.setId);
-    if (!result.invalid && !result.conflict && !result.error) onClose();
+    if (result.invalid || result.conflict || result.error) return;
+    if (result.path !== undefined) {
+      target.onCreated?.({ name: result.path, type: draft.type });
+    }
+    onClose();
   };
   const dismiss = () => {
     if (target.mode === 'create') onClose();
