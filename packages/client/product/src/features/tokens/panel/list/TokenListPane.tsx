@@ -83,7 +83,7 @@ export function TokenListPane({
         pillActions={pillActions}
         groupActions={groupActions}
         onCreate={(request) =>
-          editor.openCreate({
+          void editor.openCreate({
             type: request.type,
             prefix: request.prefix,
             anchor: request.anchor,

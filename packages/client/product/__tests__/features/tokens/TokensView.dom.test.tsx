@@ -152,6 +152,85 @@ describe('Tokens panel — List', () => {
     );
   });
 
+  it('opening another pill commits the first edit', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const value = within(dialog).getByLabelText('Value');
+    await user.clear(value);
+    await user.type(value, '20');
+
+    await user.click(screen.getByRole('button', { name: /^primary/ }));
+    await waitFor(() =>
+      expect(
+        (
+          within(
+            screen.getByRole('dialog', { name: 'Edit Token' }),
+          ).getByLabelText('Name') as HTMLInputElement
+        ).value,
+      ).toBe('brand.primary'),
+    );
+    expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
+      type: 'spacing',
+      source: '20',
+    });
+  });
+
+  it('re-opening the pill being renamed commits the rename and opens it at its new path', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const name = within(dialog).getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'space.medium');
+
+    await user.click(screen.getByRole('button', { name: /^medium/ }));
+    await waitFor(() =>
+      expect(getTestToken(doc.tokenStore, 'core', 'space.medium')).toBeDefined(),
+    );
+    const reopened = screen.getByRole('dialog', { name: 'Edit Token' });
+    expect(within(reopened).queryByRole('alert')).toBeNull();
+    expect(
+      (within(reopened).getByLabelText('Name') as HTMLInputElement).value,
+    ).toBe('space.medium');
+  });
+
+  it('closing the panel with an edit open keeps the valid edit', async () => {
+    const { user, doc, unmount } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    const value = within(dialog).getByLabelText('Value');
+    await user.clear(value);
+    await user.type(value, '24');
+
+    unmount();
+    await waitFor(() =>
+      expect(getTestToken(doc.tokenStore, 'core', 'space.md')?.value).toEqual({
+        type: 'spacing',
+        source: '24',
+      }),
+    );
+  });
+
+  it('discards an invalid edit when another pill is opened', async () => {
+    const { user, doc } = await renderTokensPanel({ setup: seed });
+    await user.click(screen.getByRole('button', { name: /^md/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Token' });
+    await user.clear(within(dialog).getByLabelText('Name'));
+
+    await user.click(screen.getByRole('button', { name: /^primary/ }));
+    await waitFor(() =>
+      expect(
+        (
+          within(
+            screen.getByRole('dialog', { name: 'Edit Token' }),
+          ).getByLabelText('Name') as HTMLInputElement
+        ).value,
+      ).toBe('brand.primary'),
+    );
+    expect(getTestToken(doc.tokenStore, 'core', 'space.md')).toBeDefined();
+  });
+
   it('reopens a fresh editor when the same Token is edited again at its remotely moved path', async () => {
     const { user, doc } = await renderTokensPanel({ setup: seed });
     await user.click(screen.getByRole('button', { name: /^md/ }));

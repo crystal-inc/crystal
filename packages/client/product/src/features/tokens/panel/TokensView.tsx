@@ -30,7 +30,7 @@ export function TokensView() {
       <div className='flex shrink-0 flex-col gap-2 px-3 pt-1 pb-2'>
         <TokensToolbar
           onCreate={(anchor) =>
-            editor.openCreate({ type: null, prefix: null, anchor })
+            void editor.openCreate({ type: null, prefix: null, anchor })
           }
         />
         <ThemeGroupControls onEditThemes={() => setThemesOpen(true)} />
@@ -52,7 +52,7 @@ export function TokensView() {
         ) : (
           <TokensEmptyState
             onCreate={(anchor) =>
-              editor.openCreate({ type: null, prefix: null, anchor })
+              void editor.openCreate({ type: null, prefix: null, anchor })
             }
             onImport={importFlow.begin}
           />
@@ -62,7 +62,8 @@ export function TokensView() {
         <TokenEditorPopover
           key={editor.target.key}
           target={editor.target}
-          onClose={editor.close}
+          onClose={() => void editor.close()}
+          registerFlush={editor.registerFlush}
         />
       ) : null}
       <ManageTokenThemesModal

@@ -6,7 +6,7 @@
  * for the rendered UI; this exercises the hook in isolation.
  */
 import { describe, expect, it } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -345,7 +345,7 @@ describe('useTokenDraft', () => {
     expect(result.current.description).toBe('Brand color');
   });
 
-  it('previews edit values in memory and releases the owner when the draft unmounts', async () => {
+  it('previews edit values in memory and commits a valid pending edit when the draft unmounts', async () => {
     const brandId = parseTokenId('var-preview-draft');
     const { doc, wrapper } = await setup((workspace) => {
       workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
@@ -377,10 +377,46 @@ describe('useTokenDraft', () => {
     });
     expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
 
+    // Unmounting (a panel closed, the editor re-targeted) is not "discard".
+    draft.unmount();
+    await waitFor(() =>
+      expect(doc.tokenStore.getToken(brandId)?.value).toEqual({
+        type: 'color',
+        source: '#00ff00ff',
+      }),
+    );
+  });
+
+  it('discards an invalid pending edit and releases the owner when the draft unmounts', async () => {
+    const brandId = parseTokenId('var-preview-invalid');
+    const { doc, wrapper } = await setup((workspace) => {
+      workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
+      setTestToken(workspace.tokenStore, SET_ID, 'brand', {
+        id: brandId,
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      });
+    });
+    const draft = renderDraft(wrapper, {
+      editTokenId: brandId,
+      editPath: 'brand',
+      defaultType: null,
+    });
+
+    act(() => {
+      draft.result.current.setValue({ type: 'color', source: '#00ff00ff' });
+      draft.result.current.setName('');
+    });
+
     draft.unmount();
     expect(doc.tokenStore.resolve('brand')).toMatchObject({
       kind: 'Resolved',
       value: { r: 1, g: 0, b: 0, a: 1 },
+    });
+    expect(doc.tokenStore.getToken(brandId)?.value).toEqual({
+      type: 'color',
+      source: '#ff0000ff',
     });
   });
 
