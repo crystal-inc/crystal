@@ -6,6 +6,7 @@ import {
   Strikethrough,
   List,
   ListOrdered,
+  SelectPoint3d,
 } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
@@ -14,6 +15,7 @@ import {
   MIXED,
   isMixed,
   valueOrFallback,
+  type WithMixed,
 } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
@@ -22,11 +24,7 @@ import { TextAlignButtons } from './TextAlignButtons';
 import { FontPicker } from '../fonts/FontPicker';
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import {
-  useNodeValueSources,
-  useDetachOnEdit,
-} from '@/features/editor/core/values/hooks';
-import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { useDetachOnEdit } from '@/features/editor/core/values/hooks';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useTextEditScope } from '@/features/editor/core/text/editScope';
@@ -40,14 +38,15 @@ import {
   normalizeTextMaxLines,
   type ListKind,
 } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/tokens';
+import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
+import { createTokenTypeForTarget } from '@/features/editor/core/values/binding';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
-import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
+import { StandaloneTokenSlot } from '@/features/editor/ui/values/binding/StandaloneTokenSlot';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -198,6 +197,27 @@ const PARAGRAPH_SPACING_TARGET: BindingTarget = {
 };
 const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
 
+/** A select / toggle field's value as a Token value of the field's type. */
+function textTokenValue(
+  target: BindingTarget,
+  value: WithMixed<string | number> | undefined,
+): TokenValue | null {
+  const type = createTokenTypeForTarget(target);
+  return type === null || value === undefined || isMixed(value)
+    ? null
+    : ({ type, source: String(value) } as TokenValue);
+}
+
+/** The Font family / weight slot at rest: a permanent muted Token glyph. */
+const MUTED_TOKEN_GLYPH = (
+  <SelectPoint3d
+    aria-hidden='true'
+    size={12}
+    strokeWidth={1.5}
+    className='text-app-label-muted'
+  />
+);
+
 const TEXT_MARK_PROPERTY = {
   fontFamily: PROPERTY_TARGET.text.fontFamily,
   fontSize: PROPERTY_TARGET.text.fontSize,
@@ -236,7 +256,6 @@ export function TextInputs({
   const result = useText(selection.targets);
   const ids = selection.nodeIds;
   const firstId = selection.bindingNodeId;
-  const bindings = useNodeValueSources(firstId ?? '');
   const detach = useDetachOnEdit(firstId ?? '');
   const edit = useEditSelection(selection.targets);
   // Less-frequently-touched fields (paragraph spacing, decoration, case,
@@ -398,11 +417,13 @@ export function TextInputs({
               />
             </div>
             {firstId && (
-              <TokenBindTrigger
+              <StandaloneTokenSlot
                 nodeId={firstId}
                 target={FONT_FAMILY_TARGET}
-                binding={getBindingForTarget(bindings, FONT_FAMILY_TARGET)}
-                ariaLabel='Token binding: Font family'
+                fieldLabel='Font family'
+                idle={MUTED_TOKEN_GLYPH}
+                currentValue={textTokenValue(FONT_FAMILY_TARGET, fontFamily)}
+                className='w-4'
               />
             )}
           </div>
@@ -430,11 +451,13 @@ export function TextInputs({
                 }
               />
               {firstId && (
-                <TokenBindTrigger
+                <StandaloneTokenSlot
                   nodeId={firstId}
                   target={FONT_WEIGHT_TARGET}
-                  binding={getBindingForTarget(bindings, FONT_WEIGHT_TARGET)}
-                  ariaLabel='Token binding: Font weight'
+                  fieldLabel='Font weight'
+                  idle={MUTED_TOKEN_GLYPH}
+                  currentValue={textTokenValue(FONT_WEIGHT_TARGET, fontWeight)}
+                  className='w-4'
                 />
               )}
             </div>
@@ -464,7 +487,6 @@ export function TextInputs({
               }}
               nodeId={firstId}
               target={LINE_HEIGHT_TARGET}
-              binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
             />
             <LetterSpacingInput
               letterSpacing={letterSpacing}
@@ -474,7 +496,6 @@ export function TextInputs({
               }}
               nodeId={firstId}
               target={LETTER_SPACING_TARGET}
-              binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
             />
           </Properties.Grid>
         </Properties.Field>
@@ -497,7 +518,17 @@ export function TextInputs({
         {showAdvanced && (
           <>
             <Properties.Field>
-              <Properties.Row label='Decoration'>
+              <Properties.Row
+                label={
+                  <StandaloneTokenSlot
+                    nodeId={firstId}
+                    target={TEXT_DECORATION_TARGET}
+                    fieldLabel='Text decoration'
+                    idle='Decoration'
+                    currentValue={textTokenValue(TEXT_DECORATION_TARGET, textDecoration)}
+                  />
+                }
+              >
                 <div className='group flex min-w-0 flex-1 items-center gap-1'>
                   <ToggleGroup
                     label='Decoration'
@@ -508,22 +539,21 @@ export function TextInputs({
                       mark('textDecoration', v);
                     }}
                   />
-                  {firstId && (
-                    <TokenBindTrigger
-                      nodeId={firstId}
-                      target={TEXT_DECORATION_TARGET}
-                      binding={getBindingForTarget(
-                        bindings,
-                        TEXT_DECORATION_TARGET,
-                      )}
-                      ariaLabel='Token binding: Text decoration'
-                    />
-                  )}
                 </div>
               </Properties.Row>
             </Properties.Field>
             <Properties.Field>
-              <Properties.Row label='Case'>
+              <Properties.Row
+                label={
+                  <StandaloneTokenSlot
+                    nodeId={firstId}
+                    target={TEXT_CASE_TARGET}
+                    fieldLabel='Text case'
+                    idle='Case'
+                    currentValue={textTokenValue(TEXT_CASE_TARGET, textCase)}
+                  />
+                }
+              >
                 <div className='group flex min-w-0 flex-1 items-center gap-1'>
                   <ToggleGroup
                     label='Case'
@@ -534,14 +564,6 @@ export function TextInputs({
                       mark('textCase', v);
                     }}
                   />
-                  {firstId && (
-                    <TokenBindTrigger
-                      nodeId={firstId}
-                      target={TEXT_CASE_TARGET}
-                      binding={getBindingForTarget(bindings, TEXT_CASE_TARGET)}
-                      ariaLabel='Token binding: Text case'
-                    />
-                  )}
                 </div>
               </Properties.Row>
             </Properties.Field>
