@@ -592,3 +592,29 @@
   --primary-shadow:
     0 2px 8px rgba(107, 138, 255, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.15);
 }
+
+/* Auth keeps the shell's neutral styling with pure white highlights and quieter
+   fields. Scope the palette so editor controls keep their own surface colors. */
+.auth-screen {
+  --color-app-shell: #ffffff;
+  --color-app-control: #ffffff;
+  --color-app-ink: #111318;
+  --color-app-menu: #626262;
+  --color-app-label-muted: #767676;
+  --color-border: #dedede;
+  --color-foreground: var(--color-app-ink);
+  --color-foreground-muted: var(--color-app-menu);
+  --color-primary-foreground: #ffffff;
+  --color-surface-hover: #f5f5f5;
+}
+
+.dark .auth-screen {
+  --color-app-shell: #101010;
+  --color-app-control: #1a1a1a;
+  --color-app-ink: #ffffff;
+  --color-app-menu: #a8a8a8;
+  --color-app-label-muted: #8b8b8b;
+  --color-border: #333333;
+  --color-primary-foreground: #101010;
+  --color-surface-hover: #232323;
+}

@@ -21,26 +21,42 @@ export function SignInScreen({
   const providers = useAuthProviders();
 
   return (
-    <AuthScreenFrame title='Sign in to Crystal'>
+    <AuthScreenFrame
+      title='Welcome to Crystal'
+      description='Sign in to your workspace.'
+    >
       {notice === 'password-changed' ? (
         <AuthStatus>Your password was changed. Sign in with it.</AuthStatus>
+      ) : null}
+      {providers.length > 0 ? (
+        <>
+          <ProviderSignIn
+            providers={providers}
+            signInWithProvider={signInWithProvider}
+          />
+          <div className='flex items-center gap-3' aria-hidden='true'>
+            <span className='h-px flex-1 bg-border' />
+            <span className='text-label text-app-menu'>or</span>
+            <span className='h-px flex-1 bg-border' />
+          </div>
+        </>
       ) : null}
       <SignInForm
         onSignIn={signIn}
         onResendVerification={resendVerification}
         onForgotPassword={() => navigate({ screen: 'forgot-password' })}
       />
-      <ProviderSignIn
-        providers={providers}
-        signInWithProvider={signInWithProvider}
-      />
-      <Button
-        type='button'
-        variant='ghost'
-        onClick={() => navigate({ screen: 'sign-up' })}
-      >
-        Create an account
-      </Button>
+      <div className='flex flex-wrap items-center justify-center gap-1 text-label text-app-menu'>
+        <span>New to Crystal?</span>
+        <Button
+          type='button'
+          variant='ghost'
+          className='!text-app-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-ink'
+          onClick={() => navigate({ screen: 'sign-up' })}
+        >
+          Create an account
+        </Button>
+      </div>
     </AuthScreenFrame>
   );
 }
