@@ -13,6 +13,7 @@ import type { SubPath } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { SceneLiveEditSession } from '../SceneLiveEditSession';
+import { drawnSceneRead } from '../helpers/drawnSceneRead';
 import { isKey } from '../../shortcuts/matching';
 
 const HIT_RADIUS_PX = 8;
@@ -172,11 +173,12 @@ export class PathEditInteraction implements CanvasInteraction {
     const pathId = this.context.state.getEditingPathId();
     if (!pathId) return false;
 
-    const node = this.context.state.getScene().nodes.get(pathId);
+    const graph = drawnSceneRead(this.context).graph;
+    const node = graph.getNode(pathId);
     if (!node || !node.components.path) return false;
 
     const pathComp = node.components.path;
-    const localToWorld = nodeWorldAffine(this.context.state.getGraph(), pathId);
+    const localToWorld = nodeWorldAffine(graph, pathId);
     let worldToLocal: Affine2D;
     try {
       worldToLocal = invertAffine(localToWorld);

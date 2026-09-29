@@ -7,6 +7,7 @@ import {
   mapAffinePoint,
   mapAffineVector,
   nodeWorldAffine,
+  WorldTransformCache,
 } from '@repo/engine/geometry';
 import type { SubPath } from '@repo/engine/nodes';
 import type { EditIntent } from '@repo/engine/operations';
@@ -134,6 +135,7 @@ function setup(
       },
     },
     interactionTasks,
+    worldTransformCache: new WorldTransformCache(),
   } as unknown as SharedEngineContext;
 
   return {
@@ -180,6 +182,58 @@ describe('PathEditInteraction — hit-testing', () => {
         {} as DOMRect,
       ),
     ).toBe(true);
+  });
+
+  it('hits a vertex at its locally projected position', () => {
+    const { ctx, localScene, setEditingPathId } = setup();
+    const owner = localScene.forOwner('layout-preview');
+    owner.overrideNode('path_1', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
+
+    const interaction = new PathEditInteraction(ctx);
+    expect(
+      interaction.onPointerDown(
+        pe('pointerdown'),
+        { x: 100, y: 100 },
+        {} as DOMRect,
+      ),
+    ).toBe(true);
+    expect(setEditingPathId).not.toHaveBeenCalled();
+    interaction.onPointerMove(
+      pe('pointermove'),
+      { x: 110, y: 100 },
+      {} as DOMRect,
+    );
+    expect(effectiveVertex0(localScene)).toMatchObject({ x: 10, y: 0 });
+    interaction.destroy();
+    owner.clear();
+  });
+
+  it('hits a path through its locally projected parent transform', () => {
+    const { ctx, graph, localScene } = setup();
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      }),
+      id: 'frame_1',
+    });
+    graph.moveNode('path_1', 'frame_1');
+    const owner = localScene.forOwner('layout-preview');
+    owner.overrideNode('frame_1', {
+      transform: { x: 100, y: 100, width: 200, height: 200, rotation: 0 },
+    });
+
+    const interaction = new PathEditInteraction(ctx);
+    expect(
+      interaction.onPointerDown(
+        pe('pointerdown'),
+        { x: 100, y: 100 },
+        {} as DOMRect,
+      ),
+    ).toBe(true);
+    interaction.destroy();
+    owner.clear();
   });
 
   it('hits and drags a rotated path in its local coordinates', async () => {
