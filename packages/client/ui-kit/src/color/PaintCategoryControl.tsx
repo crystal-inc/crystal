@@ -1,9 +1,15 @@
+import type { ReactNode } from 'react';
 import type { Paint } from '@repo/paint';
-import { SegmentedControl } from '../inputs/SegmentedControl';
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from '../inputs/SegmentedControl';
 import { Blend, Circle, ImageIcon } from '../icons';
 import type { ColorPickerCapabilities } from './types';
 
 export type PaintCategory = 'solid' | 'gradient' | 'image';
+/** A paint category, or the caller's extra tab. */
+export type PaintCategoryValue = PaintCategory | 'extra';
 
 export function paintCategory(paint: Paint): PaintCategory {
   if (paint.type === 'solid') return 'solid';
@@ -25,14 +31,17 @@ function categoryIcon(category: PaintCategory) {
 }
 
 interface PaintCategoryControlProps {
-  value: PaintCategory;
+  value: PaintCategoryValue;
   capabilities: ColorPickerCapabilities;
-  onChange: (category: PaintCategory) => void;
+  /** A caller-owned segment after the paint categories. */
+  extra?: { readonly title: string; readonly icon: ReactNode };
+  onChange: (value: PaintCategoryValue) => void;
 }
 
 export function PaintCategoryControl({
   value,
   capabilities,
+  extra,
   onChange,
 }: PaintCategoryControlProps) {
   const available = new Set<PaintCategory>();
@@ -41,7 +50,9 @@ export function PaintCategoryControl({
       type === 'solid' ? 'solid' : type === 'image' ? 'image' : 'gradient',
     );
   }
-  const options = (['solid', 'gradient', 'image'] as const)
+  const options: SegmentedControlOption<PaintCategoryValue>[] = (
+    ['solid', 'gradient', 'image'] as const
+  )
     .filter((category) => available.has(category))
     .map((category) => ({
       value: category,
@@ -53,6 +64,18 @@ export function PaintCategoryControl({
             : 'Image',
       content: categoryIcon(category),
     }));
+  if (extra) {
+    options.push({
+      value: 'extra',
+      title: extra.title,
+      content: (
+        <>
+          {extra.icon}
+          <span className='sr-only'>{extra.title}</span>
+        </>
+      ),
+    });
+  }
 
   if (options.length < 2) return null;
   return (

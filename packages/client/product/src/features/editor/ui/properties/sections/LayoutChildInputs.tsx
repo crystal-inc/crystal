@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { useAutoLayoutCanvasPreview } from '../hooks/useAutoLayoutCanvasPreview';
 import { Anchor, Ruler } from '@repo/ui-kit/icons';
-import { InputRow } from '@repo/ui-kit/inputs/InputRow';
+import { cn } from '@repo/ui-kit/utils/cn';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useLayoutChild } from '../hooks/useAutoLayout';
 import { Properties } from '../index';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
-import type { ValueSource } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/tokens';
-import { useNodeValueSources } from '@/features/editor/core/values/hooks';
-import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
-import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
+import type { BindingTarget, TokenValue } from '@repo/engine/tokens';
+import {
+  createTokenTypeForTarget,
+  numberTokenValue,
+} from '@/features/editor/core/values/binding';
+import { TokenDraftField } from '@/features/editor/ui/values/binding/TokenDraftField';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import {
   MIXED,
@@ -54,7 +55,6 @@ export function LayoutChildInputs({
   // the first selected id.
   const preview = useAutoLayoutCanvasPreview(selection);
   const nodeId = selection.bindingNodeId;
-  const bindings = useNodeValueSources(nodeId ?? '');
 
   // Min/max clamps are an advanced control — collapsed unless the child already
   // has one set (then it stays open so the value is visible).
@@ -127,7 +127,6 @@ export function LayoutChildInputs({
               onClearPreview={preview.clear}
               nodeId={nodeId}
               target={MIN_WIDTH_TARGET}
-              binding={getBindingForTarget(bindings, MIN_WIDTH_TARGET)}
             />
             <SizeLimitInput
               label='Max W'
@@ -144,7 +143,6 @@ export function LayoutChildInputs({
               onClearPreview={preview.clear}
               nodeId={nodeId}
               target={MAX_WIDTH_TARGET}
-              binding={getBindingForTarget(bindings, MAX_WIDTH_TARGET)}
             />
             <SizeLimitInput
               label='Min H'
@@ -157,7 +155,6 @@ export function LayoutChildInputs({
               onClearPreview={preview.clear}
               nodeId={nodeId}
               target={MIN_HEIGHT_TARGET}
-              binding={getBindingForTarget(bindings, MIN_HEIGHT_TARGET)}
             />
             <SizeLimitInput
               label='Max H'
@@ -170,7 +167,6 @@ export function LayoutChildInputs({
               onClearPreview={preview.clear}
               nodeId={nodeId}
               target={MAX_HEIGHT_TARGET}
-              binding={getBindingForTarget(bindings, MAX_HEIGHT_TARGET)}
             />
           </Properties.Grid>
         </Properties.Field>
@@ -179,15 +175,25 @@ export function LayoutChildInputs({
   );
 }
 
+/** A min/max clamp as a Token value of the field's type; none when unset or mixed. */
+function sizeLimitTokenValue(
+  target: BindingTarget | undefined,
+  value: WithMixed<number | undefined>,
+): TokenValue | null {
+  if (!target || value === MIXED || value === undefined) return null;
+  const type = createTokenTypeForTarget(target);
+  return type === null ? null : numberTokenValue(type, value);
+}
+
 /** Optional non-negative numeric input for a min/max clamp. Empty ⇒ clears the
  *  clamp (commits `undefined`); a number sets it. Uses `useDraftEditor` so an
  *  empty field is a first-class "no clamp" state, not `0`.
  *
- *  Carries the Token-binding trigger the same way `LineHeightInput` does — a
- *  draft-editor field owns its own `<input>`, so `PropertyInput`'s affordance
- *  is not available to it and the pill/`{x}` pair is composed here. Without it
- *  a Token bound to `layout.minWidth` (right-click reaches all four whenever
- *  the layer is an auto-layout child) is written and then never shown. */
+ *  A draft-editor field owns its own `<input>`, so its binding surfaces — the
+ *  label slot, the bound Token pill, the right-click menu and the picker —
+ *  come from `TokenDraftField`, as for line height and letter spacing. Without
+ *  them a Token bound to `layout.minWidth` (right-click reaches all four
+ *  whenever the layer is an auto-layout child) is written and then never shown. */
 function SizeLimitInput({
   label,
   ariaLabel,
@@ -195,7 +201,6 @@ function SizeLimitInput({
   onCommit,
   nodeId,
   target,
-  binding,
   onPreview,
   onClearPreview,
 }: {
@@ -205,7 +210,6 @@ function SizeLimitInput({
   onCommit: (v: number | undefined) => void;
   nodeId?: string;
   target?: BindingTarget;
-  binding?: ValueSource;
   onPreview: () => void;
   onClearPreview: () => void;
 }) {
@@ -234,24 +238,26 @@ function SizeLimitInput({
       onFocus={onPreview}
       onBlur={onClearPreview}
     >
-      <InputRow className='group'>
-        <Properties.Label className='shrink-0'>{label}</Properties.Label>
-        <input
-          {...bindings}
-          aria-label={ariaLabel}
-          placeholder={mixed ? 'Mixed' : '–'}
-          inputMode='numeric'
-          className='min-w-0 flex-1 border-none bg-transparent text-right text-label tabular-nums text-foreground outline-none'
-        />
-        {nodeId && target && (
-          <TokenBindTrigger
-            nodeId={nodeId}
-            target={target}
-            binding={binding}
-            ariaLabel={`Token binding: ${ariaLabel}`}
+      <TokenDraftField
+        nodeId={nodeId}
+        target={target}
+        fieldLabel={ariaLabel}
+        label={<Properties.Label className='shrink-0'>{label}</Properties.Label>}
+        currentValue={sizeLimitTokenValue(target, value)}
+        copyText={value === MIXED || value === undefined ? null : String(value)}
+        renderInput={(inputClassName) => (
+          <input
+            {...bindings}
+            aria-label={ariaLabel}
+            placeholder={mixed ? 'Mixed' : '–'}
+            inputMode='numeric'
+            className={cn(
+              'min-w-0 flex-1 border-none bg-transparent text-right text-label tabular-nums text-foreground outline-none',
+              inputClassName,
+            )}
           />
         )}
-      </InputRow>
+      />
     </div>
   );
 }

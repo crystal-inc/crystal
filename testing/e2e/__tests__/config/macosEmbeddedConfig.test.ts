@@ -37,6 +37,7 @@ const EMBEDDED_EDITOR_SPECS = [
   'specs/editor/tokens/tokens.authoring.e2e.ts',
   'specs/editor/tokens/tokens.cascade.e2e.ts',
   'specs/editor/tokens/tokens.edges.e2e.ts',
+  'specs/editor/tokens/tokens.inspector.e2e.ts',
   'specs/editor/tokens/tokens.instance-ownership.e2e.ts',
   'specs/editor/tokens/tokens.persistence.e2e.ts',
   'specs/editor/tokens/tokens.selection.e2e.ts',

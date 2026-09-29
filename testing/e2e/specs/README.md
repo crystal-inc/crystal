@@ -355,6 +355,13 @@ about writing or editing a Token, so they keep driving the real editor, and one 
 switching Theme — needs two Sets sharing one path, which the library
 deliberately has none of, so it founds its own.
 
+`inspector` proves a property can be bound from the property itself: its label
+slot opens the picker, typing `{` opens the same picker, a right-click makes a
+Token out of the value that is already there, a colour binds from its colour
+picker's Tokens tab, and the Text section's Style slot takes a whole Typography
+Token. The binding readout every other file reads (`Token binding: <field>`) is
+the same control a designer clicks, so these cases read back through it too.
+
 Four of `cascade`'s five cases found their own Sets for the same reason, and
 that reason is why the library has no shadowed path: a path answered by two Sets
 makes every OTHER spec's readings ambiguous, and is exactly the condition those
@@ -475,6 +482,12 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-CASCADE-005` — Two Token Theme Groups are active at once, each deciding its own Sets: with one Group active the Set no active Theme speaks for is off, and switching the second Group on adds its Set without taking the first Group's away.
 - `TOK-SEL-001` — Choosing two layers and clicking a Token once applies it to both: each shows the Token's colour in its fill row and on the canvas, and neither has anything else bound as a side effect.
 - `TOK-SEL-002` — Choosing two layers where the Token fits only one and clicking it once applies it where it fits and passes silently over the rest: the text layer takes the font size, and the rectangle keeps its size with nothing newly bound.
+- `TOK-INSP-001` — Clicking a field's label opens its Token picker, and a Token chosen there binds that field and sets its value.
+- `TOK-INSP-002` — Detach in the picker unbinds the field and leaves its value where the Token put it.
+- `TOK-INSP-003` — Typing `{` into a field opens the same picker, and a Token found through its search is the one that is then bound.
+- `TOK-INSP-004` — Right-click → "Create token from value" opens the Token editor holding the field's value; creating the Token binds the field to it without changing the value.
+- `TOK-INSP-005` — A colour binds from the Tokens tab that its value opens in the colour picker.
+- `TOK-INSP-006` — The Text section's Style slot binds a whole Typography Token, and the text fields it drives report that same Token.
 - `TOK-EDGE-001` — applying the same Token to the same property a second time leaves it bound, and the pill's ✕ unbinds it: the chosen fill moves while its sibling fill and the stroke do not; the second click changes nothing; ✕ releases the property while leaving the colour it last wrote.
 - `TOK-EDGE-002` — a partly bound fan-out binds what is missing instead of unbinding what is there: a type that fans out to two properties, with one already bound, completes the pair rather than reading it as "already applied" and undoing it.
 - `TOK-EDGE-003` — a second Token applied to the same property replaces the first: a property answers to one Token at a time, and the newer one wins.
@@ -486,7 +499,7 @@ Every `TOK-SCOPE` case also holds that the offer contains no X and no Y: positio
 - `TOK-EDGE-009` — editing a Token value updates every property bound to it: changing a Token is one decision that reaches every shape that took it, with no re-apply and without deselecting — on the canvas as well as in the panel, including the shape that was not selected while the edit was made.
 - `TOK-EDGE-010` — switching Theme gives a different value on the same untouched binding: the active Theme decides which Set a path resolves in; the binding never changes. The one case here that founds its own two Sets, because the claim needs two Sets holding one path.
 - `TOK-EDGE-011` — renaming a used Token carries its bindings to the new name: tidying names is not an edit to the design.
-- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: a deleted Token becomes a broken reference the designer can see and repair, not a property that quietly kept an untraceable value — and the shape stays on the canvas wearing the paint that Token last gave it.
+- `TOK-EDGE-012` — deleting a used Token leaves the binding visible rather than failing silently: the Token leaves the Tokens panel's list, and each binding to it becomes an unresolved pill (`<path> — unresolved`) the designer can see and repair, not a property that quietly kept an untraceable value — and the shape stays on the canvas wearing the paint that Token last gave it.
 - `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
 - `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
 - `TOK-EDGE-015` — two Tokens that name each other resolve to nothing, visibly: a loop is reported as unresolved on both ends rather than as a number nobody chose; putting one on a layer is allowed and leaves a visible binding to repair, exactly as a deleted Token does, but invents no value for the property; and the editor keeps answering.

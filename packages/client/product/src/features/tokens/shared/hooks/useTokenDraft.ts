@@ -59,6 +59,8 @@ interface DraftInit {
   defaultType: TokenType | null;
   /** Group the new Token joins — its path prefix, without a trailing dot. */
   namePrefix?: string | null;
+  /** CREATE only: what the value field opens holding instead of an empty value. */
+  defaultValue?: TokenValue | null;
 }
 
 /** Everything the create/edit form needs — type, fields, derived flags, handlers. */
@@ -99,6 +101,8 @@ export interface TokenDraft {
     conflict?: boolean;
     error?: string;
     setId?: string;
+    /** CREATE: the path the new Token was written at. */
+    path?: string;
     createFailure?: CreateTokenFailure['error'];
   }>;
   /**
@@ -205,18 +209,18 @@ export function useTokenDraft(
   const targetSetId =
     isEditMode && editSetId !== null ? editSetId : (setId ?? '');
   const destinationLookup = useTokenAtPath(targetSetId, path);
-  // EDIT opens on the Token's real value; CREATE opens on nothing the author
-  // has not chosen (`emptyTokenValue`).
-  const [value, setValue] = useState<TokenValue>(
-    existing?.value ?? emptyTokenValue(type),
-  );
+  // EDIT opens on the Token's real value; CREATE opens on the value it was
+  // handed, else on nothing the author has not chosen (`emptyTokenValue`).
+  const initialValue =
+    existing?.value ?? init.defaultValue ?? emptyTokenValue(type);
+  const [value, setValue] = useState<TokenValue>(initialValue);
   const [description, setDescription] = useState(existing?.description ?? '');
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
   const liveEditRef = useRef<TokenLiveEditSession | null>(null);
   const draftRef = useRef({
     name: initialName,
-    value: existing?.value ?? emptyTokenValue(type),
+    value: initialValue,
     description: existing?.description ?? '',
     updateConsumers: true,
     dirty: new Set<'path' | 'name' | 'value' | 'description'>(),
@@ -418,6 +422,8 @@ export function useTokenDraft(
     conflict?: boolean;
     error?: string;
     setId?: string;
+    /** CREATE: the path the new Token was written at. */
+    path?: string;
     createFailure?: CreateTokenFailure['error'];
   }> => {
     // The value is read from the draft ref, not this render: a field that
@@ -467,7 +473,7 @@ export function useTokenDraft(
             createFailure: created.error,
           };
         }
-        return { setId: created.setId };
+        return { setId: created.setId, path };
       }
       return {};
     } catch {

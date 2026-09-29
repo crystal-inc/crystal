@@ -17,9 +17,10 @@ describe('TokenPicker Property source entry', () => {
       const onSourceCommit = vi.fn();
       const { user } = await renderWithDoc(
         <TokenPicker
-          target={{ kind: 'text', field }}
+          accepts={{ kind: 'binding', target: { kind: 'text', field } }}
           anchorRect={new DOMRect(0, 0, 20, 20)}
-          onBind={vi.fn()}
+          currentPath={null}
+          onPick={vi.fn()}
           onSourceCommit={onSourceCommit}
           onDetach={vi.fn()}
           onClose={vi.fn()}
