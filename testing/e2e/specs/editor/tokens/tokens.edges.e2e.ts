@@ -16,6 +16,7 @@ import {
   TOKENS_FIXTURE,
   TOKENS_LIBRARY_CASES,
   UNBOUND,
+  activateTokenThemes,
   applyToken,
   applyTokenFromMenu,
   authorToken,
@@ -24,6 +25,7 @@ import {
   librarySwatch,
   libraryTokenOfType,
   openTokenForm,
+  openTokenThemeManager,
   prepareTokensLibrary,
   prepareTokensScenario,
   readPropertyValue,
@@ -35,6 +37,7 @@ import {
   selectNode,
   solidPixel,
   tokenChipControl,
+  unbindToken,
   waitForPropertyValue,
   waitForTokenBinding,
 } from './_tokensTestKit.ts';
@@ -70,7 +73,7 @@ import {
 const PIXEL_TOLERANCE = 8;
 
 /** Rows the Token chip's own context menu offers besides the apply targets. */
-const DELETE_TOKEN_ROW = 'Delete Token';
+const DELETE_TOKEN_ROW = 'Delete';
 
 /** How the delete confirmation names itself. */
 const DELETE_TOKEN_DIALOG = 'Delete Token';
@@ -105,7 +108,13 @@ const CYCLE_A = 'cycle.first';
 const CYCLE_B = 'cycle.second';
 
 /** How a chip reports a value the resolver could not work out. */
+/** The start of an unresolved chip's resolution line (a reason may follow). */
 const UNRESOLVED = 'Resolved: unresolved';
+
+/** Whether a chip's tooltip reports it as unresolved. */
+function reportsUnresolved(lines: readonly string[]): boolean {
+  return lines.some((line) => line.startsWith(UNRESOLVED));
+}
 
 /** The colour controls of the seeded `Rectangle`, in paint order. */
 const FILL_1_COLOR = 'Fill 1 color';
@@ -227,10 +236,7 @@ function brightness(pixel: CanvasPixel): number {
  * the form's own Name field does not close it, and Escape closes the picker AND
  * the form under it, taking the unsaved draft along. Saving unmounts both.
  */
-async function editTokenColour(
-  harness: Harness,
-  hex: string,
-): Promise<void> {
+async function editTokenColour(harness: Harness, hex: string): Promise<void> {
   await (await harness.editor.property(EDIT_TOKEN_COLOR)).click();
   const hexField = await harness.editor.property(HEX_COLOR);
   await hexField.setValue(hex);
@@ -239,11 +245,13 @@ async function editTokenColour(
 
 /** Delete one Token through its chip, confirming as the product asks. */
 async function deleteToken(harness: Harness, path: string): Promise<void> {
-  await harness.editor.contextMenu.openOn(await tokenChipControl(harness, path));
+  await harness.editor.contextMenu.openOn(
+    await tokenChipControl(harness, path),
+  );
   await harness.editor.contextMenu.select([DELETE_TOKEN_ROW]);
   const confirmation = harness.editor.dialog(DELETE_TOKEN_DIALOG);
   await confirmation.waitForOpen();
-  await (await harness.editor.property('Delete')).click();
+  await (await confirmation.property('Delete')).click();
   await confirmation.waitForClosed();
 }
 
@@ -316,7 +324,7 @@ async function authorTheme(
 // ── The cases ───────────────────────────────────────────────────────────────
 
 describe('editor tokens — edge cases', () => {
-  it('TOK-EDGE-001 — applying the same Token to the same property a second time unbinds it', async () => {
+  it('TOK-EDGE-001 — applying the same Token a second time leaves it bound, and its ✕ unbinds it', async () => {
     await runTokensCase(async (harness) => {
       await prepare(harness);
 
@@ -366,8 +374,14 @@ describe('editor tokens — edge cases', () => {
 
       await applyToken(harness, BRAND_COLOUR);
 
-      // Unbinding releases the PROPERTY, not the value: the fill keeps the
-      // colour the Token last wrote, and is simply no longer driven by it.
+      // A second click is not an undo: the property stays bound to the Token.
+      await waitForTokenBinding(harness, FILL_1_COLOR, BRAND_COLOUR);
+      expect(await readPaint(harness, 'fill', 1)).toBe(
+        librarySwatch(BRAND_COLOUR),
+      );
+
+      // The pill's ✕ is how a Token comes off the selection.
+      await unbindToken(harness, BRAND_COLOUR);
       await waitForTokenBinding(harness, FILL_1_COLOR, UNBOUND);
       expect(await readPaint(harness, 'fill', 1)).toBe(
         librarySwatch(BRAND_COLOUR),
@@ -462,7 +476,9 @@ describe('editor tokens — edge cases', () => {
       // — and still carries the value the chain ends on.
       await waitForTokenBinding(harness, FILL_1_COLOR, ALIASED_COLOUR);
       await waitForPaint(harness, 'fill', 1, librarySwatch(ALIASED_COLOUR));
-      expect(librarySwatch(ALIASED_COLOUR)).not.toBe(SEEDED_RECTANGLE.firstFill);
+      expect(librarySwatch(ALIASED_COLOUR)).not.toBe(
+        SEEDED_RECTANGLE.firstFill,
+      );
     });
   });
 
@@ -613,7 +629,7 @@ describe('editor tokens — edge cases', () => {
         value: '#0000FF',
       });
 
-      await (await harness.editor.property('Add theme')).click();
+      await openTokenThemeManager(harness);
       await authorTheme(harness, {
         group: 'Mode',
         name: 'First',
@@ -627,8 +643,7 @@ describe('editor tokens — edge cases', () => {
       await harness.input.keyboard.press('Escape');
       await harness.editor.dialog('Manage themes').waitForClosed();
 
-      const themes = await harness.editor.property('Active themes');
-      await themes.chooseOption('Second');
+      await activateTokenThemes(harness, ['Second']);
 
       await selectNode(harness, [TOKENS_FIXTURE.rectangle]);
       await applyToken(harness, 'color.bg');
@@ -638,9 +653,7 @@ describe('editor tokens — edge cases', () => {
       );
 
       // Nothing is applied again — only the active Theme changes.
-      await (await harness.editor.property('Active themes')).chooseOption(
-        'First',
-      );
+      await activateTokenThemes(harness, ['First']);
 
       await waitForPaint(harness, 'fill', 1, '#ff0000');
       const underFirst = await harness.editor.canvas.waitForNodePixel(
@@ -671,7 +684,7 @@ describe('editor tokens — edge cases', () => {
       // Renaming is the subject, so it goes through the Token's own form.
       const renamed = 'dimension.compact';
       const form = await openTokenForm(harness, LENGTH);
-      await (await form.property('Name')).setValue(renamed);
+      await (await form.property('Name')).typeValue(renamed);
       await saveTokenForm(form);
 
       // The binding followed the name, and the value it was driving never moved
@@ -841,8 +854,12 @@ describe('editor tokens — edge cases', () => {
       // What the panel SHOWS. A value that cannot be worked out is reported as
       // unresolved on both ends of the loop — not as a number nobody chose, and
       // not as a blank that reads like a Token nobody has finished writing.
-      expect(await readTokenChipLines(harness, CYCLE_A)).toContain(UNRESOLVED);
-      expect(await readTokenChipLines(harness, CYCLE_B)).toContain(UNRESOLVED);
+      expect(
+        reportsUnresolved(await readTokenChipLines(harness, CYCLE_A)),
+      ).toBe(true);
+      expect(
+        reportsUnresolved(await readTokenChipLines(harness, CYCLE_B)),
+      ).toBe(true);
 
       // Putting one on a layer is ALLOWED — its Set is enabled and the panel
       // offers the chip like any other — and the layer is given nothing it was
@@ -869,7 +886,9 @@ describe('editor tokens — edge cases', () => {
       // still holds both chips and still says what it said about them.
       await selectNode(harness, [TOKENS_FIXTURE.shadowed]);
       expect(await readTokenBinding(harness, 'Width')).toBe(UNBOUND);
-      expect(await readTokenChipLines(harness, CYCLE_B)).toContain(UNRESOLVED);
+      expect(
+        reportsUnresolved(await readTokenChipLines(harness, CYCLE_B)),
+      ).toBe(true);
     });
   });
 });

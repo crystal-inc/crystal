@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
+import { nativeDevOrigin, nativeDevServer } from './scripts/devFrontend';
 // Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import {
   e2eBuildFlagPlugin,
@@ -14,11 +15,7 @@ import { currentDevStack } from '../../scripts/dev-stack.ts';
 
 const devStack = currentDevStack();
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
-export const nativeDevServer = {
-  host: 'localhost',
-  port: devStack.nativePort,
-  strictPort: true,
-} as const;
+export { nativeDevServer };
 const nativeDevAuthority = `${nativeDevServer.host}:${nativeDevServer.port}`;
 const workspaceRoot = resolve(__dirname, '../..');
 
@@ -46,6 +43,10 @@ function browserPreviewEnvPlugin(): Plugin {
 export default defineConfig({
   server: {
     ...nativeDevServer,
+    // The signed dev app keeps its native document origin and loads modules
+    // from Vite. Restrict cross-origin asset access to that app and this preview.
+    origin: nativeDevOrigin,
+    cors: { origin: [nativeDevOrigin, 'tauri://localhost'] },
     fs: {
       // Worktrees link node_modules and render-core/dist to the main checkout.
       // Vite checks real paths, including the WASM URL emitted by Emscripten.
@@ -97,6 +98,19 @@ export default defineConfig({
   },
   plugins: [
     browserPreviewEnvPlugin(),
+    {
+      name: 'crystal:native-dev-profile',
+      config(_config, { command }) {
+        if (command !== 'serve') return;
+        return {
+          define: {
+            'import.meta.env.VITE_NATIVE_AUTH_SCHEME': JSON.stringify(
+              devStack.nativeAuthScheme,
+            ),
+          },
+        };
+      },
+    },
     e2eBuildFlagPlugin(),
     tailwindcss(),
     react(),

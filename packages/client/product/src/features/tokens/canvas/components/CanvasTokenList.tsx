@@ -40,16 +40,13 @@ interface CanvasTokenListProps {
 /**
  * The Tokens a designer can apply, read-only, for the canvas-side panel.
  *
- * Deliberately NOT `TokenList` with its authoring switched off. That component
- * exists to AUTHOR — create, rename, duplicate, move, delete, and hold the
- * per-Set targeting all of it needs — and every one of those is a prop this
- * surface would pass as undefined. What the two genuinely share is how a Token
- * list LOOKS, and that is shared: the tree, the banding, the chip, the type
- * glyphs and the indent rules are all imported here rather than restated.
+ * Read-only on purpose: the panel's List authors (create, rename, duplicate,
+ * move, delete) and this surface only applies. What the two share is how a
+ * Token row LOOKS — the tree, the banding, the chip, the type glyphs and the
+ * indent rules are imported here rather than restated.
  *
- * Empty types are omitted, unlike in the panel. There the catalog is the point
- * — it is where a designer discovers what can be made — but nothing can be made
- * here, so a type with no Tokens is a row that answers nothing.
+ * Empty types are omitted: nothing can be made here, so a type with no Tokens
+ * is a row that answers nothing.
  */
 export function CanvasTokenList({
   tokens,

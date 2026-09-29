@@ -73,6 +73,7 @@ import {
   Ruler as IconoirRuler,
   Scissor as IconoirScissor,
   Search as IconoirSearch,
+  SelectPoint3d as IconoirSelectPoint3d,
   Settings as IconoirSettings,
   ShieldXmark as IconoirShieldXmark,
   Shop as IconoirShop,
@@ -272,6 +273,7 @@ export const Pen = createIcon(IconoirDesignNib, 'Pen');
 export const PenTool = createIcon(IconoirDesignNib, 'PenTool');
 export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
 export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
+export const Pin = createIcon(IconoirPin, 'Pin');
 export const Play = createIcon(IconoirPlay, 'Play');
 export const Plus = createIcon(IconoirPlus, 'Plus');
 export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
@@ -284,6 +286,7 @@ export const RulerVertical = createIcon(IconoirRuler, 'RulerVertical', {
 });
 export const Scissors = createIcon(IconoirScissor, 'Scissors');
 export const Search = createIcon(IconoirSearch, 'Search');
+export const SelectPoint3d = createIcon(IconoirSelectPoint3d, 'SelectPoint3d');
 export const Settings2 = createIcon(IconoirSettings, 'Settings2');
 export function Shield({
   size = '1.5em',

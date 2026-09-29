@@ -1,0 +1,176 @@
+import { useCallback } from 'react';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import {
+  asPureReference,
+  bindingTargetKey,
+  compositePropertySourceTargetForToken,
+  isPropertySourceTarget,
+  type BindingTarget,
+  type PropertySourceTarget,
+  type TokenType,
+} from '@repo/engine/tokens';
+import {
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import type { BaseNode } from '@repo/engine/nodes';
+import { setPropertySource, type WorkspaceDoc } from '@repo/workspace';
+import {
+  isTokenApplied,
+  removeToken,
+} from '@/features/editor/core/operations/values';
+import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
+import { countNoun } from '@/shared/utils/countNoun';
+import { hasPropertySource } from '../domain/hasPropertySource';
+
+export interface UnbindResult {
+  readonly removed: number;
+  readonly total: number;
+}
+
+export interface UnbindOptions {
+  /** Unbind only this target per node; omitted = every target bound to the Token. */
+  readonly target?: (node: BaseNode) => BindingTarget | undefined;
+}
+
+type UnbindStep =
+  | {
+      readonly kind: 'property-source';
+      readonly sceneTarget: SceneTarget;
+      readonly target: PropertySourceTarget;
+    }
+  | {
+      readonly kind: 'legacy';
+      readonly nodeId: string;
+      readonly target: BindingTarget | undefined;
+    };
+
+function planUnbind(
+  doc: WorkspaceDoc,
+  pageId: string,
+  selected: readonly ResolvedSceneTarget[],
+  token: { name: string; type: TokenType },
+  options: UnbindOptions | undefined,
+): UnbindStep[] {
+  const steps: UnbindStep[] = [];
+  const composite = compositePropertySourceTargetForToken(token.type);
+  for (const { node, target: sceneTarget } of selected) {
+    if (composite !== null) {
+      if (hasPropertySource(doc, pageId, sceneTarget, composite, token.name)) {
+        steps.push({ kind: 'property-source', sceneTarget, target: composite });
+      }
+      continue;
+    }
+    const only = options?.target?.(node);
+    let matched = false;
+    for (const address of doc.valueSourceIndex.getConsumersForSceneTarget(
+      pageId,
+      sceneTarget,
+    )) {
+      const source = doc.valueSourceIndex.getSource(address);
+      if (source === undefined || source.subField !== undefined) continue;
+      if (asPureReference(source.source) !== token.name) continue;
+      if (
+        only !== undefined &&
+        bindingTargetKey(only) !== bindingTargetKey(address.bindingTarget)
+      ) {
+        continue;
+      }
+      matched = true;
+      if (isPropertySourceTarget(address.bindingTarget)) {
+        steps.push({
+          kind: 'property-source',
+          sceneTarget,
+          target: address.bindingTarget,
+        });
+      } else if (sceneTarget.kind === 'node') {
+        steps.push({
+          kind: 'legacy',
+          nodeId: sceneTarget.nodeId,
+          target: address.bindingTarget,
+        });
+      }
+    }
+    // A binding the index does not carry is still removable the way the old
+    // toggle removed it: by the default (or explicit) target on the node —
+    // but only when that key really is bound to THIS Token. `removeToken`
+    // clears keys without reading them, so an unguarded fallback would erase
+    // another Token's binding (or write to a node that carries nothing).
+    if (
+      !matched &&
+      sceneTarget.kind === 'node' &&
+      isTokenApplied(sceneTarget.nodeId, token, { target: only })
+    ) {
+      steps.push({ kind: 'legacy', nodeId: sceneTarget.nodeId, target: only });
+    }
+  }
+  return steps;
+}
+
+/**
+ * Remove a Token from the selection — every property bound to it by a pure
+ * reference, or only `opts.target`. One labelled undo step; a selection that
+ * carries nothing writes nothing.
+ */
+export function useUnbindToken() {
+  const { targets: selectedTargets } = useSelectedScene();
+  const doc = useWorkspaceDoc();
+  const pageId = useScenePageId();
+  return useCallback(
+    async (
+      token: { name: string; type: TokenType },
+      options?: UnbindOptions,
+    ): Promise<UnbindResult> => {
+      const total = selectedTargets.length;
+      if (total === 0 || pageId === undefined) return { removed: 0, total };
+      const steps = planUnbind(doc, pageId, selectedTargets, token, options);
+      if (steps.length === 0) return { removed: 0, total };
+      let removed: number;
+      try {
+        removed = await runWorkspaceAction(
+          doc,
+          `Unbind ${token.name}`,
+          (mutation) => {
+            const touched = new Set<string>();
+            for (const step of steps) {
+              if (step.kind === 'property-source') {
+                const result = setPropertySource(
+                  doc,
+                  mutation,
+                  {
+                    pageId,
+                    sceneTarget: step.sceneTarget,
+                    bindingTarget: step.target,
+                    authoredSource: null,
+                  },
+                  TOKEN_GEOMETRY_PROPAGATION,
+                );
+                if (result.ok) touched.add(sceneTargetKey(step.sceneTarget));
+              } else if (
+                removeToken(step.nodeId, token, { target: step.target })
+              ) {
+                touched.add(step.nodeId);
+              }
+            }
+            return touched.size;
+          },
+        );
+      } catch (error) {
+        notify(
+          error instanceof Error ? error.message : `Unbind ${token.name} failed`,
+          { error: true },
+        );
+        return { removed: 0, total };
+      }
+      if (removed > 0) {
+        notify(`Removed “${token.name}” from ${countNoun(removed, 'layer')}`);
+      }
+      return { removed, total };
+    },
+    [selectedTargets, doc, pageId],
+  );
+}

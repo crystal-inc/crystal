@@ -234,7 +234,10 @@ type DialogReturn = AssertTrue<
   Exact<EditorHarness['dialog'], (title: string) => DialogHarness>
 >;
 type DialogKeys = AssertTrue<
-  Exact<keyof DialogHarness, 'property' | 'waitForOpen' | 'waitForClosed'>
+  Exact<
+    keyof DialogHarness,
+    'property' | 'group' | 'waitForOpen' | 'waitForClosed'
+  >
 >;
 /**
  * A scoped lookup answers with the SAME control the document-scoped one does —

@@ -81,7 +81,8 @@ describe('canvas preferences', () => {
       .toEqual({
         background: { pattern: 'plain', color: '#112233' },
         autocomplete: 'off',
-        autocompletePropagation: false,
+        autocompletePropagation: true,
+        propagationChoiceVersion: 2,
       });
 
     const peer = new Y.Doc();

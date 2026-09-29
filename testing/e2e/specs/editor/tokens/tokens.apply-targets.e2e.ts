@@ -13,11 +13,15 @@ import {
   TOKENS_LIBRARY_CASES,
   UNBOUND,
   applyTokenFromMenu,
+  canvasPixelBelowRectangle,
+  expectNoTokenBinding,
   libraryNumberText,
   librarySwatch,
   libraryTokenOfType,
+  offersTarget,
   prepareTokensLibrary,
   readPropertyValue,
+  readTokenApplyOffer,
   readTokenBinding,
   rectangleComposite,
   runTokensCase,
@@ -338,7 +342,7 @@ describe('editor tokens apply targets', () => {
         // A corner handle sits on every corner this case is about to look at,
         // so the chrome moves off before the canvas is read.
         await selectElsewhere(harness);
-        const background = await harness.editor.canvas.canvasPixel();
+        const background = await canvasPixelBelowRectangle(harness);
         const centre = await harness.editor.canvas.nodePixel(
           TOKENS_FIXTURE.rectangle,
           { at: NODE_CENTRE },
@@ -472,27 +476,30 @@ describe('editor tokens apply targets', () => {
       });
     });
 
-    it('TOK-TARGET-013 — a dimension Token sent to X binds the horizontal position', async () => {
+    // Position is never a Token target (spec §5.1). These two cases hold that
+    // boundary where it would otherwise be crossed: the two umbrella types that
+    // DO reach every other length on the rectangle.
+    it('TOK-TARGET-013 — a dimension Token offers no X, and X carries no Token binding', async () => {
       await runTokensCase(async (harness) => {
-        await applyToTarget(harness, RECTANGLE, LENGTH, ['X']);
+        await selectNode(harness, RECTANGLE);
 
-        await waitForTokenBinding(harness, 'X', LENGTH);
-        await (
-          await harness.editor.property('X')
-        ).waitForValue(libraryNumberText(LENGTH));
-        expect(await readTokenBinding(harness, 'Y')).toBe(UNBOUND);
+        const offer = await readTokenApplyOffer(harness, LENGTH);
+        expect(offersTarget(offer, 'X')).toBe(false);
+        // The umbrella still reaches the rectangle's own lengths, so the
+        // absence above is about X rather than an empty menu.
+        expect(offersTarget(offer, 'Width')).toBe(true);
+        await expectNoTokenBinding(harness, 'X');
       });
     });
 
-    it('TOK-TARGET-014 — a number Token sent to Y binds the vertical position', async () => {
+    it('TOK-TARGET-014 — a number Token offers no Y, and Y carries no Token binding', async () => {
       await runTokensCase(async (harness) => {
-        await applyToTarget(harness, RECTANGLE, COUNT, ['Y']);
+        await selectNode(harness, RECTANGLE);
 
-        await waitForTokenBinding(harness, 'Y', COUNT);
-        await (
-          await harness.editor.property('Y')
-        ).waitForValue(libraryNumberText(COUNT));
-        expect(await readTokenBinding(harness, 'X')).toBe(LENGTH);
+        const offer = await readTokenApplyOffer(harness, COUNT);
+        expect(offersTarget(offer, 'Y')).toBe(false);
+        expect(offersTarget(offer, 'Rotation')).toBe(true);
+        await expectNoTokenBinding(harness, 'Y');
       });
     });
 

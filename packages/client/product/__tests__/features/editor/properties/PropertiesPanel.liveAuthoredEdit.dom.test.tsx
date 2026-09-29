@@ -1021,16 +1021,27 @@ describe('PropertiesPanel — live authored edits', () => {
         width: text.length * fontSize,
         height: fontSize,
       })).build();
-      expect(chrome.selection).toHaveLength(1);
-      expect(chrome.selection[0]?.isPrimary).toBe(true);
-      expect(chrome.selection[0]?.bbox.w).toBeCloseTo(
-        finalGeometry.transform.width,
-        10,
-      );
-      expect(chrome.selection[0]?.bbox.h).toBeCloseTo(
-        finalGeometry.transform.height,
-        10,
-      );
+      // One transform box, plus the segment's own shape outline: a sole
+      // selected shape whose contour is not its box is outlined beside it.
+      const [primary, ...outlines] = chrome.selection;
+      expect(primary?.isPrimary).toBe(true);
+      expect(primary?.showHandles).toBe(true);
+      expect(primary?.bbox.w).toBeCloseTo(finalGeometry.transform.width, 10);
+      expect(primary?.bbox.h).toBeCloseTo(finalGeometry.transform.height, 10);
+      expect(outlines).toHaveLength(1);
+      expect(outlines[0]).toMatchObject({
+        isPrimary: false,
+        showHandles: false,
+      });
+      const segment = outlines[0]!.contour!.map(({ ax, ay }) => ({
+        x: ax,
+        y: ay,
+      }));
+      expect(segment).toHaveLength(2);
+      expect(segment[0]!.x).toBeCloseTo(start.x, 9);
+      expect(segment[0]!.y).toBeCloseTo(start.y, 9);
+      expect(segment[1]!.x).toBeCloseTo(held.x, 9);
+      expect(segment[1]!.y).toBeCloseTo(held.y, 9);
 
       if (terminal === 'release') {
         await rendered.user.pointer({

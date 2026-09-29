@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { documentEquals, parse, withNode } from '@repo/crystal-format';
+import { childrenOf, documentEquals, parentKey, parse, withNode } from '@repo/crystal-format';
 import { node, rowDocument } from '../_fixtures';
 import { buildEditRequest, CURSOR_MARKER } from '@/features/canvas-autocomplete/window/buildEditRequest';
 import { composeEditText, extractFencedRegion } from '@/features/canvas-autocomplete/window/composeCandidateText';
@@ -14,6 +14,23 @@ describe('buildEditRequest', () => {
     expect(cursorAt).toBeLessThan(request.region.indexOf('id="b"'));
     expect(request.prompt).toBe(request.window.text);
     expect(request.window.printed.slice(request.regionSpan.start, request.regionSpan.end)).toBe(request.region.replace(CURSOR_MARKER, ''));
+  });
+
+  it('bounds a large parent to complete neighbouring siblings and preserves the rest on replacement', () => {
+    let doc = rowDocument();
+    for (let i = 0; i < 12; i++)
+      doc = withNode(doc, node(`card-${i}`, 'rect', 'f1', { x: 360 + i * 120, y: 0, w: 100, h: 80 }, { radius: 8, name: 'Card '.repeat(30) }));
+    const request = buildEditRequest(doc, { pageId: 'p1', focusIds: ['card-5'], editHistory: [], cursorAfterId: 'card-5', maxChars: 100_000 })!;
+    expect(request.region.length).toBeLessThanOrEqual(1_500);
+    expect(request.region).toContain('id="card-5"');
+    expect(request.region).toContain('id="card-6"');
+    const text = composeEditText(request, request.region.replaceAll('radius={8}', 'radius={12}'));
+    const parsed = parse(text, { mode: 'strict' });
+    expect(parsed.ok).toBe(true);
+    expect(parsed.doc.nodes.get('card-6')?.attrs.radius).toBe(12);
+    expect(parsed.doc.nodes.get('a')?.attrs.radius).toBe(8);
+    expect(parsed.doc.nodes.get('card-11')?.attrs.radius).toBe(8);
+    expect(childrenOf(parsed.doc, parentKey('p1', 'f1'))).toEqual(childrenOf(doc, parentKey('p1', 'f1')));
   });
 
   it('substitutes the fenced reply for the region and parses', () => {
