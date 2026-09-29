@@ -165,7 +165,7 @@ describe('Tokens titlebar actions', () => {
     ).toBeTruthy();
   });
 
-  it('Import opens the file picker and replaces the store from the chosen file', async () => {
+  it('Import opens the file picker, previews the file and replaces the store on Replace', async () => {
     const file = new File(
       [
         JSON.stringify({
@@ -197,6 +197,9 @@ describe('Tokens titlebar actions', () => {
     const { user, doc } = await openMenu();
 
     await user.click(screen.getByRole('menuitem', { name: 'Import' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Import tokens' });
+    expect(doc.tokenStore.getSetOrder()).not.toEqual(['imported']);
+    await user.click(within(dialog).getByRole('button', { name: 'Replace' }));
 
     await waitFor(() =>
       expect(doc.tokenStore.getSetOrder()).toEqual(['imported']),

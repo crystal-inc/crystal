@@ -1,8 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import { AtomicError } from '@repo/workspace';
+import { insertStarterKit } from '@/features/tokens/shared/operations/starterKit';
 import { renderTokensPanel } from '../_tokensPanelHarness';
+import { pickFiles as hostPickFiles } from '../../../_setup/clientHost';
 
-afterEach(cleanup);
+vi.mock('@/features/tokens/shared/operations/starterKit', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/features/tokens/shared/operations/starterKit')>();
+  return { ...actual, insertStarterKit: vi.fn(actual.insertStarterKit) };
+});
+
+afterEach(() => {
+  cleanup();
+  clearAllToasts();
+  vi.mocked(insertStarterKit).mockClear();
+});
 
 function tokenCount(
   doc: Awaited<ReturnType<typeof renderTokensPanel>>['doc'],
@@ -40,5 +54,49 @@ describe('Tokens panel — empty state', () => {
     });
     expect(tokenCount(doc)).toBe(0);
     expect(doc.tokenStore.getTokenThemeGroups().size).toBe(0);
+  });
+
+  it('reports a starter kit insert that throws instead of failing silently', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(insertStarterKit).mockRejectedValueOnce(
+      new AtomicError('Import Tokens', new Error('boom'), true),
+    );
+    const { user, doc } = await renderTokensPanel();
+    await user.click(screen.getByRole('button', { name: 'Insert starter kit' }));
+    await waitFor(() =>
+      expect(getToastsSnapshot().at(-1)).toMatchObject({ error: true }),
+    );
+    expect(tokenCount(doc)).toBe(0);
+    logged.mockRestore();
+  });
+
+  it('ignores clicks while the starter kit is being inserted', async () => {
+    let finish!: (value: { readonly ok: true }) => void;
+    vi.mocked(insertStarterKit).mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const { user } = await renderTokensPanel();
+    const button = screen.getByRole('button', { name: 'Insert starter kit' });
+    await user.click(button);
+    await user.click(button);
+    expect(insertStarterKit).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true }));
+    expect(getToastsSnapshot().at(-1)?.message).toBe('Starter kit inserted');
+  });
+
+  it('opens the import preview from "Import"', async () => {
+    const file = new File(
+      [JSON.stringify({ color: { primary: { $value: '#ff0000', $type: 'color' } } })],
+      'brand.json',
+      { type: 'application/json' },
+    );
+    hostPickFiles.mockResolvedValueOnce({
+      status: 'selected',
+      files: [{ name: file.name, size: file.size, mediaType: file.type, toFile: async () => file }],
+    });
+    const { user } = await renderTokensPanel();
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    expect(await screen.findByRole('dialog', { name: 'Import tokens' })).toBeTruthy();
+    expect(screen.getByText('+1 token, 1 set, 0 theme groups')).toBeTruthy();
   });
 });
