@@ -23,10 +23,18 @@ import { create } from 'zustand';
 interface ActiveTokenSetState {
   /** The Set the user last chose, whether or not it still exists. */
   readonly pickedSetId: string | null;
+  /**
+   * The Set the Tokens list is narrowed to, whether or not it still exists.
+   * `null` is "All sets": the effective list across every Set.
+   */
+  readonly filterSetId: string | null;
   pick(setId: string | null): void;
+  filter(setId: string | null): void;
 }
 
 export const useActiveTokenSetStore = create<ActiveTokenSetState>((set) => ({
   pickedSetId: null,
+  filterSetId: null,
   pick: (pickedSetId) => set({ pickedSetId }),
+  filter: (filterSetId) => set({ filterSetId }),
 }));

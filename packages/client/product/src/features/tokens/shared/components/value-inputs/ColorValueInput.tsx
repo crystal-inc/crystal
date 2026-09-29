@@ -101,7 +101,17 @@ function RawColorEditor({
   }
 
   return (
-    <div className='flex items-center gap-2'>
+    <div
+      className='flex items-center gap-2'
+      // While the picker is open, Escape closes the PICKER and nothing else:
+      // it must not also dismiss the editor hosting this field. React bubbles
+      // the picker's (portalled) keystrokes through here too.
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || anchorElement === null) return;
+        event.stopPropagation();
+        setAnchorElement(null);
+      }}
+    >
       <button
         type='button'
         aria-label='Edit token color'

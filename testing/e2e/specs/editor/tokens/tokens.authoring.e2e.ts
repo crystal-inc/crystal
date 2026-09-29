@@ -27,6 +27,7 @@ import {
   waitForPropertyValue,
   waitForTokenBinding,
   waitForTokenFormAcceptsDraft,
+  withTokenSetManager,
   type TokensLibraryEntry,
 } from './_tokensTestKit.ts';
 
@@ -145,19 +146,22 @@ describe('editor tokens — authoring a Set and every type', () => {
   it('TOK-AUTH-001 — founding a Token Set puts it in the panel, switched on', async () => {
     await runTokensCase(async (harness) => {
       // The name IS the whole of a new Set, so this is the `+`, the name, and
-      // Enter — the same three moves a designer makes. `createTokenSet` settles
-      // on the Set's row appearing, which is also what selects it.
+      // Enter — the same three moves a designer makes, inside Manage sets.
+      // `createTokenSet` settles on the Set's row appearing, and founding it
+      // narrows the list to it.
       await createTokenSet(harness, TOKEN_SET);
 
       // A Set nobody has switched off is on: it is the only Set in the
       // document, so the status control that names `Enabled` is unambiguous
       // here — which is the one moment in a Set's life that it is, because the
       // control names the STATUS and never the SET.
-      await waitForUniqueByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        ENABLED_STATUS,
-      );
+      await withTokenSetManager(harness, async () => {
+        await waitForUniqueByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          ENABLED_STATUS,
+        );
+      });
     });
   });
 
@@ -165,7 +169,7 @@ describe('editor tokens — authoring a Set and every type', () => {
     const entry = libraryTokenOfType(type);
     const spec = libraryTokenSpec(entry);
 
-    it(`${authoringCaseId(index)} — a ${TOKEN_TYPE_LABEL[type]} Token can be written through the modal`, async () => {
+    it(`${authoringCaseId(index)} — a ${TOKEN_TYPE_LABEL[type]} Token can be written through the editor`, async () => {
       await runTokensCase(async (harness) => {
         // Nothing is selected on the canvas throughout this file, which the
         // form requires: its fields are called `Name`, `Value`, `Font size`,
@@ -219,14 +223,14 @@ describe('editor tokens — authoring a Set and every type', () => {
   it('TOK-AUTH-019 — a Token cannot be written onto a path its Set already holds', async () => {
     await runTokensCase(async (harness) => {
       const form = await openNewTokenForm(harness, 'number');
-      await (await form.property('Value')).setValue('7');
-      await (await form.property('Name')).setValue(TAKEN_PATH);
+      await (await form.property('Value')).typeValue('7');
+      await (await form.property('Name')).typeValue(TAKEN_PATH);
 
       await waitForTokenFormAcceptsDraft(form, false);
 
       // …and it is the NAME being refused, not the draft: a path nobody holds
       // makes the very same form commit-able.
-      await (await form.property('Name')).setValue(FREE_PATH);
+      await (await form.property('Name')).typeValue(FREE_PATH);
       await waitForTokenFormAcceptsDraft(form, true);
 
       await cancelTokenForm(form);
@@ -244,10 +248,10 @@ describe('editor tokens — authoring a Set and every type', () => {
       const form = await openNewTokenForm(harness, 'number');
 
       // The value first, so the only thing missing is the name.
-      await (await form.property('Value')).setValue('7');
+      await (await form.property('Value')).typeValue('7');
       await waitForTokenFormAcceptsDraft(form, false);
 
-      await (await form.property('Name')).setValue(`number.${UNNAMED_LEAF}`);
+      await (await form.property('Name')).typeValue(`number.${UNNAMED_LEAF}`);
       await waitForTokenFormAcceptsDraft(form, true);
 
       await cancelTokenForm(form);
@@ -267,10 +271,10 @@ describe('editor tokens — authoring a Set and every type', () => {
       // so the name alone is not enough to commit it. That is the point of
       // opening empty: a number nobody chose saves just as cleanly as one
       // somebody did, and reads exactly like it afterwards.
-      await (await form.property('Name')).setValue(`number.${UNVALUED_LEAF}`);
+      await (await form.property('Name')).typeValue(`number.${UNVALUED_LEAF}`);
       await waitForTokenFormAcceptsDraft(form, false);
 
-      await (await form.property('Value')).setValue('7');
+      await (await form.property('Value')).typeValue('7');
       await waitForTokenFormAcceptsDraft(form, true);
 
       await cancelTokenForm(form);
@@ -310,7 +314,7 @@ describe('editor tokens — authoring a Set and every type', () => {
         CONSENT_ROW,
       );
 
-      await (await form.property('Name')).setValue(RENAMED_PATH);
+      await (await form.property('Name')).typeValue(RENAMED_PATH);
 
       // Renaming a Token that something points at is TWO acts, and the form
       // says so: it will move the Token, and it offers — separately, and by
