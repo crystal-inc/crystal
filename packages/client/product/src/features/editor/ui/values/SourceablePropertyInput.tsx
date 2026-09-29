@@ -350,7 +350,9 @@ export function SourceablePropertyInput({
         text: authoredSource,
         invalidSourcePolicy,
       });
-      setError(!result.ok);
+      // `no-op` means the text already matches the Property (a focus and
+      // blur with no edit) — nothing to write, and nothing invalid.
+      setError(!result.ok && result.error?.code !== 'no-op');
       return;
     }
     if (sceneTarget) {

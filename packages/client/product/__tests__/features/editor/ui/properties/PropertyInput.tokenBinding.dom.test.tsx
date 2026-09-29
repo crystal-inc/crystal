@@ -253,6 +253,16 @@ describe('PropertyInput — Token binding from the field', () => {
     expect(input.value).not.toContain('{');
   });
 
+  it('focusing and leaving a field without an edit reports no error', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    await user.click(screen.getByRole('textbox', { name: 'Width' }));
+    await user.tab();
+    await outlastBlurCommit();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(width(doc, rect.id)).toBe(100);
+  });
+
   it('a mixed field offers no create-from-value and copies nothing', async () => {
     const { doc, rect } = await setup();
     const user = renderWidth(doc, rect.id, true);
