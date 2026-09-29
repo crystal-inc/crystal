@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type RefObject } from 'react';
 import type { TokenId, TokenType, TokenValue } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
@@ -15,6 +15,8 @@ export type TokenEditorTarget =
       readonly onCreated:
         | ((token: { readonly name: string; readonly type: TokenType }) => void)
         | null;
+      /** Where focus goes when the editor closes; null = where it came from. */
+      readonly returnFocus: RefObject<HTMLElement | null> | null;
     }
   | {
       readonly mode: 'edit';
@@ -43,6 +45,7 @@ export interface TokenEditorController {
       readonly name: string;
       readonly type: TokenType;
     }) => void;
+    returnFocus?: RefObject<HTMLElement | null> | null;
   }) => Promise<void>;
   readonly openEdit: (input: {
     setId: string;
@@ -94,6 +97,7 @@ export function useTokenEditor(): TokenEditorController {
         anchor: input.anchor,
         value: input.value ?? null,
         onCreated: input.onCreated ?? null,
+        returnFocus: input.returnFocus ?? null,
       });
     },
     [settle],

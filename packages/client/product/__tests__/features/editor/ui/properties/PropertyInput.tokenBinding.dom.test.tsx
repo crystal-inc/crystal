@@ -72,6 +72,12 @@ function renderWidth(doc: WorkspaceDoc, nodeId: string, mixed = false) {
   return userEvent.setup();
 }
 
+/**
+ * The right-click focused the input; moving focus into the editor schedules its
+ * debounced blur-commit. A person naming the Token takes longer than that, so
+ * let it land before typing — as it would — instead of racing the bind.
+ */
+const outlastBlurCommit = () => act(() => new Promise((resolve) => setTimeout(resolve, 250)));
 const slot = () => screen.getByRole('button', { name: 'Token binding: Width' });
 const source = (doc: WorkspaceDoc, id: string) =>
   doc.getPages()[0]!.sceneGraph.getNode(id)?.components.valueSources?.sources['transform:width'];
@@ -213,6 +219,7 @@ describe('PropertyInput — Token binding from the field', () => {
     const editor = await screen.findByRole('dialog', { name: 'New Token' });
     expect((within(editor).getByLabelText('Value') as HTMLInputElement).value).toBe('100');
     await waitFor(() => expect(document.activeElement).toBe(within(editor).getByLabelText('Name')));
+    await outlastBlurCommit();
     await user.keyboard('size.custom');
     await user.click(within(editor).getByRole('button', { name: 'Create' }));
 
@@ -222,6 +229,28 @@ describe('PropertyInput — Token binding from the field', () => {
       source: '100',
     });
     expect(width(doc, rect.id)).toBe(100);
+  });
+
+  it('after Create token from value, focus returns to the label slot and the field shows the pill', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    const input = screen.getByRole('textbox', { name: 'Width' }) as HTMLInputElement;
+
+    await user.pointer({ keys: '[MouseRight]', target: input });
+    await user.click(await screen.findByRole('menuitem', { name: 'Create token from value' }));
+    const editor = await screen.findByRole('dialog', { name: 'New Token' });
+    await waitFor(() => expect(document.activeElement).toBe(within(editor).getByLabelText('Name')));
+    await outlastBlurCommit();
+    await user.keyboard('size.custom{Enter}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New Token' })).toBeNull());
+    await waitFor(() => expect(source(doc, rect.id)).toMatchObject({ source: '{size.custom}' }));
+    // Focus lands on the binding control, not the text input: the input would
+    // open in edit mode on the raw `{size.custom}` source instead of the pill.
+    await waitFor(() => expect(document.activeElement).toBe(slot()));
+    expect(slot().getAttribute('value')).toBe('size.custom');
+    expect(screen.getByRole('button', { name: 'Change token for Width' }).textContent).toBe('custom');
+    expect(input.value).not.toContain('{');
   });
 
   it('a mixed field offers no create-from-value and copies nothing', async () => {
@@ -249,6 +278,25 @@ describe('PropertyInput — Token binding from the field', () => {
     await waitFor(() => expect(source(doc, rect.id)).toBeUndefined());
     expect(width(doc, rect.id)).toBe(240);
     expect(slot().getAttribute('value')).toBe('unbound');
+  });
+
+  it('clicking the body of a short-named pill opens the picker and leaves the binding alone', async () => {
+    const { doc, rect } = await setup();
+    const user = renderWidth(doc, rect.id);
+    await user.click(slot());
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Token picker' })).getByRole('button', { name: 'size.lg' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Token picker' })).toBeNull());
+    const undoDepth = doc.undo.undoStackLength;
+
+    const open = screen.getByRole('button', { name: 'Change token for Width' });
+    expect(open.textContent).toBe('lg');
+    await user.click(open);
+
+    await screen.findByRole('dialog', { name: 'Token picker' });
+    expect(source(doc, rect.id)).toMatchObject({ source: '{size.lg}' });
+    expect(doc.undo.undoStackLength).toBe(undoDepth);
   });
 
   it('a bound read-only field shows the pill over a hidden idle number', async () => {

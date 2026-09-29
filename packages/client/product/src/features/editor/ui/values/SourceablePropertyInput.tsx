@@ -4,6 +4,7 @@ import {
   useState,
   type ComponentProps,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -80,6 +81,8 @@ interface SourceablePropertyInputProps {
   inputId?: string;
   /** Makes the label slot the field's Token binding control. */
   labelActivation?: DragLabelActivation;
+  /** The label slot's button, where the binding's create editor returns focus. */
+  labelTriggerRef?: Ref<HTMLButtonElement>;
   /** Drawn over the idle value (the bound Token's pill); hidden while editing or scrubbing. */
   valueOverlay?: ReactNode;
   /** Typing `{` as the first edit hands the field to its Token picker. */
@@ -205,6 +208,7 @@ export function SourceablePropertyInput({
   ariaLabel,
   inputId: suppliedInputId,
   labelActivation,
+  labelTriggerRef,
   valueOverlay,
   onTokenPickerRequest,
   editBinding,
@@ -476,6 +480,7 @@ export function SourceablePropertyInput({
                   : inputId
               }
               activation={labelActivation}
+              triggerRef={labelTriggerRef}
             >
               {label}
             </Input.DragLabel>

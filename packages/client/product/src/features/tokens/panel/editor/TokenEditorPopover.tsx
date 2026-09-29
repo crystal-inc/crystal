@@ -208,6 +208,11 @@ export function TokenEditorPopover({
         context={context}
         modal={false}
         initialFocus={nameRef}
+        returnFocus={
+          target.mode === 'create' && target.returnFocus !== null
+            ? target.returnFocus
+            : true
+        }
       >
         <div
           ref={setFloating}

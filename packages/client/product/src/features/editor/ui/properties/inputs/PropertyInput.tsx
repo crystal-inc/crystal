@@ -177,6 +177,7 @@ export function PropertyInput({
               activation || stringLabel === undefined ? undefined : inputId
             }
             activation={activation}
+            triggerRef={field.triggerRef}
           >
             {label}
           </Input.DragLabel>
@@ -216,6 +217,7 @@ export function PropertyInput({
       inputId={inputId}
       ariaLabel={ariaLabel}
       labelActivation={activation}
+      labelTriggerRef={field.triggerRef}
       valueOverlay={valueOverlay}
       onTokenPickerRequest={
         offersBinding ? () => field.openPicker(anchor()) : undefined
