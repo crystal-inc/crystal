@@ -36,6 +36,7 @@ import {
   toggleOnlyTokenSetStatus,
   waitForPropertyValue,
   waitForTokenBinding,
+  withTokenSetManager,
 } from './_tokensTestKit.ts';
 
 /**
@@ -337,14 +338,16 @@ describe('editor tokens — the Set cascade', () => {
 
       await activateTokenThemes(harness, ['Full']);
 
-      // The row says so itself: nobody touched the pill, and it now reads
-      // Enabled because the active Theme decides, and the hand-set fallback
-      // only decides while no Theme does.
-      await waitForUniqueByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        `Set status: ${TOKEN_SET_STATUS_LABEL.enabled}`,
-      );
+      // The row inside Manage sets says so itself: nobody touched the pill,
+      // and it now reads Enabled because the active Theme decides, and the
+      // hand-set fallback only decides while no Theme does.
+      await withTokenSetManager(harness, async () => {
+        await waitForUniqueByAccessibleName(
+          harness.target,
+          harness.automationProfile,
+          `Set status: ${TOKEN_SET_STATUS_LABEL.enabled}`,
+        );
+      });
 
       await applyToken(harness, THEMED.path);
 
