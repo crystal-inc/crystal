@@ -1,12 +1,14 @@
 /** Canonical Token store file import/export boundary. */
 
 import {
-  prepareStandardTokenStoreImport,
-  prepareTokenStoreImport,
   serializeTokenStore,
   type TokenStoreImportMode,
 } from '@repo/engine/tokens';
-import { importTokenStore, type WorkspaceDoc } from '@repo/workspace';
+import {
+  importTokenStore,
+  prepareWorkspaceTokenStoreImport,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { saveFile } from '@/platform/saveFile';
 import { TOKEN_GEOMETRY_PROPAGATION } from '@/features/editor/core/tokens/tokenGeometryPropagation';
 import {
@@ -70,15 +72,21 @@ export interface TokenImportPreview {
   readonly notices: readonly string[];
 }
 
-/** Preflight both modes against the live store. Pure: nothing is written. */
+/**
+ * Preflight both modes against the live workspace. Pure: nothing is written.
+ * It runs the SAME preflight the commit runs (`prepareWorkspaceTokenStoreImport`),
+ * so a mode offered here is a mode the commit accepts.
+ */
 export function previewTokenImport(
   doc: WorkspaceDoc,
   file: ImportableTokenFile,
 ): TokenImportPreview {
   const prepare = (mode: TokenStoreImportMode) =>
-    file.format === 'native'
-      ? prepareTokenStoreImport(doc.tokenStore, file.input, mode)
-      : prepareStandardTokenStoreImport(doc.tokenStore, file.input, mode);
+    prepareWorkspaceTokenStoreImport(doc, {
+      format: file.format,
+      mode,
+      input: file.input,
+    });
   const append = prepare('append');
   const replace = prepare('replace');
   const check = (result: typeof append): ImportModeCheck =>
