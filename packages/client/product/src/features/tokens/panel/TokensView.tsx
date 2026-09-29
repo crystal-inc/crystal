@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTokenSets } from '@/features/editor/core/tokens';
-import { useTokenImportPicker } from '../shared/hooks';
+import { useTokenImportFlow } from '../shared/hooks';
 import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
 import { TokensEmptyState } from './empty/TokensEmptyState';
 import { TokenEditorPopover } from './editor/TokenEditorPopover';
@@ -22,7 +22,7 @@ export function TokensView() {
   const [query, setQuery] = useState('');
   const [themesOpen, setThemesOpen] = useState(false);
   const tokenSets = useTokenSets();
-  const importPicker = useTokenImportPicker();
+  const importFlow = useTokenImportFlow();
   const hasTokens = [...tokenSets.values()].some((set) => set.tokens.size > 0);
 
   return (
@@ -54,7 +54,7 @@ export function TokensView() {
             onCreate={(anchor) =>
               editor.openCreate({ type: null, prefix: null, anchor })
             }
-            onImport={importPicker.open}
+            onImport={importFlow.begin}
           />
         )}
       </section>
@@ -70,6 +70,7 @@ export function TokensView() {
         onClose={() => setThemesOpen(false)}
       />
       {listActions.confirmDialog}
+      {importFlow.dialog}
     </div>
   );
 }

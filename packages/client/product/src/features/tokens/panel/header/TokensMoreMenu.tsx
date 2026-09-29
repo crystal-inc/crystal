@@ -9,7 +9,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { TokenSetJsonModal } from '@/features/tokens/json/components/TokenSetJsonModal';
 import { ManageTokenThemesModal } from '@/features/tokens/themes/components/ManageTokenThemesModal';
 import { exportTokens } from '../../shared/operations/importExport';
-import { useTokenImportPicker } from '../../shared/hooks';
+import { useTokenImportFlow } from '../../shared/hooks';
 import { ManageSetsDialog } from '../manage/ManageSetsDialog';
 
 type Anchor = { x: number; y: number };
@@ -19,13 +19,13 @@ type Anchor = { x: number; y: number };
  * — Import, Export, JSON view — and the temporary homes of Set and Theme
  * management until the Table view ships.
  *
- * Import and Export run the product's one import path and one export path.
+ * Import and Export run the product's one import flow and one export path.
  * JSON view shows the Set the list is narrowed to, else the Set last authored
  * into — the same answer the list itself gives.
  */
 export function TokensMoreMenu() {
   const doc = useWorkspaceDoc();
-  const importPicker = useTokenImportPicker();
+  const importFlow = useTokenImportFlow();
   const { activeSetId } = useActiveTokenSet();
   const { filterSetId } = useTokenSetFilter();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -51,7 +51,7 @@ export function TokensMoreMenu() {
           <MoreHorizontal aria-hidden size={14} />
         </ContextMenu.ButtonTrigger>
         <ContextMenu.Content>
-          <ContextMenu.Item onSelect={importPicker.open}>Import</ContextMenu.Item>
+          <ContextMenu.Item onSelect={importFlow.begin}>Import</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => void exportTokens(doc)}>
             Export
           </ContextMenu.Item>
@@ -79,6 +79,7 @@ export function TokensMoreMenu() {
         anchor={setsAnchor}
         onClose={() => setSetsOpen(false)}
       />
+      {importFlow.dialog}
     </div>
   );
 }
