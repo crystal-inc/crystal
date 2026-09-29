@@ -128,6 +128,7 @@ interface ContextOptions {
   dropTargetFrameId?: string | null;
   /** A complete selection, for the targets `nodeSelection` cannot express. */
   selection?: RendererSceneSelection;
+  editingPathId?: string | null;
 }
 
 const EMPTY_COMPONENT_INDEX: ComponentIndexReader = {
@@ -168,7 +169,7 @@ function makeContext(
       activeSubTool: opts.activeTool ?? 'move',
     }),
     getTheme: () => ({ theme: 'light', selectionColor: 0x0000ffff }),
-    getEditingPathId: () => null,
+    getEditingPathId: () => opts.editingPathId ?? null,
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
@@ -209,6 +210,89 @@ function makeContext(
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
   };
 }
+
+describe('ChromeProducer — path edit projection', () => {
+  it('draws the projected anchor while a vertex drag previews an uncommitted path', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createTestNode('path', {
+      transform: { x: 100, y: 200, width: 100, height: 100, rotation: 0 },
+      path: {
+        fillRule: 'nonzero',
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    graph.addNode(path);
+    const context = makeContext({}, { graph, editingPathId: path.id });
+    const producer = new ChromeProducer(context);
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+
+    const owner = context.localScene.forOwner('vertex-drag');
+    owner.overrideNode(path.id, {
+      path: {
+        subPaths: [
+          {
+            closed: false,
+            vertices: [
+              {
+                x: 30,
+                y: 40,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(
+      graph.getNode(path.id)!.components.path!.subPaths[0]!.vertices[0],
+    ).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 130,
+      ay: 240,
+    });
+
+    owner.clear();
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+
+    const transformOwner = context.localScene.forOwner('transform-preview');
+    transformOwner.overrideNode(path.id, {
+      transform: { x: 150, y: 250, width: 100, height: 100, rotation: 0 },
+    });
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 150,
+      ay: 250,
+    });
+    transformOwner.clear();
+    expect(producer.build().pathVertices[0]).toMatchObject({
+      ax: 100,
+      ay: 200,
+    });
+  });
+});
 
 describe('ChromeProducer — live Auto Layout selection', () => {
   it.each(['padding', 'gap'] as const)(

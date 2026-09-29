@@ -502,7 +502,7 @@ export class ChromeProducer {
 
     const pathEditVertices = collectPathEditChrome({
       editingPathId,
-      graph,
+      graph: resolvedGraph,
       presence,
       worldTransformCache: wtc,
     });
