@@ -70,6 +70,7 @@ export const TOKENS_SPECS = [
   'specs/editor/tokens/tokens.persistence.e2e.ts',
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
+  'specs/editor/tokens/tokens.table.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',
 ] as const;
 

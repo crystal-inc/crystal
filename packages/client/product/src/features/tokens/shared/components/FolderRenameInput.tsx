@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ParseResult } from '@repo/ui-kit/hooks';
 
 interface FolderRenameInputProps {
@@ -14,6 +14,16 @@ interface FolderRenameInputProps {
   onCommit: (newPath: string) => Promise<boolean>;
   /** Fires when the user presses Escape — parent should tear down editing. */
   onCancel: () => void;
+  /** Accessible name of the field. Default "New name". */
+  label?: string;
+  /** Shown when `onCommit` resolves false. Default "Could not rename group". */
+  failureMessage?: string;
+  /**
+   * A field that NAMES something new: leaving it empty abandons the creation
+   * (`onCancel`) instead of holding the field open with an error. A rename
+   * keeps the error — its thing already exists.
+   */
+  cancelWhenBlurredEmpty?: boolean;
 }
 
 const defaultParse = (input: string): ParseResult<string> => ({
@@ -32,6 +42,9 @@ export function FolderRenameInput({
   parse = defaultParse,
   onCommit,
   onCancel,
+  label = 'New name',
+  failureMessage = 'Could not rename group',
+  cancelWhenBlurredEmpty = false,
 }: FolderRenameInputProps) {
   const [draft, setDraft] = useState(currentPath);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +52,7 @@ export function FolderRenameInput({
   const savingRef = useRef(false);
   const failedDraftRef = useRef<string | null>(null);
   const skipBlur = useRef(false);
+  const errorId = useId();
 
   const commit = async () => {
     if (savingRef.current || failedDraftRef.current === draft) return;
@@ -54,46 +68,58 @@ export function FolderRenameInput({
     setSaving(false);
     if (!succeeded) {
       failedDraftRef.current = draft;
-      setError('Could not rename group');
+      setError(failureMessage);
     }
   };
+  // The reason is DESCRIBED by the field, never part of its name: inside the
+  // label it would rename the field the moment a name is refused.
   return (
-    <label className="flex flex-col gap-0.5 w-full pr-3 py-1 text-label">
-      <span className="sr-only">New name</span>
-      <input
-        autoFocus
-        onFocus={(e) => e.currentTarget.select()}
-        value={draft}
-        readOnly={saving}
-        onChange={(e) => {
-          setDraft(e.currentTarget.value);
-          failedDraftRef.current = null;
-          if (error) setError(null);
-        }}
-        onBlur={() => {
-          if (skipBlur.current) {
-            skipBlur.current = false;
-            return;
-          }
-          void commit();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
+    <div className='flex flex-col gap-0.5 w-full pr-3 py-1 text-label'>
+      <label className='flex'>
+        <span className='sr-only'>{label}</span>
+        <input
+          autoFocus
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          onFocus={(e) => e.currentTarget.select()}
+          value={draft}
+          readOnly={saving}
+          onChange={(e) => {
+            setDraft(e.currentTarget.value);
+            failedDraftRef.current = null;
+            if (error) setError(null);
+          }}
+          onBlur={() => {
+            if (skipBlur.current) {
+              skipBlur.current = false;
+              return;
+            }
+            if (cancelWhenBlurredEmpty && draft.trim() === '') {
+              onCancel();
+              return;
+            }
             void commit();
-          }
-          if (e.key === 'Escape') {
-            skipBlur.current = true;
-            onCancel();
-          }
-        }}
-        className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
-          error ? 'ring-1 ring-red-400/50' : ''
-        }`}
-      />
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void commit();
+            }
+            if (e.key === 'Escape') {
+              skipBlur.current = true;
+              onCancel();
+            }
+          }}
+          className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
+            error ? 'ring-1 ring-[var(--danger)]' : ''
+          }`}
+        />
+      </label>
       {error && (
-        <span className="px-1 text-caption text-red-400/80">{error}</span>
+        <span id={errorId} className='px-1 text-caption text-danger'>
+          {error}
+        </span>
       )}
-    </label>
+    </div>
   );
 }
