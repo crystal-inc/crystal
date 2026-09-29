@@ -1,4 +1,5 @@
 import type { TokenSetStatus } from '@repo/engine/tokens';
+import type { ReactNode } from 'react';
 import { Search } from '@repo/ui-kit/icons';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
@@ -26,13 +27,18 @@ function setOptionLabel(name: string, status: TokenSetStatus | undefined): strin
   return suffix === null ? name : `${name} · ${suffix}`;
 }
 
-/** Search across Sections, and narrow the list to one Set (spec §4.1.4). */
+/**
+ * Search across Sections, and narrow the list to one Set (spec §4.1.4); the
+ * row's primary action rides at its end.
+ */
 export function TokenSearchRow({
   query,
   onQueryChange,
+  action,
 }: {
   readonly query: string;
   readonly onQueryChange: (query: string) => void;
+  readonly action?: ReactNode;
 }) {
   const sets = useOrderedSets();
   const statuses = useSetStatuses();
@@ -66,8 +72,9 @@ export function TokenSearchRow({
           })),
         ]}
         aria-label='Set filter'
-        className='w-[118px] shrink-0'
+        className='w-[118px] min-w-0 shrink'
       />
+      {action}
     </div>
   );
 }
