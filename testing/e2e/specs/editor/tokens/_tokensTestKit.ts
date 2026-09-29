@@ -765,7 +765,7 @@ const MORE_TYPES = 'More';
 const SET_FILTER = 'Set filter';
 const MORE_MENU = 'More token options';
 const MANAGE_SETS = 'Manage sets';
-const CLOSE_MANAGE_SETS = 'Close Manage Sets';
+const CLOSE_MANAGE_SETS = 'Close Manage sets';
 const MANAGE_THEMES = 'Manage themes';
 
 /** How the Token editor names itself, per what it is doing. */

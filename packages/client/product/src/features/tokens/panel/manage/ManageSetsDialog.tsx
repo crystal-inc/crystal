@@ -61,7 +61,7 @@ export function ManageSetsDialog({
           </span>
           <button
             type='button'
-            aria-label='Close Manage Sets'
+            aria-label='Close Manage sets'
             onClick={onClose}
             className='flex h-5 w-5 items-center justify-center rounded-md text-foreground-muted hover:bg-surface-hover'
           >

@@ -2,7 +2,7 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 
-type TokensViewMode = 'lista' | 'tabela';
+type TokensViewMode = 'list' | 'table';
 
 /** List | Table (Table ships in stage 3) and the primary "+ Token". */
 export function TokensToolbar({
@@ -14,12 +14,12 @@ export function TokensToolbar({
     <div className='flex items-center justify-between gap-2'>
       <div role='group' aria-label='View' className='w-[148px]'>
         <SegmentedControl<TokensViewMode>
-          value='lista'
+          value='list'
           onChange={() => undefined}
           options={[
-            { value: 'lista', content: 'List' },
+            { value: 'list', content: 'List' },
             {
-              value: 'tabela',
+              value: 'table',
               content: 'Table',
               disabled: true,
               title: 'Coming soon',
