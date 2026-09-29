@@ -113,6 +113,15 @@ async function waitFor(url: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  const hosted = process.argv.includes('--hosted');
+  if (hosted) {
+    const apiUrl = process.env.VITE_API_URL;
+    if (!apiUrl || new URL(apiUrl).protocol !== 'https:') {
+      throw new Error(
+        'Hosted dev requires an HTTPS VITE_API_URL in apps/native/hosted.env.',
+      );
+    }
+  }
   const links = spawnSync('bash', ['scripts/ensure-links.sh'], {
     cwd: root,
     stdio: 'inherit',
@@ -125,6 +134,9 @@ async function main(): Promise<void> {
     parseSlotArgument(process.argv.slice(2)),
   );
   const stackEnv = devStackEnv(stack);
+  const childEnv = hosted
+    ? { ...stackEnv, VITE_NATIVE_LOCAL_AI: 'false' }
+    : stackEnv;
   const configPath = resolve(root, 'apps/native/src-tauri/tauri.conf.json');
   const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
     identifier?: unknown;
@@ -134,8 +146,18 @@ async function main(): Promise<void> {
   }
   nativeAppIdentifier = nativeDevIdentifier(stack, config.identifier);
   console.log(
-    `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
+    hosted
+      ? `[native:dev:hosted] slot ${stack.slot} · API ${process.env.VITE_API_URL} · frontend :${stack.nativePort} · app "${stack.nativeAppName}". Ctrl+C stops this session.`
+      : `${describeDevStack(stack, 'native')}. Ctrl+C stops this session.`,
   );
+
+  if (hosted) {
+    start('pnpm', ['--filter', 'native', 'dev:macos'], childEnv);
+    await waitFor(stack.nativeOrigin);
+    if (!stopping)
+      start('pnpm', ['--filter', 'native', 'dev:native'], childEnv);
+    return;
+  }
 
   const privateLauncher = 'apps/server/local/native-dev.sh';
   if (existsSync(resolve(root, privateLauncher))) {

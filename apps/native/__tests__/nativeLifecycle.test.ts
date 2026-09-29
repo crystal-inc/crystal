@@ -48,6 +48,63 @@ describe('native lifecycle', () => {
     );
   });
 
+  it('registers the hosted server callback on a separate dev app', async () => {
+    const steps: NativeProcessStep[] = [];
+    const files: string[] = [];
+    await runNativeLifecycle('dev', {
+      repoRoot: '/workspace/crystal',
+      readFile: readNativeFile,
+      env: {
+        ...devStackEnv(devStack(0)),
+        VITE_NATIVE_AUTH_SCHEME: 'crystal-auth',
+        VITE_NATIVE_LOCAL_AI: 'false',
+      },
+      worktreeLabel: () => 'hosted',
+      waitForDevServer: async () => {},
+      tmpDirectory: '/tmp',
+      signingIdentities: () => '1) ABCDEF "Crystal Local Development"',
+      uniqueId: () => 'test-hosted-install',
+      exists: () => false,
+      remove: () => {},
+      makeDirectory: () => {},
+      writeFile: (path, content) => files.push(`${path}: ${content}`),
+      copy: () => {},
+      rename: () => {},
+      run: async (step) => {
+        if (
+          step.args.includes('build:local-ai') ||
+          step.args.includes('prepare:local-ai')
+        )
+          throw new Error('Hosted dev must not build the local AI helper');
+        steps.push(step);
+      },
+    });
+    const build = steps.find(
+      (step) => step.command === 'cargo' && step.args.includes('build'),
+    );
+    expect(build).toBeDefined();
+    expect(JSON.parse(build!.args.at(-1)!)).toMatchObject({
+      identifier: 'com.crystal.design.dev.s0',
+      bundle: { resources: { 'resources/local-ai': null } },
+      plugins: { 'deep-link': { desktop: { schemes: ['crystal-auth'] } } },
+    });
+    expect(
+      steps.some((step) => step.args.includes('refreshLocalAiManifest.ts')),
+    ).toBe(false);
+    expect(
+      steps.some((step) =>
+        step.args.some((arg) => arg.endsWith('/local-ai/bin/node')),
+      ),
+    ).toBe(false);
+    expect(
+      files.some(
+        (file) =>
+          file.includes('/Info.plist:') &&
+          file.includes('<string>crystal-auth</string>'),
+      ),
+    ).toBe(true);
+  });
+
   it('loads the live Vite frontend inside the signed dev-stack slot app', async () => {
     const steps: NativeProcessStep[] = [];
     const files: string[] = [];
@@ -97,6 +154,7 @@ describe('native lifecycle', () => {
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
+          'run',
           'build:local-ai',
         ],
         cwd: '/workspace/crystal',
@@ -360,6 +418,7 @@ describe('native lifecycle', () => {
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
+          'run',
           'build:local-ai',
         ],
         cwd: '/workspace/crystal',
@@ -544,6 +603,7 @@ describe('native lifecycle', () => {
         args: [
           '--dir',
           '/workspace/crystal/.private/crystal-server/apps/server',
+          'run',
           'build:local-ai',
         ],
         cwd: '/workspace/crystal',

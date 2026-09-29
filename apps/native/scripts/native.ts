@@ -15,6 +15,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   currentDevStack,
+  nativeDevAuthScheme,
   nativeDevIdentifier,
   type DevStack,
 } from '../../../scripts/dev-stack.ts';
@@ -261,6 +262,7 @@ async function signMacosApp(
   tauriRoot: string,
   run: (step: NativeProcessStep) => Promise<void>,
   identity = '-',
+  includeLocalAi = true,
 ): Promise<void> {
   const pluginHostBundlePath = join(
     appBundlePath,
@@ -297,26 +299,34 @@ async function signMacosApp(
     ],
     cwd: tauriRoot,
   });
-  await run({
-    command: 'codesign',
-    args: [
-      '--force',
-      '--sign',
-      identity,
-      join(appBundlePath, 'Contents', 'Resources', 'local-ai', 'bin', 'node'),
-    ],
-    cwd: tauriRoot,
-  });
-  await run({
-    command: process.execPath,
-    args: [
-      '--import',
-      'tsx',
-      join(repoRoot, 'apps', 'native', 'scripts', 'refreshLocalAiManifest.ts'),
-      appBundlePath,
-    ],
-    cwd: tauriRoot,
-  });
+  if (includeLocalAi) {
+    await run({
+      command: 'codesign',
+      args: [
+        '--force',
+        '--sign',
+        identity,
+        join(appBundlePath, 'Contents', 'Resources', 'local-ai', 'bin', 'node'),
+      ],
+      cwd: tauriRoot,
+    });
+    await run({
+      command: process.execPath,
+      args: [
+        '--import',
+        'tsx',
+        join(
+          repoRoot,
+          'apps',
+          'native',
+          'scripts',
+          'refreshLocalAiManifest.ts',
+        ),
+        appBundlePath,
+      ],
+      cwd: tauriRoot,
+    });
+  }
   await run({
     command: 'codesign',
     args: ['--force', '--sign', identity, appBundlePath],
@@ -387,6 +397,7 @@ export async function runNativeLifecycle(
       args: [
         '--dir',
         join(repoRoot, '.private', 'crystal-server', 'apps', 'server'),
+        'run',
         'build:local-ai',
       ],
       cwd: repoRoot,
@@ -483,11 +494,14 @@ export async function runNativeLifecycle(
     throw new Error(`Unsupported native lifecycle mode: ${mode}`);
   }
   const stack = currentDevStack(deps.env ?? process.env);
+  const includeLocalAi =
+    (deps.env ?? process.env).VITE_NATIVE_LOCAL_AI !== 'false';
   const tauriConfig = readNativeTauriConfig(repoRoot, readFile);
   const profile = createNativeDevProfile(
     stack,
     requireCanonicalIdentifier(tauriConfig.identifier),
   );
+  const authScheme = nativeDevAuthScheme(stack, deps.env ?? process.env);
   const windowTitle = `${profile.appName} · ${(deps.worktreeLabel ?? (() => gitWorktreeLabel(repoRoot)))()}`;
   const windows = tauriConfig.app?.windows?.map((window) =>
     window.label === 'main' ? { ...window, title: windowTitle } : window,
@@ -523,7 +537,7 @@ export async function runNativeLifecycle(
   makeDirectory(stagingDirectory);
   writeFile(
     infoPlistPath,
-    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleName</key><string>${profile.appName}</string><key>CFBundleDisplayName</key><string>${profile.appName}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${profile.authScheme}</string><key>CFBundleURLSchemes</key><array><string>${profile.authScheme}</string></array></dict></array></dict></plist>\n`,
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleName</key><string>${profile.appName}</string><key>CFBundleDisplayName</key><string>${profile.appName}</string><key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>${authScheme}</string><key>CFBundleURLSchemes</key><array><string>${authScheme}</string></array></dict></array></dict></plist>\n`,
   );
   await prepareFrontend();
   await (
@@ -538,7 +552,7 @@ export async function runNativeLifecycle(
       stack.nativeOrigin,
     ),
   );
-  await prepareLocalAi();
+  if (includeLocalAi) await prepareLocalAi();
   remove(sourceBundlePath);
   await deps.run({
     command: 'cargo',
@@ -554,9 +568,15 @@ export async function runNativeLifecycle(
         mainBinaryName: profile.appName,
         build: { devUrl: null, frontendDist: frontendDirectory },
         ...(windows === undefined ? {} : { app: { windows } }),
-        bundle: { macOS: { infoPlist: infoPlistPath } },
+        bundle: {
+          macOS: { infoPlist: infoPlistPath },
+          // JSON Merge Patch removes the macOS resource from tauri.macos.conf.json.
+          ...(!includeLocalAi
+            ? { resources: { 'resources/local-ai': null } }
+            : {}),
+        },
         plugins: {
-          'deep-link': { desktop: { schemes: [profile.authScheme] } },
+          'deep-link': { desktop: { schemes: [authScheme] } },
         },
       }),
     ],
@@ -582,6 +602,7 @@ export async function runNativeLifecycle(
       tauriRoot,
       deps.run,
       DEV_SIGNING_IDENTITY,
+      includeLocalAi,
     );
     await deps.run({
       command: 'swift',

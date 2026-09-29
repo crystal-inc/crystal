@@ -18,7 +18,11 @@ async function startNativeApp(): Promise<void> {
 
   const platform = await invoke<string>('host_platform');
   const cleanupHost = installClientHost(
-    createNativeHost({ enableLocalAi: platform === 'macos' }),
+    createNativeHost({
+      enableLocalAi:
+        platform === 'macos' &&
+        import.meta.env.VITE_NATIVE_LOCAL_AI !== 'false',
+    }),
   );
   import.meta.hot?.dispose(cleanupHost);
 
