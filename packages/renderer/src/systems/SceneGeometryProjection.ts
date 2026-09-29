@@ -50,6 +50,8 @@ import {
   buildGeometryDependencyGraph,
   planGeometryWorklist,
   stableCyclePath,
+  type GeometryDependencyGraph,
+  type GeometryDependencyIndex,
   type GeometryInvalidationFact,
   type GeometryQuantityRef,
 } from './sceneGeometry/dependencyGraph';
@@ -97,6 +99,21 @@ function instanceResolutionRejection(
 
 function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function hasFullTasks(
+  graph: GeometryDependencyIndex | GeometryDependencyGraph,
+): graph is GeometryDependencyGraph {
+  return Array.isArray((graph as Partial<GeometryDependencyGraph>).tasks);
+}
+
+function fullTasks(
+  graph: GeometryDependencyIndex | GeometryDependencyGraph,
+): readonly GeometryQuantityRef[] {
+  if (!hasFullTasks(graph)) {
+    throw new Error('Full geometry projection requires a full dependency graph');
+  }
+  return graph.tasks;
 }
 
 function canonicalGeometryValue(value: unknown): unknown {
@@ -152,6 +169,7 @@ function factsForAffectedIds(
 export function geometryInvalidationsForDirty(
   graph: SceneGraphLike,
   dirty: DirtyFlags | undefined,
+  allowTranslation = false,
 ): readonly GeometryInvalidationFact[] | undefined {
   if (!dirty || dirty.nodes.has(ALL_SENTINEL)) return undefined;
   if (dirty.nodes.size === 0) return undefined;
@@ -193,6 +211,15 @@ export function geometryInvalidationsForDirty(
           );
           break;
         case 'transform':
+          if (
+            allowTranslation &&
+            touched.size === 1 &&
+            dirty.transformPositionOnly?.get(nodeId) === true &&
+            graph.getNode(nodeId)?.parentId == null
+          ) {
+            add(nodeId, ['final-transform'], 'translation');
+            break;
+          }
           add(
             nodeId,
             [
@@ -395,6 +422,7 @@ export class SceneGeometryProjection {
   project(
     read: GeometryReadView,
     options: GeometryProjectionOptions = {},
+    preparedGraph?: GeometryDependencyGraph | GeometryDependencyIndex,
   ): GeometryProjectionResult {
     const textLayoutMetrics =
       this.textLayoutMetrics === undefined
@@ -420,8 +448,15 @@ export class SceneGeometryProjection {
             options.invalidatedIds.length > 0
           ? options.invalidatedIds
           : undefined;
+    const reusableGraph =
+      options.maxTasks === undefined &&
+      (options.invalidations !== undefined ||
+        (preparedGraph !== undefined && hasFullTasks(preparedGraph)))
+        ? preparedGraph
+        : undefined;
     const shouldDiscoverScope =
-      seedNodeIds !== undefined || options.maxTasks !== undefined;
+      reusableGraph === undefined &&
+      (seedNodeIds !== undefined || options.maxTasks !== undefined);
     const scope = shouldDiscoverScope
       ? geometryGraphScope(read, seedNodeIds, options.maxTasks)
       : undefined;
@@ -442,11 +477,9 @@ export class SceneGeometryProjection {
         stageDurations: NO_STAGE_TIMINGS,
       };
     }
-    const dependencyGraph = buildGeometryDependencyGraph(
-      read,
-      compareIds,
-      scope?.rootIds,
-    );
+    const dependencyGraph =
+      reusableGraph ??
+      buildGeometryDependencyGraph(read, compareIds, scope?.rootIds);
     const worklist =
       options.invalidations !== undefined
         ? planGeometryWorklist(
@@ -456,7 +489,7 @@ export class SceneGeometryProjection {
           )
         : options.invalidatedIds === undefined ||
             options.invalidatedIds.length === 0
-          ? dependencyGraph.tasks
+          ? fullTasks(dependencyGraph)
           : planGeometryWorklist(
               dependencyGraph,
               factsForAffectedIds(
@@ -789,6 +822,8 @@ export class SceneGeometrySystem implements EngineSystem {
   private version = -1;
   private geometryDeferred = false;
   private readonly cacheScope = createCacheScope();
+  private dependencyGraph: GeometryDependencyGraph | GeometryDependencyIndex | null = null;
+  private dependencyStructuralVersion: number | undefined;
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
@@ -814,6 +849,8 @@ export class SceneGeometrySystem implements EngineSystem {
     this.cacheScope.own(() => {
       this.previousContainerSizes.clear();
       this.constraintTokens.clear();
+      this.dependencyGraph = null;
+      this.dependencyStructuralVersion = undefined;
     });
   }
 
@@ -868,7 +905,40 @@ export class SceneGeometrySystem implements EngineSystem {
     const invalidations =
       this.version < 0 || this.geometryDeferred
         ? undefined
-        : geometryInvalidationsForDirty(graph, dirty);
+        : geometryInvalidationsForDirty(
+            graph,
+            dirty,
+            !dirty?.editing &&
+              !dirty?.tokens &&
+              !dirty?.viewport &&
+              this.dependencyStructuralVersion !== undefined &&
+              this.dependencyStructuralVersion === graph.getStructuralVersion?.(),
+          );
+    // Geometry dependencies follow topology, text membership, Flex configuration,
+    // and child participation. A transform-only edit changes none of those, so
+    // keep the same graph across drag commits instead of rebuilding every task
+    // and edge for the entire scene. Any imprecise or other component change
+    // fails closed to a fresh graph.
+    const preservesDependencies =
+      this.dependencyGraph !== null &&
+      invalidations !== undefined &&
+      this.dependencyStructuralVersion !== undefined &&
+      this.dependencyStructuralVersion === graph.getStructuralVersion?.() &&
+      !this.geometryDeferred &&
+      dirty !== undefined &&
+      dirty.nodes.size > 0 &&
+      !dirty.nodes.has(ALL_SENTINEL) &&
+      [...dirty.nodes].every((id) => {
+        const touches = dirty.nodeTouches.get(id);
+        return touches?.size === 1 && touches.has('transform');
+      });
+    if (!preservesDependencies) {
+      this.dependencyGraph = buildGeometryDependencyGraph(
+        graphGeometryRead(readGraph),
+        compareCodeUnits,
+      );
+      this.dependencyStructuralVersion = graph.getStructuralVersion?.();
+    }
     const editingNodeId = this.context.state.getEditingState().nodeId;
     const result = this.projection.project(graphGeometryRead(readGraph), {
       ...(invalidations === undefined ? {} : { invalidations }),
@@ -882,7 +952,17 @@ export class SceneGeometrySystem implements EngineSystem {
             },
           }
         : {}),
-    });
+    }, this.dependencyGraph ?? undefined);
+    // The full task vector is only needed when projecting an entire scene.
+    // Incremental planning uses node/order indexes and edges; retaining a
+    // million redundant task objects would cost ~48 MiB on a 100k-node scene.
+    if (this.dependencyGraph && hasFullTasks(this.dependencyGraph)) {
+      this.dependencyGraph = {
+        outgoing: this.dependencyGraph.outgoing,
+        depthByNodeId: this.dependencyGraph.depthByNodeId,
+        documentOrderByNodeId: this.dependencyGraph.documentOrderByNodeId,
+      };
+    }
     this.diagnostics = result.diagnostics;
     this.frameStats = {
       patches: result.patches.size,
@@ -940,6 +1020,8 @@ export class SceneGeometrySystem implements EngineSystem {
 
   private rebind(graph: SceneGraphLike): void {
     this.graph = graph;
+    this.dependencyGraph = null;
+    this.dependencyStructuralVersion = undefined;
     this.previousContainerSizes = this.captureContainerSizes(
       this.geometryReadGraph(graph),
     );

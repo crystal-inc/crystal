@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import {
+  concatAffine,
+  mapAffinePoint,
+  transformAffine,
+} from '@repo/engine/geometry';
 import { createNode } from '@repo/engine/nodes';
 import { projectAutoFitContainer } from '../../../src/rendering/helpers/autoFit';
 
@@ -24,6 +29,25 @@ function componentSet(variantCount: number) {
 }
 
 describe('projectAutoFitContainer', () => {
+  it('hugs the rotated variant box rather than its unrotated dimensions', () => {
+    const { set, variants } = componentSet(1);
+    variants[0]!.components.transform = {
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+      rotation: 90,
+    };
+    const projection = projectAutoFitContainer(set, variants);
+    expect(projection?.transform).toMatchObject({
+      x: 25,
+      y: -25,
+      width: 50,
+      height: 100,
+    });
+    expect(projection?.childOffset).toEqual({ x: 25, y: -25 });
+  });
+
   it('hugs a lone variant with no padding, so the set box IS the variant box', () => {
     // Load-bearing beyond presentation: it makes "a set whose box coincides
     // exactly with its child" a reachable document state, which every rule that
@@ -45,6 +69,42 @@ describe('projectAutoFitContainer', () => {
     // Union is 200x260; 20 units on every side make it 240x300.
     expect(projection?.transform).toMatchObject({ width: 240, height: 300 });
     expect(projection?.childOffset).toEqual({ x: 0, y: 0 });
+  });
+
+  it('preserves child placement while refitting a rotated and mirrored container', () => {
+    const { set, variants } = componentSet(1);
+    set.components.transform = {
+      x: 100,
+      y: 80,
+      width: 400,
+      height: 300,
+      rotation: 30,
+      skew: -20,
+      flipHorizontal: true,
+    };
+    const child = variants[0]!;
+    const before = concatAffine(
+      transformAffine(set.components.transform),
+      transformAffine(child.components.transform),
+    );
+    const projection = projectAutoFitContainer(set, variants)!;
+    const after = concatAffine(
+      transformAffine(projection.transform),
+      transformAffine({
+        ...child.components.transform,
+        x: child.components.transform.x - projection.childOffset.x,
+        y: child.components.transform.y - projection.childOffset.y,
+      }),
+    );
+    for (const point of [
+      { x: 0, y: 0 },
+      { x: 200, y: 100 },
+    ]) {
+      const oldPoint = mapAffinePoint(before, point);
+      const newPoint = mapAffinePoint(after, point);
+      expect(newPoint.x).toBeCloseTo(oldPoint.x, 9);
+      expect(newPoint.y).toBeCloseTo(oldPoint.y, 9);
+    }
   });
 
   it('fails closed instead of publishing non-finite container geometry', () => {

@@ -2,7 +2,7 @@
  * A scenario script, as data. Every step carries a `phase` label — the axis a caller groups
  * counters by. It is NOT an id: nothing requires it unique within a script.
  */
-export type Step =
+export type Step = (
   | {
       kind: 'pointer';
       phase: string;
@@ -44,13 +44,16 @@ export type Step =
       subTool?: string;
     }
   | { kind: 'idle'; phase: string; frames: number }
-  | { kind: 'settle'; phase: string; maxFrames: number };
+  | { kind: 'settle'; phase: string; maxFrames: number }
+) & {
+  /** Fail the script on its declared scene if it stopped exercising the intended selection. */
+  expectSelectionCount?: number;
+};
 
 export interface Script {
   id: string;
-  /** A `SCENE_MANIFEST` id — inert to the interpreter; the runner that loads
-   *  a scene before executing a script's steps reads this, `runScript` does
-   *  not. */
+  /** A `SCENE_MANIFEST` id — the runner loads it, and the interpreter uses it
+   *  only to scope `expectSelectionCount` to this script's declared scene. */
   scene: string;
   steps: Step[];
 }

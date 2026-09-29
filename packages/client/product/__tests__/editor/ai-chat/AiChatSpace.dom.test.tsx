@@ -44,16 +44,22 @@ const AVAILABLE_MODELS = [
   {
     id: 'claude-sonnet',
     displayName: 'Claude Sonnet',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'claude',
   },
   {
     id: 'claude-opus',
     displayName: 'Claude Opus',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'claude',
   },
   {
     id: 'gpt-5.6-terra',
     displayName: 'GPT-5.6 Terra',
+    executionLocation: 'crystal' as const,
+    availability: 'available' as const,
     continuationFamily: 'codex',
   },
 ] as const;
@@ -692,10 +698,8 @@ describe('AiChatSpace', () => {
     });
     const send = within(composer).getByRole('button', { name: 'Send' });
 
-    expect(Array.from(actions.children)).toEqual([
-      modelSelect.parentElement,
-      send,
-    ]);
+    expect(actions.children[0]?.contains(modelSelect)).toBe(true);
+    expect(actions.children[1]).toBe(send);
     expect(
       screen.getByRole('combobox', { name: 'Design approval mode' }),
     ).toBeTruthy();
@@ -724,8 +728,12 @@ describe('AiChatSpace', () => {
       />,
     );
 
-    const authoring = screen.getByRole('combobox', { name: 'Design authoring mode' });
-    const approval = screen.getByRole('combobox', { name: 'Design approval mode' });
+    const authoring = screen.getByRole('combobox', {
+      name: 'Design authoring mode',
+    });
+    const approval = screen.getByRole('combobox', {
+      name: 'Design approval mode',
+    });
     expect(authoring.getAttribute('aria-disabled')).toBeNull();
     expect(approval.getAttribute('aria-disabled')).toBeNull();
     await user.click(authoring);
@@ -988,6 +996,26 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole('combobox', { name: 'AI model' }).textContent,
     ).toContain('Claude Opus');
+  });
+
+  it('shows an old backend conversation without letting its saved model continue through another offer', async () => {
+    await renderWithDoc(
+      <Harness
+        initialTask={{ ...INITIAL_TASK, selectedModel: 'gpt-5.6-luna' }}
+      />,
+    );
+
+    expect(screen.getByText('Make the toolbar tighter')).toBeTruthy();
+    expect(screen.getByText('I adjusted the spacing.')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain(
+      'Rozpocznij nową rozmowę',
+    );
+    await userEvent
+      .setup()
+      .type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Continue');
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
   });
 
   it('is chat only and exposes no draft progress region', async () => {

@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { Channel, convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { onOpenUrl } from '@tauri-apps/plugin-deep-link';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -25,6 +25,7 @@ import {
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
 import { createProviderSignIn } from './providerSignIn';
+import { createNativeLocalAiHost } from './localAiHost';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -196,6 +197,7 @@ function createSessionCarrier(
 }
 
 interface CreateNativeHostOptions {
+  readonly enableLocalAi?: boolean;
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
   /** Where the document was served from; the webview's own location unless a test says otherwise. */
   readonly documentLocation?: Pick<Location, 'protocol'>;
@@ -275,6 +277,14 @@ export function createNativeHost(
     sessionCarrier: createSessionCarrier(
       options.documentLocation ?? window.location,
     ),
+    ...(options.enableLocalAi
+      ? {
+          localAi: createNativeLocalAiHost(
+            (command, args) => invoke(command, args),
+            (onmessage) => new Channel<unknown>(onmessage),
+          ),
+        }
+      : {}),
     toolbarGlass: createToolbarGlassHost(),
     ...(profileRecording === undefined ? {} : { profileRecording }),
     ...(trace === null

@@ -8,13 +8,17 @@
 
 import * as Y from 'yjs';
 import type { BaseNode, NodeComponents } from '../nodes/types';
-import { SYS_INDEX, SYS_PARENT_ID, componentPrefixOf } from './keys';
+import { SYS_INDEX, SYS_PARENT_ID, TRANSFORM_X, TRANSFORM_Y, componentPrefixOf } from './keys';
 
 export type NodeOp = 'added' | 'removed' | 'recreated' | 'touched';
 
 export interface ObserverBatch {
+  /** Every changed wire key belongs to transform, with no node replacement. */
+  readonly transformOnly: boolean;
   readonly nodeOps: Map<string, NodeOp>;
   readonly touched: Map<string, Set<keyof NodeComponents>>;
+  /** True only when every transform key touched for this node was x or y. */
+  readonly transformPositionOnly: Map<string, boolean>;
   readonly parentChanges: Set<string>;
   readonly reparented: Map<
     string,
@@ -46,6 +50,7 @@ export function scanEvents(
     : events;
   const nodeOps = new Map<string, NodeOp>();
   const touched = new Map<string, Set<keyof NodeComponents>>();
+  const transformPositionOnly = new Map<string, boolean>();
   const parentChanges = new Set<string>();
   const reparented = new Map<
     string,
@@ -53,9 +58,11 @@ export function scanEvents(
   >();
   const parentsWithReorder = new Set<string | null>();
   const parentsAffected = new Set<string | null>();
+  let transformOnly = true;
 
   for (const event of sorted) {
     if (event.target === yNodes) {
+      transformOnly = false;
       for (const [key, change] of event.changes.keys) {
         if (change.action === 'add') {
           nodeOps.set(key, 'added');
@@ -88,7 +95,22 @@ export function scanEvents(
     if (op === 'removed') continue;
 
     const prefixes = touched.get(nodeId) ?? new Set<keyof NodeComponents>();
+    if (event.changes.keys.size === 0) transformOnly = false;
+    const nestedComponent = event.path.length >= 2
+      ? componentPrefixOf(String(event.path[1]))
+      : null;
     for (const key of event.changes.keys.keys()) {
+      const component = componentPrefixOf(key);
+      if ((event.path.length >= 2 ? nestedComponent : component) !== 'transform') {
+        transformOnly = false;
+      }
+      if (key.startsWith('transform:')) {
+        const positionKey = key === TRANSFORM_X || key === TRANSFORM_Y;
+        transformPositionOnly.set(
+          nodeId,
+          (transformPositionOnly.get(nodeId) ?? true) && positionKey,
+        );
+      }
       if (key === SYS_PARENT_ID || key === SYS_INDEX) {
         parentChanges.add(nodeId);
         // Old parent: pre-batch shadow. New parent: freshly-written yNode.
@@ -111,8 +133,7 @@ export function scanEvents(
         // is exactly the parent whose sorted-children list is stale.
         parentsWithReorder.add(shadow.get(nodeId)?.parentId ?? null);
       }
-      const p = componentPrefixOf(key);
-      if (p) prefixes.add(p);
+      if (component) prefixes.add(component);
     }
     if (event.path.length >= 2) {
       const p = componentPrefixOf(String(event.path[1]));
@@ -124,8 +145,10 @@ export function scanEvents(
   }
 
   return {
+    transformOnly: transformOnly && nodeOps.size > 0,
     nodeOps,
     touched,
+    transformPositionOnly,
     parentChanges,
     reparented,
     parentsWithReorder,

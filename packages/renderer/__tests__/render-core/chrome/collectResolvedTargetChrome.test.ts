@@ -49,7 +49,9 @@ function resolvedLayer(worldAffine?: Affine2D): ResolvedSceneTarget {
   };
 }
 
-function chromeCorners(box: FlatChromeBox): readonly { x: number; y: number }[] {
+function chromeCorners(
+  box: FlatChromeBox,
+): readonly { x: number; y: number }[] {
   const cx = box.x + box.w / 2;
   const cy = box.y + box.h / 2;
   const cos = Math.cos(box.rotation);
@@ -74,8 +76,30 @@ function chromeCorners(box: FlatChromeBox): readonly { x: number; y: number }[] 
 }
 
 describe('resolved instance target chrome', () => {
+  it('keeps a selected instance layer shape outlined alongside its transform box', () => {
+    const target = resolvedLayer();
+    const node = createTestNode('star', {
+      transform: { x: 0, y: 0, width: 40, height: 20 },
+    });
+    const records = resolvedTargetSelectionChrome({ ...target, node }, true);
+    expect(records).toHaveLength(2);
+    expect(records).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ isPrimary: true }),
+        expect.objectContaining({
+          isPrimary: false,
+          showHandles: false,
+          usesComponentAccent: true,
+          contour: expect.any(Array),
+        }),
+      ]),
+    );
+  });
+
   it('draws a component-accent selection outline without concrete-node controls', () => {
-    const chrome = resolvedTargetSelectionChrome(resolvedLayer(), true);
+    const records = resolvedTargetSelectionChrome(resolvedLayer(), true);
+    expect(records).toHaveLength(1);
+    const chrome = records[0]!;
 
     expect(chrome).toMatchObject({
       usesComponentAccent: true,
@@ -160,7 +184,9 @@ describe('resolved instance target chrome', () => {
       skew: 18,
       flipHorizontal: true,
     });
-    const chrome = resolvedTargetSelectionChrome(resolvedLayer(affine), true);
+    const records = resolvedTargetSelectionChrome(resolvedLayer(affine), true);
+    expect(records).toHaveLength(1);
+    const chrome = records[0]!;
     const actual = chromeCorners(chrome.bbox);
     const expected = [
       { x: 0, y: 0 },

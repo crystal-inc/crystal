@@ -268,6 +268,13 @@ pub struct FrameMetrics {
     /// the retain is active + covering; 0 while `blank_visible_tiles` > 0 = the retain
     /// isn't populating (settle path not firing, or a stale WASM without this code).
     pub retained_tiles: u32,
+    /// Nested split of the direct partial-translation compose pass. These fields
+    /// are diagnostic-only and deliberately excluded from `attributed_pass_us`:
+    /// their time is already included in `blit_visible_us`.
+    pub direct_candidates_us: u32,
+    pub direct_tree_us: u32,
+    pub direct_draw_us: u32,
+    pub direct_plan_builds: u32,
 }
 
 impl FrameMetrics {
@@ -432,6 +439,10 @@ thread_local! {
         text_nodes_scanned: 0,
         text_nodes_laid_out: 0,
         retained_tiles: 0,
+        direct_candidates_us: 0,
+        direct_tree_us: 0,
+        direct_draw_us: 0,
+        direct_plan_builds: 0,
     }) };
 }
 

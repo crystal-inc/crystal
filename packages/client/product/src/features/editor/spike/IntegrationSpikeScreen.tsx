@@ -194,7 +194,7 @@ export function IntegrationSpikeScreen() {
             selection: null,
             hover: null,
             marquee: { startX: 0, startY: 0, currentX: 520, currentY: 600 },
-            snapLines: [{ axis: 'x', value: 0, sourceId: 'left' }],
+            snapLines: [{ axis: 'x', value: 0, sourceId: 'left', from:0, to:600, contacts:[] }],
             theme: 'dark',
             selectionColor: 0x0d99ffff,
             componentSelectionColor: COMPONENT_SELECTION_COLOR,

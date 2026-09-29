@@ -411,6 +411,32 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(frame.id);
   });
 
+  it('keeps hover and ordinary clicks on a full-size child after entering it', async () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    const child = createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+    for (let index = 0; index < 2; index++) {
+      handler.onPointerDown(down(100, 100), canvas);
+      await handler.onPointerUp(up(100, 100), canvas);
+    }
+    expect(h.selection.selectedIds).toEqual(new Set([child.id]));
+    expect(h.selection.hoveredId).toBe(child.id);
+    handler.onPointerMove(move(110, 110), canvas);
+    expect(h.selection.hoveredId).toBe(child.id);
+    handler.onPointerDown(down(110, 110), canvas);
+    await handler.onPointerUp(up(110, 110), canvas);
+    expect(h.selection.selectedIds).toEqual(new Set([child.id]));
+  });
+
   it('does the same for a Shift-click, which settles on its own path', async () => {
     const graph = createStandaloneSceneGraph();
     const group = createNode('group', {

@@ -48,6 +48,7 @@ export class DirtyTracker {
    * nodes are absent (= full update). Drained into `DirtyFlags.nodeTouches`.
    */
   private _nodeTouches = new Map<string, Set<keyof NodeComponents>>();
+  private _transformPositionOnly = new Map<string, boolean>();
   private _viewport = false;
   private _selection = false;
   private _background = false;
@@ -122,6 +123,7 @@ export class DirtyTracker {
       // for symmetry / future-proofing, and crucially DON'T merge it into
       // `_nodeTouches` — `__all__` is always a full resync.)
       graph.getRecentTouchedComponents(); // discard stale touched (not merged)
+      graph.getRecentTransformPositionOnly?.();
       graph.getRecentChangedNodeIds(); // drain stale changes
     } else {
       const v = graph.getVersion();
@@ -130,6 +132,13 @@ export class DirtyTracker {
         // touched accumulator as a side effect, so the touched getter MUST be
         // called FIRST or it returns empty (see SceneGraph JSDoc).
         const touched = graph.getRecentTouchedComponents();
+        const positions = graph.getRecentTransformPositionOnly?.();
+        for (const [id, positionOnly] of positions ?? []) {
+          this._transformPositionOnly.set(
+            id,
+            (this._transformPositionOnly.get(id) ?? true) && positionOnly,
+          );
+        }
         for (const [id, keys] of touched) {
           let acc = this._nodeTouches.get(id);
           if (!acc) {
@@ -258,6 +267,9 @@ export class DirtyTracker {
       isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._tokens && !this._presence,
       nodes,
       nodeTouches,
+      transformPositionOnly: nodes.has(ALL_SENTINEL)
+        ? new Map()
+        : new Map(this._transformPositionOnly),
       viewport: this._viewport,
       selection: this._selection,
       background: this._background,
@@ -268,6 +280,7 @@ export class DirtyTracker {
     };
     this._nodes.clear();
     this._nodeTouches.clear();
+    this._transformPositionOnly.clear();
     this._viewport = false;
     this._selection = false;
     this._background = false;

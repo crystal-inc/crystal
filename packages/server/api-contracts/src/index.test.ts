@@ -8,6 +8,7 @@ describe('public API contract cutover', () => {
       'canvasAutocomplete',
       'capture',
       'frontierRun',
+      'localAi',
       'profile',
       'specializedWork',
     ]);

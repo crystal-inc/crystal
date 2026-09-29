@@ -7,6 +7,8 @@ import {
   type Bounds,
   type Point,
 } from '../geometry';
+import { reconcileSnapGuides } from '../snapping/reconcileSnapGuides';
+import { MIN_RESIZE_SCALE } from './resizeScope';
 import { computeResizeSnap } from '../snapping/computeResizeSnap';
 import type { FreeEdges, SnapLine, SnapTarget } from '../snapping/types';
 import type { ScopePlacement } from './types';
@@ -58,7 +60,25 @@ export function snapResizeCorrection(
   }
 
   const landed = landedBounds(placements);
-  const snapped = computeResizeSnap(landed, freeEdges, targets, threshold);
+  const snapped = computeResizeSnap(
+    landed,
+    freeEdges,
+    targets,
+    threshold,
+    coupling,
+    {
+      width:
+        landed.width *
+        Math.max(
+          ...placements.map((p) => MIN_RESIZE_SCALE / Math.abs(p.matrix.a)),
+        ),
+      height:
+        landed.height *
+        Math.max(
+          ...placements.map((p) => MIN_RESIZE_SCALE / Math.abs(p.matrix.d)),
+        ),
+    },
+  );
   if (coupling === 'uniform') {
     return uniformCorrection(landed, snapped.bounds, snapped.guides, freeEdges);
   }
@@ -67,7 +87,8 @@ export function snapResizeCorrection(
   // its origin can still be moved, which is what a centre or edge snap on the
   // other axis needs.
   const scaleX = landed.width === 0 ? 1 : snapped.bounds.width / landed.width;
-  const scaleY = landed.height === 0 ? 1 : snapped.bounds.height / landed.height;
+  const scaleY =
+    landed.height === 0 ? 1 : snapped.bounds.height / landed.height;
 
   return {
     correction: {
@@ -108,7 +129,8 @@ function isWorldAxisAligned({ scope }: ScopePlacement): boolean {
   const { a, b, c, d } = scope.parentWorld;
   if (a !== 1 || b !== 0 || c !== 0 || d !== 1) return false;
   return [...scope.members, ...scope.carried].every(
-    (member) => member.transform.rotation === 0 && (member.transform.skew ?? 0) === 0,
+    (member) =>
+      member.transform.rotation === 0 && (member.transform.skew ?? 0) === 0,
   );
 }
 
@@ -124,7 +146,9 @@ function landedBounds(placements: readonly ScopePlacement[]): Bounds {
   for (const { scope, matrix } of placements) {
     const { x, y, width, height } = scope.bounds;
     for (const corner of getRotatedCornersWorld(x, y, width, height, 0, 0)) {
-      points.push(mapAffinePoint(scope.parentWorld, mapAffinePoint(matrix, corner)));
+      points.push(
+        mapAffinePoint(scope.parentWorld, mapAffinePoint(matrix, corner)),
+      );
     }
   }
   return boundsFromPoints(points);
@@ -147,16 +171,31 @@ function uniformCorrection(
     ? axisSnapMove(landed.y, landed.height, snapped.y, snapped.height)
     : null;
   const axis =
-    moveX !== null && (moveY === null || moveX <= moveY) ? 'x'
-      : moveY !== null ? 'y'
+    moveX !== null && (moveY === null || moveX <= moveY)
+      ? 'x'
+      : moveY !== null
+        ? 'y'
         : null;
   if (axis === null || (axis === 'x' ? landed.width : landed.height) === 0) {
     return NO_CORRECTION;
   }
 
-  const factor = axis === 'x' ? snapped.width / landed.width : snapped.height / landed.height;
-  const fixedX = fixedOnAxis(landed.x, landed.width, freeEdges.left, freeEdges.right);
-  const fixedY = fixedOnAxis(landed.y, landed.height, freeEdges.top, freeEdges.bottom);
+  const factor =
+    axis === 'x'
+      ? snapped.width / landed.width
+      : snapped.height / landed.height;
+  const fixedX = fixedOnAxis(
+    landed.x,
+    landed.width,
+    freeEdges.left,
+    freeEdges.right,
+  );
+  const fixedY = fixedOnAxis(
+    landed.y,
+    landed.height,
+    freeEdges.top,
+    freeEdges.bottom,
+  );
   return {
     correction: {
       a: factor,
@@ -166,7 +205,15 @@ function uniformCorrection(
       tx: fixedX - fixedX * factor,
       ty: fixedY - fixedY * factor,
     },
-    guides: guides.filter((guide) => guide.axis === axis),
+    guides: reconcileSnapGuides(
+      {
+        x: fixedX + (landed.x - fixedX) * factor,
+        y: fixedY + (landed.y - fixedY) * factor,
+        width: landed.width * factor,
+        height: landed.height * factor,
+      },
+      guides,
+    ),
   };
 }
 
@@ -184,7 +231,12 @@ function axisSnapMove(
 }
 
 /** The coordinate a resize holds still on one axis: the opposite edge, or the centre. */
-function fixedOnAxis(start: number, size: number, lowFree: boolean, highFree: boolean): number {
+function fixedOnAxis(
+  start: number,
+  size: number,
+  lowFree: boolean,
+  highFree: boolean,
+): number {
   if (lowFree === highFree) return start + size / 2;
   return highFree ? start : start + size;
 }

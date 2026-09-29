@@ -14,20 +14,23 @@ use crate::tiles::pool::TexturePool;
 use skia_safe::{gpu, AlphaType, ColorType, ImageInfo, Surface};
 
 /// Memoize the diagnostic fingerprint against every input that can change its
-/// candidate set. Resource completion may change membership without an authored
-/// edit; zoom may reuse a tile coordinate at a different bake factor.
+/// candidate set or effective geometry. Resource completion may change grid
+/// membership without an authored edit; modifiers change painted geometry; zoom
+/// may reuse a tile coordinate at a different bake factor.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ContentHashInputs {
     epoch: u64,
     membership: u64,
+    modifiers: u64,
     factor: u32,
 }
 
 impl ContentHashInputs {
-    fn new(epoch: u64, grid: &TileGrid, factor: f32) -> Self {
+    fn new(epoch: u64, grid: &TileGrid, modifiers: &Modifiers, factor: f32) -> Self {
         Self {
             epoch,
             membership: grid.membership_revision(),
+            modifiers: modifiers.revision(),
             factor: factor.to_bits(),
         }
     }
@@ -56,8 +59,10 @@ impl ContentHashCache {
         );
 
         let hash = tile_content_hash(grid, pool, modifiers, tile, factor);
-        self.entries
-            .insert(tile, (ContentHashInputs::new(epoch, grid, factor), hash));
+        self.entries.insert(
+            tile,
+            (ContentHashInputs::new(epoch, grid, modifiers, factor), hash),
+        );
         hash
     }
 
@@ -70,7 +75,7 @@ impl ContentHashCache {
         modifiers: &Modifiers,
         factor: f32,
     ) -> (u64, bool) {
-        let inputs = ContentHashInputs::new(epoch, grid, factor);
+        let inputs = ContentHashInputs::new(epoch, grid, modifiers, factor);
         if let Some(&(cached, hash)) = self.entries.get(&tile) {
             if cached == inputs {
                 return (hash, false);
@@ -141,6 +146,22 @@ pub(super) fn tile_content_hash(
 /// pixels (the drag-trail / "weird trails" signal). The visible count is the
 /// denominator, so the profiler can show e.g. "3 / 28 tiles stale". Read-only.
 pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
+    if state.direct_modifier_paint {
+        // The screen was painted directly this frame; committed tile textures
+        // were neither presented nor made stale by the transient translation.
+        state.content_hash_recomputes_last = 0;
+        return (0, 0);
+    }
+    let committed_modifiers = Modifiers::new();
+    // A whole-scene compositor translation moves committed tile images without
+    // changing their contents. Compare those images against committed geometry;
+    // applying the overlay again in the fingerprint would report every correctly
+    // reused tile as stale while still hiding the actual underlying signal.
+    let fingerprint_modifiers = if state.compositor_translation.is_some() {
+        &committed_modifiers
+    } else {
+        &state.modifiers
+    };
     let live = state.content_viewport();
     let epoch = state.content_epoch;
     let mut stale = 0u32;
@@ -157,7 +178,7 @@ pub(super) fn count_content_staleness(state: &mut RenderState) -> (u32, u32) {
                 epoch,
                 &state.grid,
                 &state.pool,
-                &state.modifiers,
+                fingerprint_modifiers,
                 bf,
             );
             recomputes += u32::from(recomputed);
@@ -256,7 +277,7 @@ pub(super) fn count_phantom_pixels(
         // ADAPTIVE BLEED (P1): mirror production's two-phase bucket + padded
         // relevant set (see `paint_one_tile`) — the probe must re-bake through
         // the SAME path or a bucket difference would read as a phantom.
-        let bucket = super::compose::tile_bleed_bucket(pool, &relevant, viewport.factor());
+        let bucket = super::compose::tile_bleed_bucket(pool, &relevant, viewport.factor(), modifiers);
         if bucket > 0 {
             let mut padded = tile_baked_world_rect(tile, viewport.factor());
             let pad_world = bucket as f32 / viewport.factor();

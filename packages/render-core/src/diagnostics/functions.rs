@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 
-pub const COUNT: usize = 47;
+pub const COUNT: usize = 49;
 const MAX_DEPTH: usize = 32;
 
 #[repr(usize)]
@@ -56,6 +56,10 @@ pub enum Function {
     ModifierFlush,
     ModifierClean,
     SubtreeIndex,
+    // Append-only: profiler metric IDs are derived from this discriminant.
+    // New functions must stay after every already-published entry.
+    MetatilePaint,
+    MetatileSlice,
 }
 
 pub const NAMES: [&str; COUNT] = [
@@ -106,6 +110,8 @@ pub const NAMES: [&str; COUNT] = [
     "modifier_flush",
     "modifier_clean",
     "subtree_index",
+    "metatile_paint",
+    "metatile_slice",
 ];
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]

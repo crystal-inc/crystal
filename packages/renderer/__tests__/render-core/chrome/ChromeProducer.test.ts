@@ -201,6 +201,9 @@ function makeContext(
     textEditing: null,
     worldTransformCache: new WorldTransformCache(),
     spatialIndex: new SpatialIndex(),
+    insertionIndex: new SpatialIndex(),
+    insertionIndexGraph: null,
+    insertionIndexVersion: -1,
     localScene: new LocalScene(graph),
     interactionTasks: new InteractionTaskScope(),
     lodFlags: opts.lodFlags ?? { ...FULL_DETAIL },
@@ -810,15 +813,15 @@ describe('ChromeProducer — gesture-transient chrome (gap 1)', () => {
 
   it('includes the active snap guides on the chrome state', () => {
     const guides: SnapLine[] = [
-      { axis: 'x', value: 100, sourceId: 's1' },
-      { axis: 'y', value: 250, sourceId: 's2' },
+      { axis: 'x', value: 100, sourceId: 's1', from: 0, to: 500, contacts: [] },
+      { axis: 'y', value: 250, sourceId: 's2', from: 0, to: 500, contacts: [] },
     ];
     const chrome = new ChromeProducer(
       makeContext({ snapGuides: guides }),
     ).build();
     expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100 },
-      { axis: 1, value: 250 },
+      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
     ]);
   });
 
@@ -1156,8 +1159,8 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
   it('keeps the snap guides on screen throughout the move', () => {
     const { graph, id } = selectedRect();
     const guides: SnapLine[] = [
-      { axis: 'x', value: 100, sourceId: 's1' },
-      { axis: 'y', value: 250, sourceId: 's2' },
+      { axis: 'x', value: 100, sourceId: 's1', from: 0, to: 500, contacts: [] },
+      { axis: 'y', value: 250, sourceId: 's2', from: 0, to: 500, contacts: [] },
     ];
 
     const chrome = new ChromeProducer(
@@ -1172,8 +1175,8 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     ).build();
 
     expect(chrome.snapLines).toEqual([
-      { axis: 0, value: 100 },
-      { axis: 1, value: 250 },
+      { axis: 0, value: 100, from: 0, to: 500, contacts: [] },
+      { axis: 1, value: 250, from: 0, to: 500, contacts: [] },
     ]);
   });
 

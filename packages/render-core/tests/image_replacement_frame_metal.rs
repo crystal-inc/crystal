@@ -205,6 +205,41 @@ fn decreasing_shared_image_resolution_refreshes_unchanged_cached_users() {
 }
 
 #[test]
+fn partial_drag_loads_an_offscreen_selected_image_that_enters_the_viewport() {
+    let mut live = make_state();
+    let mut reference = make_state();
+    let source = patterned_png();
+    live.register_asset(1, source.clone());
+    reference.register_asset(1, source);
+    let live_scene = delta(
+        true,
+        &[
+            image_record(10, 1_600.0, 93.0),
+            image_record(20, 2_000.0, 93.0),
+        ],
+    );
+    let reference_scene = delta(
+        true,
+        &[
+            image_record(10, 100.0, 93.0),
+            image_record(20, 2_000.0, 93.0),
+        ],
+    );
+    assert_eq!(live.apply_deltas(&live_scene), 0);
+    assert_eq!(reference.apply_deltas(&reference_scene), 0);
+    settle(&mut live);
+    settle(&mut reference);
+
+    assert!(live.set_modifier_group(&[10], -1_500.0, 0.0));
+    settle(&mut live);
+    assert_eq!(
+        live.read_screen_rgba_for_test(),
+        reference.read_screen_rgba_for_test(),
+        "direct gesture paint and resource admission must use the same selected subtrees",
+    );
+}
+
+#[test]
 fn a_deferred_resident_image_replacement_keeps_the_frame_partial() {
     let mut state = make_state();
     let count = render_core::render::MAX_IMAGE_UPLOADS_PER_FRAME + 1;

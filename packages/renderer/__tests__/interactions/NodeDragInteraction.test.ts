@@ -39,6 +39,7 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import { ChromeProducer } from '../../src/render-core/chrome/ChromeProducer';
 import { readAutoLayoutInsertion } from '../../src/render-core/chrome/AutoLayoutInsertionPreview';
 import { collectAutoLayoutCanvasChrome } from '../../src/render-core/chrome/collectAutoLayoutCanvasChrome';
 import {
@@ -52,6 +53,11 @@ import {
   nodeIdsFromTargets,
   nodeSelection,
 } from '../_sceneSelection';
+import {
+  beginInteractionOps,
+  drainInteractionOps,
+  setInteractionCostRecording,
+} from '../../src/interactions/interactionCost';
 
 interface Recording {
   commits: { label: string }[];
@@ -401,7 +407,7 @@ function setup(
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) =>
       name === 'snap'
-        ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+        ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
         : undefined,
     requestRender: vi.fn(),
     textEditing: null,
@@ -499,6 +505,39 @@ describe('NodeDragInteraction — translation via presence', () => {
       x: 10,
       y: 10,
     });
+  });
+
+  it('keeps selection chrome through a press and twitch, hiding it only after drag starts', async () => {
+    const { drag, context, canvasRect } = setup({ select: ['r1'] });
+    const producer = new ChromeProducer(context);
+    const assertVisible = () => {
+      const chrome = producer.build();
+      expect(chrome.selection).toHaveLength(1);
+      expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    };
+
+    assertVisible();
+    press(drag, 'r1', 50, 50);
+    assertVisible();
+    drag.onPointerMove(pmove(53, 51), { x: 53, y: 51 }, canvasRect);
+    assertVisible();
+    expect(await drag.finish(pup())).toEqual({ kind: 'click' });
+    assertVisible();
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    drag.onPointerMove(pmove(50, 50), { x: 50, y: 50 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    await drag.onPointerUp(pcancel());
+    assertVisible();
+
+    press(drag, 'r1', 50, 50);
+    drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
+    expect(producer.build().selection).toEqual([]);
+    await drag.finish(pup());
+    assertVisible();
+    producer.dispose();
   });
 
   it('a twitch under the screen drag threshold moves nothing and commits nothing', async () => {
@@ -755,6 +794,32 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('walks drop targets once when leaving a reordered parent for root', () => {
+    const { drag, graph, context, localScene, state, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
+    press(drag, 'c1', 50, 50);
+    drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
+    expect(localScene.isReordered('c1')).toBe(true);
+
+    const isEscapeLocked = vi.fn(() => false);
+    vi.spyOn(state, 'getLocks').mockReturnValue({
+      isEscapeLocked,
+      isEnterLocked: () => false,
+    });
+    drag.onPointerMove(pmove(700, 400), { x: 700, y: 400 }, canvasRect);
+
+    // Releasing a reorder only changes child order. A null target remains null,
+    // so repeating the full traversal cannot discover a newly eligible node.
+    expect(isEscapeLocked.mock.calls.length).toBeLessThanOrEqual(
+      graph.getAllNodes().size,
+    );
+    expect(localScene.isReordered('c1')).toBe(false);
+    expect(readAutoLayoutInsertion(context)).toBeNull();
+    drag.destroy();
   });
 
   it.each(['lock', 'instance', 'instance-ancestor'] as const)(
@@ -1085,18 +1150,30 @@ describe('NodeDragInteraction — Auto Layout structural drag', () => {
 
 describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    setInteractionCostRecording(false);
+  });
 
-  it('dwelling over a frame reparents via LocalScene (no graph moveNode)', () => {
+  it('reuses the sample projection while finding and entering a frame', () => {
     const { drag, localScene, graph, presence, canvasRect } = setup({
       withFrame: true,
       select: ['r1'],
     });
 
     press(drag, 'r1', 50, 50);
+    setInteractionCostRecording(true);
+    beginInteractionOps();
     // Drag r1 well into the frame f1 (at 400..700, 0..300). Move r1's box so it
     // overlaps the frame past the threshold.
     drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
+    const ops = drainInteractionOps();
+
+    // The drag sample, source lookup and insertion-target walk share one
+    // projected scene. Publishing the resulting preview intentionally builds
+    // the second view after the sample may have changed the structure overlay.
+    // Before this guard the sample paid for four projections in total.
+    expect(ops.effectiveSceneGraph ?? 0).toBe(2);
 
     // Dwell scheduled but not yet fired — no reparent claim yet.
     expect(localScene.isReparented('r1')).toBe(false);
@@ -1160,7 +1237,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) =>
         name === 'snap'
-          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
           : undefined,
       requestRender: vi.fn(),
       textEditing: null,
@@ -1240,7 +1317,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) =>
         name === 'snap'
-          ? { setGuides: vi.fn(), clearGuides: vi.fn() }
+          ? { setGuides: vi.fn(), clearGuides: vi.fn(), getGuides: () => [] }
           : undefined,
       requestRender: vi.fn(),
       textEditing: null,
@@ -2354,6 +2431,28 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
  * drag consults `prepareDuplicateForest` and `canAcceptChild`.
  */
 describe('CanvasNodeDragSession — Duplicate semantics and placement legality', () => {
+  it('keeps a moved variant in its set beyond the old set bounds, in preview and on release', async () => {
+    const s = setup({ componentSet: true, select: ['v1'] });
+    const second = {
+      ...createNode('frame', {
+        transform: { x: 130, y: 20, width: 100, height: 100, rotation: 0 },
+        componentVariant: { coordinates: {} },
+      }),
+      id: 'v2',
+    };
+    s.graph.addNode(second, 'cs');
+    const session = startSession(s, 'v1', { x: 150, y: 100 });
+
+    session.sample(inMode('Move', 510, 300));
+    expect(s.localScene.getEffectiveParentId('v1')).toBe('cs');
+    const outcome = await session.finish();
+
+    expect(outcome).toMatchObject({ kind: 'committed', operation: 'Move' });
+    expect(s.graph.getNode('v1')!.parentId).toBe('cs');
+    expect(s.graph.getNode('v1')!.components.componentVariant).toBeDefined();
+    expect(s.graph.getChildIds('cs')).toEqual(['v1', 'v2']);
+  });
+
   it('Option-drags a direct variant out as an INSTANCE of that exact set and variant', async () => {
     const s = setup({ componentSet: true, select: ['v1'] });
     const session = startSession(s, 'v1', { x: 150, y: 100 });

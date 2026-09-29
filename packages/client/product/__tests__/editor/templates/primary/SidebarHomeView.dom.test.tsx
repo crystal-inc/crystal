@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { AgentModelSummary } from '@repo/api-contracts';
 import {
   act,
   cleanup,
@@ -41,10 +42,17 @@ afterEach(() => {
 });
 
 function SidebarHarness({
-  availableModels = [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+  availableModels = [
+    {
+      id: 'claude-sonnet',
+      displayName: 'Claude Sonnet',
+      executionLocation: 'crystal' as const,
+      availability: 'available' as const,
+    },
+  ],
   showProviderRun = false,
 }: Readonly<{
-  availableModels?: readonly { id: string; displayName: string }[];
+  availableModels?: readonly AgentModelSummary[];
   showProviderRun?: boolean;
 }>) {
   const [open, setOpen] = useState(false);
@@ -131,7 +139,7 @@ function SidebarHarness({
 
 /** Renders the view over a page holding a few layers, so the tree has content. */
 function renderView(
-  availableModels?: readonly { id: string; displayName: string }[],
+  availableModels?: readonly AgentModelSummary[],
   showProviderRun = false,
 ) {
   return renderWithDoc(

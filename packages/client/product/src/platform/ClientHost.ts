@@ -7,6 +7,36 @@ import type {
   TraceClockId,
   TraceProbeId,
 } from '@repo/renderer/render-core/trace';
+import type {
+  AgentModelDiscovery,
+  LocalAiAssignment,
+  LocalAiAssignmentFence,
+  LocalAiAssignmentStatus,
+  LocalAiCanvasRequest,
+  LocalAiMediaChunk,
+  LocalAiPublication,
+} from '@repo/api-contracts';
+
+export interface LocalAiHost {
+  bindPrincipal(principalId: string | null): Promise<void>;
+  deviceId(): Promise<string>;
+  publicKey(): Promise<string>;
+  signDeviceChallenge(bytes: string): Promise<string>;
+  discover(signal?: AbortSignal): Promise<AgentModelDiscovery>;
+  execute(
+    assignment: LocalAiAssignment,
+    signal: AbortSignal,
+  ): AsyncIterable<LocalAiPublication>;
+  receiveMedia(chunk: LocalAiMediaChunk): Promise<void>;
+  acknowledge(fence: LocalAiAssignmentFence, sequence: number): Promise<void>;
+  status(
+    fence: LocalAiAssignmentFence,
+  ): Promise<LocalAiAssignmentStatus | null>;
+  onCanvasRequest(
+    handler: (request: LocalAiCanvasRequest) => Promise<unknown>,
+  ): () => void;
+  dispose(): Promise<void>;
+}
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
@@ -361,6 +391,8 @@ export interface ClientHost {
   detachedRenderer: SceneRasterizerHostFactoryV1;
   configureViewport(document: Document): () => void;
   sessionCarrier: SessionCarrier;
+  /** Only the macOS app has a bundled local AI executor. */
+  localAi?: LocalAiHost;
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can persist development profile recordings. */

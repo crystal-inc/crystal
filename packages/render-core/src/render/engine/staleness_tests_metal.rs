@@ -146,6 +146,20 @@ fn unpainted_modifier_change_invalidates_the_memo_before_repaint() {
 }
 
 #[test]
+fn compositor_translation_fingerprints_the_committed_tile_contents() {
+    let mut state = fixture();
+    settle(&mut state);
+    assert!(state.set_modifier_group(&[1, 2], 10., 0.));
+    state.render(1000., &InstantClock::default());
+    assert!(state.compositor_translation.is_some());
+    assert_eq!(
+        count_content_staleness(&mut state).0,
+        0,
+        "moving committed tile images must not fingerprint the overlay into their contents"
+    );
+}
+
+#[test]
 fn implicit_texture_pool_eviction_drops_diagnostic_metadata() {
     let mut state = fixture();
     state.textures = TexturePool::with_budget_bytes(4 * crate::tiles::pool::TILE_BYTES);

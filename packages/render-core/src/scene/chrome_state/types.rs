@@ -70,6 +70,9 @@ pub struct ChromeSelection {
 pub struct SnapLine {
     pub axis: u8,
     pub value: f32,
+    pub from: f32,
+    pub to: f32,
+    pub contacts: Vec<(f32, f32)>,
 }
 
 /// Where a label sits along the tangent it reads along: at the anchor, centred

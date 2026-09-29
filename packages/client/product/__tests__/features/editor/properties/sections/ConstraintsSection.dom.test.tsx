@@ -9,7 +9,11 @@ import { DEFAULT_FLEX_LAYOUT } from '@repo/engine/layout';
 
 /** Seed a container parent + one child; render the section for that child. */
 async function renderChildInFrame(
-  opts: { autoLayoutParent?: boolean; parentType?: 'frame' | 'group' } = {},
+  opts: {
+    autoLayoutParent?: boolean;
+    parentType?: 'frame' | 'group';
+    componentSetParent?: boolean;
+  } = {},
 ) {
   const utils = await renderWithDoc(
     <PropertyPanelSelectionHarness
@@ -23,6 +27,10 @@ async function renderChildInFrame(
         page.sceneGraph.addNode({
           ...createNode(opts.parentType ?? 'frame', {
             transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+            ...(opts.componentSetParent && {
+              componentSet: { defaultVariantId: 'child', variantAxes: [] },
+              componentVariant: { coordinates: {} },
+            }),
           }),
           id: 'parent',
         });
@@ -33,8 +41,11 @@ async function renderChildInFrame(
         }
         page.sceneGraph.addNode(
           {
-            ...createNode('rect', {
+            ...createNode(opts.componentSetParent ? 'frame' : 'rect', {
               transform: { x: 10, y: 10, width: 20, height: 20, rotation: 0 },
+              ...(opts.componentSetParent && {
+                componentVariant: { coordinates: {} },
+              }),
             }),
             id: 'child',
           },
@@ -76,6 +87,12 @@ describe('ConstraintsSection', () => {
   it('is HIDDEN for a child of a GROUP parent (a group scales its children, does not constrain them)', async () => {
     await renderChildInFrame({ parentType: 'group' });
     // Group's `constrainsChildren === false` → no Constraints section for its child.
+    expect(screen.queryByLabelText('Constraints pin')).toBeNull();
+    expect(screen.queryByLabelText('Horizontal')).toBeNull();
+  });
+
+  it('is hidden for a variant of an auto-fitting component set', async () => {
+    await renderChildInFrame({ componentSetParent: true });
     expect(screen.queryByLabelText('Constraints pin')).toBeNull();
     expect(screen.queryByLabelText('Horizontal')).toBeNull();
   });
