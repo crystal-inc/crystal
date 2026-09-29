@@ -72,15 +72,6 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
     entrypoint: ['/bin/sh', '-ec']
-  web:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    environment:
-      CRYSTAL_API_HOST: ${CRYSTAL_API_HOST:?set CRYSTAL_API_HOST}
-    ports: ['127.0.0.1:8080:80']
-    volumes:
-      - ../../apps/web/dist:/srv:ro
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
 
 volumes:
   postgres-data:

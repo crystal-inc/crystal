@@ -12,7 +12,7 @@
 # A deploy reads /var/lib/crystal-deploy/incoming/<sha>.tar.gz, unpacks it into
 # /opt/crystal/releases/<sha>, installs the server's dependencies and Chromium,
 # checks the configuration, takes a backup, switches /opt/crystal/current,
-# restarts the API, recreates the web container and waits for both to answer.
+# restarts the API and waits for its /health to answer.
 # A failed health check switches the CODE back to the release that was active
 # before. Database migrations the new release ran are NOT undone.
 set -Eeuo pipefail
@@ -31,7 +31,6 @@ readonly SERVICE_USER=crystal
 readonly SERVICE_HOME=/var/lib/crystal
 readonly LOCK_FILE=/run/lock/crystal-deploy.lock
 readonly API_HEALTH_URL=http://127.0.0.1:3001/health
-readonly WEB_URL=http://127.0.0.1:8080/
 readonly HEALTH_TIMEOUT_SECONDS=${CRYSTAL_DEPLOY_HEALTH_TIMEOUT:-120}
 readonly KEEP_RECENT_RELEASES=3
 readonly README_HINT='deploy/ovh/README.md'
@@ -140,7 +139,7 @@ install_browser() {
     node_modules/.bin/playwright install --only-shell chromium
 }
 
-# Atomically repoint /opt/crystal/current, then restart what reads it. A
+# Atomically repoint /opt/crystal/current, then restart the API. A
 # restart that fails is reported, not fatal: the health check that follows is
 # what decides, so a failed restart still ends in the automatic switch back.
 activate() {
@@ -150,40 +149,21 @@ activate() {
   mv -T "$CRYSTAL_ROOT/.current.tmp" "$CURRENT"
   log "restarting crystal-api"
   systemctl restart crystal-api || warn "systemctl restart crystal-api failed"
-  # Caddy binds apps/web/dist when the container is CREATED, so the container
-  # has to be recreated from this release's compose file to serve it. The bind
-  # names the release directory itself, not the current symlink.
-  log "recreating the web container"
-  compose "$release" up -d --no-deps --force-recreate web || warn "recreating the web container failed"
 }
 
-# Waits until the API answers /health and the web container serves exactly
-# this release's index.html.
+# Waits until the API answers /health.
 healthy() {
-  local release=$1 expected body deadline api_ok=0 web_ok=0
-  expected=$RELEASES/$release/apps/web/dist/index.html
-  body=$(mktemp)
+  local deadline
   deadline=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
-  log "health check: $API_HEALTH_URL and $WEB_URL (up to ${HEALTH_TIMEOUT_SECONDS}s)"
+  log "health check: $API_HEALTH_URL (up to ${HEALTH_TIMEOUT_SECONDS}s)"
   while [ "$SECONDS" -lt "$deadline" ]; do
-    if [ "$api_ok" = 0 ] && curl -fsS -o /dev/null --max-time 5 "$API_HEALTH_URL" 2>/dev/null; then
-      api_ok=1
+    if curl -fsS -o /dev/null --max-time 5 "$API_HEALTH_URL" 2>/dev/null; then
       log "API healthy"
-    fi
-    if [ "$web_ok" = 0 ] && curl -fsS -o "$body" --max-time 5 "$WEB_URL" 2>/dev/null &&
-      cmp -s "$body" "$expected"; then
-      web_ok=1
-      log "web serves this release's index.html"
-    fi
-    if [ "$api_ok" = 1 ] && [ "$web_ok" = 1 ]; then
-      rm -f "$body"
       return 0
     fi
     sleep 2
   done
-  rm -f "$body"
-  [ "$api_ok" = 1 ] || warn "API did not answer $API_HEALTH_URL"
-  [ "$web_ok" = 1 ] || warn "web did not serve $expected at $WEB_URL"
+  warn "API did not answer $API_HEALTH_URL"
   return 1
 }
 
@@ -274,7 +254,7 @@ if [ "$mode" = rollback ]; then
   install_browser "$target"
   activate "$target"
   record_previous "$active"
-  if healthy "$target"; then
+  if healthy; then
     log "rollback to $target complete; '$0 --rollback' again would return to $active"
     migration_warning
     exit 0
@@ -322,8 +302,9 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$partial"
 as_service "$partial" tar -xzf - --no-same-owner <"$tarball"
 release_sha=$(sed -n 's/^sha=//p' "$partial/RELEASE" 2>/dev/null || true)
 [ "$release_sha" = "$sha" ] || die "tarball RELEASE names '${release_sha:-nothing}', expected $sha"
-for path in apps/server/package.json apps/server/dist/main/api.js apps/web/dist/index.html \
-  packages/render-core/dist/render_core.wasm deploy/ovh/compose.yaml pnpm-lock.yaml; do
+for path in apps/server/package.json apps/server/dist/main/api.js \
+  packages/render-core/dist/render_core.js packages/render-core/dist/render_core.wasm \
+  deploy/ovh/compose.yaml pnpm-lock.yaml; do
   [ -s "$partial/$path" ] || die "tarball is missing $path"
 done
 # Only a verified archive replaces a directory of the same name — which may
@@ -395,7 +376,7 @@ activate "$sha"
 record_previous "$active"
 
 # h. Health check, with automatic code rollback.
-if ! healthy "$sha"; then
+if ! healthy; then
   print_api_log
   if [ -z "$active" ]; then
     die "first deploy of $sha is NOT healthy and there is no earlier release to return to"
@@ -407,7 +388,7 @@ if ! healthy "$sha"; then
   else
     rm -f "$PREVIOUS_FILE"
   fi
-  if healthy "$active"; then
+  if healthy; then
     log "switched back to $active, which is healthy"
   else
     warn "switched back to $active, but it is NOT healthy either — the host needs manual attention"

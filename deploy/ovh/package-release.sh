@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package a built checkout into the release tarball crystal-deploy installs on
 # the OVH host. Run from a checkout whose private submodule is initialized and
-# whose server, web and WASM artifacts are already built (see README.md,
+# whose server and render-core WASM artifacts are already built (see README.md,
 # "Budowa artefaktów"); .github/workflows/deploy-ovh.yml runs exactly this.
 #
 # Usage: bash deploy/ovh/package-release.sh <output-dir>
@@ -41,7 +41,6 @@ fi
 
 required=(
   apps/server/dist/main/api.js
-  apps/web/dist/index.html
   packages/render-core/dist/render_core.js
   packages/render-core/dist/render_core.wasm
 )
@@ -71,7 +70,8 @@ mkdir -p "$tree/apps/server"
 git -C "$server_repo" archive --format=tar "HEAD:apps/server" | tar -xf - -C "$tree/apps/server"
 
 cp -R apps/server/dist "$tree/apps/server/dist"
-cp -R apps/web/dist "$tree/apps/web/dist"
+# The server loads exactly these two at runtime, through the package's
+# "./dist/*" export (frontier-layout's render-core text metrics).
 mkdir -p "$tree/packages/render-core/dist"
 cp packages/render-core/dist/render_core.js packages/render-core/dist/render_core.wasm \
   "$tree/packages/render-core/dist/"

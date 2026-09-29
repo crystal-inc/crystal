@@ -1,8 +1,9 @@
 name: Deploy OVH
 
-# One-click deploy of Crystal (API + static web) to the single OVH VPS.
+# One-click deploy of the Crystal API to the single OVH VPS. No web app is
+# hosted: the only client is the native macOS app.
 #
-# Builds everything here — the render-core WASM, the server, the web bundle —
+# Builds everything here — the render-core WASM the server loads, the server —
 # packages ONE release tarball named by the commit sha, uploads it to the host
 # over SSH and runs the host's `crystal-deploy`, which installs it, takes a
 # backup, switches /opt/crystal/current, health-checks it and switches the code
@@ -18,8 +19,6 @@ name: Deploy OVH
 #            GLAZE_SYNC_BOT_APP_PRIVATE_KEY   (the same App the other workflows use)
 #   vars     OVH_SSH_HOST                   VPS host name or address
 #            OVH_SSH_USER                   deploy user (suggested: deploy)
-#            VITE_API_URL                   public API origin baked into the web bundle,
-#                                           e.g. https://api.example.com
 #
 # The job log and the uploaded artifact contain private crystal-server content
 # (build output, the tarball). See the "BLOCKER" note in contract-drift.yml
@@ -200,28 +199,6 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter server check-types
-
-      - name: Build the web app
-        env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
-          VITE_LOCAL_DOCUMENT_CONNECTION: 'true'
-          VITE_HOSTED_WORKSPACE_CATALOG: 'true'
-        run: |
-          set -euo pipefail
-          case "$VITE_API_URL" in
-            https://*) ;;
-            *) echo "✗ vars.VITE_API_URL must be an https:// origin, got '${VITE_API_URL}'"; exit 1 ;;
-          esac
-          pnpm --filter web build
-
-      # Without it the frontend would talk to http://localhost:3001.
-      - name: Verify the bundle carries VITE_API_URL
-        env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
-        run: |
-          set -euo pipefail
-          grep -lF "$VITE_API_URL" apps/web/dist/assets/*.js \
-            || { echo "✗ BRAK produkcyjnego VITE_API_URL w bundlu"; exit 1; }
 
       - name: Package the release
         id: package
