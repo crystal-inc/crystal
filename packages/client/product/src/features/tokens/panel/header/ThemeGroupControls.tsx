@@ -1,8 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { PANEL_SURFACE_STYLE } from '@repo/ui-kit/containers/panelSurface';
-import { ChevronDown, Settings2 } from '@repo/ui-kit/icons';
+import { ChevronDown } from '@repo/ui-kit/icons';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import {
@@ -14,22 +13,38 @@ import {
 import { runNotifiedAction } from '@/shared/runNotifiedAction';
 import { themeHeaderLayout, type ThemeGroupRow } from '../domain/themeControls';
 
-interface ThemeRowProps {
-  readonly row: ThemeGroupRow;
-  readonly onChoose: (groupId: string, themeId: string) => void;
-  readonly trailing?: ReactNode;
-}
-
-function ThemeRow({ row, onChoose, trailing }: ThemeRowProps) {
-  const labelId = useId();
+/** One header row: the 40px label slot, then the row's control. */
+function ThemeRowFrame({
+  label,
+  labelId,
+  children,
+}: {
+  readonly label: string;
+  readonly labelId?: string;
+  readonly children: ReactNode;
+}) {
   return (
     <div className='flex items-center gap-2'>
       <span
         id={labelId}
-        className='w-12 shrink-0 truncate text-property-label text-app-label-muted'
+        className='w-10 shrink-0 truncate text-property-label text-app-label-muted'
       >
-        {row.name}
+        {label}
       </span>
+      {children}
+    </div>
+  );
+}
+
+interface ThemeRowProps {
+  readonly row: ThemeGroupRow;
+  readonly onChoose: (groupId: string, themeId: string) => void;
+}
+
+function ThemeRow({ row, onChoose }: ThemeRowProps) {
+  const labelId = useId();
+  return (
+    <ThemeRowFrame label={row.name} labelId={labelId}>
       {row.control === 'segmented' ? (
         <div role='group' aria-labelledby={labelId} className='min-w-0 flex-1'>
           <SegmentedControl
@@ -55,8 +70,7 @@ function ThemeRow({ row, onChoose, trailing }: ThemeRowProps) {
           className='min-w-0 flex-1'
         />
       )}
-      {trailing}
-    </div>
+    </ThemeRowFrame>
   );
 }
 
@@ -64,7 +78,9 @@ function ThemeRow({ row, onChoose, trailing }: ThemeRowProps) {
  * Theme switching in the Tokens panel header (spec §4.1.3): one row per Theme
  * group — a segmented control up to three Themes, a select beyond — collapsed
  * into one summary row that opens the same rows in a popover once there are
- * four or more groups. Absent when there are no Themes.
+ * four or more groups. With no Themes, one quiet "Themes · Set up themes" row
+ * in the same grid opens Theme management — never a dead select. Editing
+ * existing Themes lives in `⋯ → Manage themes`.
  */
 export function ThemeGroupControls({
   onEditThemes,
@@ -78,7 +94,19 @@ export function ThemeGroupControls({
   const [summaryAnchor, setSummaryAnchor] = useState<HTMLElement | null>(null);
 
   const layout = themeHeaderLayout([...groups.values()], themes, active);
-  if (layout.kind === 'none') return null;
+  if (layout.kind === 'none') {
+    return (
+      <ThemeRowFrame label='Themes'>
+        <button
+          type='button'
+          onClick={onEditThemes}
+          className='flex h-7 items-center rounded-md px-2 text-label text-app-label-muted transition-colors hover:bg-surface-hover hover:text-foreground'
+        >
+          Set up themes
+        </button>
+      </ThemeRowFrame>
+    );
+  }
 
   const choose = (groupId: string, themeId: string) => {
     // Re-choosing the active Theme is not a switch: writing it anyway would
@@ -89,27 +117,12 @@ export function ThemeGroupControls({
       selectTokenTheme(groupId, themeId),
     );
   };
-  const editButton = (
-    <IconButton
-      icon={Settings2}
-      ariaLabel='Edit themes'
-      title='Edit themes'
-      size={14}
-      onClick={onEditThemes}
-    />
-  );
-  const rows = (withEdit: boolean) =>
-    layout.rows.map((row, index) => (
-      <ThemeRow
-        key={row.groupId}
-        row={row}
-        onChoose={choose}
-        trailing={withEdit && index === 0 ? editButton : undefined}
-      />
-    ));
+  const rows = layout.rows.map((row) => (
+    <ThemeRow key={row.groupId} row={row} onChoose={choose} />
+  ));
 
   if (layout.kind === 'rows') {
-    return <div className='flex flex-col gap-1'>{rows(true)}</div>;
+    return <div className='flex flex-col gap-1'>{rows}</div>;
   }
 
   return (
@@ -130,7 +143,6 @@ export function ThemeGroupControls({
           className='ml-auto shrink-0 opacity-60'
         />
       </button>
-      {editButton}
       {summaryAnchor ? (
         <Popover
           anchor={summaryAnchor}
@@ -145,7 +157,7 @@ export function ThemeGroupControls({
             style={PANEL_SURFACE_STYLE}
             className='flex w-[280px] flex-col gap-1 rounded-[12px] p-2'
           >
-            {rows(false)}
+            {rows}
           </div>
         </Popover>
       ) : null}

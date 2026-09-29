@@ -15,9 +15,15 @@ function addGroup(doc: WorkspaceDoc, id: string, name: string, themeNames: strin
 afterEach(cleanup);
 
 describe('ThemeGroupControls', () => {
-  it('renders nothing without Themes', async () => {
-    const { container } = await renderWithDoc(<ThemeGroupControls onEditThemes={vi.fn()} />);
-    expect(container.textContent).toBe('');
+  it('offers one quiet "Set up themes" row without Themes', async () => {
+    const onEditThemes = vi.fn();
+    const { user, container } = await renderWithDoc(
+      <ThemeGroupControls onEditThemes={onEditThemes} />,
+    );
+    expect(container.textContent).toBe('ThemesSet up themes');
+    expect(screen.queryByRole('combobox')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Set up themes' }));
+    expect(onEditThemes).toHaveBeenCalledTimes(1);
   });
 
   it('uses a segmented control for three Themes and switches the active one', async () => {
@@ -68,12 +74,18 @@ describe('ThemeGroupControls', () => {
     expect(await screen.findByRole('group', { name: 'Mode' })).toBeTruthy();
   });
 
-  it('opens Theme management from the rows', async () => {
-    const onEditThemes = vi.fn();
-    const { user } = await renderWithDoc(<ThemeGroupControls onEditThemes={onEditThemes} />, {
-      setup: (workspace) => addGroup(workspace, 'mode', 'Mode', ['Light', 'Dark']),
+  it('gives every Theme row the same shape — no per-row edit control', async () => {
+    // Editing Themes lives in ⋯ → Manage themes; a gear on the first row only
+    // made that row's control narrower than the rest.
+    await renderWithDoc(<ThemeGroupControls onEditThemes={vi.fn()} />, {
+      setup: (workspace) => {
+        addGroup(workspace, 'mode', 'Mode', ['Light', 'Dark']);
+        addGroup(workspace, 'brand', 'Brand', ['Acme', 'Beta']);
+      },
     });
-    await user.click(screen.getByRole('button', { name: 'Edit themes' }));
-    expect(onEditThemes).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('group', { name: 'Mode' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Brand' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit themes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Set up themes' })).toBeNull();
   });
 });
