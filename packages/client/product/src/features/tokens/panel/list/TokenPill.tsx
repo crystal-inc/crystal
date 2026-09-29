@@ -8,7 +8,7 @@ import type { EffectiveTokenEntry } from '../domain/effectiveTokens';
 import { resolvePillPress } from '../domain/pillGesture';
 import type { PillPreview } from '../domain/pillPreview';
 import { inactiveReasonText } from '../domain/pillTooltip';
-import { PillLeading, PillTrailing } from './PillPreviewParts';
+import { PillLeading, PillTrailing, UNRESOLVED_EDGE_STYLE } from './PillPreviewParts';
 import { TokenPillMenu } from './TokenPillMenu';
 import type { TokenPillActions, TokenSetOption } from './types';
 import { usePillModel } from './usePillModel';
@@ -39,11 +39,6 @@ function describePill(
     .filter((part) => part !== null)
     .join('. ');
 }
-
-/** The unresolved pill's left edge: the danger colour, softened so it marks rather than alarms. */
-const UNRESOLVED_EDGE_STYLE: CSSProperties = {
-  boxShadow: 'inset 2px 0 0 color-mix(in srgb, var(--danger) 65%, transparent)',
-};
 
 function surfaceStyle(preview: PillPreview): CSSProperties | undefined {
   if (preview.kind === 'radius') return { borderRadius: preview.radiusPx };
