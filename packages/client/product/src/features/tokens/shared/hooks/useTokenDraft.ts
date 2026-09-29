@@ -114,6 +114,12 @@ export interface TokenDraft {
    * nothing previewed and resolves `true`.
    */
   flush: () => Promise<boolean>;
+  /**
+   * Abandons the draft: the live preview is dropped and every pending change
+   * forgotten, so neither an unmount flush nor a later `save()` writes. The
+   * spreadsheet's Escape.
+   */
+  discard: () => void;
 }
 
 /**
@@ -273,6 +279,11 @@ export function useTokenDraft(
       return false;
     }
   }, [cancelLiveEdit, isPendingEditCommittable]);
+
+  const discard = useCallback(() => {
+    draftRef.current.dirty.clear();
+    cancelLiveEdit();
+  }, [cancelLiveEdit]);
 
   useMountEffect(() => {
     const unsubscribePage = useActivePageStore.subscribe(() =>
@@ -513,6 +524,7 @@ export function useTokenDraft(
     setUpdateConsumers: setDraftUpdateConsumers,
     save,
     flush,
+    discard,
   };
 }
 

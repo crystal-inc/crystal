@@ -77,6 +77,7 @@ export function TokenEditorPopover({
 
   const [pickedSetId, setPickedSetId] = useState<string | null>(null);
   const fallbackSetId = defaultCreateSetId({
+    requestedSetId: target.mode === 'create' ? (target.setId ?? null) : null,
     filterSetId,
     lastUsedSetId,
     orderedSetIds: orderedSets.map((candidate) => candidate.id),

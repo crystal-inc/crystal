@@ -2,8 +2,8 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import { Plus } from '@repo/ui-kit/icons';
 
 /**
- * The primary "+ Token", at the end of the search row. The List | Table
- * segment gets its own row back when the Table view ships (stage 3).
+ * The primary "+ Token", at the end of the search row — the List's and the
+ * Table's alike (the List | Table segment is its own row, `TokensViewSwitch`).
  */
 export function AddTokenButton({
   onCreate,

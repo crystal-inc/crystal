@@ -17,6 +17,11 @@ export type TokenEditorTarget =
         | null;
       /** Where focus goes when the editor closes; null = where it came from. */
       readonly returnFocus: RefObject<HTMLElement | null> | null;
+      /**
+       * The Set the caller creates into (the Table's shown Set); outranks the
+       * List filter and the last-used Set. Absent: the usual default applies.
+       */
+      readonly setId?: string | null;
     }
   | {
       readonly mode: 'edit';
@@ -46,6 +51,8 @@ export interface TokenEditorController {
       readonly type: TokenType;
     }) => void;
     returnFocus?: RefObject<HTMLElement | null> | null;
+    /** The Set to create into, outranking the filter and last-used Set. */
+    setId?: string | null;
   }) => Promise<void>;
   readonly openEdit: (input: {
     setId: string;
@@ -98,6 +105,7 @@ export function useTokenEditor(): TokenEditorController {
         value: input.value ?? null,
         onCreated: input.onCreated ?? null,
         returnFocus: input.returnFocus ?? null,
+        setId: input.setId,
       });
     },
     [settle],
