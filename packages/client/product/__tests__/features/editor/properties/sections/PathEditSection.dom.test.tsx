@@ -87,5 +87,12 @@ describe('Path edit inspector', () => {
       ).toBe(false);
       expect(screen.getByRole('button', { name: 'Close path' })).toBeDefined();
     });
+
+    graph.addNode({ ...createNode('rect'), id: 'other-shape' });
+    useSelectionStore.getState().select(nodeSceneTarget('other-shape'));
+    await waitFor(() => {
+      expect(useSelectionStore.getState().editingPathId).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Close path' })).toBeNull();
+    });
   });
 });

@@ -24,6 +24,18 @@ function normalizeSelection(selection: SceneSelection): SceneSelection {
   return graph ? normalizeSceneSelection(selection, graph) : selection;
 }
 
+/** Contour editing belongs to one selected node, not to an independent layer. */
+function editingPathForSelection(
+  editingPathId: string | null,
+  selection: SceneSelection,
+): string | null {
+  if (!editingPathId || selection.targets.size !== 1) return null;
+  const target = selection.targets.values().next().value;
+  return target?.kind === 'node' && target.nodeId === editingPathId
+    ? editingPathId
+    : null;
+}
+
 interface SelectionState {
   selection: SceneSelection;
   hoveredTarget: SceneTarget | null;
@@ -59,13 +71,19 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
   select: (target) => {
     set((state) => {
       const key = sceneTargetKey(target);
+      const selection = createSceneSelection([target]);
+      const editingPathId = editingPathForSelection(
+        state.editingPathId,
+        selection,
+      );
       if (
         state.selection.targets.size === 1 &&
-        state.selection.primaryKey === key
+        state.selection.primaryKey === key &&
+        state.editingPathId === editingPathId
       ) {
         return state;
       }
-      return { selection: createSceneSelection([target]) };
+      return { selection, editingPathId };
     });
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
@@ -78,32 +96,56 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     // would wake every consumer for a write that changed nothing, so an
     // unchanged selection is not published. Capture still runs — `select`
     // re-captures on a no-op too, and this is only about who is notified.
-    if (!sceneSelectionEquals(get().selection, selection)) set({ selection });
+    set((state) => {
+      const editingPathId = editingPathForSelection(
+        state.editingPathId,
+        selection,
+      );
+      return sceneSelectionEquals(state.selection, selection) &&
+        state.editingPathId === editingPathId
+        ? state
+        : { selection, editingPathId };
+    });
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
-    set({ selection: normalizeSelection(restoreSceneSelection(snapshot)) });
+    set((state) => {
+      const selection = normalizeSelection(restoreSceneSelection(snapshot));
+      return {
+        selection,
+        editingPathId: editingPathForSelection(state.editingPathId, selection),
+      };
+    });
   },
 
   deselect: (target) => {
-    set((state) => ({
-      selection: removeSceneSelectionTarget(state.selection, target),
-    }));
+    set((state) => {
+      const selection = removeSceneSelectionTarget(state.selection, target);
+      return {
+        selection,
+        editingPathId: editingPathForSelection(state.editingPathId, selection),
+      };
+    });
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
 
   clearSelection: () => {
     const selection = createSceneSelection();
-    if (get().selection.targets.size > 0) set({ selection });
+    if (get().selection.targets.size > 0 || get().editingPathId !== null)
+      set({ selection, editingPathId: null });
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
 
   toggleSelect: (target) => {
-    set((state) => ({
-      selection: normalizeSelection(
+    set((state) => {
+      const selection = normalizeSelection(
         toggleSceneSelectionTarget(state.selection, target),
-      ),
-    }));
+      );
+      return {
+        selection,
+        editingPathId: editingPathForSelection(state.editingPathId, selection),
+      };
+    });
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
 
