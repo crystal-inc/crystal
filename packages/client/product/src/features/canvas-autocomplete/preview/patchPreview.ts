@@ -33,7 +33,10 @@ export interface PatchPreview {
 }
 
 /** The engine components a `set` on these attributes lands in, taken from the candidate node in full. */
-export function componentPatchFor(candidateNode: CrystalNode, attrs: readonly string[]): LocalSceneComponentPatch {
+export function componentPatchFor(
+  candidateNode: CrystalNode,
+  attrs: readonly string[],
+): LocalSceneComponentPatch {
   const converted = baseNodeFromCrystalNode(candidateNode).node;
   const keys = new Set<keyof NodeComponents>();
   for (const attr of attrs) {
@@ -42,8 +45,7 @@ export function componentPatchFor(candidateNode: CrystalNode, attrs: readonly st
   }
   const patch: Record<string, unknown> = {};
   for (const key of keys) {
-    const component = converted.components[key];
-    if (component !== undefined) patch[key] = component;
+    patch[key] = converted.components[key];
   }
   return patch as LocalSceneComponentPatch;
 }
@@ -61,7 +63,11 @@ const sameSize = (a: LocalSceneSize, b: LocalSceneSize): boolean =>
  * before its nearest following one, else after every sibling. Neighbours are looked up by id
  * rather than by the op's numeric index, so siblings the window never carried cannot shift it.
  */
-function ghostSiblingIndex(scene: LocalSceneView, doc: CrystalDocument, node: CrystalNode): string {
+function ghostSiblingIndex(
+  scene: LocalSceneView,
+  doc: CrystalDocument,
+  node: CrystalNode,
+): string {
   const entries = scene.getEffectiveChildEntries(node.parentId);
   const position = new Map(entries.map((entry, at) => [entry.id, at]));
   const order = childrenOf(doc, nodeParentKey(node));
@@ -91,7 +97,11 @@ function ghostSiblingIndex(scene: LocalSceneView, doc: CrystalDocument, node: Cr
   return indexBetween(entries[lo]?.index ?? null, entries[hi]?.index ?? null);
 }
 
-function install(scene: LocalSceneView, capability: OwnedLocalScene, completion: ValidCompletion): void {
+function install(
+  scene: LocalSceneView,
+  capability: OwnedLocalScene,
+  completion: ValidCompletion,
+): void {
   const added = new Set(completion.addedIds);
   capability.batch(() => {
     for (const op of completion.patch) {
@@ -99,14 +109,33 @@ function install(scene: LocalSceneView, capability: OwnedLocalScene, completion:
         // Validation only admits a candidate whose nodes convert without diagnostics.
         const ghost = baseNodeFromCrystalNode(op.node).node;
         ghost.components.appearance.locked = true;
-        const topOfAddedSubtree = op.node.parentId === null || !added.has(op.node.parentId);
-        if (topOfAddedSubtree) ghost.components.appearance.opacity *= GHOST_OPACITY;
+        const topOfAddedSubtree =
+          op.node.parentId === null || !added.has(op.node.parentId);
+        if (topOfAddedSubtree)
+          ghost.components.appearance.opacity *= GHOST_OPACITY;
         // Placement is pre-order, so earlier ghosts are already among the siblings measured here.
-        const index = ghostSiblingIndex(scene, completion.candidateDoc, op.node);
+        const index = ghostSiblingIndex(
+          scene,
+          completion.candidateDoc,
+          op.node,
+        );
         capability.addGhost(ghost, op.node.parentId, index);
       } else if (op.op === 'set' && !added.has(op.id)) {
         const candidate = completion.candidateDoc.nodes.get(op.id);
-        if (candidate) capability.overrideNode(op.id, componentPatchFor(candidate, [...Object.keys(op.attrs), ...op.unset]));
+        if (candidate)
+          capability.overrideNode(
+            op.id,
+            componentPatchFor(candidate, [
+              ...Object.keys(op.attrs),
+              ...op.unset,
+            ]),
+          );
+      } else if (op.op === 'text' && !added.has(op.id)) {
+        const candidate = completion.candidateDoc.nodes.get(op.id);
+        if (candidate) {
+          const text = baseNodeFromCrystalNode(candidate).node.components.text;
+          if (text) capability.overrideNode(op.id, { text });
+        }
       }
     }
   });
@@ -117,7 +146,9 @@ function install(scene: LocalSceneView, capability: OwnedLocalScene, completion:
  * overrides — never into the committed graph. One owner, which yields to every other one:
  * a drag or a creation preview in flight means there is no room for a suggestion.
  */
-export function createPatchPreview(getScene: () => LocalSceneView | null): PatchPreview {
+export function createPatchPreview(
+  getScene: () => LocalSceneView | null,
+): PatchPreview {
   let installed: {
     readonly scene: LocalSceneView;
     readonly capability: OwnedLocalScene;
@@ -135,7 +166,11 @@ export function createPatchPreview(getScene: () => LocalSceneView | null): Patch
   const isAvailable = (): boolean => {
     const scene = getScene();
     if (!scene || scene.isEmpty()) return true;
-    return installed !== null && installed.scene === scene && sameSize(scene.size(), installed.size);
+    return (
+      installed !== null &&
+      installed.scene === scene &&
+      sameSize(scene.size(), installed.size)
+    );
   };
 
   return {

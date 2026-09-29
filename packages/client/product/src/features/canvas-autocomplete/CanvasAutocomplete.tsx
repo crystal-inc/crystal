@@ -7,13 +7,32 @@ import { AutocompleteCaption } from './ui/AutocompleteCaption';
 function CanvasAutocompleteSession({ doc }: { doc: WorkspaceDoc }) {
   const { state, caption } = useCanvasAutocomplete(doc);
   if (state.status !== 'ready' || !caption) return null;
-  return <AutocompleteCaption left={caption.left} top={caption.top} />;
+  const suggestion = state.suggestion;
+  if (!suggestion) return null;
+  const count = new Set(
+    suggestion.shape === 'insert'
+      ? suggestion.completion.addedIds
+      : suggestion.completion.changedIds,
+  ).size;
+  const summary = `${suggestion.shape === 'insert' ? 'Add' : 'Edit'} ${count} layer${count === 1 ? '' : 's'}`;
+  return (
+    <AutocompleteCaption
+      left={caption.left}
+      top={caption.top}
+      summary={summary}
+    />
+  );
 }
 
 function CanvasAutocompleteForDocument() {
   const doc = useWorkspaceDoc();
   // Keyed per document + client so a document switch remounts the runtime.
-  return <CanvasAutocompleteSession key={`${doc.id}:${doc.ydoc.clientID}`} doc={doc} />;
+  return (
+    <CanvasAutocompleteSession
+      key={`${doc.id}:${doc.ydoc.clientID}`}
+      doc={doc}
+    />
+  );
 }
 
 /**

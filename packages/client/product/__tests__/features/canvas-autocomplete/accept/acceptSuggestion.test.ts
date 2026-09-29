@@ -13,15 +13,27 @@ import type { Suggestion } from '@/features/canvas-autocomplete/types';
  * patch the validator would hand over (`diff(base, candidate)`).
  */
 async function setup() {
-  const doc = await WorkspaceTesting.open({ workspaceId: `accept-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `accept-${crypto.randomUUID()}`,
+  });
   const page = doc.getPages()[0]!;
   page.sceneGraph.addNode(
-    { ...createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 } }), id: 'f1' },
+    {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 400, height: 100, rotation: 0 },
+      }),
+      id: 'f1',
+    },
     null,
   );
   for (const [i, id] of ['a', 'b'].entries())
     page.sceneGraph.addNode(
-      { ...createNode('rect', { transform: { x: i * 120, y: 0, width: 100, height: 80, rotation: 0 } }), id },
+      {
+        ...createNode('rect', {
+          transform: { x: i * 120, y: 0, width: 100, height: 80, rotation: 0 },
+        }),
+        id,
+      },
       'f1',
     );
   const handle = acquireProjection(doc);
@@ -41,7 +53,13 @@ async function setup() {
     shape: 'insert',
     pageId: page.id,
     revision: projection.revision,
-    completion: { kind: 'patch', patch, candidateDoc, addedIds: ['d'], changedIds: [] },
+    completion: {
+      kind: 'patch',
+      patch,
+      candidateDoc,
+      addedIds: ['d'],
+      changedIds: [],
+    },
     key: 'k-d',
     votes: 2,
   };
@@ -56,7 +74,11 @@ describe('acceptSuggestions', () => {
       suggestions: [suggestion],
       currentRevision: () => projection.revision,
     });
-    expect(outcome).toMatchObject({ kind: 'applied', applied: 1, createdIds: ['d'] });
+    expect(outcome).toMatchObject({
+      kind: 'applied',
+      applied: 1,
+      createdIds: ['d'],
+    });
     expect(page.sceneGraph.getNode('d')?.parentId).toBe('f1');
     expect(doc.undo.peekUndoLabel()).toBe('Autocomplete');
     doc.undo.undo();
@@ -78,5 +100,49 @@ describe('acceptSuggestions', () => {
     expect(page.sceneGraph.getNode('d')).toBeUndefined();
     expect(doc.undo.peekUndoLabel()).toBe(labelBefore);
     release();
+  });
+
+  it('rolls back a compound suggestion when a later operation is rejected', async () => {
+    const { doc, page, projection, suggestion, release } = await setup();
+    const originalAdd = page.sceneGraph.addNode;
+    const child = {
+      id: 'd-child',
+      type: 'rect' as const,
+      pageId: page.id,
+      parentId: 'd',
+      attrs: { name: 'd-child', x: 10, y: 10, w: 20, h: 20 },
+      text: null,
+    };
+    const candidateDoc = withNode(suggestion.completion.candidateDoc, child);
+    const base = projection.current();
+    const compound: Suggestion = {
+      ...suggestion,
+      completion: {
+        kind: 'patch',
+        patch: diff(base, candidateDoc),
+        candidateDoc,
+        addedIds: ['d', 'd-child'],
+        changedIds: [],
+      },
+    };
+    const labelBefore = doc.undo.peekUndoLabel();
+    page.sceneGraph.addNode = (...args: Parameters<typeof originalAdd>) => {
+      if (args[0].id === child.id) throw new Error('synthetic child failure');
+      return originalAdd.apply(page.sceneGraph, args);
+    };
+    try {
+      const outcome = await acceptSuggestions({
+        doc,
+        suggestions: [compound],
+        currentRevision: () => projection.revision,
+      });
+      expect(outcome).toMatchObject({ kind: 'rejected' });
+      expect(page.sceneGraph.getNode('d')).toBeUndefined();
+      expect(page.sceneGraph.getNode(child.id)).toBeUndefined();
+      expect(doc.undo.peekUndoLabel()).toBe(labelBefore);
+    } finally {
+      page.sceneGraph.addNode = originalAdd;
+      release();
+    }
   });
 });
