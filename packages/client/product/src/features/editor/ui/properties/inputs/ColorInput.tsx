@@ -49,6 +49,15 @@ interface ColorInputProps {
 }
 type ColorPickerTab = 'paint' | 'tokens';
 
+function isOkResult(result: unknown): boolean {
+  return (
+    typeof result === 'object' &&
+    result !== null &&
+    'ok' in result &&
+    result.ok === true
+  );
+}
+
 export function ColorInput({
   paint,
   opacity,
@@ -198,6 +207,14 @@ export function ColorInput({
               accepts={{ kind: 'binding', target }}
               sceneTarget={{ kind: 'node', nodeId }}
               currentPath={boundPath}
+              currentSource={binding?.source}
+              onSourceCommit={async (source) => {
+                const result = await field.setSource(source);
+                // Close only once the source landed; a rejected source keeps
+                // the tab open with the user's text (the failure is notified).
+                if (isOkResult(result)) closeColorPicker();
+                return result;
+              }}
               onPick={(token) => {
                 field.pick(token);
                 closeColorPicker();

@@ -91,6 +91,23 @@ describe('ColorInput — Tokens', () => {
     expect(await screen.findByRole('searchbox', { name: 'Search tokens' })).toBeTruthy();
   });
 
+  it('a typed Property source in the Tokens tab binds the fill', async () => {
+    const { doc, user } = await renderFills();
+    await user.click(readout());
+    const picker = await screen.findByRole('dialog', { name: 'Color picker' });
+    const source = within(picker).getByRole('textbox', { name: 'Property source' });
+
+    await user.click(source);
+    await user.type(source, '{{brand.primary}');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() =>
+      expect(sources(doc)).toContainEqual(expect.objectContaining({ source: '{brand.primary}' })),
+    );
+    expect(readout().getAttribute('value')).toBe('brand.primary');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Color picker' })).toBeNull());
+  });
+
   it('right-click → Create token from value makes a colour Token from the fill and binds it', async () => {
     const { doc, user } = await renderFills();
     await user.pointer({ keys: '[MouseRight]', target: screen.getByRole('button', { name: 'Fill 1 color' }) });
