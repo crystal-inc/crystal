@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import type { TokenId, TokenType } from '@repo/engine/tokens';
+import { useCallback, useRef, useState, type RefObject } from 'react';
+import type { TokenId, TokenType, TokenValue } from '@repo/engine/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 export type TokenEditorTarget =
@@ -9,6 +9,14 @@ export type TokenEditorTarget =
       readonly anchor: DOMRect | null;
       readonly type: TokenType | null;
       readonly prefix: string | null;
+      /** What the new Token opens holding — a field's value for "Create token from value". */
+      readonly value: TokenValue | null;
+      /** Told the new Token's path once it exists (e.g. to bind it to the field). */
+      readonly onCreated:
+        | ((token: { readonly name: string; readonly type: TokenType }) => void)
+        | null;
+      /** Where focus goes when the editor closes; null = where it came from. */
+      readonly returnFocus: RefObject<HTMLElement | null> | null;
       /**
        * The Set the caller creates into (the Table's shown Set); outranks the
        * List filter and the last-used Set. Absent: the usual default applies.
@@ -37,6 +45,12 @@ export interface TokenEditorController {
     type: TokenType | null;
     prefix: string | null;
     anchor: DOMRect | null;
+    value?: TokenValue;
+    onCreated?: (token: {
+      readonly name: string;
+      readonly type: TokenType;
+    }) => void;
+    returnFocus?: RefObject<HTMLElement | null> | null;
     /** The Set to create into, outranking the filter and last-used Set. */
     setId?: string | null;
   }) => Promise<void>;
@@ -82,7 +96,17 @@ export function useTokenEditor(): TokenEditorController {
     async (input) => {
       if (!(await settle())) return;
       nextKey.current += 1;
-      setTarget({ mode: 'create', key: nextKey.current, ...input });
+      setTarget({
+        mode: 'create',
+        key: nextKey.current,
+        type: input.type,
+        prefix: input.prefix,
+        anchor: input.anchor,
+        value: input.value ?? null,
+        onCreated: input.onCreated ?? null,
+        returnFocus: input.returnFocus ?? null,
+        setId: input.setId,
+      });
     },
     [settle],
   );

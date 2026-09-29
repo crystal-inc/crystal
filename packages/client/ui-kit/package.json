@@ -27,6 +27,7 @@
     "./inputs/Select": "./src/inputs/Select/index.ts",
     "./inputs/Input": "./src/inputs/Input/index.ts",
     "./inputs/InputRow": "./src/inputs/InputRow.tsx",
+    "./inputs/LabelSlotButton": "./src/inputs/LabelSlotButton.tsx",
     "./inputs/Toggle": "./src/inputs/Toggle.tsx",
     "./inputs/parseCssShorthand": "./src/inputs/parseCssShorthand.ts",
     "./inputs/SegmentedControl": "./src/inputs/SegmentedControl.tsx",

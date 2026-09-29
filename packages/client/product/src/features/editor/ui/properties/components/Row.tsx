@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { PropertiesLabel } from './Label';
 
 interface PropertiesRowProps {
-  label: string;
+  label: ReactNode;
   children: ReactNode;
 }
 

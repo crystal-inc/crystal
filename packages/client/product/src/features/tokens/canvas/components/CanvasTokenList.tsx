@@ -190,7 +190,6 @@ export function CanvasTokenList({
                           key={node.path}
                           path={node.path}
                           token={node.token}
-                          variant='chip'
                           applicable={applicable}
                           applied={appliedPaths.has(node.path)}
                         />
