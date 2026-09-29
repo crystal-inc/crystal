@@ -1716,6 +1716,55 @@ export async function readTokenChipLines(
   return typeof tooltip === 'string' ? tooltip.split('\n') : [];
 }
 
+/**
+ * Wait until the Tokens panel has no chip for this path — the Token itself is
+ * gone. Scoped to the panel's list on purpose: a deleted Token's bindings
+ * still NAME it elsewhere (the inspector's unresolved pills), and that is the
+ * product working, not the Token surviving.
+ */
+export async function waitForTokenChipAbsent(
+  harness: Harness,
+  path: string,
+): Promise<void> {
+  requireText(path, 'Token path');
+  await waitUntilValue(
+    async () => {
+      try {
+        const candidates = await findAllElements<WebdriverIO.Element>(
+          browser,
+          TOKEN_CHIP_SELECTOR,
+        );
+        const tooltips = await Promise.all(
+          candidates.map((candidate) => candidate.getAttribute('title')),
+        );
+        return tooltips.some((tooltip) => firstLine(tooltip) === path)
+          ? retryableObservation(
+              new Error(`Token ${JSON.stringify(path)} is still in the panel`),
+            )
+          : observedValue(true);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    () => true,
+    { description: `no Token chip for ${JSON.stringify(path)}` },
+  );
+}
+
+/**
+ * The tooltip of a bound Token pill, found by the pill's accessible name. A
+ * pill whose Token is gone says `<path> — unresolved`.
+ */
+export async function readBoundTokenPillTitle(
+  harness: Harness,
+  pillName: string,
+): Promise<string | null> {
+  return (await namedControl(harness, pillName)).getAttribute('title');
+}
+
 async function tokenChipElement(
   harness: Harness,
   path: string,

@@ -28,6 +28,7 @@ import {
   openTokenThemeManager,
   prepareTokensLibrary,
   prepareTokensScenario,
+  readBoundTokenPillTitle,
   readPropertyValue,
   readTokenBinding,
   readTokenChipLines,
@@ -36,10 +37,12 @@ import {
   saveTokenForm,
   selectNode,
   solidPixel,
+  tokenBindingControl,
   tokenChipControl,
   unbindToken,
   waitForPropertyValue,
   waitForTokenBinding,
+  waitForTokenChipAbsent,
 } from './_tokensTestKit.ts';
 
 /**
@@ -721,26 +724,26 @@ describe('editor tokens — edge cases', () => {
       await deleteToken(harness, SIZING);
       await deleteToken(harness, BRAND_COLOUR);
 
-      // The Tokens are gone from the panel — a chip is named by the LEAF of its
-      // path, which is what disappears…
-      await waitForAbsentByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        'card',
-      );
-      await waitForAbsentByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        '500',
-      );
+      // The Tokens are gone from the Tokens panel's list. Only the list: their
+      // bindings still name them in the inspector, which is the next claim.
+      await waitForTokenChipAbsent(harness, SIZING);
+      await waitForTokenChipAbsent(harness, BRAND_COLOUR);
       // …and the node still SAYS what it is asking for. A deleted Token becomes
       // a broken reference the designer can see and repair, not a property that
       // quietly kept a value nobody can trace.
+      // Deleting a bound Token is EXPECTED to leave unresolved pills: each
+      // still names its path and says it no longer resolves.
       expect(await readTokenBinding(harness, 'Width')).toBe(SIZING);
+      expect(
+        await readBoundTokenPillTitle(harness, 'Change token for Width'),
+      ).toBe(`${SIZING} — unresolved`);
       expect(await readPropertyValue(harness, 'Width')).toBe(
         libraryNumberText(SIZING),
       );
       expect(await readTokenBinding(harness, FILL_1_COLOR)).toBe(BRAND_COLOUR);
+      expect(
+        await readBoundTokenPillTitle(harness, tokenBindingControl(FILL_1_COLOR)),
+      ).toBe(`${BRAND_COLOUR} — unresolved`);
       expect(await readPaint(harness, 'fill', 1)).toBe(
         librarySwatch(BRAND_COLOUR),
       );
