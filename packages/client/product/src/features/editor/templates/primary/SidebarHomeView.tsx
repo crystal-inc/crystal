@@ -1,6 +1,6 @@
 import { ReactProfilerBoundary } from '../../devtools/ReactProfilerBoundary';
 import { useCallback, useState } from 'react';
-import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
+import { ChatAdd, SelectPoint3d } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import {
@@ -559,7 +559,7 @@ function SidebarHomeViewContent() {
             style={{ width: CONTROL_HEIGHT, height: CONTROL_HEIGHT }}
             onClick={workSpace.showTokens}
           >
-            <ColorsIcon aria-hidden='true' size={16} strokeWidth={1.5} />
+            <SelectPoint3d aria-hidden='true' size={16} strokeWidth={1.5} />
           </button>
 
           <button
