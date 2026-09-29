@@ -10,6 +10,14 @@ The packaged app (document served from `tauri://`) carries the session as a bear
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
+On macOS the shell installs window dragging at document start, independently of
+React and the current screen. The top 42 CSS pixels are always a window drag
+area, except for interactive controls. A taller `AppShell.TopBar` extends that
+area to its full height. The handler preserves controls, page-tab dragging and
+macOS double-click zoom, and works during sign-in, loading and failure states.
+Keep this policy in `src-tauri/src/platform/macos/windowDrag.js`; screens do not
+need to add a drag overlay for it to work.
+
 On macOS the signed app bundles a private Local AI helper and its own Node runtime. Codex CLI and Claude Code remain installed and signed in on the user's Mac; the backend receives device-scoped assignments and neutral results, never provider CLI credentials or a CLI process. `native dev`, `e2e`, and `release` build the helper from the private server source, package it as a macOS-only resource, and sign the bundled Node before signing the app. Set `CRYSTAL_LOCAL_AI_NODE_BINARY` to a standalone macOS Node 22+ binary for the target architecture when the build machine's `process.execPath` links to Homebrew libraries. The build rejects a nonportable binary. Neither web nor iOS packages this helper.
 
 The helper starts lazily under the current app profile, stores its device key and receipts in that profile's application data, and stops with the app. Provider-owned canvas work calls a loopback-only proxy that relays five typed operations through the authenticated `localAi.canvas` RPC; no server-local CLI or unauthenticated remote canvas route is involved. Disconnects can leave an assignment uncertain, which requires explicit reconciliation rather than a second provider turn.
@@ -67,11 +75,16 @@ profile. On macOS, `native:dev` builds a debug `.app`, installs it as
 `/Applications/Crystal <API port>.app` (`Crystal 3011.app` on slot 0; the release app stays `Crystal.app`),
 and opens it; the Dock, app switcher and menu bar show that name, and the window
 title adds the branch (or worktree folder) it was built from. This lets macOS
-deliver the browser's OAuth callback to the running development app. Frontend
-changes require restarting `native:dev` to rebuild the bundle. Its frontend is
-built with `NODE_ENV=development`, so the editor devtools (`Cmd+Shift+P`) and
-native profiling capabilities are available. Release and E2E builds retain
-their production frontend. The launcher
+deliver the browser's OAuth callback to the running development app. Its HTML
+stays at `tauri://localhost`, preserving bearer authentication, Keychain access
+and native permissions, while JavaScript and styles load from Vite at the
+selected slot's native frontend port. React and CSS changes hot reload without
+rebuilding or restarting the app. The launcher embeds only the development
+HTML entry using [Vite's external HTML integration](https://vite.dev/guide/backend-integration)
+and waits for that slot's Vite server before opening the app. Restart
+`native:dev` after changes to Rust, native configuration or the HTML entry. Vite
+runs in development mode, so editor devtools (`Cmd+Shift+P`) and native profiling
+remain available. Release and E2E builds retain their production frontend. The launcher
 signs and verifies a staged app before replacing the installed one; it first
 asks the running app of this slot to quit. If Crystal cannot quit, close it and
 rerun the command. Ctrl+C in the terminal stops the API, frontend and this

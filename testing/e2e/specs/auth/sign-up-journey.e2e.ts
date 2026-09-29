@@ -135,7 +135,7 @@ describe('auth sign-up journey', () => {
     await waitForProduct();
     await button('Account').click();
     await menuItem('Sign out').click();
-    await screen('Sign in to Crystal').waitForDisplayed({
+    await screen('Welcome to Crystal').waitForDisplayed({
       timeout: SCREEN_TIMEOUT_MS,
     });
     await type('Email', email);

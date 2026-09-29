@@ -78,7 +78,7 @@ describe('ProductApp behind the auth boundary', () => {
     renderProduct('/editor/workspace-1', createFakeAuthServer());
 
     expect(
-      await screen.findByRole('heading', { name: 'Sign in to Crystal' }),
+      await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
     ).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Editor workspace-1' })).toBeNull();
     // A switch, not a redirect: the address the visitor asked for is still the address.
@@ -97,7 +97,7 @@ describe('ProductApp behind the auth boundary', () => {
     renderProduct('/auth/sign-in', await signedInServer());
 
     expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Sign in to Crystal' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Welcome to Crystal' })).toBeNull();
     expect(window.location.pathname).toBe('/auth/sign-in');
   });
 
@@ -124,7 +124,7 @@ describe('ProductApp behind the auth boundary', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
 
     expect(
-      await screen.findByRole('heading', { name: 'Sign in to Crystal' }),
+      await screen.findByRole('heading', { name: 'Welcome to Crystal' }),
     ).toBeTruthy();
     await waitFor(() => expect(server.isSignedIn()).toBe(false));
     expect(window.history.length).toBe(historyLength);

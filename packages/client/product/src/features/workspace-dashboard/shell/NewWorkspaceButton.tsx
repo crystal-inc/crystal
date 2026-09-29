@@ -84,10 +84,9 @@ function NewWorkspaceLabel({
 }) {
   return (
     <Button
-      // `primary` is the ui-kit's filled call to action, and it is deliberately
-      // near-black rather than brand blue — the same weight the editor's mode
-      // switch carries.
       variant='primary'
+      // Override the primary variant's muted foreground fill in dark mode.
+      className='dark:!bg-white dark:hover:!bg-white'
       // The corner is stated as a STYLE, not a class. `Button` hardcodes
       // `rounded-md` — the editor's panel metric, not this bar's — and ui-kit's
       // `cn` is plain clsx with no tailwind-merge, so a `rounded-[12px]` class
