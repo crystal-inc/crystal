@@ -16,7 +16,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
 import { parseTokenId, type ColorModifier } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
-import { addTestSet, getTestToken, setTestToken } from '../../../_tokenTestUtils';
+import {
+  addTestSet,
+  getTestToken,
+  setTestToken,
+} from '../../../_tokenTestUtils';
 import { editTarget, renderTokenEditor } from './_tokenEditorHarness';
 
 const SET_ID = 'core';
@@ -77,7 +81,9 @@ describe('Token editor — a colour authored as a reference', () => {
     // userEvent treats `{` as a special-key opener; `{{` types a literal `{`.
     await user.type(field, `{{${BASE_PATH}}`);
     await user.keyboard('{Enter}');
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(storedSource(doc)).toBe(`{${BASE_PATH}}`);
   });
@@ -90,7 +96,9 @@ describe('Token editor — a colour authored as a reference', () => {
     await user.clear(field);
     await user.type(field, `$${BASE_PATH}`);
     await user.keyboard('{Enter}');
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(storedSource(doc)).toBe(`$${BASE_PATH}`);
   });
@@ -103,7 +111,9 @@ describe('Token editor — a colour authored as a reference', () => {
     await user.clear(field);
     await user.type(field, '#ff6d00');
     await user.keyboard('{Enter}');
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(storedSource(doc)).toBe(BASE_HEX);
   });

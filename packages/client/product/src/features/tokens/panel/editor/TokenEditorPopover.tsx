@@ -49,7 +49,11 @@ interface TokenEditorPopoverProps {
 /**
  * The one Token editor (spec §4.5), anchored beside whatever opened it. Create
  * commits on Enter / "Create"; Esc cancels. Edit previews live and commits on
- * close; an invalid edit is discarded. Remount per target (`key`).
+ * close (✕ / Esc / Enter); a failed commit keeps it open, an unsavable draft
+ * stays open on Enter and is discarded on ✕ / Esc. Remount per target (`key`).
+ *
+ * A nested control that consumes a key calls `preventDefault` (Enter) or
+ * `stopPropagation` (Escape) so it never also submits or dismisses the editor.
  */
 export function TokenEditorPopover({
   target,
@@ -122,19 +126,29 @@ export function TokenEditorPopover({
   const listId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
 
-  const commitAndClose = async () => {
-    if (target.mode === 'edit' && draft.canSave) await draft.save();
+  /**
+   * Edit mode's close. A failed commit always keeps the editor open, so its
+   * error is seen and nothing typed is lost. A draft that cannot be saved
+   * keeps it open on Enter (the inline error says why) and is discarded when
+   * the editor is closed outright (✕ / Esc).
+   */
+  const commitAndClose = async (invalidDraft: 'keep-open' | 'discard') => {
+    const result = await draft.save();
+    if (result.error) return;
+    if (result.invalid && invalidDraft === 'keep-open') return;
     onClose();
   };
   const create = async () => {
-    if (target.mode !== 'create' || !typeChosen || !draft.canSave) return;
+    // Validity is `save`'s call, not this render's: a value committed by the
+    // same Enter that submits has not re-rendered yet.
+    if (target.mode !== 'create' || !typeChosen) return;
     const result = await draft.save();
     if (result.setId) selectSet(result.setId);
-    if (!result.conflict && !result.error) onClose();
+    if (!result.invalid && !result.conflict && !result.error) onClose();
   };
   const dismiss = () => {
     if (target.mode === 'create') onClose();
-    else void commitAndClose();
+    else void commitAndClose('discard');
   };
 
   const { setFloating, floatingStyles, context, getFloatingProps } = useOverlay(
@@ -165,7 +179,7 @@ export function TokenEditorPopover({
     if (element.getAttribute('role') === 'combobox') return;
     event.preventDefault();
     if (target.mode === 'create') void create();
-    else void commitAndClose();
+    else void commitAndClose('keep-open');
   };
 
   const setName =
@@ -357,7 +371,9 @@ export function TokenEditorPopover({
                 type='button'
                 disabled={nodesOnPage.length === 0}
                 title={
-                  nodesOnPage.length === 0 ? 'No usages on this page' : undefined
+                  nodesOnPage.length === 0
+                    ? 'No usages on this page'
+                    : undefined
                 }
                 onClick={() => setSelection(nodeSceneTargets(nodesOnPage))}
                 className='font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-40'

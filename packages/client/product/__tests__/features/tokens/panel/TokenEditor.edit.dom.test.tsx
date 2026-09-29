@@ -10,7 +10,11 @@ import type userEvent from '@testing-library/user-event';
 import { createTokenId, parseTokenId, type Token } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { addTestSet, getTestToken } from '../../../_tokenTestUtils';
-import { createTarget, editTarget, renderTokenEditor } from './_tokenEditorHarness';
+import {
+  createTarget,
+  editTarget,
+  renderTokenEditor,
+} from './_tokenEditorHarness';
 
 type UserEvent = ReturnType<typeof userEvent.setup>;
 
@@ -114,7 +118,9 @@ describe('Token editor — edit and rename consumer consent', () => {
     });
     expect(checkbox.checked).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(
       getTestToken(doc.tokenStore, COLORS_SET, 'cta')?.value,
@@ -186,7 +192,9 @@ describe('Token editor — edit and rename consumer consent', () => {
       name: /Update 2 usages/i,
     });
     await user.click(checkbox);
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(doc.tokenStore.getToken(BRAND_ID)).toMatchObject({
       path: 'selected-brand',
@@ -202,7 +210,9 @@ describe('Token editor — edit and rename consumer consent', () => {
     const { user, doc } = await renderTokenEditor(
       editTarget({ setId: COLORS_SET, tokenId: BRAND_ID, path: 'brand' }),
       {
-        onClose, setup: seedRenamableColor },
+        onClose,
+        setup: seedRenamableColor,
+      },
     );
     const original = doc.tokenStore.getTokenAtPath(COLORS_SET, 'brand');
     if (original.kind !== 'Found') throw new Error('missing original');
@@ -225,7 +235,9 @@ describe('Token editor — edit and rename consumer consent', () => {
       /changed|replaced|missing/i,
     );
     // Closing discards a draft that no longer has a Token to land on.
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...beforeAttempt]);
     expect(doc.tokenStore.getToken(replacementId)?.value).toEqual({
@@ -275,7 +287,9 @@ describe('Token editor — edit and rename consumer consent', () => {
 
     expect(screen.getByRole('alert').textContent).toMatch(/moved|changed/i);
     // Closing discards the stale draft rather than writing it to the new Set.
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
     expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...beforeAttempt]);
     expect(doc.tokenStore.getToken(tokenId)?.description).toBeUndefined();
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -296,7 +310,9 @@ describe('Token editor — edit and rename consumer consent', () => {
       name: /Update 2 usages/i,
     });
     await user.click(checkbox);
-    await user.click(screen.getByRole('button', { name: 'Close token editor' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Close token editor' }),
+    );
 
     expect(
       getTestToken(doc.tokenStore, COLORS_SET, 'cta')?.value,

@@ -84,7 +84,8 @@ describe('Token editor — create flow', () => {
     await typeField(user, 'Line height', '24');
     await typeField(user, 'Letter spacing', '0');
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Create' }).disabled,
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Create' })
+        .disabled,
     ).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
@@ -141,7 +142,9 @@ describe('Token editor — create flow', () => {
     const { user, doc } = await openCreateModal('strokeWidth');
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('radiogroup', { name: 'Type' })).toBeTruthy();
+    expect(
+      within(dialog).getByRole('radiogroup', { name: 'Type' }),
+    ).toBeTruthy();
     expect(within(dialog).queryByText('Scoping')).toBeNull();
     expect(within(dialog).queryByText(/scope/i)).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Stroke' })).toBeNull();

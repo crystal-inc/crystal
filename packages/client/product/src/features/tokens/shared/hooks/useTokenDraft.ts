@@ -89,7 +89,13 @@ export interface TokenDraft {
   /** CREATE mode only (a no-op in edit mode, or for the current type); resets the value to the new type's empty value. */
   setType: (type: TokenType) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
+  /**
+   * Validates against the LATEST value (one committed earlier in the same
+   * event included) and writes. `invalid` means nothing was written because the
+   * draft cannot be saved as it stands.
+   */
   save: () => Promise<{
+    invalid?: boolean;
     conflict?: boolean;
     error?: string;
     setId?: string;
@@ -336,18 +342,33 @@ export function useTokenDraft(
     !resolutionError && !isEmpty && !isDuplicate && !validationError;
 
   const save = useCallback(async (): Promise<{
+    /** The draft cannot be saved as it stands; nothing was written. */
+    invalid?: boolean;
     conflict?: boolean;
     error?: string;
     setId?: string;
     createFailure?: CreateTokenFailure['error'];
   }> => {
-    if (!canSave) return {};
+    // The value is read from the draft ref, not this render: a field that
+    // commits on Enter (a draft editor) writes the value in the very event
+    // that submits, before React has re-rendered. Name and description are
+    // pushed on every keystroke, so this render already holds them.
+    const latestValue = draftRef.current.value;
+    // An untouched edit has nothing to write, whatever its stored state.
+    if (isEditMode && draftRef.current.dirty.size === 0) return {};
+    if (
+      resolutionError ||
+      isEmpty ||
+      isDuplicate ||
+      computeValidationError(isEmpty, name, type, latestValue) !== null
+    )
+      return { invalid: true };
     setSaveError(null);
 
     const nextToken: Token = {
       name,
       type,
-      value,
+      value: latestValue,
       description: description.trim() || undefined,
     };
 
@@ -358,7 +379,6 @@ export function useTokenDraft(
         editPath !== null &&
         editTokenId !== null
       ) {
-        if (draftRef.current.dirty.size === 0) return {};
         previewDraft();
         const session = liveEditRef.current;
         liveEditRef.current = null;
@@ -385,14 +405,15 @@ export function useTokenDraft(
       return { error };
     }
   }, [
-    canSave,
+    resolutionError,
+    isEmpty,
+    isDuplicate,
     name,
     // Derived from `name`, so it never goes stale — but it is what the body
     // actually reads, and listing only its source leaves the compiler unable
     // to prove that and unwilling to keep the memo at all.
     path,
     type,
-    value,
     description,
     isEditMode,
     editSetId,
