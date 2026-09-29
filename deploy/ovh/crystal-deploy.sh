@@ -317,10 +317,6 @@ release_dir=$RELEASES/$sha
 partial=$RELEASES/.$sha.partial
 mkdir -p "$RELEASES"
 rm -rf "$partial"
-if [ -e "$release_dir" ]; then
-  warn "$release_dir exists from an earlier, unfinished or inactive deploy; replacing it"
-  rm -rf "$release_dir"
-fi
 log "unpacking $tarball"
 install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0755 "$partial"
 as_service "$partial" tar -xzf - --no-same-owner <"$tarball"
@@ -330,6 +326,12 @@ for path in apps/server/package.json apps/server/dist/main/api.js apps/web/dist/
   packages/render-core/dist/render_core.wasm deploy/ovh/compose.yaml pnpm-lock.yaml; do
   [ -s "$partial/$path" ] || die "tarball is missing $path"
 done
+# Only a verified archive replaces a directory of the same name — which may
+# be the recorded previous release that --rollback would return to.
+if [ -e "$release_dir" ]; then
+  warn "$release_dir exists from an earlier, unfinished or inactive deploy; replacing it"
+  rm -rf "$release_dir"
+fi
 mv -T "$partial" "$release_dir"
 log "release: $(tr '\n' ' ' <"$release_dir/RELEASE")"
 
@@ -338,7 +340,9 @@ log "release: $(tr '\n' ' ' <"$release_dir/RELEASE")"
 # is the flag scripts/postinstall.sh already honours: the root postinstall
 # regenerates agent rules and initializes git submodules, neither of which
 # applies to a release without .git. Only allow-listed install scripts
-# (pnpm.onlyBuiltDependencies: esbuild) run. Packages are copied, not
+# (pnpm.onlyBuiltDependencies: esbuild) run. Not --prod: tsx resolves the
+# compiled server's "@/" imports through apps/server/tsconfig.json, which
+# extends the devDependency @repo/typescript-config. Packages are copied, not
 # hard-linked, so the chown below cannot reach into the service user's store.
 log "pnpm install --frozen-lockfile --filter server..."
 as_service "$release_dir" CRYSTAL_PNPM_INSTALL_REENTRY=1 "${pnpm_cmd[@]}" install \
@@ -355,9 +359,12 @@ chown -R root:root "$release_dir"
 chmod -R u+rwX,go+rX,go-w "$release_dir"
 touch "$release_dir"
 
-log "checking the runtime resolves: node --import tsx"
-as_service "$release_dir/apps/server" node --import tsx -e '' ||
-  die "the server's runtime dependencies do not load"
+# Loading the composition root pulls in the server's whole module graph
+# (workspace packages, native modules, the tsconfig "@/" paths tsx resolves)
+# without reading any configuration or opening a connection.
+log "checking the server's module graph loads"
+as_service "$release_dir/apps/server" node --import tsx -e 'await import("./dist/main/compose.js")' ||
+  die "the server's module graph does not load from $release_dir"
 
 # e. Configuration.
 log "checking configuration"

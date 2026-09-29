@@ -62,7 +62,7 @@ mkdir -p "$tree"
 tar_flags=()
 if tar --version 2>/dev/null | grep -q bsdtar; then
   export COPYFILE_DISABLE=1
-  tar_flags+=(--no-mac-metadata)
+  tar_flags+=(--no-mac-metadata --no-xattrs)
 fi
 
 git archive --format=tar HEAD | tar -xf - -C "$tree"
