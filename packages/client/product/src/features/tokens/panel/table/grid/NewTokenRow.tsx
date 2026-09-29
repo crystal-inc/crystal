@@ -46,12 +46,14 @@ export function NewTokenRow({ setId, type, editor, onDone }: NewTokenRowProps) {
 
   const chooseType = (next: TokenType) => {
     if (!editsValueInline({ type: next })) {
-      // The editor creates into the last-used Set; make that the Table's Set.
+      // The editor creates into the Table's Set even when the List filter
+      // points elsewhere; the Set also becomes the last-used one.
       if (setId !== null) selectSet(setId);
       void editor.openCreate({
         type: next,
         prefix: null,
         anchor: rowRef.current?.getBoundingClientRect() ?? null,
+        setId,
       });
       onDone(null);
       return;
