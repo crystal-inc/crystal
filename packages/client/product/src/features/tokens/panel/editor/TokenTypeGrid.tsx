@@ -37,7 +37,7 @@ export function TokenTypeGrid({ value, onChange }: TokenTypeGridProps) {
         className={cn(
           'flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-caption transition-colors',
           checked
-            ? 'bg-app-inverted text-app-inverted-foreground'
+            ? 'bg-foreground text-primary-foreground'
             : 'bg-[var(--panel-input-bg)] text-foreground hover:bg-surface-hover',
         )}
       >

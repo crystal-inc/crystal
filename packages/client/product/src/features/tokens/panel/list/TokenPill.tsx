@@ -83,7 +83,7 @@ function Trailing({ preview, applied }: { preview: PillPreview; applied: boolean
     <span
       className={cn(
         'shrink-0 text-caption font-[375] tabular-nums',
-        applied ? 'text-app-inverted-foreground/60' : 'text-foreground-muted',
+        applied ? 'text-primary-foreground/60' : 'text-foreground-muted',
       )}
     >
       {preview.text}
@@ -140,7 +140,7 @@ export function TokenPill({
           className={cn(
             'inline-flex h-6 max-w-[180px] items-center rounded-md text-label font-medium',
             applied
-              ? 'bg-app-inverted text-app-inverted-foreground'
+              ? 'bg-foreground text-primary-foreground'
               : 'bg-[var(--panel-input-bg)] text-foreground',
             !entry.applicable && 'opacity-40',
             unresolved && 'shadow-[inset_2px_0_0_var(--danger)]',
