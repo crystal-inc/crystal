@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { createTestNode } from '@repo/engine/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -108,6 +108,30 @@ describe('TextInputs — Typography style', () => {
     await waitFor(() => expect(lineHeight.value).toBe('48'));
     expect(dot.getAttribute('title')).toContain('re-applies the whole style');
     await user.click(dot);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Reset Line height to style' })).toBeNull(),
+    );
+    await waitFor(() => expect(lineHeight.value).toBe('40'));
+  });
+
+  it('an edit to a style-driven field is one undo entry: one undo follows the style again', async () => {
+    const { doc, user } = await renderText();
+    await bindHeading(user);
+    const lineHeight = screen.getByRole('textbox', { name: 'Line height' }) as HTMLInputElement;
+    await waitFor(() => expect(lineHeight.value).toBe('40'));
+    doc.undo.stopCapturing();
+    const depth = doc.undo.undoStackLength;
+
+    await user.click(lineHeight);
+    await user.clear(lineHeight);
+    await user.type(lineHeight, '48');
+    await user.keyboard('{Enter}');
+    await screen.findByRole('button', { name: 'Reset Line height to style' });
+    await waitFor(() => expect(lineHeight.value).toBe('48'));
+    expect(doc.undo.undoStackLength).toBe(depth + 1);
+
+    act(() => doc.undo.undo());
 
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Reset Line height to style' })).toBeNull(),
