@@ -32,13 +32,18 @@ export function TokenSections(props: TokenSectionsProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<TokenType>>(
     () => new Set(),
   );
-  const toggle = (type: TokenType) =>
+  const setOpen = (type: TokenType, open: boolean) => {
+    // A search forces every matching Section open, so a header press then is
+    // not the user's collapse choice and must not rewrite the one that
+    // returns when the search is cleared.
+    if (props.searching) return;
     setCollapsed((previous) => {
       const next = new Set(previous);
-      if (next.has(type)) next.delete(type);
+      if (open) next.delete(type);
       else next.add(type);
       return next;
     });
+  };
 
   return (
     <div className='flex flex-col'>
@@ -49,7 +54,7 @@ export function TokenSections(props: TokenSectionsProps) {
           count={section.count}
           labelSize='label'
           open={props.searching || !collapsed.has(section.type)}
-          onOpenChange={() => toggle(section.type)}
+          onOpenChange={(open) => setOpen(section.type, open)}
           action={
             <SectionAddButton
               label={`Add ${section.label} token`}

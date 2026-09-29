@@ -220,4 +220,26 @@ describe('TokenSections', () => {
     expect(screen.queryByRole('button', { name: 'Color' })).toBeNull();
     expect(screen.getByRole('button', { name: /^md/ })).toBeTruthy();
   });
+
+  it('leaves the collapse state alone when a header is pressed during a search', async () => {
+    const actions = groupActions();
+    const { user, rerender } = await renderWithDoc(
+      <Harness onCreate={vi.fn()} groupActions={actions} />,
+      { setup: seed },
+    );
+    await user.click(screen.getByRole('button', { name: 'Spacing' }));
+    expect(
+      screen.getByRole('button', { name: 'Spacing' }).getAttribute('aria-expanded'),
+    ).toBe('false');
+
+    rerender(<Harness query='md' onCreate={vi.fn()} groupActions={actions} />);
+    const searched = screen.getByRole('button', { name: 'Spacing' });
+    expect(searched.getAttribute('aria-expanded')).toBe('true');
+    await user.click(searched);
+
+    rerender(<Harness onCreate={vi.fn()} groupActions={actions} />);
+    expect(
+      screen.getByRole('button', { name: 'Spacing' }).getAttribute('aria-expanded'),
+    ).toBe('false');
+  });
 });
